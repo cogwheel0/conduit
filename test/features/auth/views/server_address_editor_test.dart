@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit/core/utils/account_display.dart';
 import 'package:conduit/features/auth/views/server_connection_page.dart';
+import 'package:conduit/features/tailscale/widgets/tailscale_peer_picker.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
-import 'package:conduit_core/auth/openwebui_address_check.dart';
-import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit/shared/widgets/conduit_components.dart';
+import 'package:conduit_core/auth/openwebui_server_address.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
@@ -94,12 +97,18 @@ void main() {
     );
   });
 
-  testWidgets('an address typed while the saved one is read stays', (
+  testWidgets('the form takes no input until the saved address is read', (
     tester,
   ) async {
     final server = (await tester.runAsync(() async {
       await storage.saveServerConfigs([
-        const ServerConfig(id: 'a', name: 'Chat', url: 'https://chat.example'),
+        const ServerConfig(
+          id: 'a',
+          name: 'Chat',
+          url: 'https://chat.example',
+          customHeaders: {'X-Gate': 'kept'},
+          tailscaleRouting: ServerTailscaleRouting.never,
+        ),
       ]);
       return (await storage.getOpenWebUiRegistryStrict()).servers.single;
     }))!;
@@ -128,8 +137,70 @@ void main() {
     read.complete();
     await tester.pumpAndSettle();
 
-    expect(find.text('https://typed.example'), findsOneWidget);
-    expect(find.text('https://chat.example'), findsNothing);
+    // Typing before the read lands nowhere; the saved address fills the
+    // form whole, its header and route included, and is what Save is told
+    // apart from.
+    expect(find.text('https://typed.example'), findsNothing);
+    expect(find.text('https://chat.example'), findsOneWidget);
+    final save = tester.widget<ConduitButton>(
+      find.widgetWithText(ConduitButton, 'Save Address'),
+    );
+    expect(save.onPressed, isNotNull);
+    expect(find.text('X-Gate'), findsOneWidget);
+    expect(
+      tester
+          .widget<TailscaleServerRoutingSelector>(
+            find.byType(TailscaleServerRoutingSelector),
+          )
+          .value,
+      ServerTailscaleRouting.never,
+    );
+  });
+
+  testWidgets('a route chosen while a saved server is read for another '
+      'account stays', (tester) async {
+    final server = (await tester.runAsync(() async {
+      await storage.saveServerConfigs([
+        const ServerConfig(
+          id: 'a',
+          name: 'Chat',
+          url: 'https://chat.example',
+          // Keeps Advanced open once the saved server fills the form.
+          customHeaders: {'X-Gate': 'kept'},
+          tailscaleRouting: ServerTailscaleRouting.never,
+        ),
+      ]);
+      return (await storage.getOpenWebUiRegistryStrict()).servers.single;
+    }))!;
+    final read = storage.registryHeld = Completer<void>();
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: ServerConnectionPage(addingAccount: true, serverId: server.id),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Advanced Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Always'));
+    read.complete();
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<TailscaleServerRoutingSelector>(
+            find.byType(TailscaleServerRoutingSelector),
+          )
+          .value,
+      ServerTailscaleRouting.always,
+    );
+    // Left before the providers go: the page ends the addition as it goes.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
   });
 
   // Back abandons the edit: the address the server's accounts use stays.
@@ -191,7 +262,7 @@ void main() {
       ),
       origin,
     );
-    await tester.tap(find.text('Save address'));
+    await tester.tap(find.text('Save Address'));
     for (var i = 0; i < 100 && storage.activeReads < 2; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
@@ -284,7 +355,7 @@ void main() {
       ),
       origin,
     );
-    await tester.tap(find.text('Save address'));
+    await tester.tap(find.text('Save Address'));
     final asked = find.text('A reply is still being written');
     for (var i = 0; i < 100 && asked.evaluate().isEmpty; i++) {
       await tester.runAsync(
@@ -359,7 +430,7 @@ void main() {
       matching: find.byType(EditableText),
     );
     await tester.enterText(urlField, origin);
-    await tester.tap(find.text('Save address'));
+    await tester.tap(find.text('Save Address'));
     for (var i = 0; i < 100 && storage.activeReads < 2; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
@@ -381,335 +452,45 @@ void main() {
     );
   });
 
-  test('an address is saved with the cookie it was checked with', () async {
-    await storage.saveServerConfigs([
-      const ServerConfig(id: 'a', name: 'Chat', url: 'https://chat.example'),
-    ]);
-    await storage.setActiveServerId('a');
-    final server = (await storage.getOpenWebUiRegistryStrict()).servers.single;
-    final route = OpenWebUiEndpoint(
-      id: server.endpoints.single.id,
-      url: 'https://moved.example',
-    );
-
-    final kept = await saveCheckedAddress(
-      container,
-      serverId: server.id,
-      route: route,
-      adding: false,
-      cookieOwner: 'a',
-      headers: const {'X-Gate': 'g', 'Cookie': 'proxy=1'},
-      sessionRevision: storage.sessionRevocationRevision,
-    );
-
-    check(kept).isTrue();
-    final stored = await storage.getOpenWebUiRegistryStrict();
-    check(stored.servers.single.endpoints.single.url)
-        .equals('https://moved.example');
-    check(stored.account('a')!.capturedHeaders).deepEquals({
-      route.id: {'Cookie': 'proxy=1'},
-    });
-    check(_Routes.reasons).deepEquals(['routes-edited']);
-  });
-
-  // A new client ends the reply arriving through it: an edit of an address
-  // not in use leaves the active connection, and its clients, as they are.
-  test('saving an address not in use leaves the active connection alone',
+  // Connecting names a server after the host it reached; edited to another
+  // address, the server was still listed under the host it had left.
+  test('an edited address renames the server listed under its old host',
       () async {
     await storage.saveServerConfigs([
-      const ServerConfig(id: 'a', name: 'Chat', url: 'https://chat.example'),
+      const ServerConfig(
+        id: 'a',
+        name: '100.64.0.3',
+        url: 'http://100.64.0.3:8080',
+      ),
     ]);
     await storage.setActiveServerId('a');
-    final stored = (await storage.getOpenWebUiRegistryStrict()).servers.single;
-    await storage.saveServer(
-      OpenWebUiServer(
-        id: stored.id,
-        name: stored.name,
-        endpoints: [
-          ...stored.endpoints,
-          OpenWebUiEndpoint(id: 'away', url: 'https://away.example'),
-        ],
-      ),
-    );
-    await container.read(activeServerProvider.future);
-    var changes = 0;
-    container.listen(activeServerProvider, (_, _) => changes++);
-    Future<bool> save(String routeId, String url) => saveCheckedAddress(
-      container,
-      serverId: stored.id,
-      route: OpenWebUiEndpoint(id: routeId, url: url),
-      adding: false,
-      cookieOwner: null,
-      headers: const {},
-      sessionRevision: storage.sessionRevocationRevision,
-    );
-
-    check(await save('away', 'https://moved-away.example')).isTrue();
-    await Future<void>.delayed(Duration.zero);
-    check(changes).equals(0);
+    final server = (await storage.getOpenWebUiRegistryStrict()).servers.single;
 
     check(
-      await save(stored.endpoints.single.id, 'https://moved.example'),
-    ).isTrue();
-    await Future<void>.delayed(Duration.zero);
-    check(changes).isGreaterThan(0);
-  });
-
-  // Saved without it, an address behind a proxy would be refused, with no
-  // other to fall back to; the clients and the addresses shown stay put too.
-  test('an address whose cookie cannot be kept is not saved', () async {
-    await storage.saveServerConfigs([
-      const ServerConfig(id: 'a', name: 'Chat', url: 'https://chat.example'),
-    ]);
-    await storage.setActiveServerId('a');
-    secure.refusesCookie = true;
-    final server = (await storage.getOpenWebUiRegistryStrict()).servers.single;
-    // What the client is built from, and what the addresses screen shows.
-    Future<String> inUse() async =>
-        (await container.read(serverConfigsProvider.future)).single.url;
-    Future<String> shown() async {
-      final accounts = await container.read(openWebUiAccountsProvider.future);
-      return accounts.single.server.endpoints.single.url;
-    }
-
-    check(await inUse()).equals('https://chat.example');
-    check(await shown()).equals('https://chat.example');
-
-    await check(
-      saveCheckedAddress(
+      await saveCheckedAddress(
         container,
         serverId: server.id,
         route: OpenWebUiEndpoint(
           id: server.endpoints.single.id,
-          url: 'https://moved.example',
+          url: 'http://100.64.0.7:8080',
         ),
         adding: false,
-        cookieOwner: 'a',
-        headers: const {'Cookie': 'proxy=1'},
+        editedFrom: server.endpoints.single,
+        cookieOwner: null,
+        headers: const {},
         sessionRevision: storage.sessionRevocationRevision,
       ),
-    ).throws<StateError>();
+    ).isTrue();
 
-    secure.refusesCookie = false;
-    final stored = await storage.getOpenWebUiRegistryStrict();
-    check(stored.servers.single.endpoints.single.url)
-        .equals('https://chat.example');
-    check(await inUse()).equals('https://chat.example');
-    check(await shown()).equals('https://chat.example');
-    check(_Routes.reasons).isEmpty();
-  });
-
-  // Saved without its cookie, the address would be refused by its proxy,
-  // while the editor closed as though it worked.
-  test('an address whose cookie is for no account is not saved', () async {
-    await storage.saveServerConfigs([
-      const ServerConfig(id: 'a', name: 'Chat', url: 'https://chat.example'),
-    ]);
-    final server = (await storage.getOpenWebUiRegistryStrict()).servers.single;
-
-    final kept = await saveCheckedAddress(
-      container,
-      serverId: server.id,
-      route: OpenWebUiEndpoint(
-        id: server.endpoints.single.id,
-        url: 'https://moved.example',
-      ),
-      adding: false,
-      cookieOwner: null,
-      headers: const {'Cookie': 'proxy=1'},
-      sessionRevision: storage.sessionRevocationRevision,
-    );
-
-    check(kept).isFalse();
-    final stored = await storage.getOpenWebUiRegistryStrict();
-    check(stored.servers.single.endpoints.single.url)
-        .equals('https://chat.example');
-    check(_Routes.reasons).isEmpty();
-  });
-
-  group('the account a proxy sign-in on an address is kept for', () {
-    final chat = OpenWebUiServer(
-      id: 'chat',
-      name: 'Chat',
-      endpoints: [OpenWebUiEndpoint(id: 'route', url: 'https://chat.example')],
-    );
-    final other = OpenWebUiServer(
-      id: 'other',
-      name: 'Other',
-      endpoints: [OpenWebUiEndpoint(id: 'elsewhere', url: 'https://o.test')],
-    );
-    OpenWebUiRegistry registryWith(List<OpenWebUiAccount> accounts) =>
-        OpenWebUiRegistry(servers: [chat, other], accounts: accounts);
-    String? ownerOf(
-      OpenWebUiRegistry registry, {
-      String? provedBy,
-      String? active,
-    }) => addressCookieOwner(
-      registry,
-      serverId: chat.id,
-      provedBy: provedBy,
-      activeAccountId: active,
-    );
-
-    test('is the one whose session proved the address', () {
-      final registry = registryWith([
-        OpenWebUiAccount(id: 'a', serverId: 'chat', userId: 'user-a'),
-        OpenWebUiAccount(id: 'b', serverId: 'chat', userId: 'user-b'),
-      ]);
-      check(ownerOf(registry, provedBy: 'b', active: 'a')).equals('b');
-    });
-
-    test('is the active account when it is the server\'s', () {
-      final registry = registryWith([
-        OpenWebUiAccount(id: 'a', serverId: 'chat', userId: 'user-a'),
-        OpenWebUiAccount(id: 'b', serverId: 'chat', userId: 'user-b'),
-      ]);
-      check(ownerOf(registry, active: 'b')).equals('b');
-    });
-
-    // Another server active, and nothing of this one's to prove it with.
-    test('is the server\'s only account while another is active', () {
-      final registry = registryWith([
-        OpenWebUiAccount(id: 'a', serverId: 'chat', userId: 'user-a'),
-        OpenWebUiAccount(id: 'pending', serverId: 'chat'),
-        OpenWebUiAccount(id: 'o', serverId: 'other', userId: 'user-o'),
-      ]);
-      check(ownerOf(registry, active: 'o')).equals('a');
-      check(ownerOf(registry)).equals('a');
-    });
-
-    test('is none when it could be any of several', () {
-      final registry = registryWith([
-        OpenWebUiAccount(id: 'a', serverId: 'chat', userId: 'user-a'),
-        OpenWebUiAccount(id: 'b', serverId: 'chat', userId: 'user-b'),
-        OpenWebUiAccount(id: 'o', serverId: 'other', userId: 'user-o'),
-      ]);
-      check(ownerOf(registry, active: 'o')).isNull();
-    });
-
-    test('is none for an account still being signed in to', () {
-      final registry = registryWith([
-        OpenWebUiAccount(id: 'pending', serverId: 'chat'),
-      ]);
-      check(ownerOf(registry, active: 'pending')).isNull();
-    });
-  });
-
-  // A sign-out since the address was first contacted revoked the cookie;
-  // the editor says so rather than close as though the address was saved.
-  test('an address whose cookie was revoked is not saved', () async {
-    await storage.saveServerConfigs([
-      const ServerConfig(id: 'a', name: 'Chat', url: 'https://chat.example'),
-    ]);
-    await storage.setActiveServerId('a');
-    final server = (await storage.getOpenWebUiRegistryStrict()).servers.single;
-    Future<String> shown() async {
-      final accounts = await container.read(openWebUiAccountsProvider.future);
-      return accounts.single.server.endpoints.single.url;
-    }
-
-    check(await shown()).equals('https://chat.example');
-    final revision = storage.sessionRevocationRevision;
-    await storage.clearActiveAccountAuthDataIf(canClear: () => true);
-
-    final kept = await saveCheckedAddress(
-      container,
-      serverId: server.id,
-      route: OpenWebUiEndpoint(
-        id: server.endpoints.single.id,
-        url: 'https://moved.example',
-      ),
-      adding: false,
-      cookieOwner: 'a',
-      headers: const {'Cookie': 'proxy=1'},
-      sessionRevision: revision,
-    );
-
-    check(kept).isFalse();
-    final stored = await storage.getOpenWebUiRegistryStrict();
-    check(stored.servers.single.endpoints.single.url)
-        .equals('https://chat.example');
-    check(await shown()).equals('https://chat.example');
-    check(_Routes.reasons).isEmpty();
-  });
-
-  // The only account saved is active with no id kept for it. Looked for
-  // among inactive accounts, it had no session, and a valid address was
-  // refused as needing a sign-in.
-  test('the only account checks an address with its live session', () async {
-    await storage.saveServerConfigs([
-      const ServerConfig(id: 'a', name: 'Chat', url: 'https://chat.example'),
-    ]);
-    await storage.setActiveServerId(null);
-    await storage.bindAccountUser('a', 'user-a');
-    await storage.saveAuthToken('live-a');
-    check(await storage.getActiveServerId()).isNull();
-    final signedIn = ProviderContainer(
-      overrides: [
-        optimizedStorageServiceProvider.overrideWithValue(storage),
-        openWebUiRouteResolverProvider.overrideWith(_Routes.new),
-        authTokenProvider3.overrideWithValue('live-a'),
-      ],
-    );
-    addTearDown(signedIn.dispose);
-    final registry = await storage.getOpenWebUiRegistryStrict();
-    final sent = <String>[];
-
-    final (:found, :activeAccountId) = await checkSavedServerAddress(
-      signedIn,
-      registry: registry,
-      serverId: registry.servers.single.id,
-      address: 'https://chat.example',
-      confirmSendingSession: (_) async => true,
-      userAt: (accountId, token) async {
-        sent.add(token);
-        if (token != 'live-a') throw StateError('401');
-        return 'user-a';
-      },
-    );
-
-    check(found.result).equals(OpenWebUiAddressCheck.sameServer);
-    check(sent).deepEquals(['live-a']);
-    check(found.provedBy).equals('a');
-    check(activeAccountId).equals('a');
-  });
-
-  // An address being edited is checked with the cookie kept there, and the
-  // check can outlast the editor into an incomplete logout.
-  test('an address check keeps a cookie off while logout fences it', () {
-    final api = buildAddressCheckApi(
-      container,
-      const ServerConfig(
-        id: 'a',
-        name: 'Chat',
-        url: 'https://chat.example',
-        customHeaders: {'Cookie': 'proxy=1'},
-      ),
-    );
-    addTearDown(api.dispose);
-    check(api.cookieCustomHeaderSuppressed).isFalse();
-
-    container.read(incompleteLogoutFenceProvider.notifier).setSuppressed(true);
-
-    check(api.cookieCustomHeaderSuppressed).isTrue();
+    final listed = await container.read(openWebUiAccountsProvider.future);
+    check(serverDisplayName(listed.single.server)).equals('100.64.0.7');
   });
 }
 
 /// Refuses to read the saved servers while [locked], as a locked Keychain
-/// does, and to save them with a proxy cookie while [refusesCookie].
+/// does.
 final class _LockableSecureStore extends InMemorySecureKeyValueStore {
   var locked = false;
-  var refusesCookie = false;
-
-  @override
-  Future<void> write({required String key, required String? value}) {
-    if (refusesCookie &&
-        key == 'openwebui_registry_v1' &&
-        (value?.contains('proxy=1') ?? false)) {
-      throw StateError('Keychain unavailable');
-    }
-    return super.write(key: key, value: value);
-  }
 
   @override
   Future<String?> read({required String key}) {

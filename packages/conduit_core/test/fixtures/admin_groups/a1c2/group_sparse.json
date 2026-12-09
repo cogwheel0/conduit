@@ -1,0 +1,25 @@
+{
+  "parent_group_id": "a46ed4b9-1403-41a8-82ee-0c97c6109645",
+  "id": "112524b3-1ebd-4737-bd43-0814303afd6b",
+  "user_id": "a73f260b-2b65-4993-8c4b-2bbadbf505ca",
+  "name": "Lamp Room",
+  "description": "Invented for a recorded reply",
+  "data": {
+    "config": {
+      "share": "members"
+    }
+  },
+  "meta": null,
+  "permissions": {
+    "features": {
+      "api_keys": true,
+      "some_future_switch": true
+    },
+    "chat": {
+      "temporary_enforced": true
+    }
+  },
+  "created_at": 1796602820,
+  "updated_at": 1796602820,
+  "member_count": 0
+}

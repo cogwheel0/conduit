@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -29,6 +30,7 @@ final class OpenWebUiDirectCompletionRelay {
     DirectDioFactory? dioFactory,
     DirectHttpClientPool? clientPool,
     this.closeClients = true,
+    this.streamFirstEventTimeout = kDirectStreamFirstEventTimeout,
     this.streamIdleTimeout = kDirectStreamIdleTimeout,
     this.streamMaxDuration = kDirectStreamMaxDuration,
     this.maxStreamBytes = kMaxDirectStreamBytes,
@@ -43,6 +45,7 @@ final class OpenWebUiDirectCompletionRelay {
        _clientPool = clientPool ?? DirectHttpClientPool(),
        _ownsClientPool = clientPool == null {
     validateDirectCompletionStreamLimits(
+      firstEventTimeout: streamFirstEventTimeout,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxBytes: maxStreamBytes,
@@ -68,6 +71,7 @@ final class OpenWebUiDirectCompletionRelay {
   final DirectHttpClientPool _clientPool;
   final bool _ownsClientPool;
   final bool closeClients;
+  final Duration streamFirstEventTimeout;
   final Duration streamIdleTimeout;
   final Duration streamMaxDuration;
   final int maxStreamBytes;
@@ -187,6 +191,7 @@ final class OpenWebUiDirectCompletionRelay {
         clientLease = _clientPool.acquire(profile);
         dio = clientLease.dio;
       }
+      final sinceRequest = clock.stopwatch()..start();
       final response = await dio.post<ResponseBody>(
         'chat/completions',
         cancelToken: transportCancelToken,
@@ -196,7 +201,7 @@ final class OpenWebUiDirectCompletionRelay {
         },
         options: Options(
           responseType: ResponseType.stream,
-          receiveTimeout: streamIdleTimeout,
+          receiveTimeout: streamFirstEventTimeout,
           headers: <String, String>{
             'Accept': request.stream ? 'text/event-stream' : 'application/json',
           },
@@ -214,6 +219,7 @@ final class OpenWebUiDirectCompletionRelay {
         acknowledged = true;
         await _relayRawLines(
           body,
+          firstEventTimeout: _firstWaitLeft(sinceRequest),
           channel: trustedChannel,
           cancelToken: transportCancelToken,
           transportState: transportState,
@@ -224,6 +230,7 @@ final class OpenWebUiDirectCompletionRelay {
       } else {
         final value = await _decodeJson(
           body,
+          firstEventTimeout: _firstWaitLeft(sinceRequest),
           cancelToken: transportCancelToken,
         );
         _acknowledge(acknowledge, value);
@@ -310,8 +317,17 @@ final class OpenWebUiDirectCompletionRelay {
     if (_ownsClientPool) _clientPool.dispose();
   }
 
+  /// What is left of the first-answer wait for a request sent [since] ago.
+  /// No chat run bounds the relay's wait for headers and body together, so
+  /// the body gets only what the headers left of it.
+  Duration _firstWaitLeft(Stopwatch since) {
+    final left = streamFirstEventTimeout - since.elapsed;
+    return left > Duration.zero ? left : const Duration(microseconds: 1);
+  }
+
   Future<void> _relayRawLines(
     ResponseBody body, {
+    required Duration firstEventTimeout,
     required String channel,
     required CancelToken cancelToken,
     required _RelayTransportState transportState,
@@ -325,6 +341,8 @@ final class OpenWebUiDirectCompletionRelay {
     );
     final bytes = directStreamingResponseBytes(
       body,
+      firstEventTimeout: firstEventTimeout,
+      answering: () => transportState.answered,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxBytes: maxStreamBytes,
@@ -363,11 +381,13 @@ final class OpenWebUiDirectCompletionRelay {
 
   Future<Object?> _decodeJson(
     ResponseBody body, {
+    required Duration firstEventTimeout,
     required CancelToken cancelToken,
   }) async {
     final chunks = <int>[];
     final bytes = directStreamingResponseBytes(
       body,
+      firstEventTimeout: firstEventTimeout,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxBytes: maxStreamBytes,
@@ -391,6 +411,9 @@ final class OpenWebUiDirectCompletionRelay {
     budget.addEvent();
     budget.add(line);
     _emit(channel, line);
+    if (!transportState.answered && _relayLineAnswers(line)) {
+      transportState.answered = true;
+    }
     if (_isSuccessfulRelayTerminal(line)) {
       transportState.successfulProtocolTerminal = true;
     }
@@ -431,7 +454,59 @@ final class OpenWebUiDirectCompletionRelayRun {
 final class _RelayTransportState {
   bool successfulProtocolTerminal = false;
   bool completedCleanly = false;
+  bool answered = false;
 }
+
+/// Whether a relayed provider line carries an answer. SSE comments, the
+/// `event`, `id` and `retry` fields, usage and routing frames, and chunks
+/// whose deltas hold no text or tool call do not: some servers send those
+/// long before they answer.
+bool _relayLineAnswers(String line) {
+  final trimmed = line.trim();
+  if (trimmed.startsWith(':') || _sseControlField.hasMatch(trimmed)) {
+    return false;
+  }
+  final data = trimmed.startsWith('data:')
+      ? trimmed.substring('data:'.length).trim()
+      : trimmed;
+  final Object? payload;
+  try {
+    payload = jsonDecode(data);
+  } on FormatException {
+    return true;
+  }
+  if (payload is! Map) return true;
+  final choices = payload['choices'];
+  // Of the frames without choices, only an error answers.
+  if (choices is! List) return payload.containsKey('error');
+  for (final choice in choices) {
+    if (choice is! Map) continue;
+    if (choice['finish_reason'] != null) return true;
+    final delta = choice['delta'];
+    if (delta is! Map) return true;
+    for (final key in const [
+      'content',
+      'reasoning_content',
+      'reasoning',
+      'thinking',
+      'refusal',
+    ]) {
+      if (_relayHasText(delta[key])) return true;
+    }
+    final toolCalls = delta['tool_calls'];
+    if (toolCalls is List && toolCalls.isNotEmpty) return true;
+  }
+  return false;
+}
+
+/// Text, or a list of parts one of which holds text.
+bool _relayHasText(Object? value) => switch (value) {
+  final String text => text.trim().isNotEmpty,
+  final List<Object?> parts => parts.any(
+    (part) => part is Map && _relayHasText(part['text']),
+  ),
+  _ => false,
+};
 
 bool _isSuccessfulRelayTerminal(String line) {
   final trimmed = line.trim();
@@ -439,6 +514,8 @@ bool _isSuccessfulRelayTerminal(String line) {
   if (!trimmed.startsWith('data:')) return false;
   return trimmed.substring('data:'.length).trim() == '[DONE]';
 }
+
+final RegExp _sseControlField = RegExp(r'^(?:event|id|retry)\s*:');
 
 final class _ValidatedRelayRequest {
   const _ValidatedRelayRequest({

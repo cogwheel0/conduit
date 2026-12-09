@@ -1,0 +1,58 @@
+{
+  "summary": {
+    "id": "local:hermes_s4",
+    "title": "Garden notes",
+    "updatedAtMs": 1758413000000,
+    "pinned": false,
+    "archived": false,
+    "tags": [],
+    "shared": false,
+    "readOnly": false,
+    "unread": false,
+    "onDevice": false,
+    "answering": false,
+    "awaitingApproval": false,
+    "menu": {
+      "share": false,
+      "duplicate": false,
+      "move": false,
+      "markUnread": false,
+      "generateTitle": false,
+      "export": false,
+      "tags": false
+    }
+  },
+  "messages": [],
+  "readOnly": false,
+  "abilities": {
+    "fork": false,
+    "openWebUi": false,
+    "export": false,
+    "exportJsonOnly": false,
+    "rollback": false,
+    "merge": false,
+    "branch": false,
+    "deleteMessages": false,
+    "markUnread": false,
+    "generateTitle": false,
+    "share": false,
+    "saveTemporary": false,
+    "compare": false,
+    "stopAnswer": false,
+    "branchFromHere": true,
+    "undoLastTurn": false,
+    "hermesWork": false,
+    "hermesContext": false,
+    "continueResponse": false,
+    "runCode": false,
+    "compact": false
+  },
+  "temporary": false,
+  "tasks": [],
+  "hermes": {
+    "sessionId": "s4",
+    "readOnly": false,
+    "owner": ""
+  },
+  "hasOlder": false
+}

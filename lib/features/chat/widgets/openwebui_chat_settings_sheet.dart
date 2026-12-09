@@ -89,6 +89,9 @@ class _OpenWebUiChatSettingsSheetState
   // the user navigates meanwhile. Core re-checks the account before writing.
   late final Conversation? _conversation;
   late final ChatMutationOwnerToken _owner;
+  // The model whose choices the effort field offers; a saved effort becomes
+  // its own pick too.
+  late final Model? _model;
   late final ChatSettingsForm _form;
   late final Map<String, dynamic> _saved;
   final Map<String, TextEditingController> _controllers = {};
@@ -108,7 +111,7 @@ class _OpenWebUiChatSettingsSheetState
     _saved = _conversation == null
         ? ref.read(pendingOpenWebUiChatSettingsProvider)
         : _conversation.chatParams;
-    final model = ref.read(selectedModelProvider);
+    final model = _model = ref.read(selectedModelProvider);
     final policy = reasoningEffortPolicyForModel(ref.read, model);
     _form = ChatSettingsForm(
       saved: _saved,
@@ -208,6 +211,13 @@ class _OpenWebUiChatSettingsSheetState
       _saving = true;
       _failure = null;
     });
+    final container = ProviderScope.containerOf(context, listen: false);
+    // Decided before the save awaits: the key names the model on the server
+    // the sheet was opened on, not one switched to meanwhile.
+    final model = _model;
+    final pickKey = model == null
+        ? null
+        : localReasoningEffortKeyForModel(ref.read, model);
     try {
       await saveOpenWebUiChatSettings(
         ref,
@@ -216,6 +226,7 @@ class _OpenWebUiChatSettingsSheetState
         set: patch.set,
         remove: patch.remove,
       );
+      await _recordReasoningPick(container, patch, pickKey);
       if (!mounted) return;
       Navigator.of(context).pop();
       ConduitHaptics.success();
@@ -244,6 +255,19 @@ class _OpenWebUiChatSettingsSheetState
       });
     }
   }
+
+  /// The saved reasoning effort becomes the model's own pick too (core's
+  /// [recordChatSettingsReasoningPick]).
+  Future<void> _recordReasoningPick(
+    ProviderContainer container,
+    ChatParamsPatch patch,
+    String? pickKey,
+  ) => recordChatSettingsReasoningPick(
+    container.read,
+    model: _model,
+    patch: patch,
+    pickKey: pickKey,
+  );
 
   @override
   Widget build(BuildContext context) {

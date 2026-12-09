@@ -104,7 +104,9 @@ final class ConduitCarPlayBridge: ConduitBridge {
     isDartHandlerReady = false
     isDartReadinessProbeInFlight = false
     channel = methodChannel
-    probeDartHandlerReadinessIfPossible()
+    if !pendingStarts.isEmpty {
+      probeDartHandlerReadinessIfPossible()
+    }
   }
 
   func startVoiceConversation(

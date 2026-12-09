@@ -63,10 +63,21 @@ class ChatMergeResult {
 /// rows diverge from the server and so need a push (REQ 4). Lives here so the
 /// DAO and `PullSync` share one type without a drift import in this library.
 class ChatMergeWriteResult {
-  const ChatMergeWriteResult({required this.outcome, required this.mustPush});
+  const ChatMergeWriteResult({
+    required this.outcome,
+    required this.mustPush,
+    this.staleRead = false,
+  });
 
   final MergeOutcome outcome;
   final bool mustPush;
+
+  /// The server's copy was older than the base -- read before a push of the
+  /// chat landed -- so none of it was stored: not its rows, nor the tags,
+  /// share link and model list beside them, which may since have changed on
+  /// the server without moving its `updated_at`. The chat wants reading
+  /// again.
+  final bool staleRead;
 }
 
 /// Three-way merge of [server] against [local] given merge base [base]
@@ -140,7 +151,7 @@ ChatMergeResult mergeChat({
   // local rows wholesale with the server blob.
   if (!dirty) {
     return ChatMergeResult(
-      merged: server,
+      merged: withAnswersFinishedHere(server, local.messages),
       mustPush: false,
       outcome: MergeOutcome.fastForward,
       newServerUpdatedAt: serverUpdatedAt,
@@ -189,12 +200,17 @@ ChatMergeResult _threeWay({
   for (final localMsg in local.messages) {
     final id = localMsg.id;
     if (dirtyMessageIds.contains(id)) {
-      // Dirty local always wins (both-sides or local-only-new).
-      survivors.add(localMsg);
+      // Dirty local always wins (both-sides or local-only-new), keeping a
+      // compaction summary the server wrote on it since.
+      survivors.add(_withServerSummary(localMsg, serverById[id]));
       survivingDirtyIds.add(id);
-    } else if (serverById.containsKey(id)) {
+    } else if (serverById[id] case final serverMsg?) {
       // Clean and present on server: server wins.
-      survivors.add(serverById[id]!);
+      survivors.add(
+        _keepsAnswerFinishedHere(localMsg, serverMsg)
+            ? answerAt(localMsg, serverMsg)
+            : serverMsg,
+      );
     }
     // else: clean, local-only → remotely deleted → drop.
   }
@@ -217,12 +233,19 @@ ChatMergeResult _threeWay({
     for (final m in local.messages) m.id: m.parentId,
     for (final m in server.messages) m.id: m.parentId,
   };
-  final survivorIds0 = {for (final m in survivors) m.id};
+  // A copy with no history holds its messages in its top-level list, the
+  // parents a turn sent there names until a push writes them a history. One
+  // whose parent left that list keeps the id: it is read, and pushed, under
+  // the list's last entry (ChatRows.withHistoryFromMessagesList), not as a
+  // first message.
+  final listIds = server.messagesListIds;
+  final survivorIds0 = {for (final m in survivors) m.id, ...listIds};
   final reattached = <MessageRowData>[
     for (final m in survivors)
       _withParent(
         m,
-        _nearestSurvivingAncestor(m.parentId, originalParentOf, survivorIds0),
+        _nearestSurvivingAncestor(m.parentId, originalParentOf, survivorIds0) ??
+            (listIds.isEmpty ? null : m.parentId),
       ),
   ];
 
@@ -238,7 +261,7 @@ ChatMergeResult _threeWay({
   // round-trips payload verbatim, so a stale childrenIds inside a surviving
   // payload would otherwise be wrong after an add/drop.
   final merged = <MessageRowData>[
-    for (final m in reindexed) _withDerivedChildren(m, reindexed),
+    for (final m in reindexed) withDerivedChildren(m, reindexed),
   ];
 
   // (c) currentMessageId — local if any local message is dirty or the user
@@ -323,6 +346,88 @@ ChatMergeResult _threeWay({
   );
 }
 
+/// [server] with each answer in [local] that [_keepsAnswerFinishedHere] keeps
+/// over the server's copy of it; [server] itself when there is none, so a
+/// clean chat still takes the server's rows wholesale.
+ChatRows withAnswersFinishedHere(
+  ChatRows server,
+  Iterable<MessageRowData> local,
+) {
+  final localById = {for (final m in local) m.id: m};
+  var kept = false;
+  final messages = <MessageRowData>[];
+  for (final message in server.messages) {
+    final mine = localById[message.id];
+    if (mine != null && _keepsAnswerFinishedHere(mine, message)) {
+      messages.add(answerAt(mine, message));
+      kept = true;
+    } else {
+      messages.add(message);
+    }
+  }
+  if (!kept) return server;
+  return ChatRows(
+    chat: server.chat,
+    messages: messages,
+    unmappableMessages: server.unmappableMessages,
+    unmappableMessageOrder: server.unmappableMessageOrder,
+    blobHadTitle: server.blobHadTitle,
+    blobTitleValue: server.blobTitleValue,
+    blobHadHistory: server.blobHadHistory,
+    historyHadMessages: server.historyHadMessages,
+    historyHadCurrentId: server.historyHadCurrentId,
+    historyExtra: server.historyExtra,
+  );
+}
+
+/// Whether [local], an answer this device has finished with text, is kept
+/// over [server], the server's copy of it, which is unfinished and empty.
+///
+/// Open WebUI saves an answer that way as its task starts, and saves it again
+/// only once the task ends. A Stop the server never took (conduitd's client cut
+/// at quit, the server out of reach) keeps its answers here alone, and a task
+/// that then died leaves that copy for good: taking it would lose the text.
+/// Any other copy still replaces the answer, a running one with text (another
+/// device continuing it, say) as much as a finished one.
+bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
+    local.role == 'assistant' &&
+    local.payload['done'] == true &&
+    local.content.isNotEmpty &&
+    server.payload['done'] != true &&
+    server.content.isEmpty;
+
+/// The payload keys that place a message in the graph.
+const _graphKeys = {'parentId', 'childrenIds', 'timestamp'};
+
+/// [copy]'s answer, its text and state, where [place] has it in the graph:
+/// [place]'s parent, children and order, a graph key [place] leaves out
+/// included.
+///
+/// When one copy of an answer is taken over another, the tree being written
+/// decides where it sits. A pull writes the server's tree, so an answer kept
+/// from this device goes where the server has it; a push writes this device's
+/// tree, so the server's answer goes where this device has it, with a
+/// follow-up sent here since under it. The other side's children are never
+/// added: they are not in the tree being written, so naming them would leave
+/// an id that points nowhere.
+MessageRowData answerAt(MessageRowData copy, MessageRowData place) =>
+    MessageRowData(
+      id: place.id,
+      chatId: place.chatId,
+      parentId: place.parentId,
+      role: copy.role,
+      content: copy.content,
+      model: copy.model ?? place.model,
+      createdAt: place.createdAt,
+      orderIndex: place.orderIndex,
+      payload: <String, dynamic>{
+        for (final entry in copy.payload.entries)
+          if (!_graphKeys.contains(entry.key)) entry.key: entry.value,
+        for (final key in _graphKeys)
+          if (place.payload.containsKey(key)) key: place.payload[key],
+      },
+    );
+
 /// Walks up [parentOf] from [parentId] to the nearest id in [survivors],
 /// returning null when the chain reaches the root or a dropped ancestor with
 /// no surviving forebear. Cycle-guarded.
@@ -377,7 +482,7 @@ MessageRowData _withOrderIndex(MessageRowData message, int orderIndex) {
 /// Returns [message] with `payload['childrenIds']` rewritten to the derived
 /// child id list among [all] (§7.4). The payload map is copied so the input
 /// rows are never mutated (purity).
-MessageRowData _withDerivedChildren(
+MessageRowData withDerivedChildren(
   MessageRowData message,
   List<MessageRowData> all,
 ) {
@@ -428,4 +533,29 @@ String? _deepestLeaf(List<MessageRowData> messages) {
     if (next == null) return current.id;
     current = next;
   }
+}
+
+/// [local] with [server]'s `contextSummary` when [local] has none: Open
+/// WebUI writes a compaction's summary onto a message, and a push of a copy
+/// without it would drop it on the server.
+MessageRowData _withServerSummary(
+  MessageRowData local,
+  MessageRowData? server,
+) {
+  const key = 'contextSummary';
+  final summary = server?.payload[key];
+  if (summary is! String || summary.isEmpty || local.payload[key] is String) {
+    return local;
+  }
+  return MessageRowData(
+    id: local.id,
+    chatId: local.chatId,
+    parentId: local.parentId,
+    role: local.role,
+    content: local.content,
+    model: local.model,
+    createdAt: local.createdAt,
+    orderIndex: local.orderIndex,
+    payload: <String, dynamic>{...local.payload, key: summary},
+  );
 }

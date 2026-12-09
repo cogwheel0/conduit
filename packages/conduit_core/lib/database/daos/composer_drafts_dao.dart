@@ -1,0 +1,161 @@
+import 'package:drift/drift.dart';
+
+import '../app_database.dart';
+import '../tables/composer_drafts.dart';
+
+part 'composer_drafts_dao.g.dart';
+
+@DriftAccessor(tables: [ComposerDrafts])
+class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
+    with _$ComposerDraftsDaoMixin {
+  ComposerDraftsDao(super.db);
+
+  /// The scope of words the sync gave back to a chat's draft (the question
+  /// of a queued turn the server's copy of the chat could not keep), kept
+  /// apart from the `chat` row a composer reads and writes. Nothing shows
+  /// them yet: they wait in storage, following their chat.
+  static const String recoveredChatScope = 'chatRecovered';
+
+  /// Keeps [words] for chat [chatId]'s draft, below any kept before; a chat
+  /// gone or deleted takes none ([StateError]).
+  Future<void> appendRecovered(String chatId, String words) =>
+      attachedDatabase.transaction(() async {
+        final resolved = await resolveChatId('chat', chatId);
+        final chat = await attachedDatabase.chatsDao.getChat(resolved);
+        if (chat == null || chat.deleted) {
+          throw StateError('The chat is no longer available for draft edits');
+        }
+        final kept = await _readExact(recoveredChatScope, resolved);
+        await into(composerDrafts).insertOnConflictUpdate(
+          ComposerDraftsCompanion.insert(
+            scope: recoveredChatScope,
+            chatId: resolved,
+            // Trimmed once, as kept; what waits is never trimmed again.
+            content: _below(kept?.content, words.trimRight()),
+            updatedAt: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+      });
+
+  /// The words given back to chat [chatId]'s draft that wait, if any.
+  Future<String?> readRecovered(String chatId) =>
+      attachedDatabase.transaction(() async {
+        final resolved = await resolveChatId('chat', chatId);
+        return (await _readExact(recoveredChatScope, resolved))?.content;
+      });
+
+  /// Waiting words [above] with [words] kept after them, [above] as it is.
+  static String _below(String? above, String words) =>
+      above == null || above.isEmpty ? words : '$above\n\n$words';
+
+  Future<void> _deleteExact(String scope, String chatId) => (delete(
+    composerDrafts,
+  )..where((row) => row.scope.equals(scope) & row.chatId.equals(chatId))).go();
+
+  Future<ComposerDraft?> readDraft(String scope, String chatId) =>
+      attachedDatabase.transaction(() async {
+        final resolved = await resolveChatId(scope, chatId);
+        return _readExact(scope, resolved);
+      });
+
+  Future<String> resolveChatId(String scope, String chatId) async {
+    if (scope != 'chat') return chatId;
+    var current = chatId;
+    final seen = <String>{};
+    while (seen.add(current)) {
+      final next = await attachedDatabase.syncMetaDao.getChatRemapTarget(
+        current,
+      );
+      if (next == null) return current;
+      current = next;
+    }
+    throw StateError('Invalid chat draft ownership');
+  }
+
+  Future<ComposerDraft?> _readExact(String scope, String chatId) =>
+      (select(composerDrafts)..where(
+            (row) => row.scope.equals(scope) & row.chatId.equals(chatId),
+          ))
+          .getSingleOrNull();
+
+  Future<void> saveDraft({
+    required String scope,
+    required String chatId,
+    required String content,
+    required int updatedAt,
+  }) => attachedDatabase.transaction(() async {
+    final resolved = await resolveChatId(scope, chatId);
+    if (scope == 'chat' && content.isNotEmpty) {
+      final chat = await attachedDatabase.chatsDao.getChat(resolved);
+      if (chat == null || chat.deleted) {
+        throw StateError('The chat is no longer available for draft edits');
+      }
+    }
+    if (content.isEmpty) {
+      await (delete(composerDrafts)..where(
+            (row) => row.scope.equals(scope) & row.chatId.equals(resolved),
+          ))
+          .go();
+      return;
+    }
+    await into(composerDrafts).insertOnConflictUpdate(
+      ComposerDraftsCompanion.insert(
+        scope: scope,
+        chatId: resolved,
+        content: content,
+        updatedAt: updatedAt,
+      ),
+    );
+  });
+
+  Future<void> deleteChatDraft(String chatId) => deleteDraft('chat', chatId);
+
+  Future<void> deleteDraft(String scope, String chatId) => attachedDatabase.transaction(() async {
+    final resolved = await resolveChatId(scope, chatId);
+    await attachedDatabase.composerRecordingsDao.discardChat(scope, resolved);
+    await (delete(composerDrafts)..where(
+      (row) => row.scope.equals(scope) & row.chatId.equals(resolved),
+    )).go();
+    if (scope == 'chat') await _deleteExact(recoveredChatScope, resolved);
+  });
+
+  /// Runs inside the owning remap's transaction. Keep the newest input if
+  /// a crash-recovered server identity already has a draft.
+  Future<void> remapDraft(String scope, String localId, String serverId) async {
+    await attachedDatabase.composerRecordingsDao.remap(
+      scope,
+      localId,
+      serverId,
+    );
+    if (scope == 'chat') {
+      final recovered = await _readExact(recoveredChatScope, localId);
+      if (recovered != null) {
+        final there = await _readExact(recoveredChatScope, serverId);
+        await into(composerDrafts).insertOnConflictUpdate(
+          ComposerDraftsCompanion.insert(
+            scope: recoveredChatScope,
+            chatId: serverId,
+            content: _below(there?.content, recovered.content),
+            updatedAt: recovered.updatedAt,
+          ),
+        );
+        await _deleteExact(recoveredChatScope, localId);
+      }
+    }
+    final source = await _readExact(scope, localId);
+    if (source == null) return;
+    final destination = await _readExact(scope, serverId);
+    if (destination == null || source.updatedAt >= destination.updatedAt) {
+      await saveDraft(
+        scope: scope,
+        chatId: serverId,
+        content: source.content,
+        updatedAt: source.updatedAt,
+      );
+    }
+    await (delete(
+          composerDrafts,
+        )..where((row) => row.scope.equals(scope) & row.chatId.equals(localId)))
+        .go();
+  }
+}

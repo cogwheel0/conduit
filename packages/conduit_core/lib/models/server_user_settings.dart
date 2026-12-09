@@ -6,6 +6,7 @@ class ServerUserSettings {
   const ServerUserSettings({
     this.systemPrompt,
     this.memoryEnabled = false,
+    this.memorySetting,
     this.defaultModelIds = const <String>[],
     this.pinnedModelIds = const <String>[],
     this.reasoningEffort,
@@ -16,13 +17,18 @@ class ServerUserSettings {
 
   final String? systemPrompt;
   final bool memoryEnabled;
+
+  /// The Memory setting these settings hold (see [memorySettingIn]); null
+  /// when [memoryEnabled] is the server's default.
+  final bool? memorySetting;
   final List<String> defaultModelIds;
   final List<String> pinnedModelIds;
   final String? reasoningEffort;
 
-  /// Open WebUI notification preferences. Stored at the top level of the user
-  /// settings object (not nested under `ui`). Null means the server has no
-  /// stored value yet, so the client default applies.
+  /// Open WebUI notification preferences, kept under `ui` as the web client
+  /// keeps them. Earlier Conduit builds wrote them at the top level, where
+  /// nothing else reads them; that copy counts only when `ui` has none. Null
+  /// means the server has no stored value yet, so the client default applies.
   final bool? notificationEnabled;
   final bool? notificationSound;
   final bool? notificationSoundAlways;
@@ -31,27 +37,41 @@ class ServerUserSettings {
   String? get defaultModelId =>
       defaultModelIds.isEmpty ? null : defaultModelIds.first;
 
-  factory ServerUserSettings.fromJson(Map<String, dynamic> json) {
+  /// [memoryDefault] is what memory is when [json] holds no Memory setting
+  /// (see [memorySettingIn]).
+  factory ServerUserSettings.fromJson(
+    Map<String, dynamic> json, {
+    bool memoryDefault = false,
+  }) {
     final ui = _coerceJsonMap(json['ui']);
-    final uiSystem = _normalizeString(ui?['system']);
-    final rootSystem = _normalizeString(json['system']);
+    final uiSystem = normalizeServerSettingText(ui?['system']);
+    final rootSystem = normalizeServerSettingText(json['system']);
     final params = _coerceJsonMap(json['params']);
+    final memorySetting = memorySettingIn(json);
 
     return ServerUserSettings(
       systemPrompt: uiSystem ?? rootSystem,
-      memoryEnabled: _coerceBool(ui?['memory']) ?? false,
+      memoryEnabled: memorySetting ?? memoryDefault,
+      memorySetting: memorySetting,
       defaultModelIds: _coerceStringList(ui?['models']),
       pinnedModelIds: _coerceUniqueStringList(ui?['pinnedModels']),
-      reasoningEffort: _normalizeString(params?['reasoning_effort']),
-      notificationEnabled: _coerceBool(json['notificationEnabled']),
-      notificationSound: _coerceBool(json['notificationSound']),
-      notificationSoundAlways: _coerceBool(json['notificationSoundAlways']),
+      reasoningEffort: normalizeServerSettingText(params?['reasoning_effort']),
+      notificationEnabled:
+          _coerceBool(ui?['notificationEnabled']) ??
+          _coerceBool(json['notificationEnabled']),
+      notificationSound:
+          _coerceBool(ui?['notificationSound']) ??
+          _coerceBool(json['notificationSound']),
+      notificationSoundAlways:
+          _coerceBool(ui?['notificationSoundAlways']) ??
+          _coerceBool(json['notificationSoundAlways']),
     );
   }
 
   ServerUserSettings copyWith({
     Object? systemPrompt = _serverUserSettingsUnset,
     bool? memoryEnabled,
+    bool? memorySetting,
     List<String>? defaultModelIds,
     List<String>? pinnedModelIds,
     Object? reasoningEffort = _serverUserSettingsUnset,
@@ -64,6 +84,7 @@ class ServerUserSettings {
           ? this.systemPrompt
           : systemPrompt as String?,
       memoryEnabled: memoryEnabled ?? this.memoryEnabled,
+      memorySetting: memorySetting ?? this.memorySetting,
       defaultModelIds: defaultModelIds ?? this.defaultModelIds,
       pinnedModelIds: pinnedModelIds ?? this.pinnedModelIds,
       reasoningEffort: reasoningEffort == _serverUserSettingsUnset
@@ -79,6 +100,13 @@ class ServerUserSettings {
 
 const Object _serverUserSettingsUnset = Object();
 
+/// The Memory setting in [settings], as `/api/v1/users/user/settings` gives
+/// them (the account's own, else one the server's Interface defaults hold),
+/// or null when there is none: Open WebUI's web client then follows the
+/// server's default.
+bool? memorySettingIn(Map<String, dynamic>? settings) =>
+    _coerceBool(_coerceJsonMap(settings?['ui'])?['memory']);
+
 Map<String, dynamic>? _coerceJsonMap(dynamic value) {
   if (value is Map<String, dynamic>) {
     return value;
@@ -89,7 +117,9 @@ Map<String, dynamic>? _coerceJsonMap(dynamic value) {
   return null;
 }
 
-String? _normalizeString(dynamic value) {
+/// A text setting (the system prompt, the reasoning effort) as it is saved
+/// and read: trimmed, and null when empty or not text.
+String? normalizeServerSettingText(Object? value) {
   if (value is! String) {
     return null;
   }

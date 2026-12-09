@@ -7,6 +7,8 @@ import 'package:conduit/features/workspace/providers/workspace_capabilities_prov
 import 'package:conduit/features/workspace/widgets/resource_sharing_sheet.dart';
 import 'package:conduit/features/workspace/widgets/workspace_access_grants.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
@@ -25,6 +27,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../../support/native_platform_views.dart';
 
 const _server = ServerConfig(
   id: 'test-server',
@@ -76,6 +80,9 @@ final class _Server implements HttpClientAdapter {
   /// Rows the server keeps of what it receives, to model filtering.
   List<Map<String, dynamic>> Function(List<Map<String, dynamic>> given)? filter;
 
+  /// The share link the server holds for a chat it is asked for.
+  String? chatShareId;
+
   Map<String, dynamic> _detail(String id) => {
     'id': id,
     'user_id': 'creator',
@@ -83,6 +90,7 @@ final class _Server implements HttpClientAdapter {
     'title': 'Resource',
     'write_access': writeAccess,
     'access_grants': grants,
+    'share_id': ?chatShareId,
   };
 
   @override
@@ -208,8 +216,9 @@ void main() {
         child: MaterialApp(
           // The native iOS sheet is presented by a package that uses Flutter's
           // own Material route, which looks for Flutter's localizations.
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => LegacyDesignCompatibility(child: child!),
           home: Scaffold(
             body: Consumer(
               builder: (context, ref, _) => TextButton(
@@ -352,7 +361,7 @@ void main() {
     await tester.pumpAndSettle();
     final everyone = tester.widget<PopupMenuItem<int>>(
       find.ancestor(
-        of: find.text('Everyone on this server').last,
+        of: find.text('Everyone on This Server').last,
         matching: find.byType(PopupMenuItem<int>),
       ),
     );
@@ -423,7 +432,7 @@ void main() {
     expect(find.text('Trip plan'), findsOneWidget);
     expect(find.text('Bob Builder'), findsOneWidget);
     expect(find.text('bob@example.com'), findsOneWidget);
-    expect(find.text('Unknown person'), findsOneWidget);
+    expect(find.text('Unknown Person'), findsOneWidget);
     expect(find.textContaining('ghost'), findsNothing);
     final lookups = [
       for (final r in server.requests)
@@ -562,6 +571,7 @@ void main() {
           showKeyboard(tester, up: false);
           addTearDown(tester.view.reset);
           if (native) {
+            stubNativePlatformViews();
             PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
             PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
             PlatformUiCapabilities.debugNativeIOS26Override = true;
@@ -667,6 +677,8 @@ void main() {
             _row('user', 'bob', 'read'),
             _row('user', 'u33', 'read'),
           ]);
+          // Complete the saved-feedback banner's native-view availability probe.
+          await tester.pump(const Duration(milliseconds: 500));
         },
       );
     }
@@ -714,9 +726,9 @@ void main() {
     }
 
     const labels = {
-      ResourceAudience.private: 'Only people added',
-      ResourceAudience.public: 'Everyone on this server',
-      ResourceAudience.open: 'Anyone with the link',
+      ResourceAudience.private: 'Only People Added',
+      ResourceAudience.public: 'Everyone on This Server',
+      ResourceAudience.open: 'Anyone with the Link',
     };
 
     ResourceAudience shown(WidgetTester tester) => labels.entries
@@ -968,8 +980,8 @@ void main() {
 
       await tester.tap(find.byKey(const Key('workspace-access-general')));
       await tester.pumpAndSettle();
-      expect(find.text('Everyone on this server'), findsOneWidget);
-      expect(find.text('Anyone with the link'), findsNothing);
+      expect(find.text('Everyone on This Server'), findsOneWidget);
+      expect(find.text('Anyone with the Link'), findsNothing);
     });
   });
 
@@ -983,6 +995,9 @@ void main() {
     );
 
     Future<void> openChatShare(WidgetTester tester) async {
+      // The sheet asks the server for the chat's link before it offers
+      // anything.
+      server.chatShareId = conversation.shareId;
       await pumpOpener(
         tester,
         onOpen: (context, ref) => showModalBottomSheet<void>(
@@ -1006,7 +1021,11 @@ void main() {
         await tester.tap(find.byKey(const Key('chat-share-audience')));
         await tester.pumpAndSettle();
 
-        expect(server.reads, ['/api/v1/chats/shared/chat-original/access']);
+        // The sheet's own lookup of the chat's link, then its access.
+        expect(server.reads, [
+          '/api/v1/chats/chat-original',
+          '/api/v1/chats/shared/chat-original/access',
+        ]);
         expect(
           server.requests.any((r) => r.path.contains('share-link-9')),
           isFalse,

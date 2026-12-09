@@ -6,15 +6,18 @@ import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 import 'package:conduit_core/services/api_service.dart';
 
 import 'package:conduit_core/utils/json_normalization.dart';
 
 import '../models/terminal_models.dart';
+import 'terminal_port_preview.dart';
 
 /// The first frame on a terminal's socket: the credential, and for Open
-/// WebUI's own terminals the saved chat the session belongs to.
+/// WebUI's own terminals the saved chat the session belongs to and the model
+/// a terminal made per model is used for.
 Map<String, dynamic> buildTerminalWebSocketAuthPayload(
   TerminalServerInfo server, {
   required String token,
@@ -24,7 +27,64 @@ Map<String, dynamic> buildTerminalWebSocketAuthPayload(
   'token': token,
   if (server.isSystem && isSavedTerminalChatScopeId(sessionScopeId))
     'chat_id': sessionScopeId,
+  if (server.isSystem) 'model_id': ?server.modelId,
 };
+
+/// What a client sends on a terminal's events socket after the auth frame:
+/// watch [path] for file changes and, with [ports], report the listening
+/// ports. Sending it again replaces the subscription.
+Map<String, dynamic> buildTerminalEventsSubscribePayload({
+  String? path,
+  bool ports = false,
+}) => <String, dynamic>{
+  'type': 'subscribe',
+  'path': ?path,
+  if (ports) 'ports': true,
+};
+
+/// Reads one frame from a terminal's events socket, or null for a frame that
+/// is not an event this app uses.
+TerminalEvent? parseTerminalEvent(Object? frame) {
+  Object? decoded = frame;
+  if (frame is List<int>) {
+    decoded = utf8.decode(frame, allowMalformed: true);
+  }
+  if (decoded is String) {
+    try {
+      decoded = jsonDecode(decoded);
+    } on FormatException {
+      return null;
+    }
+  }
+  if (decoded is! Map) return null;
+  return switch (decoded['type']) {
+    'fs:ready' || 'fs:change' => const TerminalFilesChanged(),
+    'ports:change' => TerminalPortsChanged(
+      _parseListeningPorts(decoded['ports']),
+    ),
+    _ => null,
+  };
+}
+
+List<TerminalListeningPort> _parseListeningPorts(Object? rawPorts) {
+  if (rawPorts is! List) {
+    return const <TerminalListeningPort>[];
+  }
+
+  return rawPorts
+      .map((rawPort) {
+        final port = _coerceStringKeyedMap(rawPort);
+        final parsedPort = int.tryParse(port['port']?.toString() ?? '') ?? 0;
+        final parsedPid = int.tryParse(port['pid']?.toString() ?? '');
+        return TerminalListeningPort(
+          port: parsedPort,
+          pid: parsedPid,
+          process: _stringValue(port['process']),
+        );
+      })
+      .where((port) => port.port > 0)
+      .toList(growable: false);
+}
 
 String _trimTrailingSlashes(String value) {
   return value.replaceFirst(RegExp(r'/+$'), '');
@@ -114,15 +174,20 @@ bool _isConfigEnabled(Map<String, dynamic> server) {
   return true;
 }
 
+/// [value] is a terminal's `contexts` (Open WebUI 0.13.3 and older), and
+/// [scope] the scope of a terminal template (0.13.4 and later), where a
+/// `chat` scope gives each saved chat its own machine.
 ({bool available, bool requiresSavedChat}) parseTerminalChatContextForTest(
-  Object? value,
-) {
+  Object? value, {
+  Object? scope,
+}) {
   final contexts = _coerceStringKeyedMap(value);
   final chatContext = contexts['chat'];
   final chatConfig = _coerceStringKeyedMap(chatContext);
   return (
     available: chatContext != false,
-    requiresSavedChat: chatConfig['context_id']?.toString() == 'chat_id',
+    requiresSavedChat:
+        chatConfig['context_id']?.toString() == 'chat_id' || scope == 'chat',
   );
 }
 
@@ -173,11 +238,15 @@ String parentTerminalPath(String value) {
 
 String _buildSystemTerminalProxyBaseUrl(
   String apiBaseUrl,
+  String systemRoot,
   String systemServerId,
 ) {
   final base = _trimTrailingSlashes(apiBaseUrl);
-  return '$base/api/v1/terminals/$systemServerId';
+  return '$base$systemRoot/$systemServerId';
 }
+
+const _terminalsRoot = '/api/v1/terminals';
+const _machinesRoot = '/api/v1/machines';
 
 String _toWebSocketBaseUrl(String baseUrl) {
   final trimmed = _trimTrailingSlashes(baseUrl);
@@ -251,9 +320,14 @@ Map<String, dynamic> _applyDirectTerminalSelection(
 @visibleForTesting
 String buildSystemTerminalProxyBaseUrlForTest(
   String apiBaseUrl,
-  String systemServerId,
-) {
-  return _buildSystemTerminalProxyBaseUrl(apiBaseUrl, systemServerId);
+  String systemServerId, {
+  String systemRoot = _terminalsRoot,
+}) {
+  return _buildSystemTerminalProxyBaseUrl(
+    apiBaseUrl,
+    systemRoot,
+    systemServerId,
+  );
 }
 
 @visibleForTesting
@@ -280,6 +354,41 @@ class TerminalService {
   TerminalService(this.api);
 
   final ApiService api;
+
+  /// Uses the selected terminal's existing credentials and chat context for
+  /// Computer endpoints, including personal connections and server proxies.
+  Future<Response<dynamic>> requestComputer(
+    TerminalServerInfo server,
+    String path, {
+    required String sessionScopeId,
+    String method = 'GET',
+    Object? data,
+    Map<String, dynamic>? queryParameters,
+    ResponseType? responseType,
+  }) {
+    final scope = isSavedTerminalChatScopeId(sessionScopeId)
+        ? sessionScopeId
+        : null;
+    return server.isSystem
+        ? _requestSystem(
+            server,
+            '${server.systemRoot}/${Uri.encodeComponent(server.systemServerId!)}/$path',
+            method: method,
+            data: data,
+            queryParameters: queryParameters,
+            responseType: responseType,
+            sessionScopeId: scope,
+          )
+        : _requestDirect(
+            server,
+            '/$path',
+            method: method,
+            data: data,
+            queryParameters: queryParameters,
+            responseType: responseType,
+            sessionScopeId: scope,
+          );
+  }
 
   String get _apiBaseUrl => _trimTrailingSlashes(api.baseUrl);
 
@@ -331,12 +440,31 @@ class TerminalService {
   }
 
   Future<List<TerminalServerInfo>> getSystemTerminalServers() async {
-    final response = await api.dio.get('/api/v1/terminals/');
-    final data = response.data;
-    if (data is! List) {
-      return const <TerminalServerInfo>[];
+    final machines = await api.servesMachines();
+    // An unknown version tries both. A missing route can answer with the web
+    // client's page rather than an error, so only a list counts.
+    final roots = [
+      if (machines != false) _machinesRoot,
+      if (machines != true) _terminalsRoot,
+    ];
+    for (final root in roots) {
+      final Response<dynamic> response;
+      try {
+        response = await api.dio.get('$root/');
+      } on DioException {
+        if (root == roots.last) rethrow;
+        continue;
+      }
+      final data = response.data;
+      if (data is List) return _parseSystemTerminalServers(data, root);
     }
+    return const <TerminalServerInfo>[];
+  }
 
+  List<TerminalServerInfo> _parseSystemTerminalServers(
+    List<dynamic> data,
+    String root,
+  ) {
     final parsed = <TerminalServerInfo>[];
     for (final rawServer in data) {
       final server = _coerceStringKeyedMap(rawServer);
@@ -344,20 +472,25 @@ class TerminalService {
       if (systemId.isEmpty) {
         continue;
       }
-      final chatContext = parseTerminalChatContextForTest(server['contexts']);
+      final chatContext = parseTerminalChatContextForTest(
+        server['contexts'],
+        scope: server['scope'],
+      );
 
       parsed.add(
         TerminalServerInfo(
           kind: TerminalServerKind.system,
           selectionId: systemId,
           systemServerId: systemId,
+          systemRoot: root,
           baseUrl: Uri.parse(
-            _buildSystemTerminalProxyBaseUrl(_apiBaseUrl, systemId),
+            _buildSystemTerminalProxyBaseUrl(_apiBaseUrl, root, systemId),
           ),
           name: _stringValue(server['name']),
           raw: server,
           chatContextAvailable: chatContext.available,
           requiresSavedChatContext: chatContext.requiresSavedChat,
+          requiresModelContext: server['scope'] == 'model',
         ),
       );
     }
@@ -387,19 +520,26 @@ class TerminalService {
         settings,
         selectedSelectionId,
       );
-      await api.updateUserSettings(updatedSettings, authSnapshot: authSnapshot);
+      await api.updateUserSettings(
+        updatedSettings,
+        edited: settings,
+        authSnapshot: authSnapshot,
+      );
       return updatedSettings;
     });
   }
 
-  Future<bool> isTerminalFeatureEnabled(
+  /// What [server] reports it can do. A server that cannot be asked counts
+  /// as one with a terminal and nothing newer.
+  Future<TerminalServerFeatures> getFeatures(
     TerminalServerInfo server, {
     String? sessionScopeId,
   }) async {
     try {
       final response = server.isSystem
           ? await _requestSystem(
-              '/api/v1/terminals/${server.systemServerId}/api/config',
+              server,
+              '${server.systemRoot}/${server.systemServerId}/api/config',
               sessionScopeId: sessionScopeId,
             )
           : await _requestDirect(
@@ -410,10 +550,15 @@ class TerminalService {
       final data = _coerceStringKeyedMap(response.data);
       final features = data['features'];
       if (features is Map) {
-        return _coerceBool(features['terminal'], fallback: true);
+        return TerminalServerFeatures(
+          terminal: _coerceBool(features['terminal'], fallback: true),
+          // Only a literal true: a missing or odd value is an older server.
+          events: features['events'] == true,
+          browser: features['browser'] == true,
+        );
       }
     } catch (_) {}
-    return true;
+    return const TerminalServerFeatures();
   }
 
   Future<TerminalSessionInfo> createSession(
@@ -422,7 +567,8 @@ class TerminalService {
   }) async {
     final response = server.isSystem
         ? await _requestSystem(
-            '/api/v1/terminals/${server.systemServerId}/api/terminals',
+            server,
+            '${server.systemRoot}/${server.systemServerId}/api/terminals',
             method: 'POST',
             sessionScopeId: sessionScopeId,
           )
@@ -452,10 +598,56 @@ class TerminalService {
     );
     if (server.isSystem) {
       return Uri.parse(
-        '$wsBase/api/v1/terminals/${server.systemServerId}/api/terminals/$sessionId',
+        '$wsBase${server.systemRoot}/${server.systemServerId}/api/terminals/$sessionId',
       );
     }
     return Uri.parse('$wsBase/api/terminals/$sessionId');
+  }
+
+  /// The events socket: Open Terminal's `/events`, which Open WebUI 0.13
+  /// relays for its own terminals.
+  Uri buildEventsWebSocketUri(TerminalServerInfo server) {
+    if (server.isSystem) {
+      return Uri.parse(
+        '${_toWebSocketBaseUrl(_apiBaseUrl)}'
+        '${server.systemRoot}/${server.systemServerId}/events',
+      );
+    }
+    final base = _toWebSocketBaseUrl(server.baseUrl.toString());
+    return Uri.parse('$base/events');
+  }
+
+  /// The cookies of a sign-in proxy in front of Open WebUI, which every
+  /// request to it carries, for a preview of one of its own terminals; empty
+  /// for a direct terminal. Open WebUI's own cookies, its account token among
+  /// them, are left out: the preview gets only what the proxy needs.
+  Map<String, String> proxyCookiesForServer(TerminalServerInfo server) {
+    if (!server.isSystem) return const {};
+    final cookies = cookiesFromHeaders(api.serverConfig.customHeaders);
+    return {
+      for (final entry in cookies.entries)
+        if (!openWebUiCookieNames.contains(entry.key)) entry.key: entry.value,
+    };
+  }
+
+  /// Custom proxy authentication for Computer's native WebSocket handshake.
+  /// Direct terminals must never receive the Open WebUI server's credentials.
+  Map<String, String> computerProxyHeadersForServer(TerminalServerInfo server) {
+    if (!server.isSystem) return const {};
+    return {
+      for (final entry in api.serverConfig.customHeaders.entries)
+        if (!const {
+              'cookie',
+              'host',
+              'origin',
+              'connection',
+              'upgrade',
+              'content-length',
+              'transfer-encoding',
+            }.contains(entry.key.toLowerCase()) &&
+            !entry.key.toLowerCase().startsWith('sec-websocket-'))
+          entry.key: entry.value,
+    };
   }
 
   String? authTokenForServer(TerminalServerInfo server) {
@@ -475,7 +667,8 @@ class TerminalService {
   }) async {
     final response = server.isSystem
         ? await _requestSystem(
-            '/api/v1/terminals/${server.systemServerId}/files/cwd',
+            server,
+            '${server.systemRoot}/${server.systemServerId}/files/cwd',
             sessionScopeId: sessionScopeId,
           )
         : await _requestDirect(
@@ -496,7 +689,8 @@ class TerminalService {
     final body = <String, dynamic>{'path': normalizeTerminalPath(path)};
     if (server.isSystem) {
       await _requestSystem(
-        '/api/v1/terminals/${server.systemServerId}/files/cwd',
+        server,
+        '${server.systemRoot}/${server.systemServerId}/files/cwd',
         method: 'POST',
         data: body,
         sessionScopeId: sessionScopeId,
@@ -521,7 +715,8 @@ class TerminalService {
     final normalizedDirectory = ensureTerminalDirectoryPath(directory);
     final response = server.isSystem
         ? await _requestSystem(
-            '/api/v1/terminals/${server.systemServerId}/files/list',
+            server,
+            '${server.systemRoot}/${server.systemServerId}/files/list',
             queryParameters: <String, dynamic>{
               'directory': normalizedDirectory,
             },
@@ -583,7 +778,8 @@ class TerminalService {
     final normalizedPath = normalizeTerminalPath(path);
     final response = server.isSystem
         ? await _requestSystem(
-            '/api/v1/terminals/${server.systemServerId}/files/read',
+            server,
+            '${server.systemRoot}/${server.systemServerId}/files/read',
             queryParameters: <String, dynamic>{'path': normalizedPath},
             responseType: ResponseType.bytes,
             sessionScopeId: sessionScopeId,
@@ -625,7 +821,8 @@ class TerminalService {
     final normalizedPath = normalizeTerminalPath(path);
     final response = server.isSystem
         ? await _requestSystem(
-            '/api/v1/terminals/${server.systemServerId}/files/view',
+            server,
+            '${server.systemRoot}/${server.systemServerId}/files/view',
             queryParameters: <String, dynamic>{'path': normalizedPath},
             responseType: ResponseType.bytes,
             sessionScopeId: sessionScopeId,
@@ -693,7 +890,8 @@ class TerminalService {
 
     if (server.isSystem) {
       await _requestSystem(
-        '/api/v1/terminals/${server.systemServerId}/files/upload',
+        server,
+        '${server.systemRoot}/${server.systemServerId}/files/upload',
         method: 'POST',
         queryParameters: <String, dynamic>{'directory': normalizedDirectory},
         data: formData,
@@ -720,7 +918,8 @@ class TerminalService {
     final body = <String, dynamic>{'path': normalizeTerminalPath(path)};
     if (server.isSystem) {
       await _requestSystem(
-        '/api/v1/terminals/${server.systemServerId}/files/mkdir',
+        server,
+        '${server.systemRoot}/${server.systemServerId}/files/mkdir',
         method: 'POST',
         data: body,
         sessionScopeId: sessionScopeId,
@@ -745,7 +944,8 @@ class TerminalService {
     final normalizedPath = normalizeTerminalPath(path);
     if (server.isSystem) {
       await _requestSystem(
-        '/api/v1/terminals/${server.systemServerId}/files/delete',
+        server,
+        '${server.systemRoot}/${server.systemServerId}/files/delete',
         method: 'DELETE',
         queryParameters: <String, dynamic>{'path': normalizedPath},
         sessionScopeId: sessionScopeId,
@@ -774,7 +974,8 @@ class TerminalService {
     };
     if (server.isSystem) {
       await _requestSystem(
-        '/api/v1/terminals/${server.systemServerId}/files/move',
+        server,
+        '${server.systemRoot}/${server.systemServerId}/files/move',
         method: 'POST',
         data: body,
         sessionScopeId: sessionScopeId,
@@ -797,7 +998,8 @@ class TerminalService {
   }) async {
     final response = server.isSystem
         ? await _requestSystem(
-            '/api/v1/terminals/${server.systemServerId}/ports',
+            server,
+            '${server.systemRoot}/${server.systemServerId}/ports',
             sessionScopeId: sessionScopeId,
           )
         : await _requestDirect(
@@ -807,39 +1009,77 @@ class TerminalService {
           );
 
     final data = _coerceStringKeyedMap(response.data);
-    final rawPorts = data['ports'];
-    if (rawPorts is! List) {
-      return const <TerminalListeningPort>[];
-    }
-
-    return rawPorts
-        .map((rawPort) {
-          final port = _coerceStringKeyedMap(rawPort);
-          final parsedPort = int.tryParse(port['port']?.toString() ?? '') ?? 0;
-          final parsedPid = int.tryParse(port['pid']?.toString() ?? '');
-          return TerminalListeningPort(
-            port: parsedPort,
-            pid: parsedPid,
-            process: _stringValue(port['process']),
-          );
-        })
-        .where((port) => port.port > 0)
-        .toList(growable: false);
+    return _parseListeningPorts(data['ports']);
   }
 
-  Uri buildPortProxyUri(
+  /// Opens a browser session on [server] that starts at [url]. For its own
+  /// terminals Open WebUI 0.13 answers with a signed ticket in place of the
+  /// terminal's token, which is what lets the pages load without the
+  /// account's credentials.
+  Future<TerminalBrowserSession> createBrowserSession(
+    TerminalServerInfo server, {
+    required String url,
+    required String sessionScopeId,
+  }) async {
+    final body = <String, dynamic>{'url': url};
+    final response = server.isSystem
+        ? await _requestSystem(
+            server,
+            '${server.systemRoot}/${server.systemServerId}/browser/sessions',
+            method: 'POST',
+            data: body,
+            sessionScopeId: sessionScopeId,
+          )
+        : await _requestDirect(
+            server,
+            '/browser/sessions',
+            method: 'POST',
+            data: body,
+            sessionScopeId: sessionScopeId,
+          );
+    final data = _coerceStringKeyedMap(response.data);
+    final id = _stringValue(data['id']);
+    final token = _stringValue(data['token']);
+    if (id.isEmpty || token.isEmpty) {
+      throw Exception('Browser session missing from response');
+    }
+    final mode = _stringValue(data['mode']);
+    return TerminalBrowserSession(
+      id: id,
+      token: token,
+      url: _stringValue(data['url']),
+      title: _stringValue(data['title']),
+      mode: mode.isEmpty ? 'proxy' : mode,
+    );
+  }
+
+  /// Closes a browser session, which the terminal would otherwise keep for
+  /// a day. It must name the same [sessionScopeId] that opened it.
+  Future<void> closeBrowserSession(
     TerminalServerInfo server,
-    int port, {
-    String path = '',
-  }) {
-    final base = _trimTrailingSlashes(server.baseUrl.toString());
-    final suffix = path.trim().replaceFirst(RegExp(r'^/+'), '');
-    return Uri.parse(
-      suffix.isEmpty ? '$base/proxy/$port/' : '$base/proxy/$port/$suffix',
+    String sessionId, {
+    required String sessionScopeId,
+  }) async {
+    final path = 'browser/sessions/${Uri.encodeComponent(sessionId)}';
+    if (server.isSystem) {
+      await _requestSystem(
+        server,
+        '${server.systemRoot}/${server.systemServerId}/$path',
+        method: 'DELETE',
+        sessionScopeId: sessionScopeId,
+      );
+      return;
+    }
+    await _requestDirect(
+      server,
+      '/$path',
+      method: 'DELETE',
+      sessionScopeId: sessionScopeId,
     );
   }
 
   Future<Response<dynamic>> _requestSystem(
+    TerminalServerInfo server,
     String path, {
     String method = 'GET',
     Map<String, dynamic>? queryParameters,
@@ -854,7 +1094,15 @@ class TerminalService {
       options: Options(
         method: method,
         responseType: responseType,
-        headers: _sessionScopeHeaders(sessionScopeId),
+        headers: {
+          ..._sessionScopeHeaders(
+            sessionScopeId == null
+                ? null
+                : terminalProxySessionId(sessionScopeId),
+          ),
+          // Open WebUI answers 409 without it for a terminal made per model.
+          'X-Terminal-Model-Id': ?server.modelId,
+        },
       ),
     );
   }

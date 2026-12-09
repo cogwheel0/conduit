@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
@@ -11,16 +13,20 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
+import 'package:conduit_core/features/hermes/services/hermes_dashboard_cookie_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show selectedModelProvider;
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
+import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -122,6 +128,37 @@ void main() {
         check(restarted.read(hermesConnectionsProvider)).length.equals(1);
       },
     );
+
+    // The single connection was in use over plain HTTP before connections
+    // asked, so it keeps working, like a saved connection from then.
+    test('keeps a plain HTTP connection working', () async {
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(<String, Object?>{
+          PreferenceKeys.hermesEnabled: true,
+          PreferenceKeys.hermesBaseUrl: 'http://192.168.1.20:8642/v1',
+          PreferenceKeys.hermesLocalDocumentTrustPrincipal: _legacyPrincipal,
+        }),
+      );
+      final secrets = _Secrets(legacySecrets());
+      final container = await _ready(secrets);
+      addTearDown(container.dispose);
+
+      const origin = 'http://192.168.1.20:8642';
+      check(
+        container.read(hermesConfigProvider).plainHttpConsentOrigin,
+      ).equals(origin);
+      check(
+        HermesConnectionStore.readDocument()!
+            .connections
+            .single
+            .plainHttpConsentOrigin,
+      ).equals(origin);
+      final restarted = await _ready(secrets);
+      addTearDown(restarted.dispose);
+      check(
+        restarted.read(hermesConfigProvider),
+      ).has((config) => config.mayUsePlainHttp, 'mayUsePlainHttp').isTrue();
+    });
 
     test('keeps a server URL longer than a new one may be', () async {
       final longUrl = 'https://legacy.example/${'a' * 2100}';
@@ -369,13 +406,25 @@ void main() {
           'hermes_api_key_v1:$_b': 'beta-key',
           'hermes_api_key_v1:$_c': 'gamma-key',
         });
-        final container = await _ready(secrets);
+        final database = AppDatabase(NativeDatabase.memory());
+        addTearDown(database.close);
+        final container = await _ready(secrets, database: database);
         addTearDown(container.dispose);
         final alphaIdentity = _identityFor(_a, 'https://alpha.example');
         final betaIdentity = _identityFor(_b, 'https://beta.example');
         await _rememberDocumentTrust(alphaIdentity);
         await _rememberDocumentTrust(betaIdentity);
         await _rememberSessionBinding(alphaIdentity);
+        final copiedHistory = container.read(hermesCopiedHistoryStoreProvider);
+        for (final identity in [alphaIdentity, betaIdentity]) {
+          await copiedHistory.save(
+            connectionIdentity: identity,
+            sessionId: 'copy',
+            messages: const [
+              <String, dynamic>{'role': 'user', 'content': 'Tide tables'},
+            ],
+          );
+        }
         final run = container
             .read(hermesRunRegistryProvider)
             .registerPending(
@@ -414,6 +463,18 @@ void main() {
           ),
         ).isNotEmpty();
         check(_sessionBindingTrusted(alphaIdentity)).isFalse();
+        check(
+          await copiedHistory.load(
+            connectionIdentity: alphaIdentity,
+            sessionId: 'copy',
+          ),
+        ).isNull();
+        check(
+          await copiedHistory.load(
+            connectionIdentity: betaIdentity,
+            sessionId: 'copy',
+          ),
+        ).isNotNull();
 
         await controller.deleteConnection(_c);
         check(container.read(hermesConfigProvider).connectionId).equals(_b);
@@ -455,6 +516,43 @@ void main() {
       check(container.read(hermesConnectionsProvider)).length.equals(2);
       check(await secrets.read(key: 'hermes_api_key_v1:$_a'))
           .equals('alpha-key');
+    });
+
+    test('the host hears of a delete while the key still works', () async {
+      _seedConnections([
+        _profile(_a, 'Alpha', 'https://alpha.example'),
+        _profile(_b, 'Beta', 'https://beta.example'),
+      ], active: _a);
+      final secrets = _Secrets({
+        'hermes_api_key_v1:$_a': 'alpha-key',
+        'hermes_api_key_v1:$_b': 'beta-key',
+      });
+      final heard = <(String, String?)>[];
+      final container = ProviderContainer(
+        overrides: [
+          secureStorageProvider.overrideWithValue(secrets),
+          hostHermesConnectionRemovingProvider.overrideWithValue((id) async {
+            heard.add((id, await secrets.read(key: 'hermes_api_key_v1:$id')));
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(hermesConfigProvider);
+      for (
+        var i = 0;
+        i < 100 && container.read(hermesSecretsLoadingProvider);
+        i++
+      ) {
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      await container.read(hermesConfigProvider.notifier).deleteConnection(_b);
+      await container
+          .read(hermesConfigProvider.notifier)
+          .deleteConnection('dddddddd-dddd-4ddd-8ddd-dddddddddddd');
+
+      check(heard).deepEquals([(_b, 'beta-key')]);
+      check(await secrets.read(key: 'hermes_api_key_v1:$_b')).isNull();
     });
 
     test('a delete whose list cannot be saved keeps the dashboard sign-in',
@@ -709,6 +807,386 @@ void main() {
     );
   });
 
+  // The WebView held this gateway's dashboard session with no record of it
+  // (a sign-in that reused it), so clearing the record left it signed in.
+  group('a dashboard session the record lacks', () {
+    const headers = {'CF-Access-Client-Id': 'synthetic-id'};
+    final session = _cookie('hermes_session_at_aaaaaaaaaaaaaaaa');
+
+    Map<String, String> secretsWithHeaders() => {
+      'hermes_api_key_v1:$_a': 'alpha-key',
+      'hermes_api_key_v1:$_b': 'beta-key',
+      'hermes_desktop_credentials_v1:$_a': jsonEncode({
+        'legacy_token': 'synthetic-token',
+        'access_headers': headers,
+      }),
+    };
+
+    test('a delete asks Hermes to sign it out before the record is cleared',
+        () async {
+      _seedConnections([
+        _profile(_a, 'Alpha', 'https://alpha.example/v1'),
+        _profile(_b, 'Beta', 'https://beta.example'),
+      ], active: _b);
+      final log = <String>[];
+      final container = await _ready(
+        _Secrets(secretsWithHeaders()),
+        cookies: _HeldCookieJar(log, held: {session}),
+        signOut: ({required root, required accessHeaders}) async {
+          log.add('sign out $root ${jsonEncode(accessHeaders)}');
+          return true;
+        },
+      );
+      addTearDown(container.dispose);
+
+      await container.read(hermesConfigProvider.notifier).deleteConnection(_a);
+
+      check(log).deepEquals([
+        'sign out https://alpha.example ${jsonEncode(headers)}',
+        'clear https://alpha.example/v1',
+      ]);
+      check(container.read(hermesConnectionsProvider)).length.equals(1);
+    });
+
+    test('a session on record is cleared from the record alone', () async {
+      _seedConnections([
+        _profile(_a, 'Alpha', 'https://alpha.example'),
+        _profile(_b, 'Beta', 'https://beta.example'),
+      ], active: _b);
+      await HermesDashboardCookieRegistry.record(
+        'https://alpha.example',
+        identities: {session},
+      );
+      final log = <String>[];
+      final container = await _ready(
+        _Secrets(secretsWithHeaders()),
+        cookies: _HeldCookieJar(log, held: {session, _cookie('token')}),
+        signOut: ({required root, required accessHeaders}) async {
+          log.add('sign out $root');
+          return true;
+        },
+      );
+      addTearDown(container.dispose);
+
+      await container.read(hermesConfigProvider.notifier).deleteConnection(_a);
+
+      check(log).deepEquals(['clear https://alpha.example']);
+    });
+
+    test('a sign-out Hermes cannot answer still clears the record', () async {
+      _seedConnections([
+        _profile(_a, 'Alpha', 'https://alpha.example'),
+        _profile(_b, 'Beta', 'https://beta.example'),
+      ], active: _b);
+      final log = <String>[];
+      final container = await _ready(
+        _Secrets(secretsWithHeaders()),
+        cookies: _HeldCookieJar(log, held: {session}),
+        signOut: ({required root, required accessHeaders}) async {
+          log.add('sign out $root');
+          throw StateError('Hermes dashboard page left the dashboard.');
+        },
+      );
+      addTearDown(container.dispose);
+
+      await container.read(hermesConfigProvider.notifier).deleteConnection(_a);
+
+      check(log).deepEquals([
+        'sign out https://alpha.example',
+        'clear https://alpha.example',
+      ]);
+      check(container.read(hermesConnectionsProvider)).length.equals(1);
+    });
+
+    // Sign Out logged the failure and reported success, so the credentials
+    // went while the session could still open the dashboard.
+    for (final (name, ends) in [
+      ('refuses', () async => false),
+      ('cannot be reached', () async => throw StateError('unreachable')),
+    ]) {
+      test('Sign Out that Hermes $name fails and keeps the credentials',
+          () async {
+        _seedConnections([
+          _profile(_a, 'Alpha', 'https://alpha.example'),
+        ], active: _a);
+        final secrets = _Secrets(secretsWithHeaders());
+        final log = <String>[];
+        final container = await _ready(
+          secrets,
+          cookies: _HeldCookieJar(log, held: {session}),
+          signOut: ({required root, required accessHeaders}) async {
+            log.add('sign out $root');
+            return ends();
+          },
+        );
+        addTearDown(container.dispose);
+
+        await check(
+          container.read(hermesConfigProvider.notifier).signOutDesktop(),
+        ).throws<StateError>();
+
+        // The record's cookies still go; the rest waits for a retry.
+        check(log).deepEquals([
+          'sign out https://alpha.example',
+          'clear https://alpha.example',
+        ]);
+        check(container.read(hermesConfigProvider).desktopCredentials)
+            .isNotNull();
+        check(await secrets.read(key: 'hermes_desktop_credentials_v1:$_a'))
+            .isNotNull();
+      });
+    }
+
+    test('an address change goes through when Hermes cannot sign out',
+        () async {
+      _seedConnections([
+        _profile(_a, 'Alpha', 'https://alpha.example'),
+        _profile(_b, 'Beta', 'https://beta.example'),
+      ], active: _b);
+      final log = <String>[];
+      final container = await _ready(
+        _Secrets(secretsWithHeaders()),
+        cookies: _HeldCookieJar(log, held: {session}),
+        signOut: ({required root, required accessHeaders}) async {
+          log.add('sign out $root');
+          return false;
+        },
+      );
+      addTearDown(container.dispose);
+
+      await container.read(hermesConfigProvider.notifier).saveConnection(
+        connectionId: _a,
+        baseUrl: 'https://alpha-two.example',
+      );
+
+      check(log).deepEquals([
+        'sign out https://alpha.example',
+        'clear https://alpha.example',
+      ]);
+      check(
+        container
+            .read(hermesConnectionsProvider)
+            .singleWhere((profile) => profile.id == _a)
+            .baseUrl,
+      ).equals('https://alpha-two.example');
+    });
+
+    test('another gateway\'s session leaves a recorded Sign Out alone',
+        () async {
+      _seedConnections([
+        _profile(_a, 'Alpha', 'https://alpha.example'),
+      ], active: _a);
+      await HermesDashboardCookieRegistry.record(
+        'https://alpha.example',
+        identities: {session},
+      );
+      final log = <String>[];
+      final container = await _ready(
+        _Secrets(secretsWithHeaders()),
+        cookies: _HeldCookieJar(
+          log,
+          held: {session, _cookie('hermes_session_rt_bbbbbbbbbbbbbbbb')},
+        ),
+        signOut: ({required root, required accessHeaders}) async {
+          log.add('sign out $root');
+          return false;
+        },
+      );
+      addTearDown(container.dispose);
+
+      await container.read(hermesConfigProvider.notifier).signOutDesktop();
+
+      check(log).deepEquals(['clear https://alpha.example']);
+      check(container.read(hermesConfigProvider).desktopCredentials).isNull();
+    });
+
+    test('Sign Out sends the connection\'s gateway headers', () async {
+      _seedConnections([
+        _profile(_a, 'Alpha', 'https://alpha.example'),
+      ], active: _a);
+      final log = <String>[];
+      final container = await _ready(
+        _Secrets(secretsWithHeaders()),
+        cookies: _HeldCookieJar(log, held: {session}),
+        signOut: ({required root, required accessHeaders}) async {
+          log.add('sign out $root ${jsonEncode(accessHeaders)}');
+          return true;
+        },
+      );
+      addTearDown(container.dispose);
+
+      await container.read(hermesConfigProvider.notifier).signOutDesktop();
+
+      check(log).deepEquals([
+        'sign out https://alpha.example ${jsonEncode(headers)}',
+        'clear https://alpha.example',
+      ]);
+    });
+  });
+
+  group('plain HTTP', () {
+    const lan = 'http://192.168.1.20:8642/v1';
+    const origin = 'http://192.168.1.20:8642';
+
+    test('only plain HTTP to another device needs consent', () {
+      check(HermesConfig.plainHttpOrigin(lan)).equals(origin);
+      check(
+        HermesConfig.plainHttpOrigin('http://hermes.lan/v1'),
+      ).equals('http://hermes.lan:80');
+      // Mapped, an address elsewhere is still elsewhere.
+      check(
+        HermesConfig.plainHttpOrigin('http://[::ffff:10.0.0.1]:8642'),
+      ).isNotNull();
+      for (final unasked in [
+        'http://localhost:8642',
+        'http://127.0.0.1:8642',
+        'http://127.1.2.3',
+        'http://[::1]:8642',
+        'http://[::ffff:127.0.0.1]:8642',
+        'https://192.168.1.20:8642',
+        'not a url',
+      ]) {
+        check(because: unasked, HermesConfig.plainHttpOrigin(unasked)).isNull();
+      }
+      check(
+        const HermesConfig(baseUrl: lan, plainHttpConsentOrigin: origin),
+      ).has((config) => config.mayUsePlainHttp, 'mayUsePlainHttp').isTrue();
+      check(
+        const HermesConfig(baseUrl: 'http://192.168.1.21:8642/v1').copyWith(
+          plainHttpConsentOrigin: origin,
+        ),
+      ).has((config) => config.mayUsePlainHttp, 'mayUsePlainHttp').isFalse();
+    });
+
+    // Connections were in use over plain HTTP before any asked: stopping
+    // them now would break what the user set up.
+    test('a connection saved before connections asked keeps working', () {
+      final legacy = HermesConnectionProfile.fromJson({
+        'id': _a,
+        'name': 'Home',
+        'base_url': lan,
+        'document_trust_principal_id': _legacyPrincipal,
+      })!;
+      check(legacy.plainHttpConsentOrigin).equals(origin);
+      check(
+        HermesConnectionProfile.fromJson(
+          legacy.toJson(),
+        )!.plainHttpConsentOrigin,
+      ).equals(origin);
+      // Saved since, a row says whether it has consent.
+      check(
+        HermesConnectionProfile.fromJson({
+          ...legacy.toJson(),
+          'plain_http_consent_origin': null,
+        })!.plainHttpConsentOrigin,
+      ).isNull();
+    });
+
+    test('an unencrypted server is saved only with consent for it', () async {
+      _seedConnections([
+        _profile(_a, 'Alpha', 'https://alpha.example'),
+      ], active: _a);
+      final container = await _ready(
+        _Secrets({'hermes_api_key_v1:$_a': 'alpha-key'}),
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(hermesConfigProvider.notifier);
+
+      await check(
+        controller.createConnection(baseUrl: lan, apiKey: 'lan-key'),
+      ).throws<HermesPlainHttpConsentRequired>();
+      check(container.read(hermesConnectionsProvider)).length.equals(1);
+
+      final id = await controller.createConnection(
+        baseUrl: lan,
+        apiKey: 'lan-key',
+        plainHttpConsentOrigin: origin,
+      );
+      HermesConnectionProfile saved() => container
+          .read(hermesConnectionsProvider)
+          .singleWhere((profile) => profile.id == id);
+      check(saved().plainHttpConsentOrigin).equals(origin);
+      check(
+        (await controller.savedConnectionConfig(id)).plainHttpConsentOrigin,
+      ).equals(origin);
+
+      // Another path on that server keeps it; another host asks again.
+      await controller.saveConnection(
+        connectionId: id,
+        baseUrl: '$origin/custom/v1',
+      );
+      check(saved().plainHttpConsentOrigin).equals(origin);
+      await check(
+        controller.saveConnection(
+          connectionId: id,
+          baseUrl: 'http://192.168.1.21:8642/v1',
+          apiKeyChanged: true,
+          apiKey: 'lan-key',
+        ),
+      ).throws<HermesPlainHttpConsentRequired>();
+      check(saved().baseUrl).equals('$origin/custom/v1');
+
+      // Encrypted, or on this device, a connection needs none.
+      await controller.saveConnection(
+        connectionId: id,
+        baseUrl: 'https://alpha-two.example',
+        apiKeyChanged: true,
+        apiKey: 'lan-key',
+      );
+      check(saved().plainHttpConsentOrigin).isNull();
+      await controller.saveConnection(
+        connectionId: id,
+        baseUrl: 'http://127.0.0.1:8642/v1',
+        apiKeyChanged: true,
+        apiKey: 'lan-key',
+      );
+      check(saved().plainHttpConsentOrigin).isNull();
+    });
+
+    // Saves never store one, but a connection that reached storage another
+    // way must not send its status, access headers and all, unasked.
+    test('an active connection without consent gets no client', () async {
+      _seedConnections([_profile(_a, 'Lab', lan)], active: _a);
+      final container = await _ready(
+        _Secrets({'hermes_api_key_v1:$_a': 'lan-key'}),
+      );
+      addTearDown(container.dispose);
+      check(container.read(hermesConfigProvider).isUsable).isTrue();
+
+      check(container.read(hermesApiServiceProvider)).isNull();
+      check(await container.read(hermesServerStatusProvider.future)).isEmpty();
+
+      await container
+          .read(hermesConfigProvider.notifier)
+          .saveConnection(
+            connectionId: _a,
+            baseUrl: lan,
+            plainHttpConsentOrigin: origin,
+          );
+      check(container.read(hermesApiServiceProvider)).isNotNull();
+    });
+
+    test('a draft is not probed unencrypted without consent', () async {
+      _seedConnections([
+        _profile(_a, 'Alpha', 'https://alpha.example'),
+      ], active: _a);
+      final container = await _ready(
+        _Secrets({'hermes_api_key_v1:$_a': 'alpha-key'}),
+      );
+      addTearDown(container.dispose);
+      final gateway = container.read(hermesConnectionGatewayProvider);
+
+      await check(
+        gateway.probe(const HermesConfig(baseUrl: lan, apiKey: 'lan-key')),
+      ).throws<HermesPlainHttpConsentRequired>();
+      check(
+        await gateway.suggestDisplayName(
+          const HermesConfig(baseUrl: lan, apiKey: 'lan-key'),
+        ),
+      ).isNull();
+    });
+  });
+
   group('inactive connections', () {
     test('are created and edited without touching the runtime', () async {
       _seedConnections([
@@ -767,6 +1245,92 @@ void main() {
       check(HermesConnectionStore.readActiveId()).equals(_a);
     });
 
+    // Copies saved under an edited connection's old address were left
+    // behind, unreachable, and still pushed live copies out of the store.
+    test('an address change drops copies saved under the old one', () async {
+      _seedConnections([
+        _profile(_a, 'Alpha', 'https://alpha.example'),
+        _profile(_b, 'Beta', 'https://beta.example'),
+      ], active: _a);
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final container = await _ready(
+        _Secrets({
+          'hermes_api_key_v1:$_a': 'alpha-key',
+          'hermes_api_key_v1:$_b': 'beta-key',
+        }),
+        database: database,
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(hermesConfigProvider.notifier);
+      final alphaIdentity = _identityFor(_a, 'https://alpha.example');
+      final betaIdentity = _identityFor(_b, 'https://beta.example');
+      for (final identity in [alphaIdentity, betaIdentity]) {
+        await _saveCopy(container, identity);
+      }
+
+      // A rename keeps the address and principal, and with them the copy.
+      await controller.saveConnection(
+        connectionId: _b,
+        baseUrl: 'https://beta.example',
+        name: 'Renamed',
+      );
+      check(await _hasCopy(container, betaIdentity)).isTrue();
+
+      await controller.saveConnection(
+        connectionId: _b,
+        baseUrl: 'https://gamma.example',
+        apiKeyChanged: true,
+        apiKey: 'gamma-key',
+      );
+
+      check(await _hasCopy(container, betaIdentity)).isFalse();
+      check(await _hasCopy(container, alphaIdentity)).isTrue();
+      // An open that began before the edit saves nothing back.
+      await _saveCopy(container, betaIdentity);
+      check(await _hasCopy(container, betaIdentity)).isFalse();
+    });
+
+    test('an address change that is undone keeps its copies', () async {
+      _seedConnections([
+        _profile(_a, 'Alpha', 'https://alpha.example'),
+        _profile(_b, 'Beta', 'https://beta.example'),
+      ], active: _a);
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final container = await _ready(
+        _Secrets({
+          'hermes_api_key_v1:$_a': 'alpha-key',
+          'hermes_api_key_v1:$_b': 'beta-key',
+        }),
+        // The old address's dashboard sign-in stays, so the edit is undone.
+        cookies: _RecordingCookieJar(clears: false),
+        database: database,
+      );
+      addTearDown(container.dispose);
+      final betaIdentity = _identityFor(_b, 'https://beta.example');
+      await _saveCopy(container, betaIdentity);
+
+      await check(
+        container
+            .read(hermesConfigProvider.notifier)
+            .saveConnection(
+              connectionId: _b,
+              baseUrl: 'https://gamma.example',
+              apiKeyChanged: true,
+              apiKey: 'gamma-key',
+            ),
+      ).throws<StateError>();
+
+      check(
+        container
+            .read(hermesConnectionsProvider)
+            .singleWhere((profile) => profile.id == _b)
+            .baseUrl,
+      ).equals('https://beta.example');
+      check(await _hasCopy(container, betaIdentity)).isTrue();
+    });
+
     test('a stale client cannot undo a token rotation', () async {
       _seedConnections([
         _profile(_a, 'Alpha', 'https://alpha.example'),
@@ -792,17 +1356,74 @@ void main() {
       // Two temporary clients built from the same stored tokens.
       final beta = await controller.savedConnectionConfig(_b);
       final first = controller.credentialsWriterFor(beta);
-      final second = controller.credentialsWriterFor(beta);
+      final second = controller.tokenAccessFor(beta);
 
       await first(_nativeCredentials('refresh-1'));
       // The second client's refresh token is spent; its sign-out after the
       // resulting 401 must not erase the rotated tokens.
-      await check(second(HermesDesktopCredentials())).throws<StateError>();
+      await check(
+        second.write(HermesDesktopCredentials()),
+      ).throws<StateError>();
+      // Its own rotation is refused too, as one another client superseded:
+      // nobody signed out.
+      await check(
+        second.write(_nativeCredentials('refresh-x')),
+      ).throws<HermesTokenRotationSuperseded>();
       check(await storedRefreshToken()).equals('refresh-1');
 
       // The client that rotated keeps persisting its own rotations.
       await first(_nativeCredentials('refresh-2'));
       check(await storedRefreshToken()).equals('refresh-2');
+
+      // Reading before it renews hands the second client the stored tokens,
+      // so its renewal of those lands, and the first client's is superseded.
+      check((await second.read())?.refreshToken).equals('refresh-2');
+      await second.write(_nativeCredentials('refresh-3'));
+      check(await storedRefreshToken()).equals('refresh-3');
+      await check(
+        first(_nativeCredentials('refresh-x')),
+      ).throws<HermesTokenRotationSuperseded>();
+    });
+
+    test('clients of one connection take turns with its tokens', () async {
+      _seedConnections([
+        _profile(_a, 'Alpha', 'https://alpha.example'),
+        _profile(_b, 'Beta', 'https://beta.example').copyWith(
+          mode: HermesBackendMode.desktopGateway,
+          desktopAuthKind: HermesDesktopAuthKind.nativePkce,
+        ),
+      ], active: _a);
+      final container = await _ready(
+        _Secrets({
+          'hermes_api_key_v1:$_a': 'alpha-key',
+          'hermes_desktop_credentials_v1:$_b': jsonEncode(
+            _nativeCredentials('refresh-0').toJson(),
+          ),
+        }),
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(hermesConfigProvider.notifier);
+      final beta = await controller.savedConnectionConfig(_b);
+      final alpha = await controller.savedConnectionConfig(_a);
+
+      final renewing = Completer<void>();
+      final firstRunning = Completer<void>();
+      final first = controller.tokenAccessFor(beta).guard(() {
+        firstRunning.complete();
+        return renewing.future;
+      });
+      await firstRunning.future;
+      var secondRan = false;
+      final second = controller.tokenAccessFor(beta).guard(
+        () async => secondRan = true,
+      );
+      // Another connection's guard runs while Beta's is held.
+      await controller.tokenAccessFor(alpha).guard(() async {});
+
+      check(secondRan).isFalse();
+      renewing.complete();
+      await Future.wait([first, second]);
+      check(secondRan).isTrue();
     });
 
     // A client of the active connection refreshes its tokens; the server
@@ -811,6 +1432,22 @@ void main() {
         in <(String, Future<void> Function(HermesConfigController))>[
       ('a switch away', (controller) => controller.setActiveConnection(_b)),
       ('turning Hermes off', (controller) => controller.setEnabled(false)),
+      // The tokens are the gateway's, kept across a profile change.
+      (
+        'a profile change',
+        (controller) => controller.saveConnection(
+          baseUrl: 'https://alpha.example',
+          desktopProfile: 'work',
+        ),
+      ),
+      // And across a change of route to the same gateway.
+      (
+        'a route change',
+        (controller) => controller.saveConnection(
+          baseUrl: 'https://alpha.example',
+          tailscaleRouting: ServerTailscaleRouting.always,
+        ),
+      ),
     ]) {
       test('a token rotation landing after $change is kept', () async {
         _seedConnections([
@@ -949,6 +1586,37 @@ void main() {
         await client.onCredentialsChanged!(_nativeCredentials('refresh-1'));
 
         check(await storedRefreshToken()).equals('refresh-1');
+      });
+
+      test('is replaced when only the route changes', () async {
+        final before = live();
+        await controller.saveConnection(
+          baseUrl: 'https://alpha.example',
+          tailscaleRouting: ServerTailscaleRouting.always,
+        );
+
+        final after = live();
+        check(identical(after, before)).isFalse();
+        check(
+          after.config.tailscaleRouting,
+        ).equals(ServerTailscaleRouting.always);
+      });
+
+      test('keeps the route across token writes and turning Hermes off and '
+          'on', () async {
+        await controller.saveConnection(
+          baseUrl: 'https://alpha.example',
+          tailscaleRouting: ServerTailscaleRouting.never,
+        );
+        await controller.credentialsWriterFor(
+          container.read(hermesConfigProvider),
+        )(_nativeCredentials('refresh-1'));
+        await controller.setEnabled(false);
+        await controller.setEnabled(true);
+
+        check(
+          container.read(hermesConfigProvider).tailscaleRouting,
+        ).equals(ServerTailscaleRouting.never);
       });
     });
 
@@ -1160,6 +1828,84 @@ void main() {
           .equals('second-key');
     });
 
+    test('a saved draft keeps the route it chose', () async {
+      _seedConnections([
+        _profile(_a, 'Alpha', 'https://alpha.example'),
+      ], active: _a);
+      final container = await _ready(
+        _Secrets({'hermes_api_key_v1:$_a': 'alpha-key'}),
+      );
+      addTearDown(container.dispose);
+      final gateway = container.read(hermesConnectionGatewayProvider);
+      ServerTailscaleRouting routeOf(String id) => container
+          .read(hermesConnectionsProvider)
+          .singleWhere((profile) => profile.id == id)
+          .tailscaleRouting;
+
+      await gateway.persist(
+        HermesConnectionDraft(
+          config: container
+              .read(hermesConfigProvider)
+              .copyWith(tailscaleRouting: ServerTailscaleRouting.never),
+          apiKeyChanged: false,
+          sessionKeyChanged: false,
+        ),
+      );
+      check(routeOf(_a)).equals(ServerTailscaleRouting.never);
+
+      // A new connection beside the active one.
+      final created = await gateway.persist(
+        const HermesConnectionDraft(
+          config: HermesConfig(
+            baseUrl: 'https://beta.example',
+            apiKey: 'beta-key',
+            tailscaleRouting: ServerTailscaleRouting.always,
+          ),
+          apiKeyChanged: true,
+          sessionKeyChanged: true,
+          desktopCredentialsChanged: true,
+        ),
+      );
+      check(routeOf(created!)).equals(ServerTailscaleRouting.always);
+    });
+
+    test('an onboarding that fails puts the route back', () async {
+      _seedConnections([
+        _profile(
+          _a,
+          'Alpha',
+          'https://alpha.example',
+        ).copyWith(tailscaleRouting: ServerTailscaleRouting.never),
+      ], active: _a);
+      // The session key onboarding makes for the API server cannot be saved.
+      final secrets = _Secrets({'hermes_api_key_v1:$_a': 'alpha-key'})
+        ..failWritePrefixes.add('hermes_session_key_v1');
+      final container = await _ready(secrets);
+      addTearDown(container.dispose);
+
+      await check(
+        container
+            .read(hermesConnectionGatewayProvider)
+            .commitOnboarding(
+              HermesConnectionDraft(
+                config: container
+                    .read(hermesConfigProvider)
+                    .copyWith(tailscaleRouting: ServerTailscaleRouting.always),
+                apiKeyChanged: false,
+                sessionKeyChanged: false,
+              ),
+              isCurrent: () => true,
+            ),
+      ).throws<HermesConnectionCommitException>();
+
+      check(
+        container.read(hermesConfigProvider).tailscaleRouting,
+      ).equals(ServerTailscaleRouting.never);
+      check(
+        container.read(hermesConnectionsProvider).single.tailscaleRouting,
+      ).equals(ServerTailscaleRouting.never);
+    });
+
     test('a save without an active connection respects the limit', () async {
       // The active id names a profile that was never written, as after a
       // process kill while the first save of that connection committed.
@@ -1196,6 +1942,99 @@ void main() {
       ).equals(document);
       check(HermesConnectionStore.readActiveId()).equals(_c);
       check(container.read(hermesConfigProvider).connectionId).isNull();
+    });
+  });
+
+  // A connection saved without a name is named after its host. Editing only
+  // its URL kept that host as its name, still marked as derived.
+  group('a name the URL gave', () {
+    HermesConnectionProfile saved(ProviderContainer container, String id) =>
+        container
+            .read(hermesConnectionsProvider)
+            .singleWhere((profile) => profile.id == id);
+
+    test('follows an inactive connection to its new host', () async {
+      _seedConnections([
+        _profile(_a, 'Alpha', 'https://alpha.example'),
+      ], active: _a);
+      final container = await _ready(
+        _Secrets({'hermes_api_key_v1:$_a': 'alpha-key'}),
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(hermesConfigProvider.notifier);
+      final created = await controller.createConnection(
+        baseUrl: 'https://beta.example',
+        apiKey: 'beta-key',
+      );
+      check(saved(container, created).name).equals('beta.example');
+
+      await controller.saveConnection(
+        connectionId: created,
+        baseUrl: 'https://gamma.example',
+      );
+
+      check(saved(container, created))
+        ..has((it) => it.name, 'name').equals('gamma.example')
+        ..has(
+          (it) => it.nameSource,
+          'nameSource',
+        ).equals(HermesConnectionNameSource.derived);
+    });
+
+    test('follows the active connection to its new host', () async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      final container = await _ready(_Secrets());
+      addTearDown(container.dispose);
+      final controller = container.read(hermesConfigProvider.notifier);
+      await controller.saveConnection(
+        baseUrl: 'https://first.example',
+        apiKeyChanged: true,
+        apiKey: 'first-key',
+      );
+      check(container.read(hermesConfigProvider).name).equals('first.example');
+
+      await controller.saveConnection(baseUrl: 'https://second.example/v1');
+
+      check(container.read(hermesConfigProvider).name).equals('second.example');
+    });
+
+    test('a name no URL gave stays when the URL is edited', () async {
+      _seedConnections([
+        // Typed, though it is a host.
+        _profile(_a, 'alpha.example', 'https://alpha.example'),
+        _profile(
+          _b,
+          'research-agent',
+          'https://beta.example',
+        ).copyWith(nameSource: HermesConnectionNameSource.server),
+        // A connection carried over from before saved connections kept the
+        // name it always had, marked as derived.
+        _profile(
+          _c,
+          kHermesDefaultConnectionName,
+          'https://gamma.example',
+        ).copyWith(nameSource: HermesConnectionNameSource.derived),
+      ], active: _a);
+      final container = await _ready(
+        _Secrets({'hermes_api_key_v1:$_a': 'alpha-key'}),
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(hermesConfigProvider.notifier);
+
+      for (final id in [_a, _b, _c]) {
+        await controller.saveConnection(
+          connectionId: id,
+          baseUrl: 'https://moved.example',
+        );
+      }
+
+      check([
+        for (final id in [_a, _b, _c]) saved(container, id).name,
+      ]).deepEquals([
+        'alpha.example',
+        'research-agent',
+        kHermesDefaultConnectionName,
+      ]);
     });
   });
 
@@ -1278,6 +2117,90 @@ void main() {
     },
   );
 
+  // Over another route the live client cannot answer for the draft, so the
+  // probe's client takes turns with the live one's renewal rather than
+  // spend the refresh token it is spending.
+  test('a test over a new route waits for the renewal in use', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final sent = <String>[];
+    final renewing = Completer<void>();
+    final release = Completer<void>();
+    server.listen((request) async {
+      request.response.headers.contentType = ContentType.json;
+      switch (request.uri.path) {
+        case '/api/status':
+          request.response.write('{"auth_required":true}');
+        case '/auth/native/refresh':
+          final body = jsonDecode(await utf8.decodeStream(request)) as Map;
+          final refreshToken = body['refresh_token'] as String;
+          if (sent.contains(refreshToken)) {
+            sent.add(refreshToken);
+            request.response.statusCode = HttpStatus.unauthorized;
+            break;
+          }
+          sent.add(refreshToken);
+          renewing.complete();
+          await release.future;
+          request.response.write(
+            jsonEncode({
+              'access_token': 'access-$refreshToken-next',
+              'refresh_token': '$refreshToken-next',
+              'expires_at': DateTime.utc(2100).millisecondsSinceEpoch ~/ 1000,
+            }),
+          );
+        default:
+          request.response.statusCode = HttpStatus.notFound;
+      }
+      await request.response.close();
+    });
+    _seedConnections([
+      _profile(_a, 'Alpha', 'http://127.0.0.1:${server.port}').copyWith(
+        mode: HermesBackendMode.desktopGateway,
+        desktopAuthKind: HermesDesktopAuthKind.nativePkce,
+      ),
+    ], active: _a);
+    final secrets = _Secrets({
+      'hermes_desktop_credentials_v1:$_a': jsonEncode(
+        HermesDesktopCredentials(
+          nativeTokens: HermesDesktopTokenSet(
+            accessToken: 'access-refresh-0',
+            refreshToken: 'refresh-0',
+            expiresAt: DateTime.utc(2020),
+          ),
+        ).toJson(),
+      ),
+    });
+    final config = _TokenTurnsWatched();
+    final container = await _ready(secrets, config: () => config);
+    addTearDown(container.dispose);
+    final live =
+        container.read(hermesApiServiceProvider)! as HermesDesktopApiService;
+    final liveHealth = live.health();
+    await renewing.future;
+
+    final probeAsked = config.watch = Completer<void>();
+    final probing = container
+        .read(hermesConnectionGatewayProvider)
+        .probe(
+          container
+              .read(hermesConfigProvider)
+              .copyWith(tailscaleRouting: ServerTailscaleRouting.always),
+        );
+    // The live renewal holds the token until the probe asks for it.
+    await probeAsked.future;
+    release.complete();
+    await Future.wait([liveHealth, probing]);
+
+    check(sent).deepEquals(['refresh-0']);
+    final stored = HermesDesktopCredentials.fromJson(
+      jsonDecode(
+        (await secrets.read(key: 'hermes_desktop_credentials_v1:$_a'))!,
+      ),
+    );
+    check(stored.nativeTokens?.refreshToken).equals('refresh-0-next');
+  });
+
   test('maps a session identity back to its saved connection', () async {
     _seedConnections([
       _profile(_a, 'Alpha', 'https://alpha.example'),
@@ -1348,6 +2271,23 @@ String _identityFor(String id, String baseUrl) =>
       principalId: _principalFor(id),
     );
 
+Future<void> _saveCopy(ProviderContainer container, String identity) =>
+    container
+        .read(hermesCopiedHistoryStoreProvider)
+        .save(
+          connectionIdentity: identity,
+          sessionId: 'copy',
+          messages: const [
+            <String, dynamic>{'role': 'user', 'content': 'Tide tables'},
+          ],
+        );
+
+Future<bool> _hasCopy(ProviderContainer container, String identity) async =>
+    await container
+        .read(hermesCopiedHistoryStoreProvider)
+        .load(connectionIdentity: identity, sessionId: 'copy') !=
+    null;
+
 const _envelope = '<<<BEGIN_HERMES_UNTRUSTED_REFERENCE_1>>>notes';
 
 Future<void> _rememberDocumentTrust(String connectionIdentity) =>
@@ -1384,14 +2324,54 @@ bool _sessionBindingTrusted(String connectionIdentity) =>
       connectionIdentity: connectionIdentity,
     );
 
+/// The config controller, noting the first read of stored tokens or turn
+/// at renewing asked for once [watch] is set.
+final class _TokenTurnsWatched extends HermesConfigController {
+  Completer<void>? watch;
+
+  void _asked() {
+    final watching = watch;
+    if (watching != null && !watching.isCompleted) watching.complete();
+  }
+
+  @override
+  ({
+    HermesDesktopCredentialsWriter write,
+    HermesDesktopTokensReader read,
+    HermesDesktopTokenGuard guard,
+  })
+  tokenAccessFor(HermesConfig connection, {bool live = false}) {
+    final access = super.tokenAccessFor(connection, live: live);
+    return (
+      write: access.write,
+      read: () {
+        _asked();
+        return access.read();
+      },
+      guard: <T>(Future<T> Function() action) {
+        _asked();
+        return access.guard(action);
+      },
+    );
+  }
+}
+
 Future<ProviderContainer> _ready(
   SecureKeyValueStore secrets, {
   CookieJarPort cookies = const NullCookieJarPort(),
+  HermesDashboardSignOut? signOut,
+  AppDatabase? database,
+  HermesConfigController Function()? config,
 }) async {
   final container = ProviderContainer(
     overrides: [
+      if (config != null) hermesConfigProvider.overrideWith(config),
       secureStorageProvider.overrideWithValue(secrets),
       cookieJarProvider.overrideWithValue(cookies),
+      if (signOut != null)
+        hostHermesDashboardSignOutProvider.overrideWithValue(signOut),
+      if (database != null)
+        directLocalDatabaseProvider.overrideWithValue(database),
     ],
   );
   container.read(hermesConfigProvider);
@@ -1468,3 +2448,27 @@ final class _GatedCookieJar extends NullCookieJarPort {
     return release.future;
   }
 }
+
+/// A WebView cookie store holding [held] for every origin, which logs its
+/// clears into [log].
+final class _HeldCookieJar extends NullCookieJarPort {
+  _HeldCookieJar(this.log, {required this.held});
+
+  final List<String> log;
+  final Set<String> held;
+
+  @override
+  bool get isSupported => true;
+
+  @override
+  Future<Set<String>> identitiesFor(String origin) async => held;
+
+  @override
+  Future<bool> clearForOrigin(String origin) async {
+    log.add('clear $origin');
+    return true;
+  }
+}
+
+/// A cookie identity, as the app's WebView cookie helper writes it.
+String _cookie(String name) => '$name\u0000alpha.example\u0000/';

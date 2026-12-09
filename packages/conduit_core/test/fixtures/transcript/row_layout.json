@@ -1,0 +1,236 @@
+{
+  "about": "Shared cases for how a transcript's rows group into responses (the core's transcriptRowLayouts). Each message gives only what the rule reads: role, the model name its row shows (displayModelName, already resolved by chatModelPresentation; null when unknown), archivedVariant and restoredDecision (the message metadata flags of those names, restoredDecision being restoredDesktopDecision) and versionCount (stored alternatives). Expected rows are in display order: header (paints the avatar and model name), bar (owns the action bar), group (indexes of the rows that bar acts on; empty for user rows and skipped rows), followUps (the row may show follow-ups), archived (drawn as an archived placeholder) and replacesArchived (an answer right after an archived variant). followsUnloadedRows says older rows are not loaded yet (a Hermes chat's newest page). Every name and id is invented.",
+  "cases": [
+    {
+      "name": "Hermes: one turn of several messages shows one header on top and one bar at the bottom",
+      "messages": [
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "Hermes" },
+        { "role": "assistant", "displayModelName": "Hermes" },
+        { "role": "assistant", "displayModelName": "Hermes" }
+      ],
+      "expected": [
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": false, "group": [1, 2, 3], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [1, 2, 3], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": true, "group": [1, 2, 3], "followUps": true, "archived": false, "replacesArchived": false }
+      ]
+    },
+    {
+      "name": "Open WebUI: a header appears only when the responding model changes, and each turn keeps its own bar",
+      "messages": [
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "Hermes" },
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "Hermes" },
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "GPT-5.5" },
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "Hermes" }
+      ],
+      "expected": [
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": true, "group": [3], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [5], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [7], "followUps": true, "archived": false, "replacesArchived": false }
+      ]
+    },
+    {
+      "name": "Hermes: a newest page draws its first answer as the older rows, not loaded yet, announced it",
+      "followsUnloadedRows": true,
+      "messages": [
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "Hermes" },
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "Hermes" },
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "GPT-5.5" },
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "Hermes" }
+      ],
+      "expected": [
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": true, "group": [3], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [5], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [7], "followUps": true, "archived": false, "replacesArchived": false }
+      ]
+    },
+    {
+      "name": "Open WebUI: the answer after a versioned answer always shows its header",
+      "messages": [
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "Hermes" },
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "Hermes", "versionCount": 2 },
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "Hermes" }
+      ],
+      "expected": [
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": true, "group": [3], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [5], "followUps": true, "archived": false, "replacesArchived": false }
+      ]
+    },
+    {
+      "name": "Hermes: a versioned row keeps its own bar, and the header still shows once",
+      "messages": [
+        { "role": "assistant", "displayModelName": "Hermes" },
+        { "role": "assistant", "displayModelName": "Hermes", "versionCount": 1 },
+        { "role": "assistant", "displayModelName": "Hermes" }
+      ],
+      "expected": [
+        { "header": true, "bar": true, "group": [0], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": true, "group": [2], "followUps": true, "archived": false, "replacesArchived": false }
+      ]
+    },
+    {
+      "name": "Direct: a user turn closes the group, so the next answer gets its own bar",
+      "messages": [
+        { "role": "assistant", "displayModelName": "Llama 3" },
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "Llama 3" }
+      ],
+      "expected": [
+        { "header": true, "bar": true, "group": [0], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": true, "group": [2], "followUps": true, "archived": false, "replacesArchived": false }
+      ]
+    },
+    {
+      "name": "Hermes: a different model starts a new response with its own bar",
+      "messages": [
+        { "role": "assistant", "displayModelName": "Hermes" },
+        { "role": "assistant", "displayModelName": "Hermes" },
+        { "role": "assistant", "displayModelName": "GPT-5.5" }
+      ],
+      "expected": [
+        { "header": true, "bar": false, "group": [0, 1], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": true, "group": [0, 1], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [2], "followUps": true, "archived": false, "replacesArchived": false }
+      ]
+    },
+    {
+      "name": "Hermes: restored decision cards neither break a response nor host its bar",
+      "messages": [
+        { "role": "assistant", "displayModelName": "Hermes" },
+        { "role": "assistant", "displayModelName": "Hermes", "restoredDecision": true },
+        { "role": "assistant", "displayModelName": "Hermes" },
+        { "role": "assistant", "displayModelName": "Hermes", "restoredDecision": true }
+      ],
+      "expected": [
+        { "header": true, "bar": false, "group": [0, 2], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": true, "group": [0, 2], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [], "followUps": true, "archived": false, "replacesArchived": false }
+      ]
+    },
+    {
+      "name": "Open WebUI: an archived variant is a placeholder, and the answer after it replaces it",
+      "messages": [
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "GPT-5.5", "archivedVariant": true },
+        { "role": "assistant", "displayModelName": "GPT-5.5" }
+      ],
+      "expected": [
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": true, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [2], "followUps": true, "archived": false, "replacesArchived": true }
+      ]
+    },
+    {
+      "name": "kept odd case: an archived variant last in the chat takes the follow-ups from the answer above it",
+      "messages": [
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "GPT-5.5" },
+        { "role": "assistant", "displayModelName": "GPT-5.5", "archivedVariant": true }
+      ],
+      "expected": [
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [], "followUps": true, "archived": true, "replacesArchived": false }
+      ]
+    },
+    {
+      "name": "kept odd case: a system row below the last answer does not take its follow-ups, and is marked for follow-ups itself",
+      "messages": [
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "GPT-5.5" },
+        { "role": "system" }
+      ],
+      "expected": [
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [1], "followUps": true, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [2], "followUps": true, "archived": false, "replacesArchived": false }
+      ]
+    },
+    {
+      "name": "LibreChat: a user question last in the chat leaves no answer with follow-ups",
+      "messages": [
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "Claude Sonnet" },
+        { "role": "user" }
+      ],
+      "expected": [
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false }
+      ]
+    },
+    {
+      "name": "Apple: names are compared after trimming, so one model groups",
+      "messages": [
+        { "role": "assistant", "displayModelName": "Apple On-Device" },
+        { "role": "assistant", "displayModelName": "  Apple On-Device  " }
+      ],
+      "expected": [
+        { "header": true, "bar": false, "group": [0, 1], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": true, "group": [0, 1], "followUps": true, "archived": false, "replacesArchived": false }
+      ]
+    },
+    {
+      "name": "names are compared case-sensitively, so two models stay apart",
+      "messages": [
+        { "role": "assistant", "displayModelName": "Hermes" },
+        { "role": "assistant", "displayModelName": "hermes" }
+      ],
+      "expected": [
+        { "header": true, "bar": true, "group": [0], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [1], "followUps": true, "archived": false, "replacesArchived": false }
+      ]
+    },
+    {
+      "name": "an unknown or blank model name never groups and always shows a header",
+      "messages": [
+        { "role": "assistant", "displayModelName": "Hermes" },
+        { "role": "assistant" },
+        { "role": "assistant" },
+        { "role": "assistant", "displayModelName": "   " }
+      ],
+      "expected": [
+        { "header": true, "bar": true, "group": [0], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [2], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [3], "followUps": true, "archived": false, "replacesArchived": false }
+      ]
+    },
+    {
+      "name": "a lone user question owns no response",
+      "messages": [{ "role": "user" }],
+      "expected": [
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false }
+      ]
+    }
+  ]
+}

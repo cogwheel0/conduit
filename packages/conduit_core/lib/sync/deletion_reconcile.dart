@@ -13,6 +13,7 @@ import 'package:conduit_core/sync/clock.dart';
 
 import 'package:conduit_core/sync/pull_sync.dart'
     show kOpenWebUiChatListPageSize;
+import 'package:conduit_core/sync/read_state_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 /// Why a reconcile was requested (CDT-RFC-001 §7.5 throttle).
@@ -28,11 +29,25 @@ enum ReconcileReason {
 const int kReconcileMinIntervalSeconds = 86400;
 
 /// Safety valve (§7.5): if more than this fraction of the local server-keyed
-/// chats come back as reconcile candidates, abort the whole run rather than
-/// risk a mass purge from a server returning 401 for everything (e.g. a
-/// token-expiry storm slipping past the auth gate). A genuine bulk
-/// server-delete still reconciles on a later run once the set is smaller.
+/// chats come back as reconcile candidates, a sample of them is probed first
+/// (see [reconcileValveSample]). The run purges only when every sampled probe
+/// confirms its candidate gone, so a server that answers 401 for everything
+/// (e.g. a token-expiry storm slipping past the auth gate) purges nothing,
+/// while a genuine bulk delete on the server still reconciles.
 const double kReconcileMaxPurgeFraction = 0.5;
+
+/// How many candidates a run probes before it purges a candidate set that
+/// trips the safety valve.
+const int kReconcileValveSampleSize = 5;
+
+/// Up to [kReconcileValveSampleSize] of [candidates], spread evenly across
+/// the list.
+List<String> reconcileValveSample(List<String> candidates) {
+  final count = math.min(candidates.length, kReconcileValveSampleSize);
+  return [
+    for (var i = 0; i < count; i++) candidates[i * candidates.length ~/ count],
+  ];
+}
 
 /// Absolute floor below which the fraction valve NEVER trips: a high candidate
 /// fraction is only implausible when the candidate COUNT is also meaningful.
@@ -66,8 +81,9 @@ class ReconcileResult {
   /// (transient) — left untouched this run.
   final int skipped;
 
-  /// Safety valve or session-liveness guard tripped. Depending on when the
-  /// guard tripped, some earlier confirmed-gone candidates may have purged.
+  /// A sampled safety-valve probe or the session-liveness guard stopped the
+  /// run. Depending on when the guard tripped, some earlier confirmed-gone
+  /// candidates may have purged.
   final bool aborted;
 }
 
@@ -115,12 +131,20 @@ class DeletionReconcile {
       }
     }
 
+    // Before any list page is requested; see applyServerReadStates.
+    final readStateSince = _db.chatsDao.localReadStateClock;
+    // And a chat renamed here meanwhile keeps its new title.
+    final titleSince = _db.chatsDao.localTitleClock;
+
     // 1. Enumerate the COMPLETE server id set: both the main list (pinned +
     //    folders + root, archived excluded server-side) and the archived list,
     //    each paged to EXHAUSTION with NO updated_at cutoff.
     final Map<String, String> completeServerChats;
+    final serverReadStates = <String, int>{};
     try {
-      completeServerChats = await _enumerateCompleteServerChats();
+      completeServerChats = await _enumerateCompleteServerChats(
+        serverReadStates,
+      );
     } catch (error, stackTrace) {
       // A list-page failure makes the id set incomplete; purging against it
       // would false-delete. Abort WITHOUT advancing the throttle so the next
@@ -144,6 +168,15 @@ class DeletionReconcile {
     final reconciledTitles = await _reconcileServerTitles(
       completeServerChats,
       localServerChats,
+      titleSince: titleSince,
+    );
+    // Reads and unreads on another device also leave `updated_at` alone.
+    final reconciledReadStates = await applyServerReadStates(
+      db: _db,
+      locks: _locks,
+      serverLastReadAts: serverReadStates,
+      since: readStateSince,
+      scope: 'sync/reconcile',
     );
     final candidates = [
       for (final chat in localServerChats)
@@ -160,39 +193,13 @@ class DeletionReconcile {
           'purged': 0,
           'skipped': 0,
           'titles': reconciledTitles,
+          'readStates': reconciledReadStates,
         },
       );
       return const ReconcileResult(ran: true);
     }
 
-    // 3. Safety valve against a token-expiry mass-delete: if an implausibly
-    //    LARGE candidate set appears (both above an absolute floor AND a large
-    //    fraction), abort without purging. The floor keeps a legitimate
-    //    small-library deletion (e.g. a user's only chat) from being mistaken
-    //    for a mass-delete and blocked forever.
-    if (candidates.length >
-        math.max(
-          kReconcileMinCandidatesForValve,
-          localServerChats.length * kReconcileMaxPurgeFraction,
-        )) {
-      DebugLogger.warning(
-        'reconcile-aborted-safety-valve',
-        scope: 'sync/reconcile',
-        data: {
-          'candidates': candidates.length,
-          'local': localServerChats.length,
-        },
-      );
-      // Do NOT advance the throttle: this is an abnormal condition that should
-      // be retried, not suppressed for 24h.
-      return ReconcileResult(
-        ran: true,
-        candidates: candidates.length,
-        aborted: true,
-      );
-    }
-
-    // 4. Verify the session once before the purge phase, then probe + purge
+    // 3. Verify the session once before the purge phase, then probe + purge
     //    each candidate under its chat lock. If a probe observes an auth /
     //    terminal failure after the preflight check, stop trusting absence for
     //    the rest of the run and leave the throttle untouched.
@@ -226,6 +233,27 @@ class DeletionReconcile {
         aborted: true,
       );
     }
+
+    // 4. Safety valve against a token-expiry mass-delete: an implausibly
+    //    LARGE candidate set (both above an absolute floor AND a large
+    //    fraction) purges only after a sample of it is confirmed gone. The
+    //    floor keeps a small-library deletion (e.g. a user's only chat) off
+    //    this path.
+    if (candidates.length >
+            math.max(
+              kReconcileMinCandidatesForValve,
+              localServerChats.length * kReconcileMaxPurgeFraction,
+            ) &&
+        !await _sampleConfirmsGone(candidates, localServerChats.length)) {
+      // Do NOT advance the throttle: this is an abnormal condition that should
+      // be retried, not suppressed for 24h.
+      return ReconcileResult(
+        ran: true,
+        candidates: candidates.length,
+        aborted: true,
+      );
+    }
+
     for (final id in candidates) {
       if (sessionDead) {
         skipped++;
@@ -300,6 +328,7 @@ class DeletionReconcile {
         'purged': purged,
         'skipped': skipped,
         'titles': reconciledTitles,
+        'readStates': reconciledReadStates,
       },
     );
     return ReconcileResult(
@@ -310,19 +339,50 @@ class DeletionReconcile {
     );
   }
 
+  /// Whether every probe in [reconcileValveSample] of [candidates] reports
+  /// its chat gone. A chat that still exists or any probe failure, an auth
+  /// 401 or 403 included, means no.
+  Future<bool> _sampleConfirmsGone(List<String> candidates, int local) async {
+    for (final id in reconcileValveSample(candidates)) {
+      Object probe;
+      try {
+        if (!await _client.probeChatExists(id)) continue;
+        probe = 'exists';
+      } catch (error) {
+        probe = _probeStatusCode(error) ?? error.runtimeType.toString();
+      }
+      DebugLogger.warning(
+        'reconcile-aborted-safety-valve',
+        scope: 'sync/reconcile',
+        data: {
+          'candidates': candidates.length,
+          'local': local,
+          'chatId': id,
+          'probe': probe,
+        },
+      );
+      return false;
+    }
+    return true;
+  }
+
   /// Pages BOTH the main and archived lists to exhaustion (page until a page
   /// returns fewer than [kOpenWebUiChatListPageSize] items), unioning every
-  /// id. NO `updated_at` early-stop — every page is read.
-  Future<Map<String, String>> _enumerateCompleteServerChats() async {
+  /// id. NO `updated_at` early-stop — every page is read. Rows that carry a
+  /// `last_read_at` also land in [readStates].
+  Future<Map<String, String>> _enumerateCompleteServerChats(
+    Map<String, int> readStates,
+  ) async {
     final chats = <String, String>{};
-    await _pageToExhaustion(_client.getChatListPage, chats);
-    await _pageToExhaustion(_client.getArchivedChatListPage, chats);
+    await _pageToExhaustion(_client.getChatListPage, chats, readStates);
+    await _pageToExhaustion(_client.getArchivedChatListPage, chats, readStates);
     return chats;
   }
 
   Future<void> _pageToExhaustion(
     Future<List<Map<String, dynamic>>> Function(int page) fetch,
     Map<String, String> into,
+    Map<String, int> readStates,
   ) async {
     var page = 1;
     while (true) {
@@ -331,8 +391,12 @@ class DeletionReconcile {
       for (final item in items) {
         final id = item['id'];
         final title = item['title'];
+        final lastReadAt = item['last_read_at'];
         if (id is String && id.isNotEmpty) {
           into.putIfAbsent(id, () => title is String ? title : '');
+          if (lastReadAt is num) {
+            readStates.putIfAbsent(id, () => lastReadAt.toInt());
+          }
         }
       }
       if (items.length < kOpenWebUiChatListPageSize) break;
@@ -343,8 +407,9 @@ class DeletionReconcile {
 
   Future<int> _reconcileServerTitles(
     Map<String, String> serverChats,
-    List<ServerChatReconcileEntry> localChats,
-  ) async {
+    List<ServerChatReconcileEntry> localChats, {
+    required int titleSince,
+  }) async {
     var updated = 0;
     for (final local in localChats) {
       final serverTitle = serverChats[local.id];
@@ -359,7 +424,8 @@ class DeletionReconcile {
           final current = await _db.chatsDao.getChat(local.id);
           if (current == null ||
               current.dirty ||
-              current.title == serverTitle) {
+              current.title == serverTitle ||
+              _db.chatsDao.titleWrittenSince(local.id, titleSince)) {
             return false;
           }
           final persisted = await _db.chatsDao.updateServerGeneratedTitle(

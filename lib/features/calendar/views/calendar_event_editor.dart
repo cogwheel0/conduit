@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/features/calendar/calendar_agenda_layout.dart';
 import 'package:conduit_core/features/calendar/calendar_draft.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
@@ -112,27 +113,17 @@ class _CalendarEventEditorState extends ConsumerState<CalendarEventEditor> {
 
   /// The account's own default calendar when it can take events, otherwise the
   /// first calendar that can.
-  String? _defaultCalendarId() {
-    final data = ref.read(calendarAgendaProvider).asData?.value;
-    final access = data?.access;
-    if (data == null || access == null) return null;
-    final writable = data.writableCalendars;
-    final preferred = access.defaultCalendar(writable);
-    return (preferred ?? writable.firstOrNull)?.id;
-  }
+  String? _defaultCalendarId() =>
+      calendarDefaultCalendarId(ref.read(calendarAgendaProvider).asData?.value);
 
   /// The next whole hour when the agenda starts today, else 09:00 on its first
   /// day.
   CalendarWallTime _defaultStart() {
-    final day = widget.initialDay;
     final now = ref.read(calendarClockProvider)().toUtc();
-    final today = wallTimeAt(now.microsecondsSinceEpoch * 1000, _zone);
-    if (day == null || day.sameDate(today)) {
-      return CalendarWallTime.fromFields(
-        DateTime.utc(today.year, today.month, today.day, today.hour + 1),
-      );
-    }
-    return CalendarWallTime(day.year, day.month, day.day, 9);
+    return calendarDefaultStart(
+      day: widget.initialDay,
+      now: wallTimeAt(now.microsecondsSinceEpoch * 1000, _zone),
+    );
   }
 
   /// Whether closing now would lose something the user changed. An edit counts
@@ -165,12 +156,16 @@ class _CalendarEventEditorState extends ConsumerState<CalendarEventEditor> {
     }
   }
 
-  /// Closes the editor, asking first when that would throw edits away.
-  Future<void> _close() async {
+  /// Closes the editor, asking first when that would throw edits away. The
+  /// question appears over [anchorContext], the button that asked to close.
+  Future<void> _close({BuildContext? anchorContext}) async {
     // A save on its way can't be called back, and its result closes the
     // editor; a discard question asked meanwhile would be answered by it.
     if (_saving) return;
-    if (_dirty && !await confirmDiscardChanges(context)) return;
+    if (_dirty &&
+        !await confirmDiscardChanges(context, anchorContext: anchorContext)) {
+      return;
+    }
     if (mounted && !_saving) Navigator.of(context).pop();
   }
 
@@ -220,28 +215,7 @@ class _CalendarEventEditorState extends ConsumerState<CalendarEventEditor> {
   /// moved to keep the event's length, as Open WebUI's own editor does, so
   /// moving the start never leaves an impossible span.
   void _setBoundary(CalendarWallTime wall, {required bool end}) {
-    if (end) {
-      _update(_draft.copyWith(end: wall));
-      return;
-    }
-    var next = _draft.copyWith(start: wall);
-    final currentEnd = _draft.end;
-    if (currentEnd != null) {
-      final before = _draft.allDay
-          ? currentEnd.dateOnly.compareTo(wall.dateOnly) < 0
-          : currentEnd.compareTo(wall) < 0;
-      if (before) {
-        final length = _draft.allDay
-            ? Duration.zero
-            : _draft.end!.fields.difference(_draft.start.fields).abs();
-        next = next.copyWith(
-          end: _draft.allDay
-              ? wall.dateOnly
-              : CalendarWallTime.fromFields(wall.fields.add(length)),
-        );
-      }
-    }
-    _update(next);
+    _update(end ? _draft.copyWith(end: wall) : _draft.withStart(wall));
   }
 
   Future<void> _pickRepeat() async {
@@ -440,12 +414,16 @@ class _CalendarEventEditorState extends ConsumerState<CalendarEventEditor> {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                ConduitButton(
-                  key: const Key('calendar-editor-cancel'),
-                  text: l10n.cancel,
-                  isSecondary: true,
-                  isCompact: true,
-                  onPressed: _saving ? null : _close,
+                Builder(
+                  builder: (cancelContext) => ConduitButton(
+                    key: const Key('calendar-editor-cancel'),
+                    text: l10n.cancel,
+                    isSecondary: true,
+                    isCompact: true,
+                    onPressed: _saving
+                        ? null
+                        : () => _close(anchorContext: cancelContext),
+                  ),
                 ),
                 const SizedBox(width: Spacing.sm),
                 ConduitButton(
@@ -508,6 +486,9 @@ class _CalendarEventEditorState extends ConsumerState<CalendarEventEditor> {
                   allDay: draft.allDay,
                   onPickDate: _saving ? null : () => _pickDate(end: false),
                   onPickTime: _saving ? null : () => _pickTime(end: false),
+                  onChanged: _saving
+                      ? null
+                      : (wall) => _setBoundary(wall, end: false),
                 ),
                 if (end == null)
                   UtilityRow(
@@ -534,6 +515,9 @@ class _CalendarEventEditorState extends ConsumerState<CalendarEventEditor> {
                     invalid: endBeforeStart,
                     onPickDate: _saving ? null : () => _pickDate(end: true),
                     onPickTime: _saving ? null : () => _pickTime(end: true),
+                    onChanged: _saving
+                        ? null
+                        : (wall) => _setBoundary(wall, end: true),
                   ),
                   UtilityRow(
                     key: const Key('calendar-editor-remove-end'),
@@ -720,6 +704,7 @@ class _BoundaryRow extends StatelessWidget {
     required this.allDay,
     required this.onPickDate,
     required this.onPickTime,
+    required this.onChanged,
     this.invalid = false,
   });
 
@@ -733,38 +718,75 @@ class _BoundaryRow extends StatelessWidget {
   final VoidCallback? onPickDate;
   final VoidCallback? onPickTime;
 
+  /// The new boundary, from the native pills edited in place (iOS 26+).
+  final ValueChanged<CalendarWallTime>? onChanged;
+
   @override
   Widget build(BuildContext context) {
-    final day = formatCalendarDay(context, wall);
-    final clock = formatCalendarClock(context, wall);
+    final native = AdaptiveCompactDatePicker.isSupported;
     return UtilityRow(
       title: label,
       semanticLabel: label,
-      titleFlex: 2,
-      statusFlex: 5,
+      // The system pills are wider than Flutter's: give them the room to keep
+      // a two-digit day and the time on one line, as Calendar does.
+      titleFlex: native ? 1 : 2,
+      statusFlex: native ? 4 : 5,
       preserveTrailingSemantics: true,
       status: Wrap(
         alignment: WrapAlignment.end,
         spacing: Spacing.xs,
-        children: [
-          _PickerButton(
-            key: dateKey,
-            text: day,
-            semanticLabel: '$label, $day',
-            invalid: invalid,
-            onTap: onPickDate,
-          ),
-          if (!allDay)
-            _PickerButton(
-              key: timeKey,
-              text: clock,
-              semanticLabel: '$timeLabel, $clock',
-              invalid: invalid,
-              onTap: onPickTime,
-            ),
-        ],
+        children: native ? _nativePills() : _pickerButtons(context),
       ),
     );
+  }
+
+  /// The system's own pills, as in Calendar. An end before the start is
+  /// reported below the rows, as the pills can't be tinted red.
+  List<Widget> _nativePills() {
+    final onChanged = this.onChanged;
+    void change(DateTime picked) =>
+        onChanged?.call(CalendarWallTime.fromFields(picked));
+    return [
+      AdaptiveCompactDatePicker(
+        key: dateKey,
+        value: wall.fields,
+        mode: AdaptiveCompactDatePickerMode.date,
+        minimumDate: DateTime.utc(2000),
+        maximumDate: DateTime.utc(2100, 1, 1, 23, 59),
+        semanticLabel: label,
+        onChanged: onChanged == null ? null : change,
+      ),
+      if (!allDay)
+        AdaptiveCompactDatePicker(
+          key: timeKey,
+          value: wall.fields,
+          mode: AdaptiveCompactDatePickerMode.time,
+          semanticLabel: timeLabel,
+          onChanged: onChanged == null ? null : change,
+        ),
+    ];
+  }
+
+  List<Widget> _pickerButtons(BuildContext context) {
+    final day = formatCalendarDay(context, wall);
+    final clock = formatCalendarClock(context, wall);
+    return [
+      _PickerButton(
+        key: dateKey,
+        text: day,
+        semanticLabel: '$label, $day',
+        invalid: invalid,
+        onTap: onPickDate,
+      ),
+      if (!allDay)
+        _PickerButton(
+          key: timeKey,
+          text: clock,
+          semanticLabel: '$timeLabel, $clock',
+          invalid: invalid,
+          onTap: onPickTime,
+        ),
+    ];
   }
 }
 

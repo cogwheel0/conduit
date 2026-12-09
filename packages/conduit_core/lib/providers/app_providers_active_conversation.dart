@@ -5,7 +5,7 @@ final activeConversationProvider =
       ActiveConversationNotifier.new,
     );
 
-enum ActiveConversationRemapNamespace { openWebUi, direct, hermes }
+enum ActiveConversationRemapNamespace { openWebUi, direct, hermes, libreChat }
 
 @immutable
 class ActiveConversationInPlaceRemap {
@@ -176,6 +176,9 @@ ActiveConversationRemapNamespace _activeConversationRemapNamespaceFor(
   if (storage == ChatStorageKind.openWebUi) {
     return ActiveConversationRemapNamespace.openWebUi;
   }
+  if (storage == ChatStorageKind.libreChat) {
+    return ActiveConversationRemapNamespace.libreChat;
+  }
   if (isNativeHermesConversation(conversation)) {
     return ActiveConversationRemapNamespace.hermes;
   }
@@ -184,6 +187,62 @@ ActiveConversationRemapNamespace _activeConversationRemapNamespaceFor(
     return ActiveConversationRemapNamespace.direct;
   }
   return ActiveConversationRemapNamespace.openWebUi;
+}
+
+/// Settles each Direct answer stored as still being written while no run
+/// here writes it: the process that ran it quit or died mid-reply. Without
+/// it the chat would open writing, with Stop offered for nothing and Send
+/// refused. Returns whether there was one: the caller reads the chat again,
+/// as a run may also have finished or replaced it meanwhile.
+///
+/// Under the chat's lock, so a run's own writes, which take it too, land
+/// whole before or after; one that started after the check here writes its
+/// placeholder over the settled row. Only the message's payload changes: the
+/// chat keeps its time, so opening it does not move it in the list or mark
+/// it for a push to the server (and so for another device's Unread); a row
+/// already owed to the server stays dirty, its push still to go.
+Future<bool> _settleOrphanedDirectAnswers(
+  Ref ref,
+  Conversation conversation, {
+  required String chatId,
+  required ChatDatabaseLocation location,
+}) async {
+  final registry = ref.read(directRunRegistryProvider);
+  final orphans = <String>[
+    for (final message in conversation.messages)
+      if (message.role == 'assistant' &&
+          message.isStreaming &&
+          message.metadata?['transport'] == kDirectTransport &&
+          !registry.hasLiveIntentForMessage(message.id))
+        message.id,
+  ];
+  if (orphans.isEmpty) return false;
+  try {
+    final messages = location.database.messagesDao;
+    await ref.read(chatLocksProvider).runExclusive(chatId, () async {
+      for (final id in orphans) {
+        if (registry.hasLiveIntentForMessage(id)) continue;
+        final row = await messages.getMessage(chatId, id);
+        if (row == null) continue;
+        final payload = jsonDecode(row.payload);
+        if (payload is! Map || payload['isStreaming'] != true) continue;
+        await messages.markAssistantStopped(
+          chatId: chatId,
+          messageId: id,
+          keepDirty: true,
+        );
+      }
+    });
+  } catch (error, stackTrace) {
+    DebugLogger.error(
+      'orphaned-direct-settle-failed',
+      scope: 'conversation',
+      error: error,
+      stackTrace: stackTrace,
+      data: {'id': chatId},
+    );
+  }
+  return true;
 }
 
 // Provider to load full conversation with messages
@@ -199,6 +258,12 @@ Future<Conversation> loadConversation(Ref ref, String conversationId) {
 Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
   final identity = ChatStorageIdentity.parse(conversationId);
   final rawConversationId = identity.rawId;
+  // A Hermes session's chat is its gateway's: only this device is read for
+  // it, and no server of any backend is asked, which would hand that server
+  // the session's id.
+  final hermesSessionChat = rawConversationId.startsWith(
+    kHermesSessionConversationIdPrefix,
+  );
   // Preserve database provenance from the selected summary when possible.
   // Prefixing makes locally-created ids collision-resistant, while the marker
   // handles imported or legacy rows whose ids do collide.
@@ -235,24 +300,51 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
 
   final openWebUiOwnership = captureOpenWebUiConversationRead(ref);
   final repository = ref.read(chatDatabaseRepositoryProvider);
+  // The LibreChat account's database as the load starts. An account switch
+  // replaces it; a chat read from the old one must never be handed to the
+  // account that took over.
+  final libreChatDatabase = repository.libreChatLocation?.database;
+  bool libreChatReadIsCurrent(AppDatabase? database) =>
+      libreChatDatabase != null &&
+      identical(database, libreChatDatabase) &&
+      identical(
+        ref.read(chatDatabaseRepositoryProvider).libreChatLocation?.database,
+        libreChatDatabase,
+      );
+  Future<LocatedConversation?> readStored() => repository.loadConversation(
+    rawConversationId,
+    preferred: preferredStorage,
+    locationIsCurrent: (location) => switch (location.storage) {
+      ChatStorageKind.openWebUi =>
+        openWebUiOwnership != null &&
+            identical(location.database, openWebUiOwnership.database) &&
+            openWebUiConversationReadIsCurrent(ref, openWebUiOwnership),
+      ChatStorageKind.libreChat => libreChatReadIsCurrent(location.database),
+      ChatStorageKind.directLocal => true,
+    },
+    offload: (envelope) => ref
+        .read(workerManagerProvider)
+        .schedule(
+          parseFullConversationModelWorker,
+          envelope,
+          debugLabel: 'db.assembleConversation',
+        ),
+  );
   LocatedConversation? located;
   try {
-    located = await repository.loadConversation(
-      rawConversationId,
-      preferred: preferredStorage,
-      locationIsCurrent: (location) =>
-          location.storage != ChatStorageKind.openWebUi ||
-          (openWebUiOwnership != null &&
-              identical(location.database, openWebUiOwnership.database) &&
-              openWebUiConversationReadIsCurrent(ref, openWebUiOwnership)),
-      offload: (envelope) => ref
-          .read(workerManagerProvider)
-          .schedule(
-            parseFullConversationModelWorker,
-            envelope,
-            debugLabel: 'db.assembleConversation',
-          ),
-    );
+    located = await readStored();
+    // Read again once an orphaned Direct answer is settled: every message
+    // is then as stored, the settled one finished and one that a run
+    // finished, or took over, meanwhile as that run left it.
+    if (located != null &&
+        await _settleOrphanedDirectAnswers(
+          ref,
+          located.conversation,
+          chatId: rawConversationId,
+          location: located.location,
+        )) {
+      located = await readStored() ?? located;
+    }
   } catch (error, stackTrace) {
     DebugLogger.error(
       'load-failed',
@@ -283,6 +375,10 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
         OpenWebUiConversationOwnershipFailureReason.changedWhileLoading,
       );
     }
+    if (located.location.storage == ChatStorageKind.libreChat &&
+        !libreChatReadIsCurrent(located.location.database)) {
+      throw const LibreChatAccountChangedException();
+    }
     final local = withChatStorageProvenance(
       located.conversation,
       located.location.storage,
@@ -296,7 +392,8 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
         'storage': located.location.storage.name,
       },
     );
-    if (located.location.storage == ChatStorageKind.openWebUi) {
+    if (located.location.storage == ChatStorageKind.openWebUi &&
+        !hermesSessionChat) {
       await scheduleOpenedChatRefresh(
         ref,
         rawConversationId,
@@ -316,6 +413,49 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
 
   if (preferredStorage == ChatStorageKind.directLocal) {
     throw StateError('On-device conversation is unavailable');
+  }
+  if (hermesSessionChat) {
+    throw StateError('A Hermes chat is not stored on a server');
+  }
+  // A LibreChat chat is never fetched from Open WebUI, whatever its id: one
+  // not stored yet, or without its messages, comes from its own server. So
+  // does any chat of unknown provenance while a LibreChat account owns the
+  // Chats tab, since Open WebUI is parked.
+  if (preferredStorage == ChatStorageKind.libreChat ||
+      (preferredStorage == null &&
+          ref.read(primaryAccountKindProvider) ==
+              PrimaryAccountKind.libreChat)) {
+    // No LibreChat account owned the Chats tab as the load started (Open
+    // WebUI does, or LibreChat's store is not open yet): its server is not
+    // asked for a chat that tab could not show.
+    if (libreChatDatabase == null) {
+      throw StateError('LibreChat conversation is unavailable');
+    }
+    // A new chat whose first reply is still being written here is not
+    // pulled until it ends: it opens as the run named it, and the run puts
+    // its messages back.
+    final started = ref
+        .read(libreChatActiveGenerationsProvider.notifier)
+        .startedChat(rawConversationId);
+    if (started != null) {
+      return withChatStorageProvenance(started, ChatStorageKind.libreChat);
+    }
+    final pulled = await ref
+        .read(libreChatPrimarySyncProvider)
+        .pullChatNow(rawConversationId);
+    // The pull read the database of the account in use when it started.
+    if (!libreChatReadIsCurrent(libreChatDatabase)) {
+      throw const LibreChatAccountChangedException();
+    }
+    if (pulled == null) {
+      throw StateError('LibreChat conversation is unavailable');
+    }
+    DebugLogger.log(
+      'load-librechat-ok',
+      scope: 'conversation',
+      data: {'messages': pulled.messages.length},
+    );
+    return withChatStorageProvenance(pulled, ChatStorageKind.libreChat);
   }
 
   if (openWebUiOwnership == null ||
@@ -352,8 +492,23 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
   }
   if (fullConversation == null) {
     // The sync engine had nothing to give: fetch directly and store it in the
-    // background instead.
-    fullConversation = await api.getConversation(rawConversationId);
+    // background instead. Bound to the session just checked: another can sign
+    // in while the deletes still to land are read.
+    final authSnapshot = api.captureAuthSnapshot();
+    try {
+      fullConversation = await readChatWithoutUnsentDeletes(
+        ref,
+        api,
+        openWebUiOwnership.database,
+        rawConversationId,
+        authSnapshot: authSnapshot,
+      );
+    } on DioException {
+      if (api.authSnapshotIsCurrent(authSnapshot)) rethrow;
+      throw OpenWebUiConversationOwnershipException(
+        OpenWebUiConversationOwnershipFailureReason.changedWhileFetching,
+      );
+    }
     if (!openWebUiConversationReadIsCurrent(ref, openWebUiOwnership)) {
       throw OpenWebUiConversationOwnershipException(
         OpenWebUiConversationOwnershipFailureReason.changedWhileFetching,

@@ -6,22 +6,36 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import app.cogwheel.conduit.push.FcmTransport
+import app.cogwheel.conduit.push.PushNotifier
+import java.util.concurrent.Executors
 
 /**
  * Custom Application class to perform early initialization tasks.
  *
- * Most importantly, this creates notification channels at app startup
- * to avoid ForegroundServiceDidNotStartInTimeException. Android requires
- * foreground services to call startForeground() within 5-10 seconds,
- * and having the notification channel ready beforehand prevents delays.
+ * Pre-warms notification channels and (when opted in) FCM off the main thread
+ * so cold launches reach Flutter's first frame without blocking on Binder,
+ * SharedPreferences, or Firebase initialization. Background entry points
+ * (`BackgroundStreamingService`, `PushNotifier`, `ConduitFirebaseMessagingService`)
+ * also ensure their own channels/Firebase synchronously on demand.
  */
 class ConduitApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Create notification channels immediately at app startup
-        // This ensures channels exist before any service tries to use them
-        createNotificationChannels()
+        val appContext = applicationContext
+        startupExecutor.execute {
+            createNotificationChannels()
+            PushNotifier.ensureChannel(appContext)
+            FcmTransport.initializeIfOptedIn(appContext)
+        }
+    }
+
+    companion object {
+        private val startupExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "conduit-app-startup").apply { isDaemon = true }
+        }
+        internal val streamingChannelLock = Any()
     }
 
     private fun createNotificationChannels() {
@@ -30,15 +44,21 @@ class ConduitApplication : Application() {
         val notificationManager =
             getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        // Background streaming service channel
-        createChannelIfNeeded(
-            notificationManager,
-            channelId = BackgroundStreamingService.CHANNEL_ID,
-            channelName = "Background Service",
-            description = "Background service for Conduit",
-            importance = NotificationManager.IMPORTANCE_LOW,
-            recreateIfImportanceChanged = true,
-        )
+        // Background streaming service channel: serialize with
+        // BackgroundStreamingService startup so an upgrade from IMPORTANCE_MIN
+        // never attempts to delete a channel held by an active foreground service.
+        synchronized(streamingChannelLock) {
+            if (!BackgroundStreamingService.isForegroundActive) {
+                createChannelIfNeeded(
+                    notificationManager,
+                    channelId = BackgroundStreamingService.CHANNEL_ID,
+                    channelName = "Background Service",
+                    description = "Background service for Conduit",
+                    importance = NotificationManager.IMPORTANCE_LOW,
+                    recreateIfImportanceChanged = true,
+                )
+            }
+        }
 
         // Voice call notification channel (used by VoiceCallNotificationService)
         createChannelIfNeeded(
@@ -76,7 +96,13 @@ class ConduitApplication : Application() {
                 return
             }
 
-            manager.deleteNotificationChannel(channelId)
+            try {
+                manager.deleteNotificationChannel(channelId)
+            } catch (_: SecurityException) {
+                // Android refuses to delete a channel currently used by a
+                // running foreground service; skip upgrade until next launch.
+                return
+            }
         }
 
         val channel = NotificationChannel(channelId, channelName, importance).apply {

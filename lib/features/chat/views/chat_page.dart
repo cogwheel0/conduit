@@ -11,17 +11,32 @@ import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/utils/model_logos.dart'
+    show ModelLogos, modelLogoCatalogRevisionProvider;
 
 import 'dart:io' show Platform;
 import 'dart:collection';
 import 'dart:math' as math;
 
 import '../../../shared/widgets/sidebar_layout_contract.dart';
+import '../../../shared/widgets/sidebar_layout_constants.dart'
+    show persistentSidebarBreakpoint;
 
 import 'dart:async';
 
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show kNativeScreensBuilt;
+import 'package:conduit_core/features/chat/services/url_context.dart';
+import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
+import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show viewLifecycleProvider;
+import 'package:conduit_core/providers/primary_account_providers.dart';
 
 import 'package:conduit_core/services/interaction_activity.dart';
 
@@ -32,7 +47,7 @@ import 'package:conduit_core/services/performance_profiler.dart';
 
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
-
+import 'package:conduit_core/services/settings_service.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
 
@@ -44,8 +59,10 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
 
 import '../../direct_connections/widgets/direct_mcp_message_interactions.dart';
+import '../../terminal/widgets/computer_page.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/composer/openwebui_prompt_answers.dart';
@@ -53,30 +70,54 @@ import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provi
 import 'package:conduit_core/features/chat/providers/openwebui_prompt_resolution.dart';
 import 'package:conduit_core/features/chat/providers/temporary_chat_save.dart';
 
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_background_work_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_todo_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
 import 'package:conduit_core/features/hermes/services/hermes_decision_projection.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
+    show hermesTranscriptRowId;
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/librechat/models/librechat_tools.dart'
+    show LibreChatPendingAction;
+import 'package:conduit_core/features/librechat/models/librechat_model.dart'
+    show isLibreChatModel;
 
+import '../../hermes/widgets/hermes_background_work_chip.dart';
 import '../../hermes/widgets/hermes_bot_avatar.dart';
+import '../../hermes/widgets/hermes_context_usage_sheet.dart';
 import '../../hermes/widgets/hermes_message_interactions.dart';
+import '../../hermes/widgets/hermes_read_only_session_notice.dart';
+import '../../hermes/widgets/hermes_todo_card.dart';
+import '../widgets/live_connection_button.dart';
+import '../../librechat/widgets/librechat_prompt_overlay.dart';
+import '../../navigation/providers/chat_back_provider.dart';
+import '../../navigation/utils/chat_list_back.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
-
-import 'package:conduit_core/utils/user_display_name.dart';
+import 'package:conduit_core/utils/model_display_name.dart';
+import 'package:conduit_core/utils/user_display_name.dart'
+    show deriveGreetingName;
 
 import '../../../core/utils/model_icon_utils.dart';
 import '../../../shared/widgets/markdown/markdown_compile_service.dart';
 
-import 'package:conduit_markdown/conduit_markdown.dart';
-
 import '../../../platform/android_assistant_handler.dart';
+import '../../../platform/conduit_platform_apis.g.dart'
+    show PlatformNativeChatReadAloud;
+import '../../../platform/native_chat_page.dart';
+import '../../../platform/native_drawer.dart' show NativeDrawer;
+import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
+import 'native_chat_page_link.dart';
+import '../widgets/chat_backend_not_ready_notice.dart';
+import '../widgets/hermes_files_refused_notice.dart';
 import '../widgets/chat_branch_actions.dart';
 import '../widgets/chat_export_sheet.dart';
 import '../widgets/chat_comparison_widgets.dart';
@@ -92,6 +133,7 @@ import '../services/clipboard_attachment_service.dart';
 import '../services/file_attachment_service.dart';
 
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 
 import '../voice_mode/chat_voice_mode_controller.dart';
@@ -121,15 +163,24 @@ import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
 import '../../../shared/widgets/markdown/markdown_loading_skeleton.dart';
 import '../../../shared/utils/conversation_context_menu.dart';
+import '../../../shared/utils/ui_utils.dart';
 
 import 'package:conduit_core/features/chat/views/chat_bottom_anchor_controller.dart';
 import 'package:conduit_core/features/chat/views/chat_timeline_render_model.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/chat/views/transcript_actions.dart';
+import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
+    show
+        TtsPlaybackStatus,
+        readAloudTextOfMessages,
+        textToSpeechControllerProvider;
+import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
 import '../widgets/streaming_turn_footer.dart';
 import '../widgets/openwebui_prompt_overlay.dart';
 import '../widgets/openwebui_task_list.dart';
 import '../widgets/chat_timeline_viewport.dart';
+import '../widgets/chat_scroll_to_latest_button.dart';
 import '../../../platform/frame_profiler.dart';
 
 @visibleForTesting
@@ -158,13 +209,57 @@ Widget debugBuildArchivedAssistantPlaceholderForTesting({Key? key}) =>
 
 class _ChatToolbarActionDescriptor {
   const _ChatToolbarActionDescriptor({
+    required this.id,
     required this.widget,
     required this.nativeAction,
+    this.icon,
   });
 
+  /// Stable identity of the action, so the bar's grouped actions fade only
+  /// the ones that change.
+  final String id;
   final Widget widget;
   final ConduitNativeToolbarAction nativeAction;
+  final IconData? icon;
+
+  ConduitToolbarClusterItem get clusterItem => ConduitToolbarClusterItem(
+    id: id,
+    action: nativeAction,
+    fallbackIcon: icon,
+  );
 }
+
+/// How long a new chat's bar actions wait, after its first send, for the
+/// conversation to exist before showing a chat's actions anyway.
+const Duration kChatHeaderNewChatActionsHold = Duration(milliseconds: 1200);
+
+/// Whether the header keeps a new chat's actions (the Temporary Chat toggle)
+/// for now: the first message is on its way but the conversation it creates
+/// does not exist yet, or exists only as the local placeholder the server's
+/// chat will replace.
+///
+/// Its bar actions depend on that conversation (More needs it), so without
+/// the hold the trailing glass stepped through every state in between:
+/// toggle, toggle and New Chat, New Chat alone, then New Chat and More.
+/// Holding lets them change once, to their final set. [holdExpired] ends the
+/// hold should the conversation take unusually long (offline, say).
+@visibleForTesting
+bool chatHeaderHoldsNewChatActions({
+  required bool hasMessages,
+  required bool hasSettledConversation,
+  required bool holdExpired,
+}) => hasMessages && !hasSettledConversation && !holdExpired;
+
+/// Whether [conversation] is the chat's own: a server chat, or a local one
+/// the user chose to keep temporary. A local placeholder for a chat that is
+/// being saved is not settled yet.
+@visibleForTesting
+bool chatHeaderConversationSettled({
+  required Conversation? conversation,
+  required bool temporaryChatEnabled,
+}) =>
+    conversation != null &&
+    (temporaryChatEnabled || !isTemporaryChat(conversation.id));
 
 @visibleForTesting
 Widget debugBuildChatEmptyStateViewportForTesting({
@@ -217,6 +312,8 @@ class _ScrollableCenteredEmptyState extends StatelessWidget {
 // off-screen instead of inside the visible fling.
 const double _chatMessageScrollCachePixels = 1200.0;
 
+const double _kScrollToLatestButtonSize = 40.0;
+
 @visibleForTesting
 bool shouldShowChatModelDropdown({
   required Model? selectedModel,
@@ -232,11 +329,18 @@ bool shouldShowTemporaryChatAction({
   required bool isHermes,
   required Conversation? activeConversation,
   bool temporaryChatEnforced = false,
-}) =>
-    !isHermes &&
-    // The server keeps the chat temporary, and would refuse to save it.
-    !temporaryChatEnforced &&
-    (activeConversation == null || isTemporaryChat(activeConversation.id));
+  bool isLibreChat = false,
+  bool isTemporary = false,
+}) {
+  if (isHermes) return false;
+  // Temporary chats are Open WebUI's; a LibreChat chat is always saved. A
+  // new chat still set to temporary offers the switch only to turn it off,
+  // since LibreChat will not send it as it is.
+  if (isLibreChat) return isTemporary && activeConversation == null;
+  // The server keeps the chat temporary, and would refuse to save it.
+  return !temporaryChatEnforced &&
+      (activeConversation == null || isTemporaryChat(activeConversation.id));
+}
 
 @visibleForTesting
 String? chatHermesBotTitle(Conversation? conversation) {
@@ -367,35 +471,6 @@ List<String>? chatLocalFilePickerExtensions(
   hermesResponsesFiles: hermesResponsesFiles,
 );
 
-@visibleForTesting
-Future<void> handleChatBackNavigation({
-  required bool hasInputFocus,
-  required VoidCallback dismissInputFocus,
-  required bool Function() canNavigateBack,
-  required VoidCallback navigateBack,
-  required Future<bool> Function() confirmExit,
-  required bool Function() isMounted,
-  required bool isAndroid,
-  required VoidCallback exitApplication,
-}) async {
-  if (hasInputFocus) {
-    dismissInputFocus();
-    return;
-  }
-
-  if (!isMounted()) return;
-  if (canNavigateBack()) {
-    navigateBack();
-    return;
-  }
-
-  final shouldExit = await confirmExit();
-  if (!shouldExit || !isMounted()) return;
-  if (isAndroid) {
-    exitApplication();
-  }
-}
-
 /// Refreshes only an unchanged OpenWebUI-owned active conversation.
 ///
 /// Native Hermes and direct-local shells can legally share a raw id with a
@@ -468,6 +543,53 @@ enum _ChatTimelineScrollMode {
   freeScrolling,
 }
 
+/// What a Desktop chat's transcript refresh does with the read it made.
+enum HermesTranscriptRefreshStep {
+  /// Show the read.
+  apply,
+
+  /// Keep the chat as it is.
+  keep,
+
+  /// Read again now.
+  retry,
+
+  /// Read again once the reply running now ends.
+  afterReply,
+}
+
+/// The step for a transcript read, given whether the chat on screen
+/// changed while it was read ([shownChanged]), whether a reply streams now,
+/// whether this read is already a retry, the authoritative message counts
+/// on screen and in the read, and [shortened], which uses up the allowance
+/// a change that shortened the chat gave (an undo) and says whether there
+/// was one. It is asked only for a read that is compared.
+@visibleForTesting
+HermesTranscriptRefreshStep hermesTranscriptRefreshStep({
+  required bool shownChanged,
+  required bool streaming,
+  required bool retried,
+  required int shownCount,
+  required int readCount,
+  required bool Function() shortened,
+}) {
+  // A message sent, or a reply streamed, while the transcript was read is
+  // not in it: replacing the chat now would drop it.
+  if (shownChanged) {
+    if (streaming) return HermesTranscriptRefreshStep.afterReply;
+    return retried
+        ? HermesTranscriptRefreshStep.keep
+        : HermesTranscriptRefreshStep.retry;
+  }
+  final allowed = shortened();
+  // A shorter read is taken only after a change that shortened the chat;
+  // otherwise it is an incomplete one.
+  if (shownCount > 0 && readCount < shownCount && !allowed) {
+    return HermesTranscriptRefreshStep.keep;
+  }
+  return HermesTranscriptRefreshStep.apply;
+}
+
 class ChatPage extends ConsumerStatefulWidget {
   const ChatPage({super.key});
 
@@ -491,14 +613,26 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         hideThreshold: _scrollButtonHideThreshold,
       );
   bool _showScrollToBottom = false;
+
+  /// Whether the transcript has scrolled under the header, so the header
+  /// names the chat above its model.
+  final ValueNotifier<bool> _headerShowsTitle = ValueNotifier<bool>(false);
+
+  /// Ends the hold that keeps a new chat's bar actions while its first send
+  /// creates the conversation (see [chatHeaderHoldsNewChatActions]).
+  Timer? _newChatActionsHoldTimer;
+  bool _newChatActionsHoldExpired = false;
+
   bool _scrollToBottomVisibilitySyncScheduled = false;
   bool _scrollToBottomPrewarmPending = false;
-  bool _hasUserScrolled = false;
   bool _isDeactivated = false;
   double _inputHeight = 0;
+  final _voiceOverlayKey = GlobalKey();
   bool _didStartupFocus = false; // one-time auto-focus on startup
   String? _lastConversationId;
   int _conversationOwnerGeneration = 0;
+  // The conversation a transcript drag started in.
+  int _dragOwnerGeneration = 0;
   int? _timelineHistoryIndexDesyncLogGeneration;
   int? _timelineTailMetadataDesyncLogGeneration;
   final LinkedHashMap<String, ChatScrollAnchor> _savedScrollAnchors =
@@ -522,14 +656,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   _ChatTimelineScrollMode _timelineScrollMode =
       _ChatTimelineScrollMode.followingLatest;
   final _stableLayoutCache = _ChatListStableLayoutCache();
-  // Identity-stable transcript window, render model, and rowBuilder. The shell
+  // Identity-stable render model and rowBuilder. The shell
   // rebuilds far more often than the transcript changes (drag setState,
   // keyboard insets, pin transitions); keeping these identities stable lets
   // the viewport's sliver delegate skip rebuilding every mounted row, and lets
   // the stable-layout cache hit its identity fast path.
-  List<ChatMessage>? _transcriptWindowSource;
-  int _transcriptWindowCount = -1;
-  List<ChatMessage> _transcriptWindowMemo = const <ChatMessage>[];
   List<ChatMessage>? _timelineModelSource;
   int _timelineModelGeneration = -1;
   ChatTimelineRenderModel? _timelineModelMemo;
@@ -539,15 +670,32 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   ChatTimelineRowBuilder? _rowBuilderMemo;
   List<Object?> _rowRebuildKeysMemo = const <Object?>[];
   String? _cachedGreetingName;
+  // Whose name [_cachedGreetingName] is: it never greets another account.
+  PrimaryAccountRef? _greetingAccount;
   bool _greetingReady = false;
   ProviderSubscription<String?>? _screenContextSub;
   ProviderSubscription<bool>? _conversationLoadingSub;
   ProviderSubscription<bool>? _reviewerModeSub;
   ProviderSubscription<String?>? _conversationIdSub;
+  // Each page has its own view, so a page leaving never takes back the chat
+  // of the page that replaced it.
+  static int _shownChatViews = 0;
+  final String _shownChatView = 'chatPage/${_shownChatViews++}';
+  late final ShownChats _shownChats;
+  // The app's providers, for the read once the page is gone: `ref` is
+  // unusable by then.
+  late final ProviderContainer _providers;
+  StreamSubscription<AppLifecyclePhase>? _appLifecycleSub;
+  bool _appResumed = true;
+  bool _pageVisible = false;
+
+  /// The native chat page over this one, in a build with native screens.
+  NativeChatPageLink? _nativePage;
   ProviderSubscription<Object>? _authEpochSub;
   ProviderSubscription<ApiService?>? _apiOwnerSub;
   ProviderSubscription<AppDatabase?>? _databaseOwnerSub;
-  ProviderSubscription<AsyncValue<String>>? _hermesTranscriptSub;
+  ProviderSubscription<AsyncValue<HermesTranscriptChange>>?
+  _hermesTranscriptSub;
   ProviderSubscription<bool>? _hermesStreamingSub;
   late final OpenWebUiLivePromptNotifier _livePromptNotifier;
   String? _pendingHermesTranscriptRefresh;
@@ -560,6 +708,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   final ChatMessageSendAdmissionGuard _messageSendAdmission =
       ChatMessageSendAdmissionGuard();
   bool _screenContextSubmissionScheduled = false;
+  // A page summary waits until the page has chosen its first model, or it
+  // would be sent on whichever model happens to be listed first.
+  bool _initialModelChosen = false;
   String? _screenContextInFlight;
   Timer? _screenContextRetryTimer;
   String? _screenContextRetryContext;
@@ -568,7 +719,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool get _wantsPinToTop => _pinToTopState.isActive;
   bool get _shouldAutoFollowPinnedTurn =>
       _pinToTopState.isActive && _pinToTopState.isAutoFollowing;
-  String? get _pinnedUserMessageId => _pinToTopState.userMessageId;
+  String? get _pinnedUserMessageId =>
+      _currentMessageId(_pinToTopState.userMessageId);
+
+  /// The pinned reply, by the id it has now: a LibreChat turn swaps the ids
+  /// minted here for the server's while it runs.
+  String? get _pinnedStreamingMessageId =>
+      _currentMessageId(_pinToTopState.streamingMessageId);
+
+  String? _currentMessageId(String? id) => id == null
+      ? null
+      : ref.read(chatMessagesProvider.notifier).currentMessageId(id);
 
   bool get _isUserInteractingWithScroll =>
       _bottomAnchorController.isUserInteractingWithScroll;
@@ -583,10 +744,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _syncLayoutBottomAnchor();
   }
 
-  String _formatModelDisplayName(String name) {
-    return _formatChatModelDisplayName(name);
-  }
-
   void _invalidateChatListStableLayoutMetadata() {
     _stableLayoutCache.invalidate();
   }
@@ -596,14 +753,18 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required List<Model>? models,
     required ApiService? apiService,
   }) {
+    final active = ref.read(activeConversationProvider);
+    final paging = ref.read(hermesTranscriptPagingProvider);
     return _stableLayoutCache.resolve(
       messages: messages,
       models: models,
       apiService: apiService,
       directModelRegistry: ref.read(directModelRegistryProvider),
-      hermesBot: chatHermesBotPresentation(
-        ref.read(activeConversationProvider),
-      ),
+      hermesBot: chatHermesBotPresentation(active),
+      followsUnloadedRows:
+          paging != null &&
+          paging.hasOlder &&
+          paging.sessionId == active?.metadata['hermesSessionId']?.toString(),
     );
   }
 
@@ -629,6 +790,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   void _handleViewportMetricsChanged(ChatTimelineViewportMetrics metrics) {
     if (!mounted || _isDeactivated) return;
+    _headerShowsTitle.value = chatHeaderShowsTitle(
+      scrolledFromTop: metrics.pixels - metrics.minScrollExtent,
+      currentlyShowing: _headerShowsTitle.value,
+      contentOverflowsViewport: metrics.hasRealContentOverflow,
+    );
     if (_isUserInteractingWithScroll &&
         metrics.distanceFromLatest > _scrollButtonHideThreshold) {
       _bottomAnchorController.detachByUser();
@@ -646,25 +812,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _scheduleScrollToBottomVisibilitySync(prewarm: shouldPrewarm);
   }
 
-  void _maybeLoadOlderMessages() {
-    final paging = ref.read(chatTranscriptPagingProvider);
-    if (!debugShouldLoadOlderPageForTesting(
-      hasUserScrolled: _hasUserScrolled,
-      hasOlder: paging.hasOlder,
-      isLoadingOlder: paging.isLoadingOlder,
-      anyOldestLoadedRowVisible: _timelineViewportController
-          .anyOldestLoadedRowVisible(),
-    )) {
-      return;
-    }
-    final completeMessages = ref.read(chatMessagesProvider);
-    unawaited(
-      ref
-          .read(chatTranscriptPagingProvider.notifier)
-          .fetchOlder(totalMessages: completeMessages.length),
-    );
-  }
-
   void _cancelExplicitLatestNavigation() {
     _explicitLatestNavigationGeneration += 1;
     _explicitLatestNavigationInFlight = false;
@@ -675,7 +822,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   void startNewChat() {
+    clearHermesTrayForNewChat(ref);
     resetHermesForNewChat(ref);
+    resetDirectRunsForNewChat(ref);
     clearSelectedFiltersForConversationBoundary(ref);
 
     _saveCurrentScrollAnchor();
@@ -694,12 +843,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     ref.read(pendingOpenWebUiChatSettingsProvider.notifier).replace(const {});
 
     // Reset to default model for new conversations (fixes #296)
-    restoreDefaultModel(ref);
+    restoreDefaultModelForNewChat(ref);
 
     if (_timelineViewportController.hasClients) {
       _timelineViewportController.jumpToLatest();
     }
-    ref.read(chatTranscriptPagingProvider.notifier).reset(totalMessages: 0);
     _cancelPendingViewportNavigation();
     _clearPinToTopAnchor();
     _invalidateChatListStableLayoutMetadata();
@@ -838,6 +986,24 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   void initState() {
     super.initState();
     _livePromptNotifier = ref.read(openWebUiLivePromptProvider.notifier);
+    _shownChats = ref.read(shownChatsProvider.notifier);
+    if (kNativeScreensBuilt) {
+      _nativePage = NativeChatPageLink(
+        handOffs: _nativeChatPageHandOffs,
+        onCoveredChanged: () {
+          if (mounted) setState(() {});
+        },
+      );
+    }
+    _providers = ProviderScope.containerOf(context, listen: false);
+    // The view's: a native screen over this page hides the chat, although
+    // the app stays in front.
+    final viewLifecycle = ref.read(viewLifecycleProvider);
+    _appResumed = _isResumed(viewLifecycle.current);
+    _appLifecycleSub = viewLifecycle.changes.listen((phase) {
+      _appResumed = _isResumed(phase);
+      _reportShownChat();
+    });
 
     _screenContextSub = ref.listenManual(screenContextProvider, (_, next) {
       if (next == null || next.isEmpty) {
@@ -867,10 +1033,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       (conversation) =>
           conversation == null ? null : conversationScopedId(conversation),
     );
-    _conversationIdSub = ref.listenManual(
-      conversationIdListenable,
-      (_, next) => _handleConversationChanged(next),
-    );
+    _conversationIdSub = ref.listenManual(conversationIdListenable, (_, next) {
+      _handleConversationChanged(next);
+      _reportShownChat();
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _handleConversationChanged(ref.read(conversationIdListenable));
@@ -899,7 +1065,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _hermesTranscriptSub = ref.listenManual(
       hermesDesktopTranscriptChangesProvider,
       (_, next) => next.whenData(
-        (storedId) => unawaited(_refreshDesktopHermesTranscript(storedId)),
+        (change) =>
+            unawaited(_refreshDesktopHermesTranscript(change.storedId)),
       ),
     );
     _hermesStreamingSub = ref.listenManual(isChatStreamingProvider, (
@@ -918,12 +1085,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
 
-      // Initialize Android Assistant Handler
-      ref.read(androidAssistantProvider);
-
       // First, ensure a model is selected
-      await _checkAndAutoSelectModel();
+      try {
+        await _checkAndAutoSelectModel();
+      } finally {
+        _initialModelChosen = true;
+      }
       if (!mounted) return;
+
+      // The assistant can store a page to summarize before this page exists,
+      // on a cold start, or while it chose its model. Send it now.
+      final waitingContext = ref.read(screenContextProvider);
+      if (waitingContext != null && waitingContext.isNotEmpty) {
+        _resetScreenContextRetry(context: waitingContext);
+        _scheduleScreenContextSubmission();
+      }
 
       // Then check for demo conversation in reviewer mode
       await _checkAndLoadDemoConversation();
@@ -934,11 +1110,51 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _handleBottomInsetChange(MediaQuery.viewInsetsOf(context).bottom);
+    // A page pushed over this one, or another sidebar section, mutes its
+    // tickers. A dialog or sheet over it doesn't: the chat still shows.
+    final visible = TickerMode.valuesOf(context).enabled;
+    // The native chat page shows over this one only in the phone layout.
+    _nativePage?.pageVisible(visible && !usesPersistentTabletSidebar(context));
+    if (visible != _pageVisible) {
+      _pageVisible = visible;
+      // Providers can't change while the tree builds.
+      scheduleMicrotask(_reportShownChat);
+    }
+  }
+
+  /// Inactive counts as away: a call, the app switcher or Control Center is
+  /// over the chat. No phase yet is the foreground, as the core takes it.
+  static bool _isResumed(AppLifecyclePhase? phase) =>
+      (phase ?? AppLifecyclePhase.resumed) == AppLifecyclePhase.resumed;
+
+  /// Whether the page is on screen with the app in the foreground.
+  bool get _onScreen => _pageVisible && _appResumed;
+
+  /// Tells the core which chat this page shows, so it keeps that chat read
+  /// while it does: the open chat while the page is on screen and the app in
+  /// the foreground, none otherwise.
+  void _reportShownChat() {
+    if (!mounted) return;
+    final active = ref.read(activeConversationProvider);
+    _shownChats.show(
+      _shownChatView,
+      _onScreen && active != null ? conversationScopedId(active) : null,
+    );
   }
 
   @override
   void dispose() {
-    markConversationRead(ref, _lastConversationId);
+    // Leaving the chat on screen reads it, as leaving it for another chat
+    // does; one left off screen keeps what came meanwhile unread. Providers
+    // can't change while the tree is torn down, and `ref` is gone here, so
+    // the read and the report wait for the tree to settle, through what
+    // initState kept.
+    final left = _onScreen ? _lastConversationId : null;
+    if (left != null) {
+      scheduleMicrotask(() => markConversationRead(_providers, left));
+    }
+    _appLifecycleSub?.cancel();
+    scheduleMicrotask(() => _shownChats.show(_shownChatView, null));
     _livePromptNotifier.cancel();
     _screenContextSub?.close();
     _conversationLoadingSub?.close();
@@ -962,6 +1178,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       InteractionActivity.instance.endInteraction();
     }
     _timelineViewportController.dispose();
+    _headerShowsTitle.dispose();
+    _newChatActionsHoldTimer?.cancel();
+    _nativePage?.dispose();
     super.dispose();
   }
 
@@ -980,7 +1199,38 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   Future<void> _handleMessageSend(String text) async {
-    await _sendMessage(text, includeComposerContext: true);
+    await _sendMessage(text, sentFiles: _captureSentFiles());
+  }
+
+  /// The composer's uploaded files, taken for a send that did not take them
+  /// itself. Read before the send waits on anything.
+  MediaAttachmentOwnershipSnapshot _captureSentFiles() =>
+      ref.read(mediaUploadControllerProvider).captureSentAttachments();
+
+  Future<ChatSendPlaceholderHandle?> _handleDraftSend(
+    String text,
+    MediaAttachmentOwnershipSnapshot files,
+    void Function(ChatSendPlaceholderHandle) onPrepared,
+  ) {
+    final committed = Completer<ChatSendPlaceholderHandle?>();
+    unawaited(
+      _sendMessage(
+        text,
+        sentFiles: files,
+        onSendPrepared: onPrepared,
+        onDraftCommitted: (handle) {
+          if (!committed.isCompleted) committed.complete(handle);
+        },
+      ).then(
+        (_) {
+          if (!committed.isCompleted) committed.complete(null);
+        },
+        onError: (Object error, StackTrace stack) {
+          if (!committed.isCompleted) committed.completeError(error, stack);
+        },
+      ),
+    );
+    return committed.future;
   }
 
   /// Sends the composer's message to the chosen models as one comparison turn.
@@ -990,18 +1240,24 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<ChatSendPlaceholderHandle?> _handleCompareSend(
     String text,
     List<Model> models,
+    MediaAttachmentOwnershipSnapshot files,
+    void Function(ChatSendPlaceholderHandle) onPrepared,
   ) async {
     ChatSendPlaceholderHandle? committed;
     final result = await _sendMessage(
       text,
-      includeComposerContext: true,
+      sentFiles: files,
       compareModels: models,
+      onSendPrepared: onPrepared,
       onComparisonCommitted: (handle) => committed = handle,
     );
     return result.dispatched ? committed : null;
   }
 
-  Future<void> _refreshDesktopHermesTranscript(String storedId) async {
+  Future<void> _refreshDesktopHermesTranscript(
+    String storedId, {
+    bool retried = false,
+  }) async {
     final active = ref.read(activeConversationProvider);
     if (active == null ||
         !isNativeHermesConversation(active) ||
@@ -1017,8 +1273,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final service = ref.read(hermesApiServiceProvider);
     if (service is! HermesDesktopApiService) return;
     final generation = ++_hermesTranscriptRefreshGeneration;
+    final shownBefore = ref.read(chatMessagesProvider);
     try {
-      final raw = await service.getSessionMessages(storedId);
+      final page = await service.getSessionMessagesPage(storedId);
       List<HermesPendingDesktopDecision> pending;
       try {
         pending = await service.pendingDecisionsForSession(storedId);
@@ -1036,6 +1293,22 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           ref.read(activeConversationProvider)?.id != active.id) {
         return;
       }
+      final wasShortened = [
+        service.takeShortenedTranscript(storedId),
+        service.takeCompactedTranscript(storedId),
+      ].any((taken) => taken);
+      final paging = ref.read(hermesTranscriptPagingProvider);
+      final existingPaging = paging != null && paging.sessionId == storedId
+          ? paging
+          : null;
+      final merged = mergeHermesTranscriptTailPage(
+        existingRaw: existingPaging?.loadedRaw ?? const [],
+        freshPage: page,
+        existingHasOlder: existingPaging?.hasOlder ?? false,
+        existingNextOffset: existingPaging?.nextOffset,
+        existingNextCursor: existingPaging?.nextCursor,
+        shortened: wasShortened,
+      );
       final selected = ref.read(selectedModelProvider);
       final model = selected != null && isHermesModel(selected)
           ? selected
@@ -1059,10 +1332,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               sessionId: storedId,
             );
       var messages =
-          hermesMessagesToChatMessages(
-            raw,
-            modelId: model.id,
-            trustedLocalDocumentKeys: trustedKeys,
+          keepUnsentHermesPrompts(
+            keepShownHermesMessageIds(
+              hermesMessagesToChatMessages(
+                merged.raw,
+                modelId: model.id,
+                trustedLocalDocumentKeys: trustedKeys,
+                sensitiveValues: service.config.sensitiveValues,
+              ),
+              shownBefore,
+            ),
+            shownBefore,
           )..addAll(
             hermesPendingDesktopDecisionMessages(pending, modelId: model.id),
           );
@@ -1074,6 +1354,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             service.turnStateFor(storedId) == HermesDesktopTurnState.running,
       );
       final currentMessages = ref.read(chatMessagesProvider);
+      final shownChanged = !identical(currentMessages, shownBefore);
       final currentAuthoritativeCount = currentMessages
           .where(
             (message) =>
@@ -1088,10 +1369,48 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 !isRestoredHermesDesktopRunningPlaceholder(message),
           )
           .length;
-      if (currentAuthoritativeCount > 0 &&
-          candidateAuthoritativeCount < currentAuthoritativeCount) {
-        return;
+      final step = hermesTranscriptRefreshStep(
+        shownChanged: shownChanged,
+        streaming: ref.read(isChatStreamingProvider),
+        retried: retried,
+        shownCount: currentAuthoritativeCount,
+        readCount: candidateAuthoritativeCount,
+        // A read that starts past what the chat holds (more rows arrived
+        // elsewhere than a page holds) is shorter because the pages between
+        // it and the chat are not loaded: show it rather than keep stale
+        // messages above.
+        shortened: () => wasShortened || merged.gap,
+      );
+      switch (step) {
+        case HermesTranscriptRefreshStep.keep:
+        case HermesTranscriptRefreshStep.afterReply:
+        case HermesTranscriptRefreshStep.retry:
+          // The marks were used up by this read, and it is not the one
+          // shown: the read that is compared next starts with them again.
+          if (wasShortened) service.refreshShortenedTranscript(storedId);
+          if (step == HermesTranscriptRefreshStep.keep) return;
+          if (step == HermesTranscriptRefreshStep.afterReply) {
+            _pendingHermesTranscriptRefresh = storedId;
+            return;
+          }
+          unawaited(_refreshDesktopHermesTranscript(storedId, retried: true));
+          return;
+        case HermesTranscriptRefreshStep.apply:
+          break;
       }
+      ref.read(hermesTranscriptPagingProvider.notifier).set(
+        HermesTranscriptPagingState(
+          sessionId: storedId,
+          loadedRaw: merged.raw,
+          hasOlder: merged.hasOlder,
+          nextOffset: merged.nextOffset,
+          nextCursor: merged.nextCursor,
+          honoredLatest: page.honoredLatest,
+          byCursor: page.byCursor,
+          isLoadingOlder: existingPaging?.isLoadingOlder ?? false,
+          olderRequest: existingPaging?.olderRequest,
+        ),
+      );
       ref.read(chatMessagesProvider.notifier).setMessages(messages);
       ref
           .read(activeConversationProvider.notifier)
@@ -1110,12 +1429,249 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
   }
 
+  Future<void> _loadOlderHermesMessages() async {
+    final active = ref.read(activeConversationProvider);
+    if (active == null || !isNativeHermesConversation(active)) return;
+    final sessionId = active.metadata['hermesSessionId']?.toString();
+    if (sessionId == null || sessionId.isEmpty) return;
+    final paging = ref.read(hermesTranscriptPagingProvider);
+    if (paging == null ||
+        paging.sessionId != sessionId ||
+        !paging.hasOlder ||
+        paging.isLoadingOlder) {
+      return;
+    }
+    final service = ref.read(hermesApiServiceProvider);
+    if (service is! HermesDesktopApiService) return;
+    // Held rather than read again: the page can leave the tree while this
+    // read is pending, and the spinner belongs to the chat, not the widget.
+    final pagingNotifier = ref.read(hermesTranscriptPagingProvider.notifier);
+    final request = pagingNotifier.beginLoadingOlder(sessionId);
+    try {
+      final olderPage = await service.getSessionMessagesPage(
+        sessionId,
+        offset: paging.nextOffset ?? 0,
+        cursor: paging.nextCursor,
+        before: paging.nextCursor == null
+            ? hermesOldestRowId(paging.loadedRaw)
+            : null,
+      );
+      if (!mounted ||
+          !identical(ref.read(hermesApiServiceProvider), service) ||
+          ref.read(activeConversationProvider)?.id != active.id) {
+        _releaseOlderLoading(sessionId, notifier: pagingNotifier, request: request);
+        return;
+      }
+      final latestPaging = ref.read(hermesTranscriptPagingProvider);
+      // Anything that moves the window while this page is read (an undo, a
+      // reset, a fresh tail) leaves the page short of where the chat now
+      // starts: the next ask fetches from the moved window instead, and this
+      // one stops waiting.
+      if (latestPaging == null ||
+          latestPaging.sessionId != sessionId ||
+          !identical(latestPaging.loadedRaw, paging.loadedRaw)) {
+        _releaseOlderLoading(sessionId, notifier: pagingNotifier, request: request);
+        return;
+      }
+      final prepended = prependHermesOlderTranscriptPage(
+        latestPaging.loadedRaw,
+        olderPage,
+      );
+      // The same page answered again: asking once more would ask the same
+      // question, so the chat says the page did not come rather than offer
+      // the same tap forever.
+      if (hermesOlderPageStalled(
+        olderPage,
+        askedCursor: paging.nextCursor,
+        addedRows: prepended.keptOlder.isNotEmpty,
+      )) {
+        _releaseOlderLoading(sessionId, notifier: pagingNotifier, request: request);
+        UiUtils.showMessage(
+          context,
+          AppLocalizations.of(context)!.chatShowEarlierFailed,
+          isError: true,
+        );
+        return;
+      }
+      final selected = ref.read(selectedModelProvider);
+      final model = selected != null && isHermesModel(selected)
+          ? selected
+          : hermesSyntheticModel(name: service.config.name);
+      final endpoint = HermesConfigController.connectionEndpoint(
+        service.config.baseUrl,
+      );
+      final principal = ref
+          .read(hermesConfigProvider.notifier)
+          .documentTrustPrincipalId();
+      final connectionIdentity = endpoint == null
+          ? null
+          : HermesLocalDocumentTrustStore.connectionIdentity(
+              endpointIdentity: endpoint,
+              principalId: principal,
+            );
+      final trustedKeys = connectionIdentity == null
+          ? const <String>{}
+          : HermesLocalDocumentTrustStore.trustedDocumentKeys(
+              connectionIdentity: connectionIdentity,
+              sessionId: sessionId,
+            );
+      final currentMessages = ref.read(chatMessagesProvider);
+      final List<ChatMessage> updatedMessages;
+      if (prepended.reset) {
+        // The reset replaces the server's rows, not what this device adds to
+        // them: a decision the server still waits on stays on screen.
+        updatedMessages = mergeHermesTranscriptResetPage(
+          hermesMessagesToChatMessages(
+            prepended.raw,
+            modelId: model.id,
+            trustedLocalDocumentKeys: trustedKeys,
+            sensitiveValues: service.config.sensitiveValues,
+          ),
+          currentMessages,
+        );
+      } else {
+        // Mapped as one record: an older page can end with the call whose
+        // result opens the page already shown, and only a whole read pairs
+        // the two.
+        final mapped = keepShownHermesMessageIds(
+          hermesMessagesToChatMessages(
+            prepended.raw,
+            modelId: model.id,
+            trustedLocalDocumentKeys: trustedKeys,
+            sensitiveValues: service.config.sensitiveValues,
+          ),
+          currentMessages,
+        );
+        // Mapped as one record, so a tool result on this page finds the call
+        // the window ends with, but imported from this page alone: a message
+        // deleted from the chat is still in the window's rows.
+        final shownIds = <String>{for (final message in currentMessages) message.id};
+        final olderRowIds = <int>{
+          for (final row in prepended.keptOlder) ?hermesTranscriptRowId(row),
+        };
+        updatedMessages = <ChatMessage>[
+          for (final message in mapped)
+            if (!shownIds.contains(message.id) &&
+                (olderRowIds.isEmpty ||
+                    hermesChatMessageRowId(message) == null ||
+                    olderRowIds.contains(hermesChatMessageRowId(message))))
+              message,
+          ...currentMessages,
+        ];
+      }
+      ref.read(hermesTranscriptPagingProvider.notifier).set(
+        HermesTranscriptPagingState(
+          sessionId: sessionId,
+          loadedRaw: prepended.raw,
+          hasOlder: prepended.hasOlder,
+          nextOffset: prepended.nextOffset,
+          nextCursor: prepended.nextCursor,
+          honoredLatest: latestPaging.honoredLatest,
+          byCursor: latestPaging.byCursor,
+          isLoadingOlder: false,
+        ),
+      );
+      ref.read(chatMessagesProvider.notifier).setMessages(updatedMessages);
+      // Read again: a rename can land while this page was out, and its title
+      // is part of the conversation this commit writes.
+      final current = ref.read(activeConversationProvider) ?? active;
+      ref
+          .read(activeConversationProvider.notifier)
+          .set(
+            inheritNativeHermesConversationProvenance(
+              current,
+              current.copyWith(messages: updatedMessages),
+            ),
+          );
+    } catch (error) {
+      DebugLogger.warning(
+        'desktop-load-older-failed',
+        scope: 'hermes/transcript',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      _releaseOlderLoading(sessionId, notifier: pagingNotifier, request: request);
+      if (!mounted) return;
+      final latestPaging = ref.read(hermesTranscriptPagingProvider);
+      final stillThisWindow =
+          latestPaging != null &&
+          latestPaging.sessionId == sessionId &&
+          identical(latestPaging.loadedRaw, paging.loadedRaw);
+      if (stillThisWindow) {
+        UiUtils.showMessage(
+          context,
+          AppLocalizations.of(context)!.chatShowEarlierFailed,
+          isError: true,
+        );
+      }
+    }
+  }
+
+  /// Ends this chat's older-page spinner. A newer request keeps its own: the
+  /// window shows loading only while one is pending, so the flag belongs to
+  /// the request that set it. [notifier] is the one held when the request
+  /// began, so a page that has left the tree can still release it.
+  void _releaseOlderLoading(
+    String sessionId, {
+    required HermesTranscriptPaging notifier,
+    required int request,
+  }) {
+    notifier.clearLoadingOlder(sessionId, request: request);
+  }
+
+  Widget? _buildHermesShowEarlierHeader(BuildContext context) {
+    final active = ref.watch(activeConversationProvider);
+    if (active == null || !isNativeHermesConversation(active)) return null;
+    final sessionId = active.metadata['hermesSessionId']?.toString();
+    if (sessionId == null || sessionId.isEmpty) return null;
+    final paging = ref.watch(hermesTranscriptPagingProvider);
+    if (paging == null ||
+        paging.sessionId != sessionId ||
+        (!paging.hasOlder && !paging.isLoadingOlder)) {
+      return null;
+    }
+    final l10n = AppLocalizations.of(context)!;
+    final loading = paging.isLoadingOlder;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Spacing.sm),
+      child: Center(
+        // The spinner shows in the button's place at the button's size: the
+        // chat below would move if the header changed height.
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Visibility(
+              visible: !loading,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: AdaptiveButton(
+                key: const ValueKey<String>('chat-show-earlier-button'),
+                onPressed: _loadOlderHermesMessages,
+                label: l10n.chatShowEarlier,
+                style: AdaptiveButtonStyle.tinted,
+                size: AdaptiveButtonSize.small,
+              ),
+            ),
+            if (loading)
+              const SizedBox(
+                width: 20,
+                height: 20,
+                child: AdaptiveProgressIndicator(strokeWidth: 2),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _handleFollowUpSend(String text) async {
-    await _sendMessage(text, includeComposerContext: false);
+    await _sendMessage(text);
   }
 
   void _scheduleScreenContextSubmission() {
-    if (_screenContextSubmissionScheduled || _screenContextInFlight != null) {
+    if (!_initialModelChosen ||
+        _screenContextSubmissionScheduled ||
+        _screenContextInFlight != null) {
       return;
     }
     _screenContextSubmissionScheduled = true;
@@ -1129,7 +1685,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final result = await _sendMessage(
         'Here is the content of my screen:\n\n$screenContext\n\n'
         'Can you summarize this?',
-        includeComposerContext: true,
+        sentFiles: _captureSentFiles(),
       );
       if (!mounted) return;
 
@@ -1240,12 +1796,42 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _syncLayoutBottomAnchor();
   }
 
+  /// Sends [text] with [sentFiles], the composer's files taken for it; a send
+  /// with none (a tapped follow-up) takes no file.
   Future<({bool admitted, bool dispatched})> _sendMessage(
     String text, {
-    required bool includeComposerContext,
+    MediaAttachmentOwnershipSnapshot? sentFiles,
     List<Model>? compareModels,
     void Function(ChatSendPlaceholderHandle committed)? onComparisonCommitted,
+    void Function(ChatSendPlaceholderHandle)? onSendPrepared,
+    void Function(ChatSendPlaceholderHandle)? onDraftCommitted,
   }) async {
+    final media = ref.read(mediaUploadControllerProvider);
+    try {
+      return await _sendMessageWithFiles(
+        text,
+        sentFiles: sentFiles,
+        compareModels: compareModels,
+        onComparisonCommitted: onComparisonCommitted,
+        onSendPrepared: onSendPrepared,
+        onDraftCommitted: onDraftCommitted,
+      );
+    } finally {
+      if (sentFiles != null) unawaited(media.releaseSentAttachments(sentFiles));
+    }
+  }
+
+  Future<({bool admitted, bool dispatched})> _sendMessageWithFiles(
+    String text, {
+    required MediaAttachmentOwnershipSnapshot? sentFiles,
+    List<Model>? compareModels,
+    void Function(ChatSendPlaceholderHandle committed)? onComparisonCommitted,
+    void Function(ChatSendPlaceholderHandle)? onSendPrepared,
+    void Function(ChatSendPlaceholderHandle)? onDraftCommitted,
+  }) async {
+    // Named as the send is asked for, with its files: after any wait below,
+    // the message goes only to this account and chat.
+    final owner = captureChatSendOwner(ref);
     if (!debugCanSubmitChatMessageForTesting(
       isLoadingConversation: ref.read(isLoadingConversationProvider),
       isSavingTemporary: _isSavingTemporary,
@@ -1260,10 +1846,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     try {
       dispatched = await _sendMessageAfterAdmission(
         text,
-        includeComposerContext: includeComposerContext,
+        owner: owner,
+        sentFiles: sentFiles,
         sendOwner: sendOwner,
         compareModels: compareModels,
         onComparisonCommitted: onComparisonCommitted,
+        onSendPrepared: onSendPrepared,
+        onDraftCommitted: onDraftCommitted,
       );
     } finally {
       _releaseMessageSendAdmission(sendOwner);
@@ -1273,10 +1862,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   Future<bool> _sendMessageAfterAdmission(
     String text, {
-    required bool includeComposerContext,
+    required ChatSendOwner owner,
+    required MediaAttachmentOwnershipSnapshot? sentFiles,
     required Object sendOwner,
     List<Model>? compareModels,
     void Function(ChatSendPlaceholderHandle committed)? onComparisonCommitted,
+    void Function(ChatSendPlaceholderHandle)? onSendPrepared,
+    void Function(ChatSendPlaceholderHandle)? onDraftCommitted,
   }) async {
     final settlePinImmediately = debugShouldSettlePinImmediatelyForTesting(
       transcriptWasEmpty: ref.read(chatMessagesProvider).isEmpty,
@@ -1285,37 +1877,55 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     // Resolve model on-demand if none selected yet
     if (selectedModel == null) {
+      Model? fallback;
+      var failed = false;
       try {
-        // Prefer already-loaded models
-        List<Model> models;
-        final modelsAsync = ref.read(modelsProvider);
-        if (modelsAsync.hasValue) {
-          models = modelsAsync.value!;
-        } else {
-          models = await ref.read(modelsProvider.future);
-        }
-        if (models.isNotEmpty) {
-          selectedModel = models.first;
-          ref.read(selectedModelProvider.notifier).set(selectedModel);
-        }
+        fallback = await modelForUnpickedSend(ref.read);
       } catch (_) {
-        // If models cannot be resolved, bail out without sending
+        failed = true;
+      }
+      if (!mounted || !chatSendOwnerIsCurrent(ref, owner)) return false;
+      // A model picked while that waited is the user's choice; the fallback
+      // only stands in for none.
+      selectedModel = ref.read(selectedModelProvider) ?? fallback;
+      if (selectedModel == null) {
+        // The draft stays in the composer: say why it was not sent.
+        final l10n = AppLocalizations.of(context)!;
+        AdaptiveSnackBar.show(
+          context,
+          message: failed ? l10n.failedToLoadModels : l10n.noModelsAvailable,
+          type: AdaptiveSnackBarType.error,
+        );
         return false;
       }
-      if (selectedModel == null) return false;
+      ref.read(selectedModelProvider.notifier).set(selectedModel);
     }
 
     ChatSendPlaceholderHandle? pendingSend;
     var pendingSends = const <ChatSendPlaceholderHandle>[];
     var didDispatch = false;
     try {
-      // Get attached files and collect uploaded file IDs (including data URLs for images)
-      final attachedFiles = includeComposerContext
-          ? ref.read(attachedFilesProvider)
-          : const <FileUploadState>[];
+      // Collect uploaded file IDs (including data URLs for images)
+      final attachedFiles = sentFiles?.attachments ?? const <FileUploadState>[];
       final mediaUploadController = ref.read(mediaUploadControllerProvider);
-      final sentAttachmentOwnership = mediaUploadController
-          .captureAttachmentOwnership();
+      var retiredSentFiles = false;
+      void retireSentFilesOnce() {
+        if (retiredSentFiles || sentFiles == null) return;
+        retiredSentFiles = true;
+        unawaited(
+          mediaUploadController.retireAttachmentOwnership(sentFiles).catchError(
+            (Object error, StackTrace stackTrace) {
+              DebugLogger.error(
+                'sent-attachment-cleanup-failed',
+                scope: 'chat/attachment',
+                error: error,
+                stackTrace: stackTrace,
+              );
+            },
+          ),
+        );
+      }
+
       final uploadedFileIds = attachedFiles
           .where(
             (file) =>
@@ -1325,16 +1935,29 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           .map((file) => file.fileId!)
           .toList();
 
-      // Get selected tools
-      final toolIds = includeComposerContext
-          ? ref.read(selectedToolIdsProvider)
-          : const <String>[];
+      // The tools belong to the chat, not the draft: a tapped follow-up
+      // takes them too.
+      final toolIds = ref.read(selectedToolIdsProvider);
       final wasOffline = !ref.read(isOnlineProvider);
-      final hasDurableOutbox =
-          ref.read(appDatabaseProvider) != null &&
-          !ref.read(reviewerModeProvider) &&
-          !ref.read(temporaryChatEnabledProvider) &&
-          !isTemporaryChat(ref.read(activeConversationProvider)?.id);
+      final activeChat = ref.read(activeConversationProvider);
+      final directBinding = ref
+          .read(directModelRegistryProvider)
+          .resolve(selectedModel);
+      final ChatSendRouteFacts routeFacts = (
+        temporaryChat: isTemporaryChat(activeChat?.id),
+        temporaryChatEnabled: ref.read(temporaryChatEnabledProvider),
+        hasDatabase: ref.read(appDatabaseProvider) != null,
+        reviewerMode: ref.read(reviewerModeProvider),
+        modelSelected: true,
+        hermesModel: isHermesModel(selectedModel),
+        libreChatModel: isLibreChatModel(selectedModel),
+        libreChatChat: isLibreChatConversation(activeChat),
+        directBinding: directBinding?.source,
+      );
+      final hasDurableOutbox = chatSendMayQueueOffline(routeFacts);
+
+      var admissionConfirmed = false;
+      var signalsTurnStart = false;
 
       // Durable send: persists rows + outbox op in one tx (survives a
       // force-quit) and drives streaming via the requestCompletion op.
@@ -1346,7 +1969,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           text,
           uploadedFileIds.isNotEmpty ? uploadedFileIds : null,
           models: compareModels,
+          onAssistantPlaceholderCreated: onSendPrepared,
           toolIds: toolIds.isNotEmpty ? toolIds : null,
+          attachmentStates: sentFiles?.attachments,
         );
         pendingSends = handles;
         onComparisonCommitted?.call(handles.first);
@@ -1356,41 +1981,57 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           settleImmediately: settlePinImmediately,
         );
       } else {
+        signalsTurnStart = chatSendSignalsTurnStart(routeFacts);
+        final usesOutbox = chatSendRoute(routeFacts) == ChatSendRoute.outbox;
         await durableSend(
           ref,
           text,
           uploadedFileIds.isNotEmpty ? uploadedFileIds : null,
           toolIds: toolIds.isNotEmpty ? toolIds : null,
+          attachmentStates: sentFiles?.attachments,
           onAssistantPlaceholderCreated: (handle) {
             didDispatch = true;
             _releaseMessageSendAdmission(sendOwner);
             pendingSend = handle;
+            onSendPrepared?.call(handle);
             _activatePinToTopAnchor(
               handle,
               settleImmediately: settlePinImmediately,
             );
           },
+          onAdmissionCommitted: usesOutbox && onDraftCommitted != null
+              ? (_) {
+                  admissionConfirmed = true;
+                  retireSentFilesOnce();
+                  onDraftCommitted(pendingSend!);
+                }
+              : null,
+          // A Hermes or Direct send lasts the whole turn: its words and files
+          // leave the composer once the turn is handed to its run, not when an
+          // approval or question that holds the turn open is answered.
+          onTurnStarted: () {
+            if (admissionConfirmed || pendingSend == null) return;
+            admissionConfirmed = true;
+            retireSentFilesOnce();
+            onDraftCommitted?.call(pendingSend!);
+          },
         );
+        // Inline backends have no outbox receipt. Keep their draft until
+        // the existing send path has accepted it successfully. A Hermes or
+        // device Direct turn that never went to its run (a new session that
+        // could not be made) keeps it too.
+        if (!admissionConfirmed && pendingSend != null && !signalsTurnStart) {
+          onDraftCommitted?.call(pendingSend!);
+        }
       }
       didDispatch = true;
 
       // Clear only after durableSend has transferred every attachment needed
       // by the message/outbox. Retire only the exact identities/generations
       // captured for this send: a paste or picker result published while the
-      // durable transaction awaited still belongs to the next composer turn.
-      if (includeComposerContext) {
-        unawaited(
-          mediaUploadController
-              .retireAttachmentOwnership(sentAttachmentOwnership)
-              .catchError((Object error, StackTrace stackTrace) {
-                DebugLogger.error(
-                  'sent-attachment-cleanup-failed',
-                  scope: 'chat/attachment',
-                  error: error,
-                  stackTrace: stackTrace,
-                );
-              }),
-        );
+      // send awaited still belongs to the next composer turn.
+      if (compareModels != null || !signalsTurnStart || admissionConfirmed) {
+        retireSentFilesOnce();
       }
 
       if (wasOffline && hasDurableOutbox && mounted) {
@@ -1401,6 +2042,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           duration: const Duration(seconds: 3),
         );
       }
+    } on ChatBackendNotReadyException catch (error) {
+      // Refused before anything was written; the draft stays for once the
+      // backend is signed in or set up.
+      if (mounted) showChatBackendNotReady(context, error.reason);
+      return false;
+    } on HermesFilesRefusedException catch (error) {
+      // Refused before anything was written; the draft and its files stay.
+      if (mounted) showHermesFilesRefused(context, error.reason);
+      return false;
     } on ComparisonAdmissionException catch (error) {
       // Refused before anything was written; the composer text is still there
       // for the user to adjust and try again.
@@ -1412,6 +2062,30 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             error,
             models: ref.read(modelsProvider).asData?.value,
           ),
+          type: AdaptiveSnackBarType.error,
+        );
+      }
+      return false;
+    } on LibreChatTemporaryChatException {
+      // Refused before anything was sent; the draft stays for once temporary
+      // chat is off.
+      if (mounted) {
+        AdaptiveSnackBar.show(
+          context,
+          message: AppLocalizations.of(context)!.libreChatTemporaryChatOff,
+          type: AdaptiveSnackBarType.error,
+        );
+      }
+      return false;
+    } on LibreChatReplyRunningException {
+      // Refused before anything was written; the draft stays for once the
+      // reply is done or stopped.
+      if (mounted) {
+        AdaptiveSnackBar.show(
+          context,
+          message: AppLocalizations.of(
+            context,
+          )!.chatDataControlsResponseRunning,
           type: AdaptiveSnackBarType.error,
         );
       }
@@ -1442,7 +2116,27 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   // Inline voice input now handled directly inside ModernChatInput.
 
+  /// Whether a Hermes model's files are refused in the open chat, which its
+  /// server keeps with its files ([hermesFilesAllowedInChat]): then says so,
+  /// before a picker opens or anything is read.
+  bool _refuseHermesFilesHere() {
+    final model = ref.read(selectedModelProvider);
+    if (model == null ||
+        !isHermesModel(model) ||
+        hermesFilesAllowedInChat(ref.read(activeConversationProvider)?.id)) {
+      return false;
+    }
+    _showHermesFilesOnlyInHermesChats();
+    return true;
+  }
+
+  void _showHermesFilesOnlyInHermesChats() {
+    if (!mounted) return;
+    showHermesFilesRefused(context, HermesFilesRefusal.notItsOwnChat);
+  }
+
   void _handleFileAttachment() async {
+    if (_refuseHermesFilesHere()) return;
     // Check if selected model supports file upload
     final fileUploadCapableModels = ref.read(fileUploadCapableModelsProvider);
     if (fileUploadCapableModels.isEmpty) {
@@ -1574,6 +2268,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       'Starting image attachment process - fromCamera: $fromCamera',
       scope: 'chat/page',
     );
+    if (_refuseHermesFilesHere()) return;
 
     // Check if selected model supports vision
     final visionCapableModels = ref.read(visionCapableModelsProvider);
@@ -1703,14 +2398,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
-  /// Checks if a URL is a YouTube URL.
-  bool _isYoutubeUrl(String url) {
-    return url.startsWith('https://www.youtube.com') ||
-        url.startsWith('https://youtu.be') ||
-        url.startsWith('https://youtube.com') ||
-        url.startsWith('https://m.youtube.com');
-  }
-
   Future<void> _promptAttachWebpage() async {
     final api = ref.read(apiServiceProvider);
     if (api == null) return;
@@ -1789,53 +2476,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                           });
                           try {
                             final trimmedUrl = url.trim();
-                            final isYoutube = _isYoutubeUrl(trimmedUrl);
-
-                            // Use appropriate API based on URL type
-                            final result = isYoutube
-                                ? await api.processYoutube(url: trimmedUrl)
-                                : await api.processWebpage(url: trimmedUrl);
-
-                            final file = (result?['file'] as Map?)
-                                ?.cast<String, dynamic>();
-                            final fileData = (file?['data'] as Map?)
-                                ?.cast<String, dynamic>();
-                            final content =
-                                fileData?['content']?.toString() ?? '';
-                            if (content.isEmpty) {
+                            final page = await readUrlContext(
+                              api,
+                              trimmedUrl,
+                            );
+                            if (page.content.isEmpty) {
                               setError(
-                                isYoutube
+                                page.youtube
                                     ? l10n.youtubeTranscriptFetchFailed
                                     : l10n.webpageNoReadableContent,
                               );
                               return;
                             }
-                            final meta = (file?['meta'] as Map?)
-                                ?.cast<String, dynamic>();
-                            final name =
-                                meta?['name']?.toString() ?? parsed.host;
-                            final collectionName = result?['collection_name']
-                                ?.toString();
-
-                            // Add as appropriate type
-                            final notifier = ref.read(
-                              contextAttachmentsProvider.notifier,
-                            );
-                            if (isYoutube) {
-                              notifier.addYoutube(
-                                displayName: name,
-                                content: content,
-                                url: trimmedUrl,
-                                collectionName: collectionName,
-                              );
-                            } else {
-                              notifier.addWeb(
-                                displayName: name,
-                                content: content,
-                                url: trimmedUrl,
-                                collectionName: collectionName,
-                              );
-                            }
+                            ref
+                                .read(contextAttachmentsProvider.notifier)
+                                .addUrlContext(page);
 
                             if (!mounted || !dialogContext.mounted) {
                               return;
@@ -1853,7 +2508,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       ? const SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: AdaptiveProgressIndicator(strokeWidth: 2),
                         )
                       : Text(l10n.attach),
                 ),
@@ -2045,9 +2700,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   void _prewarmVisibleMarkdownRows() {
     if (!mounted || _isDeactivated) return;
 
-    final completeMessages = ref.read(chatMessagesProvider);
-    final paging = ref.read(chatTranscriptPagingProvider);
-    final messages = _renderedTranscriptWindow(completeMessages, paging);
+    final messages = ref.read(chatMessagesProvider);
     if (messages.isEmpty) {
       return;
     }
@@ -2090,31 +2743,33 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       bottomAnchorDetached: _bottomAnchorController.isUserDetachedFromBottom,
       currentlyShowing: _showScrollToBottom,
       distanceFromLatest: distanceFromLatest,
+      pinnedTurnPlaced: _pinnedTurnPlaced,
+      contentBelowPinnedTurn:
+          _timelineViewportController.liveDistanceFromLatest,
       showThreshold: _scrollButtonShowThreshold,
       hideThreshold: _scrollButtonHideThreshold,
     );
   }
 
-  int _renderedTranscriptCount(
-    List<ChatMessage> completeMessages,
-    ChatTranscriptPagingState paging,
-  ) => renderedTranscriptCount(
-    total: completeMessages.length,
-    loadedCount: paging.loadedCount,
-  );
+  /// A pinned turn that has reached its place at the top (or stopped
+  /// following, e.g. the user touched the transcript mid-move). Before that
+  /// the transcript is still moving to it, and what lies below is not yet
+  /// meaningful.
+  bool get _pinnedTurnPlaced =>
+      _wantsPinToTop &&
+      (_pinToTopPositionSettled || !_shouldAutoFollowPinnedTurn);
 
-  List<ChatMessage> _renderedTranscriptWindow(
-    List<ChatMessage> completeMessages,
-    ChatTranscriptPagingState paging,
-  ) {
-    final count = _renderedTranscriptCount(completeMessages, paging);
-    if (!identical(_transcriptWindowSource, completeMessages) ||
-        count != _transcriptWindowCount) {
-      _transcriptWindowSource = completeMessages;
-      _transcriptWindowCount = count;
-      _transcriptWindowMemo = latestTranscriptWindow(completeMessages, count);
-    }
-    return _transcriptWindowMemo;
+  /// While a turn is pinned, the live distance to the end of the transcript
+  /// can change with no scroll (a reply streaming on under the composer), so
+  /// the button is re-decided whenever it moves; this is a single comparison
+  /// until the decision actually flips.
+  void _handleLatestDistanceChanged(double distance) {
+    if (!mounted || _isDeactivated || !_pinnedTurnPlaced) return;
+    final threshold = _showScrollToBottom
+        ? _scrollButtonHideThreshold
+        : _scrollButtonShowThreshold;
+    if ((distance > threshold) == _showScrollToBottom) return;
+    _scheduleScrollToBottomVisibilitySync();
   }
 
   bool _hasScrollableTranscriptContent() {
@@ -2126,12 +2781,47 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final voiceOverlayHeight = voice.isActive
         ? (voice.isCollapsed ? 72.0 : 180.0)
         : 0.0;
-    return Spacing.lg + _inputHeight + voiceOverlayHeight;
+    // The measured composer includes transparent headroom for the scroll fade.
+    // The last message already has its own bottom margin.
+    return voice.isActive
+        ? Spacing.lg + _inputHeight + voiceOverlayHeight
+        : math.max(0, _inputHeight - Spacing.xl);
+  }
+
+  /// Distance from the bottom of the page body to the composer's top edge.
+  ///
+  /// The measured composer section includes [Spacing.xl] of transparent
+  /// headroom above the composer itself. Before it is measured, assume a
+  /// one-line composer above the home indicator.
+  double _composerTopInset(BuildContext context) => _inputHeight > 0
+      ? math.max(0, _inputHeight - Spacing.xl)
+      : MediaQuery.viewPaddingOf(context).bottom + Spacing.xxl;
+
+  /// The soft edge under the header: the transcript stays in view as it
+  /// passes under the floating glass, easing into the page background behind
+  /// the status bar.
+  Widget _buildHeaderScrollEdge(BuildContext context) {
+    return ConduitChromeGradientFade.top(
+      contentHeight:
+          MediaQuery.viewPaddingOf(context).top +
+          conduitAdaptiveToolbarHeightOf(context),
+    );
+  }
+
+  /// The same soft edge behind the floating composer.
+  Widget _buildComposerScrollEdge(BuildContext context) {
+    return ConduitChromeGradientFade.bottom(
+      contentHeight: math.max(
+        _composerTopInset(context),
+        MediaQuery.viewPaddingOf(context).bottom + Spacing.xxl,
+      ),
+      fadeHeight: Spacing.md,
+    );
   }
 
   /// User-initiated scroll to bottom (e.g. button tap).
   void _userScrollToBottom() {
-    ConduitHaptics.lightImpact();
+    ConduitHaptics.selectionClick();
     if (debugShouldReleasePinnedTurnForManualNavigationForTesting(
       pinActive: _wantsPinToTop,
       userDragStarted: false,
@@ -2147,7 +2837,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<void> _handleNativeScrollToTop() async {
     if (!mounted || !_timelineViewportController.hasClients) return;
     final ownerGeneration = _conversationOwnerGeneration;
-    _hasUserScrolled = true;
 
     // A status-bar tap is a direct user navigation command. Transfer scroll
     // ownership before moving so pin/latest maintenance cannot pull the
@@ -2358,6 +3047,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         .cancelForConversation(outgoingId);
 
     _conversationOwnerGeneration += 1;
+    // Another chat: its own scroll decides whether the bar names it.
+    _headerShowsTitle.value = false;
     markConversationRead(ref, outgoingId);
     markConversationRead(ref, conversationId);
     _saveCurrentScrollAnchor(conversationId: outgoingId);
@@ -2370,8 +3061,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _lastVisibleMessageIds = const <String>{};
     _clearPinToTopAnchor();
     _invalidateChatListStableLayoutMetadata();
-    _hasUserScrolled = false;
-    final totalMessages = ref.read(chatMessagesProvider).length;
     final anchor = conversationId == null
         ? null
         : _savedScrollAnchors[conversationId];
@@ -2379,18 +3068,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _bottomAnchorController.detachByUser();
       _timelineScrollMode = _ChatTimelineScrollMode.freeScrolling;
       _initialScrollAnchor = anchor;
-      ref
-          .read(chatTranscriptPagingProvider.notifier)
-          .restoreLoadedCount(
-            totalMessages: totalMessages,
-            loadedCount: anchor.loadedCount,
-          );
     } else {
       _timelineScrollMode = _ChatTimelineScrollMode.followingLatest;
       _initialScrollAnchor = null;
-      ref
-          .read(chatTranscriptPagingProvider.notifier)
-          .reset(totalMessages: totalMessages);
       if (conversationId != null) {
         _bottomAnchorController.resetForDetachedScroll();
       }
@@ -2404,13 +3084,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _hasPrewarmedAttachedViewport = false;
     _lastVisibleMessageIds = const <String>{};
     _conversationOwnerGeneration += 1;
+    _headerShowsTitle.value = false;
     _cancelExplicitLatestNavigation();
     _cancelPendingViewportNavigation();
     setState(() {
       _clearPinToTopAnchor();
       _timelineScrollMode = _ChatTimelineScrollMode.followingLatest;
       _showScrollToBottom = false;
-      _hasUserScrolled = false;
     });
   }
 
@@ -2429,14 +3109,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   void _saveCurrentScrollAnchor({String? conversationId}) {
     final id = conversationId ?? _lastConversationId;
     if (id == null) return;
-    final messages = ref.read(chatMessagesProvider);
-    final paging = ref.read(chatTranscriptPagingProvider);
-    final visible = _renderedTranscriptWindow(messages, paging);
-    final visibleCount = visible.length;
-    if (visibleCount == 0) return;
-    final anchor = _timelineViewportController.captureTopVisibleAnchor(
-      loadedCount: visibleCount,
-    );
+    if (ref.read(chatMessagesProvider).isEmpty) return;
+    final anchor = _timelineViewportController.captureTopVisibleAnchor();
     if (anchor == null) return;
     _savedScrollAnchors.remove(id);
     _savedScrollAnchors[id] = anchor;
@@ -2471,7 +3145,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     ChatTurnPhase? assistantPhase,
   ) {
     if (!_shouldAutoFollowPinnedTurn) return;
-    final assistantMessageId = _pinToTopState.streamingMessageId;
+    final assistantMessageId = _pinnedStreamingMessageId;
     if (assistantMessageId == null) return;
     if (!debugShouldSettlePinnedTurnForLifecycleForTesting(
       pinActive: true,
@@ -2489,7 +3163,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       }
       if (!mounted ||
           scheduledGeneration != _pinPositionGeneration ||
-          _pinToTopState.streamingMessageId != assistantMessageId) {
+          _pinnedStreamingMessageId != assistantMessageId) {
         return;
       }
       ChatMessage? currentAssistant;
@@ -2516,6 +3190,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _scheduleScrollToBottomVisibilitySync(prewarm: true);
     });
     WidgetsBinding.instance.scheduleFrame();
+  }
+
+  /// A pin outlives its turn's reply, keeping a viewport of room below the
+  /// prompt. Once the prompt leaves the chat (an undo, a delete, a shorter
+  /// branch) that room would be all the screen shows, so the chat rests on
+  /// its latest message instead, as when it is opened.
+  void _releasePinWhosePromptLeft(List<ChatMessage> messages) {
+    final pinnedId = _wantsPinToTop ? _pinnedUserMessageId : null;
+    if (pinnedId == null) return;
+    for (var index = messages.length - 1; index >= 0; index--) {
+      if (messages[index].id == pinnedId) return;
+    }
+    _bottomAnchorController.requestBottomAnchor();
+    _clearPinToTopAnchor();
+    _scheduleScrollToBottomVisibilitySync();
   }
 
   void _releasePinForUserDrag() {
@@ -2682,6 +3371,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return;
     }
     setState(() => _pinToTopPositionSettled = true);
+    // A reply already longer than the screen now runs on under the composer.
+    _scheduleScrollToBottomVisibilitySync();
   }
 
   void _clearPinToTopAnchor({
@@ -2706,7 +3397,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final icon = Platform.isIOS
         ? CupertinoIcons.chevron_down
         : Icons.keyboard_arrow_down;
-    const buttonSize = 40.0;
+    const buttonSize = _kScrollToLatestButtonSize;
     const iconSize = IconSize.medium;
     final theme = context.conduitTheme;
     final usesOpaqueFallback = conduitUsesOpaqueGlassFallback();
@@ -2746,11 +3437,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // Rebuild the list shell only when streaming starts or ends so pin-to-top
     // cleanup runs on completion without rebuilding on every streamed chunk.
     final isStreaming = watchRef.watch(isChatStreamingProvider);
-    final completeMessages = watchRef.read(chatMessagesProvider);
-    final paging = watchRef.watch(chatTranscriptPagingProvider);
-    final requestedCount = _renderedTranscriptCount(completeMessages, paging);
-    final messages = _renderedTranscriptWindow(completeMessages, paging);
-    final pinnedAssistantId = _pinToTopState.streamingMessageId;
+    // History is already in memory. Let the sliver lazily build the full list
+    // so revealing earlier messages cannot change the scrollbar's range.
+    final messages = watchRef.read(chatMessagesProvider);
+    _releasePinWhosePromptLeft(messages);
+    final pinnedAssistantId = _pinnedStreamingMessageId;
     final pinnedAssistantPhase = pinnedAssistantId == null
         ? null
         : watchRef.watch(
@@ -2760,36 +3451,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             ),
           );
     _schedulePinnedTurnLifecycleReconciliation(pinnedAssistantPhase);
-    if (paging.loadedCount != requestedCount ||
-        paging.hasOlder != (requestedCount < completeMessages.length)) {
-      final scheduledConversation = watchRef.read(activeConversationProvider);
-      final scheduledConversationId = scheduledConversation == null
-          ? null
-          : conversationScopedId(scheduledConversation);
-      final scheduledConversationGeneration = _conversationOwnerGeneration;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        final activeConversation = ref.read(activeConversationProvider);
-        if (!debugShouldApplyDeferredConversationMutationForTesting(
-          isMounted: true,
-          scheduledConversationId: scheduledConversationId,
-          activeConversationId: activeConversation == null
-              ? null
-              : conversationScopedId(activeConversation),
-          scheduledGeneration: scheduledConversationGeneration,
-          activeGeneration: _conversationOwnerGeneration,
-        )) {
-          return;
-        }
-        final currentMessageCount = ref.read(chatMessagesProvider).length;
-        ref
-            .read(chatTranscriptPagingProvider.notifier)
-            .ensureTotal(currentMessageCount);
-      });
-    }
     final isLoadingConversation = watchRef.watch(isLoadingConversationProvider);
-    final showLoadingSkeleton =
-        isLoadingConversation && completeMessages.isEmpty;
+    final showLoadingSkeleton = isLoadingConversation && messages.isEmpty;
     if (showLoadingSkeleton) {
       return _buildLoadingMessagesList();
     }
@@ -2886,11 +3549,28 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required bool isStreaming,
   }) {
     if (messages.isEmpty) {
-      return _buildEmptyState(Theme.of(context));
+      final empty = _buildEmptyState(Theme.of(context));
+      // An undo can take the last visible turn off a chat that still has
+      // older pages: the way back to them stays on screen.
+      final earlier = _buildHermesShowEarlierHeader(context);
+      if (earlier == null) return empty;
+      return Column(
+        children: [
+          Padding(
+            padding: EdgeInsets.only(
+              top:
+                  MediaQuery.paddingOf(context).top +
+                  conduitAdaptiveToolbarHeightOf(context) +
+                  Spacing.md,
+            ),
+            child: earlier,
+          ),
+          Expanded(child: empty),
+        ],
+      );
     }
 
     final apiService = watchRef.watch(apiServiceProvider);
-    final paging = watchRef.watch(chatTranscriptPagingProvider);
 
     final topPadding =
         MediaQuery.paddingOf(context).top +
@@ -3001,6 +3681,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       onRowExtentMeasured: rememberRowExtent,
       initialAnchor: _initialScrollAnchor,
       pinnedUserMessageId: _wantsPinToTop ? _pinnedUserMessageId : null,
+      leadingContent: _buildHermesShowEarlierHeader(context),
       liveFooter: timeline.runningFooterHost == null
           ? null
           : Consumer(
@@ -3022,7 +3703,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       horizontalPadding: Spacing.inputPadding,
       cacheExtent: _chatMessageScrollCachePixels,
       physics: platformAlwaysScrollablePhysics(context),
-      isLoadingOlder: paging.isLoadingOlder,
       maintainVisibleAnchor:
           _timelineScrollMode == _ChatTimelineScrollMode.freeScrolling,
       followLatest:
@@ -3040,9 +3720,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         }
       },
       onUserDragStart: () {
+        _dragOwnerGeneration = _conversationOwnerGeneration;
         InteractionActivity.instance.beginInteraction();
         final pinnedTurnWasActive = _wantsPinToTop;
-        _hasUserScrolled = true;
         if (!_isUserInteractingWithScroll) {
           _releasePinForUserDrag();
           _cancelPendingViewportNavigation();
@@ -3062,9 +3742,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         } catch (_) {}
       },
       onUserDragEnd: () {
+        // A viewport removed mid-drag ends it after the frame, possibly
+        // after this page has gone or already released the hold.
+        if (!mounted || !_isUserInteractingWithScroll) return;
         InteractionActivity.instance.endInteraction();
         _endScrollProfile(reason: 'idle');
         _isUserInteractingWithScroll = false;
+        // A drag cut short by switching chats says nothing about where the
+        // new chat should rest.
+        if (_dragOwnerGeneration != _conversationOwnerGeneration) return;
         _updateBottomAnchorTracking();
         _scheduleScrollToBottomVisibilitySync(prewarm: true);
         final naturallyReturnedToLatest = _wantsPinToTop
@@ -3075,11 +3761,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         if (naturallyReturnedToLatest) {
           _resumeLatestPresentation();
         }
-        _maybeLoadOlderMessages();
       },
       onMetricsChanged: _handleViewportMetricsChanged,
+      onLatestDistanceChanged: _handleLatestDistanceChanged,
       onPinEndSpaceChanged: _handlePinEndSpaceChanged,
-      onOldestThresholdReached: _maybeLoadOlderMessages,
       onTrailingRefresh: _refreshActiveConversation,
       onNativeScrollToTop: _handleNativeScrollToTop,
       rowBuilder: rowBuilder,
@@ -3319,7 +4004,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           final bubble = UserMessageBubble(
             message: latestMessage,
             isUser: true,
-            readOnly: rowRef.watch(activeConversationReadOnlyProvider),
+            readOnly:
+                rowRef.watch(activeConversationReadOnlyProvider) ||
+                rowRef.watch(activeHermesSessionReadOnlyProvider),
             isStreaming: latestMessage.isStreaming,
             modelName: rowMetadata.displayModelName,
             onCopy: () {
@@ -3327,14 +4014,24 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 chatMessageByIdProvider(messageId),
               );
               if (currentMessage != null) {
-                // User content is stored raw (never presentation-escaped) and
-                // owns its markup; copy it verbatim — the assistant clipboard
-                // sanitizer would decode entities the user actually typed.
-                Clipboard.setData(ClipboardData(text: currentMessage.content));
+                Clipboard.setData(
+                  ClipboardData(
+                    text: messageCopyText([
+                      currentMessage.content,
+                    ], question: true),
+                  ),
+                );
               }
             },
-            onDelete: () => _deleteMessageGroup(<String>[messageId]),
+            onDelete: _messagesDeletable(rowRef)
+                ? () => _deleteMessageGroup(<String>[messageId])
+                : null,
             onRegenerate: () => _regenerateMessage(messageId),
+            allowsEdit: chatMessagesEditable(
+              terminalAgentChat: rowRef.watch(
+                activeChatUsesTerminalAgentProvider,
+              ),
+            ),
           );
           // An edited message keeps each version as a sibling in the stored
           // graph. The branch controls offer a way to continue from another
@@ -3347,7 +4044,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [bubble, ChatBranchSwitcher(messageId: messageId)],
+            children: [
+              bubble,
+              ChatBranchSwitcher(messageId: messageId),
+            ],
           );
         },
       );
@@ -3383,13 +4083,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required bool suppressStreamingHaptics,
   }) {
     final groupIds = rowMetadata.groupMessageIds;
-    final readOnly = rowRef.watch(activeConversationReadOnlyProvider);
+    // A shared chat of another user's, or a Hermes session another Hermes
+    // app owns: its messages are read here, never changed.
+    final readOnly =
+        rowRef.watch(activeConversationReadOnlyProvider) ||
+        rowRef.watch(activeHermesSessionReadOnlyProvider);
     final displayedMessage = groupIds.length > 1
         ? _messageWithGroupedHermesToolStatuses(rowRef, latestMessage, groupIds)
         : latestMessage;
     if (displayedMessage.statusHistory.length <
             latestMessage.statusHistory.length &&
-        debugCanCollapseGroupedAssistantRowForTesting(
+        canCollapseGroupedAssistantRow(
           displayedMessage,
           showModelHeader: rowMetadata.showModelHeader,
           showActionBar: rowMetadata.showActionBar,
@@ -3439,11 +4143,28 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // replacement.
       onRegenerate: () =>
           _regenerateMessage(groupIds.isEmpty ? messageId : groupIds.first),
-      onDelete: () => _deleteMessageGroup(
-        groupIds.isEmpty ? <String>[messageId] : groupIds,
+      onRegenerateColumn: (answerId) =>
+          _regenerateMessage(messageId, columnAnswerId: answerId),
+      allowsRegenerate: assistantAllowsRegenerate(
+        terminalAgentChat: rowRef.watch(activeChatUsesTerminalAgentProvider),
+        answerModel: latestMessage.model,
       ),
+      onDelete: _messagesDeletable(rowRef)
+          ? () => _deleteMessageGroup(
+              groupIds.isEmpty ? <String>[messageId] : groupIds,
+            )
+          : null,
+      citations: rowRef.watch(chatConversationCitationsProvider),
     );
   }
+
+  /// Whether the open chat's messages can be deleted here: not a LibreChat
+  /// chat's, which a delete here would not take off its server.
+  bool _messagesDeletable(WidgetRef rowRef) => chatMessagesDeletable(
+    libreChatChat: rowRef.watch(
+      activeConversationProvider.select(isLibreChatConversation),
+    ),
+  );
 
   ChatMessage _messageWithGroupedHermesToolStatuses(
     WidgetRef rowRef,
@@ -3457,7 +4178,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             const <ChatStatusUpdate>[],
       );
     }
-    final grouped = debugGroupHermesToolStatusesForTesting(histories);
+    final grouped = groupHermesToolStatuses(histories);
     final index = groupIds.indexOf(message.id);
     if (index < 0 || identical(grouped[index], message.statusHistory)) {
       return message;
@@ -3467,50 +4188,38 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// Current text of every row in a grouped response, in display order.
   ///
-  /// Read at tap time rather than cached with the layout metadata, whose
+  /// Read on demand rather than cached with the layout metadata, whose
   /// signature deliberately ignores message content.
-  String _joinGroupedResponseText(WidgetRef rowRef, List<String> groupIds) {
-    final parts = <String>[];
-    for (final id in groupIds) {
-      final content = rowRef.read(chatMessageByIdProvider(id))?.content.trim();
-      if (content != null && content.isNotEmpty) {
-        parts.add(content);
-      }
-    }
-    return parts.join('\n\n');
-  }
+  String _joinGroupedResponseText(WidgetRef rowRef, List<String> groupIds) =>
+      joinGroupedResponseText([
+        for (final id in groupIds)
+          rowRef.read(chatMessageByIdProvider(id))?.content,
+      ]);
 
   void _scheduleMarkdownPrewarm(
     List<ChatMessage> messages, {
     required _ChatListStableLayoutMetadata layoutMetadata,
   }) {
-    // Twelve rows is roughly the visible window plus one fling of history in
-    // each direction. Prewarm work runs on worker isolates in bounded
-    // batches, so the wider net costs background time, not frames.
+    // Prewarm at most twelve nearby rows in bounded worker batches.
     final candidateIndices = _selectMarkdownPrewarmCandidatesFromVisibleIds(
       messages: messages,
       layoutMetadata: layoutMetadata,
       visibleMessageIds: _timelineViewportController.visibleMessageIds,
       maxCount: 12,
     );
-    final filteredCandidateIndices = <int>[];
+    final rawContents = <String>[];
     final signatureParts = <String>[];
 
     for (final index in candidateIndices) {
       final message = messages[index];
       final content = message.content.trim();
-      if (message.isStreaming ||
-          content.isEmpty ||
-          content.contains('data:image/')) {
-        continue;
-      }
-      filteredCandidateIndices.add(index);
+      rawContents.add(content);
       signatureParts.add(
         '$index:${message.id}:${_cheapMarkdownPrewarmContentSignature(content)}',
       );
     }
 
-    if (filteredCandidateIndices.isEmpty) {
+    if (rawContents.isEmpty) {
       _markdownPrewarmThrottle.cancel();
       _lastMarkdownPrewarmSignature = null;
       return;
@@ -3521,9 +4230,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return;
     }
 
-    final rawContents = filteredCandidateIndices
-        .map((index) => messages[index].content.trim())
-        .toList(growable: false);
     _lastMarkdownPrewarmSignature = signature;
     _markdownPrewarmThrottle.schedule(rawContents, (pendingContents) {
       if (!mounted) return;
@@ -3536,10 +4242,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   void _copyMessage(String content) {
-    final cleanedContent = ConduitMarkdownPreprocessor.sanitizeForClipboard(
-      content,
-    );
-    Clipboard.setData(ClipboardData(text: cleanedContent));
+    Clipboard.setData(ClipboardData(text: messageCopyText([content])));
   }
 
   /// Deletes every row of one grouped assistant response.
@@ -3572,14 +4275,24 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       isStillCurrent: () => mounted,
     );
     if (outcome != ChatMessageDeleteOutcome.persistFailed || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(AppLocalizations.of(context)!.errorMessage)),
+    AdaptiveSnackBar.show(
+      context,
+      message: AppLocalizations.of(context)!.errorMessage,
     );
   }
 
-  void _regenerateMessage(String assistantMessageId) async {
+  void _regenerateMessage(
+    String assistantMessageId, {
+    String? columnAnswerId,
+  }) async {
     try {
-      await regenerateHistoricalMessageById(ref, assistantMessageId);
+      await regenerateHistoricalMessageById(
+        ref,
+        assistantMessageId,
+        columnAnswerId: columnAnswerId,
+      );
+    } on ChatBackendNotReadyException catch (error) {
+      if (mounted) showChatBackendNotReady(context, error.reason);
     } catch (e) {
       DebugLogger.log('Regenerate failed: $e', scope: 'chat/page');
     }
@@ -3587,17 +4300,52 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   // Inline editing handled by UserMessageBubble. Dialog flow removed.
 
+  /// How much of the empty state's height the composer is taken to cover.
+  ///
+  /// The greeting centres above a single-line composer however long the
+  /// draft grows, so typing never nudges it; only the keyboard moves it,
+  /// which it does continuously because the area shrinks with the keyboard
+  /// frame by frame (and the safe-area gap below the composer shrinks with
+  /// it). The measured composer height arrives a frame late and in steps,
+  /// so it is used only once a long draft would otherwise reach the
+  /// greeting.
+  double _emptyStateBottomReserve(BuildContext context) {
+    final measured = _messageListBottomPadding();
+    if (ref.read(chatVoiceModeControllerProvider).isActive) return measured;
+    final singleLine =
+        math.max(MediaQuery.paddingOf(context).bottom, Spacing.sm) +
+        MediaQuery.textScalerOf(context)
+            .scale(_emptyStateSingleLineComposerHeight);
+    return math.max(singleLine, measured - _emptyStateComposerGrowthAllowance);
+  }
+
+  /// A one-line composer pill, unscaled.
+  static const double _emptyStateSingleLineComposerHeight = 48;
+
+  /// The new-chat greeting: Title 1 size and tracking, bold, as the large
+  /// titles are.
+  static const double _emptyStateGreetingFontSize = 28;
+  static const double _emptyStateGreetingLineHeight = 34;
+  static const double _emptyStateGreetingTracking = 0.38;
+
+  /// How far the composer may grow past one line before the greeting makes
+  /// room for it.
+  static const double _emptyStateComposerGrowthAllowance = 120;
+
   Widget _buildEmptyState(ThemeData theme) {
     final l10n = AppLocalizations.of(context)!;
-    final authUser = ref.watch(currentUserProvider2);
-    final asyncUser = ref.watch(currentUserProvider);
-    final user = asyncUser.maybeWhen(
-      data: (value) => value ?? authUser,
-      orElse: () => authUser,
-    );
+    // Whoever owns the Chats tab: an Open WebUI or a LibreChat user.
+    final account = ref.watch(primaryAccountProvider);
+    if (account != _greetingAccount) {
+      _greetingAccount = account;
+      _cachedGreetingName = null;
+    }
+    final user = ref.watch(primaryUserProvider);
     String? greetingName;
     if (user != null) {
-      final derived = deriveUserDisplayName(user, fallback: '').trim();
+      // "Hello, Robin", not a form letter's full name; the whole name when
+      // it has no clear first name.
+      final derived = deriveGreetingName(user.displayName);
       if (derived.isNotEmpty) {
         greetingName = derived;
         _cachedGreetingName = derived;
@@ -3613,12 +4361,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         });
       });
     }
-    final baseGreetingStyle =
-        theme.textTheme.displaySmall ?? AppTypography.displaySmallStyle;
-    final greetingStyle = baseGreetingStyle.copyWith(
-      fontWeight: FontWeight.w600,
-      color: context.conduitTheme.textPrimary,
-    );
+    // A title, not a caption: 28 pt bold with Title 1 tracking, the weight
+    // of the app's large titles, so the one line on an empty screen reads as
+    // deliberate. The theme's display style keeps the display cut of the
+    // system font at this size.
+    final greetingStyle =
+        (theme.textTheme.displaySmall ?? AppTypography.displaySmallStyle)
+            .copyWith(
+              fontSize: _emptyStateGreetingFontSize,
+              height:
+                  _emptyStateGreetingLineHeight / _emptyStateGreetingFontSize,
+              letterSpacing: _emptyStateGreetingTracking,
+              fontWeight: FontWeight.w700,
+              color: context.conduitTheme.textPrimary,
+            );
     final textScaler = MediaQuery.textScalerOf(context);
     final greetingHeight =
         textScaler.scale(greetingStyle.fontSize ?? 24) *
@@ -3644,9 +4400,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         MediaQuery.paddingOf(context).top +
         conduitAdaptiveToolbarHeightOf(context) +
         Spacing.md;
-    final bottomPadding = _messageListBottomPadding();
+    final bottomPadding = _emptyStateBottomReserve(context);
     return LayoutBuilder(
       builder: (context, constraints) {
+        // Sit at the optical centre between the header and the composer, a
+        // little above the geometric one.
+        final opticalLift = debugChatEmptyStateOpticalLiftForTesting(
+          availableHeight: constraints.maxHeight - topPadding - bottomPadding,
+        );
         final greetingDisplay = greetingText;
         final temporaryChatNotice = Column(
           mainAxisSize: MainAxisSize.min,
@@ -3681,7 +4442,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 Spacing.lg,
                 topPadding,
                 Spacing.lg,
-                bottomPadding,
+                bottomPadding + 2 * opticalLift,
               ),
               children: [
                 if (pendingFolder != null) ...[
@@ -3756,6 +4517,82 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
+  /// The prompt or approval the composer shows over its field for the open
+  /// chat, by kind: a turn waits on it until it is answered.
+  _ComposerPrompts _watchComposerPrompts(WidgetRef watchRef) {
+    final isLoadingConversation = watchRef.watch(isLoadingConversationProvider);
+    final activeConversation = watchRef.watch(activeConversationProvider);
+    final activeConversationId = activeConversation?.id;
+    final pendingPromptIdentity = watchRef.watch(
+      chatMessagesProvider.select(
+        (messages) => findPendingOpenWebUiToolPrompt(messages)?.prompt.identity,
+      ),
+    );
+    final persistedPrompt =
+        pendingPromptIdentity != null &&
+            debugCanUsePersistedOpenWebUiPromptForTesting(
+              isLoadingConversation: isLoadingConversation,
+              ownerConversationId: activeConversationId,
+              activeConversationId: activeConversationId,
+            ) &&
+            conversationUsesOpenWebUiStorage(activeConversation) &&
+            !isTemporaryChat(activeConversation?.id)
+        ? findPendingOpenWebUiToolPrompt(watchRef.read(chatMessagesProvider))
+        : null;
+    final livePrompt = watchRef.watch(openWebUiLivePromptProvider);
+    final pendingDirectMcpMetadata = watchRef.watch(
+      chatMessagesProvider.select(findPendingDirectMcpComposerPrompt),
+    );
+    watchRef.watch(directMcpApprovalRevisionProvider);
+    final pendingLibreChatPrompt = watchRef.watch(
+      chatMessagesProvider.select(findPendingLibreChatComposerPrompt),
+    );
+    return (
+      persisted: persistedPrompt,
+      live:
+          livePrompt != null &&
+              livePrompt.conversationId == activeConversationId
+          ? livePrompt
+          : null,
+      hermes: watchRef.watch(
+        chatMessagesProvider.select(findPendingHermesComposerPrompt),
+      ),
+      directMcp: pendingDirectMcpMetadata == null
+          ? null
+          : findPendingDirectMcpComposerPrompt(
+              watchRef.read(chatMessagesProvider),
+              isLive: watchRef
+                  .read(directRunRegistryProvider)
+                  .hasLiveMcpApproval,
+            ),
+      libreChat: pendingLibreChatPrompt,
+      // Only a run live in this app can be answered.
+      libreChatAction: pendingLibreChatPrompt == null
+          ? null
+          : libreChatPendingActionFor(watchRef, pendingLibreChatPrompt.id),
+    );
+  }
+
+  /// Whether this page holds something the native chat page over it cannot
+  /// show: a prompt or approval the composer shows, files or context in
+  /// its tray (from a share or an intent), or a draft with a model or a
+  /// skill picked into it.
+  bool _nativePageNeedsFlutter(WidgetRef watchRef) {
+    if (_nativePage?.composer?.holdsMentions ?? false) return true;
+    if (watchRef.watch(attachedFilesProvider.select((f) => f.isNotEmpty)) ||
+        watchRef.watch(
+          contextAttachmentsProvider.select((a) => a.isNotEmpty),
+        )) {
+      return true;
+    }
+    final prompts = _watchComposerPrompts(watchRef);
+    return prompts.persisted != null ||
+        prompts.live != null ||
+        prompts.hermes != null ||
+        prompts.directMcp != null ||
+        prompts.libreChatAction != null;
+  }
+
   Widget _buildComposerSection(BuildContext context) {
     final hasAttachments =
         ref.watch(attachedFilesProvider.select((files) => files.isNotEmpty)) ||
@@ -3774,8 +4611,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           top: false,
           left: false,
           right: false,
-          bottom: !Platform.isAndroid,
-          minimum: Platform.isAndroid
+          bottom: !PlatformUiCapabilities.isAndroid,
+          minimum: PlatformUiCapabilities.isAndroid
               ? EdgeInsets.zero
               : const EdgeInsets.only(bottom: Spacing.sm),
           child: Column(
@@ -3797,57 +4634,33 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     activeConversationProvider,
                   );
                   final activeConversationId = activeConversation?.id;
-                  final pendingPromptIdentity = composerRef.watch(
-                    chatMessagesProvider.select(
-                      (messages) =>
-                          findPendingOpenWebUiToolPrompt(messages)
-                              ?.prompt
-                              .identity,
-                    ),
-                  );
-                  final persistedPrompt =
-                      pendingPromptIdentity != null &&
-                          debugCanUsePersistedOpenWebUiPromptForTesting(
-                            isLoadingConversation: isLoadingConversation,
-                            ownerConversationId: activeConversationId,
-                            activeConversationId: activeConversationId,
-                          ) &&
-                          conversationUsesOpenWebUiStorage(
-                            activeConversation,
-                          ) &&
-                          !isTemporaryChat(activeConversation?.id)
-                      ? findPendingOpenWebUiToolPrompt(
-                          composerRef.read(chatMessagesProvider),
+                  final prompts = _watchComposerPrompts(composerRef);
+                  final persistedPrompt = prompts.persisted;
+                  final matchingLivePrompt = prompts.live;
+                  final pendingHermesPrompt = prompts.hermes;
+                  final hermesPlan = composerRef
+                      .watch(hermesActiveTodoProvider)
+                      .asData
+                      ?.value;
+                  // Running subagents and processes; only their counts
+                  // rebuild the composer. Listed only while this chat is
+                  // in sight: the router keeps a hidden destination's page
+                  // mounted with its tickers muted. The work sheet watches
+                  // the list itself.
+                  final hermesWork =
+                      TickerMode.valuesOf(context).enabled
+                      ? composerRef.watch(
+                          hermesBackgroundWorkProvider.select(
+                            (work) => (
+                              agents: work?.runningSubagents ?? 0,
+                              processes: work?.runningProcesses ?? 0,
+                            ),
+                          ),
                         )
-                      : null;
-                  final livePrompt = composerRef.watch(
-                    openWebUiLivePromptProvider,
-                  );
-                  final matchingLivePrompt =
-                      livePrompt != null &&
-                          livePrompt.conversationId == activeConversationId
-                      ? livePrompt
-                      : null;
-                  final pendingHermesPrompt = composerRef.watch(
-                    chatMessagesProvider.select(
-                      findPendingHermesComposerPrompt,
-                    ),
-                  );
-                  final pendingDirectMcpMetadata = composerRef.watch(
-                    chatMessagesProvider.select(
-                      findPendingDirectMcpComposerPrompt,
-                    ),
-                  );
-                  composerRef.watch(directMcpApprovalRevisionProvider);
-                  final pendingDirectMcpPrompt =
-                      pendingDirectMcpMetadata == null
-                      ? null
-                      : findPendingDirectMcpComposerPrompt(
-                          composerRef.read(chatMessagesProvider),
-                          isLive: composerRef
-                              .read(directRunRegistryProvider)
-                              .hasLiveMcpApproval,
-                        );
+                      : (agents: 0, processes: 0);
+                  final pendingDirectMcpPrompt = prompts.directMcp;
+                  final pendingLibreChatPrompt = prompts.libreChat;
+                  final pendingLibreChatAction = prompts.libreChatAction;
                   final Widget? attachedOverlay;
                   if (persistedPrompt != null) {
                     attachedOverlay = OpenWebUiPromptOverlay(
@@ -3910,6 +4723,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       key: ValueKey(approval['id']),
                       message: pendingDirectMcpPrompt,
                     );
+                  } else if (pendingLibreChatAction != null) {
+                    final messageId = pendingLibreChatPrompt!.id;
+                    attachedOverlay = LibreChatComposerPromptOverlay(
+                      key: ValueKey(
+                        '$messageId\u0000${pendingLibreChatAction.actionId}',
+                      ),
+                      action: pendingLibreChatAction,
+                      onResolve: ({decisions, answers}) =>
+                          resolveLibreChatPendingAction(
+                            composerRef,
+                            messageId,
+                            decisions: decisions,
+                            answers: answers,
+                          ),
+                    );
                   } else {
                     attachedOverlay = null;
                   }
@@ -3921,8 +4749,38 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   )) {
                     return _buildReadOnlyNotice(context);
                   }
+                  final readOnlyHermesSource = watchHermesReadOnlySessionSource(
+                    composerRef,
+                    activeConversation,
+                  );
+                  if (readOnlyHermesSource != null) {
+                    return HermesReadOnlySessionNotice(
+                      source: readOnlyHermesSource,
+                    );
+                  }
+                  final selectedModelName = composerRef.watch(
+                    selectedModelProvider.select(
+                      (model) =>
+                          model == null ? null : displayNameForModel(model),
+                    ),
+                  );
+                  final hermesBot = chatHermesBotPresentation(
+                    activeConversation,
+                  );
+                  final showModelName = composerRef.watch(
+                    appSettingsProvider.select(
+                      (settings) => settings.showModelNameInComposer,
+                    ),
+                  );
                   return ModernChatInput(
+                    placeholder: showModelName
+                        ? chatComposerPlaceholder(
+                            AppLocalizations.of(context)!,
+                            modelName: hermesBot?.title ?? selectedModelName,
+                          )
+                        : null,
                     onSendMessage: _handleMessageSend,
+                    onSendDraft: _handleDraftSend,
                     onCompareSend: _handleCompareSend,
                     enabled: debugCanSubmitChatMessageForTesting(
                       isLoadingConversation: isLoadingConversation,
@@ -3930,10 +4788,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       isPreparingMessageSend: _messageSendAdmission.isHeld,
                     ),
                     bottomPadding: 0,
-                    managesSystemKeyboardInset: Platform.isAndroid,
+                    managesSystemKeyboardInset:
+                        PlatformUiCapabilities.isAndroid,
                     composerTextInsertionTargetId:
                         chatComposerTextInsertionTargetId,
-                    attachedOverlay: attachedOverlay,
+                    // The agent's plan sits above any prompt card, and
+                    // its background work above both.
+                    attachedOverlay: withHermesBackgroundWork(
+                      withHermesPlan(
+                        attachedOverlay,
+                        plan: hermesPlan,
+                        chatKey: activeConversationId,
+                      ),
+                      agents: hermesWork.agents,
+                      processes: hermesWork.processes,
+                    ),
                     onVoiceInput: null,
                     onVoiceCall: _handleVoiceCall,
                     onFileAttachment: _handleFileAttachment,
@@ -3943,6 +4812,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         _handleImageAttachment(fromCamera: true),
                     onWebAttachment: _promptAttachWebpage,
                     onPastedAttachments: _handlePastedAttachments,
+                    nativePage: _nativePage,
                   );
                 },
               ),
@@ -4010,26 +4880,36 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
+    ref.watch(modelLogoCatalogRevisionProvider);
     final selectedModel = ref.watch(
       selectedModelProvider.select((model) => model),
     );
-    ref.watch(
+    final voiceOverlay = ref.watch(
       chatVoiceModeControllerProvider.select(
-        (voice) => (voice.isActive, voice.isCollapsed),
+        (voice) => (
+          visible: voice.isActive || voice.phase == ChatVoiceModePhase.error,
+          collapsed: voice.isCollapsed,
+        ),
       ),
     );
     final isLoadingConversation = ref.watch(isLoadingConversationProvider);
     final activeConversation = ref.watch(activeConversationProvider);
     final hermesBot = chatHermesBotPresentation(activeConversation);
     final formattedModelName = selectedModel != null
-        ? _formatModelDisplayName(selectedModel.name)
+        ? displayNameForModel(selectedModel)
         : null;
     final modelLabel =
         hermesBot?.title ?? formattedModelName ?? l10n.chooseModel;
     final overlayStyle = theme.appBarTheme.systemOverlayStyle;
 
     // Whether the messages list can actually scroll (avoids showing button when not needed)
-    final canScroll = _hasScrollableTranscriptContent();
+    // A pinned reply that runs on under the composer is scrollable content
+    // even before the next full measurement says so.
+    final canScroll =
+        _hasScrollableTranscriptContent() ||
+        (_pinnedTurnPlaced &&
+            _timelineViewportController.liveDistanceFromLatest >
+                _scrollButtonHideThreshold);
 
     // Focus composer on app startup once (minimal delay for layout to settle)
     if (!_didStartupFocus) {
@@ -4040,139 +4920,120 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       });
     }
 
+    final chatBar = _buildAdaptiveChatAppBar(
+      context: context,
+      ref: ref,
+      isLoadingConversation: isLoadingConversation,
+      modelLabel: modelLabel,
+      hermesBot: hermesBot,
+    );
+
     Widget page = PopScope(
       canPop: false,
       onPopInvokedWithResult: (bool didPop, Object? result) async {
         if (didPop) return;
 
         // First, if any input has focus, clear focus and consume back press.
-        // Also covers native platform inputs which don't participate in
-        // Flutter's focus tree (composerHasFocusProvider tracks them).
-        final hasNativeFocus = ref.read(composerHasFocusProvider);
-        final currentFocus = FocusManager.instance.primaryFocus;
         await handleChatBackNavigation(
-          hasInputFocus:
-              hasNativeFocus || (currentFocus != null && currentFocus.hasFocus),
+          hasInputFocus: backClearsInputFocus(
+            composerHasFocus: ref.read(composerHasFocusProvider),
+          ),
           dismissInputFocus: _dismissComposerFocus,
           canNavigateBack: () => Navigator.of(context).canPop(),
           navigateBack: () => Navigator.of(context).pop(),
-          confirmExit: () => ThemedDialogs.confirm(
-            context,
-            title: l10n.appTitle,
-            message: l10n.endYourSession,
-            confirmText: l10n.confirm,
-            cancelText: l10n.cancel,
-            isDestructive: Platform.isAndroid,
-          ),
+          openChatList: () =>
+              ref.read(chatBackOpensListProvider) &&
+              openChatListForBack(context),
+          confirmExit: () => confirmAppExit(context),
           isMounted: () => context.mounted,
-          isAndroid: Platform.isAndroid,
+          isAndroid: chatBackIsAndroid,
           exitApplication: SystemNavigator.pop,
         );
       },
       child: AdaptiveScaffold(
         resizeToAvoidBottomInset: chatResizeToAvoidBottomInset(
-          isAndroid: Platform.isAndroid,
+          isAndroid: PlatformUiCapabilities.isAndroid,
           isIOSAppOnMac: PlatformInfo.isIOSAppOnMac,
         ),
         // Replace Scaffold drawer with a tunable slide drawer for gentler snap behavior.
         drawerEnableOpenDragGesture: false,
         extendBodyBehindAppBar: true,
-        appBar: _buildAdaptiveChatAppBar(
-          context: context,
-          ref: ref,
-          isLoadingConversation: isLoadingConversation,
-          modelLabel: modelLabel,
-          hermesBot: hermesBot,
-        ),
+        appBar: chatBar.appBar,
         body: GestureDetector(
           behavior: HitTestBehavior.translucent,
           onTap: _dismissComposerFocus,
           child: Stack(
             children: [
               Positioned.fill(
-                child: Consumer(
-                  builder: (context, listRef, _) {
-                    return RepaintBoundary(
-                      child: _buildMessagesList(theme, listRef),
-                    );
-                  },
+                child: NativeContextMenuViewport(
+                  bottomOverlay: voiceOverlay.visible ? _voiceOverlayKey : null,
+                  padding: EdgeInsets.only(
+                    top:
+                        MediaQuery.viewPaddingOf(context).top +
+                        conduitAdaptiveToolbarHeightOf(context),
+                    bottom: math.max(0, _inputHeight - Spacing.xl),
+                  ),
+                  // Clear of a side safe area, as the bars are: a notch in
+                  // landscape, or iPhone Duo's system bar strip.
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      left: MediaQuery.viewPaddingOf(context).left,
+                      right: MediaQuery.viewPaddingOf(context).right,
+                    ),
+                    // Under the native chat page the chat is not laid out
+                    // twice: the transcript is built again when it goes.
+                    child: (_nativePage?.covered ?? false)
+                        ? const SizedBox.shrink()
+                        : Consumer(
+                            builder: (context, listRef, _) {
+                              return RepaintBoundary(
+                                child: _buildMessagesList(theme, listRef),
+                              );
+                            },
+                          ),
+                  ),
                 ),
               ),
               Positioned(
                 left: 0,
                 right: 0,
                 top: 0,
-                child: ConduitChromeGradientFade.top(
-                  contentHeight:
-                      MediaQuery.viewPaddingOf(context).top +
-                      conduitAdaptiveToolbarHeightOf(context),
-                ),
+                child: _buildHeaderScrollEdge(context),
               ),
               Positioned(
                 left: 0,
                 right: 0,
                 bottom: 0,
-                child: ConduitChromeGradientFade.bottom(
-                  contentHeight: math.max(
-                    0,
-                    math.max(
-                      _inputHeight - Spacing.xl,
-                      MediaQuery.viewPaddingOf(context).bottom + Spacing.xxl,
-                    ),
-                  ),
-                  fadeHeight: Spacing.md,
-                ),
+                child: _buildComposerScrollEdge(context),
               ),
               Positioned(
-                bottom: (_inputHeight > 0)
-                    ? math.max(0, _inputHeight - Spacing.xl + Spacing.md)
-                    : (Spacing.xxl + Spacing.xxxl),
+                bottom: _composerTopInset(context),
                 left: 0,
                 right: 0,
-                child: AnimatedSwitcher(
-                  duration: context.motionDuration(
-                    AnimationDuration.microInteraction,
-                  ),
-                  switchInCurve: AnimationCurves.microInteraction,
-                  switchOutCurve: AnimationCurves.microInteraction,
-                  transitionBuilder: (child, animation) {
-                    final slideAnimation = Tween<Offset>(
-                      begin: context.reduceMotion
-                          ? Offset.zero
-                          : const Offset(0, 0.15),
-                      end: Offset.zero,
-                    ).animate(animation);
-                    return FadeTransition(
-                      opacity: animation,
-                      child: SlideTransition(
-                        position: slideAnimation,
-                        child: child,
-                      ),
-                    );
-                  },
-                  child: ThemedSheets.hideNativeChromeWhileCovered(
-                    child: Consumer(
-                      builder: (context, scrollButtonRef, _) {
-                        final hasMessages = scrollButtonRef.watch(
-                          hasChatMessagesProvider,
-                        );
-                        return debugShouldRenderScrollToLatestForTesting(
-                              requested: _showScrollToBottom,
-                              hasScrollableContent: canScroll,
-                              hasMessages: hasMessages,
-                            )
-                            ? Center(
-                                key: const ValueKey('scroll_to_bottom_visible'),
-                                child: AdaptiveTooltip(
-                                  message: l10n.scrollToBottom,
-                                  child: _buildScrollToBottomButton(context),
-                                ),
-                              )
-                            : const SizedBox.shrink(
-                                key: ValueKey('scroll_to_bottom_hidden'),
-                              );
-                      },
-                    ),
+                child: ThemedSheets.hideNativeChromeWhileCovered(
+                  child: Consumer(
+                    builder: (context, scrollButtonRef, _) {
+                      final hasMessages = scrollButtonRef.watch(
+                        hasChatMessagesProvider,
+                      );
+                      final visible = debugShouldRenderScrollToLatestForTesting(
+                        requested: _showScrollToBottom,
+                        hasScrollableContent: canScroll,
+                        hasMessages: hasMessages,
+                      );
+                      return ChatScrollToLatestButton(
+                        key: const ValueKey('scroll_to_bottom'),
+                        visible: visible,
+                        // Sending: gone in a blink, before the message
+                        // rises past it.
+                        quickExit: _wantsPinToTop && !_pinnedTurnPlaced,
+                        dimension: _kScrollToLatestButtonSize,
+                        child: AdaptiveTooltip(
+                          message: l10n.scrollToBottom,
+                          child: _buildScrollToBottomButton(context),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -4182,7 +5043,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 bottom: 0,
                 child: _buildComposerSection(context),
               ),
-              ChatVoiceModeOverlay(bottomOffset: _inputHeight),
+              if (chatBar.railActions.isNotEmpty)
+                Positioned.fill(
+                  child: ThemedSheets.hideNativeChromeWhileCovered(
+                    child: SystemBarStripRail(children: chatBar.railActions),
+                  ),
+                ),
+              ChatVoiceModeOverlay(
+                key: _voiceOverlayKey,
+                bottomOffset: _inputHeight,
+              ),
             ],
           ),
         ),
@@ -4195,7 +5065,176 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
     }
 
+    if (_nativePage case final nativePage?) {
+      final chosen = ref.watch(nativeChatPageChosenProvider);
+      nativePage.update(
+        chosen: chosen,
+        facts: chosen
+            ? _nativeChatFacts(
+                context,
+                activeConversation: activeConversation,
+                selectedModel: selectedModel,
+                modelLabel: modelLabel,
+                hermesBot: hermesBot,
+              )
+            : null,
+      );
+      page = NativeChatPageCover(
+        covered: nativePage.covered,
+        color: context.conduitTheme.surfaceBackground,
+        link: nativePage,
+        needsFlutter: _nativePageNeedsFlutter,
+        child: page,
+      );
+    }
+
     return page;
+  }
+
+  /// What the native chat page shows, as this page's top bar works it out.
+  NativeChatFacts _nativeChatFacts(
+    BuildContext context, {
+    required Conversation? activeConversation,
+    required Model? selectedModel,
+    required String modelLabel,
+    required HermesBotChatPresentation? hermesBot,
+  }) {
+    final theme = context.conduitTheme;
+    final title = activeConversation?.title.trim();
+    // Which answer reads and how, not each word it reaches.
+    final speech = ref.watch(
+      textToSpeechControllerProvider.select(
+        (state) => (
+          messageId: state.activeMessageId,
+          status: state.status,
+          initialized: state.initialized,
+          available: state.available,
+        ),
+      ),
+    );
+    return NativeChatFacts(
+      chatId: activeConversation?.id,
+      title: title == null || title.isEmpty ? null : title,
+      model: modelLabel,
+      showsModel: shouldShowChatModelDropdown(
+        selectedModel: selectedModel,
+        isHermesOnly: ref.watch(hermesOnlyModeProvider),
+        isHermesBot: hermesBot != null,
+      ),
+      readOnly:
+          isReadOnlySharedConversation(
+            activeConversation,
+            ref.watch(currentUserProvider2.select((user) => user?.id)),
+          ) ||
+          watchHermesReadOnlySessionSource(ref, activeConversation) != null,
+      temporary: ref.watch(temporaryChatEnabledProvider),
+      hermes:
+          (selectedModel != null && isHermesModel(selectedModel)) ||
+          isNativeHermesConversation(activeConversation),
+      answering: ref.watch(isChatStreamingProvider),
+      rightToLeft: Directionality.of(context) == TextDirection.rtl,
+      languageTag: Localizations.maybeLocaleOf(context)?.toLanguageTag(),
+      pageColor: theme.surfaceBackground.toARGB32(),
+      pageTextColor: theme.textPrimary.toARGB32(),
+      sendOnEnter: ref.watch(appSettingsProvider.select((s) => s.sendOnEnter)),
+      regenerates: !ref.watch(activeChatUsesTerminalAgentProvider),
+      deletes: chatMessagesDeletable(
+        libreChatChat: isLibreChatConversation(activeConversation),
+      ),
+      inlineActions: ref.watch(
+        appSettingsProvider.select((s) => s.inlineMessageActions),
+      ),
+      readAloudMessageId: speech.messageId,
+      readAloud: switch (speech.status) {
+        TtsPlaybackStatus.idle => PlatformNativeChatReadAloud.idle,
+        TtsPlaybackStatus.initializing ||
+        TtsPlaybackStatus.loading => PlatformNativeChatReadAloud.preparing,
+        TtsPlaybackStatus.speaking ||
+        TtsPlaybackStatus.paused => PlatformNativeChatReadAloud.speaking,
+        TtsPlaybackStatus.error => PlatformNativeChatReadAloud.failed,
+      },
+      readAloudUsable: !speech.initialized || speech.available,
+    );
+  }
+
+  /// What this page does when the native chat page over it hands off: as
+  /// its own top bar's buttons do.
+  NativeChatPageHandOffs _nativeChatPageHandOffs(NativeChatPageLink link) =>
+      NativeChatPageHandOffs(
+        openSidebar: () {
+          if (!mounted) return;
+          final layout = SidebarDrawerControllerScope.maybeOf(context);
+          if (layout != null && !layout.isOpen) layout.open();
+        },
+        dragSidebar: () {
+          final drawer = NativeDrawer.instance;
+          if (!mounted || drawer.isOpen) return false;
+          drawer.dragStarted(Directionality.of(context));
+          return true;
+        },
+        pickModel: () {
+          if (mounted) unawaited(_openModelSelector(context));
+        },
+        newChat: () {
+          if (mounted) _handleNewChat();
+        },
+        openSettings: () {
+          if (mounted) openAppSettings(ref);
+        },
+        runMoreItem: link.runMoreItem,
+        applyDraft: (chatId, text) =>
+            link.composer?.applyDraft(chatId, text) ?? false,
+        openAttachments: () => link.composer?.openAttachments(),
+        startDictation: () => link.composer?.startDictation(),
+        readAloud: (messageIds, version) {
+          if (!mounted) return false;
+          // What the answer's own footer reads, from the app's transcript,
+          // by the id it reads by: its response's last row.
+          final text = readAloudTextOfMessages(
+            ref.read(chatMessagesProvider),
+            messageIds,
+            version: version,
+          );
+          if (text.trim().isEmpty) return false;
+          unawaited(
+            ref
+                .read(textToSpeechControllerProvider.notifier)
+                .toggleForMessage(messageId: messageIds.last, text: text),
+          );
+          return true;
+        },
+        stopReadAloud: () {
+          if (mounted) {
+            unawaited(ref.read(textToSpeechControllerProvider.notifier).stop());
+          }
+        },
+        keepReadingPosition: _keepNativeReadingPosition,
+      );
+
+  /// The native page steps aside while the person reads at [anchor]: the
+  /// transcript, built again as the page goes, opens there. With no
+  /// [anchor] the person was at the latest message, and it opens there,
+  /// wherever this page's own list was left.
+  void _keepNativeReadingPosition(ChatScrollAnchor? anchor) {
+    if (!mounted) return;
+    // The native page had the scroll: a pin this page set before it came is
+    // over, and would otherwise keep the list from following.
+    _clearPinToTopAnchor(
+      nextMode: anchor == null
+          ? _ChatTimelineScrollMode.followingLatest
+          : _ChatTimelineScrollMode.freeScrolling,
+    );
+    if (anchor == null) {
+      _bottomAnchorController.resetForDetachedScroll();
+      _timelineScrollMode = _ChatTimelineScrollMode.followingLatest;
+      _initialScrollAnchor = null;
+      if (_lastConversationId case final id?) _savedScrollAnchors.remove(id);
+      return;
+    }
+    _bottomAnchorController.detachByUser();
+    _timelineScrollMode = _ChatTimelineScrollMode.freeScrolling;
+    _initialScrollAnchor = anchor;
+    if (_lastConversationId case final id?) _savedScrollAnchors[id] = anchor;
   }
 
   void _toggleResponsiveDrawer(BuildContext context) {
@@ -4211,17 +5250,66 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   bool _isOpeningModelSelector = false;
 
-  Future<void> _openModelSelector(BuildContext context) async {
+  /// Whether the pinned-model menu is up. The pill it hangs from keeps its
+  /// label meanwhile, so this, not [_isOpeningModelSelector], rejects a
+  /// second opening.
+  bool _isModelMenuOpen = false;
+
+  /// Opens the model picker. With [menuAnchor], the pill that was tapped, the
+  /// account's pinned models come first as a native menu under it on iOS 26;
+  /// its last item, or a tap with nothing pinned, opens the full list.
+  Future<void> _openModelSelector(
+    BuildContext context, {
+    BuildContext? menuAnchor,
+  }) async {
     // Model loading can take a moment on a cold cache. Show that on the
     // selector itself and reject overlapping taps instead of letting the
     // control look dead (#692).
-    if (_isOpeningModelSelector) return;
+    if (_isOpeningModelSelector ||
+        _isModelMenuOpen ||
+        ref.read(isLoadingConversationProvider)) {
+      return;
+    }
     setState(() => _isOpeningModelSelector = true);
     try {
-      final models = await ref
+      final loaded = await ref
           .read(nativeSheetHydrationServiceProvider)
           .loadModels();
       if (!mounted || !context.mounted) return;
+      // A saved chat goes on only with its own backend: a LibreChat chat
+      // takes only LibreChat's models, and no other chat takes them.
+      final active = ref.read(activeConversationProvider);
+      // The selected terminal's coding agents follow the account's models;
+      // none are offered where an agent cannot answer.
+      final agents = await readTerminalAgentModelsForPicker(ref);
+      if (!mounted || !context.mounted) return;
+      final models = [
+        ...active == null
+            ? loaded
+            : [
+                for (final model in loaded)
+                  if (isLibreChatModel(model) ==
+                      isLibreChatConversation(active))
+                    model,
+              ],
+        ...agents,
+      ];
+      if (models.isEmpty) {
+        // The native picker opens on nothing: say why there is no list.
+        AdaptiveSnackBar.show(
+          context,
+          message: AppLocalizations.of(context)!.noModelsAvailable,
+          type: AdaptiveSnackBarType.warning,
+        );
+        return;
+      }
+      if (menuAnchor != null && menuAnchor.mounted) {
+        final openFullList = await _showPinnedModelMenu(menuAnchor, models);
+        if (!openFullList || !mounted || !context.mounted) return;
+      }
+      // Loaded: the pill shows its model again while the list is up, which a
+      // short list's sheet leaves in view.
+      setState(() => _isOpeningModelSelector = false);
       await _showModelDropdown(context, ref, models);
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -4243,7 +5331,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
   }
 
-  AdaptiveAppBar _buildAdaptiveChatAppBar({
+  /// The chat's top bar, and the actions it leaves to iPhone Duo's system
+  /// bar strip while the page reaches it.
+  ({AdaptiveAppBar appBar, List<Widget> railActions}) _buildAdaptiveChatAppBar({
     required BuildContext context,
     required WidgetRef ref,
     required bool isLoadingConversation,
@@ -4253,22 +5343,124 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final activeConversation = ref.watch(activeConversationProvider);
     final isTemporary = ref.watch(temporaryChatEnabledProvider);
     final hasMessages = ref.watch(hasChatMessagesProvider);
-    final showNewChatAction = activeConversation != null || hasMessages;
-    final tintColor = context.conduitTheme.textPrimary;
-    final trailingActionCount = (showNewChatAction ? 1 : 0) + 1;
-    final maxModelWidth = resolveConduitAdaptiveLeadingPillWidth(
-      context,
-      trailingActionCount: trailingActionCount,
-      maxWidth: kConduitAdaptiveToolbarMaxModelSelectorWidth,
+    final hasSettledConversation = chatHeaderConversationSettled(
+      conversation: activeConversation,
+      temporaryChatEnabled: isTemporary,
     );
+    // Through a first send the bar keeps the new chat's actions until the
+    // conversation exists, then changes once to the chat's own.
+    final holdsNewChatActions = _syncNewChatActionsHold(
+      hasMessages: hasMessages,
+      hasSettledConversation: hasSettledConversation,
+    );
+    // While held, the actions are a new chat's: no conversation, no messages.
+    final actionsConversation = holdsNewChatActions ? null : activeConversation;
+    final actionsSeeMessages = hasMessages && !holdsNewChatActions;
+    final showNewChatAction = actionsConversation != null || actionsSeeMessages;
+    final tintColor = context.conduitTheme.textPrimary;
+    final controlExtent = conduitScaledControlExtent(context);
+    final selectedModel = ref.watch(selectedModelProvider);
+    final isHermes =
+        (selectedModel != null && isHermesModel(selectedModel)) ||
+        isNativeHermesConversation(activeConversation);
+    final showConnectionIssue =
+        !isHermes &&
+        ref.watch(liveConnectionDisconnectedProvider).value == true;
+    final inRail = systemBarStripEdgeOf(context) != null;
+    // On the cover display the sidebar button joins the page's buttons in
+    // the strip; on the inner one it stays at the top of the page.
+    final sidebarInRail =
+        inRail &&
+        MediaQuery.sizeOf(context).shortestSide < persistentSidebarBreakpoint;
+    // The cover display held sideways leaves the strip room for one button
+    // beside the sidebar's above the sections: the rest go into More.
+    final shortStrip =
+        sidebarInRail &&
+        MediaQuery.sizeOf(context).height < persistentSidebarBreakpoint;
+    ({String label, bool enabled})? overflowModel;
+    List<_ChatToolbarActionDescriptor> buildActions({bool compact = false}) =>
+        _buildAdaptiveToolbarActions(
+          context: context,
+          activeConversation: actionsConversation,
+          isHermes: isHermes,
+          isTemporary: isTemporary,
+          hasMessages: actionsSeeMessages,
+          showNewChatAction: showNewChatAction,
+          // The send has read the setting already, so the toggle stays
+          // inert until its chat exists, however long that takes, even
+          // after the bar's hold has ended.
+          temporaryToggleLocked: hasMessages && !hasSettledConversation,
+          newChatActionsHeld: holdsNewChatActions,
+          compact: compact,
+          overflowModel: overflowModel,
+        );
+    var actionDescriptors = buildActions(compact: shortStrip);
+    // On iOS 26 the trailing actions share one glass capsule, as the
+    // sidebar's do.
+    bool groupsActions() =>
+        conduitSupportsNativeGlass() &&
+        actionDescriptors.isNotEmpty &&
+        actionDescriptors.length <= 3;
+    double trailingWidth() {
+      if (inRail) return 0;
+      final count = actionDescriptors.length;
+      final actionsWidth = count == 0
+          ? 0.0
+          : groupsActions()
+          ? conduitToolbarClusterWidth(context, count)
+          : count * controlExtent + (count - 1) * Spacing.sm;
+      final connectionWidth = showConnectionIssue
+          ? controlExtent + (count > 0 ? Spacing.sm : 0)
+          : 0.0;
+      return actionsWidth + connectionWidth;
+    }
+
+    // The pill sits at the leading edge, right after the sidebar button, so
+    // a chat's title has all the room up to the trailing actions rather
+    // than twice the room from the centre line to the nearer control. On
+    // iOS it keeps the bar's least gap from the controls on either side;
+    // Material sizes it from the number of actions.
+    double modelWidth() {
+      if (PlatformInfo.isIOS) {
+        final room =
+            conduitAdaptiveToolbarWidthOf(context) -
+            2 * Spacing.inputPadding -
+            (sidebarInRail ? 0 : controlExtent) -
+            trailingWidth() -
+            2 * kConduitBarTitleGap;
+        return room
+            .clamp(0.0, kConduitAdaptiveToolbarMaxModelSelectorWidth)
+            .toDouble();
+      }
+      return resolveConduitAdaptiveLeadingPillWidth(
+        context,
+        trailingActionCount:
+            actionDescriptors.length + (showConnectionIssue ? 1 : 0),
+        maxWidth: kConduitAdaptiveToolbarMaxModelSelectorWidth,
+      );
+    }
+
+    var maxModelWidth = modelWidth();
+    // Keep the model picker while preserving secondary actions in More.
+    if (maxModelWidth < controlExtent) {
+      actionDescriptors = buildActions(compact: true);
+      maxModelWidth = modelWidth();
+    }
     // Hide the picker only for a true single-agent Hermes-only install. Mixed
     // setups must retain a way to switch back to an OpenWebUI model.
-    final selectedModel = ref.watch(selectedModelProvider);
     final showModelDropdown = shouldShowChatModelDropdown(
       selectedModel: selectedModel,
       isHermesOnly: ref.watch(hermesOnlyModeProvider),
       isHermesBot: hermesBot != null,
     );
+    if (showModelDropdown && maxModelWidth < TouchTarget.minimum) {
+      overflowModel = (
+        label: modelLabel,
+        enabled: !isLoadingConversation && !_isOpeningModelSelector,
+      );
+      actionDescriptors = buildActions(compact: true);
+      maxModelWidth = 0;
+    }
     final title = _buildChatToolbarTitle(
       context: context,
       isLoadingConversation: isLoadingConversation,
@@ -4277,47 +5469,70 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       showModelDropdown: showModelDropdown,
       hermesBot: hermesBot,
       hermesBotActive: hermesBot != null && ref.watch(isChatStreamingProvider),
-    );
-    final actionDescriptors = _buildAdaptiveToolbarActions(
-      context: context,
-      activeConversation: activeConversation,
-      isHermes:
-          (selectedModel != null && isHermesModel(selectedModel)) ||
-          isNativeHermesConversation(activeConversation),
-      isTemporary: isTemporary,
-      hasMessages: hasMessages,
-      showNewChatAction: showNewChatAction,
+      plain: inRail,
     );
     final actionWidgets = buildConduitAdaptiveToolbarActionWidgets([
+      if (showConnectionIssue) const LiveConnectionButton(),
       for (final action in actionDescriptors) action.widget,
     ]);
-    final useNativeActionGroup =
-        Platform.isIOS &&
-        conduitSupportsNativeGlass() &&
-        actionDescriptors.isNotEmpty &&
-        actionDescriptors.length <= 3;
-    final cupertinoTrailing = useNativeActionGroup
-        ? ConduitNativeToolbarActionGroup(
-            actions: [
-              for (final action in actionDescriptors) action.nativeAction,
+    final cupertinoTrailing = groupsActions()
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (showConnectionIssue) ...[
+                const LiveConnectionButton(),
+                const SizedBox(width: Spacing.sm),
+              ],
+              ConduitToolbarActionCluster(
+                key: const ValueKey('chat-toolbar-actions'),
+                items: [
+                  for (final action in actionDescriptors) action.clusterItem,
+                ],
+              ),
             ],
           )
         : Row(mainAxisSize: MainAxisSize.min, children: actionWidgets);
-    return buildConduitCenteredAdaptiveAppBar(
+    final sidebarButton = ConduitAdaptiveAppBarIconButton(
+      key: const ValueKey('chat-sidebar-toggle'),
+      // iOS shows a sidebar with "sidebar.left"; three lines read as a
+      // web menu. Material keeps its own menu glyph.
+      icon: Platform.isIOS ? CupertinoIcons.sidebar_left : Icons.menu,
+      iosSymbol: 'sidebar.left',
+      semanticLabel: AppLocalizations.of(context)!.sidebarButtonLabel,
+      onPressed: () => _toggleResponsiveDrawer(context),
+      iconColor: tintColor,
+    );
+    final appBar = buildConduitCenteredAdaptiveAppBar(
       context: context,
       tintColor: tintColor,
-      leading: ConduitAdaptiveAppBarIconButton(
-        key: const ValueKey('chat-sidebar-toggle'),
-        icon: Platform.isIOS ? CupertinoIcons.line_horizontal_3 : Icons.menu,
-        iosSymbol: 'line.3.horizontal',
-        semanticLabel: AppLocalizations.of(context)!.sidebarButtonLabel,
-        onPressed: () => _toggleResponsiveDrawer(context),
-        iconColor: tintColor,
-      ),
+      leading: sidebarInRail ? const SizedBox.shrink() : sidebarButton,
       title: title,
-      actions: actionWidgets,
-      cupertinoTrailing: cupertinoTrailing,
+      actions: inRail ? const [] : actionWidgets,
+      cupertinoTrailing: inRail ? null : cupertinoTrailing,
+      // The pill starts beside the sidebar button, leaving the title room.
       centerTitle: false,
+      // The chat places its own buttons in the strip.
+      stripPlacement: false,
+    );
+    return (
+      appBar: appBar,
+      railActions: [
+        if (inRail) ...[
+          if (sidebarInRail) sidebarButton,
+          if (showConnectionIssue) const LiveConnectionButton(),
+          // As the bar groups them in one capsule, down the strip.
+          if (groupsActions())
+            ConduitToolbarActionCluster(
+              key: const ValueKey('chat-strip-actions'),
+              axis: Axis.vertical,
+              items: [
+                for (final action in actionDescriptors) action.clusterItem,
+              ],
+            )
+          else
+            for (final action in actionDescriptors) action.widget,
+        ],
+      ],
     );
   }
 
@@ -4329,7 +5544,25 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required bool showModelDropdown,
     required HermesBotChatPresentation? hermesBot,
     required bool hermesBotActive,
+    bool plain = false,
   }) {
+    if (plain && hermesBot == null) {
+      return Builder(
+        builder: (titleContext) => _StripChatTitle(
+          title: chatHeaderTitle(ref.watch(activeConversationProvider)?.title),
+          modelLabel: modelLabel,
+          maxWidth: maxModelWidth,
+          showChevron: showModelDropdown,
+          // As the pill: no picker where model selection is hidden.
+          onPressed:
+              !showModelDropdown ||
+                  isLoadingConversation ||
+                  _isOpeningModelSelector
+              ? null
+              : () => _openModelSelector(context, menuAnchor: titleContext),
+        ),
+      );
+    }
     if (hermesBot != null) {
       return _HermesBotToolbarTitle(
         bot: hermesBot,
@@ -4337,12 +5570,108 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         active: hermesBotActive,
       );
     }
-    return ConduitAdaptiveAppBarModelSelector(
-      label: modelLabel,
-      maxWidth: maxModelWidth,
-      isLoading: isLoadingConversation || _isOpeningModelSelector,
-      showChevron: showModelDropdown,
-      onPressed: () => _openModelSelector(context),
+    return Builder(
+      builder: (pillContext) => ConduitAdaptiveAppBarModelSelector(
+        label: modelLabel,
+        maxWidth: maxModelWidth,
+        isLoading: isLoadingConversation || _isOpeningModelSelector,
+        showChevron: showModelDropdown,
+        title: chatHeaderTitle(ref.watch(activeConversationProvider)?.title),
+        showsTitle: _headerShowsTitle,
+        onPressed: () => _openModelSelector(context, menuAnchor: pillContext),
+      ),
+    );
+  }
+
+  /// Shows the account's pinned models as a native menu under [anchor], the
+  /// model pill, with the chat's model checked and "All models…" last.
+  /// Returns whether the full model list should open instead: when that item
+  /// is chosen, or when there is no menu to show (no pinned model that is
+  /// offered now, or no native menu on this platform).
+  Future<bool> _showPinnedModelMenu(
+    BuildContext anchor,
+    List<Model> models,
+  ) async {
+    final pinned = availablePinnedModels(
+      models: models,
+      pinnedModelIds: ref.read(effectivePinnedModelIdsProvider),
+    );
+    if (pinned.isEmpty || !AdaptiveAnchoredMenu.canShow(anchor)) return true;
+
+    const allModelsId = '\u0000all-models';
+    final selectedId = ref.read(selectedModelProvider)?.id;
+    // The chat and account the menu opens for: a pick is only for them.
+    final pickTarget = captureChatModelPickTarget(ref);
+    final allModelsLabel = AppLocalizations.of(context)!.modelMenuAllModels;
+    String labelOf(Model model) {
+      final name = displayNameForModel(model);
+      return name.isEmpty ? model.id : name;
+    }
+
+    // The menu hangs from the pill, which keeps its label while it is up.
+    setState(() {
+      _isOpeningModelSelector = false;
+      _isModelMenuOpen = true;
+    });
+    final String? choice;
+    try {
+      choice = await AdaptiveAnchoredMenu.show(
+        anchorContext: anchor,
+        items: [
+          for (final model in pinned)
+            AdaptiveAnchoredMenuItem(
+              id: model.id,
+              label: labelOf(model),
+              checked: model.id == selectedId,
+            ),
+          AdaptiveAnchoredMenuItem(
+            id: allModelsId,
+            label: allModelsLabel,
+            sfSymbol: 'square.stack.3d.up',
+            startsSection: true,
+          ),
+        ],
+      );
+    } finally {
+      _isModelMenuOpen = false;
+    }
+    if (!mounted) return false;
+    if (choice == allModelsId) {
+      setState(() => _isOpeningModelSelector = true);
+      return true;
+    }
+    for (final model in pinned) {
+      if (model.id != choice) continue;
+      // As a pick in the full list: an explicit choice, which a late default
+      // or New Chat must not replace.
+      if (applyChatModelPick(ref, model, target: pickTarget)) {
+        ref.read(isManualModelSelectionProvider.notifier).set(true);
+      }
+      break;
+    }
+    return false;
+  }
+
+  /// Whether the bar keeps a new chat's actions through its first send, and
+  /// starts or ends the hold's deadline to match. Called from build.
+  bool _syncNewChatActionsHold({
+    required bool hasMessages,
+    required bool hasSettledConversation,
+  }) {
+    if (!hasMessages || hasSettledConversation) {
+      _newChatActionsHoldTimer?.cancel();
+      _newChatActionsHoldTimer = null;
+      _newChatActionsHoldExpired = false;
+      return false;
+    }
+    _newChatActionsHoldTimer ??= Timer(kChatHeaderNewChatActionsHold, () {
+      if (!mounted) return;
+      setState(() => _newChatActionsHoldExpired = true);
+    });
+    return chatHeaderHoldsNewChatActions(
+      hasMessages: hasMessages,
+      hasSettledConversation: hasSettledConversation,
+      holdExpired: _newChatActionsHoldExpired,
     );
   }
 
@@ -4353,6 +5682,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required bool isTemporary,
     required bool hasMessages,
     required bool showNewChatAction,
+    bool temporaryToggleLocked = false,
+    bool newChatActionsHeld = false,
+    bool compact = false,
+    ({String label, bool enabled})? overflowModel,
   }) {
     final actions = <_ChatToolbarActionDescriptor>[];
     final defaultTint = context.conduitTheme.textPrimary;
@@ -4364,14 +5697,26 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       isTemporary: isTemporary,
       hasMessages: hasMessages,
       tintColor: defaultTint,
+      locked: temporaryToggleLocked,
+      held: newChatActionsHeld,
     );
     if (temporaryAction != null) {
       actions.add(temporaryAction);
     }
 
+    final computerAction = _buildComputerToolbarAction(
+      context: context,
+      isHermes: isHermes,
+      tintColor: defaultTint,
+    );
+    if (computerAction != null) {
+      actions.add(computerAction);
+    }
+
     if (showNewChatAction) {
       actions.add(
         _buildChatToolbarIconAction(
+          id: 'new-chat',
           icon: Platform.isIOS ? CupertinoIcons.create : Icons.add_comment,
           accessibilityLabel: AppLocalizations.of(context)!.newChat,
           tintColor: defaultTint,
@@ -4384,7 +5729,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       context: context,
       activeConversation: activeConversation,
       tintColor: defaultTint,
+      collapsedActions: compact ? List.of(actions) : const [],
+      overflowModel: overflowModel,
     );
+    if (compact) actions.clear();
     if (overflowButton != null) {
       actions.add(overflowButton);
     }
@@ -4393,27 +5741,69 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   _ChatToolbarActionDescriptor _buildChatToolbarIconAction({
+    required String id,
     required IconData icon,
     required String accessibilityLabel,
     required Color tintColor,
     required VoidCallback? onPressed,
+    String? iosSymbol,
+    Key? key,
+    bool labelFlutterButton = false,
   }) {
-    final iosSymbol = conduitToolbarSfSymbolForIcon(icon);
-    assert(iosSymbol != null);
+    final symbol = conduitToolbarSfSymbolForIcon(icon, iosSymbol: iosSymbol);
+    assert(symbol != null);
     return _ChatToolbarActionDescriptor(
+      id: id,
+      icon: icon,
       widget: ConduitAdaptiveAppBarIconButton(
+        key: key,
         icon: icon,
-        iosSymbol: iosSymbol,
+        iosSymbol: symbol,
         iconColor: tintColor,
+        semanticLabel: labelFlutterButton ? accessibilityLabel : null,
         onPressed: onPressed,
       ),
       nativeAction: ConduitNativeToolbarAction(
-        iosSymbol: iosSymbol!,
+        iosSymbol: symbol!,
         accessibilityLabel: accessibilityLabel,
         tintColor: tintColor,
         enabled: onPressed != null,
         onPressed: onPressed,
       ),
+    );
+  }
+
+  /// Opens the live Desktop or Browser of the chat's terminal. Shown whenever
+  /// the selected terminal offers one; discovering that never starts it.
+  _ChatToolbarActionDescriptor? _buildComputerToolbarAction({
+    required BuildContext context,
+    required bool isHermes,
+    required Color tintColor,
+  }) {
+    final selectedModel = ref.watch(selectedModelProvider);
+    if (isHermes ||
+        (selectedModel != null &&
+            (isLibreChatModel(selectedModel) ||
+                hasReservedDirectIdentity(selectedModel))) ||
+        !ref.watch(computerAvailableProvider)) {
+      return null;
+    }
+    return _buildChatToolbarIconAction(
+      id: 'computer',
+      key: const ValueKey('chat-computer-button'),
+      icon: Platform.isIOS
+          ? CupertinoIcons.desktopcomputer
+          : Icons.desktop_windows_outlined,
+      // The outline display, in the header glyphs' one outline family; the
+      // filled desktopcomputer screen read heavier than its neighbours.
+      iosSymbol: 'display',
+      accessibilityLabel: AppLocalizations.of(context)!.computerTitle,
+      labelFlutterButton: true,
+      tintColor: tintColor,
+      onPressed: () {
+        _dismissComposerFocus();
+        unawaited(openComputerWorkspace(context, ref));
+      },
     );
   }
 
@@ -4424,11 +5814,18 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required bool isTemporary,
     required bool hasMessages,
     required Color tintColor,
+    bool locked = false,
+    bool held = false,
   }) {
+    final selectedModel = ref.watch(selectedModelProvider);
     final showTemporaryAction = shouldShowTemporaryChatAction(
       isHermes: isHermes,
       activeConversation: activeConversation,
       temporaryChatEnforced: ref.watch(temporaryChatEnforcedProvider),
+      isLibreChat:
+          (selectedModel != null && isLibreChatModel(selectedModel)) ||
+          isLibreChatConversation(activeConversation),
+      isTemporary: isTemporary,
     );
     if (!showTemporaryAction) {
       return null;
@@ -4436,6 +5833,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     if (isTemporary && hasMessages && activeConversation != null) {
       return _buildChatToolbarIconAction(
+        id: 'save-chat',
         icon: Platform.isIOS ? CupertinoIcons.arrow_down_doc : Icons.save_alt,
         accessibilityLabel: AppLocalizations.of(context)!.saveChat,
         tintColor: tintColor,
@@ -4443,17 +5841,45 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
     }
 
+    final l10n = AppLocalizations.of(context)!;
+    void setTemporary(bool value) {
+      final current = ref.read(temporaryChatEnabledProvider);
+      if (value == current) return;
+      ConduitHaptics.selectionClick();
+      ref.read(temporaryChatEnabledProvider.notifier).set(value);
+      if (value) {
+        // The empty state explains it on screen; say it aloud too.
+        SemanticsService.sendAnnouncement(
+          View.of(context),
+          l10n.temporaryChatTooltip,
+          Directionality.of(context),
+        );
+      }
+    }
+
     return _buildChatToolbarIconAction(
+      id: 'temporary-chat',
       icon: isTemporary
           ? (Platform.isIOS ? CupertinoIcons.eye_slash : Icons.visibility_off)
           : (Platform.isIOS ? CupertinoIcons.eye : Icons.visibility_outlined),
-      accessibilityLabel: AppLocalizations.of(context)!.temporaryChat,
-      tintColor: isTemporary ? context.conduitTheme.info : tintColor,
-      onPressed: () {
-        ConduitHaptics.selectionClick();
-        final current = ref.read(temporaryChatEnabledProvider);
-        ref.read(temporaryChatEnabledProvider.notifier).set(!current);
-      },
+      // A dashed circle reads as "not kept", and fills while it is on. It
+      // matches the regular weight of the other bar glyphs, where the eye
+      // was heavier and read as "show/hide".
+      iosSymbol: temporaryChatToolbarSymbol(isTemporary: isTemporary),
+      accessibilityLabel: isTemporary
+          ? '${l10n.temporaryChat}, ${l10n.enabled}'
+          : l10n.temporaryChat,
+      tintColor: tintColor,
+      // A tap turns it on or off at once. Until the first message's chat
+      // exists the toggle no longer changes the chat, whose send has already
+      // read it. Through the bar's hold it keeps looking enabled, so the bar
+      // does not flicker before it changes to the chat's actions; past the
+      // hold, while the chat is still on its way, it shows as disabled.
+      onPressed: !locked
+          ? () => setTemporary(!ref.read(temporaryChatEnabledProvider))
+          : held
+          ? () {}
+          : null,
     );
   }
 
@@ -4461,6 +5887,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required BuildContext context,
     required Conversation? activeConversation,
     required Color tintColor,
+    List<_ChatToolbarActionDescriptor> collapsedActions = const [],
+    ({String label, bool enabled})? overflowModel,
   }) {
     final items = <AdaptivePopupMenuEntry>[];
     final callbacks = <Future<void> Function()>[];
@@ -4471,6 +5899,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       required Object icon,
       String? iosSymbol,
       bool isDestructive = false,
+      bool enabled = true,
       required Future<void> Function() onSelected,
     }) {
       final index = callbacks.length;
@@ -4481,6 +5910,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           label: label,
           icon: icon,
           isDestructive: isDestructive,
+          enabled: enabled,
         ),
       );
       nativeItems.add(
@@ -4488,8 +5918,35 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           label: label,
           iosSymbol: iosSymbol,
           isDestructive: isDestructive,
+          enabled: enabled,
           onSelected: () => unawaited(onSelected()),
         ),
+      );
+    }
+
+    if (overflowModel case final model?) {
+      addItem(
+        label: '${AppLocalizations.of(context)!.chooseModel}: ${model.label}',
+        icon: conduitAdaptivePopupMenuIcon(
+          iosSymbol: 'square.stack.3d.up',
+          materialIcon: Icons.smart_toy_outlined,
+        ),
+        iosSymbol: 'square.stack.3d.up',
+        enabled: model.enabled,
+        onSelected: () => _openModelSelector(context),
+      );
+    }
+    for (final descriptor in collapsedActions) {
+      final action = descriptor.nativeAction;
+      addItem(
+        label: action.accessibilityLabel,
+        icon: conduitAdaptivePopupMenuIcon(
+          iosSymbol: action.iosSymbol,
+          materialIcon: descriptor.icon!,
+        ),
+        iosSymbol: action.iosSymbol,
+        enabled: action.enabled,
+        onSelected: () async => action.onPressed?.call(),
       );
     }
 
@@ -4547,6 +6004,31 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
     }
 
+    // A Hermes chat's context window, token totals and plan usage, with
+    // Compact now.
+    final hermesSessionId = isNativeHermesConversation(activeConversation)
+        ? activeConversation?.metadata['hermesSessionId']?.toString()
+        : null;
+    if (hermesSessionId != null &&
+        hermesSessionId.isNotEmpty &&
+        ref.watch(hermesApiServiceProvider) != null) {
+      addItem(
+        label: AppLocalizations.of(context)!.hermesContextUsage,
+        icon: conduitAdaptivePopupMenuIcon(
+          iosSymbol: 'gauge.with.dots.needle.33percent',
+          materialIcon: Icons.data_usage_rounded,
+        ),
+        iosSymbol: 'gauge.with.dots.needle.33percent',
+        onSelected: () async {
+          if (!mounted) return;
+          await showHermesContextUsageSheet(
+            context,
+            sessionId: hermesSessionId,
+          );
+        },
+      );
+    }
+
     // Export is an everyday action on the chat being read, so it does not
     // wait for Advanced; the account's own `chat.export` permission decides.
     final exportConversation = activeConversation;
@@ -4569,11 +6051,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (action.destructive) addConversationAction(action);
     }
 
+    _nativePage?.moreListed(nativeItems, activeConversation?.id);
+
     if (items.isEmpty) {
       return null;
     }
 
     return _ChatToolbarActionDescriptor(
+      id: 'more',
       widget: ConduitAdaptiveToolbarOverflowButton<int>(
         tintColor: tintColor,
         materialIcon: Icons.more_vert,
@@ -4629,6 +6114,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
 
     if (Platform.isIOS) {
+      // The native picker stays up while another chat can open under it.
+      final pickTarget = captureChatModelPickTarget(ref);
       try {
         final selectedId = await ref
             .read(nativeSheetHydrationServiceProvider)
@@ -4638,6 +6125,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               selectedModelId: ref.read(selectedModelProvider)?.id,
               models: models,
               allowsPinning: true,
+              includeModelControls: true,
               rethrowErrors: true,
             );
         if (!mounted) return;
@@ -4649,7 +6137,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               break;
             }
           }
-          ref.read(selectedModelProvider.notifier).set(selected);
+          if (selected != null) {
+            // An explicit choice, which a late default or New Chat must not
+            // replace.
+            if (applyChatModelPick(ref, selected, target: pickTarget)) {
+              ref.read(isManualModelSelectionProvider.notifier).set(true);
+            }
+          }
         }
         await restoreFocusIfNeeded();
         return;
@@ -4671,293 +6165,69 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 }
 
-String _formatChatModelDisplayName(String name) {
-  return name.trim();
-}
-
-({String? displayName, Model? matchedModel}) _resolveChatModelPresentation({
-  required String? rawModel,
-  String? fallbackModelName,
-  required List<Model>? models,
-  Map<String, Model>? modelLookup,
-}) {
-  final trimmedModel = rawModel?.trim();
-  final trimmedFallback = fallbackModelName?.trim();
-  final fallback = trimmedFallback == null || trimmedFallback.isEmpty
-      ? null
-      : trimmedFallback;
-  if (trimmedModel == null || trimmedModel.isEmpty) {
-    return (
-      displayName: fallback == null
-          ? null
-          : _formatChatModelDisplayName(fallback),
-      matchedModel: null,
-    );
-  }
-
-  final matched = modelLookup?[trimmedModel];
-  if (matched != null) {
-    return (
-      displayName: _formatChatModelDisplayName(matched.name),
-      matchedModel: matched,
-    );
-  }
-
-  if (models != null && modelLookup == null) {
-    for (final model in models) {
-      if (model.id == trimmedModel || model.name == trimmedModel) {
-        return (
-          displayName: _formatChatModelDisplayName(model.name),
-          matchedModel: model,
-        );
-      }
-    }
-  }
-
-  return (
-    displayName: _formatChatModelDisplayName(fallback ?? trimmedModel),
-    matchedModel: null,
-  );
-}
-
-String? _messageModelNameFallback(ChatMessage message) {
-  final raw = message.metadata?['modelName'] ?? message.metadata?['model_name'];
-  final value = raw?.toString().trim();
-  return value == null || value.isEmpty ? null : value;
-}
-
-Map<String, Model>? _buildChatModelLookup(
-  List<Model>? models, {
-  DirectModelRegistry? directModelRegistry,
-}) {
-  if (models == null || models.isEmpty) return null;
-  final lookup = <String, Model>{};
-  final trustedOpenWebUiWireModels = <String, Model>{};
-  for (final model in models) {
-    lookup[model.id] = model;
-    lookup[model.name] = model;
-    final binding = directModelRegistry?.resolve(model);
-    final wireModelId = binding?.source == DirectModelSource.openWebUi
-        ? binding?.openWebUiModelId
-        : null;
-    if (wireModelId != null && wireModelId.isNotEmpty) {
-      trustedOpenWebUiWireModels[wireModelId] = model;
-    }
-  }
-  // Apply trusted wire aliases after ordinary ids/names so a later untrusted
-  // same-id server model cannot replace the current direct binding.
-  lookup.addAll(trustedOpenWebUiWireModels);
-  return lookup;
-}
-
-List<({bool hasUserBelow, bool hasAssistantBelow})> _buildChatBubbleAdjacency(
-  List<ChatMessage> messages,
-) {
-  final result = List.filled(messages.length, (
-    hasUserBelow: false,
-    hasAssistantBelow: false,
-  ));
-
-  String? nextRelevantRole;
-  for (var i = messages.length - 1; i >= 0; i--) {
-    result[i] = (
-      hasUserBelow: nextRelevantRole == 'user',
-      hasAssistantBelow: nextRelevantRole == 'assistant',
-    );
-
-    final role = messages[i].role;
-    if (role == 'user' || role == 'assistant') {
-      nextRelevantRole = role;
-    }
-  }
-
-  return result;
-}
-
-/// Whether an assistant row continues the response above it and so must not
-/// repeat the avatar + model name.
-///
-/// [openGroupModelName] is the display model of the response currently being
-/// grouped, or null when the row above was a user turn (or nothing). A
-/// null/blank model name never groups — unknown identity is not evidence of a
-/// shared speaker.
+/// The SF Symbol for the Temporary Chat toggle in the chat header.
 @visibleForTesting
-bool debugAssistantRowContinuesGroupForTesting({
-  required String? openGroupModelName,
-  required String? displayModelName,
+String temporaryChatToolbarSymbol({required bool isTemporary}) =>
+    isTemporary ? 'circle.dashed.inset.filled' : 'circle.dashed';
+
+/// The most characters of a model's name the composer's placeholder shows.
+/// A longer name ends in an ellipsis; the header's model pill shows it
+/// whole.
+@visibleForTesting
+const int kChatComposerPlaceholderMaxNameLength = 24;
+
+/// The composer's placeholder for a chat: "Ask" and the name of the model
+/// (or Hermes bot) it talks to, on one line and cut short past
+/// [kChatComposerPlaceholderMaxNameLength] characters. Null when there is
+/// no name, so the composer keeps its own "Ask Conduit".
+@visibleForTesting
+String? chatComposerPlaceholder(
+  AppLocalizations l10n, {
+  required String? modelName,
 }) {
-  final name = displayModelName?.trim();
-  final open = openGroupModelName?.trim();
-  if (name == null || name.isEmpty || open == null || open.isEmpty) {
-    return false;
-  }
-  return name == open;
+  final name = modelName?.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (name == null || name.isEmpty) return null;
+  final characters = name.characters;
+  const maxLength = kChatComposerPlaceholderMaxNameLength;
+  final shown = characters.length <= maxLength
+      ? name
+      : '${characters.take(maxLength - 1).toString().trimRight()}\u2026';
+  return l10n.messageHintTextForModel(shown);
 }
 
-/// One row's contribution to the grouped-response pass.
-typedef ChatGroupingRow = ({
-  bool isUser,
-  bool isSkipped,
-  bool hasVersions,
-  String? displayModelName,
-});
-
-/// Where a row sits in its grouped response: whether it paints the identity
-/// header, whether it owns the completion action bar, and which rows the bar
-/// acts on.
-typedef ChatGroupingPlacement = ({
-  bool showModelHeader,
-  bool showActionBar,
-  List<int> groupIndices,
-});
-
-/// Assigns every row to a grouped response and picks which member paints the
-/// header and which owns the action bar.
-///
-/// A single Hermes turn lands as several assistant messages. Repeating the
-/// avatar + model name and the copy/listen/regenerate bar for each one reads as
-/// several answers rather than one, so the first member carries the header and
-/// the last carries the bar. Across turns the header is shown only when the
-/// responding model differs from the last announced one.
-///
-/// [rows] is the transcript in display order. A row is `isSkipped` when it
-/// renders no response of its own — archived variants (zero-size placeholders)
-/// and restored Hermes decision cards. Skipped rows neither break a group nor
-/// own its bar; treating them as breaks would re-show a header mid-response.
-///
-/// A `hasVersions` row keeps its own bar so its version switcher stays
-/// reachable, and so acts as its own one-row action group. That does not
-/// affect the header pass: header suppression is decided by the model name
-/// alone, exactly as before grouped bars existed.
+/// The chat title the header shows once the transcript scrolls under it,
+/// or `null` while the chat has no real title yet.
 @visibleForTesting
-List<ChatGroupingPlacement> debugResolveAssistantGroupingForTesting(
-  List<ChatGroupingRow> rows,
-) {
-  // Display model of the response currently being grouped; null once a user
-  // turn closes it. Drives header suppression only.
-  String? openGroupModelName;
-  // Model most recently announced by a header. Unlike [openGroupModelName] it
-  // survives user turns, so consecutive answers from the same model stay
-  // unlabeled and a header appears only when the responding model changes.
-  String? lastAnnouncedModelName;
-  // Members of the action group being accumulated. It tracks the header group
-  // except that a versioned row is always alone in its own.
-  var openActionGroup = <int>[];
-  final groupByIndex = List<List<int>>.filled(rows.length, const <int>[]);
-  final showModelHeader = List<bool>.filled(rows.length, false);
-  final ownsActionBar = List<bool>.filled(rows.length, false);
-
-  void closeActionGroup() {
-    if (openActionGroup.isEmpty) return;
-    final members = List<int>.unmodifiable(openActionGroup);
-    for (final index in members) {
-      groupByIndex[index] = members;
-    }
-    // The bar belongs at the bottom of the complete answer.
-    ownsActionBar[members.last] = true;
-    openActionGroup = <int>[];
-  }
-
-  for (var index = 0; index < rows.length; index++) {
-    final row = rows[index];
-    if (row.isUser) {
-      closeActionGroup();
-      openGroupModelName = null;
-      continue;
-    }
-    if (row.isSkipped) {
-      continue;
-    }
-
-    final continuesGroup = debugAssistantRowContinuesGroupForTesting(
-      openGroupModelName: openGroupModelName,
-      displayModelName: row.displayModelName,
-    );
-    showModelHeader[index] =
-        !continuesGroup &&
-        !debugAssistantRowContinuesGroupForTesting(
-          openGroupModelName: lastAnnouncedModelName,
-          displayModelName: row.displayModelName,
-        );
-    if (showModelHeader[index]) {
-      lastAnnouncedModelName = row.displayModelName;
-    }
-    // A versioned row can display a historical version from another model,
-    // which this pass cannot see, so the next answer must announce itself.
-    if (row.hasVersions) lastAnnouncedModelName = null;
-    openGroupModelName = row.displayModelName;
-
-    if (!continuesGroup || row.hasVersions) {
-      closeActionGroup();
-    }
-    openActionGroup.add(index);
-    if (row.hasVersions) {
-      closeActionGroup();
-    }
-  }
-  closeActionGroup();
-
-  return List<ChatGroupingPlacement>.unmodifiable([
-    for (var index = 0; index < rows.length; index++)
-      (
-        showModelHeader: showModelHeader[index],
-        showActionBar: ownsActionBar[index],
-        groupIndices: groupByIndex[index],
-      ),
-  ]);
+String? chatHeaderTitle(String? title) {
+  final trimmed = title?.trim();
+  if (trimmed == null || trimmed.isEmpty) return null;
+  // The placeholder a chat carries until the server names it.
+  if (trimmed.toLowerCase() == 'new chat') return null;
+  return trimmed;
 }
 
-/// Moves Hermes tool statuses from a grouped response onto its first tool row.
-/// Non-tool statuses stay on their original rows.
+/// Whether the header should name the chat: once the first message has
+/// slipped under the bar, or older messages wait above. Hysteresis keeps a
+/// resting scroll from flickering the title in and out.
+///
+/// A transcript that fits on one screen never brings the title in: nothing
+/// can be under the bar, and a first turn that is still settling into place
+/// (its pinned end space reports a scroll offset) must not flash the title.
+///
+/// Once shown, only a scroll back to the top takes it away. While a sent
+/// turn settles under the bar the transcript can read as fitting for a
+/// while (the viewport grows as the keyboard leaves, and its scroll extent
+/// catches up later), and the title must not blink out and back meanwhile.
+/// The page clears [currentlyShowing] whenever it changes chats.
 @visibleForTesting
-List<List<ChatStatusUpdate>> debugGroupHermesToolStatusesForTesting(
-  List<List<ChatStatusUpdate>> histories,
-) {
-  final tools = <ChatStatusUpdate>[];
-  var owner = -1;
-  for (var index = 0; index < histories.length; index++) {
-    final rowTools = histories[index].where(_isHermesToolStatus).toList();
-    if (owner < 0 && rowTools.isNotEmpty) owner = index;
-    tools.addAll(rowTools);
-  }
-  if (tools.length < 2 || owner < 0) return histories;
-
-  return List<List<ChatStatusUpdate>>.unmodifiable([
-    for (var index = 0; index < histories.length; index++)
-      if (index != owner)
-        List<ChatStatusUpdate>.unmodifiable(
-          histories[index].where((status) => !_isHermesToolStatus(status)),
-        )
-      else
-        List<ChatStatusUpdate>.unmodifiable([
-          for (final status in histories[index])
-            if (!_isHermesToolStatus(status)) status,
-          ...tools,
-        ]),
-  ]);
-}
-
-bool _isHermesToolStatus(ChatStatusUpdate status) =>
-    status.action?.startsWith('hermes_tool_') ?? false;
-
-@visibleForTesting
-bool debugCanCollapseGroupedAssistantRowForTesting(
-  ChatMessage message, {
-  required bool showModelHeader,
-  required bool showActionBar,
+bool chatHeaderShowsTitle({
+  required double scrolledFromTop,
+  required bool currentlyShowing,
+  bool contentOverflowsViewport = true,
 }) {
-  return !showModelHeader &&
-      !showActionBar &&
-      message.content.trim().isEmpty &&
-      (message.attachmentIds?.isEmpty ?? true) &&
-      (message.files?.isEmpty ?? true) &&
-      (message.output?.isEmpty ?? true) &&
-      (message.embeds?.isEmpty ?? true) &&
-      message.statusHistory.isEmpty &&
-      message.followUps.isEmpty &&
-      message.codeExecutions.isEmpty &&
-      message.sources.isEmpty &&
-      message.error == null;
+  if (currentlyShowing) return scrolledFromTop > 8.0;
+  if (!contentOverflowsViewport) return false;
+  return scrolledFromTop > 20.0;
 }
 
 @immutable
@@ -5060,6 +6330,7 @@ class _ChatListStableLayoutCacheKey {
     required this.models,
     required this.apiService,
     required this.directModelRegistryRevision,
+    required this.modelLogoCatalogRevision,
     required this.hermesBot,
   });
 
@@ -5067,6 +6338,7 @@ class _ChatListStableLayoutCacheKey {
   final List<Model>? models;
   final ApiService? apiService;
   final int directModelRegistryRevision;
+  final int modelLogoCatalogRevision;
   final HermesBotChatPresentation? hermesBot;
 
   @override
@@ -5077,6 +6349,7 @@ class _ChatListStableLayoutCacheKey {
           identical(models, other.models) &&
           identical(apiService, other.apiService) &&
           directModelRegistryRevision == other.directModelRegistryRevision &&
+          modelLogoCatalogRevision == other.modelLogoCatalogRevision &&
           hermesBot == other.hermesBot;
 
   @override
@@ -5085,6 +6358,7 @@ class _ChatListStableLayoutCacheKey {
     identityHashCode(models),
     identityHashCode(apiService),
     directModelRegistryRevision,
+    modelLogoCatalogRevision,
     hermesBot,
   );
 }
@@ -5096,7 +6370,9 @@ final class _ChatListStableLayoutCache {
   List<Model>? _models;
   ApiService? _apiService;
   int? _directModelRegistryRevision;
+  int? _modelLogoCatalogRevision;
   HermesBotChatPresentation? _hermesBot;
+  bool? _followsUnloadedRows;
   int _signatureBuildCount = 0;
 
   void invalidate() {
@@ -5106,7 +6382,9 @@ final class _ChatListStableLayoutCache {
     _models = null;
     _apiService = null;
     _directModelRegistryRevision = null;
+    _modelLogoCatalogRevision = null;
     _hermesBot = null;
+    _followsUnloadedRows = null;
   }
 
   _ChatListStableLayoutMetadata resolve({
@@ -5115,9 +6393,11 @@ final class _ChatListStableLayoutCache {
     required ApiService? apiService,
     required DirectModelRegistry directModelRegistry,
     HermesBotChatPresentation? hermesBot,
+    bool followsUnloadedRows = false,
   }) {
     final cached = _metadata;
     final registryRevision = directModelRegistry.revision;
+    final logoCatalogRevision = ModelLogos.revision.value;
     // Scroll callbacks and other chrome-only rebuilds reuse the immutable
     // Riverpod message list. Return before constructing the O(messages ×
     // versions) structural signature in that overwhelmingly common path.
@@ -5126,23 +6406,31 @@ final class _ChatListStableLayoutCache {
         identical(_models, models) &&
         identical(_apiService, apiService) &&
         _directModelRegistryRevision == registryRevision &&
-        _hermesBot == hermesBot) {
+        _modelLogoCatalogRevision == logoCatalogRevision &&
+        _hermesBot == hermesBot &&
+        _followsUnloadedRows == followsUnloadedRows) {
       return cached;
     }
 
     _signatureBuildCount += 1;
     final nextKey = _ChatListStableLayoutCacheKey(
-      signature: _buildChatListStableLayoutSignature(messages),
+      signature: _buildChatListStableLayoutSignature(
+        messages,
+        followsUnloadedRows: followsUnloadedRows,
+      ),
       models: models,
       apiService: apiService,
       directModelRegistryRevision: registryRevision,
+      modelLogoCatalogRevision: logoCatalogRevision,
       hermesBot: hermesBot,
     );
     _messages = messages;
     _models = models;
     _apiService = apiService;
     _directModelRegistryRevision = registryRevision;
+    _modelLogoCatalogRevision = logoCatalogRevision;
     _hermesBot = hermesBot;
+    _followsUnloadedRows = followsUnloadedRows;
     if (cached != null && _key == nextKey) return cached;
 
     final next = _buildChatListStableLayoutMetadata(
@@ -5151,6 +6439,7 @@ final class _ChatListStableLayoutCache {
       apiService: apiService,
       directModelRegistry: directModelRegistry,
       hermesBot: hermesBot,
+      followsUnloadedRows: followsUnloadedRows,
     );
     _metadata = next;
     _key = nextKey;
@@ -5172,9 +6461,11 @@ class _ChatListStableLayoutMetadata {
 }
 
 _ChatListStableLayoutSignature _buildChatListStableLayoutSignature(
-  List<ChatMessage> messages,
-) {
-  final buffer = StringBuffer();
+  List<ChatMessage> messages, {
+  bool followsUnloadedRows = false,
+}) {
+  // Older rows not loaded yet change how the first answer is grouped.
+  final buffer = StringBuffer(followsUnloadedRows ? '<\u0000' : '');
   for (final message in messages) {
     buffer
       ..write(message.id)
@@ -5183,7 +6474,7 @@ _ChatListStableLayoutSignature _buildChatListStableLayoutSignature(
       ..write('\u0000')
       ..write(message.model ?? '')
       ..write('\u0000')
-      ..write(_messageModelNameFallback(message) ?? '')
+      ..write(messageModelNameFallback(message) ?? '')
       ..write('\u0000')
       ..write(message.attachmentIds?.length ?? 0)
       ..write('\u0000')
@@ -5228,55 +6519,40 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
   required ApiService? apiService,
   DirectModelRegistry? directModelRegistry,
   HermesBotChatPresentation? hermesBot,
+  bool followsUnloadedRows = false,
 }) {
-  final modelLookup = _buildChatModelLookup(
+  final modelLookup = chatModelLookup(
     models,
     directModelRegistry: directModelRegistry,
   );
-  final bubbleAdjacency = _buildChatBubbleAdjacency(messages);
   final rows = <_ChatRowLayoutMetadata>[];
   final indexByMessageId = <String, int>{};
-  final presentations = <({String? displayName, Model? matchedModel})>[];
-  final groupingRows = <ChatGroupingRow>[];
+  final presentations = [
+    for (final message in messages)
+      transcriptRowModelPresentation(
+        message,
+        models: models,
+        modelLookup: modelLookup,
+        botTitle: hermesBot?.title,
+      ),
+  ];
+  final layouts = transcriptRowLayouts(
+    messages,
+    displayModelNames: [
+      for (final presentation in presentations) presentation.displayName,
+    ],
+    followsUnloadedRows: followsUnloadedRows,
+  );
 
   for (var index = 0; index < messages.length; index++) {
     final message = messages[index];
-    final isUser = message.role == 'user';
-    final modelPresentation = !isUser && hermesBot != null
-        ? (displayName: hermesBot.title, matchedModel: null)
-        : _resolveChatModelPresentation(
-            rawModel: message.model,
-            fallbackModelName: _messageModelNameFallback(message),
-            models: models,
-            modelLookup: modelLookup,
-          );
-    presentations.add(modelPresentation);
-    groupingRows.add((
-      isUser: isUser,
-      // Archived variants render as zero-size placeholders, and restored
-      // decision cards carry no response text of their own, so neither breaks
-      // a grouped response nor is a candidate to host its action bar.
-      isSkipped:
-          !isUser &&
-          (message.metadata?['archivedVariant'] == true ||
-              message.metadata?['restoredDesktopDecision'] == true),
-      hasVersions: !isUser && message.versions.isNotEmpty,
-      displayModelName: modelPresentation.displayName,
-    ));
-  }
-
-  final grouping = debugResolveAssistantGroupingForTesting(groupingRows);
-
-  for (var index = 0; index < messages.length; index++) {
-    final message = messages[index];
-    final isUser = message.role == 'user';
     indexByMessageId[message.id] = index;
 
     final modelPresentation = presentations[index];
     final versionModelNames = <String?>[];
     final versionModelIconUrls = <String?>[];
     for (final version in message.versions) {
-      final versionPresentation = _resolveChatModelPresentation(
+      final versionPresentation = chatModelPresentation(
         rawModel: version.model,
         fallbackModelName: version.modelName,
         models: models,
@@ -5294,12 +6570,7 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
       );
     }
 
-    final adjacency = bubbleAdjacency[index];
-    final isArchivedVariant =
-        !isUser && (message.metadata?['archivedVariant'] == true);
-    final showFollowUps =
-        !isUser && !adjacency.hasUserBelow && !adjacency.hasAssistantBelow;
-    final placement = grouping[index];
+    final layout = layouts[index];
 
     rows.add(
       _ChatRowLayoutMetadata(
@@ -5313,18 +6584,14 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
             ),
         versionModelNames: List<String?>.unmodifiable(versionModelNames),
         versionModelIconUrls: List<String?>.unmodifiable(versionModelIconUrls),
-        isArchivedVariant: isArchivedVariant,
-        showModelHeader: placement.showModelHeader,
-        showActionBar: placement.showActionBar,
+        isArchivedVariant: layout.isArchivedVariant,
+        showModelHeader: layout.showModelHeader,
+        showActionBar: layout.showActionBar,
         groupMessageIds: List<String>.unmodifiable([
-          for (final member in placement.groupIndices) messages[member].id,
+          for (final member in layout.groupIndices) messages[member].id,
         ]),
-        replacesArchivedAssistant:
-            !isUser &&
-            index > 0 &&
-            messages[index - 1].role == 'assistant' &&
-            (messages[index - 1].metadata?['archivedVariant'] == true),
-        showFollowUps: showFollowUps,
+        replacesArchivedAssistant: layout.replacesArchivedAssistant,
+        showFollowUps: layout.showFollowUps,
       ),
     );
   }
@@ -5343,18 +6610,28 @@ bool debugShouldExposeScrollToLatestForTesting({
   required bool bottomAnchorDetached,
   required bool currentlyShowing,
   required double distanceFromLatest,
+  bool pinnedTurnPlaced = false,
+  double contentBelowPinnedTurn = 0,
   double showThreshold = 48,
   double hideThreshold = 12,
 }) {
+  bool beyond(double distance) =>
+      currentlyShowing ? distance > hideThreshold : distance > showThreshold;
+  // A turn pinned to the top is its own "latest" presentation, but a reply
+  // longer than the screen runs on under the composer: whenever text lies
+  // below, offer the way down to it, streaming or finished. The pinned
+  // turn's text only grows, so the distance only grows and the button never
+  // flickers while it streams.
+  if (pinnedTurnPlaced) {
+    return contentBelowPinnedTurn > 0 && beyond(contentBelowPinnedTurn);
+  }
   // Scroll mode is the ownership source. The bottom-anchor flag is a derived
   // metric hint and can briefly clear against stale pin-support dimensions.
   final hasDetachedPresentation = freeScrolling;
   if (!hasScrollableContent || pinAutoFollowing || !hasDetachedPresentation) {
     return false;
   }
-  return currentlyShowing
-      ? distanceFromLatest > hideThreshold
-      : distanceFromLatest > showThreshold;
+  return beyond(distanceFromLatest);
 }
 
 @visibleForTesting
@@ -5382,32 +6659,13 @@ bool debugShouldHideTranscriptForInitialPinForTesting({
   required bool positionSettled,
 }) => settleImmediately && !positionSettled;
 
+/// How far the empty chat's greeting sits above the geometric centre of
+/// [availableHeight] (between the header and the composer): 4 %, the usual
+/// optical-centre correction, so it does not read as sagging.
 @visibleForTesting
-bool debugShouldApplyDeferredConversationMutationForTesting({
-  required bool isMounted,
-  required String? scheduledConversationId,
-  required String? activeConversationId,
-  required int scheduledGeneration,
-  required int activeGeneration,
-}) {
-  return isMounted &&
-      scheduledConversationId != null &&
-      scheduledConversationId == activeConversationId &&
-      scheduledGeneration == activeGeneration;
-}
-
-@visibleForTesting
-bool debugShouldLoadOlderPageForTesting({
-  required bool hasUserScrolled,
-  required bool hasOlder,
-  required bool isLoadingOlder,
-  required bool anyOldestLoadedRowVisible,
-}) => shouldLoadOlderTranscriptPage(
-  hasUserScrolled: hasUserScrolled,
-  hasOlder: hasOlder,
-  isLoadingOlder: isLoadingOlder,
-  oldestLoadedRowVisible: anyOldestLoadedRowVisible,
-);
+double debugChatEmptyStateOpticalLiftForTesting({
+  required double availableHeight,
+}) => availableHeight <= 0 ? 0 : availableHeight * 0.04;
 
 @visibleForTesting
 bool debugCanSubmitChatMessageForTesting({
@@ -5732,6 +6990,21 @@ bool _visibleMessageIdsGained({
   return current.any((id) => !previousSet.contains(id));
 }
 
+final _markdownPrewarmEligibilityCache = MarkdownPrewarmEligibilityCache();
+
+class MarkdownPrewarmEligibilityCache {
+  // Weak identity keys avoid rescanning immutable messages without retaining
+  // trimmed copies that can double a loaded transcript's text heap.
+  final _eligible = Expando<bool>();
+
+  bool isEligible(ChatMessage message) =>
+      _eligible[message] ??=
+          message.role == 'assistant' &&
+          !message.isStreaming &&
+          message.content.trim().isNotEmpty &&
+          !message.content.contains('data:image/');
+}
+
 @visibleForTesting
 class MarkdownPrewarmThrottle {
   MarkdownPrewarmThrottle({this.delay = const Duration(milliseconds: 220)});
@@ -5797,15 +7070,7 @@ List<int> _selectMarkdownPrewarmCandidatesFromVisibleIds({
         layoutMetadata.rows[index].isArchivedVariant) {
       return;
     }
-    final message = messages[index];
-    if (message.role != 'assistant') {
-      return;
-    }
-    if (message.isStreaming) {
-      return;
-    }
-    final content = message.content.trim();
-    if (content.isEmpty || content.contains('data:image/')) {
+    if (!_markdownPrewarmEligibilityCache.isEligible(messages[index])) {
       return;
     }
     seen.add(index);
@@ -5834,8 +7099,14 @@ List<int> _selectMarkdownPrewarmCandidatesFromVisibleIds({
 
   var before = visibleIndices.first - 1;
   var after = visibleIndices.last + 1;
-  while (indices.length < maxCount &&
-      (before >= 0 || after < messages.length)) {
+  // Sparse eligible rows must not turn each scroll update into a history scan.
+  for (
+    var distance = 0;
+    distance < maxCount &&
+        indices.length < maxCount &&
+        (before >= 0 || after < messages.length);
+    distance += 1
+  ) {
     if (after < messages.length) addIndex(after++);
     if (indices.length >= maxCount) break;
     if (before >= 0) addIndex(before--);
@@ -5861,3 +7132,93 @@ String _cheapMarkdownPrewarmContentSignature(String content) {
     content.codeUnitAt(lastIndex),
   ].join(':');
 }
+
+/// The chat's title over its model, in plain text: the bar's title where
+/// iPhone Duo's system bar strip holds the page's buttons, as a native
+/// navigation title with a subtitle reads there. Opens the model menu.
+class _StripChatTitle extends StatelessWidget {
+  const _StripChatTitle({
+    required this.title,
+    required this.modelLabel,
+    required this.maxWidth,
+    required this.showChevron,
+    required this.onPressed,
+  });
+
+  final String? title;
+  final String modelLabel;
+  final double maxWidth;
+  final bool showChevron;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.conduitTheme;
+    final base = conduitAdaptiveToolbarLeadingTitleTextStyle(context);
+    final titleStyle = base.copyWith(fontWeight: FontWeight.w600);
+    final subtitleStyle = base.copyWith(
+      fontSize: AppTypography.labelMedium,
+      color: theme.textSecondary,
+    );
+    final heading = title?.trim();
+    final hasTitle = heading != null && heading.isNotEmpty;
+    final modelStyle = hasTitle ? subtitleStyle : titleStyle;
+    return Semantics(
+      button: onPressed != null,
+      label: hasTitle ? '$heading, $modelLabel' : modelLabel,
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onPressed,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: math.max(0, maxWidth)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (hasTitle)
+                Text(
+                  heading,
+                  style: titleStyle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      modelLabel,
+                      style: modelStyle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (showChevron) ...[
+                    const SizedBox(width: Spacing.xs),
+                    Icon(
+                      CupertinoIcons.chevron_down,
+                      size: (modelStyle.fontSize ?? 15) * 0.8,
+                      color: modelStyle.color,
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What the composer may show over its field, one kind each.
+typedef _ComposerPrompts = ({
+  OpenWebUiPendingToolPrompt? persisted,
+  OpenWebUiLivePromptState? live,
+  ChatMessage? hermes,
+  ChatMessage? directMcp,
+  ChatMessage? libreChat,
+  LibreChatPendingAction? libreChatAction,
+});

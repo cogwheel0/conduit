@@ -42,6 +42,9 @@ enum ChatVoiceModeError {
   /// The recognizer heard nothing for several tries.
   noSpeech,
 
+  /// Android Power saving mode may be blocking on-device speech recognition.
+  onDeviceSttPowerSave,
+
   /// `errorMessage` is text meant for the user (the server's reply error, or
   /// why a call cannot start): show it as it is.
   message,
@@ -52,6 +55,29 @@ enum ChatVoiceModeError {
 }
 
 enum ChatVoiceModeStartResult { started, alreadyActive, cancelled, failed }
+
+/// Why core refused to start a call, beside its English
+/// [ChatVoiceModeSnapshot.errorMessage]: a code a client words in its own
+/// language (the phone shows the English as it is).
+enum VoiceCallRefusal {
+  /// No model is chosen.
+  modelRequired,
+
+  /// Hermes's settings are still being read.
+  hermesLoading,
+
+  /// Hermes has no usable server URL or API key.
+  hermesUnavailable,
+
+  /// The chosen Direct connection is gone or turned off.
+  directUnavailable,
+
+  /// The model needs a signed-in Open WebUI account.
+  signInRequired,
+
+  /// The model's backend has no voice calls (LibreChat).
+  backendUnsupported,
+}
 
 /// Something worth telling the user mid-call that does not end it.
 enum ChatVoiceModeNotice {
@@ -80,8 +106,10 @@ class ChatVoiceModeSnapshot {
     this.activeCallId,
     this.errorMessage,
     this.errorKind,
+    this.refusal,
     this.isCollapsed = false,
     this.isMuted = false,
+    this.isSpeaking = false,
     this.isSpeakerphoneEnabled = false,
     this.notice,
     this.noticeCount = 0,
@@ -101,8 +129,14 @@ class ChatVoiceModeSnapshot {
 
   /// Why [errorMessage] is set; null when there is none.
   final ChatVoiceModeError? errorKind;
+
+  /// When core refused to start the call, why, as a code; [errorMessage]
+  /// is its English. It goes with the error it came with: a new
+  /// [errorMessage] replaces it, and clearing the error clears it.
+  final VoiceCallRefusal? refusal;
   final bool isCollapsed;
   final bool isMuted;
+  final bool isSpeaking;
   final bool isSpeakerphoneEnabled;
 
   /// The latest notice of the call; [noticeCount] grows with each, so the
@@ -130,6 +164,11 @@ class ChatVoiceModeSnapshot {
         phase == ChatVoiceModePhase.muted;
   }
 
+  /// Whether the assistant is currently speaking and can be interrupted.
+  bool get canStopSpeaking {
+    return isActive && (phase == ChatVoiceModePhase.speaking || isSpeaking);
+  }
+
   ChatVoiceModeSnapshot copyWith({
     ChatVoiceModePhase? phase,
     String? transcript,
@@ -147,9 +186,11 @@ class ChatVoiceModeSnapshot {
     bool clearActiveCallId = false,
     String? errorMessage,
     ChatVoiceModeError? errorKind,
+    VoiceCallRefusal? refusal,
     bool clearErrorMessage = false,
     bool? isCollapsed,
     bool? isMuted,
+    bool? isSpeaking,
     bool? isSpeakerphoneEnabled,
     ChatVoiceModeNotice? notice,
     int? noticeCount,
@@ -177,8 +218,14 @@ class ChatVoiceModeSnapshot {
           ? null
           : errorMessage ?? this.errorMessage,
       errorKind: clearErrorMessage ? null : errorKind ?? this.errorKind,
+      refusal: clearErrorMessage
+          ? null
+          : errorMessage != null
+          ? refusal
+          : refusal ?? this.refusal,
       isCollapsed: isCollapsed ?? this.isCollapsed,
       isMuted: isMuted ?? this.isMuted,
+      isSpeaking: isSpeaking ?? this.isSpeaking,
       isSpeakerphoneEnabled:
           isSpeakerphoneEnabled ?? this.isSpeakerphoneEnabled,
       notice: notice ?? this.notice,

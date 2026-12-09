@@ -19,13 +19,19 @@ import 'package:conduit/features/channels/views/channel_page.dart';
 import 'package:conduit/features/channels/widgets/channel_app_content.dart';
 import 'package:conduit/features/channels/widgets/thread_panel.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
+import 'package:conduit/features/chat/providers/composer_draft_provider.dart';
+import 'package:conduit/features/navigation/utils/chat_list_back.dart';
+import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 
 final _channelApiOwnerProvider =
@@ -38,6 +44,32 @@ final _channelAuthEpochProvider =
     );
 
 void main() {
+  testWidgets('channel previews exclude the composer as its height changes', (
+    tester,
+  ) async {
+    final api = _ChannelApi(messages: [_messageJson('A folded paper sketch.')]);
+    final container = _appRigContainer(api);
+    addTearDown(container.dispose);
+    await _pumpChannelPage(tester, container);
+    await tester.pumpAndSettle();
+    final composer = find.byType(ModernChatInput).first;
+    for (final lines in [1, 7]) {
+      await tester.enterText(
+        find
+            .descendant(of: composer, matching: find.byType(EditableText))
+            .first,
+        List.filled(lines, 'Fold the next corner.').join('\n'),
+      );
+      await tester.pumpAndSettle();
+      final visible = NativeContextMenuViewport.boundsOf(
+        tester.element(find.byType(ConduitContextMenu).first),
+      );
+      expect(visible, isNotNull);
+      expect(visible!.bottom, closeTo(tester.getRect(composer).top, 0.01));
+      expect(visible.height, greaterThan(0));
+    }
+  });
+
   testWidgets('a posted message is stored at once and gets its sender later', (
     tester,
   ) async {
@@ -173,11 +205,39 @@ void main() {
       }
       expect(find.text('Replying to Alice'), findsOneWidget);
       expect(find.byType(ThreadPanel), findsOneWidget);
+      final draftContexts = tester
+          .elementList(find.byType(ModernChatInput))
+          .map(
+            (element) =>
+                ProviderScope.containerOf(element)
+                    .read(composerDraftContextProvider),
+          )
+          .toList();
+      expect(
+        draftContexts.map((draft) => draft.scope),
+        containsAll(['channel', 'thread:channel-1']),
+      );
+      expect(
+        draftContexts.every((draft) => draft.temporary && draft.store == null),
+        isTrue,
+      );
+
       check(
         tester
             .widgetList<TextField>(find.byType(TextField))
             .any((field) => field.controller?.text == 'Original message'),
       ).isTrue();
+
+      final composerField = find.descendant(
+        of: find.byType(ModernChatInput).first,
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(composerField, 'Unsent paper sketch');
+      await tester.pump();
+      expect(
+        tester.widget<EditableText>(composerField).controller.text,
+        'Unsent paper sketch',
+      );
 
       unawaited(
         messageMenu.actions
@@ -209,6 +269,10 @@ void main() {
           .equals('Replacement channel');
       expect(find.text('Replying to Alice'), findsNothing);
       expect(find.byType(ThreadPanel), findsNothing);
+      expect(
+        tester.widget<EditableText>(composerField).controller.text,
+        isEmpty,
+      );
       check(
         tester
             .widgetList<TextField>(find.byType(TextField))
@@ -412,6 +476,147 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
   });
 
+  // A long parent was held above the replies, which it pushed off the
+  // screen with nothing to scroll (#860).
+  testWidgets('a thread under a long parent scrolls to its replies', (
+    tester,
+  ) async {
+    final api = _ChannelApi(
+      threadMessages: [
+        {
+          'id': 'reply-1',
+          'channel_id': 'channel-1',
+          'parent_id': 'message-1',
+          'content': 'A reply',
+          'reactions': [
+            {
+              'name': '🎉',
+              'users': [
+                {'id': 'user-2'},
+              ],
+              'count': 1,
+            },
+          ],
+        },
+      ],
+    );
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        socketServiceProvider.overrideWithValue(null),
+      ],
+    );
+    addTearDown(container.dispose);
+    final longParent = List.generate(
+      120,
+      (line) => 'Line $line of a long prompt.',
+    ).join('\n\n');
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: ThreadPanel(
+            channelId: 'channel-1',
+            parentMessage: ChannelMessage.fromJson(_messageJson(longParent)),
+            onClose: () {},
+            onReactionTap: (_, _) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 1));
+    check(tester.takeException()).isNull();
+
+    final reaction = find.widgetWithText(ActionChip, '🎉 1');
+    final threadScrollable = find
+        .descendant(
+          of: find.byType(ThreadPanel),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      reaction,
+      400,
+      scrollable: threadScrollable,
+    );
+    // Reaching the reply can leave it under the floating composer, wherever
+    // the last step landed; the end of the thread clears it.
+    final position = tester
+        .state<ScrollableState>(threadScrollable)
+        .position;
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pump();
+
+    check(tester.takeException()).isNull();
+    expect(reaction.hitTestable(), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
+  });
+
+  // The tablet panel stays mounted when another thread opens in it, and kept
+  // the scroll offset of the one before.
+  testWidgets('another thread opened in the panel starts at its top', (
+    tester,
+  ) async {
+    final api = _ChannelApi(threadMessages: const []);
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        socketServiceProvider.overrideWithValue(null),
+      ],
+    );
+    addTearDown(container.dispose);
+    final longParent = List.generate(
+      120,
+      (line) => 'Line $line of a long prompt.',
+    ).join('\n\n');
+    Widget panel(Map<String, dynamic> parent) => UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: AppTheme.light(TweakcnThemes.t3Chat),
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: ThreadPanel(
+          channelId: 'channel-1',
+          parentMessage: ChannelMessage.fromJson(parent),
+          onClose: () {},
+          onReactionTap: (_, _) {},
+        ),
+      ),
+    );
+    ScrollPosition position() => tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(ThreadPanel),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position;
+
+    await tester.pumpWidget(panel(_messageJson(longParent)));
+    await tester.pump(const Duration(milliseconds: 1));
+    position().jumpTo(1500);
+    await tester.pump();
+    check(position().pixels).equals(1500);
+
+    await tester.pumpWidget(
+      panel({..._messageJson(longParent), 'id': 'message-2'}),
+    );
+    await tester.pump(const Duration(milliseconds: 1));
+
+    check(position().pixels).equals(0);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
+  });
+
   // Open WebUI 0.12.1 apps post with no user_id and name the app in `user`.
   testWidgets('back-to-back replies from two apps each name their app', (
     tester,
@@ -454,6 +659,61 @@ void main() {
 
     expect(find.text('Helper App'), findsOneWidget);
     expect(find.text('Search App'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
+  });
+
+  testWidgets('back on a channel opens the chat list, then asks to close '
+      '(#852)', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    debugChatBackIsAndroidOverride = true;
+    addTearDown(() => debugChatBackIsAndroidOverride = null);
+    final exits = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemNavigator.pop') exits.add('exit');
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final container = _appRigContainer(_ChannelApi());
+    addTearDown(container.dispose);
+    final chatList = GlobalKey<ResponsiveDrawerLayoutState>();
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: ResponsiveDrawerLayout(
+            key: chatList,
+            maxFraction: 1.0,
+            edgeFraction: 1.0,
+            drawer: const Text('Chat list'),
+            child: const ChannelPage(channelId: 'channel-1'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final l10n = lookupAppLocalizations(const Locale('en'));
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    check(chatList.currentState!.isOpen).isTrue();
+    expect(find.text(l10n.endYourSession), findsNothing);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.endYourSession), findsOneWidget);
+    await tester.tap(find.text(l10n.confirm));
+    await tester.pumpAndSettle();
+    check(exits).deepEquals(['exit']);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 1));
@@ -513,11 +773,7 @@ void main() {
   ) async {
     final api = _ChannelApi(
       threadMessages: [
-        {
-          ..._appCardMessageJson(),
-          'id': 'reply-1',
-          'parent_id': 'message-1',
-        },
+        {..._appCardMessageJson(), 'id': 'reply-1', 'parent_id': 'message-1'},
       ],
       interactionResponse: {'type': 'error', 'visibility': 'private'},
     );
@@ -636,9 +892,7 @@ void main() {
   ) async {
     final socket = _AppSocket();
     final api = _ChannelApi(
-      messages: [
-        _messageJson('<@A:app-1|Deploy Bot> deploy'),
-      ],
+      messages: [_messageJson('<@A:app-1|Deploy Bot> deploy')],
     );
     final container = _appRigContainer(api, socket: socket);
     addTearDown(container.dispose);
@@ -725,6 +979,35 @@ void main() {
   });
 
   // Open WebUI 0.12.1 ChannelMenu.svelte: All messages / Mentions only.
+  testWidgets('the attachment button is a named button that opens its menu', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final container = _appRigContainer(_ChannelApi());
+    addTearDown(container.dispose);
+    await _pumpChannelPage(tester, container);
+    await tester.pumpAndSettle();
+    final l10n = AppLocalizations.of(tester.element(find.byType(ChannelPage)))!;
+
+    // The trigger is only an icon: assistive tech needs its name and action.
+    final attach = find.bySemanticsLabel(l10n.attach);
+    expect(
+      tester.getSemantics(attach),
+      isSemantics(label: l10n.attach, isButton: true, hasTapAction: true),
+    );
+    expect(find.text(l10n.camera), findsNothing);
+
+    tester.semantics.tap(find.semantics.byLabel(l10n.attach));
+    await tester.pumpAndSettle();
+    // Named as the chat's attach panel names them: Files and Photos, as the
+    // pickers they open are named.
+    for (final item in [l10n.files, l10n.composerAttachPhotos, l10n.camera]) {
+      expect(find.text(item), findsOneWidget);
+    }
+    expect(find.text(l10n.photo), findsNothing);
+    semantics.dispose();
+  });
+
   testWidgets('the channel menu sets notifications to mentions only', (
     tester,
   ) async {
@@ -738,8 +1021,8 @@ void main() {
     await container.read(channelsListProvider.future);
     await _pumpChannelPage(tester, container);
 
-    ConduitAdaptiveToolbarOverflowButton<String> menu() => tester
-        .widget<ConduitAdaptiveToolbarOverflowButton<String>>(
+    ConduitAdaptiveToolbarOverflowButton<String> menu() =>
+        tester.widget<ConduitAdaptiveToolbarOverflowButton<String>>(
           find.byType(ConduitAdaptiveToolbarOverflowButton<String>),
         );
     Map<String, bool> checked() => {
@@ -747,10 +1030,7 @@ void main() {
           in menu().items.whereType<AdaptivePopupMenuItem<String>>())
         if (item.value!.startsWith('notify-')) item.value!: item.checked,
     };
-    check(checked()).deepEquals({
-      'notify-all': true,
-      'notify-mentions': false,
-    });
+    check(checked()).deepEquals({'notify-all': true, 'notify-mentions': false});
 
     menu().onSelected('notify-mentions');
     await tester.pump(const Duration(milliseconds: 1));
@@ -760,10 +1040,7 @@ void main() {
     check(
       container.read(channelsListProvider).requireValue.single.isChannelMuted,
     ).isTrue();
-    check(checked()).deepEquals({
-      'notify-all': false,
-      'notify-mentions': true,
-    });
+    check(checked()).deepEquals({'notify-all': false, 'notify-mentions': true});
 
     // Choosing the current setting sends nothing.
     menu().onSelected('notify-mentions');
@@ -773,6 +1050,118 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 1));
   });
+
+  // The shell keeps a channel mounted out of sight once another page shows,
+  // and a page pushed over it keeps it behind, so a slow Leave or Delete can
+  // finish there.
+  for (final action in ['leave', 'delete']) {
+    for (final meanwhile in ['stays', 'switches', 'covers']) {
+      testWidgets('a slow $action goes to the chat only from its channel '
+          '(meanwhile the user $meanwhile)', (tester) async {
+        final api = _HeldChannelApi(
+          channels: [
+            {'id': 'channel-1', 'name': 'Initial channel'},
+          ],
+        );
+        final container = _appRigContainer(api);
+        addTearDown(container.dispose);
+        await container.read(channelsListProvider.future);
+        final router = GoRouter(
+          initialLocation: '/channel/channel-1',
+          routes: [
+            StatefulShellRoute.indexedStack(
+              builder: (_, _, shell) => shell,
+              branches: [
+                StatefulShellBranch(
+                  routes: [
+                    GoRoute(
+                      path: Routes.chat,
+                      builder: (_, _) => const Scaffold(body: Text('Chat')),
+                    ),
+                    GoRoute(
+                      path: Routes.channel,
+                      name: RouteNames.channel,
+                      builder: (_, state) =>
+                          ChannelPage(channelId: state.pathParameters['id']!),
+                    ),
+                  ],
+                ),
+                StatefulShellBranch(
+                  routes: [
+                    GoRoute(
+                      path: Routes.notes,
+                      builder: (_, _) =>
+                          const Scaffold(body: Text('Notes list')),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            GoRoute(
+              path: Routes.profile,
+              builder: (_, _) => const Scaffold(body: Text('Profile')),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        NavigationService.attachRouter(router);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(
+              theme: AppTheme.light(TweakcnThemes.t3Chat),
+              localizationsDelegates: conduitLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              routerConfig: router,
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 1));
+
+        tester
+            .widget<ConduitAdaptiveToolbarOverflowButton<String>>(
+              find.byType(ConduitAdaptiveToolbarOverflowButton<String>),
+            )
+            .onSelected(action);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(ChannelPage)),
+        )!;
+        await tester.tap(find.text(l10n.confirm).last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        check(api.requests).deepEquals(['$action:channel-1']);
+
+        switch (meanwhile) {
+          case 'switches':
+            router.go(Routes.notes);
+          case 'covers':
+            unawaited(router.push<void>(Routes.profile));
+        }
+        await tester.pumpAndSettle();
+        api.held.complete();
+        await tester.pump(const Duration(milliseconds: 1));
+        await tester.pump(const Duration(milliseconds: 1));
+
+        check(router.state.matchedLocation).equals(switch (meanwhile) {
+          'switches' => Routes.notes,
+          'covers' => Routes.profile,
+          _ => Routes.chat,
+        });
+        // The channel is gone either way, and back no longer returns to it.
+        check(container.read(channelsListProvider).requireValue).isEmpty();
+        if (meanwhile == 'switches') {
+          NavigationService.returnToPreviousPage(fallback: Routes.chat);
+          await tester.pump(const Duration(milliseconds: 1));
+          check(router.state.matchedLocation).equals(Routes.chat);
+        }
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 1));
+      });
+    }
+  }
 
   testWidgets('channel route change clears the prior active channel', (
     tester,
@@ -1198,6 +1587,30 @@ class _ChannelApi extends ApiService {
   Future<Map<String, dynamic>> getUserSettings({
     ApiAuthSnapshot? authSnapshot,
   }) async => const {};
+}
+
+/// Holds Leave and Delete until [held] completes.
+class _HeldChannelApi extends _ChannelApi {
+  _HeldChannelApi({super.channels});
+
+  final held = Completer<void>();
+  final requests = <String>[];
+
+  @override
+  Future<void> deleteChannel(String channelId) {
+    requests.add('delete:$channelId');
+    return held.future;
+  }
+
+  @override
+  Future<bool> updateMemberActiveStatus(
+    String channelId, {
+    required bool isActive,
+  }) async {
+    requests.add('leave:$channelId');
+    await held.future;
+    return true;
+  }
 }
 
 class _RouteChangeChannelApi extends _ChannelApi {

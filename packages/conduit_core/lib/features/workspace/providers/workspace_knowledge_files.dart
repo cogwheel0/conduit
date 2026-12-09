@@ -1,17 +1,28 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/chat/providers/knowledge_cache_provider.dart';
 import 'package:conduit_core/features/workspace/models/workspace_knowledge.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_providers.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_session.dart';
 
 part 'workspace_knowledge_files.g.dart';
+
+/// A file picked for upload: its name, size in bytes (-1 when the platform
+/// cannot tell before reading it), and a way to read it once it is its
+/// turn.
+typedef WorkspaceUploadSource = ({
+  String name,
+  int size,
+  Future<List<int>> Function() read,
+});
 
 /// Progress of the file currently being uploaded into a knowledge base.
 @immutable
@@ -223,12 +234,12 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
   /// Reloads only the ingestion (pending) list. When nothing remains pending,
   /// also refreshes the file list so newly-processed files appear.
   Future<void> refreshPending() async {
-    final current = _current;
     final session = WorkspaceSessionIdentity.read(ref);
+    final hadPending = _current.pending.isNotEmpty;
     final pending = await _loadPending(session.api);
     if (!session.isCurrent(ref)) return;
-    final hadPending = current.pending.isNotEmpty;
-    state = AsyncData(current.copyWith(pending: pending));
+    // Into the browser as it is now: a folder opened meanwhile stays open.
+    state = AsyncData(_current.copyWith(pending: pending));
     if (hadPending && pending.isEmpty) {
       await refresh();
     }
@@ -239,8 +250,15 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
   /// Uploads raw bytes to `/files/` then attaches the resulting file into the
   /// current directory. Surfaces send progress via [WorkspaceUploadProgress].
   Future<void> uploadBytes(String filename, List<int> bytes) async {
+    final destination = _destination;
     await _run(() async {
       final session = WorkspaceSessionIdentity.read(ref);
+      await session.api.validateWorkspaceKnowledgeUpload(
+        knowledgeId,
+        count: 1,
+        largestFileSize: bytes.length,
+      );
+      session.ensureCurrent(ref);
       state = AsyncData(
         _current.copyWith(
           upload: WorkspaceUploadProgress(filename: filename, fraction: 0),
@@ -263,66 +281,311 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
         },
       );
       session.ensureCurrent(ref);
-      await _attach(session.api, fileId);
+      await _refuseUnprocessed(
+        session,
+        await _waitForProcessing(session, [fileId]),
+      );
+      await _attachUploaded(session.api, [fileId], destination);
       session.ensureCurrent(ref);
     });
   }
 
   /// Creates a plain-text file from [content] and attaches it.
   Future<void> addTextFile(String filename, String content) async {
+    final destination = _destination;
     await _run(() async {
       final session = WorkspaceSessionIdentity.read(ref);
       final name = filename.toLowerCase().endsWith('.txt')
           ? filename
           : '$filename.txt';
-      final fileId = await session.api.uploadFileBytes(
-        name,
-        utf8.encode(content),
+      final bytes = utf8.encode(content);
+      await session.api.validateWorkspaceKnowledgeUpload(
+        knowledgeId,
+        count: 1,
+        largestFileSize: bytes.length,
       );
       session.ensureCurrent(ref);
-      await _attach(session.api, fileId);
+      final fileId = await session.api.uploadFileBytes(name, bytes);
+      session.ensureCurrent(ref);
+      await _refuseUnprocessed(
+        session,
+        await _waitForProcessing(session, [fileId]),
+      );
+      await _attachUploaded(session.api, [fileId], destination);
       session.ensureCurrent(ref);
     });
   }
 
   /// Attaches a file that already exists on the server into the current dir.
+  /// Nothing is uploaded, so the server's own check on linking decides: it
+  /// lets a full base take a file it already holds.
   Future<void> attachExisting(String fileId) async {
+    final destination = _destination;
     await _run(() async {
       final session = WorkspaceSessionIdentity.read(ref);
-      await _attach(session.api, fileId);
+      try {
+        await _attach(session.api, fileId, destination);
+      } on DioException catch (error) {
+        // The file is the user's own; it stays where it was.
+        throw _limitRefusal(error) ?? error;
+      }
       session.ensureCurrent(ref);
     });
   }
 
-  /// Uploads bytes and returns the new file id WITHOUT linking it, so a caller
-  /// can collect several ids and link them together via [batchAttach].
-  Future<String> uploadForBatch(String filename, List<int> bytes) async {
-    final session = WorkspaceSessionIdentity.read(ref);
-    final id = await session.api.uploadFileBytes(filename, bytes);
-    session.ensureCurrent(ref);
-    return id;
-  }
-
-  /// Attaches many existing files in one request.
-  Future<void> batchAttach(List<String> fileIds) async {
-    if (fileIds.isEmpty) return;
+  /// Uploads [files] and links them into the current directory in one
+  /// request.
+  ///
+  /// Open WebUI 0.13 is asked first whether they fit the knowledge base's
+  /// limits, by their count and the largest [WorkspaceUploadSource.size], so
+  /// a refused upload sends nothing. When a size is unknown (-1), only the
+  /// count is asked about; the server still checks each file's size when it
+  /// is linked. Files uploaded before a later failure, or that the server
+  /// still refuses to link, are deleted again rather than left among the
+  /// user's files.
+  Future<void> uploadMany(List<WorkspaceUploadSource> picked) async {
+    // An empty file is not uploaded, so it does not count against a limit.
+    final files = [
+      for (final file in picked)
+        if (file.size != 0) file,
+    ];
+    if (files.isEmpty) return;
+    final sizeUnknown = files.any((file) => file.size < 0);
+    final destination = _destination;
     await _run(() async {
       final session = WorkspaceSessionIdentity.read(ref);
-      final directoryId = _current.isRoot ? null : _current.directoryId;
-      await session.api.attachWorkspaceKnowledgeFiles(
+      await session.api.validateWorkspaceKnowledgeUpload(
         knowledgeId,
-        fileIds
-            .map((id) => (fileId: id, directoryId: directoryId))
-            .toList(growable: false),
+        count: files.length,
+        largestFileSize: sizeUnknown
+            ? null
+            : files.fold<int>(
+                0,
+                (largest, file) => file.size > largest ? file.size : largest,
+              ),
       );
       session.ensureCurrent(ref);
+      final uploaded = <String>[];
+      final names = <String, String>{};
+      try {
+        for (final file in files) {
+          final bytes = await file.read();
+          if (bytes.isEmpty) continue;
+          session.ensureCurrent(ref);
+          // Which file is on its way, and how far, as a single upload says.
+          state = AsyncData(
+            _current.copyWith(
+              upload: WorkspaceUploadProgress(filename: file.name, fraction: 0),
+            ),
+          );
+          final id = await session.api.uploadFileBytes(
+            file.name,
+            bytes,
+            onProgress: (sent, total) {
+              if (!session.isCurrent(ref)) return;
+              state = AsyncData(
+                _current.copyWith(
+                  upload: WorkspaceUploadProgress(
+                    filename: file.name,
+                    fraction: total > 0 ? sent / total : null,
+                  ),
+                ),
+              );
+            },
+          );
+          uploaded.add(id);
+          names[id] = file.name;
+          session.ensureCurrent(ref);
+        }
+      } catch (_) {
+        await _discardUploads(session.api, uploaded);
+        rethrow;
+      }
+      if (uploaded.isEmpty) return;
+      // Files the server could not process are deleted and left out: first,
+      // so a link that fails cannot leave them among the user's files. The
+      // rest go in, and the user hears why the others did not.
+      final failed = await _waitForProcessing(session, uploaded);
+      await _attachProcessed(session, uploaded, failed, destination);
+      if (failed.isNotEmpty) throw _unprocessed(failed, names: names);
     });
   }
 
-  /// Attaches a single [fileId] into the current directory via the JSON
+  /// Links [fileIds], uploaded a moment ago for this base by a host that
+  /// sends the bytes on its own route (the desktop's daemon), into the
+  /// current directory, as [uploadMany] does after its uploads: the base's
+  /// limits are asked about first (by count, and [largestFileSize] when
+  /// known), the server's processing is awaited, and uploads that cannot go
+  /// in are deleted again rather than left among the user's files.
+  Future<void> attachUploaded(
+    List<String> fileIds, {
+    int? largestFileSize,
+  }) async {
+    if (fileIds.isEmpty) return;
+    final destination = _destination;
+    await _run(() async {
+      final session = WorkspaceSessionIdentity.read(ref);
+      try {
+        await session.api.validateWorkspaceKnowledgeUpload(
+          knowledgeId,
+          count: fileIds.length,
+          largestFileSize: largestFileSize,
+        );
+        session.ensureCurrent(ref);
+      } catch (_) {
+        await _discardUploads(session.api, fileIds);
+        rethrow;
+      }
+      final failed = await _waitForProcessing(session, fileIds);
+      await _attachProcessed(session, fileIds, failed, destination);
+      if (failed.isNotEmpty) throw _unprocessed(failed);
+    });
+  }
+
+  /// Deletes the uploads in [failed], then links the rest of [fileIds] into
+  /// [destination]: while [session] is still the signed-in one. Changed
+  /// meanwhile, the rest are deleted too, and nothing is linked.
+  Future<void> _attachProcessed(
+    WorkspaceSessionIdentity session,
+    List<String> fileIds,
+    Map<String, String> failed,
+    String? destination,
+  ) async {
+    await _discardUploads(session.api, failed.keys.toList());
+    final processed = [
+      for (final id in fileIds)
+        if (!failed.containsKey(id)) id,
+    ];
+    if (processed.isEmpty) return;
+    if (!session.isCurrent(ref)) {
+      await _discardUploads(session.api, processed);
+      throw const WorkspaceSessionChanged();
+    }
+    await _attachUploaded(session.api, processed, destination);
+    session.ensureCurrent(ref);
+  }
+
+  /// Waits until the server has processed [fileIds], which it does in the
+  /// background after each upload, so they can be linked; see
+  /// [ApiService.waitForFileProcessing]. Returns the uploads it could not
+  /// process, with its reason for each. The uploads are deleted again if the
+  /// wait fails or the session changes meanwhile.
+  Future<Map<String, String>> _waitForProcessing(
+    WorkspaceSessionIdentity session,
+    List<String> fileIds,
+  ) async {
+    final failed = <String, String>{};
+    try {
+      for (final id in fileIds) {
+        final error = await session.api.waitForFileProcessing(
+          id,
+          keepWaiting: () => session.isCurrent(ref),
+        );
+        session.ensureCurrent(ref);
+        if (error != null) failed[id] = error;
+      }
+    } catch (_) {
+      await _discardUploads(session.api, fileIds);
+      rethrow;
+    }
+    return failed;
+  }
+
+  /// Deletes the uploads in [failed], which the server could not process,
+  /// and throws its reasons.
+  Future<void> _refuseUnprocessed(
+    WorkspaceSessionIdentity session,
+    Map<String, String> failed,
+  ) async {
+    if (failed.isEmpty) return;
+    await _discardUploads(session.api, failed.keys.toList());
+    throw _unprocessed(failed);
+  }
+
+  /// The server's reasons for not processing the uploads in [failed], each
+  /// named from [names] when there is a list of them.
+  static KnowledgeUploadRefused _unprocessed(
+    Map<String, String> failed, {
+    Map<String, String>? names,
+  }) => KnowledgeUploadRefused(
+    names == null
+        ? failed.values.join('\n')
+        : [
+            for (final entry in failed.entries)
+              '${names[entry.key] ?? entry.key}: ${entry.value}',
+          ].join('\n'),
+  );
+
+  /// The folder files go into: the one open as the change began, null for
+  /// the root. Read once, so opening another folder while an upload is
+  /// processed does not move where it lands.
+  String? get _destination => _current.isRoot ? null : _current.directoryId;
+
+  /// Links freshly uploaded [fileIds] into folder [directoryId] (null for
+  /// the root). When the server refuses them, as for the knowledge base's
+  /// limits, they are deleted so they do not linger among the user's files,
+  /// and the server's reason is thrown as [KnowledgeUploadRefused].
+  Future<void> _attachUploaded(
+    ApiService api,
+    List<String> fileIds,
+    String? directoryId,
+  ) async {
+    try {
+      if (fileIds.length == 1) {
+        await _attach(api, fileIds.single, directoryId);
+      } else {
+        final added = await api.attachWorkspaceKnowledgeFiles(
+          knowledgeId,
+          fileIds
+              .map((id) => (fileId: id, directoryId: directoryId))
+              .toList(growable: false),
+        );
+        // Files the server could not process were not added; the rest were.
+        final warning = added?.warning;
+        if (warning != null) {
+          final linked = {for (final file in added!.files) file.id};
+          await _discardUploads(api, [
+            for (final id in fileIds)
+              if (!linked.contains(id)) id,
+          ]);
+          throw KnowledgeUploadRefused(warning);
+        }
+      }
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status == 400 || status == 413) {
+        await _discardUploads(api, fileIds);
+      }
+      throw _limitRefusal(error) ?? error;
+    }
+  }
+
+  Future<void> _discardUploads(ApiService api, List<String> fileIds) async {
+    for (final id in fileIds) {
+      try {
+        await api.deleteFile(id);
+      } catch (_) {}
+    }
+  }
+
+  /// The server's reason for refusing files, as [KnowledgeUploadRefused].
+  static KnowledgeUploadRefused? _limitRefusal(DioException error) {
+    final status = error.response?.statusCode;
+    if (status != 400 && status != 413) return null;
+    final data = error.response?.data;
+    final detail = data is Map ? data['detail'] : null;
+    return detail is String && detail.trim().isNotEmpty
+        ? KnowledgeUploadRefused(detail.trim())
+        : null;
+  }
+
+  /// Attaches a single [fileId] into folder [directoryId] via the JSON
   /// `/file/add` route (upload-then-link flow, the verified v0.10.2 contract).
-  Future<void> _attach(ApiService api, String fileId) async {
-    final directoryId = _current.isRoot ? null : _current.directoryId;
+  Future<void> _attach(
+    ApiService api,
+    String fileId,
+    String? directoryId,
+  ) async {
     await api.attachWorkspaceKnowledgeFile(
       knowledgeId,
       fileId,
@@ -468,6 +731,17 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
       state = AsyncData(_current.copyWith(clearUpload: true));
       await refresh();
       _reconcile();
+    } on KnowledgeUploadRefused {
+      // The server said why; the caller shows it, and the browser is not
+      // broken. Some files of a batch may have gone in, so the list reloads.
+      if (session.isCurrent(ref)) {
+        state = AsyncData(_current.copyWith(isBusy: false, clearUpload: true));
+        try {
+          await refresh();
+          _reconcile();
+        } catch (_) {}
+      }
+      rethrow;
     } catch (error, stackTrace) {
       if (session.isCurrent(ref)) {
         state = AsyncData(
@@ -487,6 +761,17 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
     ref.invalidate(userFilesProvider);
     // Refresh the owning collection so file counts / updated timestamps track.
     final knowledge = ref.read(workspaceKnowledgeProvider.notifier);
-    unawaited(knowledge.refresh());
+    // Fire and forget, and it re-throws a failed fetch (offline, a 5xx)
+    // after recording it in its own state: nothing may be left to escape.
+    unawaited(
+      knowledge.refresh().catchError((Object error, StackTrace stackTrace) {
+        DebugLogger.error(
+          'collection-refresh-failed',
+          scope: 'workspace/knowledge',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }),
+    );
   }
 }

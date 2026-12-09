@@ -12,16 +12,25 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        HermesDecisionAnswerOutcome,
+        answerHermesDecision,
         captureHermesApprovalProjectionStateUpdater,
         chatMessagesProvider,
-        hermesRunKeyForConversation;
+        hermesRunKeyForConversation,
+        pendingHermesDecisionOf;
 
+import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 
+import '../../../shared/utils/ui_utils.dart';
+import '../../../l10n/app_localizations.dart';
 import 'hermes_approval_card.dart';
+import 'hermes_approval_cost_chip.dart';
+import 'hermes_clarify_form_card.dart';
 import 'hermes_decision_card.dart';
 
 typedef _HermesApprovalBinding = ({
@@ -32,12 +41,21 @@ typedef _HermesApprovalBinding = ({
   String runId,
   String approvalId,
   String? storedSessionId,
+  int? executionGeneration,
+  List<String> choices,
 });
 
 String? _nonEmptyString(Object? value) {
   final text = value?.toString();
   return text == null || text.isEmpty ? null : text;
 }
+
+/// A REST run's question, answered by its run, prompt id and generation:
+/// it needs no Hermes session, so a run started without one still asks it.
+bool _isRunQuestion(ChatMessage message, Map<dynamic, dynamic> decision) =>
+    message.metadata?['restoredDesktopDecision'] != true &&
+    decision['kind'] == HermesDecisionKind.clarification.name &&
+    decision['executionGeneration'] is int;
 
 ChatMessage? findPendingHermesComposerPrompt(List<ChatMessage> messages) {
   for (final message in messages.reversed) {
@@ -66,7 +84,7 @@ ChatMessage? findPendingHermesComposerPrompt(List<ChatMessage> messages) {
         _nonEmptyString(message.metadata?['hermesSessionId']);
     if (_nonEmptyString(decision['requestId']) != null &&
         _nonEmptyString(decision['runtimeId']) != null &&
-        storedSessionId != null &&
+        (storedSessionId != null || _isRunQuestion(message, decision)) &&
         expiresAt != null &&
         expiresAt.isAfter(clock.now().toUtc())) {
       return message;
@@ -150,11 +168,14 @@ class _HermesComposerPromptOverlayState
           )) {
         return null;
       }
+      final shown = hermesApprovalPresentation(
+        approval['summary'] is String ? approval['summary'] as String : null,
+        approval['cost'],
+      );
       return HermesApprovalCard(
         state: state,
-        summary: approval['summary'] is String
-            ? approval['summary'] as String
-            : null,
+        summary: shown.summary,
+        cost: shown.cost,
         choices: choices,
         onChoice: choices.isEmpty
             ? null
@@ -211,17 +232,24 @@ class _HermesComposerPromptOverlayState
       runId: runId,
       approvalId: approvalId,
       storedSessionId: storedSessionId,
+      executionGeneration: approval['executionGeneration'] is int
+          ? approval['executionGeneration'] as int
+          : null,
+      choices: choices,
     );
 
     final capabilities = ref.watch(hermesCapabilitiesProvider).asData?.value;
     if (capabilities != null && !capabilities.runApproval) {
       return null;
     }
+    final shown = hermesApprovalPresentation(
+      approval['summary'] is String ? approval['summary'] as String : null,
+      approval['cost'],
+    );
     return HermesApprovalCard(
       state: state,
-      summary: approval['summary'] is String
-          ? approval['summary'] as String
-          : null,
+      summary: shown.summary,
+      cost: shown.cost,
       choices: choices,
       onChoice: choices.isEmpty
           ? null
@@ -259,12 +287,28 @@ class _HermesComposerPromptOverlayState
     final storedSessionId =
         _nonEmptyString(decision['storedSessionId']) ??
         _nonEmptyString(message.metadata?['hermesSessionId']);
-    if (ownerConversationId == null || storedSessionId == null) {
+    if (ownerConversationId == null ||
+        (storedSessionId == null && !_isRunQuestion(message, decision))) {
       return null;
     }
     _expiryTimer = Timer(expiresAt.difference(clock.now().toUtc()), () {
       if (mounted) setState(() {});
     });
+    // A question with no text has nothing to show as a form; it keeps the
+    // plain reply card.
+    if (kind == HermesDecisionKind.clarification &&
+        hermesClarifyQuestionsFromPayload(decision).isNotEmpty) {
+      return _buildClarifyForm(
+        message: message,
+        decision: decision,
+        requestId: requestId,
+        runtimeId: runtimeId,
+        storedSessionId: storedSessionId,
+        ownerConversationId: ownerConversationId,
+        expiresAt: expiresAt,
+      );
+    }
+    if (storedSessionId == null) return null;
     return HermesDecisionCard(
       key: ValueKey('$runtimeId\u0000$requestId\u0000${kind.name}'),
       kind: kind,
@@ -277,57 +321,55 @@ class _HermesComposerPromptOverlayState
       },
       multiSelect: decision['multiSelect'] == true,
       onSubmit: (value) async {
-        if (!expiresAt.isAfter(clock.now().toUtc())) return false;
-        final service = ref.read(hermesApiServiceProvider);
-        if (service is! HermesDesktopApiService) return false;
-        final configController = ref.read(hermesConfigProvider.notifier);
-        final admission = configController.captureSessionActionAdmission();
-        if (admission == null ||
-            !_ownsDesktopDecision(
-              service: service,
-              ownerConversationId: ownerConversationId,
-              storedSessionId: storedSessionId,
-            )) {
-          return false;
-        }
-        try {
-          await service.respondToDecision(
-            runtimeId: runtimeId,
-            storedSessionId: storedSessionId,
-            requestId: requestId,
-            kind: kind,
-            value: value,
-            mcpServer: decision['mcpServer']?.toString(),
-            mcpAction: decision['mcpAction']?.toString(),
+        final pending = pendingHermesDecisionOf(message);
+        if (pending == null || pending.requestId != requestId) return false;
+        final outcome = await answerHermesDecision(
+          ref,
+          pending,
+          ownerConversationId: ownerConversationId,
+          value: value,
+          isCurrent: () => mounted,
+        );
+        return outcome == HermesDecisionAnswerOutcome.answered;
+      },
+    );
+  }
+
+  /// A question Hermes asked, as one form: every question of a Desktop
+  /// Gateway clarify request, or the one question of a REST run's or a
+  /// session authority's `clarify.request`.
+  Widget _buildClarifyForm({
+    required ChatMessage message,
+    required Map<dynamic, dynamic> decision,
+    required String requestId,
+    required String runtimeId,
+    required String? storedSessionId,
+    required String ownerConversationId,
+    required DateTime expiresAt,
+  }) {
+    final questions = hermesClarifyQuestionsFromPayload(decision);
+    return HermesClarifyFormCard(
+      key: ValueKey('$runtimeId\u0000$requestId\u0000clarify'),
+      questions: questions,
+      onSubmit: (answers) async {
+        final pending = pendingHermesDecisionOf(message);
+        if (pending == null || pending.requestId != requestId) return false;
+        final outcome = await answerHermesDecision(
+          ref,
+          pending,
+          ownerConversationId: ownerConversationId,
+          answers: answers,
+          isCurrent: () => mounted,
+        );
+        if (outcome == HermesDecisionAnswerOutcome.settled && mounted) {
+          // Answered elsewhere or expired: the card closes, and says the
+          // answer was not sent.
+          UiUtils.showMessage(
+            context,
+            AppLocalizations.of(context)!.hermesClarifyAlreadySettled,
           );
-          if (!configController.sessionActionAdmissionIsCurrent(admission) ||
-              !_ownsDesktopDecision(
-                service: service,
-                ownerConversationId: ownerConversationId,
-                storedSessionId: storedSessionId,
-              )) {
-            return false;
-          }
-          ref.read(chatMessagesProvider.notifier).updateMessageById(
-            message.id,
-            (message) {
-              final metadata = Map<String, dynamic>.from(
-                message.metadata ?? const {},
-              );
-              final current = metadata[kHermesDecisionMeta];
-              if (current is Map && current['requestId'] == requestId) {
-                metadata[kHermesDecisionMeta] = {
-                  ...current.cast<String, dynamic>(),
-                  'state': 'resolved',
-                };
-              }
-              return message.copyWith(metadata: metadata);
-            },
-          );
-          return true;
-        } catch (_) {
-          return false;
         }
+        return outcome == HermesDecisionAnswerOutcome.answered;
       },
     );
   }
@@ -537,6 +579,16 @@ class _HermesComposerPromptOverlayState
           approvalId: approvalId,
           choice: choice,
         );
+      } else if (service is HermesApiService) {
+        await service.resolveApproval(
+          runId,
+          approvalId: approvalId,
+          approved: approved,
+          executionGeneration: binding.executionGeneration,
+          // The scope the user picked (`session`, `always`), when the
+          // approval offered it; otherwise once or deny.
+          choice: binding.choices.contains(choice) ? choice : null,
+        );
       } else {
         await service.resolveApproval(
           runId,
@@ -544,12 +596,21 @@ class _HermesComposerPromptOverlayState
           approved: approved,
         );
       }
-    } catch (_) {
+    } catch (error) {
       DebugLogger.error(
         'approval-resolve-failed',
         scope: 'chat/hermes_approval',
       );
-      setApprovalState('pending', expectedState: 'resolving');
+      // The prompt was answered elsewhere, timed out, or belongs to an older
+      // execution: offering it again could only fail the same way.
+      final settled =
+          error is HermesApiException &&
+          (error.code == HermesApiErrorCode.approvalNotPending ||
+              error.code == HermesApiErrorCode.staleGeneration);
+      setApprovalState(
+        settled ? 'settled' : 'pending',
+        expectedState: 'resolving',
+      );
       return;
     }
     setApprovalState(

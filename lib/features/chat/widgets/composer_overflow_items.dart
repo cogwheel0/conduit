@@ -1,3 +1,5 @@
+import '../../librechat/widgets/librechat_composer_support.dart'
+    show openLibreChatConnectionIfNeeded;
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,11 +9,13 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:conduit_core/models/toggle_filter.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
+import 'package:conduit_core/features/integrations/personal_connection_display.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
+import 'package:conduit_core/features/tether/tether_offers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/web_search/services/direct_web_search_mode.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -32,6 +36,7 @@ class ComposerOverflowActionIds {
   static const codeInterpreter = 'codeInterpreter';
   static const toolSettings = 'toolSettings';
   static const compareModels = 'compareModels';
+  static const saveDraftAsNote = 'saveDraftAsNote';
   static const _filterPrefix = 'filter:';
   static const _toolPrefix = 'tool:';
   static const _terminalPrefix = 'terminal:';
@@ -82,6 +87,9 @@ enum ComposerOverflowSection {
   attachments('attachments'),
   features('features'),
   tools('tools'),
+
+  /// What the user's own devices offer through Tether (Open WebUI 0.13.4).
+  devices('devices'),
   filters('filters');
 
   const ComposerOverflowSection(this.nativeValue);
@@ -94,6 +102,7 @@ enum ComposerOverflowSection {
     ComposerOverflowSection.attachments => null,
     ComposerOverflowSection.features => null,
     ComposerOverflowSection.tools => l10n.tools,
+    ComposerOverflowSection.devices => l10n.composerYourDevices,
     ComposerOverflowSection.filters => l10n.filters,
   };
 }
@@ -172,6 +181,7 @@ List<ComposerOverflowItem> buildComposerOverflowItems({
   bool toolSettingsAvailable = false,
   bool compareModelsAvailable = false,
   bool hasMessage = true,
+  bool draftNoteAvailable = false,
   CodeInterpreterOffer? codeInterpreter,
 }) {
   return <ComposerOverflowItem>[
@@ -191,6 +201,10 @@ List<ComposerOverflowItem> buildComposerOverflowItems({
       l10n: l10n,
       available: compareModelsAvailable,
       hasMessage: hasMessage,
+    ),
+    ...buildComposerOverflowDraftNoteItems(
+      l10n: l10n,
+      available: draftNoteAvailable,
     ),
     ...buildComposerOverflowToolItems(
       availableTools: availableTools,
@@ -217,34 +231,40 @@ List<ComposerOverflowItem> buildComposerOverflowAttachmentItems({
   required ComposerOverflowAttachmentAvailability attachmentAvailability,
 }) {
   return <ComposerOverflowItem>[
+    // "Files" opens the system file picker, named and drawn like the Files
+    // app it shows; "Server Files" lists files already on the server, drawn
+    // as a plain filled drive (the networked drive's stand and line read as
+    // a heavier, custom glyph beside the others); "Photos" is named like the
+    // Photos picker it opens. The tiles share one glyph family, all filled
+    // at one size and scale, so no one tile looks heavier.
     ComposerOverflowItem(
       id: ComposerOverflowActionIds.file,
       kind: ComposerOverflowItemKind.attachment,
       section: ComposerOverflowSection.attachments,
-      label: l10n.file,
-      cupertinoIcon: CupertinoIcons.doc,
-      materialIcon: Icons.attach_file,
-      sfSymbol: 'doc',
+      label: l10n.files,
+      cupertinoIcon: CupertinoIcons.folder_fill,
+      materialIcon: Icons.folder,
+      sfSymbol: 'folder.fill',
       enabled: attachmentAvailability.file,
     ),
     ComposerOverflowItem(
       id: ComposerOverflowActionIds.serverFile,
       kind: ComposerOverflowItemKind.attachment,
       section: ComposerOverflowSection.attachments,
-      label: l10n.files,
-      cupertinoIcon: CupertinoIcons.folder,
-      materialIcon: Icons.folder_rounded,
-      sfSymbol: 'folder',
+      label: l10n.composerAttachServerFiles,
+      cupertinoIcon: CupertinoIcons.tray_full_fill,
+      materialIcon: Icons.dns,
+      sfSymbol: 'externaldrive.fill',
       enabled: attachmentAvailability.serverFile,
     ),
     ComposerOverflowItem(
       id: ComposerOverflowActionIds.photo,
       kind: ComposerOverflowItemKind.attachment,
       section: ComposerOverflowSection.attachments,
-      label: l10n.photo,
-      cupertinoIcon: CupertinoIcons.photo,
+      label: l10n.composerAttachPhotos,
+      cupertinoIcon: CupertinoIcons.photo_fill,
       materialIcon: Icons.image,
-      sfSymbol: 'photo',
+      sfSymbol: 'photo.fill',
       enabled: attachmentAvailability.photo,
     ),
     ComposerOverflowItem(
@@ -252,9 +272,9 @@ List<ComposerOverflowItem> buildComposerOverflowAttachmentItems({
       kind: ComposerOverflowItemKind.attachment,
       section: ComposerOverflowSection.attachments,
       label: l10n.camera,
-      cupertinoIcon: CupertinoIcons.camera,
+      cupertinoIcon: CupertinoIcons.camera_fill,
       materialIcon: Icons.camera_alt,
-      sfSymbol: 'camera',
+      sfSymbol: 'camera.fill',
       enabled: attachmentAvailability.camera,
     ),
     ComposerOverflowItem(
@@ -264,7 +284,8 @@ List<ComposerOverflowItem> buildComposerOverflowAttachmentItems({
       label: l10n.webPage,
       cupertinoIcon: CupertinoIcons.globe,
       materialIcon: Icons.public,
-      sfSymbol: 'globe',
+      // Cupertino icons have no filled globe; the native panel draws this one.
+      sfSymbol: 'globe.americas.fill',
       enabled: attachmentAvailability.web,
     ),
     if (attachmentAvailability.mcpContent)
@@ -273,9 +294,9 @@ List<ComposerOverflowItem> buildComposerOverflowAttachmentItems({
         kind: ComposerOverflowItemKind.attachment,
         section: ComposerOverflowSection.attachments,
         label: l10n.directMcpContentAction,
-        cupertinoIcon: CupertinoIcons.text_quote,
-        materialIcon: Icons.text_snippet_outlined,
-        sfSymbol: 'text.quote',
+        cupertinoIcon: CupertinoIcons.quote_bubble_fill,
+        materialIcon: Icons.text_snippet,
+        sfSymbol: 'quote.bubble.fill',
       ),
   ];
 }
@@ -361,7 +382,9 @@ List<ComposerOverflowItem> buildComposerOverflowToolItems({
       ComposerOverflowItem(
         id: ComposerOverflowActionIds.tool(tool.id),
         kind: ComposerOverflowItemKind.toggle,
-        section: ComposerOverflowSection.tools,
+        section: isTetherToolId(tool.id)
+            ? ComposerOverflowSection.devices
+            : ComposerOverflowSection.tools,
         label: tool.name,
         subtitle: composerOverflowToolDescription(tool),
         cupertinoIcon: composerOverflowToolCupertinoIcon(tool),
@@ -406,6 +429,7 @@ class ComposerPersonalConnections {
     this.toolServers = const <PersonalConnectionEntry>[],
     this.terminals = const <TerminalServerInfo>[],
     this.selectedTerminalId,
+    this.folderMachine,
   });
 
   static const none = ComposerPersonalConnections(
@@ -418,6 +442,10 @@ class ComposerPersonalConnections {
   final List<PersonalConnectionEntry> toolServers;
   final List<TerminalServerInfo> terminals;
   final String? selectedTerminalId;
+
+  /// The machine the chat's folder sets for it; one it fixes is the only
+  /// terminal the chat can use.
+  final FolderMachine? folderMachine;
 }
 
 /// Reads the connections of the account that is signed in now.
@@ -445,6 +473,7 @@ ComposerPersonalConnections readComposerPersonalConnections(ComposerRead read) {
         read(terminalAvailableServersProvider).asData?.value ??
         const <TerminalServerInfo>[],
     selectedTerminalId: read(selectedTerminalIdProvider),
+    folderMachine: read(chatFolderMachineProvider),
   );
 }
 
@@ -467,7 +496,7 @@ Set<int> _selectedToolServerIndices(
 }
 
 /// Personal tool servers and terminals, in the tools section like the ordinary
-/// tools, so the native panel renders them without a new section.
+/// tools; a terminal on one of the user's devices goes under Your devices.
 List<ComposerOverflowItem> buildComposerOverflowConnectionItems({
   required AppLocalizations l10n,
   required ComposerPersonalConnections connections,
@@ -477,6 +506,16 @@ List<ComposerOverflowItem> buildComposerOverflowConnectionItems({
     connections.toolServers,
     selectedToolIds,
   );
+  final folder = connections.folderMachine;
+  final fixed = folder != null && folder.fixed ? folder : null;
+  // The folder's own terminal says why; with none the account can use,
+  // every row does.
+  String? terminalSubtitle(TerminalServerInfo server) =>
+      fixed != null &&
+          (fixed.selectionId == null ||
+              fixed.selectionId == server.selectionId)
+      ? l10n.folderMachineOnly(fixed.name)
+      : server.subtitle;
 
   return <ComposerOverflowItem>[
     for (final entry in connections.toolServers)
@@ -498,31 +537,24 @@ List<ComposerOverflowItem> buildComposerOverflowConnectionItems({
       ComposerOverflowItem(
         id: ComposerOverflowActionIds.terminal(server),
         kind: ComposerOverflowItemKind.toggle,
-        section: ComposerOverflowSection.tools,
+        section: server.isTetherDevice
+            ? ComposerOverflowSection.devices
+            : ComposerOverflowSection.tools,
         label: server.displayName,
-        subtitle: server.subtitle,
+        subtitle: terminalSubtitle(server),
         cupertinoIcon: CupertinoIcons.chevron_left_slash_chevron_right,
         materialIcon: Icons.terminal_rounded,
         sfSymbol: 'terminal',
+        enabled: fixed == null,
         selected: connections.selectedTerminalId == server.selectionId,
         dismissesKeyboard: false,
       ),
   ];
 }
 
-/// The entry's description, else its host. The full URL can carry a token.
-String? _toolServerSubtitle(PersonalConnectionEntry entry) {
-  final info = personalConnectionMap(entry.raw['info']);
-  for (final candidate in <Object?>[
-    entry.raw['description'],
-    info?['description'],
-  ]) {
-    final text = candidate?.toString().trim() ?? '';
-    if (text.isNotEmpty) return text;
-  }
-  final host = Uri.tryParse(entry.url)?.host.trim() ?? '';
-  return host.isEmpty ? null : host;
-}
+/// The entry's description, else its host (core's rule).
+String? _toolServerSubtitle(PersonalConnectionEntry entry) =>
+    personalToolServerSubtitle(entry.raw, entry.url);
 
 /// Whether [actionId] names a personal tool server or a terminal, whose
 /// selection is validated against the signed-in account before it applies.
@@ -630,6 +662,29 @@ List<ComposerOverflowItem> buildComposerOverflowComparisonItems({
   ];
 }
 
+/// "Save as Note": keeps the message being written as a new note, and opens
+/// it, instead of sending it. It is about the draft, so it is offered only
+/// while there is one ([available]), beside Compare Models in the features
+/// section, which both the native iOS panel and the Flutter panel render.
+List<ComposerOverflowItem> buildComposerOverflowDraftNoteItems({
+  required AppLocalizations l10n,
+  required bool available,
+}) {
+  if (!available) return const <ComposerOverflowItem>[];
+  return <ComposerOverflowItem>[
+    ComposerOverflowItem(
+      id: ComposerOverflowActionIds.saveDraftAsNote,
+      kind: ComposerOverflowItemKind.action,
+      section: ComposerOverflowSection.features,
+      label: l10n.composerSaveDraftAsNote,
+      subtitle: l10n.composerSaveDraftAsNoteDescription,
+      cupertinoIcon: CupertinoIcons.doc_text,
+      materialIcon: Icons.note_add_outlined,
+      sfSymbol: 'note.text.badge.plus',
+    ),
+  ];
+}
+
 /// The advanced "Tool settings" command. It lives in the tools section so the
 /// native iOS panel, which groups rows by section, renders it without a new
 /// native section; the id reaches Flutter through the same action callback.
@@ -717,6 +772,10 @@ void setComposerOverflowSelection(
 
   final toolId = ComposerOverflowActionIds.toolIdFrom(actionId);
   if (toolId == null) {
+    return;
+  }
+
+  if (selected && openLibreChatConnectionIfNeeded(ref, toolId)) {
     return;
   }
 

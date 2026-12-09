@@ -8,6 +8,7 @@ import 'package:stupid_simple_sheet/stupid_simple_sheet.dart';
 
 import '../theme/theme_extensions.dart';
 import '../utils/adaptive_glass.dart';
+import '../utils/platform_page_route.dart';
 import 'modal_safe_area.dart';
 import 'sheet_handle.dart';
 
@@ -84,6 +85,33 @@ class ThemedSheets {
   /// Prevents compact sheets from stretching across tablet and desktop widths.
   static const double maxSheetWidth = 640;
 
+  /// Presents a full-screen workspace above every pane, removing covered
+  /// UIKit chrome before entry and restoring it after the exit transition.
+  static Future<T?> showFullscreenPage<T>({
+    required BuildContext context,
+    required WidgetBuilder builder,
+  }) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    return _showTracked<T>(
+      context: context,
+      useRootNavigator: true,
+      present: (coverage) async {
+        final route = buildPlatformPageRoute<T>(
+          builder: (_) => _SheetCoverageBoundary(
+            coverage: coverage,
+            child: Builder(builder: builder),
+          ),
+        );
+        final result = await Navigator.of(
+          context,
+          rootNavigator: true,
+        ).push(route);
+        await route.completed;
+        return result;
+      },
+    );
+  }
+
   static const ShapeBorder roundedShape = RoundedRectangleBorder(
     borderRadius: BorderRadius.vertical(
       top: Radius.circular(AppBorderRadius.bottomSheet),
@@ -125,9 +153,11 @@ class ThemedSheets {
 
   /// Presents the iOS 26 glass sheet on iOS and the package's plain sheet
   /// route elsewhere, with a static fallback for reduced motion.
+  /// [canPresent] can cancel presentation after the native-chrome handoff.
   static Future<T?> showAdaptive<T>({
     required BuildContext context,
     required WidgetBuilder builder,
+    bool Function()? canPresent,
   }) {
     FocusManager.instance.primaryFocus?.unfocus();
     final theme = context.conduitTheme;
@@ -148,12 +178,16 @@ class ThemedSheets {
       side: outline,
     );
 
-    if (MediaQuery.disableAnimationsOf(context)) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    // The package's sheet routes span the whole window, across a fold too.
+    if (reduceMotion || _splitByFold(context)) {
       return _showTracked<T>(
         context: context,
         useRootNavigator: true,
+        canPresent: canPresent,
         present: (coverage) => showModalBottomSheet<T>(
           context: context,
+          anchorPoint: popupAnchorOf(context),
           useRootNavigator: true,
           isScrollControlled: true,
           backgroundColor: backgroundColor,
@@ -161,7 +195,7 @@ class ThemedSheets {
           barrierLabel: barrierLabel,
           shape: platform == TargetPlatform.iOS ? glassShape : plainShape,
           clipBehavior: Clip.antiAlias,
-          sheetAnimationStyle: AnimationStyle.noAnimation,
+          sheetAnimationStyle: reduceMotion ? AnimationStyle.noAnimation : null,
           builder: (sheetContext) {
             final child = _SheetCoverageBoundary(
               coverage: coverage,
@@ -178,6 +212,7 @@ class ThemedSheets {
     return _showTracked<T>(
       context: context,
       useRootNavigator: true,
+      canPresent: canPresent,
       present: (coverage) {
         Widget child = _SheetCoverageBoundary(
           coverage: coverage,
@@ -213,6 +248,21 @@ class ThemedSheets {
     );
   }
 
+  /// Whether a fold splits the window of the root navigator, where
+  /// [showAdaptive] opens its sheet.
+  static bool _splitByFold(BuildContext context) {
+    final mediaQuery = Navigator.of(
+      context,
+      rootNavigator: true,
+    ).context.getInheritedWidgetOfExactType<MediaQuery>()?.data;
+    if (mediaQuery == null) return false;
+    return DisplayFeatureSubScreen.subScreensInBounds(
+          Offset.zero & mediaQuery.size,
+          DisplayFeatureSubScreen.avoidBounds(mediaQuery),
+        ).length >
+        1;
+  }
+
   static Future<T?> showCustom<T>({
     required BuildContext context,
     required WidgetBuilder builder,
@@ -242,6 +292,7 @@ class ThemedSheets {
         if (PlatformUiCapabilities.usesNativeIOS26) {
           return CNBottomSheet.show<T>(
             context: context,
+            anchorPoint: popupAnchorOf(context),
             isScrollControlled: isScrollControlled,
             useSafeArea: useSafeArea,
             enableDrag: enableDrag,
@@ -259,6 +310,7 @@ class ThemedSheets {
         }
         return showModalBottomSheet<T>(
           context: context,
+          anchorPoint: popupAnchorOf(context),
           isScrollControlled: isScrollControlled,
           useSafeArea: useSafeArea,
           enableDrag: enableDrag,
@@ -315,6 +367,7 @@ class ThemedSheets {
         if (PlatformUiCapabilities.usesNativeIOS26) {
           return CNBottomSheet.show<T>(
             context: arguments.context,
+            anchorPoint: popupAnchorOf(arguments.context),
             useRootNavigator: arguments.useRootNavigator,
             isScrollControlled: arguments.isScrollControlled,
             isDismissible: arguments.isDismissible,
@@ -330,6 +383,7 @@ class ThemedSheets {
         }
         return showModalBottomSheet<T>(
           context: arguments.context,
+          anchorPoint: popupAnchorOf(arguments.context),
           useRootNavigator: arguments.useRootNavigator,
           isScrollControlled: arguments.isScrollControlled,
           isDismissible: arguments.isDismissible,
@@ -350,6 +404,7 @@ class ThemedSheets {
     required BuildContext context,
     required bool useRootNavigator,
     required Future<T?> Function(_SheetCoverageToken coverage) present,
+    bool Function()? canPresent,
   }) async {
     // Coverage follows the order the sheets were opened in, not where the
     // presenting context sits: the route goes onto the root navigator, beside
@@ -375,7 +430,7 @@ class ThemedSheets {
       // Let UIKit-backed chrome leave the compositor before presenting the
       // Flutter route. Hiding it after the route is pushed is one frame late.
       await WidgetsBinding.instance.endOfFrame;
-      if (!context.mounted) return null;
+      if (!context.mounted || canPresent?.call() == false) return null;
       return await present(coverage);
     } finally {
       coverage.close();
@@ -463,7 +518,10 @@ class _SheetCoverageBoundary extends StatefulWidget {
 class _SheetCoverageBoundaryState extends State<_SheetCoverageBoundary> {
   @override
   void dispose() {
-    widget.coverage.close();
+    // Restoring covered platform views rebuilds their widgets. Disposal runs
+    // while the tree is locked, so notify surviving routes after this frame.
+    final coverage = widget.coverage;
+    WidgetsBinding.instance.addPostFrameCallback((_) => coverage.close());
     super.dispose();
   }
 
@@ -553,7 +611,7 @@ class SheetCloseButton extends StatelessWidget {
       );
     }
 
-    final button = AdaptiveButton.child(
+    final button = AdaptiveButton.sfSymbol(
       onPressed: onPressed,
       enabled: onPressed != null,
       style: AdaptiveButtonStyle.glass,
@@ -564,12 +622,18 @@ class SheetCloseButton extends StatelessWidget {
       minSize: Size.square(buttonSize),
       borderRadius: BorderRadius.circular(buttonSize),
       useSmoothRectangleBorder: false,
-      child: icon,
+      sfSymbol: SFSymbol('xmark', size: iconSize, color: iconColor),
+      semanticLabel:
+          tooltip ?? MaterialLocalizations.of(context).closeButtonTooltip,
     );
     if (tooltip == null) {
       return button;
     }
-    return Tooltip(message: tooltip!, child: button);
+    return Tooltip(
+      message: tooltip!,
+      excludeFromSemantics: true,
+      child: button,
+    );
   }
 }
 
@@ -584,6 +648,7 @@ class ConduitModalSheetHeader extends StatelessWidget {
     required this.title,
     required this.titleStyle,
     required this.onClose,
+    this.trailing,
     this.closeTooltip,
     this.onVerticalDragEnd,
   });
@@ -592,6 +657,7 @@ class ConduitModalSheetHeader extends StatelessWidget {
   final String title;
   final TextStyle titleStyle;
   final VoidCallback onClose;
+  final Widget? trailing;
   final String? closeTooltip;
   final GestureDragEndCallback? onVerticalDragEnd;
 
@@ -620,6 +686,10 @@ class ConduitModalSheetHeader extends StatelessWidget {
                     style: titleStyle,
                   ),
                 ),
+                if (trailing != null) ...[
+                  trailing!,
+                  const SizedBox(width: Spacing.xs),
+                ],
                 SheetCloseButton(
                   onPressed: onClose,
                   color: theme.textSecondary,

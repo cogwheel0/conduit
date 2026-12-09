@@ -38,6 +38,34 @@ void main() {
         'auth_required': false,
       }, hasAccessHeaders: false),
     ).equals(HermesDesktopAuthKind.legacyToken);
+    // Gated only by the deployment's session token: no interactive sign-in.
+    check(
+      hermesRecommendedDesktopAuth(const {
+        'auth_required': true,
+        'auth_providers': ['session-token'],
+        'auth_flows': ['cookie'],
+      }, hasAccessHeaders: false),
+    ).equals(HermesDesktopAuthKind.legacyToken);
+    // A sign-in provider beside the token still wins.
+    check(
+      hermesRecommendedDesktopAuth(const {
+        'auth_required': true,
+        'auth_providers': ['basic', 'session-token'],
+        'auth_flows': ['cookie', 'native_pkce'],
+      }, hasAccessHeaders: false),
+    ).equals(HermesDesktopAuthKind.nativePkce);
+    // Reached only through inbuilt Tailscale, which the system browser does
+    // not use: the dashboard's in-app window signs in instead.
+    check(
+      hermesRecommendedDesktopAuth(
+        const {
+          'auth_required': true,
+          'auth_flows': ['native_pkce'],
+        },
+        hasAccessHeaders: false,
+        systemBrowserUnreachable: true,
+      ),
+    ).equals(HermesDesktopAuthKind.dashboardCookie);
   });
 
   test('native token rotation preserves transport-bearing credentials', () {
@@ -130,6 +158,29 @@ void main() {
     ).contains('invalid');
     check(HermesConfig.validateAccessHeaders({' X-Access': 'secret'}) ?? '')
         .contains('invalid');
+  });
+
+  test('access header problems name the issue and the header', () {
+    check(HermesConfig.accessHeadersProblem({'CF-Access-Client-Id': 'a'}))
+        .isNull();
+    check(HermesConfig.accessHeadersProblem({'Cookie': 'x'}))
+        .equals((issue: HermesAccessHeaderIssue.reserved, name: 'Cookie'));
+    check(HermesConfig.accessHeadersProblem({'X-A': '1', 'x-a': '2'}))
+        .equals((issue: HermesAccessHeaderIssue.duplicate, name: 'x-a'));
+    check(HermesConfig.accessHeadersProblem({'X A': '1'}))
+        .equals((issue: HermesAccessHeaderIssue.invalidName, name: 'X A'));
+    check(HermesConfig.accessHeadersProblem({'X-A': 'v' * 1025}))
+        .equals((issue: HermesAccessHeaderIssue.tooLong, name: 'X-A'));
+    check(HermesConfig.accessHeadersProblem({'X-A': 'café'}))
+        .equals((issue: HermesAccessHeaderIssue.invalidValue, name: 'X-A'));
+    check(
+      HermesConfig.accessHeadersProblem({
+        for (var index = 0; index < 11; index++) 'X-Access-$index': 'value',
+      }),
+    ).equals((issue: HermesAccessHeaderIssue.tooMany, name: null));
+    // The phone's wording is unchanged.
+    check(HermesConfig.validateAccessHeaders({'Cookie': 'x'}))
+        .equals('Cookie is reserved.');
   });
 
   test('Desktop credential document round-trips all origin-bound secrets', () {

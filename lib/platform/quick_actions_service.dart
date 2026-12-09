@@ -15,10 +15,13 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'app_intents_service.dart';
 import '../shared/services/navigation_service.dart';
+import '../features/chat/voice_call/presentation/voice_call_launcher.dart';
+import '../features/chat/voice_mode/voice_mode_error_text.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../shared/theme/theme_providers.dart';
 
@@ -242,12 +245,17 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
               .openChatFromExternal(focusComposer: true, resetChat: true);
           final context = NavigationService.context;
           if (context == null || !context.mounted) return;
-          final message = error is StateError
+          final l10n = AppLocalizations.of(context);
+          final message = error is VoiceCallStartException && l10n != null
+              ? voiceModeErrorText(
+                  l10n,
+                  kind: error.kind,
+                  message: error.message,
+                )!
+              : error is StateError
               ? error.message.toString()
-              : AppLocalizations.of(context)?.errorMessage ??
-                    'Unable to start a voice call.';
-          ScaffoldMessenger.maybeOf(context)
-              ?.showSnackBar(SnackBar(content: Text(message)));
+              : l10n?.errorMessage ?? 'Unable to start a voice call.';
+          AdaptiveSnackBar.show(context, message: message);
         }
         return;
       default:

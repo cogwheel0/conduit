@@ -1,0 +1,257 @@
+# The app_en.arb keys native iPhone screens use. After changing this list or
+# a listed string, run `dart run tool/generate_ios_strings.dart` and commit
+# what it writes. Renaming or removing a listed key in the ARB files fails
+# that run, and CI.
+
+# Archived chats: the screen and its rows
+# (ios/ConduitScreens, standing for the sidebar's Archived section in
+# lib/features/navigation/widgets/chats_drawer.dart).
+archived
+archivedChatsEmpty
+failedToLoadChats
+retry
+untitled
+onDevice
+chatUnreadState
+chatWaitingForApproval
+chatComparisonSlotResponding
+
+# The debug placeholder screen (ios/Runner/NativePlaceholderScreen.swift).
+noResults
+
+# Archived chats: a row's menu
+# (lib/shared/utils/conversation_context_menu.dart).
+unarchive
+pin
+unpin
+shareChat
+rename
+generateTitle
+markAsUnread
+libreChatDuplicateChat
+move
+newFolder
+noFolder
+delete
+
+# Archived chats: the menu's dialogs and the errors they show. The move and
+# share sheets are screens of their own and bring their strings with them.
+deleteChatTitle
+deleteChatMessage
+renameChat
+enterChatName
+folderName
+create
+save
+cancel
+errorMessage
+ok
+failedToUpdateArchive
+failedToUpdatePin
+failedToDeleteChat
+failedToRenameChat
+failedToMarkChatUnread
+failedToMoveChat
+failedToCreateFolder
+libreChatCopyFailed
+generateTitleNone
+generateTitleFailed
+
+# The chat list in the native drawer (ios/ConduitScreens/ChatListScreen.swift,
+# standing for lib/features/navigation/widgets/chats_drawer.dart and the
+# sidebar's bar and tabs). Its rows also use the Archived chats keys above.
+sidebarChatsTab
+sidebarHermesTab
+sidebarNotesTab
+sidebarTerminalTab
+sidebarChannelsTab
+sidebarSyncingChats
+settingsTitle
+newChat
+pinned
+folders
+recent
+sharedBadge
+noConversationsYet
+account
+chatListSectionExpanded
+chatListSectionCollapsed
+
+# The chat list's search, row actions and Archived panel
+# (lib/features/navigation/widgets/sidebar_page.dart's search field and
+# button, conversation_context_menu.dart's Archive, the panel's back button).
+searchConversations
+close
+archive
+back
+
+# The Hermes sessions list in the native drawer
+# (ios/ConduitScreens/HermesSessionsScreen.swift, standing for
+# lib/features/hermes/widgets/hermes_sessions_tab.dart and
+# hermes_session_tile.dart): its sections, states, search notes, a row's
+# menu, its dialogs and what they say.
+hermesConversationsTitle
+hermesNoConversationsMessage
+hermesConversationsLoadError
+hermesScheduledRunsHidden
+hermesShowScheduledRunsAction
+hermesArchivedLoadError
+hermesSearchTitlesOnlyNoServerSearch
+hermesSearchTitlesOnlyUnreachable
+hermesSessionUntitled
+hermesSessionHide
+hermesSessionHiddenNotice
+hermesSessionFork
+hermesSessionForkFailed
+hermesSessionRenameTitle
+hermesSessionNameHint
+hermesSessionRenameFailed
+hermesSessionDeleteTitle
+hermesSessionDeleteMessage
+hermesSessionDeleteFailed
+hermesSessionUpdateFailed
+
+# The Hermes list's Scheduled Agents row (hermes_sessions_tab.dart's
+# _ScheduledAgentsTile): its title and what it says under it.
+hermesScheduledAgentsTitle
+hermesSchedulesLoading
+hermesSchedulesUnavailable
+hermesNoSchedulesYet
+hermesSchedulesSummary
+
+# The Hermes list's Bots section (hermes_sessions_tab.dart's _botSlivers and
+# hermes_bot_tile.dart): its header, and what VoiceOver says of a bot
+# opening.
+hermesBotsTitle
+loadingShort
+
+# The chat list's folder menu and the Folders header's New Folder
+# (chats_drawer.dart's _buildFolderActions, its move sheet and prompts).
+moveFolder
+topLevel
+deleteFolderTitle
+deleteFolderMessage
+failedToRenameFolder
+failedToMoveFolder
+failedToDeleteFolder
+
+# The Hermes connection switcher in the native drawer's top bar
+# (ios/ConduitScreens/HermesConnectionPill.swift, standing for
+# lib/features/hermes/widgets/hermes_connection_switcher.dart): its hint,
+# each connection's summary, and a failed switch.
+hermesSwitchConnectionTitle
+hermesSwitchConnectionFailed
+hermesDesktopGateway
+hermesModeResponsesApi
+hermesNotEncrypted
+
+# The Hermes list's Rooms section (hermes_rooms_section.dart): its header and
+# "+", each room's "N bots", and what VoiceOver says of a room's marks, in the
+# Mac's words for them.
+hermesRoomsTitle
+hermesRoomNew
+hermesRoomBotCount
+hermesRoomWorking
+hermesRoomNeedsYou
+
+# The native chat page's placeholder (ios/ConduitScreens/NativeChatPageController.swift,
+# standing for lib/features/chat/views/chat_page.dart's top bar): its bar,
+# what it says of the open chat, and the way to Flutter's page. It also uses
+# newChat, settingsTitle and chatComparisonSlotResponding above.
+sidebarButtonLabel
+chooseModel
+more
+readOnly
+temporaryChat
+nativeChatPageStepAside
+nativeChatPageSelectText
+nativeChatPageFormula
+nativeChatPageDiagram
+nativeChatPageChangedFiles
+nativeChatPageSources
+nativeChatPageLoadFailed
+nativeChatPageNotSent
+nativeChatPageOpensStandardPage
+done
+markdownDetailsGroupUnnamedTool
+thinkingElapsedMinutes
+thinkingElapsedSeconds
+copy
+copied
+shareSystemSheet
+thinking
+thoughtForDuration
+thoughts
+toolCallUsed
+toolCallRunning
+codeInterpreter
+codeExecutionTitle
+output
+toolCallInput
+scrollToBottom
+chatShowEarlier
+chatShowEarlierFailed
+embedPreviewTitle
+chatComparisonTabsLabel
+hermesContextCompactSection
+chatQueuedOfflineTitle
+chatQueuedPendingTitle
+chatQueuedFailedTitle
+chatHeldMessageWaiting
+directModelToolsUnsupported
+heldReplyStillRunning
+channelSendError
+tetherRelayInterrupted
+tetherRelayUnavailable
+tetherRelayBusy
+markdownDetailsGroupPendingTitle
+markdownDetailsGroupCompleteTitle
+markdownDetailsUntitled
+code
+nextLabel
+previousLabel
+file
+unableToLoadImage
+you
+
+# The native chat page's composer: its field, its buttons, Regenerate, why a
+# message did not go, and the new chat's empty state (Flutter's words for
+# each, in lib/features/chat/widgets/modern_chat_input.dart and
+# lib/features/chat/views/chat_page.dart).
+messageHintText
+send
+stopGenerating
+attachments
+dictation
+regenerate
+noModelsAvailable
+chatDataControlsResponseRunning
+finishDirectSetup
+libreChatTemporaryChatOff
+
+# The native chat page's message actions: the question's menu, Edit in the
+# composer, Delete's confirmation, Read aloud and the Usage popover
+# (Flutter's words for each, in lib/features/chat/widgets/user_message_bubble.dart,
+# assistant_message_widget.dart, usage_stats_modal.dart and
+# lib/features/chat/views/chat_page.dart).
+edit
+nativeChatPageEditing
+deleteMessagesTitle
+deleteMessagesMessage
+ttsListen
+ttsStop
+usageInfo
+usageInfoTitle
+usageIncomplete
+usageContextWindow
+usageContextWindowValue
+usageTokenGeneration
+usageTokensPerSecond
+usageTokenCount
+usagePromptEval
+usageReasoningTokens
+usageTotalTokens
+usageTotalDuration
+usageSecondsFormat
+usageQueueTime
+usageLoadDuration

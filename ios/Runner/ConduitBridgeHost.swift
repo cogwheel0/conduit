@@ -90,8 +90,12 @@ enum ConduitAppGroup {
 enum ConduitBridgeRegistry {
   /// Call from `application(_:didFinishLaunchingWithOptions:)` before it
   /// returns. BGTaskScheduler only accepts launch handlers registered then.
-  static func applicationDidFinishLaunching() {
+  static func applicationDidFinishLaunching(
+    launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+  ) {
     BackgroundStreamingHandler.shared.registerBackgroundTasks()
+    PushBridge.shared.applicationDidFinishLaunching(launchOptions: launchOptions)
+    if #available(iOS 16.2, *) { RecordingActivityBridge.endInterruptedActivities() }
   }
 
   /// Attaches every host-agnostic bridge to `host`'s messenger.
@@ -101,9 +105,17 @@ enum ConduitBridgeRegistry {
     ConduitCarPlayBridge.shared.attach(to: host)
     NativeSheetBridge.shared.attach(to: host)
     NativeDropdownBridge.shared.attach(to: host)
+    if #available(iOS 16.0, *) {
+      NativeTextSelectionMenuBridge.shared.attach(to: host)
+    }
     NativeImageViewerBridge.shared.attach(to: host)
+    NativeScreenBridge.shared.attach(to: host)
     NativeSymbolImageBridge.shared.attach(to: host)
+    if #available(iOS 26.0, *) {
+      NativeTextMagnifierBridge.shared.attach(to: host)
+    }
     NativeSttBridge.shared.attach(to: host)
+    if #available(iOS 16.2, *) { RecordingActivityBridge.shared.attach(to: host) }
     PccBridge.shared.attach(to: host)
     VoiceAudioRouteBridge.shared.attach(to: host)
     RealtimeAudioBridge.shared.attach(to: host)
@@ -111,5 +123,10 @@ enum ConduitBridgeRegistry {
     BackgroundStreamingHandler.shared.attach(to: host)
     ShareImportBridge.shared.attach(to: host)
     CookieBridge.shared.attach(to: host)
+    PushBridge.shared.attach(to: host)
+    BrowserAuthBridge.shared.attach(to: host)
+    #if CONDUIT_NATIVE_SCREENS
+      ProtocolProbeBridge.shared.attach(to: host)
+    #endif
   }
 }

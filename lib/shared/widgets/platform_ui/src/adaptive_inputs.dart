@@ -3,6 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'platform_ui_capabilities.dart';
+import 'ios_text_magnifier.dart';
+import 'placeholder_caret_gap.dart';
+
+export 'package:material_ui/material_ui.dart' show InputBorder, InputDecoration;
 
 class AdaptiveTextField extends StatelessWidget {
   const AdaptiveTextField({
@@ -21,6 +25,9 @@ class AdaptiveTextField extends StatelessWidget {
     this.obscureText = false,
     this.autocorrect = true,
     this.enableSuggestions = true,
+    this.smartDashesType,
+    this.smartQuotesType,
+    this.autofillHints = const <String>[],
     this.autofocus = false,
     this.enabled = true,
     this.readOnly = false,
@@ -51,6 +58,16 @@ class AdaptiveTextField extends StatelessWidget {
   final bool obscureText;
   final bool autocorrect;
   final bool enableSuggestions;
+
+  /// Whether dashes and quotes typed are made typographic; the platform's
+  /// default when null. Code turns both off.
+  final SmartDashesType? smartDashesType;
+  final SmartQuotesType? smartQuotesType;
+
+  /// What AutoFill may fill or offer to save in the field. Empty (the
+  /// default) lets the platform judge from the field; null keeps it out of
+  /// AutoFill altogether.
+  final Iterable<String>? autofillHints;
   final bool autofocus;
   final bool enabled;
   final bool readOnly;
@@ -85,6 +102,7 @@ class AdaptiveTextField extends StatelessWidget {
         keyboardType: keyboardType,
         textInputAction: textInputAction,
         textCapitalization: textCapitalization,
+        magnifierConfiguration: nativeIosTextMagnifierConfiguration,
         style: style,
         textAlign: textAlign,
         maxLines: maxLines,
@@ -93,6 +111,9 @@ class AdaptiveTextField extends StatelessWidget {
         obscureText: obscureText,
         autocorrect: autocorrect,
         enableSuggestions: enableSuggestions,
+        smartDashesType: smartDashesType,
+        smartQuotesType: smartQuotesType,
+        autofillHints: autofillHints,
         autofocus: autofocus,
         enabled: enabled,
         readOnly: readOnly,
@@ -105,10 +126,14 @@ class AdaptiveTextField extends StatelessWidget {
     return CupertinoTextField(
       controller: controller,
       focusNode: focusNode,
-      placeholder: placeholder ?? decoration?.hintText,
+      placeholder: maybePlaceholderClearOfCaret(
+        placeholder ?? decoration?.hintText,
+        textAlign: textAlign,
+      ),
       keyboardType: keyboardType,
       textInputAction: textInputAction,
       textCapitalization: textCapitalization,
+      magnifierConfiguration: nativeIosTextMagnifierConfiguration,
       style: style,
       textAlign: textAlign,
       maxLines: maxLines,
@@ -117,6 +142,9 @@ class AdaptiveTextField extends StatelessWidget {
       obscureText: obscureText,
       autocorrect: autocorrect,
       enableSuggestions: enableSuggestions,
+      smartDashesType: smartDashesType,
+      smartQuotesType: smartQuotesType,
+      autofillHints: autofillHints,
       autofocus: autofocus,
       enabled: enabled,
       readOnly: readOnly,
@@ -311,6 +339,7 @@ class _AdaptiveTextFormFieldState extends State<AdaptiveTextFormField> {
         keyboardType: widget.keyboardType,
         textInputAction: widget.textInputAction,
         textCapitalization: widget.textCapitalization,
+        magnifierConfiguration: nativeIosTextMagnifierConfiguration,
         style: widget.style,
         textAlign: widget.textAlign,
         maxLines: widget.maxLines,
@@ -347,10 +376,14 @@ class _AdaptiveTextFormFieldState extends State<AdaptiveTextFormField> {
           CupertinoTextField(
             controller: _effectiveController,
             focusNode: widget.focusNode,
-            placeholder: widget.placeholder ?? widget.decoration?.hintText,
+            placeholder: maybePlaceholderClearOfCaret(
+              widget.placeholder ?? widget.decoration?.hintText,
+              textAlign: widget.textAlign,
+            ),
             keyboardType: widget.keyboardType,
             textInputAction: widget.textInputAction,
             textCapitalization: widget.textCapitalization,
+            magnifierConfiguration: nativeIosTextMagnifierConfiguration,
             style: widget.style,
             textAlign: widget.textAlign,
             maxLines: widget.maxLines,

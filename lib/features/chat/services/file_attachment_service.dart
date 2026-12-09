@@ -11,13 +11,21 @@ import 'package:path/path.dart' as path;
 
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/services/share_staging_cleanup.dart'
+    show cleanupTerminalAttachmentFile;
 
+import '../../../core/services/media_upload_controller.dart'
+    show convertImageForUpload;
 import '../../../shared/utils/file_type_utils.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/librechat/models/librechat_model.dart'
+    show isLibreChatModel;
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatApiServiceProvider;
 
 // The attachment state moved to the core with the send pipeline that reads
 // it; the app's pickers and widgets keep importing it from here.
@@ -235,6 +243,33 @@ LocalAttachment _localAttachmentFromXFile(
   );
 }
 
+/// [picked] as it is attached: as a JPEG when [convertsImageForUpload] calls
+/// for one and [keepsConvertedImage] keeps it, otherwise as picked. The
+/// picker's own `imageQuality` is not used: on Android it turns a PNG into a
+/// JPEG, which blurs a screenshot's text and is often larger.
+Future<LocalAttachment> compressPickedImage(LocalAttachment picked) async {
+  try {
+    final size = await picked.file.length();
+    if (!convertsImageForUpload(picked.displayName, size)) return picked;
+    final converted = await convertImageForUpload(picked.file.path);
+    if (converted == null) return picked;
+    if (!keepsConvertedImage(
+      picked.displayName,
+      originalBytes: size,
+      convertedBytes: await File(converted).length(),
+    )) {
+      await cleanupTerminalAttachmentFile(converted);
+      return picked;
+    }
+    return LocalAttachment(
+      file: File(converted),
+      displayName: '${path.basenameWithoutExtension(picked.displayName)}.jpg',
+    );
+  } on FileSystemException {
+    return picked;
+  }
+}
+
 class FileAttachmentService {
   final ImagePicker _imagePicker = ImagePicker();
 
@@ -354,11 +389,12 @@ class FileAttachmentService {
     try {
       final XFile? image = await _imagePicker.pickImage(
         source: ImageSource.gallery,
-        imageQuality: 85,
       );
 
       if (image == null) return null;
-      return _localAttachmentFromXFile(image, fallbackPrefix: 'photo');
+      return await compressPickedImage(
+        _localAttachmentFromXFile(image, fallbackPrefix: 'photo'),
+      );
     } catch (e) {
       throw Exception('Failed to pick image: $e');
     }
@@ -366,13 +402,14 @@ class FileAttachmentService {
 
   Future<List<LocalAttachment>> _pickImagesWithImagePicker() async {
     try {
-      final images = await _imagePicker.pickMultiImage(imageQuality: 85);
-      return images
-          .map(
-            (image) =>
-                _localAttachmentFromXFile(image, fallbackPrefix: 'photo'),
-          )
-          .toList();
+      final images = await _imagePicker.pickMultiImage();
+      return await Future.wait(
+        images.map(
+          (image) => compressPickedImage(
+            _localAttachmentFromXFile(image, fallbackPrefix: 'photo'),
+          ),
+        ),
+      );
     } catch (e) {
       throw Exception('Failed to pick images: $e');
     }
@@ -383,11 +420,12 @@ class FileAttachmentService {
     try {
       final XFile? photo = await _imagePicker.pickImage(
         source: ImageSource.camera,
-        imageQuality: 85,
       );
 
       if (photo == null) return null;
-      return _localAttachmentFromXFile(photo, fallbackPrefix: 'photo');
+      return await compressPickedImage(
+        _localAttachmentFromXFile(photo, fallbackPrefix: 'photo'),
+      );
     } catch (e) {
       throw Exception('Failed to take photo: $e');
     }
@@ -562,10 +600,11 @@ class MockFileAttachmentService {
     try {
       final XFile? image = await _imagePicker.pickImage(
         source: ImageSource.gallery,
-        imageQuality: 85,
       );
       if (image == null) return null;
-      return _localAttachmentFromXFile(image, fallbackPrefix: 'photo');
+      return await compressPickedImage(
+        _localAttachmentFromXFile(image, fallbackPrefix: 'photo'),
+      );
     } catch (e) {
       throw Exception('Failed to pick image: $e');
     }
@@ -573,13 +612,14 @@ class MockFileAttachmentService {
 
   Future<List<LocalAttachment>> pickImages() async {
     try {
-      final images = await _imagePicker.pickMultiImage(imageQuality: 85);
-      return images
-          .map(
-            (image) =>
-                _localAttachmentFromXFile(image, fallbackPrefix: 'photo'),
-          )
-          .toList();
+      final images = await _imagePicker.pickMultiImage();
+      return await Future.wait(
+        images.map(
+          (image) => compressPickedImage(
+            _localAttachmentFromXFile(image, fallbackPrefix: 'photo'),
+          ),
+        ),
+      );
     } catch (e) {
       throw Exception('Failed to pick images: $e');
     }
@@ -589,10 +629,11 @@ class MockFileAttachmentService {
     try {
       final XFile? photo = await _imagePicker.pickImage(
         source: ImageSource.camera,
-        imageQuality: 85,
       );
       if (photo == null) return null;
-      return _localAttachmentFromXFile(photo, fallbackPrefix: 'photo');
+      return await compressPickedImage(
+        _localAttachmentFromXFile(photo, fallbackPrefix: 'photo'),
+      );
     } catch (e) {
       throw Exception('Failed to take photo: $e');
     }
@@ -624,11 +665,22 @@ final fileAttachmentServiceProvider = Provider<dynamic>((ref) {
       selectedModel != null &&
       ref.watch(directModelRegistryProvider).resolve(selectedModel) != null;
   final hermesEnabled = selectedModel != null && isHermesModel(selectedModel);
+  // A LibreChat model's files go to its signed-in server. Read only while
+  // one is selected, so other models never sign LibreChat's session in.
+  final libreChatEnabled =
+      selectedModel != null &&
+      isLibreChatModel(selectedModel) &&
+      ref.watch(libreChatApiServiceProvider) != null;
 
   // OpenWebUI uploads require an API, while direct/Hermes attachments are
   // prepared locally before their provider-specific dispatch.
   final apiService = ref.watch(apiServiceProvider);
-  if (apiService == null && !directEnabled && !hermesEnabled) return null;
+  if (apiService == null &&
+      !directEnabled &&
+      !hermesEnabled &&
+      !libreChatEnabled) {
+    return null;
+  }
 
   return FileAttachmentService();
 });

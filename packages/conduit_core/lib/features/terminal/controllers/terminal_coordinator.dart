@@ -2,6 +2,10 @@ import 'dart:async';
 
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/providers/app_providers.dart'
+    show systemTerminalLiveFeaturesProvider;
+import 'package:conduit_core/utils/debug_logger.dart';
+
 import '../models/terminal_models.dart';
 import '../providers/terminal_providers.dart';
 import 'terminal_browser_controller.dart';
@@ -71,14 +75,14 @@ final class TerminalCoordinator<S extends TerminalScreen>
       _,
     ) {
       if (_gateway.isActive) {
-        unawaited(_contextController.sync(force: true));
+        _syncInBackground();
       }
     });
     _selectedServerSubscription = listen<AsyncValue<TerminalServerInfo?>>(
       terminalSelectedServerProvider,
       (_, next) => next.whenData((_) {
         if (_gateway.isActive) {
-          unawaited(_contextController.sync(force: true));
+          _syncInBackground();
         }
       }),
     );
@@ -99,6 +103,15 @@ final class TerminalCoordinator<S extends TerminalScreen>
           terminalAvailableServersProvider,
           (_, next) => _handleInitialServerList(next),
         );
+    // Open WebUI's version can arrive after its terminal loaded.
+    _liveFeaturesSubscription = listen<bool>(
+      systemTerminalLiveFeaturesProvider,
+      (previous, next) {
+        if (previous != next && _gateway.isActive) {
+          _browserController.liveFeaturesChanged();
+        }
+      },
+    );
   }
 
   final TerminalProviderRead _read;
@@ -114,6 +127,7 @@ final class TerminalCoordinator<S extends TerminalScreen>
   late final ProviderSubscription<int> _refreshSubscription;
   late final ProviderSubscription<String> _sessionScopeSubscription;
   late final ProviderSubscription<TerminalSidebarPanel> _panelSubscription;
+  late final ProviderSubscription<bool> _liveFeaturesSubscription;
   late final ProviderSubscription<AsyncValue<TerminalServerInfo?>>
   _selectedServerSubscription;
   ProviderSubscription<AsyncValue<List<TerminalServerInfo>>>?
@@ -132,12 +146,31 @@ final class TerminalCoordinator<S extends TerminalScreen>
     _started = true;
     _handleInitialServerList(_read(terminalAvailableServersProvider));
     if (_gateway.isActive) {
-      unawaited(_contextController.sync(force: true));
+      _syncInBackground();
     }
   }
 
+  /// Syncs without waiting. Parts of a sync run outside its own error
+  /// handling (selecting a server writes the user's settings to the
+  /// server), so a failure there is logged here instead of escaping.
+  void _syncInBackground() {
+    unawaited(
+      _contextController.sync(force: true).catchError((
+        Object error,
+        StackTrace stackTrace,
+      ) {
+        DebugLogger.error(
+          'sync-failed',
+          scope: 'terminal/context',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }),
+    );
+  }
+
   void activate() {
-    if (!_disposed) unawaited(_contextController.sync(force: true));
+    if (!_disposed) _syncInBackground();
   }
 
   void deactivate() {
@@ -193,6 +226,8 @@ final class TerminalCoordinator<S extends TerminalScreen>
       !_disposed &&
       _gateway.isActive &&
       _gateway.selectedServer?.selectionId == server.selectionId &&
+      // A terminal made per model is another machine for another model.
+      _gateway.selectedServer?.modelId == server.modelId &&
       _gateway.sessionScopeId == sessionScopeId;
 
   void _handleInitialServerList(AsyncValue<List<TerminalServerInfo>> state) {
@@ -221,6 +256,7 @@ final class TerminalCoordinator<S extends TerminalScreen>
     _refreshSubscription.close();
     _sessionScopeSubscription.close();
     _panelSubscription.close();
+    _liveFeaturesSubscription.close();
     _selectedServerSubscription.close();
     _singleServerDefaultPanelSubscription?.close();
     _contextController

@@ -5,6 +5,10 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
+import 'package:conduit_core/network/server_origin.dart';
+
+export 'package:conduit_core/network/server_origin.dart'
+    show imageUrlIsServerOrigin;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -246,39 +250,43 @@ String _buildFailClosedImageCacheKey(String url) {
   return 'conduit-unowned-image-$digest';
 }
 
-bool imageUrlIsServerOrigin(String? serverBaseUrl, String imageUrl) {
-  if (serverBaseUrl == null || serverBaseUrl.isEmpty) return false;
-  final serverUri = Uri.tryParse(serverBaseUrl.trim());
-  if (serverUri == null || !_isHttpScheme(serverUri.scheme)) return false;
-  if (serverUri.host.isEmpty) return false;
+/// Joins a root-relative image URL, such as the `/api/v1/files/<id>/content`
+/// Open WebUI stores for an image a tool returned, to the server's address.
+///
+/// Any other URL, or one with no usable server address, is returned as is.
+String resolveServerRelativeImageUrl(String? serverBaseUrl, String imageUrl) {
+  final path = imageUrl.trim();
+  if (!path.startsWith('/') || path.startsWith('//')) return imageUrl;
+  final base = serverBaseUrl?.trim() ?? '';
+  final serverUri = Uri.tryParse(base);
+  if (serverUri == null ||
+      !_isHttpScheme(serverUri.scheme) ||
+      serverUri.host.isEmpty) {
+    return imageUrl;
+  }
+  final root = base.endsWith('/') ? base.substring(0, base.length - 1) : base;
+  return '$root$path';
+}
 
-  final imageUri = Uri.tryParse(imageUrl.trim());
-  if (imageUri == null) return false;
-  if (!imageUri.hasScheme && imageUri.host.isEmpty) return true;
-
-  final imageScheme = imageUri.scheme.isEmpty
-      ? serverUri.scheme.toLowerCase()
-      : imageUri.scheme.toLowerCase();
-  if (!_isHttpScheme(imageScheme)) return false;
-
-  return imageScheme == serverUri.scheme.toLowerCase() &&
-      imageUri.host.toLowerCase() == serverUri.host.toLowerCase() &&
-      _effectivePort(imageUri, imageScheme) ==
-          _effectivePort(serverUri, serverUri.scheme.toLowerCase());
+/// [resolveServerRelativeImageUrl] against the active server, watched so the
+/// image follows a change of server or address.
+String resolveServerRelativeImageUrlFromWidgetRef(WidgetRef ref, String url) {
+  if (!url.trim().startsWith('/')) return url;
+  try {
+    return resolveServerRelativeImageUrl(
+      ref.watch(apiServiceProvider)?.baseUrl,
+      url,
+    );
+  } catch (_) {
+    // As for the headers: with no app owner (teardown or bootstrap), the
+    // image fails to load rather than the row failing to build.
+    return url;
+  }
 }
 
 bool _isHttpScheme(String scheme) {
   final lower = scheme.toLowerCase();
   return lower == 'http' || lower == 'https';
-}
-
-int? _effectivePort(Uri uri, String scheme) {
-  if (uri.hasPort) return uri.port;
-  return switch (scheme) {
-    'http' => 80,
-    'https' => 443,
-    _ => null,
-  };
 }
 
 Map<String, String>? buildImageHeadersForUrlFromContainer(

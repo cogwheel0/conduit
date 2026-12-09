@@ -1,0 +1,17 @@
+{
+  "id": "msg-b2",
+  "content": "",
+  "timestampMs": 1758412800000,
+  "sources": [],
+  "blocks": [],
+  "artifacts": [
+    {
+      "kind": "svg",
+      "content": "<svg/>"
+    }
+  ],
+  "slot": 1,
+  "merged": "Merged.",
+  "streaming": false,
+  "errorCode": "rpc.serverError"
+}

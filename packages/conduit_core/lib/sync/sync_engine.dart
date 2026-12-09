@@ -6,6 +6,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart' show OutboxStatus;
 
 import 'package:conduit_core/database/database_provider.dart';
 
@@ -43,6 +44,7 @@ import 'package:conduit_core/sync/hive_cache_migrator.dart';
 import 'package:conduit_core/sync/note_sync.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/outbox_task_queue_migrator.dart';
+import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
@@ -100,8 +102,11 @@ Future<void> Function() legacyConversationCachePurger(Ref ref) {
 ///
 /// Inert (requestPull logs and returns null) while unauthenticated or while
 /// no database/client exists (no active server, reviewer mode).
+///
+/// Open WebUI's [PrimarySync]: app-wide triggers reach it through
+/// `primarySyncProvider` while an Open WebUI account owns the Chats tab.
 @Riverpod(keepAlive: true)
-class SyncEngine extends _$SyncEngine {
+class SyncEngine extends _$SyncEngine implements PrimarySync {
   Timer? _debounce;
   bool _running = false;
   bool _rerunRequested = false;
@@ -180,6 +185,12 @@ class SyncEngine extends _$SyncEngine {
   final Map<OutboxDrainer, List<StreamSubscription<RemapEvent>>>
   _retiredDrainerRemapForwards =
       <OutboxDrainer, List<StreamSubscription<RemapEvent>>>{};
+
+  bool _closed = false;
+
+  /// The cycles, drains, reconciles, single-chat pulls and search-index
+  /// builds running now; [close] waits for them.
+  final Set<Future<void>> _working = <Future<void>>{};
 
   @override
   SyncStatus build() {
@@ -465,9 +476,54 @@ class SyncEngine extends _$SyncEngine {
   @visibleForTesting
   void Function()? legacyMigrationJoinObserverForTesting;
 
+  @override
+  bool get canSync =>
+      ref.read(appDatabaseProvider) != null &&
+      ref.read(syncApiClientProvider) != null &&
+      ref.read(isAuthenticatedProvider2);
+
+  /// Stops new pulls, drains and reconciles, and completes once none of this
+  /// engine's work is running: nothing it began writes the database after
+  /// that. A request still out is not cut off here; closing the API client
+  /// does that.
+  ///
+  /// Closing is for good: the notifier outlives a rebuild, and a host that
+  /// closes it before tearing the rest down (conduitd) must not have a
+  /// rebuild meanwhile start work again.
+  Future<void> close() async {
+    _closed = true;
+    _debounce?.cancel();
+    _debounce = null;
+    _rerunRequested = false;
+    final joinable = _joinable;
+    _joinable = null;
+    if (joinable != null && !joinable.isCompleted) joinable.complete(null);
+    // A cycle that ends starts its search-index build as it goes.
+    while (_working.isNotEmpty) {
+      await Future.wait<void>(_working.toList());
+    }
+  }
+
+  /// Runs [work] as work [close] waits for.
+  Future<T> _tracked<T>(Future<T> Function() work) async {
+    final done = Completer<void>();
+    _working.add(done.future);
+    try {
+      return await work();
+    } finally {
+      _working.remove(done.future);
+      done.complete();
+    }
+  }
+
+  /// [_tracked], unless the engine is closed.
+  Future<void> _whileOpen(Future<void> Function() work) =>
+      _closed ? Future<void>.value() : _tracked(work);
+
   /// Connectivity-regained drain (Wiring, §A6/A7): resets backoff on pending
   /// ops then drains. Called from `sync_triggers` on the false->true edge.
-  Future<void> drainNow() async {
+  @override
+  Future<void> drainNow() => _whileOpen(() async {
     if (!_refreshBoundDependencies()) return;
     if (_inert) return;
     await _migrateLegacyTaskQueueIfNeeded();
@@ -478,7 +534,7 @@ class SyncEngine extends _$SyncEngine {
     } finally {
       _clearStaleDrainerIfIdle(drainer);
     }
-  }
+  });
 
   /// Drains only while this engine remains bound to [expectedDatabase].
   ///
@@ -487,24 +543,72 @@ class SyncEngine extends _$SyncEngine {
   /// and drain the newly-active backend instead of the database that owns the
   /// write. This variant snapshots the engine epoch before its first await and
   /// refuses to cross either a database or session rebind.
-  Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {
-    if (!_refreshBoundDependencies() ||
-        _inert ||
-        !identical(_boundDb, expectedDatabase)) {
-      return;
+  Future<void> drainNowForDatabase(AppDatabase expectedDatabase) =>
+      _whileOpen(() async {
+        if (!_refreshBoundDependencies() ||
+            _inert ||
+            !identical(_boundDb, expectedDatabase)) {
+          return;
+        }
+        final epoch = _sessionEpoch;
+        await _migrateLegacyTaskQueueIfNeeded();
+        if (!_cycleStillBound(epoch, 'database-owned-drain-after-migration') ||
+            !identical(_boundDb, expectedDatabase)) {
+          return;
+        }
+        final drainer = _ensureDrainer();
+        if (drainer == null) return;
+        try {
+          await drainer.drain();
+        } finally {
+          _clearStaleDrainerIfIdle(drainer);
+        }
+      });
+
+  /// Waits until chat [chatId], made here and not yet stored by the server,
+  /// has had its creation tried by the drain running now: its create op
+  /// done, failed or tried once more, or that drain over, whichever comes
+  /// first. Returns at once when no drain runs or the chat has no create
+  /// op left: nothing is storing it now, and it keeps the id it has.
+  ///
+  /// A create put off (offline, a backoff) is still waited for: the running
+  /// drain takes it if it comes due before that drain ends. So the wait can
+  /// last as long as the drain does, and a caller with something to answer
+  /// caps it.
+  ///
+  /// For a caller that needs the chat's stored id after another drain took
+  /// the one it asked for (which returns at once while a drain runs).
+  Future<void> untilCreateTried(String chatId) async {
+    if (_closed || !isTemporaryChat(chatId)) return;
+    final drained = _drainer?.whenDrained;
+    final db = _boundDb;
+    if (drained == null || db == null) return;
+    final create = await db.outboxDao.liveCreateForChat(chatId);
+    if (create == null) return;
+    final tried = Completer<void>();
+    void end([Object? _]) {
+      if (!tried.isCompleted) tried.complete();
     }
-    final epoch = _sessionEpoch;
-    await _migrateLegacyTaskQueueIfNeeded();
-    if (!_cycleStillBound(epoch, 'database-owned-drain-after-migration') ||
-        !identical(_boundDb, expectedDatabase)) {
-      return;
-    }
-    final drainer = _ensureDrainer();
-    if (drainer == null) return;
+
+    final watch = db.outboxDao
+        .watchOpBySeq(create.seq)
+        .listen(
+          (op) {
+            // Not its next-attempt time: a re-arm (the connection back, a
+            // manual retry) moves that without trying anything.
+            if (op == null ||
+                op.status == OutboxStatus.failed ||
+                op.attempts != create.attempts) {
+              end();
+            }
+          },
+          onError: end,
+          onDone: end,
+        );
     try {
-      await drainer.drain();
+      await Future.any<void>([drained, tried.future]);
     } finally {
-      _clearStaleDrainerIfIdle(drainer);
+      unawaited(watch.cancel().catchError((Object _) {}));
     }
   }
 
@@ -512,7 +616,8 @@ class SyncEngine extends _$SyncEngine {
   /// trigger so a completion deferred because a DIFFERENT chat was foregrounded
   /// (request_completion_runner Option B) runs promptly once the user opens its
   /// chat. Single-flight via the shared drainer's `_draining` guard.
-  Future<void> drainOutbox() async {
+  @override
+  Future<void> drainOutbox() => _whileOpen(() async {
     if (!_refreshBoundDependencies()) return;
     if (_inert) return;
     await _migrateLegacyTaskQueueIfNeeded();
@@ -523,14 +628,15 @@ class SyncEngine extends _$SyncEngine {
     } finally {
       _clearStaleDrainerIfIdle(drainer);
     }
-  }
+  });
 
   /// Single debounced entry point (RFC §7.6). 300 ms debounce; single-flight:
   /// a call during a running cycle sets a rerun flag (storms collapse to <= 1
   /// queued cycle). The returned future completes when the cycle the caller
   /// joined finishes — pull-to-refresh spinners await it.
+  @override
   Future<PullResult?> requestPull({required String reason}) {
-    if (!_refreshBoundDependencies()) {
+    if (_closed || !_refreshBoundDependencies()) {
       return Future.value(null);
     }
     if (_inert) {
@@ -551,6 +657,7 @@ class SyncEngine extends _$SyncEngine {
   }
 
   /// Immediate, not debounced; serialization comes from [ChatLocks].
+  @override
   Future<Conversation?> pullChatNow(String chatId) =>
       _pullChatNow(chatId, reason: 'pullChatNow');
 
@@ -567,7 +674,7 @@ class SyncEngine extends _$SyncEngine {
     required String reason,
     bool Function(Map<String, dynamic> response)? storeIf,
   }) async {
-    if (!_refreshBoundDependencies()) return null;
+    if (_closed || !_refreshBoundDependencies()) return null;
     if (_inert) {
       DebugLogger.log(
         'inert',
@@ -578,7 +685,7 @@ class SyncEngine extends _$SyncEngine {
     }
     final pull = _buildPullSync();
     if (pull == null) return null;
-    return pull.pullChat(chatId, storeIf: storeIf);
+    return _tracked(() => pull.pullChat(chatId, storeIf: storeIf));
   }
 
   PullSync? _buildPullSync({SyncItemProgressCallback? onProgress}) {
@@ -589,6 +696,11 @@ class SyncEngine extends _$SyncEngine {
     final remapper = _ensureRemapper();
     if (remapper == null) return null;
     final workerManager = ref.read(workerManagerProvider);
+    // As for notes: the pinned and archived lists answer the account the
+    // pull was built for, and say nothing of the one signed in after.
+    final boundSessionEpoch = _sessionEpoch;
+    final readerId = ref.read(currentUserProvider2)?.id;
+    final authSession = ref.read(openWebUiAuthSessionEpochProvider);
     return PullSync(
       client: client,
       db: db,
@@ -606,6 +718,15 @@ class SyncEngine extends _$SyncEngine {
       ),
       onProgress: onProgress,
       fetchMemo: _pullFetchMemo,
+      readerAccountId: () =>
+          ref.mounted &&
+              boundSessionEpoch == _sessionEpoch &&
+              identical(
+                ref.read(openWebUiAuthSessionEpochProvider),
+                authSession,
+              )
+          ? readerId
+          : null,
     );
   }
 
@@ -697,6 +818,7 @@ class SyncEngine extends _$SyncEngine {
       noteLocks: noteLocks,
       remapper: remapper,
       currentAccountId: () => ref.read(currentUserProvider2)?.id,
+      notePagesServer: () => ref.read(notePagesServerProvider),
     );
   }
 
@@ -798,6 +920,7 @@ class SyncEngine extends _$SyncEngine {
           ref.read(isOnlineProvider),
       completion: completion,
       adapters: adapters,
+      testGate: ref.read(outboxDrainGateProvider),
     );
   }
 
@@ -881,7 +1004,7 @@ class SyncEngine extends _$SyncEngine {
     if (db == null || chatLocks == null || clock == null) return null;
     return OutboxTaskQueueMigrator(
       db: db,
-      hiveBoxes: ref.read(hiveBoxesProvider),
+      openHiveBoxes: ref.read(hiveBoxesOpenerProvider),
       chatLocks: chatLocks,
       clock: clock,
       resolveDefaultModel: () => ref.read(selectedModelProvider)?.id ?? '',
@@ -896,7 +1019,7 @@ class SyncEngine extends _$SyncEngine {
     if (db == null) return null;
     return HiveCacheMigrator(
       db: db,
-      hiveBoxes: ref.read(hiveBoxesProvider),
+      openHiveBoxes: ref.read(hiveBoxesOpenerProvider),
       resolveActiveServerId: () =>
           ref.read(optimizedStorageServiceProvider).getActiveServerId(),
     );
@@ -1020,7 +1143,8 @@ class SyncEngine extends _$SyncEngine {
 
   /// Manual pull-to-refresh deletion reconcile (bypasses the 24h throttle) for
   /// both chats and notes. Safe to call ad hoc; no-op until db/client are ready.
-  Future<void> reconcileNow() async {
+  @override
+  Future<void> reconcileNow() => _whileOpen(() async {
     if (!_refreshBoundDependencies()) return;
     if (_inert) return;
     // Same deferral as pull cycles: reconciles walk chats/notes and issue
@@ -1074,9 +1198,11 @@ class SyncEngine extends _$SyncEngine {
         );
       }
     }
-  }
+  });
 
-  Future<void> _startCycle() async {
+  Future<void> _startCycle() => _tracked(_cycle);
+
+  Future<void> _cycle() async {
     final joined = _joinable;
     _joinable = null;
     if (joined == null || _running) return;
@@ -1121,6 +1247,23 @@ class SyncEngine extends _$SyncEngine {
     } finally {
       _running = false;
       _clearCachedDrainerIfIdle();
+      // Read before the status is decided: the engine can be disposed, or its
+      // session change, while the watermark is read.
+      int? watermark;
+      if (ref.mounted &&
+          cycleEpoch == _sessionEpoch &&
+          (result?.success ?? false)) {
+        try {
+          watermark = await _readWatermark(cycleEpoch);
+        } catch (error, stackTrace) {
+          DebugLogger.error(
+            'watermark-state-read-failed',
+            scope: 'sync/engine',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+      }
       if (ref.mounted && cycleEpoch != _sessionEpoch) {
         // Dependencies changed mid-cycle: this cycle's watermark/error belong
         // to the old session and must not be published as the new session's
@@ -1134,24 +1277,10 @@ class SyncEngine extends _$SyncEngine {
           );
         }
       } else if (ref.mounted) {
-        final previousStateWatermark = state.lastSuccessUpdatedAtWatermark;
-        var watermark = previousStateWatermark;
-        if (result?.success ?? false) {
-          try {
-            watermark =
-                (await _readWatermark(cycleEpoch)) ?? previousStateWatermark;
-          } catch (error, stackTrace) {
-            DebugLogger.error(
-              'watermark-state-read-failed',
-              scope: 'sync/engine',
-              error: error,
-              stackTrace: stackTrace,
-            );
-          }
-        }
         state = SyncStatus(
           phase: SyncPhase.idle,
-          lastSuccessUpdatedAtWatermark: watermark,
+          lastSuccessUpdatedAtWatermark:
+              watermark ?? state.lastSuccessUpdatedAtWatermark,
           lastError:
               lastError ??
               ((result != null && !result.success)
@@ -1408,7 +1537,10 @@ class SyncEngine extends _$SyncEngine {
   }
 
   Future<void> _scheduleFtsBuildIfNeeded(AppDatabase db, int cycleEpoch) async {
-    if (_ftsBuildInFlight) return;
+    // A closed engine starts none: the next launch builds it. A build already
+    // running is one SQLite transaction with nowhere to stop between batches;
+    // a process killed under it rolls it back, and the flag stays unset.
+    if (_closed || _ftsBuildInFlight) return;
     String? built;
     try {
       built = await db.syncMetaDao.getValue(kFtsBuiltKey);
@@ -1420,13 +1552,13 @@ class SyncEngine extends _$SyncEngine {
       rethrow;
     }
     if (!_cycleStillBound(cycleEpoch, 'after-fts-flag-read')) return;
-    if (built == '1') return;
+    if (_closed || built == '1') return;
 
     _ftsBuildInFlight = true;
     // The conversation list already streams from `watchChatList`; running this
     // out of band keeps large backfills off the cycle completion path.
     unawaited(
-      Future.microtask(() async {
+      _tracked(() async {
         try {
           await db.buildFtsIfNeeded();
         } catch (error, stackTrace) {

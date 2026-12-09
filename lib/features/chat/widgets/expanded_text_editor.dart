@@ -22,11 +22,16 @@ class ExpandedTextEditorSheet extends StatefulWidget {
     required this.controller,
     required this.onSend,
     required this.onClose,
+    this.hint,
   });
 
   final TextEditingController controller;
   final VoidCallback onSend;
   final VoidCallback onClose;
+
+  /// Shown while the editor is empty: the composer's own placeholder (such
+  /// as "Ask" and the chat's model), or "Ask Conduit".
+  final String? hint;
 
   @override
   State<ExpandedTextEditorSheet> createState() =>
@@ -70,13 +75,11 @@ class _ExpandedTextEditorSheetState extends State<ExpandedTextEditorSheet> {
     final iconColor = _hasText
         ? theme.buttonPrimaryText
         : theme.textPrimary.withValues(alpha: Alpha.disabled);
-    final sendIcon = Icon(
-      Platform.isIOS ? CupertinoIcons.arrow_up : Icons.arrow_upward,
-      size: IconSize.small + 1,
-      color: iconColor,
-    );
+    final sendIcon = Platform.isIOS
+        ? CupertinoIcons.arrow_up
+        : Icons.arrow_upward;
 
-    final sendButton = AdaptiveButton.child(
+    final sendButton = AdaptiveButton.icon(
       onPressed: _hasText ? widget.onSend : null,
       enabled: _hasText,
       style: conduitUsesOpaqueGlassFallback()
@@ -88,7 +91,10 @@ class _ExpandedTextEditorSheetState extends State<ExpandedTextEditorSheet> {
       padding: EdgeInsets.zero,
       borderRadius: BorderRadius.circular(buttonSize),
       useSmoothRectangleBorder: false,
-      child: sendIcon,
+      icon: sendIcon,
+      iconSize: IconSize.small + 1,
+      iconColor: iconColor,
+      semanticLabel: l10n.send,
     );
 
     final closeButton = SheetCloseButton(
@@ -131,12 +137,13 @@ class _ExpandedTextEditorSheetState extends State<ExpandedTextEditorSheet> {
               maxLines: null,
               expands: true,
               textAlignVertical: TextAlignVertical.top,
+              magnifierConfiguration: nativeIosTextMagnifierConfiguration,
               style: AppTypography.chatMessageStyle.copyWith(
                 color: theme.textPrimary,
                 height: 1.5,
               ),
               decoration: context.conduitInputStyles
-                  .borderless(hint: l10n.messageHintText)
+                  .borderless(hint: widget.hint ?? l10n.messageHintText)
                   .copyWith(
                     contentPadding: const EdgeInsets.fromLTRB(
                       Spacing.md,

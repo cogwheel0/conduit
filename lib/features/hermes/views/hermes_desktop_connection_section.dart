@@ -67,6 +67,7 @@ class _HermesDesktopConnectionSectionState
   HermesDesktopConnectionCoordinator get _desktopConnection =>
       HermesDesktopConnectionCoordinator(
         openExternalUrl: ref.read(openExternalUrlProvider),
+        browserAuth: ref.read(browserAuthPortProvider),
         dashboardBridgeFactory: ref.read(
           hostHermesDashboardBridgeFactoryProvider,
         ),
@@ -86,7 +87,7 @@ class _HermesDesktopConnectionSectionState
   void initState() {
     super.initState();
     _lastOrigin = HermesConfig.connectionEndpoint(_controller.url.text);
-    _lastProfileIdentity = _authDraftIdentity(
+    _lastProfileIdentity = _profileIdentity(
       _controller.buildDraft(widget.savedConfig()).config,
     );
     _controller.addListener(_handleDraftChanged);
@@ -109,7 +110,7 @@ class _HermesDesktopConnectionSectionState
       _recommendationEpoch++;
       unawaited(_recommendAuthForNewConnection(force: true));
     }
-    final identity = _authDraftIdentity(
+    final identity = _profileIdentity(
       _controller.buildDraft(widget.savedConfig()).config,
     );
     if (identity != _lastProfileIdentity) {
@@ -142,23 +143,50 @@ class _HermesDesktopConnectionSectionState
         '${headers.map((entry) => '${entry.key.toLowerCase()}=${entry.value}').join('\u0000')}';
   }
 
+  /// What a profile listing answers for: the sign-in, and the route it goes
+  /// by, since one listed over the old route is no answer for the new.
+  String _profileIdentity(HermesConfig config) =>
+      '${_authDraftIdentity(config)}\u0000${config.tailscaleRouting.name}';
+
   Future<void> _loadProfiles({bool force = false}) async {
     if (_profilesLoading && !force) return;
     final saved = widget.savedConfig();
     final draft = _controller.buildDraft(saved);
-    if (HermesConfig.connectionOrigin(draft.config.baseUrl) == null) {
-      if (!mounted) return;
-      setState(() => _profilesError = 'Enter the Hermes server URL first.');
-      return;
+    // A load this draft cut short has no say any more (its epoch moved on),
+    // so the button it spun is freed here.
+    switch (hermesProfileListBlocker(draft.config)) {
+      case HermesProfileListIssue.noUrl:
+        if (!mounted) return;
+        setState(() {
+          _profilesLoading = false;
+          _profilesError = 'Enter the Hermes server URL first.';
+        });
+        return;
+      // Listing profiles sends the draft's credentials, which go unencrypted
+      // only once Test, Save or sign-in has asked.
+      case HermesProfileListIssue.testFirst:
+        if (!mounted) return;
+        setState(() {
+          _profiles = const [];
+          _profilesLoading = false;
+          _profilesError =
+              'Test the connection, then refresh the profile list.';
+        });
+        return;
+      case _:
+        break;
     }
-    final identity = _authDraftIdentity(draft.config);
+    final identity = _profileIdentity(draft.config);
     final editsActive = widget.editsActiveConnection();
     // A token refresh while listing profiles must land with the connection it
     // belongs to, active or not, and only over the tokens this client holds.
-    // The write is rejected once the draft no longer matches.
-    final writeCredentials = ref
+    // The write is rejected once the draft no longer matches. A client of
+    // its own (over another route than the live one, say) takes turns
+    // renewing with the connection's other clients while it still matches.
+    final tokens = ref
         .read(hermesConfigProvider.notifier)
-        .credentialsWriterFor(saved);
+        .tokenAccessFor(saved);
+    final sharesTokens = hermesDesktopConnectionMatches(saved, draft.config);
     final epoch = ++_profileEpoch;
     if (!mounted) return;
     setState(() {
@@ -171,7 +199,8 @@ class _HermesDesktopConnectionSectionState
         draft.config.copyWith(enabled: true),
         service: switch (live) {
           final HermesDesktopApiService service
-              when hermesDesktopConnectionMatches(saved, draft.config) =>
+              when hermesDesktopConnectionMatches(saved, draft.config) &&
+                  hermesDesktopClientServes(service.config, draft.config) =>
             service,
           _ => null,
         },
@@ -180,13 +209,15 @@ class _HermesDesktopConnectionSectionState
         // can no longer be asked, and the writer itself refuses once that
         // connection changes.
         onCredentialsChanged: (credentials) async {
-          if (!hermesDesktopConnectionMatches(saved, draft.config)) {
+          if (!sharesTokens) {
             throw StateError(
               'Save the Hermes server before refreshing its sign-in.',
             );
           }
-          await writeCredentials(credentials);
+          await tokens.write(credentials);
         },
+        readStoredTokens: sharesTokens ? tokens.read : null,
+        guardTokens: sharesTokens ? tokens.guard : null,
       );
       if (!editsActive && saved.desktopCredentials?.nativeTokens != null) {
         widget.trackTokenWork(loading);
@@ -196,14 +227,15 @@ class _HermesDesktopConnectionSectionState
       // longer be asked for the saved connection.
       if (!mounted) return;
       final current = _controller.buildDraft(widget.savedConfig()).config;
-      if (epoch != _profileEpoch || _authDraftIdentity(current) != identity) {
+      if (epoch != _profileEpoch || _profileIdentity(current) != identity) {
         return;
       }
-      if (profiles.isNotEmpty &&
-          !profiles.contains(_controller.desktopProfile)) {
-        _controller.setDesktopProfile(
-          profiles.contains('default') ? 'default' : profiles.first,
-        );
+      final shown = hermesProfileAfterRefresh(
+        profiles,
+        _controller.desktopProfile,
+      );
+      if (shown != _controller.desktopProfile) {
+        _controller.setDesktopProfile(shown);
       }
       setState(() {
         _profiles = profiles;
@@ -214,7 +246,7 @@ class _HermesDesktopConnectionSectionState
     } catch (_) {
       if (!mounted) return;
       final current = _controller.buildDraft(widget.savedConfig()).config;
-      if (epoch == _profileEpoch && _authDraftIdentity(current) == identity) {
+      if (epoch == _profileEpoch && _profileIdentity(current) == identity) {
         setState(() {
           _profilesError = 'Sign in, then refresh the profile list.';
         });
@@ -231,6 +263,8 @@ class _HermesDesktopConnectionSectionState
     if (!force && saved.mode == HermesBackendMode.desktopGateway) return;
     final draft = _controller.buildDraft(saved).config.copyWith(enabled: true);
     if (HermesConfig.connectionOrigin(draft.baseUrl) == null) return;
+    // Not unencrypted unasked: the access headers go with the probe.
+    if (!draft.mayUsePlainHttp) return;
     final identity = _authDraftIdentity(draft);
     final epoch = ++_recommendationEpoch;
     try {
@@ -258,12 +292,12 @@ class _HermesDesktopConnectionSectionState
         .nativeCredentialsWriter();
     try {
       final live = ref.read(hermesApiServiceProvider);
-      await _desktopConnection.signInNative(
+      final signedIn = await _desktopConnection.signInNative(
         saved.copyWith(enabled: true),
         onCredentialsChanged: writeCredentials,
         service: live is HermesDesktopApiService ? live : null,
       );
-      if (mounted) {
+      if (signedIn && mounted) {
         await _loadProfiles();
         await widget.testConnection();
       }
@@ -282,13 +316,11 @@ class _HermesDesktopConnectionSectionState
   Future<void> _signInDashboard() async {
     if (!await widget.prepareSignIn() || !mounted) return;
     final config = ref.read(hermesConfigProvider);
-    final signedIn = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) =>
-            HermesDashboardAuthPage(config: config.copyWith(enabled: true)),
-      ),
+    final signedIn = await HermesDashboardAuthPage.open(
+      context,
+      config.copyWith(enabled: true),
     );
-    if (mounted && signedIn == true) {
+    if (mounted && signedIn) {
       ref.invalidate(hermesDesktopModelsProvider);
       await _loadProfiles();
       await widget.testConnection();
@@ -358,7 +390,10 @@ class _HermesDesktopConnectionSectionState
                   ?widget.signInFooter,
                 ].join('\n\n')
               : _controller.desktopAuthKind == HermesDesktopAuthKind.nativePkce
-              ? widget.signInFooter
+              ? [
+                  l10n.hermesNativeSignInHelp,
+                  ?widget.signInFooter,
+                ].join('\n\n')
               : null,
           flat: !PlatformInfo.isIOS,
           child: Column(
@@ -366,6 +401,7 @@ class _HermesDesktopConnectionSectionState
             children: [
               AdaptiveSegmentedControl(
                 key: const ValueKey<String>('hermes-desktop-auth-selector'),
+                semanticLabel: l10n.hermesDesktopAuthentication,
                 labels: [
                   l10n.hermesAuthLegacy,
                   l10n.hermesAuthNative,

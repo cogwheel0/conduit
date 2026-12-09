@@ -31,7 +31,8 @@
 ///   re-derivation; `utils/middleware.py` `serialize_output`). Finally
 ///   `updated_at` is restamped and the title re-derived from the merged
 ///   blob. There is no concurrency control: stale writes are never
-///   rejected.
+///   rejected. An assistant message stored, or sent, as not done keeps its
+///   stored copy, as `update_chat_by_id`'s guard keeps it.
 /// * `deleteChat` mirrors `DELETE /api/v1/chats/{id}`: missing ids fail
 ///   (the route raises 404), existing ids are removed.
 ///
@@ -67,6 +68,8 @@ class _ChatRecord {
     this.folderId,
     this.pinned = false,
     this.archived = false,
+    this.lastReadAt,
+    this.ownerId,
   });
 
   final String id;
@@ -77,6 +80,11 @@ class _ChatRecord {
   String? folderId;
   bool pinned;
   bool archived;
+  int? lastReadAt;
+
+  /// Another user's id for a chat they shared with this account through a
+  /// folder; null for the account's own. Only its own reach its lists.
+  final String? ownerId;
 }
 
 /// Internal mutable note row, shaped like the vendored `Note` table
@@ -131,6 +139,13 @@ class FakeOpenWebUiServer {
   final Map<String, Map<String, dynamic>> _folders =
       <String, Map<String, dynamic>>{};
   final Map<String, _NoteRecord> _notes = <String, _NoteRecord>{};
+
+  /// Serve notes as an Open WebUI 0.12.5 server does: every note read or
+  /// created comes back with its pages (`normalize_pages`), and an update
+  /// that sends `pages`, `pages_revision` or `files`, or a content save
+  /// without `page_id` on a note with several pages, is refused. Off, notes
+  /// behave as on earlier servers (a shallow `data` merge).
+  bool notePagesEnabled = false;
 
   // ---- Notes clock (CDT-RFC-001 R-09: NANOSECONDS, a SEPARATE clock domain
   // from the chat seconds clock above — the two are NEVER unit-converted nor
@@ -197,7 +212,7 @@ class FakeOpenWebUiServer {
   }) {
     var records = _chats.values
         // include_archived defaults to false on this route.
-        .where((c) => !c.archived)
+        .where((c) => !c.archived && c.ownerId == null)
         // `filter_by(folder_id=None)` unless include_folders.
         .where((c) => includeFolders || c.folderId == null)
         // `or_(pinned == False, pinned == None)` unless include_pinned.
@@ -228,7 +243,7 @@ class FakeOpenWebUiServer {
             'title': c.title,
             'updated_at': c.updatedAt,
             'created_at': c.createdAt,
-            'last_read_at': null,
+            'last_read_at': c.lastReadAt,
           },
         )
         .toList();
@@ -245,7 +260,9 @@ class FakeOpenWebUiServer {
   /// selects no `last_read_at`, so the validated model carries its `null`
   /// default.
   List<Map<String, dynamic>> getArchivedChatList({int? page}) {
-    var records = _chats.values.where((c) => c.archived).toList();
+    var records = _chats.values
+        .where((c) => c.archived && c.ownerId == null)
+        .toList();
 
     // `order_by(Chat.updated_at.desc(), Chat.id)`.
     records.sort((a, b) {
@@ -274,12 +291,58 @@ class FakeOpenWebUiServer {
         .toList();
   }
 
+  /// Mirrors `GET /api/v1/chats/search?text=` (`search_user_chats` ->
+  /// `get_chats_by_user_id_and_search_text`) for a phrase: the account's
+  /// own chats whose title or any message holds it (case-insensitive), in
+  /// `updated_at DESC, id` order, one page of [pageSize],
+  /// `ChatTitleIdResponse` shape (which says nothing of archiving). The
+  /// word `archived:true` lists archived chats only; without it (or with
+  /// `archived:false`) none are. The `tag:`, `folder:`, `pinned:` and
+  /// `shared:` filters and the word-by-word fallback are not ported.
+  List<Map<String, dynamic>> searchChats(String text) {
+    final words = text.trim().toLowerCase().split(RegExp(r'\s+'));
+    final archived = words.contains('archived:true');
+    final phrase = words
+        .where((word) => !word.startsWith('archived:'))
+        .join(' ');
+    bool holds(_ChatRecord c) {
+      if (c.title.toLowerCase().contains(phrase)) return true;
+      final messages = (c.chat['history'] as Map?)?['messages'];
+      if (messages is! Map) return false;
+      return messages.values.any(
+        (message) =>
+            message is Map &&
+            '${message['content'] ?? ''}'.toLowerCase().contains(phrase),
+      );
+    }
+
+    final records =
+        _chats.values
+            .where((c) => c.archived == archived && c.ownerId == null && holds(c))
+            .toList()
+          ..sort((a, b) {
+            final byUpdated = b.updatedAt.compareTo(a.updatedAt);
+            if (byUpdated != 0) return byUpdated;
+            return a.id.compareTo(b.id);
+          });
+    return [
+      for (final c in records.take(pageSize))
+        <String, dynamic>{
+          'id': c.id,
+          'title': c.title,
+          'updated_at': c.updatedAt,
+          'created_at': c.createdAt,
+          'last_read_at': c.lastReadAt,
+        },
+    ];
+  }
+
   /// Mirrors `POST /api/v1/chats/new`. The id is always server-generated.
   ///
   /// Throws [FakeOpenWebUiHttpException] (404) when [folderId] is non-null
   /// and not registered via [seedFolder], mirroring the route's
-  /// `Folders.get_folder_by_id_and_user_id` ownership check in
-  /// `routers/chats.py` (`create_new_chat`).
+  /// `has_folder_write_access` check in `routers/chats.py`
+  /// (`create_new_chat`).
   Map<String, dynamic> createChat(
     Map<String, dynamic> chatBlob, {
     String? folderId,
@@ -322,11 +385,128 @@ class FakeOpenWebUiServer {
 
     final incoming = _cleanNullBytes(_deepCopy(blob)) as Map<String, dynamic>;
     final merged = <String, dynamic>{...record.chat, ...incoming};
+    if (incoming.containsKey('history')) {
+      _keepUnfinishedAnswers(existing: record.chat, merged: merged);
+    }
+    return _store(record, merged);
+  }
+
+  /// [blob] saved into chat [id] by the server itself, as a running answer's
+  /// task saves its text: [updateChat] without its guard for unfinished
+  /// answers, which only a client's update meets.
+  Map<String, dynamic>? saveFromTask(String id, Map<String, dynamic> blob) {
+    final record = _chats[id];
+    if (record == null) return null;
+    final incoming = _cleanNullBytes(_deepCopy(blob)) as Map<String, dynamic>;
+    return _store(record, <String, dynamic>{...record.chat, ...incoming});
+  }
+
+  Map<String, dynamic> _store(_ChatRecord record, Map<String, dynamic> merged) {
     _rederiveContentFromOutput(existing: record.chat, merged: merged);
     record.chat = merged;
     record.title = _titleFromBlob(merged);
     record.updatedAt = _now();
     return _toChatResponse(record);
+  }
+
+  /// `update_chat_by_id`'s guard (`models/chats.py`, Open WebUI 0.13.2 and
+  /// 0.13.4): each assistant message it stores as not done (`done: false`),
+  /// or that the update sends as not done, keeps its stored copy whatever
+  /// the update sends. A running answer's own saves are left to its task.
+  static void _keepUnfinishedAnswers({
+    required Map<String, dynamic> existing,
+    required Map<String, dynamic> merged,
+  }) {
+    final storedHistory = existing['history'];
+    final storedMessages = storedHistory is Map
+        ? storedHistory['messages']
+        : null;
+    final mergedHistory = merged['history'];
+    if (storedMessages is! Map || mergedHistory is! Map) return;
+    final sentMessages = mergedHistory['messages'];
+    final messages = <String, dynamic>{
+      if (sentMessages is Map)
+        for (final entry in sentMessages.entries) '${entry.key}': entry.value,
+    };
+    for (final entry in storedMessages.entries) {
+      final stored = entry.value;
+      final sent = messages['${entry.key}'];
+      if (stored is Map &&
+          stored['role'] == 'assistant' &&
+          (stored['done'] == false || (sent is Map && sent['done'] == false))) {
+        messages['${entry.key}'] = _deepCopy(Map<String, dynamic>.from(stored));
+      }
+    }
+    merged['history'] = <String, dynamic>{
+      for (final entry in mergedHistory.entries) '${entry.key}': entry.value,
+      'messages': messages,
+    };
+  }
+
+  /// The tasks running in each chat, by chat id.
+  final Map<String, List<String>> _tasks = <String, List<String>>{};
+
+  /// The chats whose stop (`POST /api/tasks/chat/{id}/stop`) was asked, in
+  /// order.
+  final List<String> chatStops = <String>[];
+
+  /// Task [taskId] runs in chat [chatId], as an answer another device
+  /// started there does, until [endTask].
+  void runTask(String chatId, String taskId) =>
+      (_tasks[chatId] ??= <String>[]).add(taskId);
+
+  void endTask(String chatId, String taskId) {
+    final running = _tasks[chatId];
+    running?.remove(taskId);
+    if (running != null && running.isEmpty) _tasks.remove(chatId);
+  }
+
+  /// Mirrors `GET /api/tasks/chat/{id}`: the tasks running in [chatId].
+  List<String> getTaskIdsByChat(String chatId) =>
+      List<String>.of(_tasks[chatId] ?? const <String>[]);
+
+  /// Mirrors `POST /api/tasks/chat/{id}/stop` (`main.py`,
+  /// `stop_tasks_by_chat_id_endpoint`): each task running in [chatId] is
+  /// stopped. With none running, each of the user's assistant messages
+  /// stored as not done, on any branch, is marked done, keeping the text it
+  /// has stored, and without moving the chat's `updated_at`. A tool call it
+  /// waits on (`pending`, `queued` or `requires_approval`) is rejected.
+  void stopTasksByChat(String chatId) {
+    chatStops.add(chatId);
+    final running = _tasks.remove(chatId);
+    if (running != null && running.isNotEmpty) return;
+    final record = _chats[chatId];
+    final history = record?.chat['history'];
+    final messages = history is Map ? history['messages'] : null;
+    if (record == null || messages is! Map) return;
+    for (final message in messages.values) {
+      if (message is! Map ||
+          message['role'] != 'assistant' ||
+          message['done'] != false) {
+        continue;
+      }
+      // `message.get('user_id') or chat.user_id`: an empty id names no one.
+      final named = message['user_id'];
+      final author = named is String && named.isNotEmpty
+          ? named
+          : record.ownerId ?? userId;
+      if (author != userId) continue;
+      message['done'] = true;
+      final output = message['output'];
+      if (output is! List) continue;
+      for (final item in output) {
+        if (item is Map &&
+            item['type'] == 'function_call' &&
+            const {
+              'pending',
+              'queued',
+              'requires_approval',
+            }.contains(item['status'])) {
+          item['status'] = 'rejected';
+          item.remove('approved');
+        }
+      }
+    }
   }
 
   /// The `update_chat_by_id` route's output-to-content pass
@@ -376,6 +556,56 @@ class FakeOpenWebUiServer {
   /// (the vendored route raises 404), true after removal.
   bool deleteChat(String id) => _chats.remove(id) != null;
 
+  /// Mirrors `DELETE /api/v1/chats/{id}/messages/{messageId}`
+  /// (`delete_message_from_history`): the message and every reply under it
+  /// leave the chat's history, its parent stops naming it, and a current
+  /// message among them falls back to that parent. A message already gone
+  /// changes nothing. False when the chat does not exist.
+  bool deleteChatMessage(String chatId, String messageId) {
+    final record = _chats[chatId];
+    if (record == null) return false;
+    final history = record.chat['history'];
+    final messages = history is Map ? history['messages'] : null;
+    if (messages is! Map || messages[messageId] is! Map) return true;
+    final parentId = (messages[messageId] as Map)['parentId'];
+    final removed = <String>{};
+    void remove(String id) {
+      final message = messages.remove(id);
+      if (message is! Map) return;
+      removed.add(id);
+      for (final child in [...?(message['childrenIds'] as List?)]) {
+        remove(child.toString());
+      }
+    }
+
+    remove(messageId);
+    final parent = parentId == null ? null : messages[parentId];
+    if (parent is Map && parent['childrenIds'] is List) {
+      parent['childrenIds'] = [
+        for (final child in parent['childrenIds'] as List)
+          if (child != messageId) child,
+      ];
+    }
+    if (removed.contains((history as Map)['currentId'])) {
+      history['currentId'] = parentId;
+    }
+    record.updatedAt = _now();
+    return true;
+  }
+
+  /// Mirrors `GET /api/v1/chats/pinned` (`get_pinned_chats_by_user_id`): the
+  /// ids of pinned chats that are not archived.
+  List<String> getPinnedChatIds() => [
+    for (final record in _chats.values)
+      if (record.pinned && !record.archived && record.ownerId == null)
+        record.id,
+  ];
+
+  /// Mirrors `GET /api/v1/chats/archived/count`
+  /// (`count_archived_chats_by_user_id`).
+  int getArchivedChatCount() =>
+      _chats.values.where((c) => c.archived && c.ownerId == null).length;
+
   /// Mirrors `GET /api/v1/chats/{id}/pinned`
   /// (`get_pinned_status_by_id`): the chat's `pinned` flag; throws 401 when
   /// the chat is missing/unowned (the route raises
@@ -386,6 +616,38 @@ class FakeOpenWebUiServer {
       throw FakeOpenWebUiHttpException(401, 'Unauthorized');
     }
     return record.pinned;
+  }
+
+  /// Mirrors `POST /api/v1/chats/{id}/unread` (`mark_chat_unread_by_id`):
+  /// stores `last_read_at = 0`. False on a missing id (the route raises 404).
+  bool markChatUnread(String id) {
+    final record = _chats[id];
+    if (record == null) return false;
+    record.lastReadAt = 0;
+    return true;
+  }
+
+  /// Mirrors `POST /api/v1/chats/read` (`mark_chats_read_by_user_id`):
+  /// each of the account's own chats that is not archived read through its
+  /// own `updated_at`. Answers how many it read.
+  int markChatsRead() {
+    var read = 0;
+    for (final record in _chats.values) {
+      if (record.archived || record.ownerId != null) continue;
+      record.lastReadAt = record.updatedAt;
+      read++;
+    }
+    return read;
+  }
+
+  /// Mirrors the `last_read_at` chat socket event
+  /// (`update_chat_last_read_at_by_id`): stamps the chat read at the server
+  /// clock. False on a missing id.
+  bool markChatRead(String id) {
+    final record = _chats[id];
+    if (record == null) return false;
+    record.lastReadAt = _now();
+    return true;
   }
 
   /// Mirrors `POST /api/v1/chats/{id}/pin` (`pin_chat_by_id` ->
@@ -487,26 +749,43 @@ class FakeOpenWebUiServer {
     folder['updated_at'] = _now();
   }
 
+  /// Mirrors `POST /api/v1/folders/{id}/update/expanded`
+  /// (`update_folder_is_expanded_by_id_and_user_id`). No-op on a missing id.
+  void updateFolderExpanded(String id, bool isExpanded) {
+    final folder = _folders[id];
+    if (folder == null) return;
+    folder['is_expanded'] = isExpanded;
+    folder['updated_at'] = _now();
+  }
+
   /// Mirrors `DELETE /api/v1/folders/{id}?delete_contents=<flag>`
-  /// (`delete_folder_by_id`): removes the folder. When [deleteContents] is
-  /// true, contained chats are deleted; when false, they are re-parented to
-  /// root (`folder_id = null`). Returns false on a missing id.
+  /// (`delete_folder_by_id`): removes the folder and every subfolder under
+  /// it. When [deleteContents] is true, their chats are deleted; when false,
+  /// they are re-parented to root (`folder_id = null`). Returns false on a
+  /// missing id.
   bool deleteFolder(String id, {bool deleteContents = true}) {
     if (!_folders.containsKey(id)) return false;
-    for (final record in _chats.values) {
-      if (record.folderId == id) {
-        if (deleteContents) {
-          // Tombstone-by-removal happens after iteration to avoid mutating
-          // during traversal.
-        } else {
-          record.folderId = null;
+    final subtree = <String>{id};
+    var grew = true;
+    while (grew) {
+      grew = false;
+      for (final folder in _folders.values) {
+        final parent = folder['parent_id'];
+        if (parent is String &&
+            subtree.contains(parent) &&
+            subtree.add(folder['id'] as String)) {
+          grew = true;
         }
       }
     }
     if (deleteContents) {
-      _chats.removeWhere((_, record) => record.folderId == id);
+      _chats.removeWhere((_, record) => subtree.contains(record.folderId));
+    } else {
+      for (final record in _chats.values) {
+        if (subtree.contains(record.folderId)) record.folderId = null;
+      }
     }
-    _folders.remove(id);
+    _folders.removeWhere((folderId, _) => subtree.contains(folderId));
     return true;
   }
 
@@ -584,11 +863,19 @@ class FakeOpenWebUiServer {
     Map<String, dynamic>? data,
     Map<String, dynamic>? meta,
   }) {
+    if (notePagesEnabled && data != null && data.containsKey('pages')) {
+      // NoteForm's validator: a 422 before the route runs.
+      throw FakeOpenWebUiHttpException(422, 'Create pages using page operations');
+    }
     final now = _nowNoteNs();
     final record = _NoteRecord(
       id: _uuid.v4(),
       title: title,
-      data: data == null ? <String, dynamic>{} : _deepCopy(data),
+      data: data == null
+          ? <String, dynamic>{}
+          : notePagesEnabled
+          ? _normalizeNotePages(data, title)
+          : _deepCopy(data),
       meta: meta == null ? <String, dynamic>{} : _deepCopy(meta),
       createdAt: now,
       updatedAt: now,
@@ -602,9 +889,19 @@ class FakeOpenWebUiServer {
   /// are SHALLOW-MERGED (`{**existing, **incoming}`); `updated_at` is restamped
   /// from the note (ns) clock. Returns the updated `NoteModel`; null on a
   /// missing id (the route returns `None` -> a 404 surfaces as null).
+  ///
+  /// With [notePagesEnabled] it follows 0.12.5 instead: `pages`,
+  /// `pages_revision` and `files` in `data` are refused (400), `content` goes
+  /// to the page named by `page_id` (a 409 when it is missing on a note with
+  /// several pages, or names no page), and other `data` keys merge as before.
   Map<String, dynamic>? updateNote(String id, Map<String, dynamic> patch) {
     final record = _notes[id];
     if (record == null) return null;
+    if (notePagesEnabled) {
+      _applyPagedNoteUpdate(record, patch);
+      record.updatedAt = _nowNoteNs();
+      return _toNoteResponse(record);
+    }
     if (patch.containsKey('title')) {
       record.title = patch['title'] is String ? patch['title'] as String : '';
     }
@@ -641,6 +938,257 @@ class FakeOpenWebUiServer {
     return _toNoteResponse(record);
   }
 
+  /// The 0.12.5 `Notes.update_note_by_id` over [record]. Throws the
+  /// [FakeOpenWebUiHttpException] the route answers with, leaving [record]
+  /// unchanged.
+  void _applyPagedNoteUpdate(_NoteRecord record, Map<String, dynamic> patch) {
+    final Object? rawIncoming = patch['data'];
+    final Map<String, dynamic> incoming = rawIncoming is Map
+        ? _deepCopy(Map<String, dynamic>.from(rawIncoming))
+        : <String, dynamic>{};
+    if (incoming.containsKey('pages') ||
+        incoming.containsKey('pages_revision')) {
+      throw FakeOpenWebUiHttpException(
+        400,
+        'Use page operations instead of replacing all pages',
+      );
+    }
+    final String title = patch['title'] is String
+        ? patch['title'] as String
+        : record.title;
+    var data = _normalizeNotePages(record.data, record.title);
+    if (incoming.containsKey('content') ||
+        incoming.containsKey('versions') ||
+        incoming.containsKey('files')) {
+      if (incoming.containsKey('files')) {
+        throw FakeOpenWebUiHttpException(400, 'Attach files through page content');
+      }
+      final pages = (data['pages'] as List).cast<Map<String, dynamic>>();
+      final Object? pageId = patch['page_id'];
+      final Map<String, dynamic> page;
+      if (pageId is String) {
+        page = pages.firstWhere(
+          (p) => p['id'] == pageId,
+          orElse: () =>
+              throw FakeOpenWebUiHttpException(409, 'Page no longer exists'),
+        );
+      } else if (pages.length != 1) {
+        throw FakeOpenWebUiHttpException(
+          409,
+          'Select a page before editing this note',
+        );
+      } else {
+        page = pages.single;
+      }
+      if (incoming['content'] is Map) {
+        page['content'] = <String, dynamic>{
+          'json': null,
+          'html': '',
+          'md': '',
+          ...Map<String, dynamic>.from(incoming['content'] as Map),
+        };
+        page['revision'] = ((page['revision'] as int?) ?? 0) + 1;
+        page['generation'] = ((page['generation'] as int?) ?? 0) + 1;
+      }
+      if (incoming.containsKey('versions')) {
+        page['versions'] = incoming['versions'];
+      }
+    }
+    data = _normalizeNotePages(<String, dynamic>{
+      ...data,
+      for (final entry in incoming.entries)
+        if (!const {'content', 'versions', 'files'}.contains(entry.key))
+          entry.key: entry.value,
+    }, title);
+    record.data = data;
+    record.title = title;
+    if (patch.containsKey('meta')) {
+      final Object? meta = patch['meta'];
+      record.meta = <String, dynamic>{
+        ...record.meta,
+        if (meta is Map) ..._deepCopy(Map<String, dynamic>.from(meta)),
+      };
+    }
+  }
+
+  /// Dart port of 0.12.5 `normalize_pages` (`models/notes.py`), enough for
+  /// sync tests: a note without pages gets a `main` page holding its content,
+  /// an old `files` list is written into the main page as links, and
+  /// `content` becomes the one page's content, or every page under a heading
+  /// when there are several.
+  static Map<String, dynamic> _normalizeNotePages(
+    Map<String, dynamic> source,
+    String title,
+  ) {
+    final data = _deepCopy(source);
+    final Object? rawPages = data['pages'];
+    final List<Map<String, dynamic>> pages = rawPages is List && rawPages.isNotEmpty
+        ? [for (final p in rawPages) Map<String, dynamic>.from(p as Map)]
+        : <Map<String, dynamic>>[
+            <String, dynamic>{
+              'id': 'main',
+              'title': title.isEmpty ? 'Untitled' : title,
+              'content': data['content'] is Map
+                  ? Map<String, dynamic>.from(data['content'] as Map)
+                  : <String, dynamic>{'json': null, 'html': '', 'md': ''},
+              'versions': data['versions'] is List ? data['versions'] : <dynamic>[],
+              'revision': 0,
+              'generation': 0,
+            },
+          ];
+    for (final page in pages) {
+      if (page['id'] == 'main' && page['inherit_note_title'] != false) {
+        page['title'] = title.isEmpty ? 'Untitled' : title;
+      }
+    }
+    final Object? legacyFiles = data.remove('files');
+    if (legacyFiles is List && legacyFiles.isNotEmpty) {
+      // `migrate_page_files`: each file the content does not attach yet is
+      // added to its markdown, its HTML and its editor JSON.
+      final main = pages.first;
+      final content = Map<String, dynamic>.from(main['content'] as Map);
+      final attached = _contentFileIds(content).toSet();
+      var changed = false;
+      for (final file in legacyFiles.whereType<Map>()) {
+        final id = file['id'];
+        if (id is! String) continue;
+        if (file['type'] == 'image') {
+          // Images stay images: their `data://` references take the URL.
+          final url = file['url'];
+          if (url is String && url.isNotEmpty) {
+            for (final key in const ['md', 'html']) {
+              final text = content[key];
+              if (text is String && text.contains('data://$id')) {
+                content[key] = text.replaceAll('data://$id', url);
+                changed = true;
+              }
+            }
+          }
+          continue;
+        }
+        if (!attached.add(id)) continue;
+        final href = '/api/v1/files/$id/content';
+        final rawName = file['name'] is String ? file['name'] as String : id;
+        final md = content['md'] is String ? content['md'] as String : '';
+        final html = content['html'] is String && content['html'] != ''
+            ? content['html'] as String
+            : _markdownToHtml(md);
+        content['html'] =
+            '$html<div data-file-id="${_escapeHtml(id)}">'
+            '<a href="${_escapeHtml(href)}">${_escapeHtml(rawName)}</a></div>';
+        final name = rawName.replaceAll('[', '').replaceAll(']', '');
+        content['md'] = '$md\n\n[$name]($href)';
+        final json = content['json'];
+        if (json is Map) {
+          final nodes = [...(json['content'] as List? ?? const [])];
+          nodes.add({
+            'type': 'fileAttachment',
+            'attrs': {'id': id, 'name': rawName, 'size': file['size'] ?? 0},
+          });
+          content['json'] = {...json, 'content': nodes};
+        }
+        changed = true;
+      }
+      if (changed) {
+        main['content'] = content;
+        main['generation'] = ((main['generation'] as int?) ?? 0) + 1;
+      }
+    }
+    data.remove('versions');
+    data['pages'] = pages;
+    data.putIfAbsent('pages_revision', () => 0);
+    String mdOf(Map<String, dynamic> page) {
+      final content = page['content'];
+      final md = content is Map ? content['md'] : null;
+      return md is String ? md : '';
+    }
+
+    // `page_paths`: each page by the titles down to it.
+    final paths = <String, String>{};
+    for (final page in pages) {
+      final parent = paths[page['parent_id']];
+      paths[page['id'] as String] = parent == null
+          ? '${page['title']}'
+          : '$parent / ${page['title']}';
+    }
+    data['content'] = pages.length == 1
+        ? _deepCopy(Map<String, dynamic>.from(pages.single['content'] as Map))
+        : <String, dynamic>{
+            'json': null,
+            'md': [
+              for (final page in pages)
+                '## ${paths[page['id']]}\n\n${mdOf(page)}',
+            ].join('\n\n'),
+            'html': '',
+          };
+    data['search_text'] = [
+      for (final page in pages) '${paths[page['id']]}\n${mdOf(page)}',
+    ].join('\n\n');
+    return data;
+  }
+
+  /// The files note [id] attaches as a 0.12.5 server counts them
+  /// (`get_note_files`): over every page, the `fileAttachment` nodes of its
+  /// editor JSON when it has some, else the file links of its HTML, else of
+  /// its markdown. Empty for a missing note.
+  List<String> noteAttachedFileIds(String id) {
+    final record = _notes[id];
+    if (record == null) return const <String>[];
+    final data = _normalizeNotePages(record.data, record.title);
+    return [
+      for (final page in (data['pages'] as List).cast<Map>())
+        ..._contentFileIds(Map<String, dynamic>.from(page['content'] as Map)),
+    ];
+  }
+
+  /// `get_content_files`: editor JSON is authoritative when present; HTML,
+  /// or the markdown rendered as HTML, serves writers that send no JSON.
+  static List<String> _contentFileIds(Map<String, dynamic> content) {
+    final json = content['json'];
+    if (json is Map) {
+      final ids = <String>[];
+      void walk(Object? node) {
+        if (node is! Map) return;
+        if (node['type'] == 'fileAttachment') {
+          final attrs = node['attrs'];
+          final fileId = attrs is Map ? attrs['id'] : null;
+          if (fileId is String && !ids.contains(fileId)) ids.add(fileId);
+        }
+        for (final child in (node['content'] as List? ?? const [])) {
+          walk(child);
+        }
+      }
+
+      walk(json);
+      return ids;
+    }
+    final html = content['html'] is String && content['html'] != ''
+        ? content['html'] as String
+        : _markdownToHtml(
+            content['md'] is String ? content['md'] as String : '',
+          );
+    final ids = <String>[];
+    for (final match in RegExp(
+      r'''href\s*=\s*["']/api/v1/files/([\w-]+)/content["']''',
+    ).allMatches(html)) {
+      if (!ids.contains(match.group(1))) ids.add(match.group(1)!);
+    }
+    return ids;
+  }
+
+  static String _escapeHtml(String text) => text
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;');
+
+  /// Just enough of `markdown.markdown` for file links: each link (not an
+  /// image) becomes an anchor; code is not modelled.
+  static String _markdownToHtml(String md) => md.replaceAllMapped(
+    RegExp(r'(?<!!)\[([^\]\n]*)\]\(([^)\s]+)\)'),
+    (m) => '<a href="${m.group(2)}">${m.group(1)}</a>',
+  );
+
   /// `NoteUserResponse` list-item shape with `data` truncated to 1000 chars of
   /// `content.md` (`_truncate_note_data`).
   Map<String, dynamic> _toNoteListItem(_NoteRecord record) => <String, dynamic>{
@@ -664,7 +1212,10 @@ class FakeOpenWebUiServer {
     // A shared note names its creator, not the signed-in user.
     'user_id': record.extra['user_id'] ?? userId,
     'title': record.title,
-    'data': _deepCopy(record.data),
+    // 0.12.5 `_to_note_model` normalizes on every read, without saving.
+    'data': notePagesEnabled
+        ? _normalizeNotePages(record.data, record.title)
+        : _deepCopy(record.data),
     'meta': _deepCopy(record.meta),
     'is_pinned': record.pinned,
     'access_grants': record.extra['access_grants'] ?? <dynamic>[],
@@ -698,6 +1249,8 @@ class FakeOpenWebUiServer {
     String? folderId,
     bool pinned = false,
     bool archived = false,
+    int? lastReadAt,
+    String? ownerId,
   }) {
     if (folderId != null) {
       seedFolder(folderId);
@@ -712,6 +1265,8 @@ class FakeOpenWebUiServer {
       folderId: folderId,
       pinned: pinned,
       archived: archived,
+      lastReadAt: lastReadAt,
+      ownerId: ownerId,
     );
   }
 
@@ -851,7 +1406,7 @@ class FakeOpenWebUiServer {
   /// `ChatResponse` shape from the vendored `models/chats.py`.
   Map<String, dynamic> _toChatResponse(_ChatRecord record) => <String, dynamic>{
     'id': record.id,
-    'user_id': userId,
+    'user_id': record.ownerId ?? userId,
     'title': record.title,
     'chat': _deepCopy(record.chat),
     'updated_at': record.updatedAt,

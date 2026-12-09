@@ -2,6 +2,8 @@ import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'foldable_scope.dart';
+import 'system_bar_strip.dart';
 import 'adaptive_controls.dart';
 import 'platform_ui_capabilities.dart';
 
@@ -12,6 +14,7 @@ class AdaptiveAppBarAction {
     this.iosSymbol,
     this.icon,
     this.title,
+    this.semanticLabel,
     this.onPressed,
     this.spacerAfter = ToolbarSpacerType.none,
     this.prominent = false,
@@ -20,7 +23,12 @@ class AdaptiveAppBarAction {
 
   final String? iosSymbol;
   final IconData? icon;
+
+  /// Shown as the button's text in place of its icon.
   final String? title;
+
+  /// Names an icon-only action for assistive technology without showing it.
+  final String? semanticLabel;
 
   /// Null keeps the action visible while rendering it disabled.
   final VoidCallback? onPressed;
@@ -48,6 +56,7 @@ class AdaptiveAppBar {
     this.titleWidget,
     this.cupertinoNavigationBar,
     this.appBar,
+    this.stripActions,
   });
 
   final String? title;
@@ -60,6 +69,11 @@ class AdaptiveAppBar {
   final ObstructingPreferredSizeWidget? cupertinoNavigationBar;
   final PreferredSizeWidget? appBar;
 
+  /// The bar's buttons that iPhone Duo's system bar strip holds instead,
+  /// stacked down it by [AdaptiveScaffold]. Empty where the page does not
+  /// reach the strip; null for a bar that never moves its buttons there.
+  final List<Widget>? stripActions;
+
   AdaptiveAppBar copyWith({
     String? title,
     String? subtitle,
@@ -70,6 +84,7 @@ class AdaptiveAppBar {
     Widget? titleWidget,
     ObstructingPreferredSizeWidget? cupertinoNavigationBar,
     PreferredSizeWidget? appBar,
+    List<Widget>? stripActions,
   }) {
     return AdaptiveAppBar(
       title: title ?? this.title,
@@ -82,6 +97,7 @@ class AdaptiveAppBar {
       cupertinoNavigationBar:
           cupertinoNavigationBar ?? this.cupertinoNavigationBar,
       appBar: appBar ?? this.appBar,
+      stripActions: stripActions ?? this.stripActions,
     );
   }
 }
@@ -189,6 +205,7 @@ class AdaptiveScaffold extends StatelessWidget {
     this.endDrawerEnableOpenDragGesture = true,
     this.scaffoldKey,
     this.tabBarHidden = false,
+    this.backgroundColor,
   });
 
   final AdaptiveAppBar? appBar;
@@ -206,6 +223,11 @@ class AdaptiveScaffold extends StatelessWidget {
   final bool endDrawerEnableOpenDragGesture;
   final GlobalKey<ScaffoldState>? scaffoldKey;
   final bool tabBarHidden;
+
+  /// The page colour behind everything, including the strip the keyboard
+  /// covers. Without it the iOS keyboard's rounded corners show the default
+  /// scaffold colour around a differently coloured page.
+  final Color? backgroundColor;
 
   @override
   Widget build(BuildContext context) {
@@ -264,6 +286,19 @@ class AdaptiveScaffold extends StatelessWidget {
         ],
       );
     }
+    // A page whose buttons go down iPhone Duo's strip keeps its content
+    // beside the strip, as content keeps to the safe area beside iOS's own
+    // vertical bar.
+    if (appBar?.stripActions != null) {
+      final strip = systemBarStripEdgeOf(context);
+      content = SafeArea(
+        top: false,
+        bottom: false,
+        left: strip == SystemBarEdge.left,
+        right: strip == SystemBarEdge.right,
+        child: content,
+      );
+    }
     content = DefaultTextStyle(
       style: CupertinoTheme.of(context).textTheme.textStyle,
       child: content,
@@ -275,6 +310,7 @@ class AdaptiveScaffold extends StatelessWidget {
     content = Material(type: MaterialType.transparency, child: content);
 
     Widget page = CupertinoPageScaffold(
+      backgroundColor: backgroundColor,
       resizeToAvoidBottomInset: resizeToAvoidBottomInset ?? !useNativeTabBar,
       navigationBar: navigationBar,
       child: content,
@@ -291,6 +327,18 @@ class AdaptiveScaffold extends StatelessWidget {
         onEndDrawerChanged: onEndDrawerChanged,
         drawerEnableOpenDragGesture: drawerEnableOpenDragGesture,
         endDrawerEnableOpenDragGesture: endDrawerEnableOpenDragGesture,
+      );
+    }
+    // Over the whole page, so the keyboard shortening the body leaves the
+    // strip's buttons where they are. The same tree with or without them,
+    // so the page keeps its state as the strip comes and goes.
+    if (appBar?.stripActions case final stripActions?) {
+      page = Stack(
+        fit: StackFit.expand,
+        children: [
+          page,
+          Positioned.fill(child: SystemBarStripRail(children: stripActions)),
+        ],
       );
     }
     return page;
@@ -331,6 +379,18 @@ class AdaptiveScaffold extends StatelessWidget {
   }
 
   Widget _cupertinoAction(AdaptiveAppBarAction action, Color? fallbackTint) {
+    if (PlatformUiCapabilities.usesNativeIOS26 && action.title != null) {
+      return AdaptiveButton(
+        label: action.title!,
+        onPressed: action.onPressed,
+        color: action.tintColor ?? fallbackTint,
+        style: action.prominent
+            ? AdaptiveButtonStyle.prominentGlass
+            : AdaptiveButtonStyle.glass,
+        minSize: const Size(0, 36),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+      );
+    }
     if (PlatformUiCapabilities.usesNativeIOS26 &&
         action.iosSymbol != null &&
         action.title == null) {
@@ -353,7 +413,10 @@ class AdaptiveScaffold extends StatelessWidget {
       onPressed: action.onPressed,
       child: action.title != null
           ? Text(action.title!)
-          : Icon(action.icon ?? CupertinoIcons.circle),
+          : Icon(
+              action.icon ?? CupertinoIcons.circle,
+              semanticLabel: action.semanticLabel,
+            ),
     );
   }
 
@@ -375,6 +438,7 @@ class AdaptiveScaffold extends StatelessWidget {
                             )
                           : IconButton(
                               onPressed: action.onPressed,
+                              tooltip: action.semanticLabel,
                               icon: Icon(action.icon ?? Icons.circle),
                             ),
                     )
@@ -402,6 +466,7 @@ class AdaptiveScaffold extends StatelessWidget {
               ));
     return Scaffold(
       key: scaffoldKey,
+      backgroundColor: backgroundColor,
       appBar: materialAppBar,
       body: body,
       resizeToAvoidBottomInset: resizeToAvoidBottomInset,
@@ -466,6 +531,35 @@ CNTabBar buildAdaptiveNativeTabBar(
     onTap: navigation.onTap,
     tint: tint ?? navigation.selectedItemColor,
   );
+}
+
+/// A vertical tab bar, as iOS draws down iPhone Duo's system bar strip.
+class AdaptiveTabRail extends StatelessWidget {
+  const AdaptiveTabRail({
+    super.key,
+    required this.items,
+    required this.selectedIndex,
+    required this.onTap,
+    this.tint,
+  });
+
+  final List<AdaptiveNavigationDestination> items;
+  final int selectedIndex;
+  final ValueChanged<int> onTap;
+  final Color? tint;
+
+  /// The height of a rail of [count] items.
+  static double heightFor(int count) => CNTabRail.railHeight(count);
+
+  @override
+  Widget build(BuildContext context) {
+    return CNTabRail(
+      items: [for (final item in items) adaptiveNativeTabItem(item)],
+      currentIndex: selectedIndex,
+      onTap: onTap,
+      tint: tint,
+    );
+  }
 }
 
 CNTabBarItem adaptiveNativeTabItem(AdaptiveNavigationDestination item) {
@@ -695,6 +789,7 @@ class AdaptiveTooltip extends StatelessWidget {
   const AdaptiveTooltip({
     super.key,
     required this.message,
+    this.excludeFromSemantics,
     this.preferBelow = true,
     this.verticalOffset,
     this.padding,
@@ -708,6 +803,7 @@ class AdaptiveTooltip extends StatelessWidget {
   });
 
   final String message;
+  final bool? excludeFromSemantics;
   final bool preferBelow;
   final double? verticalOffset;
   final EdgeInsetsGeometry? padding;
@@ -722,6 +818,7 @@ class AdaptiveTooltip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Tooltip(
     message: message,
+    excludeFromSemantics: excludeFromSemantics,
     preferBelow: preferBelow,
     verticalOffset: verticalOffset,
     padding: padding,
@@ -740,6 +837,7 @@ class AdaptiveContextMenuAction {
     required this.title,
     required this.onPressed,
     this.icon,
+    this.iosSymbol,
     this.isDestructive = false,
     this.isDisabled = false,
   });
@@ -747,6 +845,7 @@ class AdaptiveContextMenuAction {
   final String title;
   final VoidCallback onPressed;
   final dynamic icon;
+  final String? iosSymbol;
   final bool isDestructive;
   final bool isDisabled;
 }
@@ -1002,4 +1101,17 @@ class _AdaptiveExpansionTileState extends State<AdaptiveExpansionTile> {
       ],
     );
   }
+}
+
+/// A layer that paints nothing, for a surface that draws its own background:
+/// text fields and switch ink inside it then draw on that surface instead of
+/// on the page beneath it.
+class AdaptiveTransparentLayer extends StatelessWidget {
+  const AdaptiveTransparentLayer({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Material(type: MaterialType.transparency, child: child);
 }

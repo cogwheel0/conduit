@@ -7,13 +7,21 @@ import '../../../core/services/haptic_service.dart';
 
 import 'package:conduit_core/services/settings_service.dart';
 
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show streamingContentProvider;
 import 'package:conduit_core/features/chat/providers/streaming_haptic_memory.dart';
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/markdown/renderer/markdown_style.dart';
 import 'conduit_streaming_orbit.dart';
+import 'thinking_status_label.dart';
+
+/// The running footer's row: the height of a reply's action row, so the
+/// settle swap between them is extent-neutral.
+const double kStreamingTurnFooterRowHeight = 44;
 
 class StreamingTurnFooter extends ConsumerStatefulWidget {
   const StreamingTurnFooter({
@@ -32,6 +40,7 @@ class StreamingTurnFooter extends ConsumerStatefulWidget {
 
 class _StreamingTurnFooterState extends ConsumerState<StreamingTurnFooter> {
   static const Duration _switchDuration = Duration(milliseconds: 200);
+  static const Duration _labelSwitchDuration = Duration(milliseconds: 160);
 
   bool _disableAnimations = false;
   bool _didTriggerRunningHaptic = false;
@@ -95,6 +104,17 @@ class _StreamingTurnFooterState extends ConsumerState<StreamingTurnFooter> {
         !hasQueuedCompletion &&
         shouldShowStreamingTurnFooter(message: widget.message);
     _syncRunningHaptic(shouldShow);
+    final hasStreamedContent = ref.watch(
+      streamingContentProvider.select(
+        (content) => content != null && content.trim().isNotEmpty,
+      ),
+    );
+    final showThinkingLabel =
+        shouldShow &&
+        assistantShowsThinkingLabel(
+          message: widget.message,
+          hasStreamedContent: hasStreamedContent,
+        );
 
     return AnimatedSwitcher(
       duration: _disableAnimations ? Duration.zero : _switchDuration,
@@ -122,15 +142,64 @@ class _StreamingTurnFooterState extends ConsumerState<StreamingTurnFooter> {
                     padding: EdgeInsets.only(
                       top: ConduitMarkdownStyle.fromTheme(context)
                           .paragraphSpacing,
-                      bottom: Spacing.xs,
                     ),
-                    child: RepaintBoundary(
-                      child: ConduitStreamingOrbit(
-                        size: 28,
-                        color: context.conduitTheme.textSecondary.withValues(
-                          alpha: 0.75,
-                        ),
-                        animate: !_disableAnimations,
+                    // As tall as the reply's action row (44 pt targets) that
+                    // replaces it at settle, with the orbit centred where those
+                    // glyphs will sit, so the swap moves nothing.
+                    child: SizedBox(
+                      height: kStreamingTurnFooterRowHeight,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          RepaintBoundary(
+                            child: ConduitStreamingOrbit(
+                              size: 28,
+                              color: context.conduitTheme.textSecondary
+                                  .withValues(alpha: 0.75),
+                              animate: !_disableAnimations,
+                            ),
+                          ),
+                          // Until the reply shows anything, the orbit alone is
+                          // too quiet for a wait of several seconds. The label
+                          // leaves as soon as text, a status, or a streamed
+                          // reasoning block (with its own "Thinking…") appears;
+                          // the orbit stays put, so nothing shifts.
+                          Flexible(
+                            child: AnimatedSwitcher(
+                              duration: _disableAnimations
+                                  ? Duration.zero
+                                  : _labelSwitchDuration,
+                              switchInCurve: Curves.easeOut,
+                              switchOutCurve: Curves.easeIn,
+                              layoutBuilder: (currentChild, previousChildren) =>
+                                  Stack(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    children: [
+                                      ...previousChildren,
+                                      ?currentChild,
+                                    ],
+                                  ),
+                              child: showThinkingLabel
+                                  ? Padding(
+                                      key: const ValueKey(
+                                        'streaming-turn-thinking-label',
+                                      ),
+                                      padding: const EdgeInsetsDirectional.only(
+                                        start: Spacing.xs,
+                                      ),
+                                      child: ThinkingStatusLabel(
+                                        startedAt: widget.message.timestamp,
+                                        animate: !_disableAnimations,
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(
+                                      key: ValueKey(
+                                        'streaming-turn-thinking-label-empty',
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

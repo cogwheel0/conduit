@@ -1,0 +1,33 @@
+{
+  "chats": [
+    {
+      "id": "chat-7c1f0b2a",
+      "title": "Rewriting the sync engine",
+      "updatedAtMs": 1758412800000,
+      "pinned": false,
+      "archived": false,
+      "tags": [],
+      "shared": false,
+      "readOnly": false,
+      "unread": false,
+      "onDevice": false,
+      "answering": false,
+      "awaitingApproval": false,
+      "menu": {
+        "share": false,
+        "duplicate": false,
+        "move": false,
+        "markUnread": false,
+        "generateTitle": false,
+        "export": false,
+        "tags": false
+      }
+    }
+  ],
+  "hasMore": true,
+  "archivedCount": 12,
+  "archivedVisible": false,
+  "folders": [],
+  "markAllRead": true,
+  "foldersEnabled": true
+}

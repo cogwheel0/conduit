@@ -41,7 +41,8 @@ abstract interface class VoiceModeInput {
   bool get prefersServerOnly;
 
   /// Whether the next listen will run the native on-device recognizer, which
-  /// can hand its capture over to the response wait instead of stopping it.
+  /// supports barge-in and (on iOS) hands its capture over to the response
+  /// wait instead of stopping it.
   bool get willUseNativeLocalStt;
 
   /// Whether the current listen runs the native on-device recognizer.
@@ -95,7 +96,7 @@ abstract interface class VoiceModeSpeech {
   Future<bool> initialize({
     String? deviceVoice,
     String? serverVoice,
-    double speechRate = 0.5,
+    double speed = 1.0,
     double pitch = 1.0,
     double volume = 1.0,
     TtsEngine engine = TtsEngine.device,
@@ -296,7 +297,7 @@ class SilentVoiceModeSpeech implements VoiceModeSpeech {
   Future<bool> initialize({
     String? deviceVoice,
     String? serverVoice,
-    double speechRate = 0.5,
+    double speed = 1.0,
     double pitch = 1.0,
     double volume = 1.0,
     TtsEngine engine = TtsEngine.device,

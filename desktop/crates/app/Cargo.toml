@@ -1,0 +1,140 @@
+[package]
+name = "conduit-desktop"
+description = "Conduit Desktop: the native macOS app over conduitd"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+
+[lib]
+name = "conduit_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "conduit-desktop"
+path = "src/main.rs"
+
+[dependencies]
+conduit-daemon = { path = "../daemon" }
+conduit-protocol = { path = "../protocol" }
+anyhow.workspace = true
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+futures = "0.3"
+conduit-components.workspace = true
+gpui-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+intl_pluralrules = "7"
+unic-langid = "0.9"
+url = "2"
+# Word and character steps in the note editor (GPUI Kit uses the same).
+unicode-segmentation = "1"
+log = "0.4"
+tokio = { version = "1.54", features = ["sync", "rt", "macros"] }
+base64 = "0.22"
+bytes = "1"
+# Frames for the dark-mode chart redraw (`views::chat::diagram`): the copy
+# GPUI decodes with.
+image = { version = "0.25", default-features = false }
+# The terminal's emulator (Apache-2.0; parser, grid, scrollback, selection,
+# search). Its PTY and event loop go unused: the shell is a socket.
+alacritty_terminal = { version = "=0.26.0", default-features = false }
+# Web views: SSO, Preview, embeds, diagrams, the terminal's port previews,
+# the Computer viewer and the call peer (exact pins: the versions they were
+# checked against). WKWebView on the Mac; WebView2 and WebKitGTK on Windows
+# and Linux, where the app builds none yet (their phase 2).
+gpui-webview = "=0.9.0"
+# The parser the text views use (through gpui-base), for the fenced blocks a
+# row shows (`diagrams::fenced_codes`); the same pinned version.
+markdown = "=1.0.0"
+wry = { package = "lb-wry", version = "=0.53.3" }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+# Dates in the app's language (views::dates; the Mac uses NSDateFormatter):
+# the same ICU4X release GPUI's segmenter comes from.
+icu_datetime = "2.4"
+icu_locale_core = "2.4"
+# The first day of a week, for the date picker's grid.
+icu_calendar = "2.4"
+
+[target.'cfg(windows)'.dependencies]
+# The display languages and the regional format (l10n::locale); the accent
+# colour and animation effects (shell::system_look); whether a URL scheme
+# has an app to open it (shell::open_url); the console of what started a
+# release build, for why a launch ended (lib.rs); WinSparkle.dll, loaded
+# from beside the app (updates::winsparkle).
+windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Console", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The desktop portal's accent colour and Reduce Motion (shell::system_look),
+# with the features GPUI uses.
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
+# The update notice (updates::notice): the signed feed over HTTPS, trusted
+# through the system's certificate store, with ring as the TLS provider and
+# for the feed's EdDSA signature.
+ureq = { version = "3.5", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
+ring = "0.17"
+roxmltree = "0.21"
+# Settings › About's notices in the desktop's plain-text app, as its file
+# manager picks one (shell::notices): the version wry's GTK already links;
+# 2.60 for the launch that reports a failed D-Bus activation.
+gio = { version = "0.18", features = ["v2_60"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSArray", "NSLocale", "NSError", "NSBundle", "NSDictionary", "NSValue", "NSAppleEventDescriptor", "NSAppleEventManager", "NSSet", "NSDate", "NSDateFormatter", "NSFormatter", "NSURL", "NSRange"] }
+objc2-app-kit = { workspace = true, features = ["NSAlert", "NSButton", "NSControl", "NSTextField", "NSActionCell", "NSCell", "NSDatePicker", "NSDatePickerCell", "NSPanel", "NSEvent", "NSRunningApplication", "NSSharingService", "NSSound", "NSWorkspace", "NSPasteboard", "block2"] }
+# The app's own script handler and UI delegate on wry's web views, and the
+# terminal's port previews and Computer viewer: Back/Forward state, and a
+# page loaded with the 127.0.0.1 origin mobile's viewer has (the version and
+# features wry already uses).
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKFrameInfo", "WKNavigation", "WKOpenPanelParameters", "WKScriptMessage", "WKScriptMessageHandler", "WKSecurityOrigin", "WKUIDelegate", "WKUserContentController", "WKWebView", "WKWebViewConfiguration"] }
+block2 = "0.6"
+raw-window-handle.workspace = true
+# The Mac extras: the menu-bar item and the Quick Ask hotkey (exact pins:
+# the versions they were checked against); answer notifications through
+# UNUserNotificationCenter.
+tray-icon = { version = "=0.26.1", default-features = false }
+global-hotkey = "=0.9.0"
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+
+# Launch at login (SMAppService.mainApp).
+objc2-service-management = { version = "0.3", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
+
+# A helper's output, read by its deadline (shell::open_url).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[features]
+# The test harness: the `--e2e` passes, the `--capture` screenshots,
+# `--probe` and the `--fixture` runs, with their modules. Dev and test
+# builds turn it on (crates/app/run.sh, perf.sh, hc-capture.sh, and
+# `cargo test` through the dev-dependency below); release bundles leave it
+# off (packaging/macos/bundle.sh), and a build without it refuses those
+# flags.
+harness = []
+
+[build-dependencies]
+# Placeholders keep the order the ARB declares them in, which is the order
+# of the generated accessors' parameters.
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+# The integration tests run the binary's fixtures, and some unit tests
+# build stores the fixtures' way: tests always build with the harness.
+conduit-desktop = { path = ".", features = ["harness"] }
+# The vendored mermaid's pin check (views/chat/preview.rs).
+sha2 = "0.10"
+# A fresh folder per test that writes files (prefs.rs).
+tempfile = "3"
+# The Linux update notice's feed checks run on every OS's tests: feeds
+# signed with keys made in the test (updates::feed).
+ring = "0.17"
+roxmltree = "0.21"
+
+[lints]
+workspace = true

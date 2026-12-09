@@ -27,7 +27,7 @@ final class _RiverpodHermesConnectionGateway
     final current = _ref.read(hermesConfigProvider);
     final live = _ref.read(hermesApiServiceProvider);
     return draft.connectionId == current.connectionId &&
-            hermesDesktopConnectionMatches(current, draft) &&
+            hermesDesktopClientServes(current, draft) &&
             live is HermesDesktopApiService
         ? live
         : null;
@@ -46,18 +46,16 @@ final class _RiverpodHermesConnectionGateway
     // tokens its client holds, so a client built from tokens another one has
     // since rotated (a probe, then a name lookup) cannot clear them. An
     // inactive connection's writer re-checks the stored connection at write
-    // time.
-    final HermesDesktopCredentialsWriter? writeCredentials;
-    if (draft.connectionId == null ||
-        draft.desktopCredentials?.nativeTokens == null) {
-      writeCredentials = null;
-    } else if (targetsActive) {
-      writeCredentials = hermesDesktopConnectionMatches(current, draft)
-          ? notifier.credentialsWriterFor(draft)
-          : null;
-    } else {
-      writeCredentials = notifier.credentialsWriterFor(draft);
-    }
+    // time. The client also takes turns renewing with the connection's other
+    // clients, the live one included: over another route the draft has a
+    // client of its own, which must not spend a refresh token the live one
+    // is spending.
+    final tokens =
+        draft.connectionId == null ||
+            draft.desktopCredentials?.nativeTokens == null ||
+            (targetsActive && !hermesDesktopConnectionMatches(current, draft))
+        ? null
+        : notifier.tokenAccessFor(draft);
     return HermesDesktopApiService(
       config: draft.copyWith(enabled: true),
       // Dashboard-cookie gateways answer only through the host's WebView
@@ -65,12 +63,16 @@ final class _RiverpodHermesConnectionGateway
       dashboardBridgeFactory: _ref.read(
         hostHermesDashboardBridgeFactoryProvider,
       ),
-      onCredentialsChanged: writeCredentials,
+      onCredentialsChanged: tokens?.write,
+      readStoredTokens: tokens?.read,
+      guardTokens: tokens?.guard,
     );
   }
 
   @override
   Future<bool> probe(HermesConfig draft) async {
+    // A probe sends the draft's credentials: never unencrypted unasked.
+    if (!draft.mayUsePlainHttp) throw const HermesPlainHttpConsentRequired();
     if (draft.mode != HermesBackendMode.desktopGateway) {
       return testHermesDraftConnection(draft);
     }
@@ -111,6 +113,7 @@ final class _RiverpodHermesConnectionGateway
   }
 
   Future<String?> _suggestDisplayName(HermesConfig draft) async {
+    if (!draft.mayUsePlainHttp) throw const HermesPlainHttpConsentRequired();
     if (draft.mode == HermesBackendMode.desktopGateway) {
       final live = _liveDesktopServiceFor(draft);
       if (live != null) {
@@ -153,6 +156,8 @@ final class _RiverpodHermesConnectionGateway
         desktopAuthKind: config.desktopAuthKind,
         desktopProfile: config.desktopProfile,
         allowSelfSignedCertificates: config.allowSelfSignedCertificates,
+        tailscaleRouting: config.tailscaleRouting,
+        plainHttpConsentOrigin: config.plainHttpConsentOrigin,
         apiKey: config.apiKey,
         sessionKey: config.sessionKey,
         desktopCredentials: config.desktopCredentials,
@@ -167,6 +172,8 @@ final class _RiverpodHermesConnectionGateway
       desktopAuthKind: config.desktopAuthKind,
       desktopProfile: config.desktopProfile,
       allowSelfSignedCertificates: config.allowSelfSignedCertificates,
+      tailscaleRouting: config.tailscaleRouting,
+      plainHttpConsentOrigin: config.plainHttpConsentOrigin,
       apiKeyChanged: draft.apiKeyChanged,
       apiKey: config.apiKey,
       sessionKeyChanged: draft.sessionKeyChanged,
@@ -218,6 +225,8 @@ final class _RiverpodHermesConnectionGateway
         desktopAuthKind: previousConfig.desktopAuthKind,
         desktopProfile: previousConfig.desktopProfile,
         allowSelfSignedCertificates: previousConfig.allowSelfSignedCertificates,
+        tailscaleRouting: previousConfig.tailscaleRouting,
+        plainHttpConsentOrigin: previousConfig.plainHttpConsentOrigin,
         apiKeyChanged: true,
         apiKey: previousConfig.apiKey,
         sessionKeyChanged: true,

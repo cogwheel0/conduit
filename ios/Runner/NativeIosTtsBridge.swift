@@ -80,15 +80,27 @@ final class NativeIosTtsBridge: NSObject, ConduitBridge, FlutterStreamHandler, A
     static let shared = NativeIosTtsBridge()
     private static let startAcknowledgementTimeout: TimeInterval = 2
 
-    private let synthesizer = AVSpeechSynthesizer()
+    private var _synthesizer: AVSpeechSynthesizer?
     private let pendingStarts = NativeIosTtsPendingStarts()
     private var methodChannel: FlutterMethodChannel?
+    /// Renders asked for and not yet answered, in the order asked; the first
+    /// is being written, and each starts when the one before it ends.
+    private var fileSyntheses: [(id: UUID, task: NativeIosTtsAudioFile)] = []
     private var eventSink: FlutterEventSink?
 
     private override init() {
         super.init()
-        synthesizer.usesApplicationAudioSession = true
-        synthesizer.delegate = self
+    }
+
+    private func requireSynthesizer() -> AVSpeechSynthesizer {
+        if let existing = _synthesizer {
+            return existing
+        }
+        let created = AVSpeechSynthesizer()
+        created.usesApplicationAudioSession = true
+        created.delegate = self
+        _synthesizer = created
+        return created
     }
 
     deinit {}
@@ -120,12 +132,40 @@ final class NativeIosTtsBridge: NSObject, ConduitBridge, FlutterStreamHandler, A
         return nil
     }
 
+    /// File synthesis requires nonempty text and waits for the renders asked
+    /// for before it. Returns a local path and durationMs, or a FlutterError
+    /// on failure.
     private func handle(call: FlutterMethodCall, result: @escaping FlutterResult) {
         switch call.method {
         case "isAvailable":
             result(true)
         case "getVoices":
             loadVoicesForPicker(result: result)
+        case "synthesize":
+            guard let arguments = call.arguments as? [String: Any],
+                  let text = arguments["text"] as? String, !text.isEmpty else {
+                result(FlutterError(code: "INVALID_TEXT", message: "Speech text is empty", details: nil))
+                return
+            }
+            let utterance = AVSpeechUtterance(string: text)
+            if let identifier = arguments["voiceIdentifier"] as? String {
+                utterance.voice = resolveVoice(identifier)
+            }
+            utterance.rate = Self.speechRate(from: arguments["rate"])
+            utterance.pitchMultiplier = Self.floatValue(arguments["pitch"], fallback: 1, min: 0.5, max: 2)
+            utterance.volume = Self.floatValue(arguments["volume"], fallback: 1, min: 0, max: 1)
+            let id = UUID()
+            let task = NativeIosTtsAudioFile(utterance: utterance) { [weak self] value in
+                result(value)
+                self?.endFileSynthesis(id)
+            }
+            fileSyntheses.append((id, task))
+            if fileSyntheses.count == 1 { task.start() }
+        case "cancelSynthesis":
+            let cancelled = fileSyntheses
+            fileSyntheses = []
+            cancelled.forEach { $0.task.cancel() }
+            result(true)
         case "speak":
             guard let arguments = call.arguments as? [String: Any],
                   let text = arguments["text"] as? String,
@@ -151,6 +191,7 @@ final class NativeIosTtsBridge: NSObject, ConduitBridge, FlutterStreamHandler, A
                 }
             }
 
+            let synthesizer = requireSynthesizer()
             if synthesizer.isSpeaking || synthesizer.isPaused {
                 resolveAllPendingStarts(started: false)
                 synthesizer.stopSpeaking(at: .immediate)
@@ -188,16 +229,16 @@ final class NativeIosTtsBridge: NSObject, ConduitBridge, FlutterStreamHandler, A
                         utteranceId,
                         started: false
                       ) else { return }
-                self.synthesizer.stopSpeaking(at: .immediate)
+                self._synthesizer?.stopSpeaking(at: .immediate)
             }
             synthesizer.speak(utterance)
         case "stop":
             resolveAllPendingStarts(started: false)
-            result(synthesizer.stopSpeaking(at: .immediate))
+            result(_synthesizer?.stopSpeaking(at: .immediate) ?? false)
         case "pause":
-            result(synthesizer.pauseSpeaking(at: .word))
+            result(_synthesizer?.pauseSpeaking(at: .word) ?? false)
         case "resume":
-            result(synthesizer.continueSpeaking())
+            result(_synthesizer?.continueSpeaking() ?? false)
         default:
             result(FlutterMethodNotImplemented)
         }
@@ -321,6 +362,12 @@ final class NativeIosTtsBridge: NSObject, ConduitBridge, FlutterStreamHandler, A
         }
     }
 
+    private func endFileSynthesis(_ id: UUID) {
+        let wasWriting = fileSyntheses.first?.id == id
+        fileSyntheses.removeAll { $0.id == id }
+        if wasWriting { fileSyntheses.first?.task.start() }
+    }
+
     private static func speechRate(from raw: Any?) -> Float {
         let requested = floatValue(
             raw,
@@ -402,5 +449,81 @@ final class NativeIosTtsBridge: NSObject, ConduitBridge, FlutterStreamHandler, A
             "start": characterRange.location,
             "end": characterRange.location + characterRange.length,
         ])
+    }
+}
+
+/// File synthesis is separate from live conversational speech. Generated
+/// buffers are written serially on the main queue.
+private final class NativeIosTtsAudioFile: NSObject, AVSpeechSynthesizerDelegate {
+    private let synthesizer = AVSpeechSynthesizer()
+    private let utterance: AVSpeechUtterance
+    private let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("conduit-speech-\(UUID().uuidString).caf")
+    private var completion: FlutterResult?
+    private var file: AVAudioFile?
+    private var seconds: Double = 0
+    private var timeout: DispatchWorkItem?
+
+    init(utterance: AVSpeechUtterance, completion: @escaping FlutterResult) {
+        self.utterance = utterance
+        self.completion = completion
+        super.init()
+        synthesizer.delegate = self
+    }
+
+    /// Starts file synthesis with a two-minute deadline; buffers are written on the main queue.
+    func start() {
+        let timeout = DispatchWorkItem { [weak self] in self?.cancel() }
+        self.timeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120, execute: timeout)
+        synthesizer.write(utterance) { [weak self] buffer in
+            guard let buffer = buffer as? AVAudioPCMBuffer else { return }
+            DispatchQueue.main.async { self?.append(buffer) }
+        }
+    }
+
+    /// Writes admitted buffers until the empty end marker; empty audio and write errors cancel.
+    private func append(_ buffer: AVAudioPCMBuffer) {
+        guard completion != nil else { return }
+        if buffer.frameLength == 0 {
+            if seconds > 0 {
+                finish(["path": url.path, "durationMs": seconds * 1000])
+            } else {
+                cancel()
+            }
+            return
+        }
+        do {
+            if file == nil {
+                file = try AVAudioFile(
+                    forWriting: url, settings: buffer.format.settings,
+                    commonFormat: buffer.format.commonFormat,
+                    interleaved: buffer.format.isInterleaved
+                )
+            }
+            try file?.write(from: buffer)
+            seconds += Double(buffer.frameLength) / buffer.format.sampleRate
+        } catch {
+            cancel()
+        }
+    }
+
+    func cancel() {
+        finish(FlutterError(code: "SYNTHESIS_FAILED", message: "Device speech could not be prepared", details: nil))
+        synthesizer.stopSpeaking(at: .immediate)
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        cancel()
+    }
+
+    /// Closes the file and delivers one result, retaining audio only on success.
+    private func finish(_ value: Any) {
+        guard let completion else { return }
+        self.completion = nil
+        timeout?.cancel()
+        file = nil
+        if value is FlutterError { try? FileManager.default.removeItem(at: url) }
+        completion(value)
     }
 }

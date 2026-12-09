@@ -175,17 +175,16 @@ Future<Set<String>> _scanUsedLocalizationKeys(Set<String> baseKeys) async {
   final used = <String>{};
 
   // Both front-ends consume the same catalog, so a key used only by the
-  // desktop UI must not be reported as unused.
-  final sourceRoots = <Directory>[
+  // desktop app must not be reported as unused.
+  final dartRoots = <Directory>[
     Directory('lib'),
     Directory('apps/desktop_ui/lib'),
   ].where((d) => d.existsSync()).toList();
 
-  // Read every source once. Walking and re-reading the tree for each of the
-  // few thousand keys took minutes.
-  final sources = <String>[];
+  final identifierPattern = RegExp(r'[A-Za-z_$][A-Za-z0-9_$]*');
+  final identifiers = <String>{};
   try {
-    for (final root in sourceRoots) {
+    for (final root in dartRoots) {
       await for (final entity in root.list(recursive: true)) {
         if (entity is! File) continue;
         if (!entity.path.endsWith('.dart')) continue;
@@ -196,9 +195,27 @@ Future<Set<String>> _scanUsedLocalizationKeys(Set<String> baseKeys) async {
         if (path.contains('desktop_ui/lib/src/l10n/')) continue;
 
         try {
-          sources.add(await entity.readAsString());
+          final content = await entity.readAsString();
+          for (final match in identifierPattern.allMatches(content)) {
+            identifiers.add(match[0]!);
+          }
         } catch (e) {
           // Skip files that can't be read
+          continue;
+        }
+      }
+    }
+    // The native desktop app calls ARB keys as snake_case Rust accessors.
+    final desktopRoot = Directory('desktop/crates/app/src');
+    if (desktopRoot.existsSync()) {
+      await for (final entity in desktopRoot.list(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.rs')) continue;
+        try {
+          final content = await entity.readAsString();
+          for (final match in identifierPattern.allMatches(content)) {
+            identifiers.add(match[0]!);
+          }
+        } catch (e) {
           continue;
         }
       }
@@ -207,20 +224,36 @@ Future<Set<String>> _scanUsedLocalizationKeys(Set<String> baseKeys) async {
     stderr.writeln('warning: failed to scan sources for keys: $e');
   }
 
-  // A key that appears as a whole identifier is certainly in the source;
-  // only the rest need the substring search.
-  final identifierPattern = RegExp(r'[A-Za-z_$][A-Za-z0-9_$]*');
-  final identifiers = <String>{
-    for (final content in sources)
-      for (final match in identifierPattern.allMatches(content)) match[0]!,
-  };
-
   for (final key in baseKeys) {
-    if (identifiers.contains(key) ||
-        sources.any((content) => content.contains(key))) {
+    if (identifiers.contains(key) || identifiers.contains(_toSnakeCase(key))) {
       used.add(key);
     }
   }
 
   return used;
+}
+
+String _toSnakeCase(String s) {
+  final out = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    final c = s.codeUnitAt(i);
+    final isUpper = c >= 0x41 && c <= 0x5A;
+    if (isUpper) {
+      final prev = i > 0 ? s.codeUnitAt(i - 1) : 0;
+      final next = i + 1 < s.length ? s.codeUnitAt(i + 1) : 0;
+      final prevLowerOrDigit =
+          (prev >= 0x61 && prev <= 0x7A) || (prev >= 0x30 && prev <= 0x39);
+      final prevUpper = prev >= 0x41 && prev <= 0x5A;
+      final nextLower = next >= 0x61 && next <= 0x7A;
+      if (i > 0 && (prevLowerOrDigit || (prevUpper && nextLower))) {
+        out.write('_');
+      }
+      out.writeCharCode(c + 32);
+    } else if ((c >= 0x61 && c <= 0x7A) || (c >= 0x30 && c <= 0x39)) {
+      out.writeCharCode(c);
+    } else {
+      out.write('_');
+    }
+  }
+  return out.toString();
 }

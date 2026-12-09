@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -63,6 +64,20 @@ class _ServerSelection extends Notifier<ServerConfig> {
 
   void set(ServerConfig server) => state = server;
 }
+
+/// An active account that can be none at all, as while Open WebUI is parked
+/// for another account backend.
+class _ParkableServerSelection extends Notifier<ServerConfig?> {
+  @override
+  ServerConfig? build() => _server;
+
+  void set(ServerConfig? server) => state = server;
+}
+
+final _parkableServerSelectionProvider =
+    NotifierProvider<_ParkableServerSelection, ServerConfig?>(
+      _ParkableServerSelection.new,
+    );
 
 class _ApiSelection extends Notifier<ApiService?> {
   @override
@@ -180,7 +195,10 @@ final class _GatedBackendConfigApi extends ApiService {
   int requestCount = 0;
 
   @override
-  Future<BackendConfig?> getBackendConfig({ApiAuthSnapshot? authSnapshot}) {
+  Future<BackendConfig?> getBackendConfig({
+    ApiAuthSnapshot? authSnapshot,
+    bool withAudio = true,
+  }) {
     requestCount += 1;
     if (!requestStarted.isCompleted) requestStarted.complete();
     return response.future;
@@ -334,7 +352,12 @@ Future<void> _seedChat(
           content: message,
           createdAt: 1,
           orderIndex: 0,
-          payload: '{}',
+          payload: jsonEncode(<String, dynamic>{
+            'id': '$id-message',
+            'role': 'assistant',
+            'content': message,
+            'timestamp': 1,
+          }),
         ),
       );
 }
@@ -525,7 +548,7 @@ final class _ThrowingActiveConversation extends ActiveConversationNotifier {
 
 final class _ThrowingActiveChatIds extends ActiveChatIds {
   @override
-  void setAll(Set<String> chatIds) {
+  void setAll(Set<String> chatIds, {int? since}) {
     throw StateError('active chat ids clear failed');
   }
 }
@@ -1998,6 +2021,62 @@ void main() {
       check(harness.container.read(openWebUiDatabaseAccessProvider))
           .equals(OpenWebUiDatabaseAccessPhase.open);
       check(harness.markerStore.read(_server.id)).isNotNull();
+    });
+
+    test('parking Open WebUI closes the account database and keeps it',
+        () async {
+      // What AuthStateManager.parkActiveAccount does: the barrier is told,
+      // then no account is active, then auth settles signed out.
+      final purged = <String>[];
+      final harness = await _harness(
+        activeServerOverride: activeServerProvider.overrideWith(
+          (ref) async => ref.watch(_parkableServerSelectionProvider),
+        ),
+        databasePurge: (serverId) async => purged.add(serverId),
+      );
+      final isolation = harness.container.read(
+        openWebUiAccountStorageIsolationProvider.notifier,
+      );
+      final selection = harness.container.read(
+        _parkableServerSelectionProvider.notifier,
+      );
+      Future<void> settle() async {
+        for (var i = 0; i < 5; i++) {
+          await Future<void>.delayed(Duration.zero);
+          await isolation.settled;
+        }
+      }
+
+      harness.auth.publish(
+        const AuthState(status: AuthStatus.loading, isLoading: true),
+      );
+      isolation.beginAccountSwitch();
+      selection.set(null);
+      harness.auth.publish(
+        const AuthState(status: AuthStatus.unauthenticated),
+      );
+      await settle();
+
+      check(harness.container.read(openWebUiDatabaseAccessProvider))
+          .equals(OpenWebUiDatabaseAccessPhase.bootstrap);
+      check(harness.container.read(appDatabaseProvider)).isNull();
+      check(purged).isEmpty();
+      check(harness.markerStore.read(_server.id)).isNotNull();
+
+      // Un-parked, the account opens with its data.
+      harness.auth.publish(
+        const AuthState(status: AuthStatus.loading, isLoading: true),
+      );
+      isolation.beginAccountSwitch();
+      selection.set(_server);
+      harness.auth.publish(_authenticated('token-a', _userA));
+      await settle();
+
+      check(harness.container.read(openWebUiDatabaseAccessProvider))
+          .equals(OpenWebUiDatabaseAccessPhase.open);
+      check(await openWebUiChatIds(harness.container))
+          .deepEquals(['account-a-chat']);
+      check(purged).isEmpty();
     });
 
     test(

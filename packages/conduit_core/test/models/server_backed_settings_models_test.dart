@@ -54,14 +54,15 @@ void main() {
       check(updated.pinnedModelIds).deepEquals(['new-model']);
     });
 
-    test('parses top-level notification preferences', () {
+    test('reads notification preferences where the web keeps them, under '
+        'ui, else the top-level copy earlier builds wrote', () {
       final settings = ServerUserSettings.fromJson({
+        'ui': {'notificationEnabled': false, 'notificationSoundAlways': true},
         'notificationEnabled': true,
         'notificationSound': false,
-        'notificationSoundAlways': true,
       });
 
-      check(settings.notificationEnabled).equals(true);
+      check(settings.notificationEnabled).equals(false);
       check(settings.notificationSound).equals(false);
       check(settings.notificationSoundAlways).equals(true);
     });
@@ -169,6 +170,16 @@ void main() {
       check(about.enableAudioOutput).equals(true);
       check(about.sttEngine).equals('openai');
       check(about.ttsEngine).equals('openai');
+      // Older than statuses: it does not say.
+      check(about.enableUserStatus).isNull();
+    });
+
+    test('reads whether accounts may set a status (Open WebUI 0.13)', () {
+      ServerAboutInfo about(Object? flag) => ServerAboutInfo.fromJson({
+        'features': {'enable_user_status': flag},
+      });
+      check(about(true).enableUserStatus).equals(true);
+      check(about(false).enableUserStatus).equals(false);
     });
   });
 

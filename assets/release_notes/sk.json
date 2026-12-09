@@ -224,6 +224,208 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.2.2",
+      "title": "Novinky",
+      "intro": "Ahoj! Open WebUI 0.12.4 funguje a odpovede môžeš zdieľať, chaty označiť ako neprečítané a videá v chate prehrať ťuknutím. Diktovanie cez server si nechá každé slovo, zdieľanie do Conduitu na iOS prinesie skutočný súbor a späť na Androide vedie na zoznam chatov.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.12.4: aplikácia funguje bez upozornenia na kompatibilitu a vetu rozdelenú pauzou v hovore v reálnom čase zodpovie len raz. Priečinky zostanú otvorené alebo zatvorené tak, ako si ich nechal, tu aj na webe. Označ chat ako neprečítaný zo zoznamu chatov a chaty označené ako neprečítané na webe sa tak zobrazia aj tu. Filtre nastavené, aby začínali zapnuté, sú v nových chatoch zapnuté, obrázky z nástrojov MCP sa načítajú, každý model ponúka voľbu úrovne uvažovania a funkcia môže navrhnúť presun chatu na iný model.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chaty: videá ukazujú kartu a načítajú sa, až keď ťukneš na Prehrať. „Zdieľať…“ v ponuke ⋯ pri odpovedi zdieľa jej text a Kopírovať aj Zdieľať berú verziu na obrazovke. Na iOS po podržaní dlhej správy zostanú Upraviť, Kopírovať a Odstrániť viditeľné a dlhá správa v kanáli už nevytlačí odpovede vo vlákne z obrazovky.",
+          "icon": "direct"
+        },
+        {
+          "text": "Zdieľanie a diktovanie: na iOS prídu snímky obrazovky, dokumenty zo Súborov a obrázky zo Safari ako skutočný súbor a chat sa ukáže, aj keď boli otvorené Nastavenia. Diktovanie cez server si nechá všetko, čo si povedal, do posledného slova, aj keď ťukneš na stop skoro alebo hovoríš dlhšie ako 90 sekúnd.",
+          "icon": "polish"
+        },
+        {
+          "text": "Android a účty: späť vedie na zoznam chatov a asistent otvorí pripravený nový chat a funguje aj po reštarte. Upravený server alebo pripojenie Hermes dostane názov podľa novej adresy a poskytovatelia Direct zostanú poruke vedľa Hermesu.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.0",
+      "title": "Novinky",
+      "intro": "Ahoj! Open WebUI 0.13 a 0.12.5 fungujú: aplikácie MCP sa otvárajú v chate, terminály sa aktualizujú naživo a ukazujú porty priamo v aplikácii a poznámky môžu mať strany. Vypočutie odpovede otvorí prehrávač, ktorý môžeš pozastaviť a pretáčať, neodoslané koncepty prežijú reštart a v nastaveniach Vzhľad čaká nový vysúvací bočný panel.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.13: aplikácia funguje bez upozornenia na kompatibilitu a dočasné chaty fungujú a odpovedajú aj po opätovnom pripojení. Aplikácia nástroja MCP sa otvorí priamo v chate a pred každým nástrojom, ktorý spustí, sa ťa opýta. Chaty čakajúce na schválenie nástroja ukazujú v zozname chatov zdvihnutú ruku. Nástroje v pracovnom priestore môžeš vypínať a zapínať a nahrávanie do znalostnej bázy dodržiava limity súborov servera a povie, prečo bol súbor odmietnutý; vlastník bázy si môže nastaviť vlastné Limity súborov. Webhooky uložené v 0.12 sa dajú znova upraviť.",
+          "icon": "direct"
+        },
+        {
+          "text": "Terminál: s Open WebUI 0.13 sa súbory a porty aktualizujú hneď, ako sa zmenia. Port sa otvorí na vlastnej stránke Conduitu so späť, dopredu, obnoviť a Otvoriť v prehliadači a odkazy na nej fungujú. Na iOS prejdú náhľady aj cez prihlasovaciu proxy pred Open WebUI.",
+          "icon": "direct"
+        },
+        {
+          "text": "Open WebUI 0.12.5: aplikácia funguje bez upozornenia na kompatibilitu. Model, ktorý v chate vyberieš, sa uloží s ním a zmena modelu zachová nástroje a filtre, ktoré si zapol alebo vypol. Odpovede prerušené reštartom servera už nevyzerajú, že sa stále píšu. Súbory, ktoré model ukáže, a obrázky, ktoré vytvorí cez Responses API, sa objavia v odpovedi a využitie počíta každý krok odpovede a upozorní, keď môžu byť čísla nižšie. Presun chatu do priečinka zachová jeho dátum a v zdieľanom chate je Zastaviť ponúknuté len pri tvojej vlastnej odpovedi.",
+          "icon": "direct"
+        },
+        {
+          "text": "Poznámky: s Open WebUI 0.12.5 môže mať poznámka niekoľko strán. Medzi nimi prepneš ťuknutím na názov strany pod nadpisom alebo na Strany v ponuke; úpravy sa uložia na stranu, kde práve si. Priložené súbory sa v texte ukážu ako karty a nová nahrávka sa vloží tam, kde je kurzor. Strany sa pridávajú, premenúvajú a presúvajú na webe.",
+          "icon": "direct"
+        },
+        {
+          "text": "Vysúvací bočný panel: zapni ho v nastaveniach Vzhľad. Chat sa odsunie nabok a ukáže históriu, so záložkami backendov dole vedľa Nový chat, a Poznámky, Terminál a Kanály sa otvoria namiesto chatu s tlačidlom späť. Na iOS sú ponuky, prepínače, dialógy, bannery, výber textu a lupa teraz systémové.",
+          "icon": "polish"
+        },
+        {
+          "text": "Počúvanie a koncepty: Vypočuť pri odpovedi otvorí prehrávač, ktorý vie pozastaviť, zastaviť a skočiť o 15 sekúnd späť alebo dopredu, s hlasmi servera aj zariadenia, a zoznam hlasov sa dá filtrovať podľa jazyka. Neodoslaný text a nahrávky zostanú po reštarte pri každom chate a obnovenú nahrávku môžeš prepísať na text, exportovať alebo zahodiť. Na iOS ukazuje uzamknutá obrazovka prebiehajúce nahrávanie s tlačidlom Stop.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chaty a nastavenia: Vygenerovať názov v ponuke chatu Open WebUI ho pomenuje podľa konverzácie. Akcie pod odpoveďou vyberieš a zoradíš v Akcie správ v nastaveniach Chat. V nastaveniach Vzhľad môžeš skryť tlačidlo Poznámky v poli správy a pozadie citácií. Ikona obláčika sa ukáže, keď sa odpoja živé aktualizácie chatu, s podrobnosťami a Skúsiť znova, a pri dlhých konceptoch zostanú tlačidlá poľa správy viditeľné.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.1",
+      "title": "Novinky",
+      "intro": "Ahoj! LibreChat prichádza ako beta: prihlás sa, chatuj s jeho modelmi a agentmi a jeho históriu máš na karte Chaty. Hermes 0.23 funguje a prináša Miestnosti, pripnuté a skryté chaty a panel Kontext a využitie. Open WebUI 0.13.3 ponúka programovacích agentov svojich terminálov ako modely a Počítač otvorí plochu terminálu z hlavičky chatu.",
+      "bullets": [
+        {
+          "text": "LibreChat (Beta): prihlás sa k serveru LibreChat e-mailom alebo cez LDAP, s dvojfázovým overením alebo cez jednotné prihlásenie a na stránke Účty medzi ním a Open WebUI prepínaj. Jeho chaty zaplnia kartu Chaty a dajú sa čítať aj offline. Vyberaj jeho špecifikácie modelov, agentov a modely, prikladaj súbory, zapínaj vyhľadávanie na webe, interpret kódu, vyhľadávanie v súboroch a MCP servery, odpovedaj na žiadosti o schválenie nástrojov a vkladaj jeho prompty cez /. Odpovede bežia ďalej, aj keď si v inom chate. Fungujú aj odkazy na zdieľanie, vetvenie, Duplikovať chat, hlasy servera a pamäte v nastaveniach Personalizácia.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes 0.23: chaty cez Desktop Gateway a API server fungujú a môžeš sa pripojiť k vlastnému listeneru Webapp na bráne. Schválenia a otázky sa znova zobrazujú a všetky otázky jedného ťahu prídu v jednom formulári. Chat začatý v inej aplikácii Hermes ponúkne Pokračovať v kópii, beh prerušený reštartom sa znova rozbehne a odpoveď na správu, ktorú Hermes uložil počas reštartu, sa objaví, hneď ako bude hotová. Conduit sa opýta, skôr než pripojenie pošle prihlasovacie údaje cez nešifrované HTTP a skôr než prepne na model, pri ktorom Hermes žiada tvoje potvrdenie.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Chaty Hermes: pripni, archivuj alebo skry chat, založ vetvu z ktorejkoľvek odpovede alebo vráť späť posledný ťah. Úprava alebo nové vygenerovanie v chate cez Desktop Gateway pokračuje v tej istej relácii aj s jej kontextom. Kontext a využitie ukáže zaplnenie kontextového okna a limity tvojho predplatného a vie chat zhustiť. Štítok nad poľom správy vypíše bežiacich podagentov a procesy, ktoré môžeš nasmerovať, zastaviť alebo ukončiť. Neúspešný ťah ukáže kartu, ktorá povie, čo sa pokazilo, a ponúkne opravu, upravené súbory sa zobrazia ako karta s rozdielmi, platené nástroje ukazujú svoju cenu a plán agenta zostáva nad poľom správy.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Miestnosti a úlohy Hermes: pripojenia cez Desktop Gateway dostanú Miestnosti, skupinové chaty s dvoma až šiestimi tvojimi botmi. Ich naplánované úlohy sa dajú zastaviť uprostred behu, v nastavení Zmeškané spustenia vyberieš, čo sa má stať, a pri položke Doručiť do zvolíš aplikácie na posielanie správ, Chaty s botmi a Skupinové chaty. Úlohy na API serveri sa dajú upravovať a úroveň uvažovania, ktorú vyberieš, sa tam teraz uplatní. MCP servery z katalógu si pri pridaní vypýtajú svoje kľúče a s viacerými pripojeniami prepínaš cez názov hore v bočnom paneli.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Open WebUI 0.13.2 a 0.13.3: aplikácia funguje bez upozornenia na kompatibilitu. Vyber v uloženom chate terminál a jeho programovací agenti, napríklad Codex a Claude Code, sa objavia vo výbere modelu pod Programovací agenti. Počítač v hlavičke chatu otvorí plochu alebo prehliadač terminálu na celú obrazovku: sleduj, kým beží odpoveď, alebo ťukni na Prevziať ovládanie a píš, klikaj a prehliadaj web. Vypneš ho v Nastavenia > Chat. Vyvolanie pamätí a zoznamy Skills, ktoré server skrýva, sa už nezobrazujú ako bloky nástrojov.",
+          "icon": "direct"
+        },
+        {
+          "text": "Direct: volania nástrojov sa už nezastavia po 8 kolách. Nové nastavenie Obrázky na požiadavku (predvolene 10) a rozpočet na dokumenty teraz platia pre každú požiadavku zvlášť, takže staršie prílohy sa vynechajú namiesto toho, aby zlyhal každý ďalší ťah. Limit kontextu, ktorý vyberieš pre lokálny model Ollama, sa odošle Ollame. Kroky premýšľania a nástrojov po opätovnom otvorení chatu zostanú, zaplnenie kontextu vo využití sa meria správne a servery, ktoré posielajú prázdne polia, už nerozbijú stream.",
+          "icon": "direct"
+        },
+        {
+          "text": "iOS: na iOS 26 sú ponuky, dialógy, panely a vyhľadávacie polia systémové a Nastavenia sú zoskupené ako v aplikácii Nastavenia. Hlas a predčítanie plávajú na sklenených ostrovčekoch: ťuknutím na časovú os pretočíš, môžeš skočiť o 15 sekúnd a sledovať zvýraznené slovo. Chaty a poznámky sú zoradené podľa dátumu, využitie odpovede sa otvorí v bubline so zaplnením kontextu, editor poznámok má dole panel nástrojov a stránky nastavení sa pri posúvaní pod lištou rozmazávajú.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chaty: dlhé chaty sa posúvajú bez poskakovania posuvníka, posuvník na Androide sa dá ťahať a chat zostane na mieste, keď vyťahuješ bočný panel. Bloky kódu zalamujú dlhé riadky, stĺpce tabuliek sa prispôsobia obsahu, návrhy ďalších otázok sa ukazujú ako celé riadky a odpoveď ukazuje Premýšľam… aj s časom čakania. Jedna rýchlosť teraz nastavuje hlasy z cloudu aj zo zariadenia, prihlásenie do nástenky Hermes už za klávesnicou nezostane prázdne a dvojité ťuknutie na profil už neotvorí Nastavenia dvakrát.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.2",
+      "title": "Novinky",
+      "intro": "Ahoj! Prichádzajú push upozornenia: hotové odpovede, správy v kanáloch a úlohy Hermes ti prídu do telefónu, aj keď je Conduit zatvorený, a šifruje ich tvoj vlastný server, takže ich cestou nikto neprečíta. Jednotné prihlásenie vie použiť prístupové kľúče cez systémový prehliadač, Open WebUI 0.13.4 funguje a každá stránka nastavení sa teraz otvára priamo v Nastaveniach.",
+      "bullets": [
+        {
+          "text": "Push upozornenia: zapneš ich v Nastavenia > Upozornenia > Push upozornenia. Na Open WebUI 0.11 a novšom nainštaluje správca raz open source funkciu Conduit Push tlačidlom Nastaviť, alebo môžeš použiť Požiadať správcu. Dostaneš hotové aj neúspešné odpovede, z Chatov začatých v Conduite alebo zo Všetkých mojich chatov, a správy v kanáloch. Každý účet ukazuje svoj stav, opravu jedným ťuknutím a skúšobné upozornenie a Android môže použiť Google alebo UnifiedPush. Ťuknutie otvorí správny účet a Pripomienky kalendára ohlásia tvoje udalosti z Open WebUI, aj keď je aplikácia zatvorená.",
+          "icon": "direct"
+        },
+        {
+          "text": "Prihlásenie: jednotné prihlásenie do Open WebUI môže bežať v systémovom prehliadači, takže fungujú prístupové kľúče aj bezpečnostné kľúče. Nastavíš ho v pokročilých nastaveniach pri pridávaní servera alebo na stránke servera v Účtoch. Potrebuje Open WebUI 0.8 alebo novší a klienta, ktorého pre Conduit zaregistruje tvoj správca, a relácia sa obnovuje sama. Prihlásenie teraz povie, keď server nie je dostupný alebo odpovedá príliš dlho, a na Androide Conduit dôveruje serveru, ktorého certifikát pochádza od certifikačnej autority, ktorú máš nainštalovanú.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: nainštaluj plugin Conduit jedným ťuknutím cez nástenku Hermes, alebo skopíruj jeho príkaz, a budeš dostávať push upozornenia o svojich odpovediach. Pri naplánovanej úlohe zapni Upozorniť ma a dozvieš sa, keď niečo doručí. Prihlásenie k Desktop Gateway ťa vráti do Conduitu a priebežne sa obnovuje. Vypni Zobrazovať naplánované spustenia v nastaveniach Hermes a behy úloh ti nezaplnia zoznam chatov. Fotky fungujú v novom chate hneď a Vrátiť poslednú výmenu správ, Znova vygenerovať a Upraviť fungujú aj po Ponechať aktuálny model.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Open WebUI 0.13.4: aplikácia funguje bez upozornenia na kompatibilitu a chaty už nezlyhávajú pri prísnych poskytovateľoch. Modely, nástroje a terminály, ktoré tvoje zariadenia ponúkajú cez Tether, sú označené a Osobné pripojenia povedia, čo sa tam presunulo. Programovací agenti ukazujú skutočné názvy svojich modelov a znova kladú svoje otázky, terminály vytvorené pre každý chat alebo model fungujú a vygenerované videá zostanú tak, ako ich server uložil. Pripnutia a archivácie urobené inde sa do Conduitu dostanú a správa odoslaná, kým beží odpoveď z iného zariadenia, na ňu počká namiesto prázdnej odpovede.",
+          "icon": "direct"
+        },
+        {
+          "text": "Reštarty servera a offline: keď sa Open WebUI zastaví uprostred odpovede, odpoveď sa ustáli aj s textom, Zastaviť ho ponechá a server dostane hotovú odpoveď, hneď ako sa vráti. Správa odoslaná medzitým sa ukáže ako čakajúca vo fronte, Zastaviť funguje aj pre bežné účty, kým odpoveď čaká na pripojenie, a server, ktorý zmizol, sa kontroluje každých 30 sekúnd namiesto každé 2 minúty. Servery, ktoré povoľujú len polling, streamujú odpovede naživo. Práve odoslaná správa už nezmizne, chat zmazaný hneď po odoslaní zostane zmazaný a hromadné mazanie na webe sa prejaví aj v aplikácii.",
+          "icon": "direct"
+        },
+        {
+          "text": "Nastavenia: každá stránka sa teraz otvára priamo v Nastaveniach, vrátane Pracovného priestoru, Hermes Agent, Priamych pripojení, Naplánovaných úloh, pamäte, webhookov a push upozornení, na iOS aj kalendára. Nastavenia na Androide majú rovnaké stránky, riadky aj poradie ako na iOS. Na iPade a tabletoch s Androidom ukazujú Nastavenia svoj zoznam vedľa otvorenej stránky, ako aplikácia Nastavenia na iPade. Obrazovky, ktoré v iných jazykoch ešte ukazovali angličtinu, napríklad Pracovný priestor, servery MCP a nastavenia Hermes, sú preložené.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chaty: pod # vyber Celá znalostná báza a pripojíš celú bázu. Prílohu teraz pošleš aj bez textu. Na Androide si obrázky zachovajú kvalitu a nestanú sa z nich rozmazané JPEGy. Zobrazovať názov modelu v poli správy v nastaveniach Chatu ukáže názov modelu v prázdnom poli správy. Ťuknuté návrhy nadväzujúcich otázok si ponechajú nástroje chatu, uložený chat s množstvom obrázkov sa odošle bez dlhého čakania, aplikácie MCP sa zobrazia v chate v plnej výške a zvuk a video, na ktoré nástroj odkáže na tvojom serveri, sa prehrajú v aplikácii. Priame chaty s OpenAI môžu používať nástroje spolu s úrovňou uvažovania.",
+          "icon": "polish"
+        },
+        {
+          "text": "Hlas a skratky: hlasy zariadenia na Androide hovoria rýchlosťou, ktorú zvolíš, od 0,25× do 2×, a predčítanie sa nezasekáva na dlhé pauzy. Na Androide už hovor cez reproduktor neprerušuje sám seba a tlačidlo reproduktora ukazuje, kade hovor naozaj ide. Na iOS hrajú odpovede v hovore normálnou hlasitosťou a Conduit už nie je v ponuke volania na karte kontaktu. Android dostáva dlaždice v Rýchlych nastaveniach pre nový chat a hlasový hovor a klávesnica na iPade alebo iPhone dostáva ⌘N, ⌘K, ⌘1 až ⌘5, ⌘, a Esc.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.3",
+      "title": "Novinky",
+      "intro": "Ahoj! Open WebUI 0.13.5 je podporované, zoznam chatov ukazuje chaty všetkých služieb, kým odpovedajú, a prečítaný chat zostane prečítaný aj na tvojich ďalších zariadeniach. Odpovede s kódom cez priame pripojenie sa teraz vypisujú plynulo a pribudlo množstvo menších opráv v synchronizácii, chatoch a Hermes.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.13.5: aplikácia funguje bez upozornenia na kompatibilitu a terminály, programovací agenti, naplánované úlohy aj predvolený stroj modelu ďalej fungujú. Chat v priečinku zviazanom so strojom beží na tomto stroji a výber terminálu to povie. Citácie číslované naprieč celou konverzáciou otvoria správny zdroj, aj ten z predchádzajúcej výmeny, a správa odoslaná, kým odpoveď ešte beží, na ňu počká namiesto toho, aby spustila druhú.",
+          "icon": "direct"
+        },
+        {
+          "text": "Zoznam chatov: chaty, na ktoré odpovedá LibreChat, priame pripojenie, model Apple alebo Hermes v Open WebUI, ukazujú, že odpovedajú, a pozastavený chat LibreChat ukazuje, že čaká na tvoje schválenie. Chat na obrazovke zostane prečítaný tu aj na tvojich ďalších zariadeniach, označenie chatu ako prečítaného alebo neprečítaného už na okamih neskočí späť, premenovanie chatu LibreChat ho už neoznačí ako neprečítaný a počet neprečítaných v kanáli rastie aj s vypnutými upozorneniami.",
+          "icon": "direct"
+        },
+        {
+          "text": "Synchronizácia: zmena hesla už nezmaže koncepty, nesynchronizované poznámky a neodoslané zmeny na tomto zariadení. Úprava poznámky urobená práve vtedy, keď skončila tvoja relácia, sa odošle po ďalšom prihlásení namiesto toho, aby zastavila synchronizáciu tej poznámky. Premenovanie chatu už nevráti uloženie, ktoré bolo na ceste, a živé aktualizácie sa po výpadku siete vrátia bez reštartu aplikácie. Správa službe, ku ktorej nie je aktívne prihlásenie alebo ktorá nie je nastavená, povie, čo urobiť, a koncept zostane.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chaty: Nový chat už nezastaví odpoveď, ktorú priame pripojenie, model Apple alebo Hermes ešte píše; dokončí sa vo svojom chate. Na karte Porovnať modely vytvorí Znova vygenerovať znova práve ten stĺpec s jeho vlastným modelom. Chaty z importov alebo iných aplikácií odpovedajú na tvoje správy a hneď ich ukážu, zmazaná prvá otázka zostane zmazaná a vrátenie poslednej výmeny v chate už nenechá prázdnu obrazovku. Vybraný priamy model alebo model Hermes zostane vybraný aj po prepnutí účtu Open WebUI.",
+          "icon": "polish"
+        },
+        {
+          "text": "Priame pripojenia: dlhá odpoveď s kódom sa vypisuje plynulo namiesto toho, aby zamrzla, kým nezdvojnásobí dĺžku. Modely, ktoré posielajú štruktúrované uvažovanie, napríklad Mistral Large 4, už nezlyhávajú a chyba overenia od poskytovateľa povie, ktoré pole odmietol. V priamych chatoch, chatoch Apple a Hermes zmizne odoslaný obsah z poľa správy hneď.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: chaty ukazujú názov, ktorý im dá brána, a sledujú premenovanie, a upozornenie na hotovú odpoveď použije tento názov, v chate s botom meno bota. Súbory pre model Hermes idú len do jeho vlastných chatov, takže nikdy neskončia na serveri Open WebUI. Od Hermes 0.23 sú aktívne chaty s botmi znova zvýraznené, a keď sa chat s botom nepodarí otvoriť, dozvieš sa prečo. Na Desktop Gateway si prompt so súborom ponechá svoj text aj štítok súboru a vrátenie jedinej výmeny v chate ho vyprázdni.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Jazyky a hlas: volania nástrojov v odpovediach a náhľady vloženého webového obsahu sú v tvojom jazyku namiesto angličtiny. Detekcia reči pri diktovaní a hlasových hovoroch robí na každý zvukový snímok oveľa menej práce, takže dlhé hovory spotrebujú menej pamäte.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.4",
+      "title": "Novinky",
+      "intro": "Ahoj! Open WebUI 0.14.0 je podporované. Odstránenie priečinka teraz zachová chaty a poznámky v ňom a odhlásenie z jedného účtu už neodhlási ostatné. Dlhé chaty Hermes sa otvárajú na najnovších správach, hlasové hovory majú tlačidlo Zastaviť hovorenie a aplikácia sa spúšťa rýchlejšie.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.14.0: aplikácia funguje bez upozornenia na kompatibilitu. Odpovede, Zastaviť, názvy, štítky a zoznamy úloh fungujú s novými cestami servera, naplánované úlohy sa dajú znova vytvárať a upravovať a odpoveď modelu v kanáli rastie, ako sa píše. Upozornenia na odpovede potrebujú najnovšiu funkciu Conduit Push, ktorú nastavenia push ponúknu tvojmu správcovi ako aktualizáciu. Odoberané kalendáre sú len na čítanie, ako určuje server.",
+          "icon": "direct"
+        },
+        {
+          "text": "Priečinky a zdieľanie: odstránenie priečinka z bočného panela teraz zachová chaty a poznámky v ňom, predtým sa odstránili aj na serveri. Chat napísaný v priečinku, ktorý bol odstránený pred odoslaním, dorazí na server mimo akéhokoľvek priečinka. Panel zdieľania otvorený z bočného panela ukáže existujúci odkaz chatu, takže Kopírovať odkaz ho už potichu neaktualizuje. Chaty Open WebUI majú v ponukách Duplikovať chat.",
+          "icon": "direct"
+        },
+        {
+          "text": "Účty a pamäť: odhlásenie najprv odstráni účet z tohto zariadenia, takže prepnutie účtu alebo pridanie servera medzitým už neodhlási tvoje ostatné účty a opustený účet zostane odhlásený. Pamäť sa riadi predvoleným nastavením servera, kým si nevyberieš sám, a stránka Pamäť povie, keď má server spomienky vypnuté, namiesto nekonečného načítavania. Účet LibreChat si nechá kartu Chaty, aj keď je nastavený aj Hermes.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: dlhé chaty sa otvárajú na najnovších správach, staršie načítaš cez Zobraziť staršie a chat s botom s dlhým posledným kolom sa otvorí bez dlhého čakania. Vyhľadávanie na karte Hermes teraz nájde chaty a povie, keď sa dajú prehľadávať len názvy. Odpoveď, ktorá skončí počas otvárania chatu, sa ukáže namiesto Premýšľam… so Zastaviť a nedostupná brána sa ohlási hneď. Pripojenie, ktoré sa prihlasuje cez dashboard, môže Prepnúť na Prihlásiť sa cez Hermes bez toho, aby sa muselo odstrániť.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Hlas: hovory majú tlačidlo Zastaviť hovorenie, keď asistent hovorí, a na Androide hovory s rozpoznávaním reči na serveri počúvajú aj po prvom kole. Skákať do reči je s rozpoznávaním reči na serveri vypnuté a vysvetľuje, že potrebuje rozpoznávanie v zariadení. Android pri každom hlase zariadenia ukáže V zariadení alebo Vyžaduje sieť a hovor povie, keď môže rozpoznávanie reči blokovať režim šetrenia energie.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chaty: aplikácia sa spúšťa rýchlejšie a dlhé odpovede potrebujú menej výpočtov počas streamovania aj na konci. Prompt, ktorý zdieľaš alebo pošleš zo Skratiek, sa dostane do nového chatu a neprepíše koncept iného chatu. Priame pripojenia čakajú až 30 minút, kým pomalý lokálny model začne odpovedať. Text v paneli uvažovania (Premýšľanie trvalo …) sa dá označiť a skopírovať. Na iPhone je panel príloh rovnako vysoký ako klávesnica a jeho riadky zostávajú čitateľné a na niektorých iPhonoch, napríklad 13 mini, už bočný panel nenecháva medzeru vedľa tvojho avatara. Na Androide tlačidlo profilu ďalej otvára Nastavenia.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

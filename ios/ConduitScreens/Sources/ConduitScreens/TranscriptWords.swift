@@ -1,0 +1,199 @@
+import ConduitProtocol
+import ConduitStrings
+import Foundation
+
+/// What the chat page's rows say, in the app's words: a block's one line,
+/// an error, a step-aside row's name.
+public struct TranscriptWords {
+  public let strings: ConduitStrings
+
+  public init(_ strings: ConduitStrings) { self.strings = strings }
+
+  /// The item that opens each message's words: a question's own item; an
+  /// answer's first chunk or Thinking row, or its header when it has
+  /// neither.
+  public static func leads(_ items: [TranscriptItem]) -> Set<String> {
+    var lead: [String: String] = [:]
+    var header: [String: String] = [:]
+    for item in items {
+      switch item.content {
+      case .question, .chunk, .thinking:
+        if lead[item.row] == nil { lead[item.row] = item.id }
+      case .header:
+        if header[item.row] == nil { header[item.row] = item.id }
+      default:
+        break
+      }
+    }
+    for (row, id) in header where lead[row] == nil { lead[row] = id }
+    return Set(lead.values)
+  }
+
+  /// What one item says to VoiceOver, its own element; nil for an item
+  /// that says nothing of its own (its words are another's, or it holds
+  /// only controls). A list recycles items, so each chunk says its own
+  /// prose: a message is heard from whatever of it is on screen. The lead
+  /// of an answer also says the model's name when the header shows; a
+  /// question is one element, with its held state.
+  public func spoken(
+    _ item: TranscriptItem, header: String?, leads: Bool, held: Bool,
+    notSent: NotSent? = nil, style: TranscriptMarkdown.Style
+  ) -> String? {
+    func named(_ words: String) -> String {
+      guard leads, let header, !header.isEmpty else { return words }
+      return words.isEmpty ? header : "\(header), \(words)"
+    }
+    switch item.content {
+    case .question(let text):
+      return [
+        strings.you, text, held ? strings.chatHeldMessageWaiting : "",
+        notSent.map(self.notSent) ?? "",
+      ]
+      .filter { !$0.isEmpty }.joined(separator: ", ")
+    case .chunk(let text, _):
+      return named(TranscriptMarkdown.plainText(TranscriptMarkdown.segments(text, style: style)))
+    case .thinking:
+      return named(strings.thinking)
+    case .header(let name):
+      return leads ? name : nil
+    default:
+      return nil
+    }
+  }
+
+  /// Why a question sent from the page did not go, in the app's words.
+  public func notSent(_ reason: NotSent) -> String {
+    "\(strings.nativeChatPageNotSent) · \(refusal(reason))"
+  }
+
+  /// Why a send or a Regenerate did not go, in the app's words.
+  /// What a refused edit says; nil when it says nothing (another chat
+  /// opened, or stopped). An edit never leaves for the standard page from
+  /// its refusal: it stays open with its words until the person cancels it
+  /// (the standard page edits in its own editor and would not get them).
+  public func editRefusal(_ reason: NotSent) -> String? {
+    switch reason {
+    case .chatClosed, .stopped: nil
+    case .notReady, .composerHolds: strings.nativeChatPageNotSent
+    default: refusal(reason)
+    }
+  }
+
+  public func refusal(_ reason: NotSent) -> String {
+    switch reason {
+    case .noModels: strings.noModelsAvailable
+    case .replyRunning: strings.chatDataControlsResponseRunning
+    case .libreChatTemporary: strings.libreChatTemporaryChatOff
+    case .notReady, .composerHolds, .chatClosed: strings.nativeChatPageStepAside
+    case .failed, .stopped: strings.errorMessage
+    }
+  }
+
+  /// A block's one-line row.
+  public func title(_ block: MessageBlockDto) -> String {
+    switch block.kind {
+    case .reasoning:
+      switch block.title {
+      case .thinking: return strings.thinking
+      case .thoughtFor: return strings.thoughtForDuration(duration: duration(max(block.durationSeconds ?? 0, 0)))
+      case .summary:
+        let summary = block.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return summary.isEmpty ? strings.thoughts : summary
+      case .thoughts, .unknown, nil:
+        return block.pending == true ? strings.thinking : strings.thoughts
+      }
+    case .toolCalls:
+      let calls = block.calls ?? []
+      let running = calls.contains { $0.pending || !$0.done }
+      if calls.count == 1, let call = calls.first {
+        let name = toolName(call)
+        if let label = call.label, !label.isEmpty { return label }
+        return running ? strings.toolCallRunning(name: name) : strings.toolCallUsed(name: name)
+      }
+      let names = calls.map(toolName).joined(separator: ", ")
+      return running
+        ? strings.markdownDetailsGroupPendingTitle(summary: names)
+        : strings.markdownDetailsGroupCompleteTitle(summary: names)
+    case .details:
+      let summary = block.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      return summary.isEmpty ? strings.markdownDetailsUntitled : summary
+    case .status:
+      if let summary = block.summary, !summary.isEmpty {
+        return block.pending == true
+          ? strings.markdownDetailsGroupPendingTitle(summary: summary)
+          : strings.markdownDetailsGroupCompleteTitle(summary: summary)
+      }
+      return block.statuses?.last?.description ?? ""
+    case .codeInterpreter: return strings.codeInterpreter
+    case .codeExecution:
+      let name = block.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      return name.isEmpty ? strings.codeExecutionTitle : name
+    case .error: return error(block)
+    default: return ""
+    }
+  }
+
+  /// A block's body when open and not markdown: plain text in a monospace
+  /// box.
+  public func body(_ block: MessageBlockDto) -> String {
+    switch block.kind {
+    case .toolCalls:
+      return (block.calls ?? []).map { call in
+        var lines = [toolName(call)]
+        if !call.arguments.isEmpty { lines.append("\(strings.toolCallInput): \(call.arguments)") }
+        if !call.result.isEmpty { lines.append("\(strings.output): \(call.result)") }
+        return lines.joined(separator: "\n")
+      }.joined(separator: "\n\n")
+    case .status:
+      return (block.statuses ?? []).map(\.description).joined(separator: "\n")
+    case .codeInterpreter, .codeExecution:
+      var parts = [block.code ?? ""]
+      if let output = block.output, !output.isEmpty { parts.append("\(strings.output):\n\(output)") }
+      if let error = block.error, !error.isEmpty { parts.append(error) }
+      return parts.filter { !$0.isEmpty }.joined(separator: "\n\n")
+    default:
+      return ""
+    }
+  }
+
+  /// What an error row says: the app's words for a failure the services
+  /// recognised (`MessageBlockDto.type`, from the core's
+  /// `assistantErrorWording`), else the error's own, else a fixed sentence.
+  public func error(_ block: MessageBlockDto) -> String {
+    switch block.type {
+    case "directToolsUnsupported": return strings.directModelToolsUnsupported
+    case "heldReplyStillRunning": return strings.heldReplyStillRunning
+    case "messageNotSent": return strings.channelSendError
+    case "tetherInterrupted": return strings.tetherRelayInterrupted
+    case "tetherUnavailable": return strings.tetherRelayUnavailable
+    case "tetherBusy": return strings.tetherRelayBusy
+    default:
+      let text = block.error?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      return text.isEmpty ? strings.errorMessage : text
+    }
+  }
+
+  /// A step-aside row's name.
+  public func aside(_ aside: TranscriptRow.Aside) -> String {
+    switch aside {
+    case .embeds: strings.embedPreviewTitle
+    case .comparison: strings.chatComparisonTabsLabel
+    case .changedFiles: strings.nativeChatPageChangedFiles
+    case .compaction: strings.hermesContextCompactSection
+    case .queued(let queued):
+      queued.failed
+        ? strings.chatQueuedFailedTitle
+        : queued.offline ? strings.chatQueuedOfflineTitle : strings.chatQueuedPendingTitle
+    }
+  }
+
+  private func toolName(_ call: ToolCallDto) -> String {
+    call.name.isEmpty ? strings.markdownDetailsGroupUnnamedTool : call.name
+  }
+
+  private func duration(_ seconds: Int) -> String {
+    seconds < 60
+      ? strings.thinkingElapsedSeconds(seconds: seconds)
+      : strings.thinkingElapsedMinutes(minutes: seconds / 60, seconds: String(seconds % 60))
+  }
+}

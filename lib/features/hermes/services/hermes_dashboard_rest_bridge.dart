@@ -3,6 +3,7 @@ import 'dart:collection';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_rest_session.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
@@ -39,6 +40,23 @@ final class HermesDashboardRestBridge implements HermesDashboardBridge {
 
   HermesDashboardRestBridge._(this._accessHeaders, this._session);
 
+  /// Signs [root]'s dashboard session out ([HermesDashboardSignOut]) from a
+  /// hidden page of its own, closed again after.
+  static Future<bool> signOutOf({
+    required Uri root,
+    required Map<String, String> accessHeaders,
+  }) async {
+    final bridge = HermesDashboardRestBridge(
+      root: root,
+      accessHeaders: accessHeaders,
+    );
+    try {
+      return await bridge.signOut();
+    } finally {
+      await bridge.close();
+    }
+  }
+
   final Map<String, String> _accessHeaders;
   final HermesDashboardRestSession _session;
 
@@ -47,19 +65,38 @@ final class HermesDashboardRestBridge implements HermesDashboardBridge {
     String method,
     Uri uri, {
     String? body,
+    bool urgent = false,
+    bool Function()? beforeSend,
   }) async {
-    // The headers reach the page through a script that must run before the
-    // page's own, so a device that cannot guarantee that (an Android WebView
-    // without document-start scripts, or iOS, which has no header support at
-    // all) never sends them.
+    await _requireHeaderSupport();
+    return _session.request(
+      method,
+      uri,
+      body: body,
+      urgent: urgent,
+      beforeSend: beforeSend,
+    );
+  }
+
+  /// Signs the dashboard's session out on the server
+  /// ([HermesDashboardRestSession.signOut]).
+  Future<bool> signOut() async {
+    await _requireHeaderSupport();
+    return _session.signOut();
+  }
+
+  /// The headers reach the page through a script that must run before the
+  /// page's own, so a device that cannot guarantee that (an Android WebView
+  /// without document-start scripts, or iOS, which has no header support at
+  /// all) never sends them.
+  Future<void> _requireHeaderSupport() async {
     if (_accessHeaders.isNotEmpty &&
         !await HermesDashboardWebViewPolicy.headersSupported(_accessHeaders)) {
-      throw StateError(
+      throw HermesDashboardUnavailable(
         'This WebView cannot add the gateway headers safely, so the Hermes '
         'dashboard is unavailable.',
       );
     }
-    return _session.request(method, uri, body: body);
   }
 
   @override
@@ -89,6 +126,9 @@ final class _HeadlessDashboardPage implements HermesDashboardPage {
         useShouldInterceptRequest: headers.isNotEmpty,
         useShouldOverrideUrlLoading: true,
       ),
+      // Android routes every web view through inbuilt Tailscale's proxy,
+      // this hidden one included.
+      onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
       // The main frame never leaves the dashboard's exact origin, and a
       // redirect within it keeps the access headers, which a plain redirect
       // would drop and the gateway would then refuse.

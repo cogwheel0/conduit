@@ -23,6 +23,9 @@ Future<ServerConfig?> activeServer(Ref ref) async {
   if (publishedConfigs.isEmpty) return null;
 
   final activeId = await storage.getActiveServerId();
+  // Parked for another account backend: no Open WebUI account is active
+  // until one is chosen by id, the only saved one included.
+  if (activeId == null && storage.isOpenWebUiParked) return null;
 
   ServerConfig? fallback;
   for (final config in publishedConfigs) {
@@ -117,6 +120,20 @@ final openWebUiAccountsProvider = FutureProvider<List<OpenWebUiAccountEntry>>((
   ];
 });
 
+/// The browser sign-in settings of the server [config]'s account is on, or
+/// joins when saved (see [OptimizedStorageService.browserSignInConfigFor]).
+/// Re-read with [serverConfigsProvider]: invalidate that after
+/// [OptimizedStorageService.setServerBrowserSignIn].
+final browserSignInConfigProvider =
+    FutureProvider.family<BrowserSignInConfig?, ServerConfig>((
+      ref,
+      config,
+    ) async {
+      await ref.watch(serverConfigsProvider.future);
+      final storage = ref.watch(optimizedStorageServiceProvider);
+      return storage.browserSignInConfigFor(config);
+    });
+
 final serverConnectionStateProvider = Provider<bool>((ref) {
   final activeServer = ref.watch(activeServerProvider);
   return activeServer.maybeWhen(
@@ -160,6 +177,146 @@ final serverIncompatibleProvider = Provider<bool>((ref) {
   return ServerVersionCompat.isUnsupported(config.version);
 });
 
+/// Whether the active Open WebUI server can mark a chat unread.
+///
+/// Fails open on the same terms as [serverIncompatibleProvider]: the action is
+/// hidden only when a config confirmed to belong to the active server reports
+/// a version older than [ServerVersionCompat.markChatUnreadVersion].
+final chatMarkUnreadSupportedProvider = Provider<bool>((ref) {
+  final activeId = ref.watch(activeServerProvider).asData?.value?.id;
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  if (activeId == null || config == null) return true;
+  if (config.serverId != activeId) return true;
+  return ServerVersionCompat.isAtLeast(
+    config.version,
+    ServerVersionCompat.markChatUnreadVersion,
+  );
+});
+
+/// Whether the active Open WebUI server can continue a stored answer
+/// (Continue Response), on the same fail-open terms as
+/// [chatMarkUnreadSupportedProvider].
+final continueResponseSupportedProvider = Provider<bool>((ref) {
+  final activeId = ref.watch(activeServerProvider).asData?.value?.id;
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  if (activeId == null || config == null) return true;
+  if (config.serverId != activeId) return true;
+  return ServerVersionCompat.isAtLeast(
+    config.version,
+    ServerVersionCompat.continueResponseVersion,
+  );
+});
+
+/// Whether the active Open WebUI server compacts long chats on request
+/// (`features.enable_context_compaction`), as its web client offers Compact
+/// only then. Off until the server's config says so.
+final contextCompactionEnabledProvider = Provider<bool>((ref) {
+  final activeId = ref.watch(activeServerProvider).asData?.value?.id;
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  if (activeId == null || config == null || config.serverId != activeId) {
+    return false;
+  }
+  return config.enableContextCompaction == true;
+});
+
+/// Whether the active Open WebUI server stores notes as pages, with their
+/// attachments as links in the page content (0.12.5 and later).
+///
+/// Null until a config confirmed to belong to the active server reports a
+/// version it can read: a note save must then find out from the server,
+/// rather than guess either way.
+final notePagesServerProvider = Provider<bool?>((ref) {
+  final activeId = ref.watch(activeServerProvider).asData?.value?.id;
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  if (activeId == null || config == null) return null;
+  if (config.serverId != activeId) return null;
+  return ServerVersionCompat.knownAtLeast(
+    config.version,
+    ServerVersionCompat.notePagesVersion,
+  );
+});
+
+/// Whether the active Open WebUI server ties a temporary chat to the socket
+/// session that started it (0.13.0 and later), so that such a chat cannot be
+/// sent without a connected socket.
+///
+/// False until a config confirmed to belong to the active server reports such
+/// a version: an older server answers a temporary chat over HTTP instead.
+final temporaryChatNeedsSocketProvider = Provider<bool>((ref) {
+  final activeId = ref.watch(activeServerProvider).asData?.value?.id;
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  if (activeId == null || config == null) return false;
+  if (config.serverId != activeId) return false;
+  return ServerVersionCompat.knownAtLeast(
+        config.version,
+        ServerVersionCompat.temporaryChatSessionVersion,
+      ) ==
+      true;
+});
+
+/// Whether the active Open WebUI server lets a knowledge base's owner set
+/// file limits of its own (0.13.0 and later). False until a config confirmed
+/// to belong to the active server reports such a version.
+final knowledgeLimitsSupportedProvider = Provider<bool>((ref) {
+  final activeId = ref.watch(activeServerProvider).asData?.value?.id;
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  if (activeId == null || config == null) return false;
+  if (config.serverId != activeId) return false;
+  return ServerVersionCompat.knownAtLeast(
+        config.version,
+        ServerVersionCompat.knowledgeLimitsVersion,
+      ) ==
+      true;
+});
+
+/// Whether the active Open WebUI server relays its terminals' events socket
+/// and browser sessions (0.13.0 and later). False until a config confirmed to
+/// belong to the active server reports such a version: an older server has
+/// neither route, so its terminals refresh on demand and preview ports
+/// through the plain port proxy.
+final systemTerminalLiveFeaturesProvider = Provider<bool>((ref) {
+  final activeId = ref.watch(activeServerProvider).asData?.value?.id;
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  if (activeId == null || config == null) return false;
+  if (config.serverId != activeId) return false;
+  return ServerVersionCompat.knownAtLeast(
+        config.version,
+        ServerVersionCompat.terminalLiveFeaturesVersion,
+      ) ==
+      true;
+});
+
+/// Whether the active Open WebUI server offers the coding agents on its
+/// terminals as models (0.13.1 and later). False until a config confirmed to
+/// belong to the active server reports such a version: an older server lists
+/// no agents, so asking it would only fetch the model list twice.
+final terminalAgentsSupportedProvider = Provider<bool>((ref) {
+  final activeId = ref.watch(activeServerProvider).asData?.value?.id;
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  if (activeId == null || config == null) return false;
+  if (config.serverId != activeId) return false;
+  return ServerVersionCompat.knownAtLeast(
+        config.version,
+        ServerVersionCompat.terminalAgentsVersion,
+      ) ==
+      true;
+});
+
+/// Whether the active Open WebUI server runs a coding agent as a scheduled
+/// task (0.13.3 and later). False until a config confirmed to belong to the
+/// active server reports such a version.
+final automationAgentsSupportedProvider = Provider<bool>((ref) {
+  final activeId = ref.watch(activeServerProvider).asData?.value?.id;
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  if (activeId == null || config == null) return false;
+  if (config.serverId != activeId) return false;
+  return ServerVersionCompat.knownAtLeast(
+        config.version,
+        ServerVersionCompat.automationAgentsVersion,
+      ) ==
+      true;
+});
+
 @Riverpod(keepAlive: true)
 class BackendConfigNotifier extends _$BackendConfigNotifier {
   // AsyncNotifier instances survive dependency-triggered rebuilds. This must
@@ -177,10 +334,33 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     ref.watch(openWebUiDatabaseAccessProvider);
     ref.watch(openWebUiCertifiedDatabaseServerProvider);
     ref.watch(activeServerProvider);
-    ref.watch(apiServiceProvider);
+    final api = ref.watch(apiServiceProvider);
     final cached = await _storage.getLocalBackendConfig();
     if (ref.mounted) {
-      unawaited(_refreshBackendConfig());
+      // The saved answer tells a send the server's memory default before
+      // the refresh below answers, or when it fails.
+      if (cached != null &&
+          api != null &&
+          cached.serverId == api.serverConfig.id) {
+        api.seedMemoryDefault(cached);
+      }
+      // The cached config answers now; the refresh behind it may fail (a
+      // server switch whose stored configs cannot be read, a storage write)
+      // with nobody waiting on it, so it is logged rather than left to
+      // escape. `refresh()` callers still get their error.
+      unawaited(
+        _refreshBackendConfig().catchError((
+          Object error,
+          StackTrace stackTrace,
+        ) {
+          DebugLogger.error(
+            'refresh-failed',
+            scope: 'settings/backend-config',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }),
+      );
     }
     return cached;
   }
@@ -266,12 +446,22 @@ Future<_OwnedBackendConfig?> _loadBackendConfig(Ref ref) async {
       if (forcedMode != null) {
         final settings = ref.read(appSettingsProvider);
         if (settings.socketTransportMode != forcedMode) {
-          Future.microtask(() {
-            if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
-            ref
-                .read(appSettingsProvider.notifier)
-                .setSocketTransportMode(forcedMode);
-          });
+          unawaited(
+            Future<void>.microtask(() async {
+              if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
+              await ref
+                  .read(appSettingsProvider.notifier)
+                  .setSocketTransportMode(forcedMode);
+            }).catchError((Object error, StackTrace stackTrace) {
+              // A preferences write refused while signing out, say.
+              DebugLogger.error(
+                'transport-mode-save-failed',
+                scope: 'settings/backend-config',
+                error: error,
+                stackTrace: stackTrace,
+              );
+            }),
+          );
         }
       }
     }
@@ -325,6 +515,17 @@ final socketTransportOptionsProvider = Provider<SocketTransportAvailability>((
 /// from a still-unsanitized ServerConfig, reattach its Cookie header, or let
 /// bootstrap restore a surviving bearer/credential. The marker remains set
 /// until cleanup or a durable session commit establishes a new owner.
+///
+/// A sign-out of one account sets it and clears it inside the single hold of
+/// storage's auth lock in which it clears that account's session and waits
+/// for the WebView purge, before the server is told
+/// (`OptimizedStorageService.signOutSession`). The crash recovery below reads
+/// it only after taking that lock, so a refresh never sees it mid-sign-out.
+/// It is left set when a process died in that hold, or when the sign-out
+/// could not finish: then every saved sign-in is cleared (in the same hold,
+/// or by the next refresh or start), as a failed sign-out always has.
+/// Signing out of every account (Reset) sets it before asking the servers
+/// and wipes everything.
 @Riverpod(keepAlive: true)
 final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
   Future<void> _writeTail = Future<void>.value();

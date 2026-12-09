@@ -1,0 +1,253 @@
+import ConduitStrings
+import Foundation
+
+/// What Flutter tells the native chat page of the app's open chat: what its
+/// own top bar works out, and how the page looks.
+public struct ChatPageFacts: Equatable, Sendable {
+  /// An item of the More menu, as Flutter's top bar lists it.
+  public struct MoreItem: Equatable, Sendable {
+    public var label: String
+    /// An SF Symbol name.
+    public var symbol: String?
+    public var destructive: Bool
+    public var enabled: Bool
+
+    public init(label: String, symbol: String? = nil, destructive: Bool = false, enabled: Bool = true) {
+      self.label = label
+      self.symbol = symbol
+      self.destructive = destructive
+      self.enabled = enabled
+    }
+  }
+
+  /// Nil on a new chat.
+  public var chatId: String?
+  /// Nil while the chat has none.
+  public var title: String?
+  /// The model pill's label.
+  public var model: String
+  public var showsModel: Bool
+  public var readOnly: Bool
+  public var temporary: Bool
+  public var hermes: Bool
+  /// An answer is streaming.
+  public var answering: Bool
+  public var moreItems: [MoreItem]
+  /// Names the menu `moreItems` lists: a pick is handed back with it.
+  public var moreRevision: Int
+  public var rightToLeft: Bool
+  public var languageTag: String?
+  /// ARGB.
+  public var pageColor: UInt32
+  public var pageTextColor: UInt32
+  /// What Flutter's composer holds for `draftChatId` (nil: a new chat),
+  /// and the last of the page's own edits it has taken (`SharedDraft`).
+  public var draft: String
+  public var draftChatId: String?
+  public var draftRead: DraftRead
+  public var draftRevision: Int
+  /// What Flutter's composer knows of `draftChatId`'s draft.
+  public enum DraftRead: Equatable, Sendable {
+    /// Nothing told yet for the chat shown: its saved draft may still be
+    /// read, and would replace what is typed before.
+    case unknown
+    /// Its saved draft was read: `draft` is it.
+    case read
+    /// Its read failed: the field is the person's own; a stored draft may
+    /// still exist.
+    case unread
+  }
+  /// Return on a hardware keyboard sends.
+  public var sendOnEnter: Bool
+  /// Answers can be regenerated and questions edited: not a coding
+  /// agent's chat.
+  public var regenerates: Bool
+  /// Messages can be deleted here: not a LibreChat chat's.
+  public var deletes: Bool
+  /// The answer actions the person put inline, in order; nil for the
+  /// automatic layout.
+  public var inlineActions: [String]?
+  /// The answer the app reads aloud, and how.
+  public var readAloudMessageId: String?
+  public var readAloud: MessageFacts.ReadAloud
+  /// The app's speech can read (or has not been asked to yet).
+  public var readAloudUsable: Bool
+
+  public init(
+    chatId: String? = nil, title: String? = nil, model: String = "", showsModel: Bool = true,
+    readOnly: Bool = false, temporary: Bool = false, hermes: Bool = false,
+    answering: Bool = false, moreItems: [MoreItem] = [], moreRevision: Int = 0,
+    rightToLeft: Bool = false, languageTag: String? = nil,
+    pageColor: UInt32 = 0xFFFF_FFFF, pageTextColor: UInt32 = 0xFF00_0000,
+    draft: String = "", draftChatId: String? = nil, draftRead: DraftRead = .unknown, draftRevision: Int = 0,
+    sendOnEnter: Bool = false, regenerates: Bool = true, deletes: Bool = true,
+    inlineActions: [String]? = nil, readAloudMessageId: String? = nil,
+    readAloud: MessageFacts.ReadAloud = .idle, readAloudUsable: Bool = true
+  ) {
+    self.chatId = chatId
+    self.title = title
+    self.model = model
+    self.showsModel = showsModel
+    self.readOnly = readOnly
+    self.temporary = temporary
+    self.hermes = hermes
+    self.answering = answering
+    self.moreItems = moreItems
+    self.moreRevision = moreRevision
+    self.rightToLeft = rightToLeft
+    self.languageTag = languageTag
+    self.pageColor = pageColor
+    self.pageTextColor = pageTextColor
+    self.draft = draft
+    self.draftChatId = draftChatId
+    self.draftRead = draftRead
+    self.draftRevision = draftRevision
+    self.sendOnEnter = sendOnEnter
+    self.regenerates = regenerates
+    self.deletes = deletes
+    self.inlineActions = inlineActions
+    self.readAloudMessageId = readAloudMessageId
+    self.readAloud = readAloud
+    self.readAloudUsable = readAloudUsable
+  }
+}
+
+extension ChatPageFacts {
+  /// The facts with the shared draft left out: what the bar and the list
+  /// show.
+  var withoutDraft: ChatPageFacts {
+    var facts = self
+    facts.draft = ""
+    facts.draftChatId = nil
+    facts.draftRead = .unknown
+    facts.draftRevision = 0
+    return facts
+  }
+}
+
+/// What the native chat page shows, worked out from its facts: the words
+/// and the choices its view puts on screen.
+public struct ChatPageContent: Equatable, Sendable {
+  /// The bar's title: the chat's, "New Chat" before one starts, "Untitled"
+  /// for a chat without one.
+  public var title: String
+  /// The model the bar shows and lets the person change; nil where Flutter's
+  /// bar hides the pill (a Hermes bot, a single-agent Hermes-only setup).
+  public var model: String?
+  /// What VoiceOver says of the model button.
+  public var modelAccessibilityLabel: String?
+  /// The chat's state in words (temporary, read-only, Hermes, answering),
+  /// or nil when none applies.
+  public var status: String?
+  public var moreItems: [ChatPageFacts.MoreItem]
+  public var moreRevision: Int
+  public var stepAside: String
+  public var rightToLeft: Bool
+  /// The page is dark: its colour is nearer black than white.
+  public var dark: Bool
+
+  public init(_ facts: ChatPageFacts, strings: ConduitStrings) {
+    let title = facts.title.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+    if let title, !title.isEmpty {
+      self.title = title
+    } else {
+      self.title = facts.chatId == nil ? strings.newChat : strings.untitled
+    }
+    model = facts.showsModel && !facts.model.isEmpty ? facts.model : nil
+    modelAccessibilityLabel = model.map { "\(strings.chooseModel): \($0)" }
+    let states = [
+      facts.temporary ? strings.temporaryChat : nil,
+      facts.readOnly ? strings.readOnly : nil,
+      facts.hermes ? strings.sidebarHermesTab : nil,
+      facts.answering ? strings.chatComparisonSlotResponding : nil,
+    ].compactMap { $0 }
+    status = states.isEmpty ? nil : states.joined(separator: " · ")
+    moreItems = facts.moreItems
+    moreRevision = facts.moreRevision
+    stepAside = strings.nativeChatPageStepAside
+    rightToLeft = facts.rightToLeft
+    dark = Self.luminance(facts.pageColor) < 0.5
+  }
+
+  /// Relative luminance of an ARGB colour, by the sRGB rule.
+  static func luminance(_ argb: UInt32) -> Double {
+    func channel(_ shift: UInt32) -> Double {
+      let value = Double((argb >> shift) & 0xFF) / 255
+      return value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+  }
+}
+
+/// What the native chat page shows over its transcript, by the model's
+/// status, whether it has rows, and whether the list has landed at its end
+/// and shows.
+public enum TranscriptOverlay: Equatable, Sendable {
+  case none
+  case loading
+  /// A new chat, or a chat with nothing in it: the empty state over the
+  /// composer.
+  case newChat
+  /// The chat could not be read: Retry, or the standard page.
+  case failed
+
+  public static func choose(
+    status: TranscriptModel.Status, hasRows: Bool, landed: Bool, olderRemain: Bool = false
+  ) -> Self {
+    // Whether the transcript shows decides it, not whether rows exist: live
+    // rows can arrive before the first read, which may then fail.
+    switch status {
+    case .starting, .loading: landed ? .none : .loading
+    // A question sent from the page shows before the chat it makes is read.
+    case .newChat: hasRows ? .none : .newChat
+    case .failed: landed ? .none : .failed
+    case .ready: hasRows || olderRemain ? .none : .newChat
+    }
+  }
+}
+
+/// Whether the native chat page shows its jump-to-latest button, by how
+/// far the list is from its end: shown past 48 points, hidden under 12, and
+/// as it was between (Flutter's page's numbers), so it does not flicker at
+/// one edge.
+public enum JumpToLatest {
+  public static let showPast = 48.0
+  public static let hideUnder = 12.0
+
+  public static func shows(distanceFromEnd distance: Double, showing: Bool) -> Bool {
+    if distance > showPast { return true }
+    if distance < hideUnder { return false }
+    return showing
+  }
+}
+
+/// Whether a drag on the native chat page opens the drawer, as a drag from
+/// anywhere opens Flutter's sidebar: a sideways drag toward open (to the
+/// right, or to the left right to left), not in a text field, and not where
+/// something under the finger still scrolls that way, which keeps it.
+public enum ChatPagePanGate {
+  /// A scroller under the finger that scrolls sideways: how far it can still
+  /// move its content as a finger moving right, and one moving left, would.
+  public struct Scroller: Equatable, Sendable {
+    public var fingerRight: Double
+    public var fingerLeft: Double
+
+    public init(fingerRight: Double, fingerLeft: Double) {
+      self.fingerRight = fingerRight
+      self.fingerLeft = fingerLeft
+    }
+  }
+
+  /// Less room than this is a scroller at its end.
+  static let room = 0.5
+
+  public static func opensDrawer(
+    velocityX: Double, velocityY: Double, rightToLeft: Bool, inTextField: Bool,
+    scrollers: [Scroller]
+  ) -> Bool {
+    guard !inTextField, abs(velocityX) > abs(velocityY) else { return false }
+    let fingerRight = velocityX > 0
+    guard fingerRight != rightToLeft else { return false }
+    return !scrollers.contains { (fingerRight ? $0.fingerRight : $0.fingerLeft) > room }
+  }
+}

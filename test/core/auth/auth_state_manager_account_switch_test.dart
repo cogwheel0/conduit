@@ -5,6 +5,8 @@ import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
+import 'package:conduit_core/database/database_manager.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -128,6 +130,96 @@ void main() {
     final after = container.read(authStateManagerProvider).requireValue;
     check(after.token).equals(_tokenB);
     check(after.user?.id).equals(_userB.id);
+  });
+
+  test('parking Open WebUI files the session away and keeps every account',
+      () async {
+    final storage = _Storage();
+    final isolation = _RecordingIsolation();
+    final databases = _RecordingDatabaseManager();
+    String? storedToken = _tokenA;
+    when(() => storage.getAuthTokenStrict())
+        .thenAnswer((_) async => storedToken);
+    when(() => storage.getAuthToken()).thenAnswer((_) async => storedToken);
+    when(() => storage.getSavedCredentials()).thenAnswer((_) async => null);
+    when(() => storage.getSavedCredentialsStrict())
+        .thenAnswer((_) async => null);
+    when(() => storage.getLocalUserWithAvatar())
+        .thenAnswer((_) async => _userA);
+    when(() => storage.saveLocalUser(any())).thenAnswer((_) async {});
+    when(
+      () => storage.saveLocalUserWithAvatar(
+        any(),
+        avatarUrl: any(named: 'avatarUrl'),
+      ),
+    ).thenAnswer((_) async {});
+    String? activeId = 'account-a';
+    when(() => storage.getActiveServerId()).thenAnswer((_) async => activeId);
+    when(() => storage.getEffectiveActiveServerId())
+        .thenAnswer((_) async => activeId);
+
+    final container = ProviderContainer(
+      overrides: [
+        optimizedStorageServiceProvider.overrideWithValue(storage),
+        apiServiceProvider.overrideWithValue(null),
+        activeServerProvider.overrideWith((ref) async => null),
+        openWebUiAccountStorageIsolationProvider.overrideWith(() => isolation),
+        databaseManagerProvider.overrideWithValue(databases),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(openWebUiAccountStorageIsolationProvider);
+    check((await _settledAuth(container)).token).equals(_tokenA);
+
+    String? authTokenAtPark = 'not-observed';
+    var barrierToldBeforePark = false;
+    when(() => storage.parkActiveServer(fromServerId: 'account-a'))
+        .thenAnswer((_) async {
+      authTokenAtPark = container
+          .read(authStateManagerProvider)
+          .asData
+          ?.value
+          .token;
+      barrierToldBeforePark = isolation.switches == 1;
+      // Storage files the token into A's vault and leaves nothing active.
+      storedToken = null;
+      activeId = null;
+      await PreferencesStore.put(PreferenceKeys.activeServerId, null);
+    });
+
+    await container.read(authStateManagerProvider.notifier).parkActiveAccount();
+
+    check(authTokenAtPark).isNull();
+    check(barrierToldBeforePark).isTrue();
+    final parked = container.read(authStateManagerProvider).requireValue;
+    check(parked.isAuthenticated).isFalse();
+    check(parked.status).equals(AuthStatus.unauthenticated);
+    check(databases.closes).equals(1);
+    // Kept, not signed out of: nothing is purged or revoked.
+    check(isolation.purged).isEmpty();
+    check(isolation.recorded).isEmpty();
+    verifyNever(
+      () => storage.removeAccount(
+        any(),
+        thenActivate: any(named: 'thenActivate'),
+      ),
+    );
+
+    // Coming back takes the account up signed in, without a sign-in form.
+    when(
+      () => storage.switchActiveServer(toServerId: 'account-a'),
+    ).thenAnswer((_) async {
+      storedToken = _tokenA;
+      activeId = 'account-a';
+      await PreferencesStore.put(PreferenceKeys.activeServerId, 'account-a');
+      return true;
+    });
+    final signedIn = await container
+        .read(authStateManagerProvider.notifier)
+        .switchToAccount('account-a');
+    check(signedIn).isTrue();
+    check(container.read(authStateManagerProvider).requireValue.token)
+        .equals(_tokenA);
   });
 
   test('choosing the account in use takes up a session left in its vault',
@@ -637,8 +729,13 @@ void main() {
         publish: any(named: 'publish'),
         canCommit: any(named: 'canCommit'),
         onRollbackUncertain: any(named: 'onRollbackUncertain'),
+        joins: any(named: 'joins'),
+        onWriting: any(named: 'onWriting'),
       ),
     ).thenAnswer((invocation) async {
+      // Written, then published, then put back: storage says so as its first
+      // write begins.
+      (invocation.namedArguments[#onWriting] as void Function()?)?.call();
       final publish =
           invocation.namedArguments[#publish] as FutureOr<void> Function();
       await publish();
@@ -941,11 +1038,12 @@ void main() {
   });
 
   // After a password change: signed in again as the same user, the account
-  // keeps its settings, but not chats cached under the old session.
-  test("the plain logout deletes the account's chats and keeps the account",
+  // finds its settings, chats, drafts, notes and unsent changes as they were.
+  test("the plain logout keeps the account and what is stored for it",
       () async {
     final storage = _Storage();
     final isolation = _RecordingIsolation();
+    final signedOut = <String?>[];
     when(() => storage.getAuthTokenStrict()).thenAnswer((_) async => _tokenA);
     when(() => storage.getLocalUserWithAvatar())
         .thenAnswer((_) async => _userA);
@@ -981,6 +1079,7 @@ void main() {
           ),
         ),
         openWebUiAccountStorageIsolationProvider.overrideWith(() => isolation),
+        hostSignedOutProvider.overrideWithValue(signedOut.add),
       ],
     );
     addTearDown(container.dispose);
@@ -990,15 +1089,18 @@ void main() {
 
     await container.read(authStateManagerProvider.notifier).logout();
 
-    check(isolation.purgedKeepingRecord).deepEquals(['account-a']);
+    check(isolation.purgedKeepingRecord).isEmpty();
     check(isolation.purged).isEmpty();
     verifyNever(() => storage.removeAccount(any()));
+    // Its posted notifications go, as with any sign-out.
+    check(signedOut).deepEquals(['account-a']);
   });
 
-  test('the plain logout deletes the chats of the account stored as active '
-      'while the one in use loads', () async {
+  test('the plain logout signs out of the account stored as active while '
+      'the one in use loads', () async {
     final storage = _Storage();
     final isolation = _RecordingIsolation();
+    final signedOut = <String?>[];
     when(() => storage.getAuthTokenStrict()).thenAnswer((_) async => _tokenA);
     when(() => storage.getLocalUserWithAvatar())
         .thenAnswer((_) async => _userA);
@@ -1031,6 +1133,7 @@ void main() {
           (ref) => Completer<ServerConfig?>().future,
         ),
         openWebUiAccountStorageIsolationProvider.overrideWith(() => isolation),
+        hostSignedOutProvider.overrideWithValue(signedOut.add),
       ],
     );
     addTearDown(container.dispose);
@@ -1039,17 +1142,19 @@ void main() {
 
     await container.read(authStateManagerProvider.notifier).logout();
 
-    check(isolation.purgedKeepingRecord).deepEquals(['account-a']);
+    check(signedOut).deepEquals(['account-a']);
+    check(isolation.purgedKeepingRecord).isEmpty();
     check(isolation.purged).isEmpty();
     verifyNever(() => storage.removeAccount(any()));
   });
 
   // A switch invalidates the account in use, which keeps the one it left
   // as its value until the next resolves.
-  test('the plain logout deletes the chats of the account stored as active '
-      'while the one in use refreshes', () async {
+  test('the plain logout signs out of the account stored as active while '
+      'the one in use refreshes', () async {
     final storage = _Storage();
     final isolation = _RecordingIsolation();
+    final signedOut = <String?>[];
     when(() => storage.getAuthTokenStrict()).thenAnswer((_) async => _tokenA);
     when(() => storage.getLocalUserWithAvatar())
         .thenAnswer((_) async => _userA);
@@ -1084,6 +1189,7 @@ void main() {
         apiServiceProvider.overrideWithValue(null),
         activeServerProvider.overrideWith((ref) async => selected),
         openWebUiAccountStorageIsolationProvider.overrideWith(() => isolation),
+        hostSignedOutProvider.overrideWithValue(signedOut.add),
       ],
     );
     addTearDown(container.dispose);
@@ -1101,7 +1207,8 @@ void main() {
     check(container.read(activeServerProvider).value?.id).equals('account-a');
     await container.read(authStateManagerProvider.notifier).logout();
 
-    check(isolation.purgedKeepingRecord).deepEquals(['account-b']);
+    check(signedOut).deepEquals(['account-b']);
+    check(isolation.purgedKeepingRecord).isEmpty();
   });
 
   test('a sign-out overtaken by a switch leaves the account now in use', () async {
@@ -1261,17 +1368,75 @@ void main() {
 /// The auth state once its first restore has finished. The provider's
 /// future resolves on the first published value, which is the restore's own
 /// loading state.
+/// The auth state once it is no longer loading: awaited as it is
+/// published, never polled.
 Future<AuthState> _settledAuth(ProviderContainer container) async {
   await container.read(authStateManagerProvider.future);
-  for (var i = 0; i < 100; i++) {
-    final auth = container.read(authStateManagerProvider).requireValue;
-    if (!auth.isLoading) return auth;
-    await Future<void>.delayed(const Duration(milliseconds: 5));
+  final settled = Completer<AuthState>();
+  final subscription = container.listen<AsyncValue<AuthState>>(
+    authStateManagerProvider,
+    (_, next) {
+      final auth = next.value;
+      if (auth != null && !auth.isLoading && !settled.isCompleted) {
+        settled.complete(auth);
+      }
+    },
+    fireImmediately: true,
+  );
+  try {
+    return await settled.future;
+  } finally {
+    subscription.close();
   }
-  return container.read(authStateManagerProvider).requireValue;
 }
 
-final class _Storage extends Mock implements OptimizedStorageService {}
+final class _Storage extends Mock implements OptimizedStorageService {
+  /// The sign-out's clear, as storage's live path makes it: the marker set,
+  /// the account in use cleared unless a newer session owns it (through
+  /// [clearActiveAccountAuthDataIf], which each test stubs), and the marker
+  /// cleared unless that threw.
+  @override
+  Future<SignOutSessionResult> signOutSession({
+    required String? accountId,
+    required String? token,
+    required bool Function() newerSessionCommitted,
+    required Future<bool> Function() markIncomplete,
+    required Future<bool> Function() retireMarker,
+    bool Function()? markerFound,
+    String? serverId,
+    Future<bool>? webViewPurge,
+    bool byIdIfNotFound = true,
+  }) async {
+    await markIncomplete();
+    try {
+      final cleared = await clearActiveAccountAuthDataIf(
+        canClear: () => !newerSessionCommitted(),
+      );
+      await retireMarker();
+      return (inUse: cleared, token: token, error: null);
+    } catch (error) {
+      return (inUse: true, token: token, error: error);
+    }
+  }
+
+
+  /// The crash recovery's clear, as storage makes it: every saved sign-in
+  /// cleared ([clearAuthData], which each test stubs) while [canClear] says
+  /// the marker is still set.
+  @override
+  Future<bool> clearAuthDataIf({required bool Function() canClear}) {
+    if (!canClear()) return Future.value(false);
+    return clearAuthData().then((_) => true);
+  }
+}
+
+/// Counts the closes of the account database a park asks for.
+final class _RecordingDatabaseManager extends DatabaseManager {
+  int closes = 0;
+
+  @override
+  Future<void> closeActive() async => closes++;
+}
 
 final class _RecordingIsolation extends OpenWebUiAccountStorageIsolation {
   int switches = 0;

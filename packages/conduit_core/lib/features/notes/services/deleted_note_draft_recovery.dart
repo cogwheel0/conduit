@@ -47,6 +47,28 @@ class NoteRecoverySession {
 /// The text the editor holds.
 typedef NoteDraftSnapshot = ({String title, String markdown});
 
+/// Creates a `local:` note, through the durable outbox, from the draft of
+/// [previous], a note the server deleted: [title] and [markdown] over the
+/// deleted note's other data. Returns the stored note, or null when it could
+/// not be read back.
+Future<Note?> createNoteFromDeletedDraft(
+  ProviderContainer container,
+  AppDatabase db, {
+  required Note previous,
+  required String? userId,
+  required String title,
+  required String markdown,
+}) => durableCreateNote(
+  container,
+  db,
+  userId: userId,
+  title: title,
+  data: <String, dynamic>{
+    ...previous.data.toJson(),
+    ...noteContentData(markdown),
+  },
+);
+
 /// Saves the edits of a note the server deleted as a new local note.
 ///
 /// A pull that finds the open note gone removes its local row, so an edit not
@@ -132,6 +154,13 @@ class DeletedNoteDraftRecovery {
     );
   }
 
+  /// Forgets a recovery owed for a draft the user discarded, so the next
+  /// edit is saved to the note as usual instead of retrying the recovery.
+  void forgetPendingRetry() {
+    _retry = null;
+    _queued = false;
+  }
+
   void dispose() {
     _authEpochSubscription?.close();
     _authEpochSubscription = null;
@@ -140,9 +169,14 @@ class DeletedNoteDraftRecovery {
   /// Creates a note from the draft. [session] is what the caller captured
   /// before the sync that found the note gone. [showFailure] is false for the
   /// automatic retries, so a note that stays unsavable does not nag.
+  ///
+  /// With [pageId], the draft is that page's text, which a sync removed from
+  /// a note that is still there: only the recordings made on that page move
+  /// with it.
   Future<void> recover(
     NoteRecoverySession session, {
     bool showFailure = true,
+    String? pageId,
   }) async {
     if (_recovering) {
       _queued = true;
@@ -150,7 +184,7 @@ class DeletedNoteDraftRecovery {
     }
     _recovering = true;
     try {
-      await _recoverOnce(session, showFailure: showFailure);
+      await _recoverOnce(session, showFailure: showFailure, pageId: pageId);
     } finally {
       _recovering = false;
       if (_queued) {
@@ -174,6 +208,7 @@ class DeletedNoteDraftRecovery {
   Future<void> _recoverOnce(
     NoteRecoverySession session, {
     required bool showFailure,
+    String? pageId,
   }) async {
     final Note? previous = _currentNote();
     final AppDatabase? db = session.db;
@@ -181,25 +216,22 @@ class DeletedNoteDraftRecovery {
 
     _retry = () {
       if (!_isOpen()) return;
-      unawaited(recover(session, showFailure: false));
+      unawaited(recover(session, showFailure: false, pageId: pageId));
     };
 
     _cancelPendingSave();
     final NoteDraftSnapshot draft = _readDraft();
-    final Map<String, dynamic> draftData = <String, dynamic>{
-      ...previous.data.toJson(),
-      ...noteContentData(draft.markdown),
-    };
     Note? recovered;
     try {
-      recovered = await durableCreateNote(
+      recovered = await createNoteFromDeletedDraft(
         _container,
         db,
+        previous: previous,
         userId: session.userId,
         title: draft.title.trim().isEmpty
             ? _untitledTitle()
             : draft.title.trim(),
-        data: draftData,
+        markdown: draft.markdown,
       );
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -241,7 +273,7 @@ class DeletedNoteDraftRecovery {
     );
     if (changedDuringRecovery) _saveSoon();
 
-    await _attachments.rebindTo(previous, recovered);
+    await _attachments.rebindTo(previous, recovered, pageId: pageId);
   }
 
   void _scheduleRetry(NoteRecoverySession session) {

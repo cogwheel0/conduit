@@ -160,11 +160,28 @@ mixin _ChatsApi on _ApiServiceBase {
     _traceApi('Sending chat data with proper parent-child structure');
     _traceApi('Request data: $chatData');
 
-    final response = await _dio.post(
+    final session = captureAuthSnapshot();
+    Future<Response<dynamic>> post([ApiAuthSnapshot? pinned]) => _dio.post(
       '/api/v1/chats/new',
       data: chatData,
-      options: Options(responseType: ResponseType.bytes),
+      options: _withAuthSnapshot(
+        Options(responseType: ResponseType.bytes),
+        pinned,
+      ),
     );
+    Response<dynamic> response;
+    try {
+      response = await post();
+    } on DioException catch (e) {
+      if (folderId == null || e.response?.statusCode != 404) rethrow;
+      // Sent again only as the session that asked: another account may
+      // have taken this client over while the first create was out.
+      if (!authSnapshotIsCurrent(session)) rethrow;
+      // Open WebUI answers 404 for a folder it no longer has, and made
+      // nothing: the chat is created outside any folder.
+      chatData['folder_id'] = null;
+      response = await post(session);
+    }
 
     DebugLogger.log(
       'create-status',
@@ -179,14 +196,20 @@ mixin _ChatsApi on _ApiServiceBase {
     );
   }
 
-  /// Deletes one message from the current server-side chat history.
+  /// Deletes one message from the current server-side chat history. With
+  /// [authSnapshot], every request it makes goes as that session or not at
+  /// all.
   Future<void> deleteConversationMessage(
     String conversationId,
-    String messageId,
-  ) async {
+    String messageId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     _traceApi('Deleting message $messageId from chat $conversationId');
     try {
-      await _dio.delete('/api/v1/chats/$conversationId/messages/$messageId');
+      await _dio.delete(
+        '/api/v1/chats/$conversationId/messages/$messageId',
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
     } on DioException catch (error) {
       if (!_shouldFallbackToLegacyMessageDelete(error)) {
         rethrow;
@@ -203,20 +226,26 @@ mixin _ChatsApi on _ApiServiceBase {
       await _deleteConversationMessageByHistoryRewrite(
         conversationId,
         messageId,
+        authSnapshot: authSnapshot,
       );
     }
   }
 
+  /// Changes only the given keys of chat [id]: every supported server merges
+  /// the chat's top-level keys, and leaves its date alone when no messages
+  /// are sent. [models] is the chat's model list.
   Future<void> updateConversation(
     String id, {
     String? title,
     String? systemPrompt,
+    List<String>? models,
     ApiAuthSnapshot? authSnapshot,
   }) async {
     // OpenWebUI expects POST to /api/v1/chats/{id} with ChatForm { chat: {...} }
     final chatPayload = <String, dynamic>{
       'title': ?title,
       'system': ?systemPrompt,
+      'models': ?models,
     };
     await _dio.post(
       '/api/v1/chats/$id',
@@ -241,6 +270,21 @@ mixin _ChatsApi on _ApiServiceBase {
       endpoint: '/api/v1/chats/$id/pin',
       desired: pinned,
     );
+  }
+
+  /// POST `/api/v1/chats/{id}/unread` (Open WebUI 0.11+) stores
+  /// `last_read_at = 0`, which every client shows as unread until the chat is
+  /// opened again.
+  Future<void> markConversationUnread(String id) async {
+    _traceApi('Marking conversation unread: $id');
+    await _dio.post('/api/v1/chats/$id/unread');
+  }
+
+  /// POST `/api/v1/chats/read` (Open WebUI 0.11+): every chat of the user
+  /// read.
+  Future<void> markAllConversationsRead() async {
+    _traceApi('Marking every conversation read');
+    await _dio.post('/api/v1/chats/read');
   }
 
   // Archive/Unarchive conversation
@@ -282,6 +326,33 @@ mixin _ChatsApi on _ApiServiceBase {
   Future<void> deleteSharedConversation(String id) async {
     _traceApi('Deleting shared conversation link: $id');
     await _dio.delete('/api/v1/chats/$id/share');
+  }
+
+  /// Compacts [id]'s current branch on the server: Open WebUI summarizes
+  /// the messages before its last one with [model] (else the last answer's
+  /// model) and stores the summary on that message. Throws the server's
+  /// refusal (409 while an answer runs).
+  ///
+  /// The summary is the model's whole answer, which a slow model can take
+  /// minutes to write: [wait] replaces the client's usual receive timeout.
+  Future<OpenWebUiCompaction> compactConversation(
+    String id, {
+    String? model,
+    Duration? wait,
+  }) async {
+    _traceApi('Compacting conversation: $id');
+    final response = await _dio.post(
+      '/api/v1/chats/$id/compact',
+      data: <String, dynamic>{'model': ?model},
+      options: Options(receiveTimeout: wait),
+    );
+    final data = response.data;
+    final map = data is Map ? data : const <String, dynamic>{};
+    final reason = map['reason'];
+    return OpenWebUiCompaction(
+      compacted: map['compacted'] == true,
+      reason: reason is String ? reason : null,
+    );
   }
 
   // Clone conversation

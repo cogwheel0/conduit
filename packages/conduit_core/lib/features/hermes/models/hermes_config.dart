@@ -1,4 +1,9 @@
 import 'dart:collection';
+import 'dart:convert';
+
+import 'package:clock/clock.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/utils/loopback_host.dart';
 
 /// Sentinel for [HermesConfig.copyWith] to distinguish "omitted" from an
 /// explicit `null` (which clears a secret).
@@ -7,6 +12,28 @@ const Object _unset = Object();
 enum HermesBackendMode { responsesApi, desktopGateway }
 
 enum HermesDesktopAuthKind { legacyToken, nativePkce, dashboardCookie }
+
+/// What keeps a connection's access headers from being saved
+/// ([HermesConfig.accessHeadersProblem]).
+enum HermesAccessHeaderIssue {
+  /// More than [HermesConfig.maxAccessHeaders].
+  tooMany,
+
+  /// A name that is not an HTTP token, or has spaces around it.
+  invalidName,
+
+  /// Two headers with one name (compared without case).
+  duplicate,
+
+  /// A name the connection sets itself ([HermesConfig.reservedAccessHeaderNames]).
+  reserved,
+
+  /// A name over 64 characters or a value over 1024.
+  tooLong,
+
+  /// A value with characters a header cannot carry.
+  invalidValue,
+}
 
 enum HermesDesktopTurnState {
   idle,
@@ -34,8 +61,11 @@ final class HermesDesktopTokenSet {
   final String refreshToken;
   final DateTime expiresAt;
 
-  bool get needsRefresh =>
-      !expiresAt.isAfter(DateTime.now().add(const Duration(seconds: 60)));
+  bool get needsRefresh => expiresWithin(const Duration(seconds: 60));
+
+  /// Whether the access token has expired, or will within [margin].
+  bool expiresWithin(Duration margin) =>
+      !expiresAt.isAfter(clock.now().add(margin));
 
   Map<String, dynamic> toJson() => {
     'access_token': accessToken,
@@ -125,6 +155,8 @@ class HermesConfig {
     this.desktopAuthKind = HermesDesktopAuthKind.legacyToken,
     this.desktopProfile = 'default',
     this.allowSelfSignedCertificates = false,
+    this.tailscaleRouting = ServerTailscaleRouting.auto,
+    this.plainHttpConsentOrigin,
     this.apiKey,
     this.sessionKey,
     this.desktopCredentials,
@@ -154,6 +186,14 @@ class HermesConfig {
   /// Trusts an unverified TLS certificate for this server, matching the
   /// equivalent Open WebUI and direct-connection setting.
   final bool allowSelfSignedCertificates;
+
+  /// Per-server routing override for Conduit's inbuilt Tailscale.
+  final ServerTailscaleRouting tailscaleRouting;
+
+  /// The origin the user agreed to send this connection's credentials to
+  /// without encryption ([plainHttpOrigin]). It holds only while [baseUrl]
+  /// keeps that origin: another host or port asks again.
+  final String? plainHttpConsentOrigin;
 
   /// Bearer token (`API_SERVER_KEY`) for the Hermes server.
   final String? apiKey;
@@ -193,6 +233,28 @@ class HermesConfig {
     return '${uri.scheme.toLowerCase()}://${uri.host.toLowerCase()}:$port';
   }
 
+  /// The origin of [value] when credentials sent to it travel unencrypted:
+  /// a plain `http` URL to a host that is not this device. Null for `https`,
+  /// for this device (`localhost`, `127.x.x.x`, `::1`) and for an invalid URL.
+  static String? plainHttpOrigin(String value) {
+    final origin = connectionOrigin(value);
+    final uri = Uri.tryParse(value.trim());
+    if (origin == null ||
+        uri == null ||
+        uri.scheme.toLowerCase() != 'http' ||
+        isLoopbackHost(uri.host)) {
+      return null;
+    }
+    return origin;
+  }
+
+  /// Whether this connection may send its credentials: they are encrypted,
+  /// stay on this device, or the user agreed for this origin.
+  bool get mayUsePlainHttp {
+    final origin = plainHttpOrigin(baseUrl);
+    return origin == null || origin == plainHttpConsentOrigin;
+  }
+
   /// Canonical request root used to detect endpoint changes.
   static String? connectionEndpoint(String value) {
     var normalized = value.trim();
@@ -219,6 +281,14 @@ class HermesConfig {
         (apiKey?.trim().isNotEmpty ?? false);
   }
 
+  /// A desktop gateway that signs in natively and has not signed in yet:
+  /// [isUsable] counts it set up, but it has nothing to authenticate its
+  /// requests by.
+  bool get awaitsSignIn =>
+      mode == HermesBackendMode.desktopGateway &&
+      desktopAuthKind == HermesDesktopAuthKind.nativePkce &&
+      desktopCredentials?.nativeTokens == null;
+
   static bool isValidDesktopProfile(String value) =>
       RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$').hasMatch(value);
 
@@ -239,28 +309,51 @@ class HermesConfig {
   };
 
   static String? validateAccessHeaders(Map<String, String> headers) {
+    final problem = accessHeadersProblem(headers);
+    return switch (problem?.issue) {
+      null => null,
+      HermesAccessHeaderIssue.tooMany => 'At most 10 headers are allowed.',
+      HermesAccessHeaderIssue.invalidName => 'A header name is invalid.',
+      HermesAccessHeaderIssue.duplicate => 'Header names must be unique.',
+      HermesAccessHeaderIssue.reserved => '${problem!.name} is reserved.',
+      HermesAccessHeaderIssue.tooLong => 'A header is too long.',
+      HermesAccessHeaderIssue.invalidValue => 'A header value is invalid.',
+    };
+  }
+
+  /// The first thing wrong with [headers] as a connection's access headers,
+  /// and the header it is about (null for [HermesAccessHeaderIssue.tooMany]),
+  /// or null when they can be saved. [validateAccessHeaders] words it.
+  static ({HermesAccessHeaderIssue issue, String? name})? accessHeadersProblem(
+    Map<String, String> headers,
+  ) {
     if (headers.length > maxAccessHeaders) {
-      return 'At most 10 headers are allowed.';
+      return (issue: HermesAccessHeaderIssue.tooMany, name: null);
     }
     final seen = <String>{};
     for (final entry in headers.entries) {
       final name = entry.key.trim();
-      if (name != entry.key) return 'A header name is invalid.';
+      ({HermesAccessHeaderIssue issue, String? name}) problem(
+        HermesAccessHeaderIssue issue,
+      ) => (issue: issue, name: entry.key);
+      if (name != entry.key) {
+        return problem(HermesAccessHeaderIssue.invalidName);
+      }
       final lower = name.toLowerCase();
       if (!RegExp(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$").hasMatch(name)) {
-        return 'A header name is invalid.';
+        return problem(HermesAccessHeaderIssue.invalidName);
       }
-      if (!seen.add(lower)) return 'Header names must be unique.';
+      if (!seen.add(lower)) return problem(HermesAccessHeaderIssue.duplicate);
       if (reservedAccessHeaderNames.contains(lower) ||
           lower.startsWith('sec-websocket-')) {
-        return '$name is reserved.';
+        return problem(HermesAccessHeaderIssue.reserved);
       }
       if (name.length > 64 || entry.value.length > 1024) {
-        return 'A header is too long.';
+        return problem(HermesAccessHeaderIssue.tooLong);
       }
       for (final codeUnit in entry.value.codeUnits) {
         if (codeUnit != 0x09 && (codeUnit < 0x20 || codeUnit >= 0x7f)) {
-          return 'A header value is invalid.';
+          return problem(HermesAccessHeaderIssue.invalidValue);
         }
       }
     }
@@ -276,6 +369,8 @@ class HermesConfig {
     HermesDesktopAuthKind? desktopAuthKind,
     String? desktopProfile,
     bool? allowSelfSignedCertificates,
+    ServerTailscaleRouting? tailscaleRouting,
+    Object? plainHttpConsentOrigin = _unset,
     // Sentinel-typed so secrets can be explicitly cleared: passing `null`
     // clears, while omitting keeps the current value.
     Object? apiKey = _unset,
@@ -294,6 +389,10 @@ class HermesConfig {
       desktopProfile: desktopProfile ?? this.desktopProfile,
       allowSelfSignedCertificates:
           allowSelfSignedCertificates ?? this.allowSelfSignedCertificates,
+      tailscaleRouting: tailscaleRouting ?? this.tailscaleRouting,
+      plainHttpConsentOrigin: identical(plainHttpConsentOrigin, _unset)
+          ? this.plainHttpConsentOrigin
+          : plainHttpConsentOrigin as String?,
       apiKey: identical(apiKey, _unset) ? this.apiKey : apiKey as String?,
       sessionKey: identical(sessionKey, _unset)
           ? this.sessionKey
@@ -315,6 +414,8 @@ class HermesConfig {
       other.desktopAuthKind == desktopAuthKind &&
       other.desktopProfile == desktopProfile &&
       other.allowSelfSignedCertificates == allowSelfSignedCertificates &&
+      other.tailscaleRouting == tailscaleRouting &&
+      other.plainHttpConsentOrigin == plainHttpConsentOrigin &&
       other.apiKey == apiKey &&
       other.sessionKey == sessionKey &&
       other.desktopCredentials?.legacyToken ==
@@ -345,6 +446,8 @@ class HermesConfig {
       desktopAuthKind,
       desktopProfile,
       allowSelfSignedCertificates,
+      tailscaleRouting,
+      plainHttpConsentOrigin,
       apiKey,
       sessionKey,
       desktopCredentials?.legacyToken,
@@ -358,6 +461,18 @@ class HermesConfig {
   }
 }
 
+/// A connection whose credentials would travel unencrypted was saved
+/// without the user's consent for its origin
+/// ([HermesConfig.plainHttpConsentOrigin]).
+final class HermesPlainHttpConsentRequired implements Exception {
+  const HermesPlainHttpConsentRequired();
+
+  @override
+  String toString() =>
+      'HermesPlainHttpConsentRequired: sending credentials over plain HTTP '
+      'needs consent for this server.';
+}
+
 bool _mapsEqual(Map<String, String> left, Map<String, String> right) {
   if (left.length != right.length) return false;
   for (final entry in left.entries) {
@@ -365,3 +480,14 @@ bool _mapsEqual(Map<String, String> left, Map<String, String> right) {
   }
   return true;
 }
+
+/// What tells one Hermes connection from another: its saved id, mode,
+/// address and profile. A client built again for the same connection (a
+/// certificate or credential setting changed) has the same identity; two
+/// gateways never do, since their address or saved id differs.
+String hermesConnectionIdentity(HermesConfig config) => jsonEncode([
+  config.connectionId,
+  config.mode.name,
+  config.baseUrl,
+  config.desktopProfile,
+]);

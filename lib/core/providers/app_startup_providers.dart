@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:conduit_core/providers/account_change_reset.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
 // Re-exported because these used to live here and a dozen callers, and the
 // tests, still reach them through this library. An imported symbol is not
@@ -16,8 +19,12 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show appLifecycleProvider;
 
 import 'package:conduit_core/sync/sync_triggers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
@@ -26,12 +33,8 @@ import 'package:conduit_core/services/interaction_activity.dart';
 import '../../shared/services/navigation_service.dart';
 import '../../features/navigation/providers/conversation_selection_provider.dart'
     show conversationSelectionProvider;
-import 'package:conduit_core/features/notes/providers/notes_providers.dart'
-    show activeNoteProvider;
-import 'package:conduit_core/features/prompts/providers/prompts_providers.dart'
-    show activePromptCommandProvider;
+import '../../platform/android_assistant_handler.dart';
 import '../../platform/app_intents_service.dart';
-import '../../platform/carplay_service.dart';
 import '../../platform/home_widget_service.dart';
 import '../services/image_attachment_cache_service.dart';
 import '../services/media_upload_controller.dart';
@@ -54,21 +57,23 @@ import '../utils/system_ui_style.dart';
 
 import 'package:conduit_core/models/server_config.dart';
 
-import 'package:conduit_core/features/tools/providers/tools_providers.dart';
-
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/knowledge_cache_provider.dart';
 import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.dart';
+import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 
 import '../../features/channels/providers/channel_socket_handler.dart';
 
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
-import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 
+import '../../features/notifications/providers/direct_notification_bridge.dart';
+import '../../features/notifications/providers/hermes_notification_bridge.dart';
 import '../../features/notifications/providers/notification_socket_listener.dart';
-import '../../features/notifications/services/local_notification_service.dart';
+import '../../features/notifications/services/calendar_reminder_scheduler.dart';
+import '../../features/notifications/providers/notification_tap_listener.dart';
+import '../../features/notifications/providers/push_notification_listener.dart';
 import '../../shared/theme/theme_providers.dart';
 
 part 'app_startup_providers.g.dart';
@@ -125,6 +130,40 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
     }
 
     scheduleCleanup();
+  });
+
+  // The LibreChat account in charge changing (to another LibreChat account,
+  // to Open WebUI, or signed out) ends what it owned on screen: its open
+  // chat, a chat still loading for it, and the composer's attachments.
+  ref.listen<PrimaryAccountRef>(primaryAccountProvider, (previous, next) {
+    if (previous == null ||
+        previous.kind != PrimaryAccountKind.libreChat ||
+        previous.id == null ||
+        previous == next) {
+      return;
+    }
+    ref.read(conversationSelectionProvider.notifier).cancel();
+    final active = ref.read(activeConversationProvider);
+    if (active != null && isLibreChatConversation(active)) {
+      ref.read(activeConversationProvider.notifier).set(null);
+    }
+    ref.read(contextAttachmentsProvider.notifier).clear();
+    final attachmentOwnership = ref
+        .read(mediaUploadControllerProvider)
+        .captureAttachmentOwnership();
+    unawaited(
+      ref
+          .read(mediaUploadControllerProvider)
+          .retireAttachmentOwnership(attachmentOwnership)
+          .catchError((Object error, StackTrace stackTrace) {
+            DebugLogger.error(
+              'librechat-switch-attachment-cleanup-failed',
+              scope: 'startup/auth-cleanup',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }),
+    );
   });
 
   // Switching Open WebUI accounts goes tokenless only for the moment it takes
@@ -222,84 +261,20 @@ Future<void> _cleanupUserScopedProvidersAfterSignOut(
 }
 
 /// Drops every keepAlive provider holding the previous Open WebUI account's
-/// data or selections. Direct and Hermes state survives: a local chat or
-/// model does not belong to any account.
+/// data or selections: the core's shared list, then the ones only this app
+/// has.
 void _resetUserScopedProviders(Ref ref) {
   try {
-    final active = ref.read(activeConversationProvider);
-    final preserveLocalConversation =
-        active != null && !conversationUsesOpenWebUiStorage(active);
-    final selectedModel = ref.read(selectedModelProvider);
-    final preserveLocalModel =
-        selectedModel != null &&
-        (isLocallyMintedDirectModel(selectedModel) ||
-            isHermesModel(selectedModel));
-    ref.invalidate(conversationsProvider);
-    if (!preserveLocalConversation) {
-      ref.invalidate(activeConversationProvider);
-    }
-    ref.invalidate(foldersProvider);
-    ref.invalidate(modelsProvider);
-    if (!preserveLocalModel) {
-      ref.invalidate(selectedModelProvider);
-    }
-    ref.invalidate(currentUserProvider);
-    ref.invalidate(userSettingsProvider);
-    ref.invalidate(rawUserSettingsProvider);
-    ref.invalidate(personalizationSettingsProvider);
-    ref.invalidate(userMemoriesProvider);
-    ref.invalidate(accountProfileProvider);
-    ref.invalidate(serverAboutInfoProvider);
-    ref.invalidate(userPermissionsProvider);
-    ref.invalidate(toolsListProvider);
-    ref.invalidate(selectedToolIdsProvider);
-    ref.invalidate(selectedTerminalIdProvider);
-    ref.invalidate(selectedFilterIdsProvider);
-    ref.invalidate(contextAttachmentsProvider);
-    ref.read(knowledgeCacheProvider.notifier).clearAllCaches();
-    ref.invalidate(knowledgeBasesProvider);
-    ref.invalidate(channelsListProvider);
-    ref.invalidate(activeChannelProvider);
-    ref.invalidate(channelMessagesProvider);
-    ref.invalidate(threadMessagesProvider);
-    ref.invalidate(channelTypingUsersProvider);
-    ref.invalidate(channelSocketHandlerProvider);
-    ref.invalidate(availableVoicesProvider);
-    ref.invalidate(imageModelsProvider);
-    ref.invalidate(defaultModelProvider);
-    ref.invalidate(backendConfigProvider);
-    ref.invalidate(socketServiceManagerProvider);
-    // Clear posted notifications and drop the listener's dedup memory so a
-    // notification can't deep-link into the previous session/server.
-    unawaited(
-      ref.read(localNotificationServiceProvider).cancelAll().catchError((
-        Object e,
-        StackTrace st,
-      ) {
-        DebugLogger.error(
-          'failed to clear notifications on sign-out',
-          scope: 'notifications/system',
-          error: e,
-          stackTrace: st,
-        );
-      }),
-    );
-    ref.invalidate(notificationRouterProvider);
-    ref.invalidate(notificationSocketListenerProvider);
-    // Selections that name the previous account's folders, prompts, notes or
-    // chats.
-    ref.invalidate(pendingFolderIdProvider);
-    ref.invalidate(folderDraftModelNoticeProvider);
-    ref.invalidate(folderDraftComparisonProvider);
-    ref.invalidate(folderDraftComparisonNoticeProvider);
-    ref.invalidate(isManualModelSelectionProvider);
-    ref.invalidate(searchQueryProvider);
-    ref.invalidate(activePromptCommandProvider);
-    ref.invalidate(activeNoteProvider);
+    // Before the core's loading flag: a selection still loading would set it
+    // again.
     ref.invalidate(conversationSelectionProvider);
-    // A selection still loading no longer owns the reset selection state, so
-    // it would never clear the loading flag it set.
-    ref.invalidate(isLoadingConversationProvider);
+    resetOpenWebUiAccountState(ref);
+    ref.invalidate(channelSocketHandlerProvider);
+    // Rebind the socket listener to the next session. Posted notifications
+    // and the router's dedup memory stay: both are keyed by account, and a
+    // tap opens in the account that posted it. Signing out clears that
+    // account's own (see hostSignedOutProvider).
+    ref.invalidate(notificationSocketListenerProvider);
   } catch (error, stackTrace) {
     DebugLogger.error(
       'user-scoped-provider-cleanup-failed',
@@ -1025,20 +1000,31 @@ class AppStartupFlow extends _$AppStartupFlow {
       label: 'app-intents',
     );
     _scheduleDeferredKeepAlive(
-      const Duration(milliseconds: 56),
-      carPlayCoordinatorProvider,
-      label: 'carplay',
-    );
-    _scheduleDeferredKeepAlive(
       const Duration(milliseconds: 64),
       homeWidgetCoordinatorProvider,
       label: 'home-widget',
+    );
+    // Push setup runs once accounts and connections are known, and stays
+    // idle while push is off.
+    _scheduleDeferredKeepAlive(
+      const Duration(milliseconds: 72),
+      pushCoordinatorProvider,
+      label: 'push-coordinator',
     );
     _scheduleAfterDelay(
       const Duration(milliseconds: 80),
       () => ref.read(shareReceiverInitializerProvider),
       label: 'share-receiver',
     );
+    // The assistant can open the app before any chat page exists, and its
+    // handler then runs what was asked once the app can do it.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      _scheduleAfterDelay(
+        const Duration(milliseconds: 88),
+        () => ref.read(androidAssistantProvider),
+        label: 'android-assistant',
+      );
+    }
   }
 
   void _scheduleStartupTasks() {
@@ -1078,10 +1064,15 @@ class AppStartupFlow extends _$AppStartupFlow {
     if (_started) return;
     _started = true;
     state = const AsyncValue<void>.data(null);
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!ref.mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!ref.mounted) return;
+        _activate();
+      });
+    } else {
       _activate();
-    });
+    }
   }
 
   @visibleForTesting
@@ -1183,10 +1174,21 @@ class AppStartupFlow extends _$AppStartupFlow {
     _keepDirectCompletionRelayAlive();
     // Activate the notification listener (global chat/channel handlers feeding
     // the NotificationRouter). The router gates on the master toggle, so this is
-    // safe to run unconditionally. Then drain any cold-launch notification tap.
+    // safe to run unconditionally. Then drain a cold-launch notification tap,
+    // which may point into this account.
     ref.read(notificationSocketListenerProvider);
     unawaited(
-      ref.read(notificationSocketListenerProvider.notifier).handleLaunchTap(),
+      ref
+          .read(notificationTapListenerProvider.notifier)
+          .handleLaunchTap(openWebUiReady: true),
+    );
+    // Schedule this account's calendar reminders; the scheduler keeps them in
+    // line from here on (settings, account switches, calendar edits).
+    unawaited(ref.read(calendarReminderSchedulerProvider).sync());
+    unawaited(
+      ref
+          .read(pushNotificationListenerProvider.notifier)
+          .handleLaunchTap(openWebUiReady: true),
     );
     _scheduleDefaultModelPreload(
       keepDefaultModelAutoSelectionAlive: keepDefaultModelAutoSelectionAlive,
@@ -1222,9 +1224,17 @@ class AppStartupFlow extends _$AppStartupFlow {
     // auth, foreground, connectivity-regained, and the periodic timer.
     _keepAlive(syncTriggersProvider);
 
+    // The LibreChat chats its server says are answering, which the Chats
+    // list spins: replies from another device or from before a relaunch.
+    _keepAlive(libreChatServerAnsweringPollProvider);
+
     // Install the remap-route consumer (Wiring C): swaps the active-chat /
     // pending-folder id in place when a local id is remapped to a server id.
     _keepAlive(remapRouteSyncProvider);
+
+    // A coding agent runs only on its own terminal: switching that terminal
+    // off puts the default model back.
+    _keepAlive(terminalAgentSelectionGuardProvider);
 
     // Retry authenticated startup work if the API becomes available after the
     // initial startup/auth transition request.
@@ -1242,6 +1252,11 @@ class AppStartupFlow extends _$AppStartupFlow {
         _stopDirectCompletionRelay();
         _clearQueuedAuthenticatedStartupWork();
         _resetConversationWarmup(ref);
+        // The active account's session is not coming: a launch tap for
+        // another saved account opens there now.
+        if (next == AuthNavigationState.needsLogin) {
+          _handleLaunchTapsWithoutSession();
+        }
       }
     });
 
@@ -1287,6 +1302,18 @@ class AppStartupFlow extends _$AppStartupFlow {
   void _activate({Duration apiWaitTimeout = const Duration(seconds: 1)}) {
     ref.onDispose(_disposeStartupResources);
     _keepAlive(imageAttachmentCacheLifecycleProvider);
+    // Notification taps open in any account or connection, with or without an
+    // Open WebUI session. A cold-launch tap for Hermes or Direct opens now; one
+    // for Open WebUI waits for its session (see post-auth startup).
+    _keepAlive(notificationTapListenerProvider);
+    // Direct replies run on this device; nothing else notifies about them.
+    // Hermes turns this app ran notify too, deduplicated against push.
+    _keepAlive(directNotificationBridgeProvider);
+    _keepAlive(hermesNotificationBridgeProvider);
+    // Pushes decrypted while the app is open, and push taps, follow the same
+    // rules; so does a push that cold-launched the app.
+    _keepAlive(pushNotificationListenerProvider);
+    _handleLaunchTapsWithoutSession();
     _scheduleStartupTasks();
 
     // If the session is already authenticated before startup flow attaches,
@@ -1296,6 +1323,30 @@ class AppStartupFlow extends _$AppStartupFlow {
     }
 
     _installStartupListeners(apiWaitTimeout: apiWaitTimeout);
+  }
+
+  /// Opens a cold-launch notification or push tap that needs no Open WebUI
+  /// session (Hermes, Direct, or another account while the active one is
+  /// signed out). Each opens once; one waiting for the session stays.
+  void _handleLaunchTapsWithoutSession() {
+    unawaited(
+      ref
+          .read(notificationTapListenerProvider.notifier)
+          .handleLaunchTap(openWebUiReady: false)
+          .catchError((Object error, StackTrace stackTrace) {
+            DebugLogger.error(
+              'launch-notification-tap-failed',
+              scope: 'notifications/center',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }),
+    );
+    unawaited(
+      ref
+          .read(pushNotificationListenerProvider.notifier)
+          .handleLaunchTap(openWebUiReady: false),
+    );
   }
 
   void _ensureSocketAttached() {
@@ -1370,58 +1421,79 @@ final silentLoginCoordinatorProvider = Provider<void>((ref) {
 ///
 /// Rationale: Socket.IO does not replay historical events. If the app was suspended,
 /// we may miss updates. On resume, invalidate conversations to reconcile state.
+///
+/// Follows the app, not Flutter's view: a native screen over Flutter is
+/// neither a pause nor a resume (`CoverableAppLifecycle`).
 final foregroundRefreshProvider = Provider<void>((ref) {
-  final observer = _ForegroundRefreshObserver(ref);
-  WidgetsBinding.instance.addObserver(observer);
-  ref.onDispose(() => WidgetsBinding.instance.removeObserver(observer));
+  final changes = ref.watch(appLifecycleProvider).changes.listen((phase) {
+    switch (phase) {
+      case AppLifecyclePhase.resumed:
+        _refreshOnResume(ref);
+      case AppLifecyclePhase.paused:
+        _persistPauseCheckpoint(ref);
+      case AppLifecyclePhase.inactive:
+      case AppLifecyclePhase.hidden:
+      case AppLifecyclePhase.detached:
+        break;
+    }
+  });
+  ref.onDispose(changes.cancel);
 });
 
-class _ForegroundRefreshObserver extends WidgetsBindingObserver {
-  final Ref _ref;
-  _ForegroundRefreshObserver(this._ref);
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      // Schedule to avoid side-effects during build frames
-      Future.microtask(() {
-        try {
-          refreshConversationsCache(_ref);
-          _ref.invalidate(channelMessagesProvider);
-          _ref.invalidate(threadMessagesProvider);
-          _resetConversationWarmup(_ref);
-          unawaited(_refreshActiveConversationOnResume(_ref));
-        } catch (_) {}
-        // Resume already kicked off a forced conversations refresh above; only
-        // finish the warmup work that should run alongside it.
-        _scheduleForcedConversationWarmup(_ref, refreshConversations: false);
-      });
-    } else if (state == AppLifecycleState.paused) {
-      // D-07 pause checkpoint: echo an in-flight streaming turn to the local
-      // database so a background kill cannot lose it.
-      try {
-        unawaited(
-          _ref
-              .read(chatMessagesProvider.notifier)
-              .persistPauseCheckpoint()
-              .catchError((Object error, StackTrace stackTrace) {
-                DebugLogger.error(
-                  'pause-checkpoint-failed',
-                  scope: 'chat/pause-checkpoint',
-                  error: error,
-                  stackTrace: stackTrace,
-                );
-              }),
-        );
-      } catch (error, stackTrace) {
-        DebugLogger.error(
-          'pause-checkpoint-unavailable',
-          scope: 'chat/pause-checkpoint',
-          error: error,
-          stackTrace: stackTrace,
-        );
+void _refreshOnResume(Ref ref) {
+  // Schedule to avoid side-effects during build frames
+  Future.microtask(() {
+    try {
+      // A session from a browser sign-in close to expiry is renewed now,
+      // in the background, before a request finds it expired.
+      unawaited(
+        ref
+            .read(authStateManagerProvider.notifier)
+            .renewBrowserSessionIfExpiring(),
+      );
+    } catch (_) {}
+    try {
+      refreshConversationsCache(ref);
+      ref.invalidate(channelMessagesProvider);
+      ref.invalidate(threadMessagesProvider);
+      _resetConversationWarmup(ref);
+      unawaited(_refreshActiveConversationOnResume(ref));
+      // Events added or changed elsewhere (the web UI) while the app was
+      // away get their reminders now.
+      if (ref.read(calendarReminderSchedulerProvider.exists)) {
+        unawaited(ref.read(calendarReminderSchedulerProvider).sync());
       }
-    }
+    } catch (_) {}
+    // Resume already kicked off a forced conversations refresh above; only
+    // finish the warmup work that should run alongside it.
+    _scheduleForcedConversationWarmup(ref, refreshConversations: false);
+  });
+}
+
+/// D-07 pause checkpoint: echo an in-flight streaming turn to the local
+/// database so a background kill cannot lose it.
+void _persistPauseCheckpoint(Ref ref) {
+  try {
+    unawaited(
+      ref
+          .read(chatMessagesProvider.notifier)
+          .persistPauseCheckpoint()
+          .catchError((Object error, StackTrace stackTrace) {
+            DebugLogger.error(
+              'pause-checkpoint-failed',
+              scope: 'chat/pause-checkpoint',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }),
+    );
+  } catch (error, stackTrace) {
+    DebugLogger.error(
+      'pause-checkpoint-unavailable',
+      scope: 'chat/pause-checkpoint',
+      error: error,
+      stackTrace: stackTrace,
+    );
   }
 }
 
@@ -1494,38 +1566,20 @@ Future<void> _refreshActiveConversationOnResume(Ref ref) async {
 /// - Missed socket events are reconciled by refreshing foreground state on
 ///   resume.
 final socketPersistenceProvider = Provider<void>((ref) {
-  final observer = _SocketPersistenceObserver();
-  WidgetsBinding.instance.addObserver(observer);
-  ref.onDispose(() => WidgetsBinding.instance.removeObserver(observer));
+  final changes = ref
+      .watch(appLifecycleProvider)
+      .changes
+      .where((phase) => phase == AppLifecyclePhase.resumed)
+      .listen((_) => _reconcileOnResume());
+  ref.onDispose(changes.cancel);
 });
 
-class _SocketPersistenceObserver extends WidgetsBindingObserver {
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    switch (state) {
-      case AppLifecycleState.paused:
-      case AppLifecycleState.inactive:
-        break;
-      case AppLifecycleState.resumed:
-        // Reconcile background state on resume to detect orphaned services
-        // or stale Flutter state from native service crashes
-        _reconcileOnResume();
-        break;
-      case AppLifecycleState.detached:
-      case AppLifecycleState.hidden:
-        break;
-    }
-  }
-
-  void _reconcileOnResume() {
-    // Fire-and-forget reconciliation with error handling
-    BackgroundStreamingHandler.instance.reconcileState().catchError((Object e) {
-      DebugLogger.error(
-        'socket-reconcile-failed',
-        scope: 'background',
-        error: e,
-      );
-      return false; // Return false to satisfy Future<bool> type
-    });
-  }
+/// Reconciles background state on resume to detect orphaned services or
+/// stale Flutter state from native service crashes.
+void _reconcileOnResume() {
+  // Fire-and-forget reconciliation with error handling
+  BackgroundStreamingHandler.instance.reconcileState().catchError((Object e) {
+    DebugLogger.error('socket-reconcile-failed', scope: 'background', error: e);
+    return false; // Return false to satisfy Future<bool> type
+  });
 }

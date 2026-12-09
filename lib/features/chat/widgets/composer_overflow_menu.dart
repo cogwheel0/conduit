@@ -7,19 +7,25 @@ import 'dart:io' show Platform;
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
-import '../../../shared/widgets/horizontal_gesture_ownership.dart';
+import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/model_avatar.dart';
-import '../../../shared/widgets/horizontal_overflow_fade.dart';
 
 import 'package:conduit_core/models/toggle_filter.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 import '../../terminal/providers/terminal_providers.dart';
 
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_model.dart'
+    show isLibreChatModel;
+import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart'
+    show libreChatComposerOptionsProvider;
+import '../../librechat/widgets/librechat_composer_support.dart'
+    show libreChatComposerTools;
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
@@ -53,7 +59,7 @@ class ToggleTile extends StatelessWidget {
   final ConduitThemeExtension theme;
 
   /// A command row that opens something: announced as a button, never as a
-  /// toggle, and marked with a chevron instead of a checkmark.
+  /// toggle, and marked with a chevron instead of a switch.
   final bool isAction;
 
   /// A row that only explains itself, such as an option the server cannot
@@ -62,8 +68,8 @@ class ToggleTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // A flat menu row: plain glyph, regular-weight title, and a
-    // checkmark only while the option is on.
+    // A flat menu row: plain glyph, regular-weight title, and a switch that
+    // shows whether the option is on before it is tapped (as in Settings).
     void handleTap() {
       ConduitHaptics.selectionClick();
       onToggle();
@@ -122,27 +128,30 @@ class ToggleTile extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(width: Spacing.sm),
-                  SizedBox(
-                    width: IconSize.small,
-                    child: isAction
-                        ? Icon(
-                            Platform.isIOS
-                                ? CupertinoIcons.chevron_forward
-                                : Icons.chevron_right,
-                            color: theme.textSecondary,
-                            size: IconSize.small,
-                          )
-                        : selected
-                        ? Icon(
-                            Platform.isIOS
-                                ? CupertinoIcons.checkmark_alt
-                                : Icons.check_rounded,
-                            color: theme.textPrimary,
-                            size: IconSize.small,
-                          )
-                        : null,
-                  ),
+                  const SizedBox(width: Spacing.md),
+                  if (isAction)
+                    SizedBox(
+                      width: IconSize.small,
+                      child: Icon(
+                        Platform.isIOS
+                            ? CupertinoIcons.chevron_forward
+                            : Icons.chevron_right,
+                        color: theme.textTertiary,
+                        size: IconSize.small,
+                      ),
+                    )
+                  else
+                    // The row takes the tap and carries the toggled state;
+                    // the switch only shows it.
+                    IgnorePointer(
+                      child: ExcludeSemantics(
+                        child: AdaptiveSwitch(
+                          key: const ValueKey<String>('toggle-tile-switch'),
+                          value: selected,
+                          onChanged: enabled ? (_) {} : null,
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -195,6 +204,7 @@ class ComposerAttachmentKeyboard extends ConsumerStatefulWidget {
     this.onToolSettings,
     this.onCompareModels,
     this.compareModelsHasMessage = true,
+    this.onSaveDraftAsNote,
   });
 
   /// Restricts the sheet to device-local attachment actions supplied by the
@@ -220,6 +230,10 @@ class ComposerAttachmentKeyboard extends ConsumerStatefulWidget {
   /// Whether the composer holds a message to compare. Until it does, the
   /// command stays visible but off and says why.
   final bool compareModelsHasMessage;
+
+  /// Keeps the typed message as a new note instead of sending it. Null hides
+  /// the command (no message, notes off, or the Chats setting turned off).
+  final VoidCallback? onSaveDraftAsNote;
 
   @override
   ConsumerState<ComposerAttachmentKeyboard> createState() =>
@@ -253,7 +267,12 @@ class _ComposerAttachmentKeyboardState
         : ref.watch(directModelRegistryProvider).resolve(selectedModel);
     final directMode = directBinding != null;
     final directToolsAvailable = directBindingSupportsLocalMcp(directBinding);
-    final restrictedMode = directMode || widget.localAttachmentsOnly;
+    // LibreChat takes uploads and its own tools, and none of Open WebUI's
+    // integrations.
+    final libreChatMode =
+        selectedModel != null && isLibreChatModel(selectedModel);
+    final restrictedMode =
+        directMode || libreChatMode || widget.localAttachmentsOnly;
     // Direct and local-only backends have no OpenWebUI integrations to
     // discover. Resolve the request lazily because direct provenance is only
     // available once providers can be read during build.
@@ -273,7 +292,7 @@ class _ComposerAttachmentKeyboardState
             mcpContent: directMode && widget.onMcpContent != null,
           ),
         ).where((item) {
-          if (widget.localAttachmentsOnly) {
+          if (widget.localAttachmentsOnly || libreChatMode) {
             return item.enabled &&
                 (item.id == ComposerOverflowActionIds.file ||
                     item.id == ComposerOverflowActionIds.photo ||
@@ -344,185 +363,269 @@ class _ComposerAttachmentKeyboardState
     final availableTerminalServersAsync = restrictedMode
         ? null
         : ref.watch(terminalAvailableServersProvider);
+    final folderMachine = restrictedMode
+        ? null
+        : ref.watch(chatFolderMachineProvider);
+    final fixedMachine = folderMachine != null && folderMachine.fixed
+        ? folderMachine
+        : null;
+    Widget terminalTile(TerminalServerInfo server) => _buildToggleTile(
+      icon: Platform.isIOS
+          ? CupertinoIcons.chevron_left_slash_chevron_right
+          : Icons.terminal_rounded,
+      title: server.displayName,
+      subtitle:
+          fixedMachine != null &&
+              (fixedMachine.selectionId == null ||
+                  fixedMachine.selectionId == server.selectionId)
+          ? AppLocalizations.of(context)!.folderMachineOnly(fixedMachine.name)
+          : server.subtitle,
+      value: selectedTerminalId == server.selectionId,
+      enabled: fixedMachine == null,
+      onChanged: (_) async {
+        await ref.read(terminalSelectionControllerProvider).toggle(server);
+      },
+    );
+    final deviceTerminals = <TerminalServerInfo>[
+      for (final server
+          in availableTerminalServersAsync?.asData?.value ??
+              const <TerminalServerInfo>[])
+        if (server.isTetherDevice) server,
+    ];
     final toolsAsync = widget.localAttachmentsOnly
         ? null
         : directMode
         ? directToolsAvailable
               ? ref.watch(directMcpToolsProvider)
               : const AsyncData<List<Tool>>([])
+        : libreChatMode
+        ? ref
+              .watch(libreChatComposerOptionsProvider)
+              .whenData((options) => libreChatComposerTools(l10n, options))
         : ref.watch(toolsListProvider);
+    Widget toolTile(ComposerOverflowItem item) => _buildOverflowItemTile(
+      item: item,
+      onChanged: (selected) {
+        setComposerOverflowSelection(
+          ref,
+          actionId: item.id,
+          selected: selected,
+        );
+      },
+    );
+    // A device's terminals come from the terminal list, so they stay offered
+    // whatever becomes of the tool list.
+    List<Widget> withDevices(
+      List<Widget> above, [
+      List<Widget> tools = const [],
+    ]) {
+      final deviceTiles = [
+        ...tools,
+        for (final server in deviceTerminals) terminalTile(server),
+      ];
+      if (deviceTiles.isEmpty) return above;
+      return [
+        ...above,
+        if (above.isNotEmpty) const SizedBox(height: Spacing.sm),
+        _buildSectionLabel(l10n.composerYourDevices),
+        ...withVerticalSpacing(deviceTiles, Spacing.xxs),
+      ];
+    }
+
     final toolsSection = widget.localAttachmentsOnly
         ? const SizedBox.shrink()
-        : toolsAsync!.when(
-            data: (tools) {
-              final toolItems = buildComposerOverflowToolItems(
-                availableTools: tools,
-                selectedToolIds: selectedToolIds,
-              );
-              if (toolItems.isEmpty) {
-                return _buildInfoCard(l10n.noToolsAvailable);
-              }
-              final tiles = toolItems.map((item) {
-                return _buildOverflowItemTile(
-                  item: item,
-                  onChanged: (selected) {
-                    setComposerOverflowSelection(
-                      ref,
-                      actionId: item.id,
-                      selected: selected,
-                    );
-                  },
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: toolsAsync!.when(
+              data: (tools) {
+                final toolItems = buildComposerOverflowToolItems(
+                  availableTools: tools,
+                  selectedToolIds: selectedToolIds,
                 );
-              }).toList();
-              return Column(children: withVerticalSpacing(tiles, Spacing.xxs));
-            },
-            loading: () => directMode
-                ? const SizedBox.shrink()
-                : const Center(
+                if (toolItems.isEmpty && deviceTerminals.isEmpty) {
+                  return [_buildInfoCard(l10n.noToolsAvailable)];
+                }
+                return withDevices(
+                  withVerticalSpacing([
+                    for (final item in toolItems)
+                      if (item.section == ComposerOverflowSection.tools)
+                        toolTile(item),
+                  ], Spacing.xxs),
+                  [
+                    for (final item in toolItems)
+                      if (item.section == ComposerOverflowSection.devices)
+                        toolTile(item),
+                  ],
+                );
+              },
+              loading: () => withDevices([
+                if (!directMode)
+                  const Center(
                     child: ConduitLoadingIndicator(
                       size: IconSize.lg,
                       isCompact: true,
                     ),
                   ),
-            error: (_, _) => _buildInfoCard(l10n.failedToLoadTools),
+              ]),
+              error: (_, _) =>
+                  withDevices([_buildInfoCard(l10n.failedToLoadTools)]),
+            ),
           );
     final integrationsSection = restrictedMode
         ? const SizedBox.shrink()
         : FutureBuilder<Map<String, dynamic>?>(
             future: userSettingsFuture,
-            builder: (context, snapshot) {
-              final settings = snapshot.data;
-              final directToolServers = effectivePersonalServerList(
-                settings,
-                PersonalConnectionKind.toolServer.settingsKey,
-              );
-              final directToolTiles = <Widget>[];
-              for (var index = 0; index < directToolServers.length; index++) {
-                final server = directToolServers[index];
-                if (!_isServerEnabled(server)) {
-                  continue;
-                }
-
-                final selectionId = personalToolServerSelectionId(
-                  directToolServers,
-                  index,
+            builder: (context, snapshot) => Consumer(
+              builder: (context, ref, _) {
+                final saved = effectivePersonalServerList(
+                  snapshot.data,
+                  PersonalConnectionKind.toolServer.settingsKey,
                 );
-                final isSelected = selectedToolIds.contains(selectionId);
-                directToolTiles.add(
-                  _buildToggleTile(
-                    icon: Platform.isIOS
-                        ? CupertinoIcons.square_stack_3d_down_right
-                        : Icons.hub_outlined,
-                    title: _serverTitle(
-                      server,
-                      fallbackPrefix: l10n.toolServer,
-                    ),
-                    subtitle: _serverSubtitle(server),
-                    value: isSelected,
-                    onChanged: (_) {
-                      final current = List<String>.from(
-                        ref.read(selectedToolIdsProvider),
-                      );
-                      if (isSelected) {
-                        current.remove(selectionId);
-                      } else {
-                        current.add(selectionId);
-                      }
-                      ref.read(selectedToolIdsProvider.notifier).set(current);
-                    },
-                  ),
-                );
-              }
+                // Asked only with something to list, as the answer reads the
+                // server's config.
+                final directToolServers =
+                    saved.isNotEmpty &&
+                        ref.watch(personalConnectionsOfferedProvider)
+                    ? saved
+                    : const <dynamic>[];
+                final directToolTiles = <Widget>[];
+                for (var index = 0; index < directToolServers.length; index++) {
+                  final server = directToolServers[index];
+                  if (!_isServerEnabled(server)) {
+                    continue;
+                  }
 
-              final terminalTiles = availableTerminalServersAsync!.maybeWhen(
-                data: (servers) {
-                  return servers
-                      .map((server) {
-                        final isSelected =
-                            selectedTerminalId == server.selectionId;
-                        return _buildToggleTile(
-                          icon: Platform.isIOS
-                              ? CupertinoIcons.chevron_left_slash_chevron_right
-                              : Icons.terminal_rounded,
-                          title: server.displayName,
-                          subtitle: server.subtitle,
-                          value: isSelected,
-                          onChanged: (_) async {
-                            await ref
-                                .read(terminalSelectionControllerProvider)
-                                .toggle(server);
-                          },
-                        );
-                      })
-                      .toList(growable: false);
-                },
-                orElse: () => const <Widget>[],
-              );
-
-              if (directToolTiles.isEmpty && terminalTiles.isEmpty) {
-                return const SizedBox.shrink();
-              }
-
-              final children = <Widget>[];
-              if (directToolTiles.isNotEmpty) {
-                children
-                  ..add(_buildSectionLabel(l10n.toolServers))
-                  ..add(
-                    Column(
-                      children: withVerticalSpacing(
-                        directToolTiles,
-                        Spacing.xxs,
+                  final selectionId = personalToolServerSelectionId(
+                    directToolServers,
+                    index,
+                  );
+                  final isSelected = selectedToolIds.contains(selectionId);
+                  directToolTiles.add(
+                    _buildToggleTile(
+                      icon: Platform.isIOS
+                          ? CupertinoIcons.square_stack_3d_down_right
+                          : Icons.hub_outlined,
+                      title: _serverTitle(
+                        server,
+                        fallbackPrefix: l10n.toolServer,
                       ),
+                      subtitle: _serverSubtitle(server),
+                      value: isSelected,
+                      onChanged: (_) {
+                        final current = List<String>.from(
+                          ref.read(selectedToolIdsProvider),
+                        );
+                        if (isSelected) {
+                          current.remove(selectionId);
+                        } else {
+                          current.add(selectionId);
+                        }
+                        ref.read(selectedToolIdsProvider.notifier).set(current);
+                      },
                     ),
                   );
-              }
-              if (terminalTiles.isNotEmpty) {
-                if (children.isNotEmpty) {
-                  children.add(const SizedBox(height: Spacing.sm));
                 }
-                children
-                  ..add(_buildSectionLabel(l10n.terminal))
-                  ..add(
-                    Column(
-                      children: withVerticalSpacing(terminalTiles, Spacing.xxs),
-                    ),
-                  );
-              }
 
-              return Column(children: children);
-            },
+                // A device's terminals are listed with its tools, above.
+                final terminalTiles = availableTerminalServersAsync!.maybeWhen(
+                  data: (servers) => [
+                    for (final server in servers)
+                      if (!server.isTetherDevice) terminalTile(server),
+                  ],
+                  orElse: () => const <Widget>[],
+                );
+
+                if (directToolTiles.isEmpty && terminalTiles.isEmpty) {
+                  return const SizedBox.shrink();
+                }
+
+                final children = <Widget>[];
+                if (directToolTiles.isNotEmpty) {
+                  children
+                    ..add(_buildSectionLabel(l10n.toolServers))
+                    ..add(
+                      Column(
+                        children: withVerticalSpacing(
+                          directToolTiles,
+                          Spacing.xxs,
+                        ),
+                      ),
+                    );
+                }
+                if (terminalTiles.isNotEmpty) {
+                  if (children.isNotEmpty) {
+                    children.add(const SizedBox(height: Spacing.sm));
+                  }
+                  children
+                    ..add(_buildSectionLabel(l10n.terminal))
+                    ..add(
+                      Column(
+                        children: withVerticalSpacing(
+                          terminalTiles,
+                          Spacing.xxs,
+                        ),
+                      ),
+                    );
+                }
+
+                return Column(children: children);
+              },
+            ),
           );
 
     final listItems = <Widget>[
-      SizedBox(
-        height: MediaQuery.textScalerOf(context).scale(_attachmentTileHeight),
-        child: HorizontalOverflowFade(
-          child: HorizontalScrollGestureBoundary(
-            child: ListView.separated(
-              key: const ValueKey('composer-attachment-action-strip'),
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
-              itemCount: attachments.length,
-              separatorBuilder: (_, _) => const SizedBox(width: Spacing.sm),
-              // Tiles widen to fit longer localized labels.
-              itemBuilder: (_, index) => ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minWidth: _attachmentTileWidth,
-                  maxWidth: _attachmentTileMaxWidth,
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // The same grid as the native iOS panel: equal columns that all
+            // fit, balanced rows (3 + 2 rather than 4 + 1), and at least
+            // three columns.
+            final rows = composerAttachmentGridRows(
+              count: attachments.length,
+              availableWidth: constraints.maxWidth,
+            );
+            final columns = composerAttachmentGridColumns(
+              count: attachments.length,
+              availableWidth: constraints.maxWidth,
+            );
+            var index = 0;
+            final rowWidgets = <Widget>[];
+            for (final count in rows) {
+              final tiles = attachments.sublist(index, index + count);
+              index += count;
+              rowWidgets.add(
+                Row(
+                  // A name that wraps makes only its own tile taller.
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var column = 0; column < columns; column++) ...[
+                      if (column > 0)
+                        const SizedBox(width: _attachmentTileSpacing),
+                      Expanded(
+                        child: column < tiles.length
+                            ? tiles[column]
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ],
                 ),
-                child: IntrinsicWidth(child: attachments[index]),
-              ),
-            ),
-          ),
+              );
+            }
+            return Column(
+              key: const ValueKey('composer-attachment-action-grid'),
+              children: withVerticalSpacing(rowWidgets, _attachmentTileSpacing),
+            );
+          },
         ),
       ),
       if (featureTiles.isNotEmpty) ...[
-        const SizedBox(height: Spacing.sm),
+        const SizedBox(height: Spacing.sm + Spacing.xs),
         ...featureTiles,
       ],
       if (!restrictedMode && widget.onCompareModels != null)
         ..._buildCompareModelsTiles(l10n),
+      if (widget.onSaveDraftAsNote != null) ..._buildSaveDraftAsNoteTiles(l10n),
       if (!widget.localAttachmentsOnly) ...[
         const SizedBox(height: Spacing.sm),
         _buildSectionLabel(l10n.tools),
@@ -573,6 +676,9 @@ class _ComposerAttachmentKeyboardState
     return Material(
       key: const ValueKey('composer-attachment-keyboard'),
       color: theme.surfaceBackground,
+      // As tall as the keyboard it stands in for, whatever its rows, so a
+      // swap between them leaves the composer where it was; rows past that
+      // height scroll.
       child: Container(
         height: widget.height,
         decoration: BoxDecoration(
@@ -596,6 +702,7 @@ class _ComposerAttachmentKeyboardState
           top: false,
           child: ListView.builder(
             key: const ValueKey('composer-attachment-panel-scroll'),
+            shrinkWrap: true,
             padding: const EdgeInsets.only(top: Spacing.md),
             itemCount: listItems.length,
             itemBuilder: (_, i) => Padding(
@@ -664,6 +771,34 @@ class _ComposerAttachmentKeyboardState
             isAction: true,
             enabled: item.enabled,
             onToggle: widget.onCompareModels!,
+            theme: theme,
+          ),
+        ),
+    ];
+  }
+
+  /// "Save as Note", built from the same item the native iOS panel renders.
+  List<Widget> _buildSaveDraftAsNoteTiles(AppLocalizations l10n) {
+    final theme = context.conduitTheme;
+    return [
+      for (final item in buildComposerOverflowDraftNoteItems(
+        l10n: l10n,
+        available: true,
+      ))
+        Padding(
+          padding: const EdgeInsets.only(top: Spacing.xxs),
+          child: ToggleTile(
+            key: const ValueKey<String>('composer-save-draft-as-note'),
+            glyph: _buildIconGlyph(
+              icon: item.iconFor(useCupertino: Platform.isIOS),
+              selected: false,
+              theme: theme,
+            ),
+            title: item.label,
+            subtitle: item.subtitle,
+            selected: false,
+            isAction: true,
+            onToggle: widget.onSaveDraftAsNote!,
             theme: theme,
           ),
         ),
@@ -775,19 +910,14 @@ class _ComposerAttachmentKeyboardState
     }
   }
 
-  static const double _attachmentTileWidth = 78;
-  static const double _attachmentTileMaxWidth = 160;
-  static const double _attachmentTileHeight = 58;
+  static const double _attachmentTileSpacing = Spacing.sm;
 
-  /// Attach tile: a filled rounded square holding its icon and
-  /// label, so a row of them reads as one control group.
+  /// Attach tile: a flat rounded key holding the icon, with its name beneath
+  /// it, the same as the native iOS panel.
   Widget _buildAction({
     required ComposerOverflowItem item,
     VoidCallback? onTap,
   }) {
-    final theme = context.conduitTheme;
-    final bool enabled = onTap != null;
-    final Color foreground = enabled ? theme.textPrimary : theme.iconDisabled;
     final VoidCallback? handleTap = onTap == null
         ? null
         : () {
@@ -796,49 +926,11 @@ class _ComposerAttachmentKeyboardState
             Future.microtask(onTap);
           };
 
-    // The labelled node replaces the InkWell's, so it must carry the tap.
-    return Semantics(
-      button: true,
-      enabled: enabled,
+    return ComposerAttachmentKey(
+      key: ValueKey<String>('composer-attachment-key:${item.id}'),
+      icon: item.iconFor(useCupertino: Platform.isIOS),
       label: item.label,
-      excludeSemantics: true,
       onTap: handleTap,
-      child: Opacity(
-        opacity: enabled ? 1.0 : Alpha.disabled,
-        child: Material(
-          color: theme.surfaceContainer,
-          borderRadius: BorderRadius.circular(AppBorderRadius.md + 2),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: handleTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Spacing.sm),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    item.iconFor(useCupertino: Platform.isIOS),
-                    color: foreground,
-                    size: IconSize.message,
-                  ),
-                  const SizedBox(height: Spacing.xxs),
-                  Text(
-                    item.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: AppTypography.labelSmallStyle.copyWith(
-                      color: foreground,
-                      height: 1.1,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 
@@ -926,4 +1018,176 @@ class _ComposerAttachmentKeyboardState
       size: IconSize.message,
     );
   }
+}
+
+/// One attach panel tile: a flat rounded key holding [icon], with [label]
+/// beneath it so a long name never crowds the key's edges. The key darkens
+/// the moment a finger lands. Mirrors the native iOS panel's tiles.
+class ComposerAttachmentKey extends StatefulWidget {
+  const ComposerAttachmentKey({
+    super.key,
+    required this.icon,
+    required this.label,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  static const double keyHeight = 56;
+  static const double cornerRadius = 14;
+
+  /// Cupertino and Material glyphs draw a little inside their box; at 24 pt
+  /// they match the native panel's 22 pt (Title 2) SF Symbols.
+  static const double glyphSize = 24;
+
+  @override
+  State<ComposerAttachmentKey> createState() => _ComposerAttachmentKeyState();
+}
+
+class _ComposerAttachmentKeyState extends State<ComposerAttachmentKey> {
+  bool _pressed = false;
+
+  bool get _enabled => widget.onTap != null;
+
+  void _setPressed(bool value) {
+    if (_pressed == value || !_enabled) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  void didUpdateWidget(ComposerAttachmentKey oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_enabled && _pressed) _pressed = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.conduitTheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final foreground = _enabled ? theme.textPrimary : theme.iconDisabled;
+    // The same quiet monochrome fill as the suggestion buttons, a step
+    // stronger while pressed.
+    final fill = theme.textPrimary.withValues(
+      alpha: _pressed ? (isDark ? 0.20 : 0.11) : (isDark ? 0.12 : 0.05),
+    );
+
+    // The labelled node replaces the gesture's, so it must carry the tap.
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: _enabled,
+      label: widget.label,
+      excludeSemantics: true,
+      onTap: widget.onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => _setPressed(true),
+        onTapUp: (_) => _setPressed(false),
+        onTapCancel: () => _setPressed(false),
+        onTap: widget.onTap,
+        child: Opacity(
+          opacity: _enabled ? 1.0 : Alpha.disabled,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AnimatedContainer(
+                key: const ValueKey<String>('composer-attachment-key-fill'),
+                // Instant on touch-down; a short ease back on release.
+                duration: _pressed
+                    ? Duration.zero
+                    : context.motionDuration(const Duration(milliseconds: 200)),
+                curve: Curves.easeOut,
+                height: MediaQuery.textScalerOf(context)
+                    .scale(ComposerAttachmentKey.keyHeight),
+                decoration: ShapeDecoration(
+                  color: fill,
+                  shape: RoundedSuperellipseBorder(
+                    borderRadius: BorderRadius.circular(
+                      ComposerAttachmentKey.cornerRadius,
+                    ),
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  widget.icon,
+                  color: foreground,
+                  size: MediaQuery.textScalerOf(
+                    context,
+                  ).scale(ComposerAttachmentKey.glyphSize),
+                ),
+              ),
+              const SizedBox(height: 6),
+              // A long localized name wraps instead of truncating, so every
+              // tile can share one column width.
+              Text(
+                widget.label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: AppTypography.labelSmallStyle.copyWith(
+                  color: foreground,
+                  height: 1.15,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// How many attachment tiles each row of the attach panel holds: every tile
+/// at least [minimumTileWidth] wide so none is cut off, and the rows balanced
+/// so five tiles that cannot share one row split three and two. Mirrors
+/// `attachmentGridRows` in the native iOS panel.
+@visibleForTesting
+List<int> composerAttachmentGridRows({
+  required int count,
+  required double availableWidth,
+  double spacing = Spacing.sm,
+  double minimumTileWidth = 62,
+}) {
+  if (count <= 0) return const <int>[];
+  final fitting = ((availableWidth + spacing) / (minimumTileWidth + spacing))
+      .floor();
+  final maxColumns = fitting < 1 ? 1 : fitting;
+  final rowCount = (count / maxColumns).ceil();
+  final columns = (count / rowCount).ceil();
+  final rows = <int>[];
+  var remaining = count;
+  while (remaining > 0) {
+    final take = remaining < columns ? remaining : columns;
+    rows.add(take);
+    remaining -= take;
+  }
+  return rows;
+}
+
+/// How many columns the attach panel's grid draws: its widest row, except
+/// that one or two tiles take three columns while three fit, so they keep the
+/// width they would have beside a third and the rest of their row stays
+/// blank. Mirrors `attachmentGridColumns` in the native iOS panel.
+@visibleForTesting
+int composerAttachmentGridColumns({
+  required int count,
+  required double availableWidth,
+  double spacing = Spacing.sm,
+  double minimumTileWidth = 62,
+}) {
+  final rows = composerAttachmentGridRows(
+    count: count,
+    availableWidth: availableWidth,
+    spacing: spacing,
+    minimumTileWidth: minimumTileWidth,
+  );
+  if (rows.isEmpty) return 0;
+  if (count >= 3) return rows.first;
+  final fitting = ((availableWidth + spacing) / (minimumTileWidth + spacing))
+      .floor();
+  final fewest = fitting < 1 ? 1 : (fitting < 3 ? fitting : 3);
+  return rows.first > fewest ? rows.first : fewest;
 }

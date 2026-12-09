@@ -225,6 +225,12 @@ enum PlatformPccEventKind: Int, CaseIterable {
   case done = 4
 }
 
+enum PlatformPushTransport: Int, CaseIterable {
+  case apns = 0
+  case fcm = 1
+  case unifiedPush = 2
+}
+
 enum PlatformNativeSheetItemKind: Int, CaseIterable {
   case navigation = 0
   case textField = 1
@@ -239,6 +245,22 @@ enum PlatformNativeSheetItemKind: Int, CaseIterable {
   case readOnlyText = 10
   case source = 11
   case statusUpdate = 12
+  /// A choice among a few looks, drawn as preview tiles with a label and a
+  /// selection mark under each, as Display & Brightness draws Light and Dark.
+  /// Each option's swatches paint its preview; one with dark swatches too
+  /// previews both halves.
+  case appearanceTiles = 13
+  /// A day as a compact date control: value is local ISO 8601 without a
+  /// zone; min and max are the first and last days, in epoch milliseconds.
+  case date = 14
+  /// A time of day as a compact time control; value as for [date].
+  case time = 15
+  /// One read-only line of a comparison: title is the line; value is
+  /// `added`, `removed` or `context`; subtitle is what VoiceOver reads.
+  case diffLine = 16
+  /// Source code, monospaced, filling the page it is the only row of; value
+  /// is the code, sent back as a text row's is; disabled reads only.
+  case code = 17
 }
 
 /// Whether a keyboard attachment row turns an option on and off, or runs a
@@ -246,6 +268,148 @@ enum PlatformNativeSheetItemKind: Int, CaseIterable {
 enum PlatformKeyboardAttachmentActionKind: Int, CaseIterable {
   case toggle = 0
   case command = 1
+}
+
+/// A native screen Flutter can open: one value per screen moved to native.
+enum PlatformNativeScreen: Int, CaseIterable {
+  /// Debug and profile builds only: proves the way in and out, and opens the
+  /// measuring transcript.
+  case placeholder = 0
+  /// The sidebar's archived chats, as a screen of their own.
+  case archivedChats = 1
+}
+
+/// How a native screen ended.
+enum PlatformNativeScreenExit: Int, CaseIterable {
+  /// Not shown: this build or platform has no such screen, or another native
+  /// screen is up.
+  case unavailable = 0
+  /// The person went back.
+  case closed = 1
+  /// The person picked a chat for Flutter to open, named by `chatId`.
+  case openChat = 2
+  /// The person asked to share the chat named by `chatId`: Flutter shows its
+  /// share sheet for it.
+  case shareChat = 3
+}
+
+/// The activation of the window a native screen covers, as iOS reports it.
+enum PlatformSceneActivation: Int, CaseIterable {
+  case foregroundActive = 0
+  case foregroundInactive = 1
+  case background = 2
+}
+
+/// What a native drawer shows: one value per drawer content.
+enum PlatformNativeDrawerContent: Int, CaseIterable {
+  /// The sidebar's Chats history.
+  case chatList = 0
+}
+
+/// What the drawer asks Flutter to do.
+enum PlatformNativeDrawerHandOffKind: Int, CaseIterable {
+  /// Open the chat named by `id`, as the protocol's `chats.list` gives it.
+  case openChat = 0
+  case newChat = 1
+  case openSettings = 2
+  /// Open the folder page of the folder named by `id`.
+  case openFolder = 3
+  /// Open the page of the sidebar destination named by `id`: `hermes`,
+  /// `notes`, `terminal` or `channels`.
+  case openDestination = 4
+  /// Share the chat named by `id` with the app's share sheet, which shows
+  /// once the drawer has gone.
+  case shareChat = 5
+  /// Open the Hermes session named by `id`, as `hermes.sessions` gives it.
+  case openHermesSession = 6
+  /// Start a chat with Hermes, as the Hermes history's New Chat does.
+  case newHermesChat = 7
+  /// Show the Scheduled Agents sheet, once the drawer has gone.
+  case openScheduledAgents = 8
+  /// Open the Bot Chat of the bot named by `id` (its profile name).
+  case openHermesBot = 9
+  /// Open the Hermes room named by `id`.
+  case openHermesRoom = 10
+  /// Show the sheet that makes a Hermes room, once the drawer has gone.
+  case newHermesRoom = 11
+}
+
+/// How Flutter took a hand-off.
+enum PlatformNativeDrawerHandOffOutcome: Int, CaseIterable {
+  /// Done: the drawer closes.
+  case committed = 0
+  /// Dropped, as when something newer took over: the drawer stays. Settings
+  /// is the exception: it waits for the drawer to go before it opens, so
+  /// when it is dropped the drawer has already gone.
+  case cancelled = 1
+  /// It did not work, and Flutter shows its usual message, which it draws
+  /// under the drawer: the drawer closes so it can be read.
+  case failed = 2
+  /// This build does not do it yet: the drawer stays.
+  case unsupported = 3
+}
+
+/// What the native chat page shows of the app's open chat: what Flutter's
+/// top bar works out, and how the page looks.
+/// What Flutter's composer knows of the draft it names
+/// ([PlatformNativeChatPageState.draftChatId]).
+enum PlatformNativeChatDraftRead: Int, CaseIterable {
+  /// Nothing told yet for the chat shown: its saved draft may still be
+  /// read, and would replace anything typed for it before.
+  case unknown = 0
+  /// Its saved draft was read: [PlatformNativeChatPageState.draft] is it.
+  case read = 1
+  /// Its read failed: the field is the person's own, as Flutter's field
+  /// goes on after a failed read; a stored draft may still exist.
+  case unread = 2
+}
+
+/// The app's read-aloud as the native chat page shows it.
+enum PlatformNativeChatReadAloud: Int, CaseIterable {
+  case idle = 0
+  /// Getting the engine or the audio ready.
+  case preparing = 1
+  /// Speaking, or paused.
+  case speaking = 2
+  case failed = 3
+}
+
+/// What the native chat page asks Flutter to do.
+enum PlatformNativeChatPageHandOffKind: Int, CaseIterable {
+  /// Open the sidebar, as the top bar's button does.
+  case sidebar = 0
+  /// The page's sideways pan began: show the drawer to follow it.
+  case sidebarDrag = 1
+  /// Show the model picker.
+  case pickModel = 2
+  case newChat = 3
+  case openSettings = 4
+  /// Run the More menu's item named by `index` and `revision`, once the page
+  /// has stepped aside.
+  case moreItem = 5
+  /// Show Flutter's chat page for the same chat until the next chat opens.
+  case stepAside = 6
+  /// The page's composer now holds `text` for the chat `chatId` (null: a
+  /// new chat); `revision` counts the page's edits.
+  case draft = 7
+  /// Step aside, then open the composer's attach menu, as its plus does.
+  case attach = 8
+  /// Step aside, then start dictation, as the composer's microphone does.
+  case dictate = 9
+  /// Read the answer `messageIds` names aloud (a grouped response's in
+  /// order, its last the one the reading goes by), or the version `version`
+  /// shown in its place, as its bar's Read aloud does; the page stays.
+  case readAloud = 10
+  /// Stop reading aloud; the page stays.
+  case stopReadAloud = 11
+}
+
+/// How a system-browser sign-in ended.
+enum PlatformBrowserAuthOutcome: Int, CaseIterable {
+  case success = 0
+  case cancelled = 1
+  case unavailable = 2
+  case failed = 3
 }
 
 /// Generated class from Pigeon that represents data sent in messages.
@@ -1247,6 +1411,11 @@ struct PlatformNativeSheetOption: Hashable, CustomStringConvertible {
   var ancestorHasMoreSiblings: [Bool]
   var showBranch: Bool
   var hasMoreSiblings: Bool
+  var filterGroup: String? = nil
+  /// Colours (ARGB) that preview the option, such as a palette's, in light
+  /// and dark appearance. Null for an ordinary option.
+  var swatchesArgb: [Int64]? = nil
+  var darkSwatchesArgb: [Int64]? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -1260,6 +1429,9 @@ struct PlatformNativeSheetOption: Hashable, CustomStringConvertible {
     let ancestorHasMoreSiblings = pigeonVar_list[6] as! [Bool]
     let showBranch = pigeonVar_list[7] as! Bool
     let hasMoreSiblings = pigeonVar_list[8] as! Bool
+    let filterGroup: String? = nilOrValue(pigeonVar_list[9])
+    let swatchesArgb: [Int64]? = nilOrValue(pigeonVar_list[10])
+    let darkSwatchesArgb: [Int64]? = nilOrValue(pigeonVar_list[11])
 
     return PlatformNativeSheetOption(
       id: id,
@@ -1270,7 +1442,10 @@ struct PlatformNativeSheetOption: Hashable, CustomStringConvertible {
       destructive: destructive,
       ancestorHasMoreSiblings: ancestorHasMoreSiblings,
       showBranch: showBranch,
-      hasMoreSiblings: hasMoreSiblings
+      hasMoreSiblings: hasMoreSiblings,
+      filterGroup: filterGroup,
+      swatchesArgb: swatchesArgb,
+      darkSwatchesArgb: darkSwatchesArgb
     )
   }
   func toList() -> [Any?] {
@@ -1284,13 +1459,16 @@ struct PlatformNativeSheetOption: Hashable, CustomStringConvertible {
       ancestorHasMoreSiblings,
       showBranch,
       hasMoreSiblings,
+      filterGroup,
+      swatchesArgb,
+      darkSwatchesArgb,
     ]
   }
   static func == (lhs: PlatformNativeSheetOption, rhs: PlatformNativeSheetOption) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.id, rhs.id) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.label, rhs.label) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.subtitle, rhs.subtitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sfSymbol, rhs.sfSymbol) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.enabled, rhs.enabled) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destructive, rhs.destructive) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.ancestorHasMoreSiblings, rhs.ancestorHasMoreSiblings) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showBranch, rhs.showBranch) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.hasMoreSiblings, rhs.hasMoreSiblings)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.id, rhs.id) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.label, rhs.label) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.subtitle, rhs.subtitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sfSymbol, rhs.sfSymbol) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.enabled, rhs.enabled) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destructive, rhs.destructive) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.ancestorHasMoreSiblings, rhs.ancestorHasMoreSiblings) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showBranch, rhs.showBranch) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.hasMoreSiblings, rhs.hasMoreSiblings) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.filterGroup, rhs.filterGroup) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.swatchesArgb, rhs.swatchesArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.darkSwatchesArgb, rhs.darkSwatchesArgb)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -1304,10 +1482,13 @@ struct PlatformNativeSheetOption: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: ancestorHasMoreSiblings, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: showBranch, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: hasMoreSiblings, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: filterGroup, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: swatchesArgb, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: darkSwatchesArgb, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeSheetOption(id: \(String(describing: id)), label: \(String(describing: label)), subtitle: \(String(describing: subtitle)), sfSymbol: \(String(describing: sfSymbol)), enabled: \(String(describing: enabled)), destructive: \(String(describing: destructive)), ancestorHasMoreSiblings: \(String(describing: ancestorHasMoreSiblings)), showBranch: \(String(describing: showBranch)), hasMoreSiblings: \(String(describing: hasMoreSiblings)))"
+    return "PlatformNativeSheetOption(id: \(String(describing: id)), label: \(String(describing: label)), subtitle: \(String(describing: subtitle)), sfSymbol: \(String(describing: sfSymbol)), enabled: \(String(describing: enabled)), destructive: \(String(describing: destructive)), ancestorHasMoreSiblings: \(String(describing: ancestorHasMoreSiblings)), showBranch: \(String(describing: showBranch)), hasMoreSiblings: \(String(describing: hasMoreSiblings)), filterGroup: \(String(describing: filterGroup)), swatchesArgb: \(String(describing: swatchesArgb)), darkSwatchesArgb: \(String(describing: darkSwatchesArgb)))"
   }
 }
 
@@ -1441,6 +1622,24 @@ struct PlatformNativeSheetItem: Hashable, CustomStringConvertible {
   /// Draws the row as the sheet's profile summary: its large avatar beside
   /// the row's own title and subtitle.
   var usesProfileAvatar: Bool? = nil
+  var filterAllLabel: String? = nil
+  /// Asked before the row acts; the row's title confirms.
+  var confirmMessage: String? = nil
+  /// Shown dimmed, and does nothing when tapped.
+  var disabled: Bool? = nil
+  /// The keyboard a text row brings up: `url`, `email`, `number`, or the
+  /// default when null.
+  var keyboard: String? = nil
+  /// For a secure row holding the account's own password: `current`, or
+  /// `newPassword` for one being set. Null marks any other secret (an API
+  /// key, a token), which the system must not offer to save as a password.
+  var passwordRole: String? = nil
+  /// What else the row can do, besides what a tap does: a long press lists
+  /// them, and a swipe offers them where the page is not reordering.
+  var rowActions: [PlatformNativeSheetRowAction]? = nil
+  /// The colour the row's symbol is drawn in, as ARGB, in place of the
+  /// page's tint: a calendar's own colour, say.
+  var symbolColor: Int64? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -1477,6 +1676,13 @@ struct PlatformNativeSheetItem: Hashable, CustomStringConvertible {
     let checked: Bool? = nilOrValue(pigeonVar_list[29])
     let accent: Bool? = nilOrValue(pigeonVar_list[30])
     let usesProfileAvatar: Bool? = nilOrValue(pigeonVar_list[31])
+    let filterAllLabel: String? = nilOrValue(pigeonVar_list[32])
+    let confirmMessage: String? = nilOrValue(pigeonVar_list[33])
+    let disabled: Bool? = nilOrValue(pigeonVar_list[34])
+    let keyboard: String? = nilOrValue(pigeonVar_list[35])
+    let passwordRole: String? = nilOrValue(pigeonVar_list[36])
+    let rowActions: [PlatformNativeSheetRowAction]? = nilOrValue(pigeonVar_list[37])
+    let symbolColor: Int64? = nilOrValue(pigeonVar_list[38])
 
     return PlatformNativeSheetItem(
       id: id,
@@ -1510,7 +1716,14 @@ struct PlatformNativeSheetItem: Hashable, CustomStringConvertible {
       avatarBytes: avatarBytes,
       checked: checked,
       accent: accent,
-      usesProfileAvatar: usesProfileAvatar
+      usesProfileAvatar: usesProfileAvatar,
+      filterAllLabel: filterAllLabel,
+      confirmMessage: confirmMessage,
+      disabled: disabled,
+      keyboard: keyboard,
+      passwordRole: passwordRole,
+      rowActions: rowActions,
+      symbolColor: symbolColor
     )
   }
   func toList() -> [Any?] {
@@ -1547,13 +1760,20 @@ struct PlatformNativeSheetItem: Hashable, CustomStringConvertible {
       checked,
       accent,
       usesProfileAvatar,
+      filterAllLabel,
+      confirmMessage,
+      disabled,
+      keyboard,
+      passwordRole,
+      rowActions,
+      symbolColor,
     ]
   }
   static func == (lhs: PlatformNativeSheetItem, rhs: PlatformNativeSheetItem) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.id, rhs.id) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.subtitle, rhs.subtitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sfSymbol, rhs.sfSymbol) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.iconAsset, rhs.iconAsset) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.iconSize, rhs.iconSize) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showsDisclosure, rhs.showsDisclosure) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destructive, rhs.destructive) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.dismissOnSelect, rhs.dismissOnSelect) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.actionId, rhs.actionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.actionValue, rhs.actionValue) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.url, rhs.url) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.kind, rhs.kind) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.value, rhs.value) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.placeholder, rhs.placeholder) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.options, rhs.options) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sourceIndex, rhs.sourceIndex) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sourceUrl, rhs.sourceUrl) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sourceType, rhs.sourceType) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.snippet, rhs.snippet) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.faviconUrl, rhs.faviconUrl) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.queries, rhs.queries) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.links, rhs.links) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pending, rhs.pending) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.min, rhs.min) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.max, rhs.max) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.divisions, rhs.divisions) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.avatarName, rhs.avatarName) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.avatarBytes, rhs.avatarBytes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.checked, rhs.checked) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.accent, rhs.accent) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.usesProfileAvatar, rhs.usesProfileAvatar)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.id, rhs.id) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.subtitle, rhs.subtitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sfSymbol, rhs.sfSymbol) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.iconAsset, rhs.iconAsset) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.iconSize, rhs.iconSize) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showsDisclosure, rhs.showsDisclosure) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destructive, rhs.destructive) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.dismissOnSelect, rhs.dismissOnSelect) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.actionId, rhs.actionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.actionValue, rhs.actionValue) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.url, rhs.url) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.kind, rhs.kind) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.value, rhs.value) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.placeholder, rhs.placeholder) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.options, rhs.options) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sourceIndex, rhs.sourceIndex) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sourceUrl, rhs.sourceUrl) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sourceType, rhs.sourceType) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.snippet, rhs.snippet) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.faviconUrl, rhs.faviconUrl) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.queries, rhs.queries) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.links, rhs.links) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pending, rhs.pending) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.min, rhs.min) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.max, rhs.max) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.divisions, rhs.divisions) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.avatarName, rhs.avatarName) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.avatarBytes, rhs.avatarBytes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.checked, rhs.checked) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.accent, rhs.accent) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.usesProfileAvatar, rhs.usesProfileAvatar) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.filterAllLabel, rhs.filterAllLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.confirmMessage, rhs.confirmMessage) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.disabled, rhs.disabled) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.keyboard, rhs.keyboard) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.passwordRole, rhs.passwordRole) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.rowActions, rhs.rowActions) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.symbolColor, rhs.symbolColor)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -1590,10 +1810,81 @@ struct PlatformNativeSheetItem: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: checked, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: accent, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: usesProfileAvatar, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: filterAllLabel, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: confirmMessage, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: disabled, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: keyboard, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: passwordRole, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: rowActions, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: symbolColor, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeSheetItem(id: \(String(describing: id)), title: \(String(describing: title)), subtitle: \(String(describing: subtitle)), sfSymbol: \(String(describing: sfSymbol)), iconAsset: \(String(describing: iconAsset)), iconSize: \(String(describing: iconSize)), showsDisclosure: \(String(describing: showsDisclosure)), destructive: \(String(describing: destructive)), dismissOnSelect: \(String(describing: dismissOnSelect)), actionId: \(String(describing: actionId)), actionValue: \(String(describing: actionValue)), url: \(String(describing: url)), kind: \(String(describing: kind)), value: \(String(describing: value)), placeholder: \(String(describing: placeholder)), options: \(String(describing: options)), sourceIndex: \(String(describing: sourceIndex)), sourceUrl: \(String(describing: sourceUrl)), sourceType: \(String(describing: sourceType)), snippet: \(String(describing: snippet)), faviconUrl: \(String(describing: faviconUrl)), queries: \(String(describing: queries)), links: \(String(describing: links)), pending: \(String(describing: pending)), min: \(String(describing: min)), max: \(String(describing: max)), divisions: \(String(describing: divisions)), avatarName: \(String(describing: avatarName)), avatarBytes: \(String(describing: avatarBytes)), checked: \(String(describing: checked)), accent: \(String(describing: accent)), usesProfileAvatar: \(String(describing: usesProfileAvatar)))"
+    return "PlatformNativeSheetItem(id: \(String(describing: id)), title: \(String(describing: title)), subtitle: \(String(describing: subtitle)), sfSymbol: \(String(describing: sfSymbol)), iconAsset: \(String(describing: iconAsset)), iconSize: \(String(describing: iconSize)), showsDisclosure: \(String(describing: showsDisclosure)), destructive: \(String(describing: destructive)), dismissOnSelect: \(String(describing: dismissOnSelect)), actionId: \(String(describing: actionId)), actionValue: \(String(describing: actionValue)), url: \(String(describing: url)), kind: \(String(describing: kind)), value: \(String(describing: value)), placeholder: \(String(describing: placeholder)), options: \(String(describing: options)), sourceIndex: \(String(describing: sourceIndex)), sourceUrl: \(String(describing: sourceUrl)), sourceType: \(String(describing: sourceType)), snippet: \(String(describing: snippet)), faviconUrl: \(String(describing: faviconUrl)), queries: \(String(describing: queries)), links: \(String(describing: links)), pending: \(String(describing: pending)), min: \(String(describing: min)), max: \(String(describing: max)), divisions: \(String(describing: divisions)), avatarName: \(String(describing: avatarName)), avatarBytes: \(String(describing: avatarBytes)), checked: \(String(describing: checked)), accent: \(String(describing: accent)), usesProfileAvatar: \(String(describing: usesProfileAvatar)), filterAllLabel: \(String(describing: filterAllLabel)), confirmMessage: \(String(describing: confirmMessage)), disabled: \(String(describing: disabled)), keyboard: \(String(describing: keyboard)), passwordRole: \(String(describing: passwordRole)), rowActions: \(String(describing: rowActions)), symbolColor: \(String(describing: symbolColor)))"
+  }
+}
+
+/// One more thing a row can do, sent as its own control id.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeSheetRowAction: Hashable, CustomStringConvertible {
+  var id: String
+  var label: String
+  var sfSymbol: String? = nil
+  var destructive: Bool
+  /// Asked before it acts; the label confirms.
+  var confirmMessage: String? = nil
+  /// The page it opens instead of sending its id.
+  var detailId: String? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeSheetRowAction? {
+    let id = pigeonVar_list[0] as! String
+    let label = pigeonVar_list[1] as! String
+    let sfSymbol: String? = nilOrValue(pigeonVar_list[2])
+    let destructive = pigeonVar_list[3] as! Bool
+    let confirmMessage: String? = nilOrValue(pigeonVar_list[4])
+    let detailId: String? = nilOrValue(pigeonVar_list[5])
+
+    return PlatformNativeSheetRowAction(
+      id: id,
+      label: label,
+      sfSymbol: sfSymbol,
+      destructive: destructive,
+      confirmMessage: confirmMessage,
+      detailId: detailId
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      id,
+      label,
+      sfSymbol,
+      destructive,
+      confirmMessage,
+      detailId,
+    ]
+  }
+  static func == (lhs: PlatformNativeSheetRowAction, rhs: PlatformNativeSheetRowAction) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.id, rhs.id) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.label, rhs.label) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sfSymbol, rhs.sfSymbol) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destructive, rhs.destructive) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.confirmMessage, rhs.confirmMessage) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.detailId, rhs.detailId)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeSheetRowAction")
+    ConduitPlatformApisPigeonInternal.deepHash(value: id, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: label, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: sfSymbol, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: destructive, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: confirmMessage, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: detailId, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeSheetRowAction(id: \(String(describing: id)), label: \(String(describing: label)), sfSymbol: \(String(describing: sfSymbol)), destructive: \(String(describing: destructive)), confirmMessage: \(String(describing: confirmMessage)), detailId: \(String(describing: detailId)))"
   }
 }
 
@@ -1647,6 +1938,7 @@ struct PlatformNativeSheetSection: Hashable, CustomStringConvertible {
   var title: String? = nil
   var footer: String? = nil
   var items: [PlatformNativeSheetItem]
+  var reorderActionId: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -1654,11 +1946,13 @@ struct PlatformNativeSheetSection: Hashable, CustomStringConvertible {
     let title: String? = nilOrValue(pigeonVar_list[0])
     let footer: String? = nilOrValue(pigeonVar_list[1])
     let items = pigeonVar_list[2] as! [PlatformNativeSheetItem]
+    let reorderActionId: String? = nilOrValue(pigeonVar_list[3])
 
     return PlatformNativeSheetSection(
       title: title,
       footer: footer,
-      items: items
+      items: items,
+      reorderActionId: reorderActionId
     )
   }
   func toList() -> [Any?] {
@@ -1666,13 +1960,14 @@ struct PlatformNativeSheetSection: Hashable, CustomStringConvertible {
       title,
       footer,
       items,
+      reorderActionId,
     ]
   }
   static func == (lhs: PlatformNativeSheetSection, rhs: PlatformNativeSheetSection) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.footer, rhs.footer) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.items, rhs.items)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.footer, rhs.footer) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.items, rhs.items) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.reorderActionId, rhs.reorderActionId)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -1680,10 +1975,11 @@ struct PlatformNativeSheetSection: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: title, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: footer, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: items, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: reorderActionId, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeSheetSection(title: \(String(describing: title)), footer: \(String(describing: footer)), items: \(String(describing: items)))"
+    return "PlatformNativeSheetSection(title: \(String(describing: title)), footer: \(String(describing: footer)), items: \(String(describing: items)), reorderActionId: \(String(describing: reorderActionId)))"
   }
 }
 
@@ -1935,6 +2231,26 @@ struct PlatformNativeSheetDetail: Hashable, CustomStringConvertible {
   /// A bar button that closes the sheet and then sends this action.
   var trailingActionId: String? = nil
   var trailingActionSfSymbol: String? = nil
+  /// With it, the bar button pushes this page, as a row leading to it
+  /// would, rather than sending [trailingActionId].
+  var trailingActionDetailId: String? = nil
+  /// What the page asks before its unsaved changes are dropped, by Back,
+  /// a swipe back, or the sheet swiped away. Null drops them without asking.
+  var discardTitle: String? = nil
+  var discardMessage: String? = nil
+  var discardConfirmLabel: String? = nil
+  var discardCancelLabel: String? = nil
+  /// Working on what Done sent: Done waits, and the rows take no taps.
+  var busy: Bool? = nil
+  /// Read out by assistive technology as the page is described with it.
+  var announcement: String? = nil
+  /// Holds changes not yet saved, made on this page or on the pages it
+  /// leads to: leaving asks the discard question.
+  var edited: Bool? = nil
+  /// A search field above the rows, filtering them as the person types.
+  var search: PlatformNativeSheetSearch? = nil
+  /// A month calendar above the rows, the rows being the chosen day's.
+  var calendar: PlatformNativeSheetMonthCalendar? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -1949,6 +2265,16 @@ struct PlatformNativeSheetDetail: Hashable, CustomStringConvertible {
     let maxHeightFraction: Double? = nilOrValue(pigeonVar_list[7])
     let trailingActionId: String? = nilOrValue(pigeonVar_list[8])
     let trailingActionSfSymbol: String? = nilOrValue(pigeonVar_list[9])
+    let trailingActionDetailId: String? = nilOrValue(pigeonVar_list[10])
+    let discardTitle: String? = nilOrValue(pigeonVar_list[11])
+    let discardMessage: String? = nilOrValue(pigeonVar_list[12])
+    let discardConfirmLabel: String? = nilOrValue(pigeonVar_list[13])
+    let discardCancelLabel: String? = nilOrValue(pigeonVar_list[14])
+    let busy: Bool? = nilOrValue(pigeonVar_list[15])
+    let announcement: String? = nilOrValue(pigeonVar_list[16])
+    let edited: Bool? = nilOrValue(pigeonVar_list[17])
+    let search: PlatformNativeSheetSearch? = nilOrValue(pigeonVar_list[18])
+    let calendar: PlatformNativeSheetMonthCalendar? = nilOrValue(pigeonVar_list[19])
 
     return PlatformNativeSheetDetail(
       id: id,
@@ -1960,7 +2286,17 @@ struct PlatformNativeSheetDetail: Hashable, CustomStringConvertible {
       confirmActionLabel: confirmActionLabel,
       maxHeightFraction: maxHeightFraction,
       trailingActionId: trailingActionId,
-      trailingActionSfSymbol: trailingActionSfSymbol
+      trailingActionSfSymbol: trailingActionSfSymbol,
+      trailingActionDetailId: trailingActionDetailId,
+      discardTitle: discardTitle,
+      discardMessage: discardMessage,
+      discardConfirmLabel: discardConfirmLabel,
+      discardCancelLabel: discardCancelLabel,
+      busy: busy,
+      announcement: announcement,
+      edited: edited,
+      search: search,
+      calendar: calendar
     )
   }
   func toList() -> [Any?] {
@@ -1975,13 +2311,23 @@ struct PlatformNativeSheetDetail: Hashable, CustomStringConvertible {
       maxHeightFraction,
       trailingActionId,
       trailingActionSfSymbol,
+      trailingActionDetailId,
+      discardTitle,
+      discardMessage,
+      discardConfirmLabel,
+      discardCancelLabel,
+      busy,
+      announcement,
+      edited,
+      search,
+      calendar,
     ]
   }
   static func == (lhs: PlatformNativeSheetDetail, rhs: PlatformNativeSheetDetail) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.id, rhs.id) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.subtitle, rhs.subtitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.items, rhs.items) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sections, rhs.sections) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.confirmActionId, rhs.confirmActionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.confirmActionLabel, rhs.confirmActionLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.maxHeightFraction, rhs.maxHeightFraction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.trailingActionId, rhs.trailingActionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.trailingActionSfSymbol, rhs.trailingActionSfSymbol)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.id, rhs.id) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.subtitle, rhs.subtitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.items, rhs.items) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sections, rhs.sections) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.confirmActionId, rhs.confirmActionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.confirmActionLabel, rhs.confirmActionLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.maxHeightFraction, rhs.maxHeightFraction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.trailingActionId, rhs.trailingActionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.trailingActionSfSymbol, rhs.trailingActionSfSymbol) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.trailingActionDetailId, rhs.trailingActionDetailId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.discardTitle, rhs.discardTitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.discardMessage, rhs.discardMessage) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.discardConfirmLabel, rhs.discardConfirmLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.discardCancelLabel, rhs.discardCancelLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.busy, rhs.busy) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.announcement, rhs.announcement) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.edited, rhs.edited) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.search, rhs.search) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.calendar, rhs.calendar)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -1996,10 +2342,181 @@ struct PlatformNativeSheetDetail: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: maxHeightFraction, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: trailingActionId, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: trailingActionSfSymbol, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: trailingActionDetailId, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: discardTitle, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: discardMessage, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: discardConfirmLabel, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: discardCancelLabel, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: busy, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: announcement, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: edited, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: search, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: calendar, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeSheetDetail(id: \(String(describing: id)), title: \(String(describing: title)), subtitle: \(String(describing: subtitle)), items: \(String(describing: items)), sections: \(String(describing: sections)), confirmActionId: \(String(describing: confirmActionId)), confirmActionLabel: \(String(describing: confirmActionLabel)), maxHeightFraction: \(String(describing: maxHeightFraction)), trailingActionId: \(String(describing: trailingActionId)), trailingActionSfSymbol: \(String(describing: trailingActionSfSymbol)))"
+    return "PlatformNativeSheetDetail(id: \(String(describing: id)), title: \(String(describing: title)), subtitle: \(String(describing: subtitle)), items: \(String(describing: items)), sections: \(String(describing: sections)), confirmActionId: \(String(describing: confirmActionId)), confirmActionLabel: \(String(describing: confirmActionLabel)), maxHeightFraction: \(String(describing: maxHeightFraction)), trailingActionId: \(String(describing: trailingActionId)), trailingActionSfSymbol: \(String(describing: trailingActionSfSymbol)), trailingActionDetailId: \(String(describing: trailingActionDetailId)), discardTitle: \(String(describing: discardTitle)), discardMessage: \(String(describing: discardMessage)), discardConfirmLabel: \(String(describing: discardConfirmLabel)), discardCancelLabel: \(String(describing: discardCancelLabel)), busy: \(String(describing: busy)), announcement: \(String(describing: announcement)), edited: \(String(describing: edited)), search: \(String(describing: search)), calendar: \(String(describing: calendar)))"
+  }
+}
+
+/// A page's month calendar: the system's month grid, with marks under the
+/// days that hold something. Paging to another month goes back as a change
+/// of `<id>:month` with the month's first day, and choosing a day as a
+/// change of `<id>:day` with that day, each as `yyyy-MM-dd`.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeSheetMonthCalendar: Hashable, CustomStringConvertible {
+  var id: String
+  /// The language the grid's month and weekday names are in, as a BCP 47
+  /// tag: the app's own, which may not be the device's. Null for the
+  /// device's.
+  var locale: String? = nil
+  /// The first day of the month to show, `yyyy-MM-dd`. The grid keeps the
+  /// month the person paged to unless this changes.
+  var month: String
+  /// The chosen day, `yyyy-MM-dd`.
+  var selectedDay: String
+  /// The days that hold something, with the colours to mark them in.
+  var marks: [PlatformNativeSheetCalendarMark]
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeSheetMonthCalendar? {
+    let id = pigeonVar_list[0] as! String
+    let locale: String? = nilOrValue(pigeonVar_list[1])
+    let month = pigeonVar_list[2] as! String
+    let selectedDay = pigeonVar_list[3] as! String
+    let marks = pigeonVar_list[4] as! [PlatformNativeSheetCalendarMark]
+
+    return PlatformNativeSheetMonthCalendar(
+      id: id,
+      locale: locale,
+      month: month,
+      selectedDay: selectedDay,
+      marks: marks
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      id,
+      locale,
+      month,
+      selectedDay,
+      marks,
+    ]
+  }
+  static func == (lhs: PlatformNativeSheetMonthCalendar, rhs: PlatformNativeSheetMonthCalendar) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.id, rhs.id) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.locale, rhs.locale) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.month, rhs.month) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.selectedDay, rhs.selectedDay) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.marks, rhs.marks)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeSheetMonthCalendar")
+    ConduitPlatformApisPigeonInternal.deepHash(value: id, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: locale, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: month, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: selectedDay, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: marks, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeSheetMonthCalendar(id: \(String(describing: id)), locale: \(String(describing: locale)), month: \(String(describing: month)), selectedDay: \(String(describing: selectedDay)), marks: \(String(describing: marks)))"
+  }
+}
+
+/// A day of a month calendar that holds something: a dot under it in each
+/// of [colors] (ARGB), up to three.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeSheetCalendarMark: Hashable, CustomStringConvertible {
+  /// `yyyy-MM-dd`.
+  var day: String
+  var colors: [Int64]
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeSheetCalendarMark? {
+    let day = pigeonVar_list[0] as! String
+    let colors = pigeonVar_list[1] as! [Int64]
+
+    return PlatformNativeSheetCalendarMark(
+      day: day,
+      colors: colors
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      day,
+      colors,
+    ]
+  }
+  static func == (lhs: PlatformNativeSheetCalendarMark, rhs: PlatformNativeSheetCalendarMark) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.day, rhs.day) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.colors, rhs.colors)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeSheetCalendarMark")
+    ConduitPlatformApisPigeonInternal.deepHash(value: day, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: colors, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeSheetCalendarMark(day: \(String(describing: day)), colors: \(String(describing: colors)))"
+  }
+}
+
+/// A page's search field: what is typed goes back as a change of [id] a
+/// moment after typing pauses, and as the empty text on cancel.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeSheetSearch: Hashable, CustomStringConvertible {
+  var id: String
+  var placeholder: String? = nil
+  /// The query the page's rows answer; the field keeps text being typed
+  /// unless this changes.
+  var value: String
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeSheetSearch? {
+    let id = pigeonVar_list[0] as! String
+    let placeholder: String? = nilOrValue(pigeonVar_list[1])
+    let value = pigeonVar_list[2] as! String
+
+    return PlatformNativeSheetSearch(
+      id: id,
+      placeholder: placeholder,
+      value: value
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      id,
+      placeholder,
+      value,
+    ]
+  }
+  static func == (lhs: PlatformNativeSheetSearch, rhs: PlatformNativeSheetSearch) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.id, rhs.id) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.placeholder, rhs.placeholder) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.value, rhs.value)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeSheetSearch")
+    ConduitPlatformApisPigeonInternal.deepHash(value: id, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: placeholder, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: value, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeSheetSearch(id: \(String(describing: id)), placeholder: \(String(describing: placeholder)), value: \(String(describing: value)))"
   }
 }
 
@@ -2173,6 +2690,11 @@ struct PlatformNativeSheetModelSelectorRequest: Hashable, CustomStringConvertibl
   var allowsCustomReasoningEffort: Bool
   var customReasoningEffortTitle: String
   var customReasoningEffortHint: String
+  /// The selected model's own settings (a coding agent's effort or service
+  /// tier), one row each.
+  var modelControls: [PlatformNativeSheetModelControl]
+  /// What a control's row says while nothing is picked and it has no default.
+  var modelControlDefaultTitle: String
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -2195,6 +2717,8 @@ struct PlatformNativeSheetModelSelectorRequest: Hashable, CustomStringConvertibl
     let allowsCustomReasoningEffort = pigeonVar_list[15] as! Bool
     let customReasoningEffortTitle = pigeonVar_list[16] as! String
     let customReasoningEffortHint = pigeonVar_list[17] as! String
+    let modelControls = pigeonVar_list[18] as! [PlatformNativeSheetModelControl]
+    let modelControlDefaultTitle = pigeonVar_list[19] as! String
 
     return PlatformNativeSheetModelSelectorRequest(
       presentationId: presentationId,
@@ -2214,7 +2738,9 @@ struct PlatformNativeSheetModelSelectorRequest: Hashable, CustomStringConvertibl
       reasoningEffortLabels: reasoningEffortLabels,
       allowsCustomReasoningEffort: allowsCustomReasoningEffort,
       customReasoningEffortTitle: customReasoningEffortTitle,
-      customReasoningEffortHint: customReasoningEffortHint
+      customReasoningEffortHint: customReasoningEffortHint,
+      modelControls: modelControls,
+      modelControlDefaultTitle: modelControlDefaultTitle
     )
   }
   func toList() -> [Any?] {
@@ -2237,13 +2763,15 @@ struct PlatformNativeSheetModelSelectorRequest: Hashable, CustomStringConvertibl
       allowsCustomReasoningEffort,
       customReasoningEffortTitle,
       customReasoningEffortHint,
+      modelControls,
+      modelControlDefaultTitle,
     ]
   }
   static func == (lhs: PlatformNativeSheetModelSelectorRequest, rhs: PlatformNativeSheetModelSelectorRequest) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.presentationId, rhs.presentationId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.selectedModelId, rhs.selectedModelId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.models, rhs.models) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pinnedModelIds, rhs.pinnedModelIds) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.featuredModelIds, rhs.featuredModelIds) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.allowsPinning, rhs.allowsPinning) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pinTitle, rhs.pinTitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.unpinTitle, rhs.unpinTitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.moreModelsTitle, rhs.moreModelsTitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.searchModelsTitle, rhs.searchModelsTitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.reasoningEffortTitle, rhs.reasoningEffortTitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.reasoningEffortValue, rhs.reasoningEffortValue) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.reasoningEffortOptions, rhs.reasoningEffortOptions) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.reasoningEffortLabels, rhs.reasoningEffortLabels) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.allowsCustomReasoningEffort, rhs.allowsCustomReasoningEffort) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.customReasoningEffortTitle, rhs.customReasoningEffortTitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.customReasoningEffortHint, rhs.customReasoningEffortHint)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.presentationId, rhs.presentationId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.selectedModelId, rhs.selectedModelId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.models, rhs.models) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pinnedModelIds, rhs.pinnedModelIds) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.featuredModelIds, rhs.featuredModelIds) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.allowsPinning, rhs.allowsPinning) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pinTitle, rhs.pinTitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.unpinTitle, rhs.unpinTitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.moreModelsTitle, rhs.moreModelsTitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.searchModelsTitle, rhs.searchModelsTitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.reasoningEffortTitle, rhs.reasoningEffortTitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.reasoningEffortValue, rhs.reasoningEffortValue) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.reasoningEffortOptions, rhs.reasoningEffortOptions) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.reasoningEffortLabels, rhs.reasoningEffortLabels) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.allowsCustomReasoningEffort, rhs.allowsCustomReasoningEffort) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.customReasoningEffortTitle, rhs.customReasoningEffortTitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.customReasoningEffortHint, rhs.customReasoningEffortHint) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.modelControls, rhs.modelControls) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.modelControlDefaultTitle, rhs.modelControlDefaultTitle)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -2266,10 +2794,70 @@ struct PlatformNativeSheetModelSelectorRequest: Hashable, CustomStringConvertibl
     ConduitPlatformApisPigeonInternal.deepHash(value: allowsCustomReasoningEffort, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: customReasoningEffortTitle, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: customReasoningEffortHint, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: modelControls, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: modelControlDefaultTitle, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeSheetModelSelectorRequest(presentationId: \(String(describing: presentationId)), title: \(String(describing: title)), selectedModelId: \(String(describing: selectedModelId)), models: \(String(describing: models)), pinnedModelIds: \(String(describing: pinnedModelIds)), featuredModelIds: \(String(describing: featuredModelIds)), allowsPinning: \(String(describing: allowsPinning)), pinTitle: \(String(describing: pinTitle)), unpinTitle: \(String(describing: unpinTitle)), moreModelsTitle: \(String(describing: moreModelsTitle)), searchModelsTitle: \(String(describing: searchModelsTitle)), reasoningEffortTitle: \(String(describing: reasoningEffortTitle)), reasoningEffortValue: \(String(describing: reasoningEffortValue)), reasoningEffortOptions: \(String(describing: reasoningEffortOptions)), reasoningEffortLabels: \(String(describing: reasoningEffortLabels)), allowsCustomReasoningEffort: \(String(describing: allowsCustomReasoningEffort)), customReasoningEffortTitle: \(String(describing: customReasoningEffortTitle)), customReasoningEffortHint: \(String(describing: customReasoningEffortHint)))"
+    return "PlatformNativeSheetModelSelectorRequest(presentationId: \(String(describing: presentationId)), title: \(String(describing: title)), selectedModelId: \(String(describing: selectedModelId)), models: \(String(describing: models)), pinnedModelIds: \(String(describing: pinnedModelIds)), featuredModelIds: \(String(describing: featuredModelIds)), allowsPinning: \(String(describing: allowsPinning)), pinTitle: \(String(describing: pinTitle)), unpinTitle: \(String(describing: unpinTitle)), moreModelsTitle: \(String(describing: moreModelsTitle)), searchModelsTitle: \(String(describing: searchModelsTitle)), reasoningEffortTitle: \(String(describing: reasoningEffortTitle)), reasoningEffortValue: \(String(describing: reasoningEffortValue)), reasoningEffortOptions: \(String(describing: reasoningEffortOptions)), reasoningEffortLabels: \(String(describing: reasoningEffortLabels)), allowsCustomReasoningEffort: \(String(describing: allowsCustomReasoningEffort)), customReasoningEffortTitle: \(String(describing: customReasoningEffortTitle)), customReasoningEffortHint: \(String(describing: customReasoningEffortHint)), modelControls: \(String(describing: modelControls)), modelControlDefaultTitle: \(String(describing: modelControlDefaultTitle)))"
+  }
+}
+
+/// One of a model's own settings, as the model selector offers it.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeSheetModelControl: Hashable, CustomStringConvertible {
+  var key: String
+  var title: String
+  /// The option that applies now, or null when none does.
+  var value: String? = nil
+  var options: [String]
+  var labels: [String: String]
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeSheetModelControl? {
+    let key = pigeonVar_list[0] as! String
+    let title = pigeonVar_list[1] as! String
+    let value: String? = nilOrValue(pigeonVar_list[2])
+    let options = pigeonVar_list[3] as! [String]
+    let labels = pigeonVar_list[4] as! [String: String]
+
+    return PlatformNativeSheetModelControl(
+      key: key,
+      title: title,
+      value: value,
+      options: options,
+      labels: labels
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      key,
+      title,
+      value,
+      options,
+      labels,
+    ]
+  }
+  static func == (lhs: PlatformNativeSheetModelControl, rhs: PlatformNativeSheetModelControl) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.key, rhs.key) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.value, rhs.value) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.options, rhs.options) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.labels, rhs.labels)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeSheetModelControl")
+    ConduitPlatformApisPigeonInternal.deepHash(value: key, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: title, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: value, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: options, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: labels, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeSheetModelControl(key: \(String(describing: key)), title: \(String(describing: title)), value: \(String(describing: value)), options: \(String(describing: options)), labels: \(String(describing: labels)))"
   }
 }
 
@@ -2280,6 +2868,7 @@ struct PlatformNativeSheetOptionsSelectorRequest: Hashable, CustomStringConverti
   var selectedOptionId: String? = nil
   var searchable: Bool
   var options: [PlatformNativeSheetOption]
+  var filterAllLabel: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -2289,13 +2878,15 @@ struct PlatformNativeSheetOptionsSelectorRequest: Hashable, CustomStringConverti
     let selectedOptionId: String? = nilOrValue(pigeonVar_list[2])
     let searchable = pigeonVar_list[3] as! Bool
     let options = pigeonVar_list[4] as! [PlatformNativeSheetOption]
+    let filterAllLabel: String? = nilOrValue(pigeonVar_list[5])
 
     return PlatformNativeSheetOptionsSelectorRequest(
       title: title,
       subtitle: subtitle,
       selectedOptionId: selectedOptionId,
       searchable: searchable,
-      options: options
+      options: options,
+      filterAllLabel: filterAllLabel
     )
   }
   func toList() -> [Any?] {
@@ -2305,13 +2896,14 @@ struct PlatformNativeSheetOptionsSelectorRequest: Hashable, CustomStringConverti
       selectedOptionId,
       searchable,
       options,
+      filterAllLabel,
     ]
   }
   static func == (lhs: PlatformNativeSheetOptionsSelectorRequest, rhs: PlatformNativeSheetOptionsSelectorRequest) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.subtitle, rhs.subtitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.selectedOptionId, rhs.selectedOptionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.searchable, rhs.searchable) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.options, rhs.options)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.subtitle, rhs.subtitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.selectedOptionId, rhs.selectedOptionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.searchable, rhs.searchable) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.options, rhs.options) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.filterAllLabel, rhs.filterAllLabel)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -2321,10 +2913,183 @@ struct PlatformNativeSheetOptionsSelectorRequest: Hashable, CustomStringConverti
     ConduitPlatformApisPigeonInternal.deepHash(value: selectedOptionId, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: searchable, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: options, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: filterAllLabel, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeSheetOptionsSelectorRequest(title: \(String(describing: title)), subtitle: \(String(describing: subtitle)), selectedOptionId: \(String(describing: selectedOptionId)), searchable: \(String(describing: searchable)), options: \(String(describing: options)))"
+    return "PlatformNativeSheetOptionsSelectorRequest(title: \(String(describing: title)), subtitle: \(String(describing: subtitle)), selectedOptionId: \(String(describing: selectedOptionId)), searchable: \(String(describing: searchable)), options: \(String(describing: options)), filterAllLabel: \(String(describing: filterAllLabel)))"
+  }
+}
+
+/// One answer to a question asked over the sheet.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeSheetAlertAction: Hashable, CustomStringConvertible {
+  var id: String
+  var label: String
+  /// `default`, `cancel` or `destructive`.
+  var style: String
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeSheetAlertAction? {
+    let id = pigeonVar_list[0] as! String
+    let label = pigeonVar_list[1] as! String
+    let style = pigeonVar_list[2] as! String
+
+    return PlatformNativeSheetAlertAction(
+      id: id,
+      label: label,
+      style: style
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      id,
+      label,
+      style,
+    ]
+  }
+  static func == (lhs: PlatformNativeSheetAlertAction, rhs: PlatformNativeSheetAlertAction) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.id, rhs.id) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.label, rhs.label) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.style, rhs.style)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeSheetAlertAction")
+    ConduitPlatformApisPigeonInternal.deepHash(value: id, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: label, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: style, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeSheetAlertAction(id: \(String(describing: id)), label: \(String(describing: label)), style: \(String(describing: style)))"
+  }
+}
+
+/// A question asked over whatever the sheet shows.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeSheetAlertRequest: Hashable, CustomStringConvertible {
+  var title: String
+  var message: String? = nil
+  var actions: [PlatformNativeSheetAlertAction]
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeSheetAlertRequest? {
+    let title = pigeonVar_list[0] as! String
+    let message: String? = nilOrValue(pigeonVar_list[1])
+    let actions = pigeonVar_list[2] as! [PlatformNativeSheetAlertAction]
+
+    return PlatformNativeSheetAlertRequest(
+      title: title,
+      message: message,
+      actions: actions
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      title,
+      message,
+      actions,
+    ]
+  }
+  static func == (lhs: PlatformNativeSheetAlertRequest, rhs: PlatformNativeSheetAlertRequest) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.message, rhs.message) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.actions, rhs.actions)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeSheetAlertRequest")
+    ConduitPlatformApisPigeonInternal.deepHash(value: title, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: message, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: actions, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeSheetAlertRequest(title: \(String(describing: title)), message: \(String(describing: message)), actions: \(String(describing: actions)))"
+  }
+}
+
+/// A sign-in page shown in a web view over Settings.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformWebSignInRequest: Hashable, CustomStringConvertible {
+  /// Names this sign-in in the questions the web view asks Dart.
+  var sessionId: String
+  var title: String
+  /// The page it opens on.
+  var url: String
+  /// Body of an async JavaScript function (argument `url`) answering
+  /// whether the user is signed in; run on a page Dart agrees to.
+  var checkScript: String
+  /// The `url` argument of [checkScript].
+  var checkUrl: String
+  var cancelLabel: String
+  var reloadLabel: String
+  var loadFailedMessage: String
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformWebSignInRequest? {
+    let sessionId = pigeonVar_list[0] as! String
+    let title = pigeonVar_list[1] as! String
+    let url = pigeonVar_list[2] as! String
+    let checkScript = pigeonVar_list[3] as! String
+    let checkUrl = pigeonVar_list[4] as! String
+    let cancelLabel = pigeonVar_list[5] as! String
+    let reloadLabel = pigeonVar_list[6] as! String
+    let loadFailedMessage = pigeonVar_list[7] as! String
+
+    return PlatformWebSignInRequest(
+      sessionId: sessionId,
+      title: title,
+      url: url,
+      checkScript: checkScript,
+      checkUrl: checkUrl,
+      cancelLabel: cancelLabel,
+      reloadLabel: reloadLabel,
+      loadFailedMessage: loadFailedMessage
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      sessionId,
+      title,
+      url,
+      checkScript,
+      checkUrl,
+      cancelLabel,
+      reloadLabel,
+      loadFailedMessage,
+    ]
+  }
+  static func == (lhs: PlatformWebSignInRequest, rhs: PlatformWebSignInRequest) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.sessionId, rhs.sessionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.url, rhs.url) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.checkScript, rhs.checkScript) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.checkUrl, rhs.checkUrl) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.cancelLabel, rhs.cancelLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.reloadLabel, rhs.reloadLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.loadFailedMessage, rhs.loadFailedMessage)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformWebSignInRequest")
+    ConduitPlatformApisPigeonInternal.deepHash(value: sessionId, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: title, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: url, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: checkScript, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: checkUrl, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: cancelLabel, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: reloadLabel, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: loadFailedMessage, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformWebSignInRequest(sessionId: \(String(describing: sessionId)), title: \(String(describing: title)), url: \(String(describing: url)), checkScript: \(String(describing: checkScript)), checkUrl: \(String(describing: checkUrl)), cancelLabel: \(String(describing: cancelLabel)), reloadLabel: \(String(describing: reloadLabel)), loadFailedMessage: \(String(describing: loadFailedMessage)))"
   }
 }
 
@@ -2397,6 +3162,7 @@ struct PlatformNativeSheetTextEditorRequest: Hashable, CustomStringConvertible {
   var valueId: String
   var sendActionId: String
   var closeActionId: String
+  var emitChanges: Bool
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -2408,6 +3174,7 @@ struct PlatformNativeSheetTextEditorRequest: Hashable, CustomStringConvertible {
     let valueId = pigeonVar_list[4] as! String
     let sendActionId = pigeonVar_list[5] as! String
     let closeActionId = pigeonVar_list[6] as! String
+    let emitChanges = pigeonVar_list[7] as! Bool
 
     return PlatformNativeSheetTextEditorRequest(
       title: title,
@@ -2416,7 +3183,8 @@ struct PlatformNativeSheetTextEditorRequest: Hashable, CustomStringConvertible {
       sendLabel: sendLabel,
       valueId: valueId,
       sendActionId: sendActionId,
-      closeActionId: closeActionId
+      closeActionId: closeActionId,
+      emitChanges: emitChanges
     )
   }
   func toList() -> [Any?] {
@@ -2428,13 +3196,14 @@ struct PlatformNativeSheetTextEditorRequest: Hashable, CustomStringConvertible {
       valueId,
       sendActionId,
       closeActionId,
+      emitChanges,
     ]
   }
   static func == (lhs: PlatformNativeSheetTextEditorRequest, rhs: PlatformNativeSheetTextEditorRequest) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.value, rhs.value) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.placeholder, rhs.placeholder) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sendLabel, rhs.sendLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.valueId, rhs.valueId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sendActionId, rhs.sendActionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.closeActionId, rhs.closeActionId)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.value, rhs.value) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.placeholder, rhs.placeholder) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sendLabel, rhs.sendLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.valueId, rhs.valueId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sendActionId, rhs.sendActionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.closeActionId, rhs.closeActionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.emitChanges, rhs.emitChanges)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -2446,10 +3215,11 @@ struct PlatformNativeSheetTextEditorRequest: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: valueId, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: sendActionId, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: closeActionId, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: emitChanges, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeSheetTextEditorRequest(title: \(String(describing: title)), value: \(String(describing: value)), placeholder: \(String(describing: placeholder)), sendLabel: \(String(describing: sendLabel)), valueId: \(String(describing: valueId)), sendActionId: \(String(describing: sendActionId)), closeActionId: \(String(describing: closeActionId)))"
+    return "PlatformNativeSheetTextEditorRequest(title: \(String(describing: title)), value: \(String(describing: value)), placeholder: \(String(describing: placeholder)), sendLabel: \(String(describing: sendLabel)), valueId: \(String(describing: valueId)), sendActionId: \(String(describing: sendActionId)), closeActionId: \(String(describing: closeActionId)), emitChanges: \(String(describing: emitChanges)))"
   }
 }
 
@@ -2502,6 +3272,9 @@ struct PlatformNativeSheetApplyDetailPatchRequest: Hashable, CustomStringConvert
   var subtitle: String? = nil
   var clearSubtitle: Bool
   var detailSheets: [PlatformNativeSheetDetail]? = nil
+  /// The page in full, replacing everything it was -- its bar actions and
+  /// discard question too, which a patch of rows keeps.
+  var whole: PlatformNativeSheetDetail? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -2513,6 +3286,7 @@ struct PlatformNativeSheetApplyDetailPatchRequest: Hashable, CustomStringConvert
     let subtitle: String? = nilOrValue(pigeonVar_list[4])
     let clearSubtitle = pigeonVar_list[5] as! Bool
     let detailSheets: [PlatformNativeSheetDetail]? = nilOrValue(pigeonVar_list[6])
+    let whole: PlatformNativeSheetDetail? = nilOrValue(pigeonVar_list[7])
 
     return PlatformNativeSheetApplyDetailPatchRequest(
       detailId: detailId,
@@ -2521,7 +3295,8 @@ struct PlatformNativeSheetApplyDetailPatchRequest: Hashable, CustomStringConvert
       title: title,
       subtitle: subtitle,
       clearSubtitle: clearSubtitle,
-      detailSheets: detailSheets
+      detailSheets: detailSheets,
+      whole: whole
     )
   }
   func toList() -> [Any?] {
@@ -2533,13 +3308,14 @@ struct PlatformNativeSheetApplyDetailPatchRequest: Hashable, CustomStringConvert
       subtitle,
       clearSubtitle,
       detailSheets,
+      whole,
     ]
   }
   static func == (lhs: PlatformNativeSheetApplyDetailPatchRequest, rhs: PlatformNativeSheetApplyDetailPatchRequest) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.detailId, rhs.detailId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.items, rhs.items) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sections, rhs.sections) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.subtitle, rhs.subtitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.clearSubtitle, rhs.clearSubtitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.detailSheets, rhs.detailSheets)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.detailId, rhs.detailId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.items, rhs.items) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sections, rhs.sections) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.subtitle, rhs.subtitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.clearSubtitle, rhs.clearSubtitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.detailSheets, rhs.detailSheets) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.whole, rhs.whole)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -2551,10 +3327,11 @@ struct PlatformNativeSheetApplyDetailPatchRequest: Hashable, CustomStringConvert
     ConduitPlatformApisPigeonInternal.deepHash(value: subtitle, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: clearSubtitle, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: detailSheets, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: whole, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeSheetApplyDetailPatchRequest(detailId: \(String(describing: detailId)), items: \(String(describing: items)), sections: \(String(describing: sections)), title: \(String(describing: title)), subtitle: \(String(describing: subtitle)), clearSubtitle: \(String(describing: clearSubtitle)), detailSheets: \(String(describing: detailSheets)))"
+    return "PlatformNativeSheetApplyDetailPatchRequest(detailId: \(String(describing: detailId)), items: \(String(describing: items)), sections: \(String(describing: sections)), title: \(String(describing: title)), subtitle: \(String(describing: subtitle)), clearSubtitle: \(String(describing: clearSubtitle)), detailSheets: \(String(describing: detailSheets)), whole: \(String(describing: whole)))"
   }
 }
 
@@ -2700,6 +3477,46 @@ struct PlatformNativeSheetReasoningEffortChangedEvent: Hashable, CustomStringCon
 
   public var description: String {
     return "PlatformNativeSheetReasoningEffortChangedEvent(value: \(String(describing: value)))"
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeSheetModelControlChangedEvent: Hashable, CustomStringConvertible {
+  var key: String
+  var value: String
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeSheetModelControlChangedEvent? {
+    let key = pigeonVar_list[0] as! String
+    let value = pigeonVar_list[1] as! String
+
+    return PlatformNativeSheetModelControlChangedEvent(
+      key: key,
+      value: value
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      key,
+      value,
+    ]
+  }
+  static func == (lhs: PlatformNativeSheetModelControlChangedEvent, rhs: PlatformNativeSheetModelControlChangedEvent) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.key, rhs.key) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.value, rhs.value)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeSheetModelControlChangedEvent")
+    ConduitPlatformApisPigeonInternal.deepHash(value: key, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: value, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeSheetModelControlChangedEvent(key: \(String(describing: key)), value: \(String(describing: value)))"
   }
 }
 
@@ -3253,6 +4070,1018 @@ struct PlatformPccStreamEvent: Hashable, CustomStringConvertible {
   }
 }
 
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeScreenRequest: Hashable, CustomStringConvertible {
+  var screen: PlatformNativeScreen
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeScreenRequest? {
+    let screen = pigeonVar_list[0] as! PlatformNativeScreen
+
+    return PlatformNativeScreenRequest(
+      screen: screen
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      screen
+    ]
+  }
+  static func == (lhs: PlatformNativeScreenRequest, rhs: PlatformNativeScreenRequest) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.screen, rhs.screen)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeScreenRequest")
+    ConduitPlatformApisPigeonInternal.deepHash(value: screen, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeScreenRequest(screen: \(String(describing: screen)))"
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeScreenResult: Hashable, CustomStringConvertible {
+  var exit: PlatformNativeScreenExit
+  /// The chat to open, for [PlatformNativeScreenExit.openChat], or to share,
+  /// for [PlatformNativeScreenExit.shareChat]: an id as the protocol's
+  /// `chats.list` gives it.
+  var chatId: String? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeScreenResult? {
+    let exit = pigeonVar_list[0] as! PlatformNativeScreenExit
+    let chatId: String? = nilOrValue(pigeonVar_list[1])
+
+    return PlatformNativeScreenResult(
+      exit: exit,
+      chatId: chatId
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      exit,
+      chatId,
+    ]
+  }
+  static func == (lhs: PlatformNativeScreenResult, rhs: PlatformNativeScreenResult) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.exit, rhs.exit) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeScreenResult")
+    ConduitPlatformApisPigeonInternal.deepHash(value: exit, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: chatId, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeScreenResult(exit: \(String(describing: exit)), chatId: \(String(describing: chatId)))"
+  }
+}
+
+/// What Flutter shows under the drawer, which the drawer marks.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeDrawerShown: Hashable, CustomStringConvertible {
+  /// The chat open in Flutter, as the protocol's `chats.list` names it.
+  var chatId: String? = nil
+  /// The folder whose page Flutter shows.
+  var folderId: String? = nil
+  /// The destination page Flutter shows, one of [destinations].
+  var destination: String? = nil
+  /// The sidebar's destinations besides its chats, in its order, by the
+  /// core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
+  var destinations: [String]
+  /// The histories the sidebar has, in its order: `chats` and `hermes`
+  /// with an account and Hermes, `chats` alone without Hermes, `hermes`
+  /// alone while Hermes is the only backend. The switcher shows with two.
+  var histories: [String]
+  /// The Hermes room Flutter shows, which the Rooms section marks.
+  var roomId: String? = nil
+  /// The history the sliding sidebar shows, `chats` or `hermes`
+  /// (`sidebarSelectedHistoryTabProvider`): the drawer's switcher shows the
+  /// same, with Hermes among [destinations].
+  var history: String
+  /// The sidebar profile button's image, as its native glass button draws
+  /// it: the account's photo or initials centred on a 44 pt canvas (PNG).
+  /// Null while it loads, or with no account to show.
+  var profileImage: FlutterStandardTypedData? = nil
+  /// What the page pushed aside looks like, as the sliding sidebar draws
+  /// it: the corner radius it reaches when open (the screen's), the page's
+  /// colour behind those corners and under its veil, and its text's colour,
+  /// toward which the veil greys and in which its edge is drawn (ARGB).
+  var pageCornerRadius: Double
+  var pageColor: Int64
+  var pageTextColor: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeDrawerShown? {
+    let chatId: String? = nilOrValue(pigeonVar_list[0])
+    let folderId: String? = nilOrValue(pigeonVar_list[1])
+    let destination: String? = nilOrValue(pigeonVar_list[2])
+    let destinations = pigeonVar_list[3] as! [String]
+    let histories = pigeonVar_list[4] as! [String]
+    let roomId: String? = nilOrValue(pigeonVar_list[5])
+    let history = pigeonVar_list[6] as! String
+    let profileImage: FlutterStandardTypedData? = nilOrValue(pigeonVar_list[7])
+    let pageCornerRadius = pigeonVar_list[8] as! Double
+    let pageColor = pigeonVar_list[9] as! Int64
+    let pageTextColor = pigeonVar_list[10] as! Int64
+
+    return PlatformNativeDrawerShown(
+      chatId: chatId,
+      folderId: folderId,
+      destination: destination,
+      destinations: destinations,
+      histories: histories,
+      roomId: roomId,
+      history: history,
+      profileImage: profileImage,
+      pageCornerRadius: pageCornerRadius,
+      pageColor: pageColor,
+      pageTextColor: pageTextColor
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      chatId,
+      folderId,
+      destination,
+      destinations,
+      histories,
+      roomId,
+      history,
+      profileImage,
+      pageCornerRadius,
+      pageColor,
+      pageTextColor,
+    ]
+  }
+  static func == (lhs: PlatformNativeDrawerShown, rhs: PlatformNativeDrawerShown) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.folderId, rhs.folderId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destination, rhs.destination) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destinations, rhs.destinations) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.histories, rhs.histories) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.roomId, rhs.roomId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.history, rhs.history) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.profileImage, rhs.profileImage) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageCornerRadius, rhs.pageCornerRadius) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageColor, rhs.pageColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageTextColor, rhs.pageTextColor)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeDrawerShown")
+    ConduitPlatformApisPigeonInternal.deepHash(value: chatId, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: folderId, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: destination, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: destinations, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: histories, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: roomId, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: history, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: profileImage, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: pageCornerRadius, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: pageColor, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: pageTextColor, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeDrawerShown(chatId: \(String(describing: chatId)), folderId: \(String(describing: folderId)), destination: \(String(describing: destination)), destinations: \(String(describing: destinations)), histories: \(String(describing: histories)), roomId: \(String(describing: roomId)), history: \(String(describing: history)), profileImage: \(String(describing: profileImage)), pageCornerRadius: \(String(describing: pageCornerRadius)), pageColor: \(String(describing: pageColor)), pageTextColor: \(String(describing: pageTextColor)))"
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeDrawerRequest: Hashable, CustomStringConvertible {
+  var content: PlatformNativeDrawerContent
+  /// Flutter's layout direction: the drawer comes from the trailing edge in
+  /// a right-to-left language.
+  var rightToLeft: Bool
+  var shown: PlatformNativeDrawerShown
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeDrawerRequest? {
+    let content = pigeonVar_list[0] as! PlatformNativeDrawerContent
+    let rightToLeft = pigeonVar_list[1] as! Bool
+    let shown = pigeonVar_list[2] as! PlatformNativeDrawerShown
+
+    return PlatformNativeDrawerRequest(
+      content: content,
+      rightToLeft: rightToLeft,
+      shown: shown
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      content,
+      rightToLeft,
+      shown,
+    ]
+  }
+  static func == (lhs: PlatformNativeDrawerRequest, rhs: PlatformNativeDrawerRequest) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.content, rhs.content) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.rightToLeft, rhs.rightToLeft) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.shown, rhs.shown)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeDrawerRequest")
+    ConduitPlatformApisPigeonInternal.deepHash(value: content, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: rightToLeft, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: shown, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeDrawerRequest(content: \(String(describing: content)), rightToLeft: \(String(describing: rightToLeft)), shown: \(String(describing: shown)))"
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeDrawerHandOff: Hashable, CustomStringConvertible {
+  var kind: PlatformNativeDrawerHandOffKind
+  var id: String? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeDrawerHandOff? {
+    let kind = pigeonVar_list[0] as! PlatformNativeDrawerHandOffKind
+    let id: String? = nilOrValue(pigeonVar_list[1])
+
+    return PlatformNativeDrawerHandOff(
+      kind: kind,
+      id: id
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      kind,
+      id,
+    ]
+  }
+  static func == (lhs: PlatformNativeDrawerHandOff, rhs: PlatformNativeDrawerHandOff) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.kind, rhs.kind) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.id, rhs.id)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeDrawerHandOff")
+    ConduitPlatformApisPigeonInternal.deepHash(value: kind, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: id, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeDrawerHandOff(kind: \(String(describing: kind)), id: \(String(describing: id)))"
+  }
+}
+
+/// An item of the chat page's More menu, as Flutter's top bar lists it.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeChatPageMoreItem: Hashable, CustomStringConvertible {
+  var label: String
+  /// An SF Symbol name.
+  var symbol: String? = nil
+  var destructive: Bool
+  var enabled: Bool
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeChatPageMoreItem? {
+    let label = pigeonVar_list[0] as! String
+    let symbol: String? = nilOrValue(pigeonVar_list[1])
+    let destructive = pigeonVar_list[2] as! Bool
+    let enabled = pigeonVar_list[3] as! Bool
+
+    return PlatformNativeChatPageMoreItem(
+      label: label,
+      symbol: symbol,
+      destructive: destructive,
+      enabled: enabled
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      label,
+      symbol,
+      destructive,
+      enabled,
+    ]
+  }
+  static func == (lhs: PlatformNativeChatPageMoreItem, rhs: PlatformNativeChatPageMoreItem) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.label, rhs.label) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.symbol, rhs.symbol) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destructive, rhs.destructive) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.enabled, rhs.enabled)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeChatPageMoreItem")
+    ConduitPlatformApisPigeonInternal.deepHash(value: label, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: symbol, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: destructive, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: enabled, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeChatPageMoreItem(label: \(String(describing: label)), symbol: \(String(describing: symbol)), destructive: \(String(describing: destructive)), enabled: \(String(describing: enabled)))"
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
+  /// The app's open chat, as the protocol's `chats.list` names it; null on
+  /// a new chat.
+  var chatId: String? = nil
+  /// The chat's title; null when it has none yet.
+  var title: String? = nil
+  /// The model pill's label, as Flutter's top bar shows it.
+  var model: String
+  /// Whether the top bar shows the model pill.
+  var showsModel: Bool
+  var readOnly: Bool
+  var temporary: Bool
+  /// A Hermes chat.
+  var hermes: Bool
+  /// An answer is streaming in the chat.
+  var answering: Bool
+  /// The More menu's items, in order.
+  var moreItems: [PlatformNativeChatPageMoreItem]
+  /// Changes whenever [moreItems] may name other actions: a pick names the
+  /// item by its index and this revision.
+  var moreRevision: Int64
+  /// Flutter's layout direction.
+  var rightToLeft: Bool
+  /// The app's language, as a BCP 47 tag.
+  var languageTag: String? = nil
+  /// The page's and its text's colours (ARGB).
+  var pageColor: Int64
+  var pageTextColor: Int64
+  /// What Flutter's composer holds for [draftChatId] (null: a new chat), the
+  /// draft both composers share; Flutter's composer keeps it.
+  var draft: String
+  var draftChatId: String? = nil
+  /// What Flutter's composer knows of [draftChatId]'s draft: the page's
+  /// field takes typing, and a refused message's text, only once it is
+  /// read.
+  var draftRead: PlatformNativeChatDraftRead
+  /// The last of the page's own draft edits ([PlatformNativeChatPageHandOff]
+  /// `draft`, by its `revision`) Flutter has taken: the page shows [draft]
+  /// only once Flutter has every edit it made.
+  var draftRevision: Int64
+  /// Return on a hardware keyboard sends (the app's setting).
+  var sendOnEnter: Bool
+  /// Answers in this chat can be regenerated, and its questions edited:
+  /// not a coding agent's chat.
+  var regenerates: Bool
+  /// Its messages can be deleted here: not a LibreChat chat's.
+  var deletes: Bool
+  /// Settings › Chats › Message Actions: the answer actions drawn inline,
+  /// by id, in order; null for the automatic layout.
+  var inlineActions: [String]? = nil
+  /// The answer the app reads aloud, by the id it reads it by, and how.
+  var readAloudMessageId: String? = nil
+  var readAloud: PlatformNativeChatReadAloud
+  /// The app's speech can read (or has not been asked to yet).
+  var readAloudUsable: Bool
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeChatPageState? {
+    let chatId: String? = nilOrValue(pigeonVar_list[0])
+    let title: String? = nilOrValue(pigeonVar_list[1])
+    let model = pigeonVar_list[2] as! String
+    let showsModel = pigeonVar_list[3] as! Bool
+    let readOnly = pigeonVar_list[4] as! Bool
+    let temporary = pigeonVar_list[5] as! Bool
+    let hermes = pigeonVar_list[6] as! Bool
+    let answering = pigeonVar_list[7] as! Bool
+    let moreItems = pigeonVar_list[8] as! [PlatformNativeChatPageMoreItem]
+    let moreRevision = pigeonVar_list[9] as! Int64
+    let rightToLeft = pigeonVar_list[10] as! Bool
+    let languageTag: String? = nilOrValue(pigeonVar_list[11])
+    let pageColor = pigeonVar_list[12] as! Int64
+    let pageTextColor = pigeonVar_list[13] as! Int64
+    let draft = pigeonVar_list[14] as! String
+    let draftChatId: String? = nilOrValue(pigeonVar_list[15])
+    let draftRead = pigeonVar_list[16] as! PlatformNativeChatDraftRead
+    let draftRevision = pigeonVar_list[17] as! Int64
+    let sendOnEnter = pigeonVar_list[18] as! Bool
+    let regenerates = pigeonVar_list[19] as! Bool
+    let deletes = pigeonVar_list[20] as! Bool
+    let inlineActions: [String]? = nilOrValue(pigeonVar_list[21])
+    let readAloudMessageId: String? = nilOrValue(pigeonVar_list[22])
+    let readAloud = pigeonVar_list[23] as! PlatformNativeChatReadAloud
+    let readAloudUsable = pigeonVar_list[24] as! Bool
+
+    return PlatformNativeChatPageState(
+      chatId: chatId,
+      title: title,
+      model: model,
+      showsModel: showsModel,
+      readOnly: readOnly,
+      temporary: temporary,
+      hermes: hermes,
+      answering: answering,
+      moreItems: moreItems,
+      moreRevision: moreRevision,
+      rightToLeft: rightToLeft,
+      languageTag: languageTag,
+      pageColor: pageColor,
+      pageTextColor: pageTextColor,
+      draft: draft,
+      draftChatId: draftChatId,
+      draftRead: draftRead,
+      draftRevision: draftRevision,
+      sendOnEnter: sendOnEnter,
+      regenerates: regenerates,
+      deletes: deletes,
+      inlineActions: inlineActions,
+      readAloudMessageId: readAloudMessageId,
+      readAloud: readAloud,
+      readAloudUsable: readAloudUsable
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      chatId,
+      title,
+      model,
+      showsModel,
+      readOnly,
+      temporary,
+      hermes,
+      answering,
+      moreItems,
+      moreRevision,
+      rightToLeft,
+      languageTag,
+      pageColor,
+      pageTextColor,
+      draft,
+      draftChatId,
+      draftRead,
+      draftRevision,
+      sendOnEnter,
+      regenerates,
+      deletes,
+      inlineActions,
+      readAloudMessageId,
+      readAloud,
+      readAloudUsable,
+    ]
+  }
+  static func == (lhs: PlatformNativeChatPageState, rhs: PlatformNativeChatPageState) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.model, rhs.model) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showsModel, rhs.showsModel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readOnly, rhs.readOnly) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.temporary, rhs.temporary) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.hermes, rhs.hermes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.answering, rhs.answering) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.moreItems, rhs.moreItems) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.moreRevision, rhs.moreRevision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.rightToLeft, rhs.rightToLeft) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.languageTag, rhs.languageTag) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageColor, rhs.pageColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageTextColor, rhs.pageTextColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draft, rhs.draft) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftChatId, rhs.draftChatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftRead, rhs.draftRead) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftRevision, rhs.draftRevision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sendOnEnter, rhs.sendOnEnter) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.regenerates, rhs.regenerates) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.deletes, rhs.deletes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.inlineActions, rhs.inlineActions) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readAloudMessageId, rhs.readAloudMessageId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readAloud, rhs.readAloud) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readAloudUsable, rhs.readAloudUsable)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeChatPageState")
+    ConduitPlatformApisPigeonInternal.deepHash(value: chatId, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: title, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: model, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: showsModel, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: readOnly, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: temporary, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: hermes, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: answering, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: moreItems, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: moreRevision, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: rightToLeft, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: languageTag, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: pageColor, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: pageTextColor, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: draft, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: draftChatId, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: draftRead, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: draftRevision, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: sendOnEnter, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: regenerates, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: deletes, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: inlineActions, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: readAloudMessageId, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: readAloud, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: readAloudUsable, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeChatPageState(chatId: \(String(describing: chatId)), title: \(String(describing: title)), model: \(String(describing: model)), showsModel: \(String(describing: showsModel)), readOnly: \(String(describing: readOnly)), temporary: \(String(describing: temporary)), hermes: \(String(describing: hermes)), answering: \(String(describing: answering)), moreItems: \(String(describing: moreItems)), moreRevision: \(String(describing: moreRevision)), rightToLeft: \(String(describing: rightToLeft)), languageTag: \(String(describing: languageTag)), pageColor: \(String(describing: pageColor)), pageTextColor: \(String(describing: pageTextColor)), draft: \(String(describing: draft)), draftChatId: \(String(describing: draftChatId)), draftRead: \(String(describing: draftRead)), draftRevision: \(String(describing: draftRevision)), sendOnEnter: \(String(describing: sendOnEnter)), regenerates: \(String(describing: regenerates)), deletes: \(String(describing: deletes)), inlineActions: \(String(describing: inlineActions)), readAloudMessageId: \(String(describing: readAloudMessageId)), readAloud: \(String(describing: readAloud)), readAloudUsable: \(String(describing: readAloudUsable)))"
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
+  var kind: PlatformNativeChatPageHandOffKind
+  var index: Int64? = nil
+  var revision: Int64? = nil
+  var text: String? = nil
+  var chatId: String? = nil
+  /// Where the person was reading when the page stepped aside, for Flutter's
+  /// page to open the chat there: the top message on screen and how far its
+  /// top stands below the list's top (negative: above). Null at the end.
+  var anchorMessageId: String? = nil
+  var anchorOffset: Double? = nil
+  /// Instead of [anchorOffset], when the list's top is inside one message
+  /// whose top is above it: how far through the message's height the list's
+  /// top is (0 at its top). The two pages draw it at different heights.
+  var anchorFraction: Double? = nil
+  /// The person was at the latest message: Flutter's page opens there too,
+  /// wherever its own list was left.
+  var anchorAtEnd: Bool? = nil
+  /// The messages a `readAloud` reads.
+  var messageIds: [String]? = nil
+  /// The version a `readAloud` reads in place of the one answer it names,
+  /// as an index into the answer's versions.
+  var version: Int64? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeChatPageHandOff? {
+    let kind = pigeonVar_list[0] as! PlatformNativeChatPageHandOffKind
+    let index: Int64? = nilOrValue(pigeonVar_list[1])
+    let revision: Int64? = nilOrValue(pigeonVar_list[2])
+    let text: String? = nilOrValue(pigeonVar_list[3])
+    let chatId: String? = nilOrValue(pigeonVar_list[4])
+    let anchorMessageId: String? = nilOrValue(pigeonVar_list[5])
+    let anchorOffset: Double? = nilOrValue(pigeonVar_list[6])
+    let anchorFraction: Double? = nilOrValue(pigeonVar_list[7])
+    let anchorAtEnd: Bool? = nilOrValue(pigeonVar_list[8])
+    let messageIds: [String]? = nilOrValue(pigeonVar_list[9])
+    let version: Int64? = nilOrValue(pigeonVar_list[10])
+
+    return PlatformNativeChatPageHandOff(
+      kind: kind,
+      index: index,
+      revision: revision,
+      text: text,
+      chatId: chatId,
+      anchorMessageId: anchorMessageId,
+      anchorOffset: anchorOffset,
+      anchorFraction: anchorFraction,
+      anchorAtEnd: anchorAtEnd,
+      messageIds: messageIds,
+      version: version
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      kind,
+      index,
+      revision,
+      text,
+      chatId,
+      anchorMessageId,
+      anchorOffset,
+      anchorFraction,
+      anchorAtEnd,
+      messageIds,
+      version,
+    ]
+  }
+  static func == (lhs: PlatformNativeChatPageHandOff, rhs: PlatformNativeChatPageHandOff) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.kind, rhs.kind) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.index, rhs.index) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.revision, rhs.revision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.text, rhs.text) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorMessageId, rhs.anchorMessageId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorOffset, rhs.anchorOffset) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorFraction, rhs.anchorFraction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorAtEnd, rhs.anchorAtEnd) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.messageIds, rhs.messageIds) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.version, rhs.version)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeChatPageHandOff")
+    ConduitPlatformApisPigeonInternal.deepHash(value: kind, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: index, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: revision, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: text, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: chatId, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: anchorMessageId, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: anchorOffset, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: anchorFraction, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: anchorAtEnd, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: messageIds, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: version, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeChatPageHandOff(kind: \(String(describing: kind)), index: \(String(describing: index)), revision: \(String(describing: revision)), text: \(String(describing: text)), chatId: \(String(describing: chatId)), anchorMessageId: \(String(describing: anchorMessageId)), anchorOffset: \(String(describing: anchorOffset)), anchorFraction: \(String(describing: anchorFraction)), anchorAtEnd: \(String(describing: anchorAtEnd)), messageIds: \(String(describing: messageIds)), version: \(String(describing: version)))"
+  }
+}
+
+/// One end-to-end-encrypted push subscription: a P-256 key pair and auth
+/// secret kept by the platform (Keychain on iOS, Keystore-wrapped on Android),
+/// for one Open WebUI account or Hermes connection. See docs/push/PROTOCOL.md.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformPushSubscription: Hashable, CustomStringConvertible {
+  /// 16 random bytes, base64url. Names the key pair in every push.
+  var sid: String
+  /// `owui:<accountId>` or `hermes:<connectionId>`.
+  var scope: String
+  /// Uncompressed P-256 public key, base64url.
+  var p256dh: String
+  /// 16-byte auth secret, base64url.
+  var auth: String
+  var createdAtMillis: Int64
+  var endpoint: String? = nil
+  var transport: PlatformPushTransport? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformPushSubscription? {
+    let sid = pigeonVar_list[0] as! String
+    let scope = pigeonVar_list[1] as! String
+    let p256dh = pigeonVar_list[2] as! String
+    let auth = pigeonVar_list[3] as! String
+    let createdAtMillis = pigeonVar_list[4] as! Int64
+    let endpoint: String? = nilOrValue(pigeonVar_list[5])
+    let transport: PlatformPushTransport? = nilOrValue(pigeonVar_list[6])
+
+    return PlatformPushSubscription(
+      sid: sid,
+      scope: scope,
+      p256dh: p256dh,
+      auth: auth,
+      createdAtMillis: createdAtMillis,
+      endpoint: endpoint,
+      transport: transport
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      sid,
+      scope,
+      p256dh,
+      auth,
+      createdAtMillis,
+      endpoint,
+      transport,
+    ]
+  }
+  static func == (lhs: PlatformPushSubscription, rhs: PlatformPushSubscription) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.sid, rhs.sid) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.scope, rhs.scope) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.p256dh, rhs.p256dh) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.auth, rhs.auth) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.createdAtMillis, rhs.createdAtMillis) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.endpoint, rhs.endpoint) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.transport, rhs.transport)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformPushSubscription")
+    ConduitPlatformApisPigeonInternal.deepHash(value: sid, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: scope, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: p256dh, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: auth, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: createdAtMillis, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: endpoint, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: transport, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformPushSubscription(sid: \(String(describing: sid)), scope: \(String(describing: scope)), p256dh: \(String(describing: p256dh)), auth: \(String(describing: auth)), createdAtMillis: \(String(describing: createdAtMillis)), endpoint: \(String(describing: endpoint)), transport: \(String(describing: transport)))"
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformPushToken: Hashable, CustomStringConvertible {
+  var transport: PlatformPushTransport
+  /// Hex APNs device token or FCM registration token.
+  var token: String
+  /// Bundle id or application id the relay addresses.
+  var app: String
+  /// `prod` or `dev` (the APNs sandbox).
+  var env: String
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformPushToken? {
+    let transport = pigeonVar_list[0] as! PlatformPushTransport
+    let token = pigeonVar_list[1] as! String
+    let app = pigeonVar_list[2] as! String
+    let env = pigeonVar_list[3] as! String
+
+    return PlatformPushToken(
+      transport: transport,
+      token: token,
+      app: app,
+      env: env
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      transport,
+      token,
+      app,
+      env,
+    ]
+  }
+  static func == (lhs: PlatformPushToken, rhs: PlatformPushToken) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.transport, rhs.transport) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.token, rhs.token) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.app, rhs.app) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.env, rhs.env)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformPushToken")
+    ConduitPlatformApisPigeonInternal.deepHash(value: transport, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: token, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: app, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: env, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformPushToken(transport: \(String(describing: transport)), token: \(String(describing: token)), app: \(String(describing: app)), env: \(String(describing: env)))"
+  }
+}
+
+/// What the Notification Service Extension / Android receiver needs to show
+/// a push without the Flutter engine. Mirrored into shared storage.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformPushConfig: Hashable, CustomStringConvertible {
+  var enabled: Bool
+  var sound: Bool
+  /// `cp/1` kinds the user wants shown: reply, reply_failed, channel, cron, test.
+  var enabledKinds: [String]
+  var disabledScopes: [String]
+  /// Account or connection name per scope, shown as the subtitle.
+  var scopeLabels: [String: String]
+  var showScopeLabel: Bool
+  /// Localized strings keyed fallbackTitle, fallbackBody, replyTitle,
+  /// replyFailedTitle, replyFailedBody, channelTitle, cronTitle, testTitle,
+  /// testBody.
+  var strings: [String: String]
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformPushConfig? {
+    let enabled = pigeonVar_list[0] as! Bool
+    let sound = pigeonVar_list[1] as! Bool
+    let enabledKinds = pigeonVar_list[2] as! [String]
+    let disabledScopes = pigeonVar_list[3] as! [String]
+    let scopeLabels = pigeonVar_list[4] as! [String: String]
+    let showScopeLabel = pigeonVar_list[5] as! Bool
+    let strings = pigeonVar_list[6] as! [String: String]
+
+    return PlatformPushConfig(
+      enabled: enabled,
+      sound: sound,
+      enabledKinds: enabledKinds,
+      disabledScopes: disabledScopes,
+      scopeLabels: scopeLabels,
+      showScopeLabel: showScopeLabel,
+      strings: strings
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      enabled,
+      sound,
+      enabledKinds,
+      disabledScopes,
+      scopeLabels,
+      showScopeLabel,
+      strings,
+    ]
+  }
+  static func == (lhs: PlatformPushConfig, rhs: PlatformPushConfig) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.enabled, rhs.enabled) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sound, rhs.sound) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.enabledKinds, rhs.enabledKinds) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.disabledScopes, rhs.disabledScopes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.scopeLabels, rhs.scopeLabels) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showScopeLabel, rhs.showScopeLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.strings, rhs.strings)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformPushConfig")
+    ConduitPlatformApisPigeonInternal.deepHash(value: enabled, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: sound, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: enabledKinds, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: disabledScopes, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: scopeLabels, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: showScopeLabel, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: strings, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformPushConfig(enabled: \(String(describing: enabled)), sound: \(String(describing: sound)), enabledKinds: \(String(describing: enabledKinds)), disabledScopes: \(String(describing: disabledScopes)), scopeLabels: \(String(describing: scopeLabels)), showScopeLabel: \(String(describing: showScopeLabel)), strings: \(String(describing: strings)))"
+  }
+}
+
+/// A decrypted push, handed to Dart while the app is in the foreground so the
+/// notification router decides between a banner and nothing.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformPushMessage: Hashable, CustomStringConvertible {
+  var sid: String
+  var scope: String
+  /// The `cp/1` plaintext.
+  var payloadJson: String
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformPushMessage? {
+    let sid = pigeonVar_list[0] as! String
+    let scope = pigeonVar_list[1] as! String
+    let payloadJson = pigeonVar_list[2] as! String
+
+    return PlatformPushMessage(
+      sid: sid,
+      scope: scope,
+      payloadJson: payloadJson
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      sid,
+      scope,
+      payloadJson,
+    ]
+  }
+  static func == (lhs: PlatformPushMessage, rhs: PlatformPushMessage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.sid, rhs.sid) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.scope, rhs.scope) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.payloadJson, rhs.payloadJson)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformPushMessage")
+    ConduitPlatformApisPigeonInternal.deepHash(value: sid, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: scope, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: payloadJson, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformPushMessage(sid: \(String(describing: sid)), scope: \(String(describing: scope)), payloadJson: \(String(describing: payloadJson)))"
+  }
+}
+
+/// A tapped push notification.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformPushTap: Hashable, CustomStringConvertible {
+  var scope: String
+  /// The `cp/1` plaintext the notification was built from.
+  var payloadJson: String
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformPushTap? {
+    let scope = pigeonVar_list[0] as! String
+    let payloadJson = pigeonVar_list[1] as! String
+
+    return PlatformPushTap(
+      scope: scope,
+      payloadJson: payloadJson
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      scope,
+      payloadJson,
+    ]
+  }
+  static func == (lhs: PlatformPushTap, rhs: PlatformPushTap) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.scope, rhs.scope) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.payloadJson, rhs.payloadJson)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformPushTap")
+    ConduitPlatformApisPigeonInternal.deepHash(value: scope, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: payloadJson, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformPushTap(scope: \(String(describing: scope)), payloadJson: \(String(describing: payloadJson)))"
+  }
+}
+
+/// A sign-in page to open in the system browser, and the redirect that ends
+/// it. The redirect is matched exactly: scheme, host (empty when the redirect
+/// has none, as `com.googleusercontent.apps.<id>:/oauth2redirect` does) and
+/// path.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformBrowserAuthRequest: Hashable, CustomStringConvertible {
+  var authorizationUrl: String
+  var callbackScheme: String
+  var callbackHost: String
+  var callbackPath: String
+  /// Asks the browser not to share cookies with its other sessions.
+  var preferEphemeralSession: Bool
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformBrowserAuthRequest? {
+    let authorizationUrl = pigeonVar_list[0] as! String
+    let callbackScheme = pigeonVar_list[1] as! String
+    let callbackHost = pigeonVar_list[2] as! String
+    let callbackPath = pigeonVar_list[3] as! String
+    let preferEphemeralSession = pigeonVar_list[4] as! Bool
+
+    return PlatformBrowserAuthRequest(
+      authorizationUrl: authorizationUrl,
+      callbackScheme: callbackScheme,
+      callbackHost: callbackHost,
+      callbackPath: callbackPath,
+      preferEphemeralSession: preferEphemeralSession
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      authorizationUrl,
+      callbackScheme,
+      callbackHost,
+      callbackPath,
+      preferEphemeralSession,
+    ]
+  }
+  static func == (lhs: PlatformBrowserAuthRequest, rhs: PlatformBrowserAuthRequest) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.authorizationUrl, rhs.authorizationUrl) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.callbackScheme, rhs.callbackScheme) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.callbackHost, rhs.callbackHost) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.callbackPath, rhs.callbackPath) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.preferEphemeralSession, rhs.preferEphemeralSession)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformBrowserAuthRequest")
+    ConduitPlatformApisPigeonInternal.deepHash(value: authorizationUrl, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: callbackScheme, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: callbackHost, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: callbackPath, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: preferEphemeralSession, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformBrowserAuthRequest(authorizationUrl: \(String(describing: authorizationUrl)), callbackScheme: \(String(describing: callbackScheme)), callbackHost: \(String(describing: callbackHost)), callbackPath: \(String(describing: callbackPath)), preferEphemeralSession: \(String(describing: preferEphemeralSession)))"
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformBrowserAuthResult: Hashable, CustomStringConvertible {
+  var outcome: PlatformBrowserAuthOutcome
+  /// The redirect the browser ended on, for [PlatformBrowserAuthOutcome.success].
+  var callbackUrl: String? = nil
+  /// Why the sign-in did not finish: `presentation_failed`, `no_browser`,
+  /// `start_failed`, `unexpected_callback`, `auth_tab_required`,
+  /// `superseded` or `invalid_request`.
+  var errorCode: String? = nil
+  /// The browser surface used: `web_authentication_session` (iOS),
+  /// `auth_tab`, `custom_tabs` or `external_browser` (Android).
+  var channel: String? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformBrowserAuthResult? {
+    let outcome = pigeonVar_list[0] as! PlatformBrowserAuthOutcome
+    let callbackUrl: String? = nilOrValue(pigeonVar_list[1])
+    let errorCode: String? = nilOrValue(pigeonVar_list[2])
+    let channel: String? = nilOrValue(pigeonVar_list[3])
+
+    return PlatformBrowserAuthResult(
+      outcome: outcome,
+      callbackUrl: callbackUrl,
+      errorCode: errorCode,
+      channel: channel
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      outcome,
+      callbackUrl,
+      errorCode,
+      channel,
+    ]
+  }
+  static func == (lhs: PlatformBrowserAuthResult, rhs: PlatformBrowserAuthResult) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.outcome, rhs.outcome) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.callbackUrl, rhs.callbackUrl) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.errorCode, rhs.errorCode) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.channel, rhs.channel)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformBrowserAuthResult")
+    ConduitPlatformApisPigeonInternal.deepHash(value: outcome, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: callbackUrl, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: errorCode, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: channel, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformBrowserAuthResult(outcome: \(String(describing: outcome)), callbackUrl: \(String(describing: callbackUrl)), errorCode: \(String(describing: errorCode)), channel: \(String(describing: channel)))"
+  }
+}
+
 private class ConduitPlatformApisPigeonCodecReader: FlutterStandardReader {
   override func readValue(ofType type: UInt8) -> Any? {
     switch type {
@@ -3295,119 +5124,233 @@ private class ConduitPlatformApisPigeonCodecReader: FlutterStandardReader {
     case 135:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformNativeSheetItemKind(rawValue: enumResultAsInt)
+        return PlatformPushTransport(rawValue: enumResultAsInt)
       }
       return nil
     case 136:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformKeyboardAttachmentActionKind(rawValue: enumResultAsInt)
+        return PlatformNativeSheetItemKind(rawValue: enumResultAsInt)
       }
       return nil
     case 137:
-      return PlatformBackgroundStreamLease.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PlatformKeyboardAttachmentActionKind(rawValue: enumResultAsInt)
+      }
+      return nil
     case 138:
-      return PlatformBackgroundStartRequest.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PlatformNativeScreen(rawValue: enumResultAsInt)
+      }
+      return nil
     case 139:
-      return PlatformBackgroundStopRequest.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PlatformNativeScreenExit(rawValue: enumResultAsInt)
+      }
+      return nil
     case 140:
-      return PlatformBackgroundKeepAliveRequest.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PlatformSceneActivation(rawValue: enumResultAsInt)
+      }
+      return nil
     case 141:
-      return PlatformBackgroundAudioSessionOwnerRequest.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PlatformNativeDrawerContent(rawValue: enumResultAsInt)
+      }
+      return nil
     case 142:
-      return PlatformServiceFailureEvent.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PlatformNativeDrawerHandOffKind(rawValue: enumResultAsInt)
+      }
+      return nil
     case 143:
-      return PlatformTimeLimitWarningEvent.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PlatformNativeDrawerHandOffOutcome(rawValue: enumResultAsInt)
+      }
+      return nil
     case 144:
-      return PlatformStreamsSuspendingEvent.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PlatformNativeChatDraftRead(rawValue: enumResultAsInt)
+      }
+      return nil
     case 145:
-      return PlatformBackgroundTaskExtendedEvent.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PlatformNativeChatReadAloud(rawValue: enumResultAsInt)
+      }
+      return nil
     case 146:
-      return PlatformAppIntentImagePayload.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PlatformNativeChatPageHandOffKind(rawValue: enumResultAsInt)
+      }
+      return nil
     case 147:
-      return PlatformAppIntentResponse.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PlatformBrowserAuthOutcome(rawValue: enumResultAsInt)
+      }
+      return nil
     case 148:
-      return PlatformNativePasteImageItem.fromList(self.readValue() as! [Any?])
+      return PlatformBackgroundStreamLease.fromList(self.readValue() as! [Any?])
     case 149:
-      return PlatformNativePastePayload.fromList(self.readValue() as! [Any?])
+      return PlatformBackgroundStartRequest.fromList(self.readValue() as! [Any?])
     case 150:
-      return PlatformKeyboardAttachmentActionConfig.fromList(self.readValue() as! [Any?])
+      return PlatformBackgroundStopRequest.fromList(self.readValue() as! [Any?])
     case 151:
-      return PlatformKeyboardAttachmentConfig.fromList(self.readValue() as! [Any?])
+      return PlatformBackgroundKeepAliveRequest.fromList(self.readValue() as! [Any?])
     case 152:
-      return PlatformKeyboardAttachmentActionEvent.fromList(self.readValue() as! [Any?])
+      return PlatformBackgroundAudioSessionOwnerRequest.fromList(self.readValue() as! [Any?])
     case 153:
-      return PlatformKeyboardAttachmentVisibilityEvent.fromList(self.readValue() as! [Any?])
+      return PlatformServiceFailureEvent.fromList(self.readValue() as! [Any?])
     case 154:
-      return PlatformRect.fromList(self.readValue() as! [Any?])
+      return PlatformTimeLimitWarningEvent.fromList(self.readValue() as! [Any?])
     case 155:
-      return PlatformDropdownOption.fromList(self.readValue() as! [Any?])
+      return PlatformStreamsSuspendingEvent.fromList(self.readValue() as! [Any?])
     case 156:
-      return PlatformImageViewerItem.fromList(self.readValue() as! [Any?])
+      return PlatformBackgroundTaskExtendedEvent.fromList(self.readValue() as! [Any?])
     case 157:
-      return PlatformImageViewerRequest.fromList(self.readValue() as! [Any?])
+      return PlatformAppIntentImagePayload.fromList(self.readValue() as! [Any?])
     case 158:
-      return PlatformDropdownRequest.fromList(self.readValue() as! [Any?])
+      return PlatformAppIntentResponse.fromList(self.readValue() as! [Any?])
     case 159:
-      return PlatformNativeSheetOption.fromList(self.readValue() as! [Any?])
+      return PlatformNativePasteImageItem.fromList(self.readValue() as! [Any?])
     case 160:
-      return PlatformNativeSheetTheme.fromList(self.readValue() as! [Any?])
+      return PlatformNativePastePayload.fromList(self.readValue() as! [Any?])
     case 161:
-      return PlatformNativeSheetItem.fromList(self.readValue() as! [Any?])
+      return PlatformKeyboardAttachmentActionConfig.fromList(self.readValue() as! [Any?])
     case 162:
-      return PlatformNativeSheetLink.fromList(self.readValue() as! [Any?])
+      return PlatformKeyboardAttachmentConfig.fromList(self.readValue() as! [Any?])
     case 163:
-      return PlatformNativeSheetSection.fromList(self.readValue() as! [Any?])
+      return PlatformKeyboardAttachmentActionEvent.fromList(self.readValue() as! [Any?])
     case 164:
-      return PlatformNativeEditProfileSheetConfig.fromList(self.readValue() as! [Any?])
+      return PlatformKeyboardAttachmentVisibilityEvent.fromList(self.readValue() as! [Any?])
     case 165:
-      return PlatformNativeProfileSheetUser.fromList(self.readValue() as! [Any?])
+      return PlatformRect.fromList(self.readValue() as! [Any?])
     case 166:
-      return PlatformNativeSheetDetail.fromList(self.readValue() as! [Any?])
+      return PlatformDropdownOption.fromList(self.readValue() as! [Any?])
     case 167:
-      return PlatformNativeProfileSheetConfig.fromList(self.readValue() as! [Any?])
+      return PlatformImageViewerItem.fromList(self.readValue() as! [Any?])
     case 168:
-      return PlatformNativeSheetModelOption.fromList(self.readValue() as! [Any?])
+      return PlatformImageViewerRequest.fromList(self.readValue() as! [Any?])
     case 169:
-      return PlatformNativeSheetModelSelectorRequest.fromList(self.readValue() as! [Any?])
+      return PlatformDropdownRequest.fromList(self.readValue() as! [Any?])
     case 170:
-      return PlatformNativeSheetOptionsSelectorRequest.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetOption.fromList(self.readValue() as! [Any?])
     case 171:
-      return PlatformNativeSheetDatePickerRequest.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetTheme.fromList(self.readValue() as! [Any?])
     case 172:
-      return PlatformNativeSheetTextEditorRequest.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetItem.fromList(self.readValue() as! [Any?])
     case 173:
-      return PlatformNativeSheetResultRequest.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetRowAction.fromList(self.readValue() as! [Any?])
     case 174:
-      return PlatformNativeSheetApplyDetailPatchRequest.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetLink.fromList(self.readValue() as! [Any?])
     case 175:
-      return PlatformNativeSheetControlChangedEvent.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetSection.fromList(self.readValue() as! [Any?])
     case 176:
-      return PlatformNativeSheetDetailAppearedEvent.fromList(self.readValue() as! [Any?])
+      return PlatformNativeEditProfileSheetConfig.fromList(self.readValue() as! [Any?])
     case 177:
-      return PlatformNativeSheetModelPinToggledEvent.fromList(self.readValue() as! [Any?])
+      return PlatformNativeProfileSheetUser.fromList(self.readValue() as! [Any?])
     case 178:
-      return PlatformNativeSheetReasoningEffortChangedEvent.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetDetail.fromList(self.readValue() as! [Any?])
     case 179:
-      return PlatformNativeEditProfileCommittedEvent.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetMonthCalendar.fromList(self.readValue() as! [Any?])
     case 180:
-      return PlatformNativeSheetActionResult.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetCalendarMark.fromList(self.readValue() as! [Any?])
     case 181:
-      return PlatformPccStatus.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetSearch.fromList(self.readValue() as! [Any?])
     case 182:
-      return PlatformPccImage.fromList(self.readValue() as! [Any?])
+      return PlatformNativeProfileSheetConfig.fromList(self.readValue() as! [Any?])
     case 183:
-      return PlatformPccMessage.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetModelOption.fromList(self.readValue() as! [Any?])
     case 184:
-      return PlatformPccToolDefinition.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetModelSelectorRequest.fromList(self.readValue() as! [Any?])
     case 185:
-      return PlatformPccToolCall.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetModelControl.fromList(self.readValue() as! [Any?])
     case 186:
-      return PlatformPccToolResult.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetOptionsSelectorRequest.fromList(self.readValue() as! [Any?])
     case 187:
-      return PlatformPccCompletionRequest.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetAlertAction.fromList(self.readValue() as! [Any?])
     case 188:
+      return PlatformNativeSheetAlertRequest.fromList(self.readValue() as! [Any?])
+    case 189:
+      return PlatformWebSignInRequest.fromList(self.readValue() as! [Any?])
+    case 190:
+      return PlatformNativeSheetDatePickerRequest.fromList(self.readValue() as! [Any?])
+    case 191:
+      return PlatformNativeSheetTextEditorRequest.fromList(self.readValue() as! [Any?])
+    case 192:
+      return PlatformNativeSheetResultRequest.fromList(self.readValue() as! [Any?])
+    case 193:
+      return PlatformNativeSheetApplyDetailPatchRequest.fromList(self.readValue() as! [Any?])
+    case 194:
+      return PlatformNativeSheetControlChangedEvent.fromList(self.readValue() as! [Any?])
+    case 195:
+      return PlatformNativeSheetDetailAppearedEvent.fromList(self.readValue() as! [Any?])
+    case 196:
+      return PlatformNativeSheetModelPinToggledEvent.fromList(self.readValue() as! [Any?])
+    case 197:
+      return PlatformNativeSheetReasoningEffortChangedEvent.fromList(self.readValue() as! [Any?])
+    case 198:
+      return PlatformNativeSheetModelControlChangedEvent.fromList(self.readValue() as! [Any?])
+    case 199:
+      return PlatformNativeEditProfileCommittedEvent.fromList(self.readValue() as! [Any?])
+    case 200:
+      return PlatformNativeSheetActionResult.fromList(self.readValue() as! [Any?])
+    case 201:
+      return PlatformPccStatus.fromList(self.readValue() as! [Any?])
+    case 202:
+      return PlatformPccImage.fromList(self.readValue() as! [Any?])
+    case 203:
+      return PlatformPccMessage.fromList(self.readValue() as! [Any?])
+    case 204:
+      return PlatformPccToolDefinition.fromList(self.readValue() as! [Any?])
+    case 205:
+      return PlatformPccToolCall.fromList(self.readValue() as! [Any?])
+    case 206:
+      return PlatformPccToolResult.fromList(self.readValue() as! [Any?])
+    case 207:
+      return PlatformPccCompletionRequest.fromList(self.readValue() as! [Any?])
+    case 208:
       return PlatformPccStreamEvent.fromList(self.readValue() as! [Any?])
+    case 209:
+      return PlatformNativeScreenRequest.fromList(self.readValue() as! [Any?])
+    case 210:
+      return PlatformNativeScreenResult.fromList(self.readValue() as! [Any?])
+    case 211:
+      return PlatformNativeDrawerShown.fromList(self.readValue() as! [Any?])
+    case 212:
+      return PlatformNativeDrawerRequest.fromList(self.readValue() as! [Any?])
+    case 213:
+      return PlatformNativeDrawerHandOff.fromList(self.readValue() as! [Any?])
+    case 214:
+      return PlatformNativeChatPageMoreItem.fromList(self.readValue() as! [Any?])
+    case 215:
+      return PlatformNativeChatPageState.fromList(self.readValue() as! [Any?])
+    case 216:
+      return PlatformNativeChatPageHandOff.fromList(self.readValue() as! [Any?])
+    case 217:
+      return PlatformPushSubscription.fromList(self.readValue() as! [Any?])
+    case 218:
+      return PlatformPushToken.fromList(self.readValue() as! [Any?])
+    case 219:
+      return PlatformPushConfig.fromList(self.readValue() as! [Any?])
+    case 220:
+      return PlatformPushMessage.fromList(self.readValue() as! [Any?])
+    case 221:
+      return PlatformPushTap.fromList(self.readValue() as! [Any?])
+    case 222:
+      return PlatformBrowserAuthRequest.fromList(self.readValue() as! [Any?])
+    case 223:
+      return PlatformBrowserAuthResult.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -3434,167 +5377,272 @@ private class ConduitPlatformApisPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? PlatformPccEventKind {
       super.writeByte(134)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformNativeSheetItemKind {
+    } else if let value = value as? PlatformPushTransport {
       super.writeByte(135)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformKeyboardAttachmentActionKind {
+    } else if let value = value as? PlatformNativeSheetItemKind {
       super.writeByte(136)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformBackgroundStreamLease {
+    } else if let value = value as? PlatformKeyboardAttachmentActionKind {
       super.writeByte(137)
-      super.writeValue(value.toList())
-    } else if let value = value as? PlatformBackgroundStartRequest {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? PlatformNativeScreen {
       super.writeByte(138)
-      super.writeValue(value.toList())
-    } else if let value = value as? PlatformBackgroundStopRequest {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? PlatformNativeScreenExit {
       super.writeByte(139)
-      super.writeValue(value.toList())
-    } else if let value = value as? PlatformBackgroundKeepAliveRequest {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? PlatformSceneActivation {
       super.writeByte(140)
-      super.writeValue(value.toList())
-    } else if let value = value as? PlatformBackgroundAudioSessionOwnerRequest {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? PlatformNativeDrawerContent {
       super.writeByte(141)
-      super.writeValue(value.toList())
-    } else if let value = value as? PlatformServiceFailureEvent {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? PlatformNativeDrawerHandOffKind {
       super.writeByte(142)
-      super.writeValue(value.toList())
-    } else if let value = value as? PlatformTimeLimitWarningEvent {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? PlatformNativeDrawerHandOffOutcome {
       super.writeByte(143)
-      super.writeValue(value.toList())
-    } else if let value = value as? PlatformStreamsSuspendingEvent {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? PlatformNativeChatDraftRead {
       super.writeByte(144)
-      super.writeValue(value.toList())
-    } else if let value = value as? PlatformBackgroundTaskExtendedEvent {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? PlatformNativeChatReadAloud {
       super.writeByte(145)
-      super.writeValue(value.toList())
-    } else if let value = value as? PlatformAppIntentImagePayload {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? PlatformNativeChatPageHandOffKind {
       super.writeByte(146)
-      super.writeValue(value.toList())
-    } else if let value = value as? PlatformAppIntentResponse {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? PlatformBrowserAuthOutcome {
       super.writeByte(147)
-      super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativePasteImageItem {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? PlatformBackgroundStreamLease {
       super.writeByte(148)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativePastePayload {
+    } else if let value = value as? PlatformBackgroundStartRequest {
       super.writeByte(149)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformKeyboardAttachmentActionConfig {
+    } else if let value = value as? PlatformBackgroundStopRequest {
       super.writeByte(150)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformKeyboardAttachmentConfig {
+    } else if let value = value as? PlatformBackgroundKeepAliveRequest {
       super.writeByte(151)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformKeyboardAttachmentActionEvent {
+    } else if let value = value as? PlatformBackgroundAudioSessionOwnerRequest {
       super.writeByte(152)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformKeyboardAttachmentVisibilityEvent {
+    } else if let value = value as? PlatformServiceFailureEvent {
       super.writeByte(153)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformRect {
+    } else if let value = value as? PlatformTimeLimitWarningEvent {
       super.writeByte(154)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformDropdownOption {
+    } else if let value = value as? PlatformStreamsSuspendingEvent {
       super.writeByte(155)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformImageViewerItem {
+    } else if let value = value as? PlatformBackgroundTaskExtendedEvent {
       super.writeByte(156)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformImageViewerRequest {
+    } else if let value = value as? PlatformAppIntentImagePayload {
       super.writeByte(157)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformDropdownRequest {
+    } else if let value = value as? PlatformAppIntentResponse {
       super.writeByte(158)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetOption {
+    } else if let value = value as? PlatformNativePasteImageItem {
       super.writeByte(159)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetTheme {
+    } else if let value = value as? PlatformNativePastePayload {
       super.writeByte(160)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetItem {
+    } else if let value = value as? PlatformKeyboardAttachmentActionConfig {
       super.writeByte(161)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetLink {
+    } else if let value = value as? PlatformKeyboardAttachmentConfig {
       super.writeByte(162)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetSection {
+    } else if let value = value as? PlatformKeyboardAttachmentActionEvent {
       super.writeByte(163)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeEditProfileSheetConfig {
+    } else if let value = value as? PlatformKeyboardAttachmentVisibilityEvent {
       super.writeByte(164)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeProfileSheetUser {
+    } else if let value = value as? PlatformRect {
       super.writeByte(165)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetDetail {
+    } else if let value = value as? PlatformDropdownOption {
       super.writeByte(166)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeProfileSheetConfig {
+    } else if let value = value as? PlatformImageViewerItem {
       super.writeByte(167)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetModelOption {
+    } else if let value = value as? PlatformImageViewerRequest {
       super.writeByte(168)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetModelSelectorRequest {
+    } else if let value = value as? PlatformDropdownRequest {
       super.writeByte(169)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetOptionsSelectorRequest {
+    } else if let value = value as? PlatformNativeSheetOption {
       super.writeByte(170)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetDatePickerRequest {
+    } else if let value = value as? PlatformNativeSheetTheme {
       super.writeByte(171)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetTextEditorRequest {
+    } else if let value = value as? PlatformNativeSheetItem {
       super.writeByte(172)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetResultRequest {
+    } else if let value = value as? PlatformNativeSheetRowAction {
       super.writeByte(173)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetApplyDetailPatchRequest {
+    } else if let value = value as? PlatformNativeSheetLink {
       super.writeByte(174)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetControlChangedEvent {
+    } else if let value = value as? PlatformNativeSheetSection {
       super.writeByte(175)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetDetailAppearedEvent {
+    } else if let value = value as? PlatformNativeEditProfileSheetConfig {
       super.writeByte(176)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetModelPinToggledEvent {
+    } else if let value = value as? PlatformNativeProfileSheetUser {
       super.writeByte(177)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetReasoningEffortChangedEvent {
+    } else if let value = value as? PlatformNativeSheetDetail {
       super.writeByte(178)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeEditProfileCommittedEvent {
+    } else if let value = value as? PlatformNativeSheetMonthCalendar {
       super.writeByte(179)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetActionResult {
+    } else if let value = value as? PlatformNativeSheetCalendarMark {
       super.writeByte(180)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPccStatus {
+    } else if let value = value as? PlatformNativeSheetSearch {
       super.writeByte(181)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPccImage {
+    } else if let value = value as? PlatformNativeProfileSheetConfig {
       super.writeByte(182)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPccMessage {
+    } else if let value = value as? PlatformNativeSheetModelOption {
       super.writeByte(183)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPccToolDefinition {
+    } else if let value = value as? PlatformNativeSheetModelSelectorRequest {
       super.writeByte(184)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPccToolCall {
+    } else if let value = value as? PlatformNativeSheetModelControl {
       super.writeByte(185)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPccToolResult {
+    } else if let value = value as? PlatformNativeSheetOptionsSelectorRequest {
       super.writeByte(186)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPccCompletionRequest {
+    } else if let value = value as? PlatformNativeSheetAlertAction {
       super.writeByte(187)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPccStreamEvent {
+    } else if let value = value as? PlatformNativeSheetAlertRequest {
       super.writeByte(188)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformWebSignInRequest {
+      super.writeByte(189)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeSheetDatePickerRequest {
+      super.writeByte(190)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeSheetTextEditorRequest {
+      super.writeByte(191)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeSheetResultRequest {
+      super.writeByte(192)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeSheetApplyDetailPatchRequest {
+      super.writeByte(193)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeSheetControlChangedEvent {
+      super.writeByte(194)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeSheetDetailAppearedEvent {
+      super.writeByte(195)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeSheetModelPinToggledEvent {
+      super.writeByte(196)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeSheetReasoningEffortChangedEvent {
+      super.writeByte(197)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeSheetModelControlChangedEvent {
+      super.writeByte(198)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeEditProfileCommittedEvent {
+      super.writeByte(199)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeSheetActionResult {
+      super.writeByte(200)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformPccStatus {
+      super.writeByte(201)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformPccImage {
+      super.writeByte(202)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformPccMessage {
+      super.writeByte(203)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformPccToolDefinition {
+      super.writeByte(204)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformPccToolCall {
+      super.writeByte(205)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformPccToolResult {
+      super.writeByte(206)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformPccCompletionRequest {
+      super.writeByte(207)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformPccStreamEvent {
+      super.writeByte(208)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeScreenRequest {
+      super.writeByte(209)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeScreenResult {
+      super.writeByte(210)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeDrawerShown {
+      super.writeByte(211)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeDrawerRequest {
+      super.writeByte(212)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeDrawerHandOff {
+      super.writeByte(213)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeChatPageMoreItem {
+      super.writeByte(214)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeChatPageState {
+      super.writeByte(215)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformNativeChatPageHandOff {
+      super.writeByte(216)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformPushSubscription {
+      super.writeByte(217)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformPushToken {
+      super.writeByte(218)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformPushConfig {
+      super.writeByte(219)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformPushMessage {
+      super.writeByte(220)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformPushTap {
+      super.writeByte(221)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformBrowserAuthRequest {
+      super.writeByte(222)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformBrowserAuthResult {
+      super.writeByte(223)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -4265,6 +6313,10 @@ class NativeKeyboardAttachmentFlutterApi: NativeKeyboardAttachmentFlutterApiProt
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol NativeDropdownHostApi {
   func show(request: PlatformDropdownRequest, completion: @escaping (Result<String?, Error>) -> Void)
+  /// Prepares native menu presentation and reports availability.
+  func initializeContextMenu() throws -> Bool
+  func showContextMenu(requestId: Int64, request: PlatformDropdownRequest, previewPng: FlutterStandardTypedData, completion: @escaping (Result<String?, Error>) -> Void)
+  func cancelContextMenu(requestId: Int64) throws
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -4289,6 +6341,54 @@ class NativeDropdownHostApiSetup {
       }
     } else {
       showChannel.setMessageHandler(nil)
+    }
+    /// Prepares native menu presentation and reports availability.
+    let initializeContextMenuChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeDropdownHostApi.initializeContextMenu\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      initializeContextMenuChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.initializeContextMenu()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      initializeContextMenuChannel.setMessageHandler(nil)
+    }
+    let showContextMenuChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeDropdownHostApi.showContextMenu\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      showContextMenuChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let requestIdArg = args[0] as! Int64
+        let requestArg = args[1] as! PlatformDropdownRequest
+        let previewPngArg = args[2] as! FlutterStandardTypedData
+        api.showContextMenu(requestId: requestIdArg, request: requestArg, previewPng: previewPngArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      showContextMenuChannel.setMessageHandler(nil)
+    }
+    let cancelContextMenuChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeDropdownHostApi.cancelContextMenu\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      cancelContextMenuChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let requestIdArg = args[0] as! Int64
+        do {
+          try api.cancelContextMenu(requestId: requestIdArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      cancelContextMenuChannel.setMessageHandler(nil)
     }
   }
 }
@@ -4323,6 +6423,487 @@ class NativeImageViewerHostApiSetup {
       }
     } else {
       presentChannel.setMessageHandler(nil)
+    }
+  }
+}
+/// Native screens over the Flutter view. iOS debug builds show them; release
+/// builds and Android answer [PlatformNativeScreenExit.unavailable].
+///
+/// Generated protocol from Pigeon that represents a handler of messages from Flutter.
+protocol NativeScreenHostApi {
+  /// Completes once the screen has gone, saying how, so Flutter acts after
+  /// it is off screen.
+  func present(request: PlatformNativeScreenRequest, completion: @escaping (Result<PlatformNativeScreenResult, Error>) -> Void)
+  /// Takes the screen shown away at once, if there is one: Flutter has gone
+  /// somewhere else underneath. Its `present` then completes as closed.
+  func dismiss() throws
+}
+
+/// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
+class NativeScreenHostApiSetup {
+  static var codec: FlutterStandardMessageCodec { ConduitPlatformApisPigeonCodec.shared }
+  /// Sets up an instance of `NativeScreenHostApi` to handle messages through the `binaryMessenger`.
+  static func setUp(binaryMessenger: FlutterBinaryMessenger, api: NativeScreenHostApi?, messageChannelSuffix: String = "") {
+    let channelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
+    /// Completes once the screen has gone, saying how, so Flutter acts after
+    /// it is off screen.
+    let presentChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeScreenHostApi.present\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      presentChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let requestArg = args[0] as! PlatformNativeScreenRequest
+        api.present(request: requestArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      presentChannel.setMessageHandler(nil)
+    }
+    /// Takes the screen shown away at once, if there is one: Flutter has gone
+    /// somewhere else underneath. Its `present` then completes as closed.
+    let dismissChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeScreenHostApi.dismiss\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      dismissChannel.setMessageHandler { _, reply in
+        do {
+          try api.dismiss()
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      dismissChannel.setMessageHandler(nil)
+    }
+  }
+}
+
+/// What iOS says while a native screen covers Flutter's view. Flutter's own
+/// lifecycle then follows its view, which is out of the window, so it neither
+/// says the app is in front nor hears it leave.
+///
+/// Generated protocol from Pigeon that represents Flutter messages that can be called from Swift.
+protocol NativeScreenFlutterApiProtocol {
+  /// The window's activation changed while a native screen covers it.
+  func sceneActivationChanged(activation activationArg: PlatformSceneActivation, completion: @escaping (Result<Void, PigeonError>) -> Void)
+}
+class NativeScreenFlutterApi: NativeScreenFlutterApiProtocol {
+  private let binaryMessenger: FlutterBinaryMessenger
+  private let messageChannelSuffix: String
+  init(binaryMessenger: FlutterBinaryMessenger, messageChannelSuffix: String = "") {
+    self.binaryMessenger = binaryMessenger
+    self.messageChannelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
+  }
+  var codec: ConduitPlatformApisPigeonCodec {
+    return ConduitPlatformApisPigeonCodec.shared
+  }
+  /// The window's activation changed while a native screen covers it.
+  func sceneActivationChanged(activation activationArg: PlatformSceneActivation, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.NativeScreenFlutterApi.sceneActivationChanged\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([activationArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+}
+/// A native drawer over the live Flutter view, iOS only. Flutter keeps its
+/// view in the window and keeps drawing; it recognises the opening drag
+/// (it alone knows which of its own views own a sideways drag) and streams
+/// it here, and the drawer finishes or cancels the movement on release.
+/// Builds without native screens answer `false` to `open` and `dragStarted`
+/// and ignore the rest. Android registers no handler: every call fails with
+/// a channel error, which Flutter takes as `false`.
+///
+/// Generated protocol from Pigeon that represents a handler of messages from Flutter.
+protocol NativeDrawerHostApi {
+  /// Slides the drawer in. False when it cannot show now: this build has
+  /// none, or something is presented over Flutter.
+  func open(request: PlatformNativeDrawerRequest) throws -> Bool
+  /// Flutter's opening drag began: the drawer appears, closed, to follow it.
+  /// False as for [open].
+  func dragStarted(request: PlatformNativeDrawerRequest) throws -> Bool
+  /// The drag is [offset] points toward open from where it began. The touch
+  /// happened at [touchMicros] on the clock of iOS's touch timestamps, or 0
+  /// in a release build, which measures nothing.
+  func dragMoved(offset: Double, touchMicros: Int64) throws
+  /// The drag ended, moving at [velocity] points a second toward open: the
+  /// drawer settles open or closed.
+  func dragEnded(velocity: Double) throws
+  /// Slides the drawer away, if it is up: Flutter went somewhere else.
+  func close() throws
+  /// What Flutter shows changed while the drawer is up.
+  func update(shown: PlatformNativeDrawerShown) throws
+}
+
+/// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
+class NativeDrawerHostApiSetup {
+  static var codec: FlutterStandardMessageCodec { ConduitPlatformApisPigeonCodec.shared }
+  /// Sets up an instance of `NativeDrawerHostApi` to handle messages through the `binaryMessenger`.
+  static func setUp(binaryMessenger: FlutterBinaryMessenger, api: NativeDrawerHostApi?, messageChannelSuffix: String = "") {
+    let channelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
+    /// Slides the drawer in. False when it cannot show now: this build has
+    /// none, or something is presented over Flutter.
+    let openChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeDrawerHostApi.open\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      openChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let requestArg = args[0] as! PlatformNativeDrawerRequest
+        do {
+          let result = try api.open(request: requestArg)
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      openChannel.setMessageHandler(nil)
+    }
+    /// Flutter's opening drag began: the drawer appears, closed, to follow it.
+    /// False as for [open].
+    let dragStartedChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeDrawerHostApi.dragStarted\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      dragStartedChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let requestArg = args[0] as! PlatformNativeDrawerRequest
+        do {
+          let result = try api.dragStarted(request: requestArg)
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      dragStartedChannel.setMessageHandler(nil)
+    }
+    /// The drag is [offset] points toward open from where it began. The touch
+    /// happened at [touchMicros] on the clock of iOS's touch timestamps, or 0
+    /// in a release build, which measures nothing.
+    let dragMovedChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeDrawerHostApi.dragMoved\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      dragMovedChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let offsetArg = args[0] as! Double
+        let touchMicrosArg = args[1] as! Int64
+        do {
+          try api.dragMoved(offset: offsetArg, touchMicros: touchMicrosArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      dragMovedChannel.setMessageHandler(nil)
+    }
+    /// The drag ended, moving at [velocity] points a second toward open: the
+    /// drawer settles open or closed.
+    let dragEndedChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeDrawerHostApi.dragEnded\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      dragEndedChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let velocityArg = args[0] as! Double
+        do {
+          try api.dragEnded(velocity: velocityArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      dragEndedChannel.setMessageHandler(nil)
+    }
+    /// Slides the drawer away, if it is up: Flutter went somewhere else.
+    let closeChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeDrawerHostApi.close\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      closeChannel.setMessageHandler { _, reply in
+        do {
+          try api.close()
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      closeChannel.setMessageHandler(nil)
+    }
+    /// What Flutter shows changed while the drawer is up.
+    let updateChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeDrawerHostApi.update\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      updateChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let shownArg = args[0] as! PlatformNativeDrawerShown
+        do {
+          try api.update(shown: shownArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      updateChannel.setMessageHandler(nil)
+    }
+  }
+}
+
+/// Generated protocol from Pigeon that represents Flutter messages that can be called from Swift.
+protocol NativeDrawerFlutterApiProtocol {
+  /// Asks Flutter to act, then acts on the answer
+  /// ([PlatformNativeDrawerHandOffOutcome]).
+  func handOff(request requestArg: PlatformNativeDrawerHandOff, completion: @escaping (Result<PlatformNativeDrawerHandOffOutcome, PigeonError>) -> Void)
+  /// The drawer has gone, or did not show after all.
+  func closed(completion: @escaping (Result<Void, PigeonError>) -> Void)
+  /// The drawer shows the archived chats, or no longer does. They page into
+  /// the chat list the app's sidebar shares: while they show, the sidebar
+  /// leaves that list's archived chats as they are, and sets them back after.
+  func archivedShown(shown shownArg: Bool, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  /// The drawer's switcher picked [history], `chats` or `hermes`: the
+  /// sidebar shows it from now on, in the drawer and without it.
+  func historySelected(history historyArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
+}
+class NativeDrawerFlutterApi: NativeDrawerFlutterApiProtocol {
+  private let binaryMessenger: FlutterBinaryMessenger
+  private let messageChannelSuffix: String
+  init(binaryMessenger: FlutterBinaryMessenger, messageChannelSuffix: String = "") {
+    self.binaryMessenger = binaryMessenger
+    self.messageChannelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
+  }
+  var codec: ConduitPlatformApisPigeonCodec {
+    return ConduitPlatformApisPigeonCodec.shared
+  }
+  /// Asks Flutter to act, then acts on the answer
+  /// ([PlatformNativeDrawerHandOffOutcome]).
+  func handOff(request requestArg: PlatformNativeDrawerHandOff, completion: @escaping (Result<PlatformNativeDrawerHandOffOutcome, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.handOff\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([requestArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else if listResponse[0] == nil {
+        completion(.failure(PigeonError(code: "null-error", message: "Flutter api returned null value for non-null return value.", details: "")))
+      } else {
+        let result = listResponse[0] as! PlatformNativeDrawerHandOffOutcome
+        completion(.success(result))
+      }
+    }
+  }
+  /// The drawer has gone, or did not show after all.
+  func closed(completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.closed\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage(nil) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  /// The drawer shows the archived chats, or no longer does. They page into
+  /// the chat list the app's sidebar shares: while they show, the sidebar
+  /// leaves that list's archived chats as they are, and sets them back after.
+  func archivedShown(shown shownArg: Bool, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.archivedShown\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([shownArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  /// The drawer's switcher picked [history], `chats` or `hermes`: the
+  /// sidebar shows it from now on, in the drawer and without it.
+  func historySelected(history historyArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.historySelected\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([historyArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+}
+/// The native chat page, iOS only: a page that owns the screen over the live
+/// Flutter view and shows the app's open chat. Flutter keeps its view in the
+/// window and keeps drawing (a plain page while this one is up). Builds
+/// without native screens answer `false` to `show` and ignore the rest.
+/// Android registers no handler: every call fails with a channel error,
+/// which Flutter takes as `false`.
+///
+/// Generated protocol from Pigeon that represents a handler of messages from Flutter.
+protocol NativeChatPageHostApi {
+  /// Presents the page, or keeps it presented and shows [state]. True when
+  /// it is up or will be once nothing else is presented over Flutter; false
+  /// when it cannot show.
+  func show(state: PlatformNativeChatPageState) throws -> Bool
+  /// What the page shows changed while it is up.
+  func update(state: PlatformNativeChatPageState) throws
+  /// Takes the page away: sliding out when [stepAside], at once otherwise.
+  /// It goes once nothing is presented over it any more.
+  func dismiss(stepAside: Bool) throws
+}
+
+/// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
+class NativeChatPageHostApiSetup {
+  static var codec: FlutterStandardMessageCodec { ConduitPlatformApisPigeonCodec.shared }
+  /// Sets up an instance of `NativeChatPageHostApi` to handle messages through the `binaryMessenger`.
+  static func setUp(binaryMessenger: FlutterBinaryMessenger, api: NativeChatPageHostApi?, messageChannelSuffix: String = "") {
+    let channelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
+    /// Presents the page, or keeps it presented and shows [state]. True when
+    /// it is up or will be once nothing else is presented over Flutter; false
+    /// when it cannot show.
+    let showChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeChatPageHostApi.show\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      showChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let stateArg = args[0] as! PlatformNativeChatPageState
+        do {
+          let result = try api.show(state: stateArg)
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      showChannel.setMessageHandler(nil)
+    }
+    /// What the page shows changed while it is up.
+    let updateChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeChatPageHostApi.update\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      updateChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let stateArg = args[0] as! PlatformNativeChatPageState
+        do {
+          try api.update(state: stateArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      updateChannel.setMessageHandler(nil)
+    }
+    /// Takes the page away: sliding out when [stepAside], at once otherwise.
+    /// It goes once nothing is presented over it any more.
+    let dismissChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeChatPageHostApi.dismiss\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      dismissChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let stepAsideArg = args[0] as! Bool
+        do {
+          try api.dismiss(stepAside: stepAsideArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      dismissChannel.setMessageHandler(nil)
+    }
+  }
+}
+
+/// Generated protocol from Pigeon that represents Flutter messages that can be called from Swift.
+protocol NativeChatPageFlutterApiProtocol {
+  /// Asks Flutter to act; false when it did not.
+  func handOff(request requestArg: PlatformNativeChatPageHandOff, completion: @escaping (Result<Bool, PigeonError>) -> Void)
+  /// The page has gone, or did not show after all.
+  func gone(completion: @escaping (Result<Void, PigeonError>) -> Void)
+}
+class NativeChatPageFlutterApi: NativeChatPageFlutterApiProtocol {
+  private let binaryMessenger: FlutterBinaryMessenger
+  private let messageChannelSuffix: String
+  init(binaryMessenger: FlutterBinaryMessenger, messageChannelSuffix: String = "") {
+    self.binaryMessenger = binaryMessenger
+    self.messageChannelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
+  }
+  var codec: ConduitPlatformApisPigeonCodec {
+    return ConduitPlatformApisPigeonCodec.shared
+  }
+  /// Asks Flutter to act; false when it did not.
+  func handOff(request requestArg: PlatformNativeChatPageHandOff, completion: @escaping (Result<Bool, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.NativeChatPageFlutterApi.handOff\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([requestArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else if listResponse[0] == nil {
+        completion(.failure(PigeonError(code: "null-error", message: "Flutter api returned null value for non-null return value.", details: "")))
+      } else {
+        let result = listResponse[0] as! Bool
+        completion(.success(result))
+      }
+    }
+  }
+  /// The page has gone, or did not show after all.
+  func gone(completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.NativeChatPageFlutterApi.gone\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage(nil) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
     }
   }
 }
@@ -4374,6 +6955,39 @@ class ImageGalleryHostApiSetup {
     }
   }
 }
+/// Android only. The certificate authorities the user installed in Settings,
+/// each as PEM text.
+///
+/// Generated protocol from Pigeon that represents a handler of messages from Flutter.
+protocol UserCertificatesHostApi {
+  /// Async so the host reads the store off its main thread.
+  func userCaCertificates(completion: @escaping (Result<[String], Error>) -> Void)
+}
+
+/// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
+class UserCertificatesHostApiSetup {
+  static var codec: FlutterStandardMessageCodec { ConduitPlatformApisPigeonCodec.shared }
+  /// Sets up an instance of `UserCertificatesHostApi` to handle messages through the `binaryMessenger`.
+  static func setUp(binaryMessenger: FlutterBinaryMessenger, api: UserCertificatesHostApi?, messageChannelSuffix: String = "") {
+    let channelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
+    /// Async so the host reads the store off its main thread.
+    let userCaCertificatesChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.UserCertificatesHostApi.userCaCertificates\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      userCaCertificatesChannel.setMessageHandler { _, reply in
+        api.userCaCertificates { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      userCaCertificatesChannel.setMessageHandler(nil)
+    }
+  }
+}
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol NativeSheetHostApi {
   func setTheme(theme: PlatformNativeSheetTheme) throws
@@ -4383,11 +6997,28 @@ protocol NativeSheetHostApi {
   func presentModelSelector(request: PlatformNativeSheetModelSelectorRequest, completion: @escaping (Result<String?, Error>) -> Void)
   func updateModelSelectorModels(presentationId: String, models: [PlatformNativeSheetModelOption]) throws
   func updateModelSelectorReasoningEffort(presentationId: String, value: String, options: [String], allowsCustom: Bool) throws
+  /// Shows [controls] as the open selector's control rows again, as the
+  /// account holds them (after a pick that could not be saved).
+  func updateModelSelectorModelControls(presentationId: String, controls: [PlatformNativeSheetModelControl]) throws
   func presentOptionsSelector(request: PlatformNativeSheetOptionsSelectorRequest, completion: @escaping (Result<String?, Error>) -> Void)
   func presentDatePicker(request: PlatformNativeSheetDatePickerRequest, completion: @escaping (Result<String?, Error>) -> Void)
   func presentTextEditor(request: PlatformNativeSheetTextEditorRequest, completion: @escaping (Result<PlatformNativeSheetActionResult?, Error>) -> Void)
   func presentResultSheet(request: PlatformNativeSheetResultRequest, completion: @escaping (Result<PlatformNativeSheetActionResult?, Error>) -> Void)
   func applyDetailPatch(request: PlatformNativeSheetApplyDetailPatchRequest) throws -> Bool
+  /// Closes the open page [detailId] of the native Settings sheet, going
+  /// back to the page that opened it. Returns whether it was open.
+  func closeDetail(detailId: String) throws -> Bool
+  /// Asks [request] over whatever is on screen, the Settings sheet and its
+  /// pages included, without closing them. Answers the id of the action
+  /// chosen, or null when nothing could be shown.
+  func presentAlert(request: PlatformNativeSheetAlertRequest, completion: @escaping (Result<String?, Error>) -> Void)
+  /// Opens [request]'s page in a web view over Settings, for the user to
+  /// sign in there. Each main-frame navigation is Dart's to allow
+  /// ([NativeSheetFlutterApi.webSignInAllowsNavigation]); on each page Dart
+  /// names ([NativeSheetFlutterApi.webSignInChecksPage]) the web view runs
+  /// the request's check. Answers true once the check says the user is
+  /// signed in, closing the web view; false when it is closed before.
+  func presentWebSignIn(request: PlatformWebSignInRequest, completion: @escaping (Result<Bool, Error>) -> Void)
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -4505,6 +7136,24 @@ class NativeSheetHostApiSetup {
     } else {
       updateModelSelectorReasoningEffortChannel.setMessageHandler(nil)
     }
+    /// Shows [controls] as the open selector's control rows again, as the
+    /// account holds them (after a pick that could not be saved).
+    let updateModelSelectorModelControlsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeSheetHostApi.updateModelSelectorModelControls\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      updateModelSelectorModelControlsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let presentationIdArg = args[0] as! String
+        let controlsArg = args[1] as! [PlatformNativeSheetModelControl]
+        do {
+          try api.updateModelSelectorModelControls(presentationId: presentationIdArg, controls: controlsArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      updateModelSelectorModelControlsChannel.setMessageHandler(nil)
+    }
     let presentOptionsSelectorChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeSheetHostApi.presentOptionsSelector\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       presentOptionsSelectorChannel.setMessageHandler { message, reply in
@@ -4588,6 +7237,66 @@ class NativeSheetHostApiSetup {
     } else {
       applyDetailPatchChannel.setMessageHandler(nil)
     }
+    /// Closes the open page [detailId] of the native Settings sheet, going
+    /// back to the page that opened it. Returns whether it was open.
+    let closeDetailChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeSheetHostApi.closeDetail\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      closeDetailChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let detailIdArg = args[0] as! String
+        do {
+          let result = try api.closeDetail(detailId: detailIdArg)
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      closeDetailChannel.setMessageHandler(nil)
+    }
+    /// Asks [request] over whatever is on screen, the Settings sheet and its
+    /// pages included, without closing them. Answers the id of the action
+    /// chosen, or null when nothing could be shown.
+    let presentAlertChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeSheetHostApi.presentAlert\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      presentAlertChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let requestArg = args[0] as! PlatformNativeSheetAlertRequest
+        api.presentAlert(request: requestArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      presentAlertChannel.setMessageHandler(nil)
+    }
+    /// Opens [request]'s page in a web view over Settings, for the user to
+    /// sign in there. Each main-frame navigation is Dart's to allow
+    /// ([NativeSheetFlutterApi.webSignInAllowsNavigation]); on each page Dart
+    /// names ([NativeSheetFlutterApi.webSignInChecksPage]) the web view runs
+    /// the request's check. Answers true once the check says the user is
+    /// signed in, closing the web view; false when it is closed before.
+    let presentWebSignInChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeSheetHostApi.presentWebSignIn\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      presentWebSignInChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let requestArg = args[0] as! PlatformWebSignInRequest
+        api.presentWebSignIn(request: requestArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      presentWebSignInChannel.setMessageHandler(nil)
+    }
   }
 }
 
@@ -4597,9 +7306,18 @@ protocol NativeSheetFlutterApiProtocol {
   func onLogoutRequested(completion: @escaping (Result<Void, PigeonError>) -> Void)
   func onControlChanged(event eventArg: PlatformNativeSheetControlChangedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func onDetailAppeared(event eventArg: PlatformNativeSheetDetailAppearedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  /// Page [event]'s detail is gone: popped, or its sheet closed.
+  func onDetailLeft(event eventArg: PlatformNativeSheetDetailAppearedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func onModelPinToggled(event eventArg: PlatformNativeSheetModelPinToggledEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func onReasoningEffortChanged(event eventArg: PlatformNativeSheetReasoningEffortChangedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  func onModelControlChanged(event eventArg: PlatformNativeSheetModelControlChangedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func commitEditProfile(event eventArg: PlatformNativeEditProfileCommittedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  /// Whether sign-in [sessionId]'s web view may load [url] in its main
+  /// frame.
+  func webSignInAllowsNavigation(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool, PigeonError>) -> Void)
+  /// Whether sign-in [sessionId]'s web view, having loaded [url], should
+  /// run its check.
+  func webSignInChecksPage(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool, PigeonError>) -> Void)
 }
 class NativeSheetFlutterApi: NativeSheetFlutterApiProtocol {
   private let binaryMessenger: FlutterBinaryMessenger
@@ -4683,6 +7401,25 @@ class NativeSheetFlutterApi: NativeSheetFlutterApiProtocol {
       }
     }
   }
+  /// Page [event]'s detail is gone: popped, or its sheet closed.
+  func onDetailLeft(event eventArg: PlatformNativeSheetDetailAppearedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.onDetailLeft\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([eventArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
   func onModelPinToggled(event eventArg: PlatformNativeSheetModelPinToggledEvent, completion: @escaping (Result<Void, PigeonError>) -> Void) {
     let channelName: String = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.onModelPinToggled\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
@@ -4719,6 +7456,24 @@ class NativeSheetFlutterApi: NativeSheetFlutterApiProtocol {
       }
     }
   }
+  func onModelControlChanged(event eventArg: PlatformNativeSheetModelControlChangedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.onModelControlChanged\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([eventArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
   func commitEditProfile(event eventArg: PlatformNativeEditProfileCommittedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void) {
     let channelName: String = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.commitEditProfile\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
@@ -4734,6 +7489,52 @@ class NativeSheetFlutterApi: NativeSheetFlutterApiProtocol {
         completion(.failure(PigeonError(code: code, message: message, details: details)))
       } else {
         completion(.success(()))
+      }
+    }
+  }
+  /// Whether sign-in [sessionId]'s web view may load [url] in its main
+  /// frame.
+  func webSignInAllowsNavigation(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.webSignInAllowsNavigation\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([sessionIdArg, urlArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else if listResponse[0] == nil {
+        completion(.failure(PigeonError(code: "null-error", message: "Flutter api returned null value for non-null return value.", details: "")))
+      } else {
+        let result = listResponse[0] as! Bool
+        completion(.success(result))
+      }
+    }
+  }
+  /// Whether sign-in [sessionId]'s web view, having loaded [url], should
+  /// run its check.
+  func webSignInChecksPage(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.webSignInChecksPage\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([sessionIdArg, urlArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else if listResponse[0] == nil {
+        completion(.failure(PigeonError(code: "null-error", message: "Flutter api returned null value for non-null return value.", details: "")))
+      } else {
+        let result = listResponse[0] as! Bool
+        completion(.success(result))
       }
     }
   }
@@ -4869,6 +7670,492 @@ class PccFlutterApi: PccFlutterApiProtocol {
         let result = listResponse[0] as! PlatformPccToolResult
         completion(.success(result))
       }
+    }
+  }
+}
+/// Generated protocol from Pigeon that represents a handler of messages from Flutter.
+protocol PushHostApi {
+  func availableTransports() throws -> [PlatformPushTransport]
+  func requestPermission(completion: @escaping (Result<Bool, Error>) -> Void)
+  /// The current device token, registering for remote notifications first if
+  /// needed. Null when the transport is unavailable.
+  func currentToken(transport: PlatformPushTransport, completion: @escaping (Result<PlatformPushToken?, Error>) -> Void)
+  /// Generates a fresh key pair, auth secret and sid for [scope].
+  func createSubscription(scope: String) throws -> PlatformPushSubscription
+  func listSubscriptions() throws -> [PlatformPushSubscription]
+  func setEndpoint(sid: String, endpoint: String, transport: PlatformPushTransport) throws
+  func deleteSubscription(sid: String) throws
+  func setConfig(config: PlatformPushConfig) throws
+  /// Records [dedupKey] as shown. False when a push or a local notification
+  /// already claimed it. [localNotificationId] lets a later push replace a
+  /// notification the app posted itself.
+  func claimNotification(dedupKey: String, localNotificationId: String?) throws -> Bool
+  /// Removes delivered notifications that belong to [scope].
+  func cancelScope(scope: String) throws
+  /// The push notification that launched the app, once.
+  func takeLaunchTap() throws -> PlatformPushTap?
+  /// Test nonces the extension or receiver decrypted for [sid] since the last
+  /// call.
+  func takeVerifiedNonces(sid: String) throws -> [String]
+  /// Installed UnifiedPush distributors (package names). Android only.
+  func unifiedPushDistributors() throws -> [String]
+  /// Registers [sid] with [distributor] and answers its endpoint, or null when
+  /// the distributor refuses or does not answer in time.
+  func registerUnifiedPush(sid: String, distributor: String, completion: @escaping (Result<String?, Error>) -> Void)
+  func unregisterUnifiedPush(sid: String) throws
+  /// Stops using [transport] until a token is asked for again: Android turns
+  /// FCM's auto-init off, deletes the token and stops starting Firebase at
+  /// launch; iOS unregisters from APNs.
+  func releaseTransport(transport: PlatformPushTransport) throws
+}
+
+/// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
+class PushHostApiSetup {
+  static var codec: FlutterStandardMessageCodec { ConduitPlatformApisPigeonCodec.shared }
+  /// Sets up an instance of `PushHostApi` to handle messages through the `binaryMessenger`.
+  static func setUp(binaryMessenger: FlutterBinaryMessenger, api: PushHostApi?, messageChannelSuffix: String = "") {
+    let channelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
+    let availableTransportsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.availableTransports\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      availableTransportsChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.availableTransports()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      availableTransportsChannel.setMessageHandler(nil)
+    }
+    let requestPermissionChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.requestPermission\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      requestPermissionChannel.setMessageHandler { _, reply in
+        api.requestPermission { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      requestPermissionChannel.setMessageHandler(nil)
+    }
+    /// The current device token, registering for remote notifications first if
+    /// needed. Null when the transport is unavailable.
+    let currentTokenChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.currentToken\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      currentTokenChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let transportArg = args[0] as! PlatformPushTransport
+        api.currentToken(transport: transportArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      currentTokenChannel.setMessageHandler(nil)
+    }
+    /// Generates a fresh key pair, auth secret and sid for [scope].
+    let createSubscriptionChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.createSubscription\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      createSubscriptionChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let scopeArg = args[0] as! String
+        do {
+          let result = try api.createSubscription(scope: scopeArg)
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      createSubscriptionChannel.setMessageHandler(nil)
+    }
+    let listSubscriptionsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.listSubscriptions\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      listSubscriptionsChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.listSubscriptions()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      listSubscriptionsChannel.setMessageHandler(nil)
+    }
+    let setEndpointChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.setEndpoint\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setEndpointChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let sidArg = args[0] as! String
+        let endpointArg = args[1] as! String
+        let transportArg = args[2] as! PlatformPushTransport
+        do {
+          try api.setEndpoint(sid: sidArg, endpoint: endpointArg, transport: transportArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      setEndpointChannel.setMessageHandler(nil)
+    }
+    let deleteSubscriptionChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.deleteSubscription\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      deleteSubscriptionChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let sidArg = args[0] as! String
+        do {
+          try api.deleteSubscription(sid: sidArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      deleteSubscriptionChannel.setMessageHandler(nil)
+    }
+    let setConfigChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.setConfig\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setConfigChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let configArg = args[0] as! PlatformPushConfig
+        do {
+          try api.setConfig(config: configArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      setConfigChannel.setMessageHandler(nil)
+    }
+    /// Records [dedupKey] as shown. False when a push or a local notification
+    /// already claimed it. [localNotificationId] lets a later push replace a
+    /// notification the app posted itself.
+    let claimNotificationChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.claimNotification\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      claimNotificationChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let dedupKeyArg = args[0] as! String
+        let localNotificationIdArg: String? = nilOrValue(args[1])
+        do {
+          let result = try api.claimNotification(dedupKey: dedupKeyArg, localNotificationId: localNotificationIdArg)
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      claimNotificationChannel.setMessageHandler(nil)
+    }
+    /// Removes delivered notifications that belong to [scope].
+    let cancelScopeChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.cancelScope\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      cancelScopeChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let scopeArg = args[0] as! String
+        do {
+          try api.cancelScope(scope: scopeArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      cancelScopeChannel.setMessageHandler(nil)
+    }
+    /// The push notification that launched the app, once.
+    let takeLaunchTapChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.takeLaunchTap\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      takeLaunchTapChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.takeLaunchTap()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      takeLaunchTapChannel.setMessageHandler(nil)
+    }
+    /// Test nonces the extension or receiver decrypted for [sid] since the last
+    /// call.
+    let takeVerifiedNoncesChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.takeVerifiedNonces\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      takeVerifiedNoncesChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let sidArg = args[0] as! String
+        do {
+          let result = try api.takeVerifiedNonces(sid: sidArg)
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      takeVerifiedNoncesChannel.setMessageHandler(nil)
+    }
+    /// Installed UnifiedPush distributors (package names). Android only.
+    let unifiedPushDistributorsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.unifiedPushDistributors\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      unifiedPushDistributorsChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.unifiedPushDistributors()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      unifiedPushDistributorsChannel.setMessageHandler(nil)
+    }
+    /// Registers [sid] with [distributor] and answers its endpoint, or null when
+    /// the distributor refuses or does not answer in time.
+    let registerUnifiedPushChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.registerUnifiedPush\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      registerUnifiedPushChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let sidArg = args[0] as! String
+        let distributorArg = args[1] as! String
+        api.registerUnifiedPush(sid: sidArg, distributor: distributorArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      registerUnifiedPushChannel.setMessageHandler(nil)
+    }
+    let unregisterUnifiedPushChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.unregisterUnifiedPush\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      unregisterUnifiedPushChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let sidArg = args[0] as! String
+        do {
+          try api.unregisterUnifiedPush(sid: sidArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      unregisterUnifiedPushChannel.setMessageHandler(nil)
+    }
+    /// Stops using [transport] until a token is asked for again: Android turns
+    /// FCM's auto-init off, deletes the token and stops starting Firebase at
+    /// launch; iOS unregisters from APNs.
+    let releaseTransportChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.releaseTransport\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      releaseTransportChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let transportArg = args[0] as! PlatformPushTransport
+        do {
+          try api.releaseTransport(transport: transportArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      releaseTransportChannel.setMessageHandler(nil)
+    }
+  }
+}
+
+/// Generated protocol from Pigeon that represents Flutter messages that can be called from Swift.
+protocol PushFlutterApiProtocol {
+  func onToken(token tokenArg: PlatformPushToken, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  func onForegroundPush(message messageArg: PlatformPushMessage, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  func onTap(tap tapArg: PlatformPushTap, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  func onTestReceived(sid sidArg: String, nonce nonceArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  /// The push service dropped [sid] (UnifiedPush unregistered it).
+  func onUnregistered(sid sidArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  func onUnifiedPushEndpoint(sid sidArg: String, endpoint endpointArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
+}
+class PushFlutterApi: PushFlutterApiProtocol {
+  private let binaryMessenger: FlutterBinaryMessenger
+  private let messageChannelSuffix: String
+  init(binaryMessenger: FlutterBinaryMessenger, messageChannelSuffix: String = "") {
+    self.binaryMessenger = binaryMessenger
+    self.messageChannelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
+  }
+  var codec: ConduitPlatformApisPigeonCodec {
+    return ConduitPlatformApisPigeonCodec.shared
+  }
+  func onToken(token tokenArg: PlatformPushToken, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.PushFlutterApi.onToken\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([tokenArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  func onForegroundPush(message messageArg: PlatformPushMessage, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.PushFlutterApi.onForegroundPush\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([messageArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  func onTap(tap tapArg: PlatformPushTap, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.PushFlutterApi.onTap\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([tapArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  func onTestReceived(sid sidArg: String, nonce nonceArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.PushFlutterApi.onTestReceived\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([sidArg, nonceArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  /// The push service dropped [sid] (UnifiedPush unregistered it).
+  func onUnregistered(sid sidArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.PushFlutterApi.onUnregistered\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([sidArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  func onUnifiedPushEndpoint(sid sidArg: String, endpoint endpointArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.PushFlutterApi.onUnifiedPushEndpoint\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([sidArg, endpointArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+}
+/// iOS and Android. Runs a sign-in page in the system browser, where
+/// passkeys and security keys work, and returns the redirect it ends on.
+/// The host ends every sign-in with a [PlatformBrowserAuthResult]; only a
+/// failure of the channel itself throws, as a `PlatformException`.
+///
+/// Generated protocol from Pigeon that represents a handler of messages from Flutter.
+protocol BrowserAuthHostApi {
+  /// Completes when the browser reaches the redirect, is dismissed, or
+  /// fails. Starting another sign-in ends this one as `superseded`.
+  func authenticate(request: PlatformBrowserAuthRequest, completion: @escaping (Result<PlatformBrowserAuthResult, Error>) -> Void)
+  /// Ends the sign-in in progress as cancelled, if any.
+  func cancel() throws
+}
+
+/// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
+class BrowserAuthHostApiSetup {
+  static var codec: FlutterStandardMessageCodec { ConduitPlatformApisPigeonCodec.shared }
+  /// Sets up an instance of `BrowserAuthHostApi` to handle messages through the `binaryMessenger`.
+  static func setUp(binaryMessenger: FlutterBinaryMessenger, api: BrowserAuthHostApi?, messageChannelSuffix: String = "") {
+    let channelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
+    /// Completes when the browser reaches the redirect, is dismissed, or
+    /// fails. Starting another sign-in ends this one as `superseded`.
+    let authenticateChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.BrowserAuthHostApi.authenticate\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      authenticateChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let requestArg = args[0] as! PlatformBrowserAuthRequest
+        api.authenticate(request: requestArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      authenticateChannel.setMessageHandler(nil)
+    }
+    /// Ends the sign-in in progress as cancelled, if any.
+    let cancelChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.BrowserAuthHostApi.cancel\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      cancelChannel.setMessageHandler { _, reply in
+        do {
+          try api.cancel()
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      cancelChannel.setMessageHandler(nil)
     }
   }
 }

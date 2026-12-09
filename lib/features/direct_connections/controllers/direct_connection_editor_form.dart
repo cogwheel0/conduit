@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
 
@@ -45,7 +46,9 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
   String _adapterKey = kOpenAiCompatibleAdapterKey;
   String _providerPreset = kOpenAiCompatibleAdapterKey;
   DirectOpenAiApiMode _openAiApiMode = DirectOpenAiApiMode.chatCompletions;
+  bool _openAiApiModePicked = false;
   DirectAuthenticationMode _authentication = DirectAuthenticationMode.bearer;
+  ServerTailscaleRouting _tailscaleRouting = ServerTailscaleRouting.auto;
   bool _enabled = true;
   bool _apiKeyDirty = false;
   bool _showApiKey = false;
@@ -64,6 +67,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
   String get providerPreset => _providerPreset;
   DirectOpenAiApiMode get openAiApiMode => _openAiApiMode;
   DirectAuthenticationMode get authentication => _authentication;
+  ServerTailscaleRouting get tailscaleRouting => _tailscaleRouting;
   bool get enabled => _enabled;
   bool get apiKeyDirty => _apiKeyDirty;
   bool get showApiKey => _showApiKey;
@@ -113,6 +117,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
       if (profile == null) {
         name.text = defaultName;
         baseUrl.text = 'https://api.openai.com/v1';
+        _followBaseUrlApiMode();
         return;
       }
       name.text = profile.name;
@@ -134,6 +139,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
       _authentication =
           authentication ?? directAuthenticationForProfile(profile);
       _savedAuthentication = _authentication;
+      _tailscaleRouting = profile.tailscaleRouting;
       _enabled = profile.enabled;
     });
   }
@@ -157,6 +163,12 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
     _draftChanged();
   }
 
+  void setTailscaleRouting(ServerTailscaleRouting value) {
+    if (_tailscaleRouting == value) return;
+    _tailscaleRouting = value;
+    _draftChanged();
+  }
+
   void selectProviderPreset(
     String value, {
     required String ollamaDefaultName,
@@ -172,6 +184,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
         : kOpenAiCompatibleAdapterKey;
     _authentication = DirectAuthenticationMode.bearer;
     _openAiApiMode = DirectOpenAiApiMode.chatCompletions;
+    _openAiApiModePicked = false;
     _updateTextFields(() {
       baseUrl.text = switch (value) {
         kOllamaAdapterKey => 'https://ollama.com',
@@ -190,6 +203,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
           models.text == kMiniMaxModelIds.join('\n')) {
         models.clear();
       }
+      _followBaseUrlApiMode();
       if (mode.isNew &&
           (name.text == defaultName ||
               name.text == ollamaDefaultName ||
@@ -222,9 +236,25 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
   }
 
   void setOpenAiApiMode(DirectOpenAiApiMode value) {
+    _openAiApiModePicked = true;
     if (openAiApiMode == value) return;
     _openAiApiMode = value;
     _draftChanged();
+  }
+
+  /// A new OpenAI-compatible connection to the OpenAI platform starts on
+  /// Responses, which takes a reasoning effort beside tools; any other server
+  /// starts on Chat Completions. Saved connections and a mode the person
+  /// picked are left alone.
+  void _followBaseUrlApiMode() {
+    if (!mode.isNew ||
+        _openAiApiModePicked ||
+        adapterKey != kOpenAiCompatibleAdapterKey) {
+      return;
+    }
+    _openAiApiMode = isOpenAiPlatformBaseUrl(baseUrl.text)
+        ? DirectOpenAiApiMode.responses
+        : DirectOpenAiApiMode.chatCompletions;
   }
 
   void setShowApiKey(bool value) {
@@ -286,6 +316,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
     tags: tags.text,
     models: models.text,
     customHeaders: customHeaders,
+    tailscaleRouting: tailscaleRouting,
   );
 
   void confirmOriginSecrets() {
@@ -304,6 +335,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
   void _baseUrlTextChanged() {
     if (_updatingTextFields) return;
     _originSecretsConfirmed = false;
+    _followBaseUrlApiMode();
     _generalTextChanged();
   }
 

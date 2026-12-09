@@ -16,12 +16,14 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.AtomicFile
 import android.util.Log
+import android.view.RoundedCorner
 import android.view.View
 import android.view.WindowInsets
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import app.cogwheel.conduit.push.PushBridge
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileNotFoundException
@@ -522,11 +524,26 @@ class MainActivity : FlutterFragmentActivity() {
     private lateinit var nativeTtsBridge: NativeTtsBridge
     private lateinit var realtimeAudioBridge: RealtimeAudioBridge
     private lateinit var imageGalleryBridge: ImageGalleryBridge
+    private lateinit var userCertificatesBridge: UserCertificatesBridge
+    private lateinit var nativeScreenBridge: NativeScreenBridge
+    private lateinit var pushBridge: PushBridge
     private lateinit var telecomCallBridge: TelecomCallBridge
 
+    // Built with the activity: its Auth Tab result launcher must be
+    // registered before the activity starts.
+    private val browserAuthBridge = BrowserAuthBridge(this)
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        reconcileInterruptedShareImportIfNeeded()
+        val action = intent?.action
+        if (action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE) {
+            reconcileInterruptedShareImportIfNeeded()
+        } else {
+            PendingShareImportRuntime.executor.execute {
+                reconcileInterruptedShareImportIfNeeded()
+            }
+        }
         sanitizeLaunchIntent(intent)?.let { setIntent(it) }
+        PushBridge.captureLaunchIntent(this, intent, isRecreated = savedInstanceState != null)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
@@ -570,6 +587,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val ASSISTANT_CHANNEL = "app.cogwheel.conduit/assistant"
     private val SHARE_TEXT_CHANNEL = "conduit/share_receiver_text"
     private val KEYBOARD_INSETS_CHANNEL = "app.cogwheel.conduit/keyboard_insets"
+    private val PLATFORM_ENVIRONMENT_CHANNEL = "app.cogwheel.conduit/platform_environment"
     private val HOME_WIDGET_LAUNCH_ACTION = "es.antonborri.home_widget.action.LAUNCH"
     private val SHARE_TEXT_PREFS_NAME = "conduit_share_receiver_text"
     private val PENDING_MULTIPLE_SHARE_TEXT_KEY = "pending_multiple_share_text"
@@ -580,6 +598,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val SHARE_STAGING_DIRECTORY_NAME = "conduit-shared-intents"
     private val maxSharedFileCount = 6
     private var methodChannel: MethodChannel? = null
+    private val assistantLaunches = AssistantLaunchQueue()
     private var shareChannel: MethodChannel? = null
     private var pendingStagedShareInProgress: Boolean
         get() = PendingShareImportRuntime.isImportInProgress
@@ -630,10 +649,26 @@ class MainActivity : FlutterFragmentActivity() {
         realtimeAudioBridge.setup(flutterEngine)
         imageGalleryBridge = ImageGalleryBridge(this)
         imageGalleryBridge.setup(flutterEngine)
+        userCertificatesBridge = UserCertificatesBridge()
+        userCertificatesBridge.setup(flutterEngine)
+        nativeScreenBridge = NativeScreenBridge()
+        nativeScreenBridge.setup(flutterEngine)
+        pushBridge = PushBridge(this)
+        pushBridge.setup(flutterEngine)
         telecomCallBridge = TelecomCallBridge(this)
         telecomCallBridge.setup(flutterEngine)
+        browserAuthBridge.setup(flutterEngine)
 
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ASSISTANT_CHANNEL)
+        assistantLaunches.reset()
+        methodChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "takePendingAction" -> {
+                    result.success(assistantLaunches.startListening()?.toChannelValue())
+                }
+                else -> result.notImplemented()
+            }
+        }
         shareChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             SHARE_TEXT_CHANNEL
@@ -682,6 +717,16 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
 
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            PLATFORM_ENVIRONMENT_CHANNEL
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "displayCornerRadius" -> result.success(displayCornerRadius())
+                else -> result.notImplemented()
+            }
+        }
+
         // Setup cookie manager channel for WebView cookie access
         val cookieChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -711,6 +756,18 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     /**
+     * The radius of the display's rounded corners in dp: 0 for a display
+     * that reports none, and null before Android 12, which cannot say.
+     */
+    private fun displayCornerRadius(): Double? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        val display = display ?: return null
+        val corner = display.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)
+            ?: return 0.0
+        return corner.radius / resources.displayMetrics.density.toDouble()
+    }
+
+    /**
      * Re-applies the window's real insets when Flutter still holds a keyboard
      * inset but the IME is hidden (#758).
      *
@@ -729,10 +786,29 @@ class MainActivity : FlutterFragmentActivity() {
         return true
     }
 
+    override fun onResume() {
+        super.onResume()
+        browserAuthBridge.onResume()
+    }
+
+    override fun onPause() {
+        browserAuthBridge.onPause()
+        super.onPause()
+    }
+
     override fun onNewIntent(intent: Intent) {
+        val action = intent.action
+        if (action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE) {
+            reconcileInterruptedShareImportIfNeeded()
+        }
         val sanitizedIntent = sanitizeLaunchIntent(intent) ?: intent
         setIntent(sanitizedIntent)
         super.onNewIntent(sanitizedIntent)
+        if (::pushBridge.isInitialized) {
+            pushBridge.handleNewIntent(sanitizedIntent)
+        } else {
+            PushBridge.captureLaunchIntent(this, sanitizedIntent, isRecreated = false)
+        }
         handleIntent(sanitizedIntent)
     }
 
@@ -1111,6 +1187,7 @@ class MainActivity : FlutterFragmentActivity() {
         isInProgress: Boolean,
         errors: List<String> = emptyList()
     ): Boolean {
+        reconcileInterruptedShareImportIfNeeded()
         val began = pendingShareImports.begin(id) durableBegin@{
             val existingState = pendingShareState()
                 ?: return@durableBegin false
@@ -1574,6 +1651,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun pendingShareImportStatus(): Map<String, Any>? {
+        reconcileInterruptedShareImportIfNeeded()
         return pendingShareImports.locked statusLock@{
             val status = parsePendingShareImportStatusState(
                 pendingShareState()?.status
@@ -1744,25 +1822,14 @@ class MainActivity : FlutterFragmentActivity() {
     private fun handleIntent(intent: Intent) {
         Log.d("MainActivity", "handleIntent called")
 
-        val screenContext = intent.getStringExtra("screen_context")
-        val screenshotPath = intent.getStringExtra("screenshot_path")
-        val startVoiceCall = intent.getBooleanExtra("start_voice_call", false)
-        val startNewChat = intent.getBooleanExtra("start_new_chat", false)
-
-        if (startVoiceCall) {
-            Log.d("MainActivity", "Invoking startVoiceCall")
-            methodChannel?.invokeMethod("startVoiceCall", null)
-        } else if (startNewChat) {
-            Log.d("MainActivity", "Invoking startNewChat")
-            methodChannel?.invokeMethod("startNewChat", null)
-        } else if (screenContext != null) {
-            Log.d("MainActivity", "Invoking analyzeScreen")
-            methodChannel?.invokeMethod("analyzeScreen", screenContext)
-        } else if (screenshotPath != null) {
-            Log.d("MainActivity", "Invoking analyzeScreenshot")
-            methodChannel?.invokeMethod("analyzeScreenshot", screenshotPath)
-        } else {
-            Log.d("MainActivity", "No screen context or screenshot path found")
+        val action = AssistantLaunchAction.take(intent, cacheDir)
+        if (action == null) {
+            Log.d("MainActivity", "No assistant request found")
+            return
+        }
+        Log.d("MainActivity", "Assistant asked for ${action.method}")
+        assistantLaunches.offer(action)?.let {
+            methodChannel?.invokeMethod(it.method, it.arguments)
         }
     }
     
@@ -1779,8 +1846,21 @@ class MainActivity : FlutterFragmentActivity() {
         if (::imageGalleryBridge.isInitialized) {
             imageGalleryBridge.dispose()
         }
+        if (::userCertificatesBridge.isInitialized) {
+            userCertificatesBridge.dispose()
+        }
+        if (::nativeScreenBridge.isInitialized) {
+            nativeScreenBridge.dispose()
+        }
+        if (::pushBridge.isInitialized) {
+            pushBridge.dispose()
+        }
+        browserAuthBridge.dispose()
         if (::backgroundStreamingHandler.isInitialized) {
             backgroundStreamingHandler.cleanup()
+        }
+        if (::telecomCallBridge.isInitialized) {
+            telecomCallBridge.dispose()
         }
         super.onDestroy()
     }

@@ -32,10 +32,12 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
@@ -118,9 +120,12 @@ class _StoppingHermesApi extends HermesApiService {
   }
 }
 
-class _RecoveredHermesApi extends HermesApiService {
-  _RecoveredHermesApi()
-    : super(
+/// A REST Hermes server whose previous run in the session crashed into an
+/// `unknown` outcome.
+class _UnknownHeadHermesApi extends HermesApiService {
+  _UnknownHeadHermesApi({
+    this.events = const [HermesTokenDelta('Back on track.'), HermesRunDone()],
+  }) : super(
         config: const HermesConfig(
           enabled: true,
           baseUrl: 'https://hermes.example',
@@ -128,6 +133,72 @@ class _RecoveredHermesApi extends HermesApiService {
         dio: Dio(),
       );
 
+  final List<HermesRunEvent> events;
+  final List<String> calls = [];
+
+  @override
+  Future<Map<String, dynamic>> getRun(
+    String runId, {
+    CancelToken? cancelToken,
+  }) async {
+    calls.add('get:$runId');
+    return <String, dynamic>{
+      'status': 'unknown',
+      'admission_id': 'adm_head',
+      'execution_generation': 5,
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> resolveUnknownRun(
+    String runId, {
+    required String admissionId,
+    required int executionGeneration,
+    CancelToken? cancelToken,
+  }) async {
+    calls.add('resolve:$runId:$admissionId:$executionGeneration');
+    return const <String, dynamic>{'outcome': 'interrupted'};
+  }
+
+  @override
+  Future<String> createRunWithReasoning({
+    required String input,
+    String? sessionId,
+    String? instructions,
+    String? previousResponseId,
+    List<Map<String, dynamic>>? conversationHistory,
+    String? reasoningEffort,
+    CancelToken? cancelToken,
+  }) async {
+    calls.add('create:$sessionId');
+    return 'run-new';
+  }
+
+  @override
+  Stream<HermesRunEvent> runEvents(
+    String runId, {
+    String? sessionId,
+    CancelToken? cancelToken,
+    int? lastEventId,
+    void Function(int seq)? onSequence,
+  }) => Stream<HermesRunEvent>.fromIterable(events);
+}
+
+class _RecoveredHermesApi extends HermesApiService {
+  _RecoveredHermesApi([
+    this.run = const <String, dynamic>{
+      'status': 'completed',
+      'output': 'Authoritative recovered answer',
+    },
+  ]) : super(
+        config: const HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example',
+        ),
+        dio: Dio(),
+      );
+
+  final Map<String, dynamic> run;
   int getRunCalls = 0;
 
   @override
@@ -136,10 +207,7 @@ class _RecoveredHermesApi extends HermesApiService {
     CancelToken? cancelToken,
   }) async {
     getRunCalls += 1;
-    return <String, dynamic>{
-      'status': 'completed',
-      'output': 'Authoritative recovered answer',
-    };
+    return run;
   }
 }
 
@@ -204,6 +272,9 @@ final class _CountingStopApi extends ApiService {
       );
 
   int broadStops = 0;
+
+  @override
+  Future<List<String>> getTaskIdsByChat(String chatId) async => const [];
 
   @override
   Future<void> stopTasksByChat(String chatId) async {
@@ -448,6 +519,8 @@ class _SessionRecordingHermesApi extends HermesApiService {
     String runId, {
     String? sessionId,
     CancelToken? cancelToken,
+    int? lastEventId,
+    void Function(int seq)? onSequence,
   }) {
     if (!runEventsStarted.isCompleted) runEventsStarted.complete();
     return events?.stream ??
@@ -468,7 +541,9 @@ class _SessionListingHermesApi extends _SessionRecordingHermesApi {
   var listSessionsCalls = 0;
 
   @override
-  Future<List<Map<String, dynamic>>> listSessions() async {
+  Future<List<Map<String, dynamic>>> listSessions({
+    bool excludeScheduledRuns = false,
+  }) async {
     listSessionsCalls++;
     if (createSessionCalls == 0) return const [];
     return const [
@@ -526,6 +601,8 @@ class _MultiRunHermesApi extends HermesApiService {
     String runId, {
     String? sessionId,
     CancelToken? cancelToken,
+    int? lastEventId,
+    void Function(int seq)? onSequence,
   }) {
     _startedStreams++;
     if (_startedStreams == 2 && !twoStreamsStarted.isCompleted) {
@@ -589,6 +666,8 @@ class _RevocationHermesApi extends HermesApiService {
     String runId, {
     String? sessionId,
     CancelToken? cancelToken,
+    int? lastEventId,
+    void Function(int seq)? onSequence,
   }) {
     if (!runEventsStarted.isCompleted) runEventsStarted.complete();
     return events.stream;
@@ -598,6 +677,24 @@ class _RevocationHermesApi extends HermesApiService {
   Future<void> stopRun(String runId, {CancelToken? cancelToken}) async {
     stoppedRuns.add(runId);
   }
+}
+
+/// A gateway still starting after the not-ready retries: a new session
+/// cannot be created yet.
+class _StartingHermesApi extends HermesApiService {
+  _StartingHermesApi()
+    : super(
+        config: const HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example',
+          apiKey: 'key',
+        ),
+        dio: Dio(),
+      );
+
+  @override
+  Future<String> createSession({String? title, CancelToken? cancelToken}) =>
+      Future.error(const HermesDesktopGatewayStartingException());
 }
 
 class _PreflightHermesApi extends HermesApiService {
@@ -729,6 +826,8 @@ class _BranchingHermesApi extends HermesApiService {
     String runId, {
     String? sessionId,
     CancelToken? cancelToken,
+    int? lastEventId,
+    void Function(int seq)? onSequence,
   }) => Stream<HermesRunEvent>.value(const HermesRunDone());
 }
 
@@ -912,7 +1011,9 @@ class _ResponseSessionListingHermesApi extends _ResponsesHermesApi {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> listSessions() async {
+  Future<List<Map<String, dynamic>>> listSessions({
+    bool excludeScheduledRuns = false,
+  }) async {
     listSessionsCalls++;
     if (!sessionAlreadyExists && createSessionCalls == 0 && inputs.isEmpty) {
       return const [];
@@ -2239,6 +2340,250 @@ void main() {
       },
     );
 
+    test('a send first acknowledges a crashed run left unknown', () async {
+      final service = _UnknownHeadHermesApi();
+      final container = _testContainer(
+        overrides: [
+          activeConversationProvider.overrideWith(
+            () => _TestActiveConversationNotifier(),
+          ),
+          apiServiceProvider.overrideWithValue(null),
+          socketServiceProvider.overrideWithValue(null),
+          hermesConfigProvider.overrideWith(
+            () => _FixedHermesConfigController(),
+          ),
+          hermesApiServiceProvider.overrideWithValue(service),
+        ],
+      );
+      addTearDown(container.dispose);
+      final failed = _assistantMessage(
+        id: 'crashed-assistant',
+        content: 'Half an answer',
+        metadata: const <String, dynamic>{
+          'transport': kHermesTransport,
+          'hermesRunId': 'run-old',
+        },
+      ).copyWith(error: const ChatMessageError(content: 'Hermes run failed.'));
+      final placeholder = _assistantMessage(
+        id: 'next-assistant',
+        content: '',
+        isStreaming: true,
+        metadata: const <String, dynamic>{'transport': kHermesTransport},
+      );
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            markNativeHermesConversation(
+              Conversation(
+                id: 'local:hermes_tidepool',
+                title: 'Tidepool',
+                createdAt: DateTime(2024, 1, 1),
+                updatedAt: DateTime(2024, 1, 1),
+                messages: <ChatMessage>[failed, placeholder],
+                metadata: const <String, dynamic>{
+                  'backend': 'hermes',
+                  'hermesSessionId': 'tidepool',
+                },
+              ),
+            ),
+          );
+      await Future<void>.delayed(Duration.zero);
+
+      await dispatchHermesRunFromChatForTest(
+        container,
+        assistantMessageId: placeholder.id,
+        assistantSeed: placeholder,
+        input: 'try again',
+        existingMessages: <ChatMessage>[failed],
+      ).timeout(const Duration(seconds: 2));
+
+      check(service.calls).deepEquals([
+        'get:run-old',
+        'resolve:run-old:adm_head:5',
+        'create:tidepool',
+      ]);
+      final assistant = container
+          .read(chatMessagesProvider)
+          .firstWhere((message) => message.id == placeholder.id);
+      check(assistant.content).equals('Back on track.');
+      container.read(chatMessagesProvider.notifier).clearMessages();
+    });
+
+    group('a chat reopened from Hermes', () {
+      ProviderContainer reopenedContainer(_UnknownHeadHermesApi service) {
+        final container = _testContainer(
+          overrides: [
+            activeConversationProvider.overrideWith(
+              () => _TestActiveConversationNotifier(),
+            ),
+            apiServiceProvider.overrideWithValue(null),
+            socketServiceProvider.overrideWithValue(null),
+            hermesConfigProvider.overrideWith(
+              () => _FixedHermesConfigController(),
+            ),
+            hermesApiServiceProvider.overrideWithValue(service),
+          ],
+        );
+        addTearDown(container.dispose);
+        return container;
+      }
+
+      // Session messages from Hermes carry no run id and no error.
+      final reloaded = _assistantMessage(
+        id: 'reloaded-assistant',
+        content: 'Half an answer',
+      );
+
+      Future<ChatMessage> send(
+        ProviderContainer container,
+        String placeholderId,
+      ) async {
+        final placeholder = _assistantMessage(
+          id: placeholderId,
+          content: '',
+          isStreaming: true,
+          metadata: const <String, dynamic>{'transport': kHermesTransport},
+        );
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              markNativeHermesConversation(
+                Conversation(
+                  id: 'local:hermes_tidepool',
+                  title: 'Tidepool',
+                  createdAt: DateTime(2024, 1, 1),
+                  updatedAt: DateTime(2024, 1, 1),
+                  messages: <ChatMessage>[reloaded, placeholder],
+                  metadata: const <String, dynamic>{
+                    'backend': 'hermes',
+                    'hermesSessionId': 'tidepool',
+                  },
+                ),
+              ),
+            );
+        await Future<void>.delayed(Duration.zero);
+        await dispatchHermesRunFromChatForTest(
+          container,
+          assistantMessageId: placeholder.id,
+          assistantSeed: placeholder,
+          input: 'try again',
+          existingMessages: <ChatMessage>[reloaded],
+        ).timeout(const Duration(seconds: 2));
+        final assistant = container
+            .read(chatMessagesProvider)
+            .firstWhere((message) => message.id == placeholder.id);
+        container.read(chatMessagesProvider.notifier).clearMessages();
+        return assistant;
+      }
+
+      test('still acknowledges a run that failed before', () async {
+        final service = _UnknownHeadHermesApi();
+        final container = reopenedContainer(service);
+        container
+            .read(hermesUnsettledRunsProvider.notifier)
+            .remember('tidepool', 'run-old');
+
+        final assistant = await send(container, 'next-assistant');
+
+        check(service.calls).deepEquals([
+          'get:run-old',
+          'resolve:run-old:adm_head:5',
+          'create:tidepool',
+        ]);
+        check(assistant.content).equals('Back on track.');
+        check(container.read(hermesUnsettledRunsProvider)).isEmpty();
+      });
+
+      test('remembers a run that fails', () async {
+        final service = _UnknownHeadHermesApi(
+          events: const [HermesRunError('The model crashed.'), HermesRunDone()],
+        );
+        final container = reopenedContainer(service);
+
+        final assistant = await send(container, 'failing-assistant');
+
+        check(assistant.error).isNotNull();
+        check(
+          container.read(hermesUnsettledRunsProvider),
+        ).deepEquals({'tidepool': 'run-new'});
+      });
+    });
+
+    test('a chained Responses turn follows a moved session', () async {
+      final service = _ResponsesHermesApi(
+        establishedSessionIdOverride: 'api-5e7d1c0a2b3f4e6d',
+      );
+      final container = _testContainer(
+        overrides: [
+          activeConversationProvider.overrideWith(
+            () => _TestActiveConversationNotifier(),
+          ),
+          apiServiceProvider.overrideWithValue(null),
+          socketServiceProvider.overrideWithValue(null),
+          hermesConfigProvider.overrideWith(
+            () => _FixedHermesConfigController(),
+          ),
+          hermesApiServiceProvider.overrideWithValue(service),
+        ],
+      );
+      addTearDown(container.dispose);
+      final earlier = _assistantMessage(
+        id: 'earlier-assistant',
+        content: 'The ferry leaves at noon.',
+        metadata: const <String, dynamic>{
+          'transport': kHermesTransport,
+          'hermesTransportMode': kHermesResponsesMode,
+          'hermesResponseId': 'resp-earlier',
+          'hermesSessionId': 'ferry-plans',
+        },
+      );
+      final placeholder = _assistantMessage(
+        id: 'moved-session-assistant',
+        content: '',
+        isStreaming: true,
+        metadata: const <String, dynamic>{'transport': kHermesTransport},
+      );
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            markNativeHermesConversation(
+              Conversation(
+                id: 'local:hermes_ferry-plans',
+                title: 'Ferry plans',
+                createdAt: DateTime(2024, 1, 1),
+                updatedAt: DateTime(2024, 1, 1),
+                messages: <ChatMessage>[earlier, placeholder],
+                metadata: const <String, dynamic>{
+                  'backend': 'hermes',
+                  'hermesSessionId': 'ferry-plans',
+                },
+              ),
+            ),
+          );
+      await Future<void>.delayed(Duration.zero);
+
+      await dispatchHermesRunFromChatForTest(
+        container,
+        assistantMessageId: placeholder.id,
+        assistantSeed: placeholder,
+        input: 'and the return?',
+        existingMessages: <ChatMessage>[earlier],
+        responseInput: HermesChatInput.text('and the return?'),
+      ).timeout(const Duration(seconds: 1));
+
+      check(service.previousResponseIds).deepEquals(<String?>['resp-earlier']);
+      check(service.sessionIds).deepEquals(<String?>['ferry-plans']);
+      final assistant = container
+          .read(chatMessagesProvider)
+          .firstWhere((message) => message.id == placeholder.id);
+      check(assistant.error).isNull();
+      check(assistant.content).equals('answer 1');
+      check(
+        container.read(activeConversationProvider)!.metadata['hermesSessionId'],
+      ).equals('api-5e7d1c0a2b3f4e6d');
+      container.read(chatMessagesProvider.notifier).clearMessages();
+    });
+
     test('first Responses turn adopts the server-owned session', () async {
       final service = _ResponsesHermesApi(
         establishedSessionIdOverride: 'foreign-session',
@@ -2614,23 +2959,20 @@ void main() {
       check(user.files!.last.containsKey('hermes_extracted_text')).isFalse();
     });
 
-    test('Hermes mixed files share one aggregate byte budget', () async {
+    test('Hermes takes no more files than the API server can carry', () async {
       final directory = await Directory.systemTemp.createTemp(
         'conduit_hermes_mixed_budget_',
       );
       addTearDown(() => directory.delete(recursive: true));
       final attachments = <FileUploadState>[];
-      for (var index = 0; index < 2; index++) {
+      for (var index = 0; index < kHermesApiServerMaxDocuments; index++) {
         final pdf = File('${directory.path}/schedule-$index.pdf');
-        final handle = await pdf.open(mode: FileMode.write);
-        await handle.writeString('%PDF-1.4\n');
-        await handle.truncate(kHermesMaxLocalDocumentBytes);
-        await handle.close();
+        await pdf.writeAsString('%PDF-1.4\n');
         attachments.add(
           FileUploadState(
             file: pdf,
             fileName: 'schedule-$index.pdf',
-            fileSize: kHermesMaxLocalDocumentBytes,
+            fileSize: 9,
             progress: 1,
             status: FileUploadStatus.completed,
             fileId: 'hermes-local:composer-pdf-$index',
@@ -2688,7 +3030,7 @@ void main() {
           isA<HermesChatInputException>().having(
             (error) => error.message,
             'message',
-            contains('16 MB aggregate limit'),
+            kHermesApiServerTooManyFilesMessage,
           ),
         ),
       );
@@ -4914,71 +5256,96 @@ void main() {
       },
     );
 
-    test('Hermes PDF regeneration leaves a failed assistant bubble', () async {
-      final user = ChatMessage(
-        id: 'user-file',
-        role: 'user',
-        content: 'inspect this',
-        timestamp: DateTime(2024, 1, 1),
-        files: const <Map<String, dynamic>>[
-          <String, dynamic>{
-            'source': 'hermes_responses_file',
-            'name': 'schedule.pdf',
-          },
-        ],
-      );
-      final previousAssistant = _assistantMessage(
-        id: 'assistant-file',
-        content: 'previous answer',
-      );
-      final conversation = markNativeHermesConversation(
-        Conversation(
-          id: 'local:hermes-file-session',
-          title: 'Hermes file session',
-          createdAt: DateTime(2024, 1, 1),
-          updatedAt: DateTime(2024, 1, 1),
-          messages: <ChatMessage>[user, previousAssistant],
-          metadata: const <String, dynamic>{
-            'backend': 'hermes',
-            'hermesSessionId': 'file-session',
-          },
+    for (final (label, user) in <(String, ChatMessage)>[
+      (
+        'as sent',
+        ChatMessage(
+          id: 'user-file',
+          role: 'user',
+          content: 'inspect this',
+          timestamp: DateTime(2024, 1, 1),
+          files: const <Map<String, dynamic>>[
+            <String, dynamic>{
+              'source': 'hermes_responses_file',
+              'name': 'schedule.pdf',
+            },
+          ],
         ),
-      );
-      final container = _testContainer(
-        overrides: [
-          activeConversationProvider.overrideWith(
-            () => _TestActiveConversationNotifier(),
-          ),
-          selectedModelProvider.overrideWithValue(hermesSyntheticModel()),
-          reviewerModeProvider.overrideWithValue(false),
-          apiServiceProvider.overrideWithValue(null),
-          socketServiceProvider.overrideWithValue(null),
-          hermesConfigProvider.overrideWith(
-            () => _FixedHermesConfigController(),
-          ),
-          hermesApiServiceProvider.overrideWithValue(_BranchingHermesApi()),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.read(activeConversationProvider.notifier).set(conversation);
-      container
-          .read(chatMessagesProvider.notifier)
-          .setMessages(conversation.messages);
+      ),
+      // Read again from the session, the turn shows its words and its file
+      // as Hermes stored them, not the file's content as the prompt.
+      (
+        'read again',
+        hermesMessagesToChatMessages([
+          {
+            'id': 7,
+            'role': 'user',
+            'content':
+                'inspect this\n@file:/home/owl/.hermes/attachments/'
+                'schedule.txt\n\n--- Attached Context ---\n\n📄 @file:/home/'
+                'owl/.hermes/attachments/schedule.txt (4 tokens)\n```\n'
+                'Ferry at nine.\n```',
+          },
+        ]).single,
+      ),
+    ]) {
+      test(
+        'Hermes file regeneration leaves a failed assistant bubble ($label)',
+        () async {
+          final previousAssistant = _assistantMessage(
+            id: 'assistant-file',
+            content: 'previous answer',
+          );
+          final conversation = markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes-file-session',
+              title: 'Hermes file session',
+              createdAt: DateTime(2024, 1, 1),
+              updatedAt: DateTime(2024, 1, 1),
+              messages: <ChatMessage>[user, previousAssistant],
+              metadata: const <String, dynamic>{
+                'backend': 'hermes',
+                'hermesSessionId': 'file-session',
+              },
+            ),
+          );
+          final container = _testContainer(
+            overrides: [
+              activeConversationProvider.overrideWith(
+                () => _TestActiveConversationNotifier(),
+              ),
+              selectedModelProvider.overrideWithValue(hermesSyntheticModel()),
+              reviewerModeProvider.overrideWithValue(false),
+              apiServiceProvider.overrideWithValue(null),
+              socketServiceProvider.overrideWithValue(null),
+              hermesConfigProvider.overrideWith(
+                () => _FixedHermesConfigController(),
+              ),
+              hermesApiServiceProvider.overrideWithValue(_BranchingHermesApi()),
+            ],
+          );
+          addTearDown(container.dispose);
+          container.read(activeConversationProvider.notifier).set(conversation);
+          container
+              .read(chatMessagesProvider.notifier)
+              .setMessages(conversation.messages);
 
-      await expectLater(
-        regenerateMessage(container, user.content, null),
-        throwsA(isA<HermesAttachmentsUnsupportedException>()),
-      );
+          await expectLater(
+            regenerateMessage(container, user.content, null),
+            throwsA(isA<HermesAttachmentsUnsupportedException>()),
+          );
 
-      final failed = container.read(chatMessagesProvider).last;
-      check(failed.id).equals(previousAssistant.id);
-      check(failed.isStreaming).isFalse();
-      check(failed.error?.content ?? '').contains('cannot be regenerated');
-      check(failed.versions).single
-          .has((version) => version.content, 'content')
-          .equals(previousAssistant.content);
-      container.read(chatMessagesProvider.notifier).clearMessages();
-    });
+          final failed = container.read(chatMessagesProvider).last;
+          check(failed.id).equals(previousAssistant.id);
+          check(failed.isStreaming).isFalse();
+          check(failed.error?.content ?? '').contains('cannot be regenerated');
+          check(failed.versions).single
+              .has((version) => version.content, 'content')
+              .equals(previousAssistant.content);
+          container.read(chatMessagesProvider.notifier).clearMessages();
+        },
+      );
+    }
 
     test('Hermes regeneration cannot mutate a chat switched during capability lookup', () async {
       final service = _ResponsesHermesApi();
@@ -5257,6 +5624,48 @@ void main() {
         container.read(chatMessagesProvider.notifier).clearMessages();
       },
     );
+
+    // Preflight showed the generic error for a gateway still starting,
+    // though Hermes' run reports say to try again in a moment.
+    test('a new session on a gateway still starting says so', () async {
+      final service = _StartingHermesApi();
+      final container = _testContainer(
+        overrides: [
+          activeConversationProvider.overrideWith(
+            () => _TestActiveConversationNotifier(),
+          ),
+          apiServiceProvider.overrideWithValue(null),
+          socketServiceProvider.overrideWithValue(null),
+          hermesConfigProvider.overrideWith(
+            () => _FixedHermesConfigController(),
+          ),
+          hermesApiServiceProvider.overrideWithValue(service),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(chatMessagesProvider.notifier).setMessages([
+        _assistantMessage(
+          id: 'starting',
+          content: '',
+          isStreaming: true,
+          metadata: const {'transport': 'hermesRun'},
+        ),
+      ]);
+
+      await dispatchHermesRunFromChatForTest(
+        container,
+        assistantMessageId: 'starting',
+        input: 'hello',
+        existingMessages: const [],
+        forceNewSession: true,
+      ).timeout(const Duration(seconds: 1));
+
+      final reply = container.read(chatMessagesProvider).single;
+      check(
+        reply.error?.content,
+      ).equals(const HermesDesktopGatewayStartingException().message);
+      check(reply.isStreaming).isFalse();
+    });
 
     test(
       'preflight cancellation detaches and bounds stalled session cleanup',
@@ -5563,7 +5972,7 @@ void main() {
     );
 
     test(
-      'New Chat reset clears the session and stops every Hermes run',
+      'New Chat reset clears the session and stops only runs without a chat',
       () async {
         final service = _StoppingHermesApi();
         final container = _buildContainer(hermesService: service);
@@ -5578,22 +5987,32 @@ void main() {
         final secondToken = CancelToken();
         final pendingToken = CancelToken();
         final hostilePendingCleanup = Completer<void>();
+        final storedKey = hermesRunKey(
+          ownerConversationId: 'stored-chat',
+          assistantMessageId: 'first',
+        );
         registry.register(
-          legacyHermesRunKey('first'),
+          storedKey,
           runId: 'run-1',
           cancelToken: firstToken,
           subscription: const Stream<void>.empty().listen(null),
           stopRemote: service.stopRun,
         );
         registry.register(
-          legacyHermesRunKey('second'),
+          hermesRunKey(
+            ownerConversationId: 'conduit-hermes-pending://second',
+            assistantMessageId: 'second',
+          ),
           runId: 'run-2',
           cancelToken: secondToken,
           subscription: const Stream<void>.empty().listen(null),
           stopRemote: service.stopRun,
         );
         registry.registerPending(
-          legacyHermesRunKey('pending'),
+          hermesRunKey(
+            ownerConversationId: 'conduit-hermes-pending://pending',
+            assistantMessageId: 'pending',
+          ),
           cancelToken: pendingToken,
           cancellationSettled: hostilePendingCleanup.future,
           onCancelled: () {},
@@ -5606,10 +6025,11 @@ void main() {
         );
         await Future<void>.delayed(Duration.zero);
 
-        check(firstToken.isCancelled).isTrue();
+        check(firstToken.isCancelled).isFalse();
+        check(registry.owns(storedKey, cancelToken: firstToken)).isTrue();
         check(secondToken.isCancelled).isTrue();
         check(pendingToken.isCancelled).isTrue();
-        check(service.stopped).unorderedEquals(['run-1', 'run-2']);
+        check(service.stopped).deepEquals(['run-2']);
         check(container.read(hermesActiveSessionProvider)).isNull();
         notifier.clearMessages();
       },
@@ -5620,7 +6040,7 @@ void main() {
       addTearDown(container.dispose);
       final registry = container.read(directRunRegistryProvider);
       final key = (
-        ownerConversationId: 'direct-reset-owner',
+        ownerConversationId: 'conduit-direct-pending://direct-reset-assistant',
         assistantMessageId: 'direct-reset-assistant',
       );
       final reservation = registry.reserve(key, 'profile');
@@ -5795,6 +6215,186 @@ void main() {
     );
 
     test(
+      'a cold-restored Hermes turn that ran out of steps keeps its answer',
+      () async {
+        final service = _RecoveredHermesApi(const <String, dynamic>{
+          'status': 'failed',
+          'output': 'Here is what I found so far.',
+          'completed': false,
+          'turn_exit_reason': 'max_iterations_reached(60)',
+        });
+        final container = _testContainer(
+          overrides: [
+            activeConversationProvider.overrideWith(
+              () => _TestActiveConversationNotifier(),
+            ),
+            apiServiceProvider.overrideWithValue(null),
+            socketServiceProvider.overrideWithValue(null),
+            hermesApiServiceProvider.overrideWithValue(service),
+          ],
+        );
+        addTearDown(container.dispose);
+        final assistant = _assistantMessage(
+          id: 'cold-hermes-wrapup',
+          content: 'Retained Hermes partial',
+          isStreaming: true,
+          metadata: const <String, dynamic>{
+            'transport': kHermesTransport,
+            'hermesRunId': 'run-cold',
+            'hermesSessionId': 'session-cold',
+          },
+        );
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              markNativeHermesConversation(
+                withChatStorageProvenance(
+                  _conversation('local:hermes_session-cold', <ChatMessage>[
+                    assistant,
+                  ]),
+                  ChatStorageKind.directLocal,
+                ),
+              ),
+            );
+        await _waitForCondition(
+          () =>
+              container.read(chatMessagesProvider).singleOrNull?.isStreaming ==
+              false,
+        );
+
+        final recovered = container.read(chatMessagesProvider).single;
+        check(recovered.content).equals('Here is what I found so far.');
+        check(recovered.error).isNull();
+        // Shown with its note, as the live recovery shows it.
+        check(
+          recovered.statusHistory.map((status) => status.description),
+        ).contains(kHermesBudgetExhaustedNotice);
+      },
+    );
+
+    // Saved during a restart and not run when polling ended, its answer was
+    // never fetched: the reply had stopped streaming, so reopening skipped it.
+    test(
+      'a reopened reply still waiting for its saved run gets its answer',
+      () async {
+        final service = _RecoveredHermesApi();
+        final container = _testContainer(
+          overrides: [
+            activeConversationProvider.overrideWith(
+              () => _TestActiveConversationNotifier(),
+            ),
+            apiServiceProvider.overrideWithValue(null),
+            socketServiceProvider.overrideWithValue(null),
+            hermesApiServiceProvider.overrideWithValue(service),
+          ],
+        );
+        addTearDown(container.dispose);
+        final assistant = _assistantMessage(
+          id: 'cold-hermes-awaiting',
+          content: '',
+          metadata: const <String, dynamic>{
+            'transport': kHermesTransport,
+            'hermesRunId': 'run-cold',
+            'hermesSessionId': 'session-cold',
+            kHermesRunAwaitingAnswerKey: true,
+          },
+        ).copyWith(
+          statusHistory: const [
+            ChatStatusUpdate(
+              action: kHermesRunAwaitingAction,
+              description: kHermesRunAwaitingNotice,
+              done: true,
+            ),
+          ],
+        );
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              markNativeHermesConversation(
+                withChatStorageProvenance(
+                  _conversation('local:hermes_session-cold', <ChatMessage>[
+                    assistant,
+                  ]),
+                  ChatStorageKind.directLocal,
+                ),
+              ),
+            );
+        await _waitForCondition(
+          () =>
+              container.read(chatMessagesProvider).singleOrNull?.content ==
+              'Authoritative recovered answer',
+        );
+
+        final recovered = container.read(chatMessagesProvider).single;
+        check(service.getRunCalls).equals(1);
+        check(recovered.metadata?[kHermesRunAwaitingAnswerKey]).isNull();
+        // In the chat itself too, not only on screen: a reload restores it.
+        final saved = container
+            .read(activeConversationProvider)!
+            .messages
+            .single;
+        check(saved.content).equals('Authoritative recovered answer');
+        check(saved.metadata?[kHermesRunAwaitingAnswerKey]).isNull();
+        check(
+          recovered.statusHistory.map((status) => status.action),
+        ).not((it) => it.contains(kHermesRunAwaitingAction));
+      },
+    );
+
+    // A restart that interrupted the run showed "Hermes run failed." here,
+    // not the restart explanation the live path gives.
+    test(
+      'a cold-restored Hermes run interrupted by a restart says so',
+      () async {
+        final service = _RecoveredHermesApi(const <String, dynamic>{
+          'status': 'interrupted',
+          'output': '',
+        });
+        final container = _testContainer(
+          overrides: [
+            activeConversationProvider.overrideWith(
+              () => _TestActiveConversationNotifier(),
+            ),
+            apiServiceProvider.overrideWithValue(null),
+            socketServiceProvider.overrideWithValue(null),
+            hermesApiServiceProvider.overrideWithValue(service),
+          ],
+        );
+        addTearDown(container.dispose);
+        final assistant = _assistantMessage(
+          id: 'cold-hermes-interrupted',
+          content: 'Retained Hermes partial',
+          isStreaming: true,
+          metadata: const <String, dynamic>{
+            'transport': kHermesTransport,
+            'hermesRunId': 'run-cold',
+            'hermesSessionId': 'session-cold',
+          },
+        );
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              markNativeHermesConversation(
+                withChatStorageProvenance(
+                  _conversation('local:hermes_session-cold', <ChatMessage>[
+                    assistant,
+                  ]),
+                  ChatStorageKind.directLocal,
+                ),
+              ),
+            );
+        await _waitForCondition(
+          () =>
+              container.read(chatMessagesProvider).singleOrNull?.isStreaming ==
+              false,
+        );
+
+        final recovered = container.read(chatMessagesProvider).single;
+        check(recovered.error?.content).equals(kHermesRunInterruptedMessage);
+      },
+    );
+
+    test(
       'restored Desktop running row stays owned by transcript reconciliation',
       () async {
         final service = _RecoveredHermesApi();
@@ -5867,6 +6467,46 @@ void main() {
         check(settled.content).equals('Retained Hermes partial');
         check(settled.error?.content)
             .equals('Hermes recovery service is unavailable.');
+      },
+    );
+
+    // Opened before the Hermes service existed (its credentials still
+    // loading), the reply lost its marker, and the service that came later
+    // could not ask for the answer.
+    test(
+      'a reply waiting for its saved run keeps waiting without a service',
+      () async {
+        final container = _buildContainer();
+        addTearDown(container.dispose);
+        final assistant = _assistantMessage(
+          id: 'cold-hermes-awaiting-no-service',
+          content: '',
+          metadata: const <String, dynamic>{
+            'transport': kHermesTransport,
+            'hermesRunId': 'run-no-service',
+            'hermesSessionId': 'session-no-service',
+            kHermesRunAwaitingAnswerKey: true,
+          },
+        );
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              markNativeHermesConversation(
+                withChatStorageProvenance(
+                  _conversation('local:hermes_no-service', <ChatMessage>[
+                    assistant,
+                  ]),
+                  ChatStorageKind.directLocal,
+                ),
+              ),
+            );
+        // The notifier builds on first read and asks after the reply then.
+        container.read(chatMessagesProvider);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        final kept = container.read(chatMessagesProvider).single;
+        check(kept.metadata?[kHermesRunAwaitingAnswerKey]).equals(true);
+        check(kept.error).isNull();
       },
     );
 

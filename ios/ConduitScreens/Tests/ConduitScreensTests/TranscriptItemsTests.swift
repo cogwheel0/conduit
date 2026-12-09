@@ -1,0 +1,279 @@
+import ConduitProtocol
+import XCTest
+
+@testable import ConduitScreens
+
+/// The measuring transcript's list items: a row becomes its pieces, each
+/// stable chunk of an answer its own item, so the list recycles chunks and a
+/// streaming tick touches one item.
+final class TranscriptItemsTests: XCTestCase {
+  private func row(
+    _ id: String, _ kind: TranscriptRow.Kind, _ parts: [TranscriptRow.Part], header: String? = nil,
+    bar: Bool = false, live: Bool = false
+  ) -> TranscriptRow {
+    TranscriptRow(id: id, kind: kind, parts: parts, header: header, ownsBar: bar, live: live)
+  }
+
+  func testARowBecomesItsPiecesInOrder() {
+    let long = (0..<6).map(StreamMarkdownTests.paragraph).joined()
+    let reasoning = MessageBlockDto(kind: .reasoning, body: "First the moon.")
+    let tools = MessageBlockDto(kind: .toolCalls, calls: [ToolCallDto(name: "tide_table")])
+    var question = row("q1", .question, [.plain("When is high tide?")])
+    question.files = [ChatFileDto(id: "f1", name: "chart.png", image: true)]
+    question.held = true
+    var answer = row(
+      "a1", .answer, [.block(reasoning), .markdown(long), .block(tools), .aside(.embeds)],
+      header: "tide-model", bar: true)
+    answer.followUps = ["And low tide?"]
+    let items = TranscriptItems.items([question, answer], open: ["a1/p0", "a1/p2"])
+    let chunks = TranscriptItems.chunks(long)
+    XCTAssertGreaterThan(chunks.count, 1)
+    XCTAssertEqual(
+      items.map(\.id),
+      ["q1/files", "q1/p0", "q1/held", "a1/h", "a1/p0", "a1/p0/b0"]
+        + chunks.indices.map { "a1/p1/c\($0)" } + ["a1/p2", "a1/p2/x", "a1/p3", "a1/bar", "a1/f"])
+    XCTAssertEqual(items[0].content, .questionFiles(question.files))
+    XCTAssertEqual(items[1].content, .question("When is high tide?"))
+    XCTAssertEqual(items[3].content, .header("tide-model"))
+    XCTAssertEqual(items[4].content, .block(reasoning, open: true))
+    XCTAssertEqual(items[5].content, .chunk("First the moon.", settled: true))
+    XCTAssertEqual(items[6].content, .chunk(chunks[0], settled: true))
+    XCTAssertEqual(items.first { $0.id == "a1/p2/x" }?.content, .blockBody(tools))
+    XCTAssertEqual(items.first { $0.id == "a1/p3" }?.content, .aside(.embeds))
+    XCTAssertEqual(items.first { $0.id == "a1/f" }?.content, .followUps(["And low tide?"]))
+    XCTAssertEqual(Set(items.map(\.id)).count, items.count)
+  }
+
+  func testAClosedBlockShowsOneRowAndAnUnfinishedAnswerNoBar() {
+    let reasoning = MessageBlockDto(kind: .reasoning, body: "First the moon.")
+    var answer = row("a1", .answer, [.block(reasoning), .markdown("Soon.")], bar: true)
+    answer.finished = false
+    let items = TranscriptItems.items([answer])
+    XCTAssertEqual(items.map(\.id), ["a1/p0", "a1/p1/c0"])
+    XCTAssertEqual(items[0].content, .block(reasoning, open: false))
+    // A block with nothing to open stays closed whatever is asked.
+    let empty = MessageBlockDto(kind: .reasoning, body: " ")
+    XCTAssertEqual(
+      TranscriptItems.items([row("a2", .answer, [.block(empty)])], open: ["a2/p0"]).map(\.content),
+      [.block(empty, open: false)])
+  }
+
+  /// The display link runs until every pace has caught up. A regroup that
+  /// moves the paced text to another part (a merged Hermes status went)
+  /// leaves the pace pointing at the old part: it never catches up unless
+  /// it starts again, which the page does when `replaced(by:)` says so.
+  func testAPaceWhosePartMovedCatchesUpOnlyOnceStartedAgain() {
+    let status = MessageBlockDto(kind: .status, statuses: [])
+    let before = row("a1", .answer, [.block(status), .markdown("Low tide is at noon.")], live: true)
+    var pace = LivePace(row: before, now: 0)
+    let after = row("a1", .answer, [.markdown("Low tide is at noon.")], live: true)
+    XCTAssertTrue(pace.replaced(by: after))
+    var stale = pace
+    for tick in 1...600 { _ = stale.step(row: after, done: true, now: Double(tick) / 60) }
+    XCTAssertFalse(stale.caughtUp, "pointing at the old part, it never catches up")
+    pace.restart(row: after, now: 0)
+    for tick in 1...600 { _ = pace.step(row: after, done: true, now: Double(tick) / 60) }
+    XCTAssertTrue(pace.caughtUp)
+  }
+
+  /// An answer that pauses (here inside a long code block) once its shown
+  /// text has caught up asks for no frames until its text or its end
+  /// changes.
+  func testACaughtUpPausedAnswerAsksForNoFramesUntilItsTextChanges() {
+    let code = "```swift\n" + (0..<200).map { "let tide\($0) = \($0)\n" }.joined()
+    let live = row("a1", .answer, [.markdown(code)], live: true)
+    var pace = LivePace(row: live, now: 0)
+    var tick = 0
+    while pace.wantsFrames, tick < 2_000 {
+      tick += 1
+      _ = pace.step(row: live, done: false, now: Double(tick) / 60)
+    }
+    XCTAssertFalse(pace.wantsFrames, "caught up with a paused answer")
+    XCTAssertNil(pace.step(row: live, done: false, now: Double(tick + 1) / 60))
+    let grown = row("a1", .answer, [.markdown(code + "let ebb = 0\n")], live: true)
+    pace.wake()
+    XCTAssertTrue(pace.wantsFrames, "a new frame")
+    for more in 1...600 { _ = pace.step(row: grown, done: true, now: Double(tick + more) / 60) }
+    XCTAssertTrue(pace.caughtUp)
+    XCTAssertFalse(pace.wantsFrames)
+  }
+
+  func testAQueuedAnswerHasNoActionRow() {
+    var queued = row("a1", .answer, [.markdown("Noon."), .aside(.queued(QueuedCompletionDto(offline: true)))], bar: true)
+    queued.finished = true
+    XCTAssertFalse(TranscriptItems.items([queued]).contains { $0.id == "a1/bar" })
+  }
+
+  func testTheBarChangesWithThePagerAndTheSourcesItShows() {
+    var shown = row("a1", .answer, [.markdown("Third try.")], bar: true)
+    shown.pager = .init(position: 2, count: 3)
+    var earlier = shown
+    earlier.pager = .init(position: 1, count: 3)
+    var cited = shown
+    cited.sources = [ChatSourceDto(label: "Tide almanac", url: "https://tides.invalid/almanac")]
+    let bar = { (row: TranscriptRow) in TranscriptItems.items([row]).last }
+    XCTAssertEqual(bar(shown)?.id, "a1/bar")
+    XCTAssertNotEqual(bar(shown), bar(earlier), "another version: the bar is drawn again")
+    XCTAssertNotEqual(bar(shown), bar(cited), "other sources: the bar is drawn again")
+  }
+
+  /// Streams `text` into a live row at 16 bytes a frame, waiting at each
+  /// of `pauses` (byte offsets) until the pace has shown all it may, and
+  /// checks every tick: ids only grow, only the live answer's last chunk
+  /// item changes or new ones follow it, the pace's change names exactly
+  /// those chunks, and other rows never change. Returns the last items and
+  /// how many chunk items were added on the way.
+  private func stream(
+    _ text: String, pauses: [Int] = [], file: StaticString = #filePath, line: UInt = #line
+  ) -> (items: [TranscriptItem], added: Int) {
+    let bytes = Array(text.utf8)
+    let question = row("q1", .question, [.plain("A survey, please")])
+    let other = row("a0", .answer, [.markdown("An earlier answer.")], header: "tide-model", bar: true)
+    var live = row("a1", .answer, [.markdown("")], live: true)
+    var pace = LivePace(row: live, now: 0)
+    var previous = TranscriptItems.items([other, question, live], paced: ["a1": pace])
+    var now = 0.0
+    var arrived = 0
+    var pauses = pauses.sorted()
+    var waited = 0
+    var newChunks = 0
+    for tick in 1...40_000 {
+      now += 1.0 / 60
+      var next = min(bytes.count, arrived + 16)
+      if let pause = pauses.first, next >= pause {
+        next = max(arrived, min(next, pause))
+        if arrived == pause {
+          // Held until the pace has shown what it may, and a while more.
+          waited += 1
+          if waited > 120 {
+            pauses.removeFirst()
+            waited = 0
+          }
+        }
+      }
+      arrived = next
+      while !StreamPace.isBoundary(bytes, arrived) { arrived += 1 }
+      live.parts = [.markdown(String(decoding: bytes[..<arrived], as: UTF8.self))]
+      let done = arrived == bytes.count
+      let change = pace.step(row: live, done: done, now: now)
+      let items = TranscriptItems.items([other, question, live], paced: ["a1": pace])
+      let before = Dictionary(uniqueKeysWithValues: previous.map { ($0.id, $0) })
+      let changed = items.filter { before[$0.id] != nil && before[$0.id] != $0 }.map(\.id)
+      let added = items.filter { before[$0.id] == nil }.map(\.id)
+      let liveBefore = previous.filter { $0.row == "a1" }
+      XCTAssertEqual(
+        Array(items.prefix(previous.count)).map(\.id), previous.map(\.id), "ids only grow",
+        file: file, line: line)
+      if let change {
+        XCTAssertTrue(
+          changed.allSatisfy { $0 == liveBefore.last?.id }, "\(changed) at tick \(tick)",
+          file: file, line: line)
+        XCTAssertEqual(
+          added, (liveBefore.count..<change.count).map { TranscriptItems.chunkId("a1", part: 0, chunk: $0) },
+          file: file, line: line)
+        XCTAssertEqual(change.from, max(0, liveBefore.count - 1), file: file, line: line)
+        // The change carries the chunks from `from` on, and only those.
+        XCTAssertEqual(
+          change.chunks,
+          items.filter { $0.row == "a1" }.dropFirst(change.from).map {
+            if case .chunk(let c, _) = $0.content { c } else { "" }
+          }, file: file, line: line)
+        newChunks += added.count
+      } else {
+        XCTAssertEqual(changed, [], file: file, line: line)
+        XCTAssertEqual(added, [], file: file, line: line)
+      }
+      XCTAssertTrue(items.filter { $0.row != "a1" } == previous.filter { $0.row != "a1" })
+      previous = items
+      if done && pace.caughtUp { break }
+    }
+    return (previous, newChunks)
+  }
+
+  /// The settled answer: the same ids as at the end of its stream, plus its
+  /// bar, and the same chunk texts.
+  private func assertSettlesUnderTheSameIds(
+    _ text: String, _ streamed: [TranscriptItem], file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let settled = TranscriptItems.items([
+      row("a0", .answer, [.markdown("An earlier answer.")], header: "tide-model", bar: true),
+      row("q1", .question, [.plain("A survey, please")]),
+      row("a1", .answer, [.markdown(text)], header: nil, bar: true),
+    ])
+    XCTAssertEqual(settled.map(\.id), streamed.map(\.id) + ["a1/bar"], file: file, line: line)
+    XCTAssertEqual(
+      settled.compactMap { if case .chunk(let c, _) = $0.content { c } else { nil } },
+      streamed.compactMap { if case .chunk(let c, _) = $0.content { c } else { nil } },
+      file: file, line: line)
+  }
+
+  /// As an answer streams, its items only grow at the end, and between two
+  /// ticks only its last chunk item changes (or new ones follow it). Once
+  /// settled, it has the ids it had at the end of its stream.
+  func testAStreamedAnswerOnlyGrowsAtTheEndAndSettlesUnderTheSameIds() {
+    let text = TranscriptSample.longAnswer
+    let (items, added) = stream(text)
+    XCTAssertGreaterThan(added, 10, "the answer went through many chunks")
+    assertSettlesUnderTheSameIds(text, items)
+  }
+
+  /// A split the chunker makes before the next line can be told from a
+  /// list item (`1` could be prose or `1.`) is not kept as settled.
+  func testASplitBeforeAnUnfinishedLineIsNotKept() {
+    let prose = Self.paragraph(bytes: 2_100)
+    let text = prose + "1. first item\n2. second item\n\nMore words after the list.\n"
+    let paused = prose.utf8.count + 1
+    let (items, _) = stream(text, pauses: [paused])
+    assertSettlesUnderTheSameIds(text, items)
+  }
+
+  /// A line holding only a non-breaking space is blank to the chunker, so
+  /// it is blank to the keeping of splits too: the line after it decides.
+  func testALineOfOnlyANonBreakingSpaceDoesNotDecideASplit() {
+    let prose = Self.paragraph(bytes: 2_100)
+    let text = prose + "\u{00A0}\n1. first item\n2. second item\n\nMore words after the list.\n"
+    let paused = prose.utf8.count + "\u{00A0}\n1".utf8.count
+    let (items, _) = stream(text, pauses: [paused])
+    assertSettlesUnderTheSameIds(text, items)
+  }
+
+  /// After a split is kept, the rest is split by the same rule the whole
+  /// settled answer is: a short rest is not left in one piece.
+  func testTheRestAfterAKeptSplitIsSplitAsTheSettledAnswerIs() {
+    let text = Self.paragraph(bytes: 1_000) + Self.paragraph(bytes: 1_000) + Self.paragraph(bytes: 500)
+    XCTAssertEqual(TranscriptItems.chunks(text).count, 3)
+    let (items, _) = stream(text)
+    assertSettlesUnderTheSameIds(text, items)
+  }
+
+  /// A paced text rewritten to another of the same length shows the new one.
+  func testARewriteOfTheSameLengthIsWhatIsShown() {
+    var live = row("a1", .answer, [.markdown("tide")], live: true)
+    var pace = LivePace(row: live, now: 0)
+    live.parts = [.markdown("wave")]
+    var now = 0.0
+    for _ in 0..<60 {
+      now += 1.0 / 60
+      _ = pace.step(row: live, done: true, now: now)
+    }
+    XCTAssertEqual(pace.chunks(), ["wave"])
+  }
+
+  /// A change outside the paced part (an earlier part rewritten, as a
+  /// correction that removes code does) builds the items again; text that
+  /// only grows in the paced part does not.
+  func testAChangeOutsideThePacedPartBuildsTheItemsAgain() {
+    let old = row("a1", .answer, [.markdown("```swift\nlet a = 1\n```\n"), .markdown("Done.")], live: true)
+    let corrected = row("a1", .answer, [.markdown(""), .markdown("Done.")], live: true)
+    XCTAssertTrue(LivePace.needsRebuild(old: old, new: corrected, pace: LivePace(row: old, now: 0)))
+    let grown = row("a1", .answer, [.markdown(""), .markdown("Done. And more.")], live: true)
+    XCTAssertFalse(LivePace.needsRebuild(old: corrected, new: grown, pace: LivePace(row: corrected, now: 0)))
+  }
+
+  /// Prose of exactly `bytes` UTF-8 bytes, ending in a blank line.
+  static func paragraph(bytes: Int) -> String {
+    let words = String(repeating: "word ", count: (bytes - 2) / 5)
+    let body = words + String(repeating: "x", count: bytes - 2 - words.utf8.count)
+    return body + "\n\n"
+  }
+}

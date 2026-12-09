@@ -6,8 +6,18 @@ final class PreferenceKeys {
   static const String disableHapticsWhileStreaming =
       'disable_haptics_while_streaming';
   static const String citationShowTitles = 'citation_show_titles';
+  static const String citationBackground = 'citation_background';
   static const String highContrast = 'high_contrast';
+  static const String computerEnabled = 'computer_enabled';
+  static const String showComposerNotesButton = 'show_composer_notes_button';
+  static const String showModelNameInComposer = 'show_model_name_in_composer';
+
+  /// Device-wide: whether the Hermes chat list shows scheduled job runs.
+  static const String hermesShowScheduledSessions =
+      'hermes_show_scheduled_sessions_v1';
+
   static const String darkMode = 'dark_mode';
+  static const String slidingSidebarEnabled = 'sliding_sidebar_enabled';
   static const String defaultModel = 'default_model';
   static const String openRouterImageGenerationModel =
       'openrouter_image_generation_model_v1';
@@ -20,6 +30,7 @@ final class PreferenceKeys {
   static const String voiceSttLanguageCode = 'voice_stt_language_code';
   static const String socketTransportMode = 'socket_transport_mode';
   static const String quickPills = 'quick_pills';
+  static const String inlineMessageActions = 'inline_message_actions_v1';
   static const String chatWebSearchEnabled = 'chat_web_search_enabled';
   static const String chatImageGenerationEnabled =
       'chat_image_generation_enabled';
@@ -29,6 +40,7 @@ final class PreferenceKeys {
   static const String webSearchRegion = 'web_search_region_v1';
   static const String directVoiceProvider = 'direct_voice_provider_v1';
   static const String sendOnEnterKey = 'send_on_enter';
+
   /// Holds the active Open WebUI *account* id. The key predates accounts:
   /// an account's id is the id its server config always had.
   static const String activeServerId = 'active_server_id';
@@ -85,7 +97,11 @@ final class PreferenceKeys {
       'server_version_warning_dismissed_v1';
   static const String ttsVoice = 'tts_voice';
   static const String ttsVoiceName = 'tts_voice_name';
+
+  /// The device engine's rate saved before [ttsSpeed] replaced it; read once
+  /// to carry an older install's pace over.
   static const String ttsSpeechRate = 'tts_speech_rate';
+  static const String ttsSpeed = 'tts_speed';
   static const String ttsPitch = 'tts_pitch';
   static const String ttsVolume = 'tts_volume';
   static const String ttsEngine = 'tts_engine'; // 'device' | 'server'
@@ -99,6 +115,12 @@ final class PreferenceKeys {
   static const String advancedFeaturesEnabled = 'advanced_features_enabled_v1';
   static const String pinnedModels = 'pinned_models';
 
+  // Embedded Tailscale (non-secret preferences; auth key & tsnet keys live in
+  // SecureKeyValueStore).
+  static const String tailscaleEnabled = 'tailscale_enabled_v1';
+  static const String tailscaleControlUrl = 'tailscale_control_url_v1';
+  static const String tailscaleHostname = 'tailscale_hostname_v1';
+
   // Notifications. The first three mirror Open WebUI's user-settings fields and
   // are synced to the server; the rest are Conduit-only client preferences.
   static const String notificationsEnabled = 'notifications_enabled';
@@ -109,6 +131,47 @@ final class PreferenceKeys {
   static const String notificationChatEnabled = 'notification_chat_enabled';
   static const String notificationChannelEnabled =
       'notification_channel_enabled';
+
+  /// Device-wide, not per account: scheduled tasks come from Hermes.
+  static const String notificationScheduledEnabled =
+      'notification_scheduled_enabled';
+
+  /// Device-wide: reminders of the Open WebUI calendar events.
+  static const String notificationCalendarEnabled =
+      'notification_calendar_enabled';
+
+  /// Device-wide: the calendar reminders handed to the OS, per account, so
+  /// one that already fired is not posted again.
+  static const String calendarRemindersDelivered =
+      'calendar_reminders_delivered';
+
+  // Push notifications. Device-wide, never account-scoped: one toggle covers
+  // every account and connection, and no key or token is stored here.
+  /// The master push toggle.
+  static const String pushEnabled = 'push_enabled_v1';
+
+  /// A random id for this install, sent as each subscription's `did`.
+  static const String pushDeviceId = 'push_device_id_v1';
+
+  /// `fcm` or `unifiedPush`; absent means automatic.
+  static const String pushAndroidTransport = 'push_android_transport_v1';
+
+  /// The UnifiedPush distributor package; absent means the first installed.
+  static const String pushAndroidDistributor = 'push_android_distributor_v1';
+
+  /// Per-scope subscription records (`PushSubscriptionRecord`), as JSON.
+  static const String pushTargets = 'push_targets_v1';
+
+  /// Deleted subscriptions a server may still hold (`PushTombstone`), as JSON.
+  static const String pushTombstones = 'push_tombstones_v1';
+
+  /// When every target was last checked against its server, in epoch ms.
+  static const String pushLastFullReconcile = 'push_last_full_reconcile_v1';
+
+  /// Channel messages alert only when they mention the user or arrive in a
+  /// direct message. Local only; the desktop offers it.
+  static const String notificationChannelMentionsOnly =
+      'notification_channel_mentions_only';
 
   // Hermes Agent (direct second backend) — non-secret config. The API key and
   // long-term memory session key are secrets and live in SecureCredentialStorage.
@@ -143,6 +206,10 @@ final class PreferenceKeys {
   static const String hermesPendingDesktopDecisions =
       'hermes_pending_desktop_decisions_v1';
 
+  /// Hermes chats hidden (or, on the API server, archived) from Conduit,
+  /// which no Hermes session list returns.
+  static const String hermesSetAsideSessions = 'hermes_set_aside_sessions_v1';
+
   /// Keyed by origin, not by saved connection: the WebView cookie store is
   /// process-global, so two connections on one origin share dashboard cookies.
   static const String hermesDashboardCookieIdentities =
@@ -152,6 +219,25 @@ final class PreferenceKeys {
   /// ('owui' | 'direct' | 'hermes' | unset).
   /// Read synchronously by the router for boot-deterministic routing.
   static const String preferredBackend = 'preferred_backend_v1';
+
+  /// Set while Open WebUI is parked: its accounts and their sessions kept,
+  /// none active, because another account backend owns the Chats tab. No
+  /// account is then active by storage's single-account fallback either.
+  static const String openWebUiParked = 'openwebui_parked_v1';
+
+  /// A change of the account that owns the Chats tab, between Open WebUI and
+  /// LibreChat, written before the old one is left and cleared once the new
+  /// one has settled. Found at start, the change is finished or undone.
+  static const String primarySwitchIntent = 'primary_switch_intent_v1';
+
+  /// Set when a full sign-out could not forget the LibreChat accounts and
+  /// their sessions. The next start forgets them before any can open.
+  static const String libreChatClearPending = 'librechat_clear_pending_v1';
+
+  /// The ids of the screens the person chose native in Labs
+  /// (`NativeScreenEntry.id`). Device-wide; a build that cannot show them
+  /// keeps the list and does not follow it.
+  static const String nativeScreens = 'native_screens_v1';
 
   /// Non-secret boot hint only. Direct profile contents and credentials live
   /// exclusively in SecureCredentialStorage.
@@ -164,6 +250,8 @@ final class PreferenceKeys {
       'apple_pcc_on_device_fallback_v1';
   static const String directContextLengthOverrides =
       'direct_context_length_overrides_v1';
+  static const String directMaxImagesPerRequest =
+      'direct_max_images_per_request_v1';
   static const String reasoningEffortByModel = 'reasoning_effort_by_model_v1';
 
   /// Prefix for the per-server account owner marker that guards reopening an
@@ -184,10 +272,17 @@ final class PreferenceKeys {
   /// Bots section visibility in the sidebar Hermes tab.
   static const String hermesShowBots = 'hermes_show_bots';
 
+  /// Rooms section visibility in the sidebar Hermes tab.
+  static const String hermesShowRooms = 'hermes_show_rooms';
+
   static const String sidebarActiveTab = 'sidebar_active_tab';
   static const String sidebarTabletWidth = 'sidebar_tablet_width_v1';
   static const String serverFeatureAvailability =
       'server_feature_availability_v1';
+
+  /// One-time gate for the SharedPreferences → Hive migration so returning
+  /// launches do not have to open Hive just to confirm migration version.
+  static const String persistenceMigrationV1 = 'persistence_migration_v1';
 
   /// One-time gate for the Hive `preferences_v1` → shared_preferences migration
   /// (PR-1 of the Hive removal). Set last, after every key is copied.
@@ -197,6 +292,23 @@ final class PreferenceKeys {
   /// `caches` box (it needs a synchronous read). Combined with a safe-encoded
   /// server id: `transport_options:<safeServerId>`.
   static const String transportOptionsPrefix = 'transport_options';
+}
+
+/// The light or dark choice stored under [PreferenceKeys.themeMode].
+enum StoredThemeMode {
+  light,
+  dark,
+  system;
+
+  /// The phone app stores Flutter's `ThemeMode.dark` and the shared settings
+  /// service stores `dark`; on the phone both share one store, so either
+  /// form reads the same. Anything else, a newer build's mode or a corrupted
+  /// value, is [system] rather than an error.
+  static StoredThemeMode parse(String? stored) => switch (stored) {
+    'light' || 'ThemeMode.light' => light,
+    'dark' || 'ThemeMode.dark' => dark,
+    _ => system,
+  };
 }
 
 final class LegacyPreferenceKeys {

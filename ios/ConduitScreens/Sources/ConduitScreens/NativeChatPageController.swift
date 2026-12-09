@@ -1,0 +1,894 @@
+#if os(iOS)
+  import ConduitProtocol
+  import ConduitStrings
+  import UIKit
+  import os
+
+  /// The native chat page: a page that owns the screen over the live Flutter
+  /// view, presented over full screen so Flutter keeps drawing under it (a
+  /// plain page meanwhile), and showing the app's open chat: a bar with the
+  /// sidebar, the chat's title and model, New Chat and More; the chat's
+  /// transcript (`ChatTranscriptController`); and under it one floating
+  /// stack of the chat's state and the composer, which sends text. What the
+  /// page has not got yet is in the standard chat page, one step aside.
+  ///
+  /// The page asks the app for everything through `onHandOff`. Its own
+  /// sideways drag, from anywhere a scroller does not keep it
+  /// (`ChatPagePanGate`), goes to `onPan`, which the host turns into the
+  /// drawer's opening drag; the drawer is presented from this page and moves
+  /// its view as it moves Flutter's.
+  @MainActor
+  public final class NativeChatPageController: UINavigationController {
+    /// What the page asks the app to do.
+    public enum HandOff: Equatable, Sendable {
+      case sidebar
+      case pickModel
+      case newChat
+      case openSettings
+      case moreItem(index: Int, revision: Int)
+      case stepAside
+      /// The composer now holds `text` for the chat `chatId` (nil: a new
+      /// chat); `revision` counts the page's edits.
+      case draft(text: String, chatId: String?, revision: Int)
+      /// Step aside, then open the composer's attach menu.
+      case attach
+      /// Step aside, then start dictation.
+      case dictate
+      /// Read the answer `messageIds` names aloud (a response's in order),
+      /// or the version `version` shown in its place; the page stays.
+      case readAloud(messageIds: [String], version: Int?)
+      /// Stop reading aloud; the page stays.
+      case stopReadAloud
+    }
+
+    /// The page's own drag toward the drawer, in points toward open.
+    public enum Pan: Equatable, Sendable {
+      case began
+      case moved(Double)
+      case ended(velocity: Double)
+    }
+
+    public var onHandOff: ((HandOff) -> Void)?
+    public var onPan: ((Pan) -> Void)?
+
+    /// Called once the page has left the screen for good: dismissed, or gone
+    /// with its window.
+    public var onGone: (() -> Void)?
+
+    public private(set) var facts: ChatPageFacts
+    private let page: ChatPageContentController
+    /// The app's open chat, from the page's first view until it has gone.
+    private let model: TranscriptModel?
+    private var dragging = false
+    private var stopped = false
+    /// Flutter's scrollers that answer the status bar (its hidden one): off
+    /// while the page is up, so the transcript is the only one and UIKit
+    /// gives it the tap (with two it gives neither).
+    private var underScrollers: [UIScrollView] = []
+
+    /// `client` is the app's client of the in-app host; without one the
+    /// page shows no transcript.
+    public init(facts: ChatPageFacts, client: ScreenHostClient?) {
+      self.facts = facts
+      let strings = ChatPageContentController.strings(facts)
+      model = client.map {
+        TranscriptModel(
+          client: $0, namesModels: true, unnamedTool: strings.markdownDetailsGroupUnnamedTool)
+      }
+      page = ChatPageContentController(model: model, strings: strings)
+      super.init(nibName: nil, bundle: nil)
+      viewControllers = [page]
+      modalPresentationStyle = .overFullScreen
+      // The page's bar and its colours decide the status bar, not Flutter.
+      modalPresentationCapturesStatusBarAppearance = true
+      isToolbarHidden = true
+      page.handOff = { [weak self] in self?.handOff($0) }
+    }
+
+    /// Anything but a draft edit or read-aloud takes the page's keyboard
+    /// away first: the drawer, a sheet or the standard page comes next. An
+    /// edit in the composer does not go to the standard page: it ends.
+    private func handOff(_ request: HandOff) {
+      switch request {
+      case .draft, .readAloud, .stopReadAloud: break
+      case .stepAside, .attach, .dictate, .moreItem:
+        page.cancelEdit()
+        view.endEditing(true)
+      case .sidebar, .pickModel, .newChat, .openSettings:
+        view.endEditing(true)
+      }
+      onHandOff?(request)
+    }
+
+    /// Where the person is reading, for the standard page to open there.
+    public func readingPlace() -> ReadingPlace? {
+      page.readingPlace()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    public override func viewDidLoad() {
+      super.viewDidLoad()
+      // The navigation controller's own view lays out its bars and content,
+      // so it stays. Modal for VoiceOver: the Flutter view under the page is
+      // out of reach.
+      view.accessibilityViewIsModal = true
+      let pan = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
+      pan.delegate = self
+      view.addGestureRecognizer(pan)
+      apply()
+      if let model { Task { await model.start() } }
+    }
+
+    public override func viewWillAppear(_ animated: Bool) {
+      super.viewWillAppear(animated)
+      if underScrollers.isEmpty, let under = presentingViewController?.view {
+        underScrollers = NativeDrawerController.scrollingToTop(in: under)
+        for scrollView in underScrollers { scrollView.scrollsToTop = false }
+      }
+    }
+
+    public override func viewDidAppear(_ animated: Bool) {
+      super.viewDidAppear(animated)
+      // Its keys, not the app's under it.
+      becomeFirstResponder()
+      UIAccessibility.post(notification: .screenChanged, argument: nil)
+    }
+
+    public override func viewDidDisappear(_ animated: Bool) {
+      super.viewDidDisappear(animated)
+      // A cover presented over it takes it out of the window for a while; it
+      // is gone only once dismissed, or with no presenter left.
+      guard isBeingDismissed || presentingViewController == nil else { return }
+      stop()
+      let onGone = self.onGone
+      self.onGone = nil
+      onGone?()
+    }
+
+    /// Lets go of the chat: no frame runs and nothing is followed for the
+    /// page any more, and Flutter's scrollers answer the status bar again.
+    /// Once; the bridge calls it too when the page goes with its window,
+    /// where no disappearance comes.
+    public func stop() {
+      guard !stopped else { return }
+      stopped = true
+      page.stop()
+      for scrollView in underScrollers { scrollView.scrollsToTop = true }
+      underScrollers = []
+      if let model { Task { await model.stop() } }
+    }
+
+    public override var canBecomeFirstResponder: Bool { true }
+
+    /// The escape gesture opens the sidebar, as back does on Flutter's chat
+    /// page.
+    public override func accessibilityPerformEscape() -> Bool {
+      handOff(.sidebar)
+      return true
+    }
+
+    public override var keyCommands: [UIKeyCommand]? {
+      let strings = ChatPageContentController.strings(facts)
+      return [
+        UIKeyCommand(
+          title: strings.newChat, action: #selector(newChat), input: "n", modifierFlags: .command),
+        UIKeyCommand(
+          title: strings.settingsTitle, action: #selector(openSettings), input: ",",
+          modifierFlags: .command),
+      ]
+    }
+
+    public override var childForStatusBarStyle: UIViewController? { nil }
+
+    public override var preferredStatusBarStyle: UIStatusBarStyle {
+      ChatPageContent(facts, strings: ChatPageContentController.strings(facts)).dark
+        ? .lightContent : .darkContent
+    }
+
+    /// Shows what the app now tells of its open chat.
+    public func show(_ facts: ChatPageFacts) {
+      guard facts != self.facts else { return }
+      let draftOnly = facts.withoutDraft == self.facts.withoutDraft
+      self.facts = facts
+      // Each edit typed here comes back counted: only the composer hears it,
+      // the bar and the list are not drawn again for it.
+      if draftOnly, isViewLoaded {
+        page.showDraft(facts)
+      } else {
+        apply()
+      }
+    }
+
+    private func apply() {
+      guard isViewLoaded else { return }
+      let content = ChatPageContent(facts, strings: ChatPageContentController.strings(facts))
+      let direction: UISemanticContentAttribute =
+        content.rightToLeft ? .forceRightToLeft : .forceLeftToRight
+      for directed in [view, navigationBar, toolbar] as [UIView?] {
+        directed?.semanticContentAttribute = direction
+      }
+      overrideUserInterfaceStyle = content.dark ? .dark : .light
+      let text = Self.color(facts.pageTextColor)
+      view.tintColor = text
+      page.show(facts, content: content, page: Self.color(facts.pageColor), text: text)
+      setNeedsStatusBarAppearanceUpdate()
+    }
+
+    // MARK: Leaving
+
+    /// Slides the page out toward the trailing edge, as a page popped does,
+    /// or fades it under Reduce Motion, then calls `done`.
+    public func slideAway(done: @escaping () -> Void) {
+      let rightToLeft = facts.rightToLeft
+      let width = view.bounds.width
+      let reduce = UIAccessibility.isReduceMotionEnabled
+      UIView.animate(
+        withDuration: reduce ? 0.2 : 0.3, delay: 0,
+        options: [.curveEaseInOut, .beginFromCurrentState],
+        animations: { [weak self] in
+          guard let self else { return }
+          if reduce {
+            self.view.alpha = 0
+          } else {
+            self.view.transform = CGAffineTransform(
+              translationX: rightToLeft ? -width : width, y: 0)
+          }
+        },
+        completion: { _ in done() })
+    }
+
+    // MARK: Gestures and keys
+
+    @objc private func newChat() { handOff(.newChat) }
+    @objc private func openSettings() { handOff(.openSettings) }
+
+    @objc private func pan(_ recognizer: UIPanGestureRecognizer) {
+      let towardOpen = { (dx: CGFloat) in Double(self.facts.rightToLeft ? -dx : dx) }
+      switch recognizer.state {
+      case .began:
+        dragging = true
+        view.endEditing(true)
+        onPan?(.began)
+        onPan?(.moved(towardOpen(recognizer.translation(in: view).x)))
+      case .changed:
+        guard dragging else { return }
+        onPan?(.moved(towardOpen(recognizer.translation(in: view).x)))
+      case .ended, .cancelled, .failed:
+        guard dragging else { return }
+        dragging = false
+        let velocity =
+          recognizer.state == .ended ? towardOpen(recognizer.velocity(in: view).x) : 0
+        onPan?(.ended(velocity: velocity))
+      default:
+        break
+      }
+    }
+
+    static func color(_ argb: UInt32) -> UIColor {
+      UIColor(
+        red: CGFloat((argb >> 16) & 0xFF) / 255, green: CGFloat((argb >> 8) & 0xFF) / 255,
+        blue: CGFloat(argb & 0xFF) / 255, alpha: CGFloat((argb >> 24) & 0xFF) / 255)
+    }
+  }
+
+  extension NativeChatPageController: UIGestureRecognizerDelegate {
+    public func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+      guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+      let velocity = pan.velocity(in: view)
+      var inTextField = false
+      var scrollers: [ChatPagePanGate.Scroller] = []
+      var touched = view.hitTest(pan.location(in: view), with: nil)
+      while let current = touched, current !== view {
+        if current is UITextField || (current as? UITextView)?.isEditable == true {
+          inTextField = true
+        }
+        if let scroller = current as? UIScrollView, let room = Self.sidewaysRoom(scroller) {
+          scrollers.append(room)
+        }
+        touched = current.superview
+      }
+      return ChatPagePanGate.opensDrawer(
+        velocityX: Double(velocity.x), velocityY: Double(velocity.y),
+        rightToLeft: facts.rightToLeft, inTextField: inTextField, scrollers: scrollers)
+    }
+
+    /// A scroller inside the page waits to see whether the page's drag takes
+    /// the touch: the gate has already left it every drag it can scroll.
+    public func gestureRecognizer(
+      _ recognizer: UIGestureRecognizer,
+      shouldBeRequiredToFailBy other: UIGestureRecognizer
+    ) -> Bool {
+      guard let scroller = other.view as? UIScrollView else { return false }
+      return other === scroller.panGestureRecognizer && scroller.isDescendant(of: view)
+    }
+
+    /// How far `scroller` can still scroll sideways each way; nil for one
+    /// that does not scroll sideways.
+    static func sidewaysRoom(_ scroller: UIScrollView) -> ChatPagePanGate.Scroller? {
+      let inset = scroller.adjustedContentInset
+      let span = scroller.contentSize.width + inset.left + inset.right - scroller.bounds.width
+      guard scroller.isScrollEnabled, span > ChatPagePanGate.room else { return nil }
+      let fromStart = scroller.contentOffset.x + inset.left
+      return ChatPagePanGate.Scroller(
+        fingerRight: Double(max(fromStart, 0)), fingerLeft: Double(max(span - fromStart, 0)))
+    }
+  }
+
+  /// The page's colour fading in from clear, under the floating stack.
+  private final class StackFade: UIView {
+    override class var layerClass: AnyClass { CAGradientLayer.self }
+    var color: UIColor = .systemBackground {
+      didSet { update() }
+    }
+
+    private func update() {
+      let gradient = layer as! CAGradientLayer
+      let resolved = color.resolvedColor(with: traitCollection)
+      gradient.colors = [resolved.withAlphaComponent(0).cgColor, resolved.cgColor]
+      gradient.locations = [0, 0.45]
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      update()
+    }
+  }
+
+  /// The page's content under its bar: the transcript, and under it one
+  /// floating stack of the chat's state (a capsule) and the composer, which
+  /// rides the keyboard. The transcript's end follows the stack.
+  private final class ChatPageContentController: UIViewController {
+    var handOff: ((NativeChatPageController.HandOff) -> Void)? {
+      didSet { transcript?.handOff = handOff }
+    }
+
+    private let model: TranscriptModel?
+    private let transcript: ChatTranscriptController?
+    private let notice = UILabel()
+    private let noticeBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+    /// Stops a reading of an answer the page does not show (another chat's,
+    /// or one deleted): the answer's own Stop is out of reach.
+    private let stopReading = UIButton(configuration: .gray())
+    /// Over the composer while a question is edited in it: "Editing" and
+    /// Cancel.
+    private let editingBar = UIStackView()
+    private let editingLabel = UILabel()
+    private let editingCancel = UIButton(type: .system)
+    /// The question edited in the composer, and its words when the edit
+    /// began. The field is the edit's own meanwhile: nothing typed goes to
+    /// Flutter's composer, whose draft comes back when the edit ends.
+    private var edits = ComposerEditing()
+    private var editingQuestion: ComposerEditing.Edit? { edits.current }
+    private let composer = ChatComposerView()
+    private let stack = UIStackView()
+    private let titleButton = UIButton(type: .system)
+    private var facts = ChatPageFacts()
+    private var strings: ConduitStrings
+    private var draft = SharedDraft()
+    private var ink: UIColor = .label
+    private var paper: UIColor = .systemBackground
+    /// Under 26, the page's colour under the stack, so text that scrolls
+    /// under it does not show between the pill and the screen's edge.
+    private let fade = StackFade()
+    /// The services refused a send because a reply runs, while neither the
+    /// app nor the page knew of one: the button is Stop until they agree
+    /// again, so the person can end whatever the services see running.
+    private var refusedAsRunning = false
+    /// A refused send's text on its way back into the field, kept until
+    /// Flutter's composer, which keeps the draft, has taken it.
+    private var heldText: SendRecovery.HeldText?
+
+    init(model: TranscriptModel?, strings: ConduitStrings) {
+      self.model = model
+      self.strings = strings
+      transcript = model.map { ChatTranscriptController(model: $0, strings: strings) }
+      super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    static func strings(_ facts: ChatPageFacts) -> ConduitStrings {
+      ConduitStrings(languageTag: facts.languageTag)
+    }
+
+    override func viewDidLoad() {
+      super.viewDidLoad()
+      if let transcript {
+        addChild(transcript)
+        transcript.view.frame = view.bounds
+        transcript.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(transcript.view)
+        transcript.didMove(toParent: self)
+        transcript.onFollowUp = { [weak self] text in self?.send(text, typed: nil) }
+        transcript.onTapList = { [weak self] in self?.composer.endEditing() }
+        transcript.onEdit = { [weak self] id, text in self?.beginEdit(id, text: text) }
+        transcript.answering = { [weak self] in self?.answering ?? false }
+        transcript.temporaryChat = { [weak self] in self?.facts.temporary ?? false }
+      }
+      model?.onTextBack = { [weak self] text, chatId in self?.putBack(text, chatId: chatId) }
+      notice.numberOfLines = 0
+      notice.textAlignment = .center
+      notice.font = .preferredFont(forTextStyle: .footnote)
+      notice.adjustsFontForContentSizeCategory = true
+      noticeBar.layer.cornerRadius = 14
+      noticeBar.layer.cornerCurve = .continuous
+      noticeBar.clipsToBounds = true
+      notice.translatesAutoresizingMaskIntoConstraints = false
+      noticeBar.contentView.addSubview(notice)
+      NSLayoutConstraint.activate([
+        notice.topAnchor.constraint(equalTo: noticeBar.contentView.topAnchor, constant: 6),
+        notice.bottomAnchor.constraint(equalTo: noticeBar.contentView.bottomAnchor, constant: -6),
+        notice.leadingAnchor.constraint(equalTo: noticeBar.contentView.leadingAnchor, constant: 12),
+        notice.trailingAnchor.constraint(equalTo: noticeBar.contentView.trailingAnchor, constant: -12),
+      ])
+
+      composer.onEdit = { [weak self] text in self?.edited(text) }
+      composer.onPrimary = { [weak self] in self?.primary() }
+      composer.onAttach = { [weak self] in self?.handOff?(.attach) }
+      composer.onDictate = { [weak self] in self?.handOff?(.dictate) }
+
+      stopReading.configuration?.image = UIImage(systemName: "speaker.wave.2")
+      stopReading.configuration?.imagePadding = 6
+      stopReading.configuration?.cornerStyle = .capsule
+      stopReading.isHidden = true
+      stopReading.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+      stopReading.addAction(
+        UIAction { [weak self] _ in self?.handOff?(.stopReadAloud) }, for: .primaryActionTriggered)
+
+      editingLabel.font = .preferredFont(forTextStyle: .footnote)
+      editingLabel.adjustsFontForContentSizeCategory = true
+      editingLabel.numberOfLines = 0
+      editingLabel.textColor = .secondaryLabel
+      let pencil = UIImageView(image: UIImage(systemName: "pencil"))
+      pencil.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .footnote)
+      pencil.tintColor = .secondaryLabel
+      pencil.setContentHuggingPriority(.required, for: .horizontal)
+      pencil.isAccessibilityElement = false
+      editingCancel.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
+      editingCancel.titleLabel?.adjustsFontForContentSizeCategory = true
+      editingCancel.setContentHuggingPriority(.required, for: .horizontal)
+      editingCancel.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+      editingCancel.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+      editingCancel.addAction(UIAction { [weak self] _ in self?.cancelEdit() }, for: .primaryActionTriggered)
+      for view in [pencil, editingLabel, editingCancel] as [UIView] { editingBar.addArrangedSubview(view) }
+      editingBar.axis = .horizontal
+      editingBar.spacing = 6
+      editingBar.alignment = .center
+      editingBar.isLayoutMarginsRelativeArrangement = true
+      editingBar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 8)
+      editingBar.isHidden = true
+
+      // One stack: the capsule over the composer. T3 Code's 12 points each
+      // side and 6 above the keyboard or the home indicator.
+      stack.axis = .vertical
+      stack.alignment = .center
+      stack.spacing = 8
+      stack.addArrangedSubview(noticeBar)
+      stack.addArrangedSubview(stopReading)
+      stack.addArrangedSubview(editingBar)
+      stack.addArrangedSubview(composer)
+      stack.translatesAutoresizingMaskIntoConstraints = false
+      fade.translatesAutoresizingMaskIntoConstraints = false
+      fade.isUserInteractionEnabled = false
+      if #available(iOS 26, *), let list = transcript?.scrollView {
+        // The system's scroll edge effect under the stack, as the bar has at
+        // the top.
+        let edge = UIScrollEdgeElementContainerInteraction()
+        edge.scrollView = list
+        edge.edge = .bottom
+        stack.addInteraction(edge)
+        fade.isHidden = true
+      }
+      view.addSubview(fade)
+      view.addSubview(stack)
+      NSLayoutConstraint.activate([
+        fade.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+        fade.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        fade.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        fade.topAnchor.constraint(equalTo: stack.topAnchor, constant: -16),
+      ])
+      NSLayoutConstraint.activate([
+        stack.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+        stack.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+        stack.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -6),
+        composer.widthAnchor.constraint(equalTo: stack.widthAnchor),
+        editingBar.widthAnchor.constraint(equalTo: stack.widthAnchor),
+        noticeBar.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
+        stopReading.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
+      ])
+      titleButton.titleLabel?.adjustsFontForContentSizeCategory = true
+      titleButton.addAction(
+        UIAction { [weak self] _ in self?.handOff?(.pickModel) }, for: .primaryActionTriggered)
+      navigationItem.titleView = titleButton
+    }
+
+    func stop() {
+      cancelEdit()
+      transcript?.stop()
+    }
+
+    func readingPlace() -> ReadingPlace? { transcript?.readingPlace() }
+
+    /// The transcript's safe area ends above the stack, so its last row, its
+    /// pinned turn and its jump button clear the capsule and the composer at
+    /// any text size, with the keyboard up or down. The list's own layout
+    /// keeps its end in view through the change while it follows the end.
+    override func viewDidLayoutSubviews() {
+      super.viewDidLayoutSubviews()
+      guard let transcript else { return }
+      let clearance = max(0, view.bounds.maxY - stack.frame.minY + 8 - view.safeAreaInsets.bottom)
+      transcript.clear(bottom: clearance)
+    }
+
+    func show(_ facts: ChatPageFacts, content: ChatPageContent, page: UIColor, text: UIColor) {
+      loadViewIfNeeded()
+      // `showDraft` takes the facts: it compares them with the last ones.
+      strings = Self.strings(facts)
+      view.backgroundColor = page
+      ink = text
+      paper = page
+      fade.color = page
+      notice.textColor = text.withAlphaComponent(0.7)
+      notice.text = content.status
+      noticeBar.isHidden = content.status == nil
+      // A chat shared by another user, or another app's Hermes session:
+      // nothing can be sent, as Flutter's composer becomes a notice.
+      composer.isHidden = facts.readOnly
+      composer.sendOnEnter = facts.sendOnEnter
+      model?.regenerates = facts.regenerates
+      editingLabel.text = strings.nativeChatPageEditing
+      editingCancel.setTitle(strings.cancel, for: .normal)
+      stopReading.configuration?.title = strings.ttsStop
+      stopReading.accessibilityLabel = strings.ttsStop
+      readAloudChanged(facts)
+      showDraft(facts)
+      tellModel()
+      showReading()
+      view.setNeedsLayout()
+      transcript?.show(strings: strings)
+      showBar(content, strings: strings, text: text)
+    }
+
+    /// What Flutter's composer holds, once it has every edit made here.
+    /// While a question is edited the field is the edit's: the draft waits.
+    func showDraft(_ facts: ChatPageFacts) {
+      if facts.answering != self.facts.answering || facts.chatId != self.facts.chatId {
+        refusedAsRunning = false
+        if !facts.answering { model?.appIsIdle() }
+      }
+      self.facts = facts
+      // Another chat: an edit of the last one's question ends.
+      if let editingQuestion, editingQuestion.conversation != model?.conversation || draft.chatId != facts.chatId {
+        cancelEdit()
+      }
+      if draft.show(chat: facts.chatId), editingQuestion == nil { composer.text = "" }
+      if let shown = draft.told(
+        draft: facts.draft, chatId: facts.draftChatId, revision: facts.draftRevision,
+        read: facts.draftRead), editingQuestion == nil
+      {
+        composer.text = shown
+      }
+      showTyping()
+      putHeldTextBack()
+      showButton()
+    }
+
+    /// What the app says about acting on the messages, for the model's
+    /// offers.
+    private func tellModel() {
+      model?.messageFacts = MessageFacts(
+        deletes: facts.deletes, inlineActions: facts.inlineActions,
+        readAloudMessageId: facts.readAloudMessageId, readAloud: facts.readAloud,
+        readAloudUsable: facts.readAloudUsable, editing: editingQuestion?.messageId)
+    }
+
+    /// The reading the app says failed, for an answer here: said once.
+    private var toldReadingFailed: String?
+
+    private func readAloudChanged(_ facts: ChatPageFacts) {
+      if facts.readAloud == .failed, let id = facts.readAloudMessageId, toldReadingFailed != id,
+        transcript?.shows(id) == true, presentedViewController == nil
+      {
+        toldReadingFailed = id
+        PageLog.log.notice("read-aloud-failed")
+        let alert = UIAlertController(title: nil, message: strings.errorMessage, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: strings.ok, style: .cancel))
+        present(alert, animated: true)
+      } else if facts.readAloud != .failed {
+        toldReadingFailed = nil
+      }
+    }
+
+    /// The Stop over the composer: whenever the app reads aloud
+    /// (`ReadingStop`), as Flutter's playback bar shows over its composer.
+    private func showReading() {
+      let hidden = !ReadingStop.showsOverComposer(facts.readAloud)
+      guard stopReading.isHidden != hidden else { return }
+      stopReading.isHidden = hidden
+      view.setNeedsLayout()
+    }
+
+    // MARK: Edit in the composer
+
+    /// Edit on the question `messageId`: its words go into the field, under
+    /// an "Editing" line with Cancel. Flutter's composer keeps the draft.
+    private func beginEdit(_ messageId: String, text: String) {
+      guard let model, !facts.readOnly else { return }
+      // The services keep a temporary chat's transcript and refuse to cut
+      // it: the standard page edits there.
+      if facts.temporary {
+        handOff?(.stepAside)
+        return
+      }
+      edits.begin(messageId, original: text, conversation: model.conversation)
+      composer.text = text
+      showTyping()
+      editingBar.isHidden = false
+      tellModel()
+      showButton()
+      view.setNeedsLayout()
+      composer.focus()
+      UIAccessibility.post(notification: .layoutChanged, argument: composer.textField)
+    }
+
+    /// Ends an edit without sending it: the draft comes back.
+    func cancelEdit() {
+      guard editingQuestion != nil else { return }
+      edits.end()
+      closeEdit()
+    }
+
+    /// The edit has ended (cancelled, or accepted): the draft comes back.
+    private func closeEdit() {
+      editingBar.isHidden = true
+      composer.text = draft.text
+      showTyping()
+      tellModel()
+      showButton()
+      view.setNeedsLayout()
+      UIAccessibility.post(notification: .layoutChanged, argument: nil)
+    }
+
+    /// Whether the field takes typing (`ComposerRules.takesTyping`): none
+    /// while an edit is on its way, so nothing typed then is lost when the
+    /// draft comes back.
+    private func showTyping() {
+      composer.takesTyping = ComposerRules.takesTyping(
+        editing: edits.state, composerHolds: draft.composerHolds)
+    }
+
+    /// Whether Send sends the edit: words that are not the question's own.
+    private var editSendable: Bool {
+      guard let editingQuestion, !editingQuestion.sending else { return false }
+      let words = ComposerRules.trimmed(composer.text)
+      return !words.isEmpty && words != ComposerRules.trimmed(editingQuestion.original)
+    }
+
+    /// Sends the edited question again through the app's own edit. Its
+    /// answer acts only on the session that sent it (`ComposerEditing`).
+    /// Refused, the edit stays open with its words, and the refusal says why.
+    private func sendEdit() {
+      guard let model, let current = editingQuestion, editSendable, let session = edits.send() else { return }
+      let words = ComposerRules.trimmed(composer.text)
+      showTyping()
+      showButton()
+      Task { [weak self] in
+        do {
+          try await model.edit(current.messageId, text: words)
+          guard let self, self.edits.answered(session, accepted: true) == .accepted else { return }
+          self.closeEdit()
+          self.transcript?.followEnd()
+        } catch {
+          guard let self else { return }
+          PageLog.refused("edit", error, answering: self.answering)
+          guard self.edits.answered(session, accepted: false) == .refused else { return }
+          self.showTyping()
+          self.showButton()
+          self.editRefused(NotSent(error))
+        }
+      }
+    }
+
+    /// Says why an edit did not go; it stays open with its words, which the
+    /// standard page would not get (`TranscriptWords.editRefusal`).
+    private func editRefused(_ reason: NotSent) {
+      guard let message = TranscriptWords(strings).editRefusal(reason), presentedViewController == nil else {
+        return
+      }
+      let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+      alert.addAction(UIAlertAction(title: strings.ok, style: .cancel))
+      present(alert, animated: true)
+    }
+
+    /// Puts a refused send's `text` back into the field of the chat
+    /// `chatId` (nil: a new chat), once Flutter's composer holds that chat's
+    /// draft, and again until the composer has taken it.
+    private func putBack(_ text: String, chatId: String?) {
+      guard let model else { return }
+      heldText = .init(text: text, chatId: chatId, conversation: model.conversation)
+      putHeldTextBack()
+    }
+
+    private func putHeldTextBack() {
+      // The field is the edit's: a refused message's text waits for it.
+      guard editingQuestion == nil, var held = heldText, let model else { return }
+      switch held.now(
+        shownChat: draft.chatId, flutterChat: facts.draftChatId, flutterRead: facts.draftRead,
+        flutterDraft: facts.draft,
+        flutterRevision: facts.draftRevision, pageRevision: draft.revision,
+        conversation: model.conversation, field: composer.text)
+      {
+      case .wait: return
+      case .drop, .taken: heldText = nil
+      case .put(let text):
+        composer.text = text
+        held.sentAt = edited(text)
+        heldText = held
+      }
+    }
+
+    /// A reply runs: the app says so (its own transcript, by the core's
+    /// rule), or the services refused a send for one the app does not show.
+    private var answering: Bool {
+      facts.answering || refusedAsRunning
+    }
+
+    private func showButton() {
+      composer.show(
+        button: editingQuestion != nil
+          ? .send(enabled: editSendable) : ComposerRules.button(text: composer.text, answering: answering),
+        strings: strings, ink: ink, paper: paper)
+    }
+
+    /// The person typed: Flutter's composer, which keeps the draft, has it.
+    /// The edit's number.
+    @discardableResult
+    private func edited(_ text: String) -> Int {
+      // An edit's words are the edit's own, not the draft's.
+      if editingQuestion != nil {
+        showButton()
+        return draft.revision
+      }
+      let revision = draft.edit(text)
+      handOff?(.draft(text: text, chatId: draft.chatId, revision: revision))
+      showButton()
+      return revision
+    }
+
+    private func primary() {
+      if editingQuestion != nil {
+        sendEdit()
+        return
+      }
+      switch ComposerRules.tap(text: composer.text, answering: answering) {
+      case .none:
+        break
+      case .stop:
+        Task { [weak self, model] in
+          try? await model?.stopAnswering()
+          self?.refusedAsRunning = false
+          self?.showButton()
+        }
+      case .stepAside:
+        // Queue, send next or steer: the standard page's, with the text.
+        handOff?(.stepAside)
+      case .send(let words):
+        send(words, typed: composer.text)
+      }
+    }
+
+    /// Sends `words` in the app's open chat. `typed` is the composer's text
+    /// when it sent them (a follow-up sends none): cleared at once, as
+    /// Flutter's composer clears, and put back if the send is refused.
+    private func send(_ words: String, typed: String?) {
+      guard let model, let transcript else { return }
+      if typed != nil {
+        composer.text = ""
+        edited("")
+      }
+      composer.endEditing()
+      transcript.pinSent()
+      // The conversation the words were typed in: once another shows, a
+      // refusal leaves its field and the standard page alone.
+      let conversation = model.conversation
+      Task { [weak self] in
+        do {
+          try await model.send(words, typed: typed)
+        } catch let held as RefusalHeldAside {
+          // Whose chat it was refused in cannot be told yet: the model holds
+          // the text and gives it back once it can (`onTextBack`).
+          if let self { PageLog.refused("send", held.refusal, answering: self.answering, heldAside: true) }
+        } catch {
+          guard let self else { return }
+          let reason = NotSent(error)
+          PageLog.refused("send", error, answering: self.answering)
+          if reason == .replyRunning, !self.answering, model.conversation == conversation {
+            self.refusedAsRunning = true
+            self.showButton()
+          }
+          let same = model.conversation == conversation
+          if self.composer.text.isEmpty,
+            let back = SendRecovery.textBack(
+              reason, typed: typed, words: words, sameConversation: same)
+          {
+            self.putBack(back, chatId: model.chatId)
+          }
+          if SendRecovery.stepsAside(reason, sameConversation: same) { self.handOff?(.stepAside) }
+        }
+      }
+    }
+
+    private func showBar(_ content: ChatPageContent, strings: ConduitStrings, text: UIColor) {
+      // The title, and under it the model, which picks another.
+      var configuration = UIButton.Configuration.plain()
+      configuration.titleAlignment = .center
+      // One line each, as Flutter's title has: a long title would wrap and
+      // push the model out of the bar.
+      configuration.titleLineBreakMode = .byTruncatingTail
+      configuration.subtitleLineBreakMode = .byTruncatingTail
+      configuration.baseForegroundColor = text
+      configuration.attributedTitle = AttributedString(
+        content.title,
+        attributes: AttributeContainer([.font: UIFont.preferredFont(forTextStyle: .headline)]))
+      configuration.image = nil
+      if let model = content.model {
+        configuration.image = UIImage(
+          systemName: "chevron.down",
+          withConfiguration: UIImage.SymbolConfiguration(textStyle: .caption2))
+        configuration.imagePlacement = .trailing
+        configuration.imagePadding = 4
+        configuration.attributedSubtitle = AttributedString(
+          model,
+          attributes: AttributeContainer([
+            .font: UIFont.preferredFont(forTextStyle: .caption1),
+            .foregroundColor: text.withAlphaComponent(0.6),
+          ]))
+      }
+      titleButton.configuration = configuration
+      // The app's direction, as the bar has, not the system's.
+      titleButton.semanticContentAttribute =
+        content.rightToLeft ? .forceRightToLeft : .forceLeftToRight
+      titleButton.isUserInteractionEnabled = content.model != nil
+      titleButton.accessibilityLabel = content.title
+      titleButton.accessibilityValue = content.model
+      titleButton.accessibilityHint = content.model == nil ? nil : strings.chooseModel
+      titleButton.accessibilityTraits = content.model == nil ? [.header, .staticText] : [.header, .button]
+      titleButton.sizeToFit()
+
+      let sidebar = UIBarButtonItem(
+        title: nil, image: UIImage(systemName: "sidebar.left"),
+        primaryAction: UIAction { [weak self] _ in self?.handOff?(.sidebar) }, menu: nil)
+      sidebar.accessibilityLabel = strings.sidebarButtonLabel
+      navigationItem.leftBarButtonItem = sidebar
+
+      let newChat = UIBarButtonItem(
+        title: nil, image: UIImage(systemName: "square.and.pencil"),
+        primaryAction: UIAction { [weak self] _ in self?.handOff?(.newChat) }, menu: nil)
+      newChat.accessibilityLabel = strings.newChat
+      let revision = content.moreRevision
+      let actions = content.moreItems.enumerated().map { index, item in
+        let action = UIAction(
+          title: item.label, image: item.symbol.flatMap { UIImage(systemName: $0) }
+        ) { [weak self] _ in self?.handOff?(.moreItem(index: index, revision: revision)) }
+        if item.destructive { action.attributes.insert(.destructive) }
+        if !item.enabled { action.attributes.insert(.disabled) }
+        return action
+      }
+      // The standard chat page, for everything this page has not got yet.
+      let stepAside = UIAction(
+        title: content.stepAside, image: UIImage(systemName: "arrow.up.forward.app")
+      ) { [weak self] _ in self?.handOff?(.stepAside) }
+      let more = UIBarButtonItem(
+        title: nil, image: UIImage(systemName: "ellipsis.circle"), primaryAction: nil,
+        menu: UIMenu(children: [
+          UIMenu(options: .displayInline, children: actions),
+          UIMenu(options: .displayInline, children: [stepAside]),
+        ]))
+      more.accessibilityLabel = strings.more
+      navigationItem.rightBarButtonItems = [more, newChat]
+    }
+  }
+#endif

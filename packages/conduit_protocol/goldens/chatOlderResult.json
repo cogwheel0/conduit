@@ -1,0 +1,25 @@
+{
+  "messages": [
+    {
+      "id": "msg-older-1",
+      "role": "user",
+      "content": "Earlier question",
+      "timestampMs": 1758412700000,
+      "streaming": false,
+      "versions": [],
+      "sources": [],
+      "files": [],
+      "blocks": [],
+      "artifacts": [],
+      "retryWithoutEffort": false,
+      "comparison": [],
+      "mergeableIds": [],
+      "siblingIds": [],
+      "held": false,
+      "serverRows": [],
+      "hidden": false
+    }
+  ],
+  "hasOlder": true,
+  "reset": false
+}

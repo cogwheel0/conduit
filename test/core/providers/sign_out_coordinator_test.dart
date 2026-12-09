@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -6,6 +7,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/models/browser_sign_in_session.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/database_opener.dart';
@@ -19,6 +21,12 @@ import 'package:conduit_core/features/direct_connections/providers/direct_mcp_pr
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_registry_store.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:drift/drift.dart' show QueryExecutor;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -58,6 +66,102 @@ final class _WipingAuthStateManager extends _ClearedAuthStateManager {
     await SecureCredentialStorage(instance: ref.read(secureStorageProvider))
         .clearAll();
     return FullAppDataClearOutcome.cleared;
+  }
+}
+
+/// Notes what LibreChat looked like while the clear ran.
+final class _LibreChatObservingAuth extends _ClearedAuthStateManager {
+  _LibreChatObservingAuth(super.outcome);
+
+  LibreChatAccount? activeDuringClear;
+  Object? saveErrorDuringClear;
+
+  @override
+  Future<FullAppDataClearOutcome> logoutAndClearAppData({
+    required bool keepServerDetails,
+    required Future<void> Function() beforeClear,
+  }) async {
+    await beforeClear();
+    activeDuringClear = ref.read(activeLibreChatAccountProvider);
+    try {
+      await ref
+          .read(libreChatRegistryProvider.notifier)
+          .save(activeDuringClear ?? _libreChatAccount);
+    } catch (error) {
+      saveErrorDuringClear = error;
+    }
+    return outcome;
+  }
+}
+
+/// Secure storage whose deletes fail once [failDeletes] is set.
+final class _FlakySecureStore extends InMemorySecureKeyValueStore {
+  bool failDeletes = false;
+
+  @override
+  Future<void> delete({required String key}) {
+    if (failDeletes) throw StateError('keychain unavailable');
+    return super.delete(key: key);
+  }
+}
+
+final _libreChatAccount = LibreChatAccount.forUser(
+  const LibreChatServer(baseUrl: 'https://chat.example.com'),
+  const LibreChatUser(id: 'lc-user'),
+);
+
+const _browserSession = BrowserSignInSession(
+  serverId: 'server-1',
+  provider: 'oidc',
+  clientId: 'conduit',
+  issuer: 'https://id.example',
+  tokenEndpoint: 'https://id.example/token',
+  revocationEndpoint: 'https://id.example/revoke',
+  refreshToken: 'refresh-token',
+  owuiUserId: 'user-a',
+);
+
+/// Holds browser sign-in sessions, and records which it was asked to
+/// revoke.
+final class _BrowserSignedInAuthStateManager extends _ClearedAuthStateManager {
+  _BrowserSignedInAuthStateManager(super.outcome);
+
+  final revoked = <BrowserSignInSession>[];
+
+  /// Completes once the sign-out lets renewals run again.
+  Future<void>? renewalsHeldUntil;
+
+  /// Whether the wipe ran while renewals were held.
+  bool? clearedWhileHeld;
+
+  @override
+  Future<List<BrowserSessionRevocation>> browserSignInSessionsForRevocation({
+    Future<void>? holdRenewalsUntil,
+  }) async {
+    renewalsHeldUntil = holdRenewalsUntil;
+    return const [(session: _browserSession, route: null)];
+  }
+
+  @override
+  Future<FullAppDataClearOutcome> logoutAndClearAppData({
+    required bool keepServerDetails,
+    required Future<void> Function() beforeClear,
+  }) async {
+    var released = false;
+    unawaited(renewalsHeldUntil?.then((_) => released = true));
+    await pumpEventQueue();
+    clearedWhileHeld = renewalsHeldUntil != null && !released;
+    return super.logoutAndClearAppData(
+      keepServerDetails: keepServerDetails,
+      beforeClear: beforeClear,
+    );
+  }
+
+  @override
+  Future<void> revokeBrowserSignInSessions(
+    List<BrowserSessionRevocation> sessions,
+  ) async {
+    revoked.addAll(sessions.map((entry) => entry.session));
   }
 }
 
@@ -301,6 +405,72 @@ void main() {
     check(container.read(registered)).equals(2);
   });
 
+  test('signing out of everything tells the host about all of it', () async {
+    final signedOut = <String?>[];
+    final container = ProviderContainer(
+      overrides: [
+        authStateManagerProvider.overrideWith(_ClearedAuthStateManager.new),
+        directConnectionProfilesProvider.overrideWith(_EmptyDirectProfiles.new),
+        hermesConfigProvider.overrideWith(_EmptyHermesConfig.new),
+        directLocalDatabasePurgeProvider.overrideWithValue(() async {}),
+        openWebUiDatabaseSweepProvider.overrideWithValue(() async {}),
+        hostSignedOutProvider.overrideWithValue(signedOut.add),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authStateManagerProvider.future);
+    await container.read(directConnectionProfilesProvider.future);
+    container.read(hermesConfigProvider);
+
+    await container
+        .read(signOutCoordinatorProvider)
+        .signOut(keepServerDetails: true);
+
+    // Null: every account and connection, so every notification goes.
+    check(signedOut).deepEquals([null]);
+  });
+
+  for (final (outcome, revokes) in [
+    (FullAppDataClearOutcome.cleared, true),
+    (FullAppDataClearOutcome.localDataClearedSessionCleanupIncomplete, true),
+    (FullAppDataClearOutcome.incomplete, false),
+    (FullAppDataClearOutcome.ownershipYielded, false),
+  ]) {
+    test('a sign-out that ends ${outcome.name} '
+        '${revokes ? 'revokes' : 'keeps'} the browser sign-in refresh '
+        'tokens', () async {
+      final auth = _BrowserSignedInAuthStateManager(outcome);
+      final container = ProviderContainer(
+        overrides: [
+          authStateManagerProvider.overrideWith(() => auth),
+          directConnectionProfilesProvider.overrideWith(
+            _EmptyDirectProfiles.new,
+          ),
+          hermesConfigProvider.overrideWith(_EmptyHermesConfig.new),
+          directLocalDatabasePurgeProvider.overrideWithValue(() async {}),
+          openWebUiDatabaseSweepProvider.overrideWithValue(() async {}),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(authStateManagerProvider.future);
+      await container.read(directConnectionProfilesProvider.future);
+      container.read(hermesConfigProvider);
+
+      await container
+          .read(signOutCoordinatorProvider)
+          .signOut(keepServerDetails: true);
+      await pumpEventQueue();
+
+      check(auth.revoked).deepEquals(revokes ? [_browserSession] : []);
+      // No renewal rotated a refresh token between the read and the wipe,
+      // and renewals run again once it is done.
+      check(auth.clearedWhileHeld).equals(true);
+      var released = false;
+      await auth.renewalsHeldUntil!.then((_) => released = true);
+      check(released).isTrue();
+    });
+  }
+
   test('an incomplete clear leaves the restart marker armed', () async {
     final container = ProviderContainer(
       overrides: [
@@ -328,9 +498,13 @@ void main() {
   test(
     'failed direct-local purge keeps destructive-clear barriers closed',
     () async {
+      final signedOut = <String?>[];
+      final auth = _BrowserSignedInAuthStateManager(
+        FullAppDataClearOutcome.cleared,
+      );
       final container = ProviderContainer(
         overrides: [
-          authStateManagerProvider.overrideWith(_ClearedAuthStateManager.new),
+          authStateManagerProvider.overrideWith(() => auth),
           directConnectionProfilesProvider.overrideWith(
             _EmptyDirectProfiles.new,
           ),
@@ -338,6 +512,7 @@ void main() {
           directLocalDatabasePurgeProvider.overrideWithValue(
             () => Future<void>.error(StateError('delete failed')),
           ),
+          hostSignedOutProvider.overrideWithValue(signedOut.add),
         ],
       );
       addTearDown(container.dispose);
@@ -366,6 +541,11 @@ void main() {
           assistantMessageId: 'assistant',
         ), 'profile'),
       ).throws<StateError>();
+      // Signed out all the same: no account's notifications stay posted, and
+      // the browser sign-in the wipe took is still revoked.
+      check(signedOut).deepEquals([null]);
+      await pumpEventQueue();
+      check(auth.revoked).deepEquals([_browserSession]);
     },
   );
 
@@ -495,6 +675,109 @@ void main() {
     check(
       PreferencesStore.containsKey(PreferenceKeys.pendingAccountDatabaseWipe),
     ).isFalse();
+  });
+
+  group('LibreChat', () {
+    late Directory directory;
+    late _FlakySecureStore secure;
+
+    setUp(() {
+      directory = _tempDatabaseDirectory();
+      secure = _FlakySecureStore();
+    });
+
+    Future<ProviderContainer> signedInContainer(
+      _LibreChatObservingAuth auth,
+    ) async {
+      final container = ProviderContainer(
+        overrides: [
+          authStateManagerProvider.overrideWith(() => auth),
+          directConnectionProfilesProvider.overrideWith(
+            _EmptyDirectProfiles.new,
+          ),
+          hermesConfigProvider.overrideWith(_EmptyHermesConfig.new),
+          directLocalDatabasePurgeProvider.overrideWithValue(() async {}),
+          openWebUiDatabaseSweepProvider.overrideWithValue(() async {}),
+          databaseOpenerProvider.overrideWithValue(
+            _DirectoryDatabaseOpener(directory),
+          ),
+          libreChatRegistryStoreProvider.overrideWithValue(
+            LibreChatRegistryStore(secure),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(authStateManagerProvider.future);
+      await container.read(directConnectionProfilesProvider.future);
+      container.read(hermesConfigProvider);
+      await container
+          .read(libreChatRegistryProvider.notifier)
+          .save(_libreChatAccount, activate: true);
+      return container;
+    }
+
+    File databaseFile(String accountId) => File(
+      p.join(directory.path, '${libreChatDatabaseFileName(accountId)}.sqlite'),
+    )..writeAsStringSync('chats of $accountId');
+
+    test('a full sign-out stops it first and deletes all of it', () async {
+      final auth = _LibreChatObservingAuth(FullAppDataClearOutcome.cleared);
+      final container = await signedInContainer(auth);
+      final saved = databaseFile(_libreChatAccount.id);
+      // One no saved account names any more.
+      final forgotten = databaseFile('librechat:forgotten');
+
+      await container
+          .read(signOutCoordinatorProvider)
+          .signOut(keepServerDetails: false);
+
+      check(auth.activeDuringClear).isNull();
+      check(auth.saveErrorDuringClear).isA<StateError>();
+      check(saved.existsSync()).isFalse();
+      check(forgotten.existsSync()).isFalse();
+      check(
+        (await container.read(libreChatRegistryProvider.future)).accounts,
+      ).isEmpty();
+      await container
+          .read(libreChatRegistryProvider.notifier)
+          .save(_libreChatAccount, activate: true);
+      check(container.read(activeLibreChatAccountProvider)).isNotNull();
+    });
+
+    test('a clear that loses ownership brings it back untouched', () async {
+      final auth = _LibreChatObservingAuth(
+        FullAppDataClearOutcome.ownershipYielded,
+      );
+      final container = await signedInContainer(auth);
+      final saved = databaseFile(_libreChatAccount.id);
+
+      await container
+          .read(signOutCoordinatorProvider)
+          .signOut(keepServerDetails: false);
+
+      check(auth.activeDuringClear).isNull();
+      check(saved.existsSync()).isTrue();
+      check(
+        (await container.read(libreChatRegistryProvider.future)).activeId,
+      ).equals(_libreChatAccount.id);
+    });
+
+    test('an incomplete clear keeps it stopped if cleanup fails', () async {
+      final auth = _LibreChatObservingAuth(FullAppDataClearOutcome.incomplete);
+      final container = await signedInContainer(auth);
+      secure.failDeletes = true;
+
+      await container
+          .read(signOutCoordinatorProvider)
+          .signOut(keepServerDetails: false);
+
+      check(container.read(activeLibreChatAccountProvider)).isNull();
+      await check(
+        container
+            .read(libreChatRegistryProvider.notifier)
+            .save(_libreChatAccount, activate: true),
+      ).throws<StateError>();
+    });
   });
 
   test('direct-local purge reopens an empty on-device chat store', () async {

@@ -6,7 +6,8 @@ import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
@@ -448,6 +449,41 @@ void main() {
             .deepEquals({OutboxKind.requestCompletion.name});
       },
     );
+
+    test('watchChatQueuesWithCompletions returns the live ops of chats with a '
+        'queued completion', () async {
+      final update = await enqueue(kind: OutboxKind.updateChat, chatId: 'c1');
+      final completion = await enqueue(
+        kind: OutboxKind.requestCompletion,
+        chatId: 'c1',
+        payload: const RequestCompletionPayload(
+          assistantMessageId: 'a1',
+          model: 'gpt',
+        ).toJson(),
+      );
+      final otherUpdate = await enqueue(
+        kind: OutboxKind.updateChat,
+        chatId: 'c2',
+      );
+      final otherCompletion = await enqueue(
+        kind: OutboxKind.requestCompletion,
+        chatId: 'c2',
+        payload: const RequestCompletionPayload(
+          assistantMessageId: 'a2',
+          model: 'gpt',
+        ).toJson(),
+      );
+      // No completion waits in c3: its update is not part of any queue.
+      await enqueue(kind: OutboxKind.updateChat, chatId: 'c3');
+      await dao.markParked(otherCompletion, error: 'boom');
+
+      final all = await dao.watchChatQueuesWithCompletions().first;
+      final one = await dao.watchChatQueuesWithCompletions(chatId: 'c1').first;
+
+      check(all.map((op) => op.seq).toList())
+          .deepEquals([update, completion, otherUpdate, otherCompletion]);
+      check(one.map((op) => op.seq).toList()).deepEquals([update, completion]);
+    });
   });
 
   group('coalescing (A3)', () {
@@ -1139,6 +1175,105 @@ void main() {
       check((await db.select(db.outboxOps).get()).single).equals(before);
     });
 
+    test(
+      'freezeAutomaticReasoningEffort freezes automatic into a snapshot',
+      () async {
+        // Issue #779 recovery: a plain re-arm replays the settings snapshot
+        // verbatim, and deleting the saved value would let the admitted
+        // global default ride again for a model that advertises support —
+        // so an explicit automatic is frozen in.
+        final snapshot = OpenWebUiChatSettingsSnapshot(
+          params: <String, dynamic>{
+            'reasoning_effort': 'high',
+            'temperature': 0.5,
+          },
+          reasoningEffort: 'high',
+          baseline: OpenWebUiAdmittedBaseline(
+            globalParams: <String, dynamic>{'reasoning_effort': 'medium'},
+            systemMessage: null,
+          ),
+        );
+        final seq = await enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'c1',
+          payload: <String, dynamic>{
+            'assistantMessageId': 'a',
+            'model': 'm',
+            'toolIds': <String>[],
+            'chatSettings': snapshot.toJson(),
+          },
+        );
+
+        check(
+          await dao.freezeAutomaticReasoningEffortOnCompletion(seq),
+        ).isTrue();
+
+        final row = (await db.select(db.outboxOps).get()).single;
+        final decoded = RequestCompletionPayload.fromJson(
+          jsonDecode(row.payload) as Map<String, dynamic>,
+        );
+        check(decoded.chatSettings?.params['reasoning_effort'])
+            .equals('automatic');
+        check(decoded.chatSettings?.params['temperature']).equals(0.5);
+        check(decoded.chatSettings?.reasoningEffort).isNull();
+        // The admitted baseline stays frozen for everything else it froze.
+        check(decoded.chatSettings?.baseline?.globalParams)
+            .isNotNull()
+            .deepEquals({'reasoning_effort': 'medium'});
+      },
+    );
+
+    test(
+      'freeze seeds a missing snapshot from the chat\'s live params',
+      () async {
+        // A payload without a snapshot replays from the chat's stored
+        // params; the frozen copy keeps those and replaces the effort with
+        // the explicit automatic.
+        await db.into(db.chats).insert(
+          ChatsCompanion.insert(
+            id: 'c1',
+            title: 'c',
+            createdAt: 1,
+            updatedAt: 1,
+            rawExtra: const Value(
+              '{"params":{"temperature":0.5,"reasoning_effort":"high"}}',
+            ),
+            bodySynced: const Value(true),
+          ),
+        );
+        final seq = await enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'c1',
+          payload: {
+            'assistantMessageId': 'a',
+            'model': 'm',
+            'toolIds': <String>[],
+          },
+        );
+
+        check(
+          await dao.freezeAutomaticReasoningEffortOnCompletion(seq),
+        ).isTrue();
+
+        final row = (await db.select(db.outboxOps).get()).single;
+        final decoded = RequestCompletionPayload.fromJson(
+          jsonDecode(row.payload) as Map<String, dynamic>,
+        );
+        check(decoded.chatSettings?.params)
+            .isNotNull()
+            .deepEquals({'temperature': 0.5, 'reasoning_effort': 'automatic'});
+        check(decoded.chatSettings?.reasoningEffort).isNull();
+      },
+    );
+
+    test('freeze refuses ops that are not completions', () async {
+      final seq = await enqueue(kind: OutboxKind.updateChat, chatId: 'c1');
+
+      check(
+        await dao.freezeAutomaticReasoningEffortOnCompletion(seq),
+      ).isFalse();
+    });
+
     test('resetBackoffForPending arms every pending op to now', () async {
       final a = await enqueue(kind: OutboxKind.updateChat, chatId: 'cA');
       final b = await enqueue(kind: OutboxKind.updateChat, chatId: 'cB');
@@ -1441,6 +1576,40 @@ void main() {
     });
   });
 
+  group('watchWaitingToBeSent', () {
+    // Ops held up behind a parked op pile up through a long offline spell;
+    // every change to the outbox reads them again.
+    test('reads the outbox once and one op per queue, however many wait '
+        'behind a parked head', () async {
+      final reads = _ReadCounter();
+      final counted = AppDatabase(NativeDatabase.memory().interceptWith(reads));
+      addTearDown(counted.close);
+      final outbox = counted.outboxDao;
+      Future<int> completion(String answerId) => counted.transaction(
+        () => outbox.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'chat-1',
+          payload: {
+            'assistantMessageId': answerId,
+            'model': 'tide-model',
+            'toolIds': <String>[],
+          },
+        ),
+      );
+      await outbox.markParked(
+        await completion('answer-0'),
+        error: 'not the owner',
+      );
+      for (var i = 1; i <= 50; i++) {
+        await completion('answer-$i');
+      }
+
+      reads.selects = 0;
+      check(await outbox.watchWaitingToBeSent().first).isFalse();
+      check(reads.selects).equals(2);
+    });
+  });
+
   group('watchPendingCount', () {
     test('counts pending + inFlight only', () async {
       check(await dao.watchPendingCount().first).equals(0);
@@ -1456,4 +1625,19 @@ void main() {
       check(await dao.watchPendingCount().first).equals(0);
     });
   });
+}
+
+/// Counts the reads that reach the database.
+class _ReadCounter extends QueryInterceptor {
+  int selects = 0;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    selects += 1;
+    return executor.runSelect(statement, args);
+  }
 }

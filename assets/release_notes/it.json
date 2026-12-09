@@ -224,6 +224,208 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.2.2",
+      "title": "Novità",
+      "intro": "Ciao! Open WebUI 0.12.4 funziona, e puoi condividere le risposte, segnare le chat come non lette e riprodurre i video nella chat con un tocco. La dettatura sul server conserva ogni parola, la condivisione verso Conduit su iOS porta il file vero e, su Android, Indietro torna all'elenco delle chat.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.12.4: l'app funziona senza avviso di compatibilità, e una frase divisa da una pausa in una chiamata in tempo reale riceve una sola risposta. Le cartelle restano aperte o chiuse come le hai lasciate, qui e sul web. Segna una chat come non letta dall'elenco delle chat, e le chat segnate come non lette sul web lo sono anche qui. I filtri che partono attivi nelle nuove chat sono attivi, le immagini degli strumenti MCP si caricano, ogni modello offre il selettore Effort e una funzione può proporre di spostare la chat su un altro modello.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chat: i video mostrano una scheda e si caricano quando tocchi Riproduci. «Condividi…» nel menu ⋯ di una risposta ne condivide il testo, e Copia e Condividi usano entrambi la versione sullo schermo. Su iOS, tenendo premuto un messaggio lungo, Modifica, Copia ed Elimina restano visibili, e un messaggio lungo in un canale non spinge più fuori dallo schermo le risposte del thread.",
+          "icon": "direct"
+        },
+        {
+          "text": "Condivisione e dettatura: su iOS, screenshot, documenti di File e immagini da Safari arrivano come il file vero, e la chat appare anche se le Impostazioni erano aperte. La dettatura sul server conserva tutto quello che hai detto, fino all'ultima parola, anche se tocchi stop in anticipo o parli per più di 90 secondi.",
+          "icon": "polish"
+        },
+        {
+          "text": "Android e account: Indietro torna all'elenco delle chat, e l'assistente apre una nuova chat pronta e continua a funzionare dopo un riavvio. Un server o una connessione Hermes modificati prendono il nome del nuovo indirizzo, e i provider Direct restano a portata di mano accanto a Hermes.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.0",
+      "title": "Novità",
+      "intro": "Ciao! Open WebUI 0.13 e 0.12.5 funzionano: le app MCP si aprono nella chat, i terminali si aggiornano in tempo reale e mostrano le porte nell'app, e le note possono avere più pagine. Ascoltare una risposta apre un lettore che puoi mettere in pausa e far avanzare, le bozze non inviate sopravvivono a un riavvio, e nelle impostazioni Aspetto ti aspetta una nuova barra laterale scorrevole.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.13: l'app funziona senza avviso di compatibilità, e le chat temporanee funzionano e continuano a rispondere dopo una riconnessione. L'app di uno strumento MCP si apre direttamente nella chat e ti chiede conferma prima di ogni strumento che esegue. Le chat in attesa dell'approvazione di uno strumento mostrano una mano alzata nell'elenco delle chat. Attiva e disattiva gli strumenti dell'area di lavoro, e i caricamenti in una base di conoscenza rispettano i limiti dei file del server e dicono perché uno è stato rifiutato; il proprietario di una base può impostare i propri Limiti dei file. I webhook salvati su 0.12 si possono di nuovo modificare.",
+          "icon": "direct"
+        },
+        {
+          "text": "Terminale: con Open WebUI 0.13, file e porte si aggiornano appena cambiano. Una porta si apre in una pagina di Conduit con indietro, avanti, ricarica e Apri nel browser, e i suoi link funzionano. Su iOS, le anteprime passano anche attraverso un proxy di accesso davanti a Open WebUI.",
+          "icon": "direct"
+        },
+        {
+          "text": "Open WebUI 0.12.5: l'app funziona senza avviso di compatibilità. Il modello che scegli in una chat viene salvato con essa, e cambiando modello restano gli strumenti e i filtri che hai attivato o disattivato. Le risposte interrotte da un riavvio del server non risultano più in corso di scrittura. I file che un modello mostra e le immagini che crea tramite la Responses API compaiono nella risposta, e l'utilizzo conta ogni passaggio di una risposta e segnala quando i valori potrebbero essere bassi. Spostare una chat in una cartella ne mantiene la data, e in una chat condivisa Interrompi compare solo per la tua risposta.",
+          "icon": "direct"
+        },
+        {
+          "text": "Note: con Open WebUI 0.12.5 una nota può avere più pagine. Tocca il nome della pagina sotto il titolo, o Pagine nel menu, per cambiarla; le modifiche si salvano nella pagina in cui sei. I file allegati appaiono come schede nel testo, e una nuova registrazione va dove si trova il cursore. Le pagine si aggiungono, rinominano e spostano sul web.",
+          "icon": "direct"
+        },
+        {
+          "text": "Barra laterale scorrevole: attivala nelle impostazioni Aspetto. La chat scorre di lato per mostrare la cronologia, con le schede dei backend in basso accanto a Nuova chat, e Note, Terminale e Canali si aprono al posto della chat con un pulsante Indietro. Su iOS, menu, interruttori, avvisi, banner, selezione del testo e lente d'ingrandimento sono ora quelli di sistema.",
+          "icon": "polish"
+        },
+        {
+          "text": "Ascolto e bozze: Ascolta su una risposta apre un lettore per mettere in pausa, fermare e saltare di 15 secondi indietro o avanti, sia con le voci del server sia con quelle del dispositivo, e l'elenco delle voci si filtra per lingua. Il testo e le registrazioni non inviati restano con ogni chat dopo un riavvio, e una registrazione recuperata si può trascrivere, esportare o eliminare. Su iOS, la schermata di blocco mostra una registrazione in corso con un pulsante Stop.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chat e impostazioni: Genera titolo nel menu di una chat Open WebUI le dà un nome in base alla conversazione. Scegli e ordina le azioni sotto una risposta con Azioni dei messaggi nelle impostazioni Chat. Nelle impostazioni Aspetto puoi nascondere il pulsante Note del campo di scrittura e lo sfondo delle citazioni. Un'icona a forma di nuvola compare quando gli aggiornamenti in tempo reale di una chat si disconnettono, con dettagli e Riprova, e con bozze lunghe i pulsanti del campo di scrittura restano visibili.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.1",
+      "title": "Novità",
+      "intro": "Ciao! LibreChat arriva in beta: accedi, chatta con i suoi modelli e agenti, e tieni la sua cronologia nella scheda Chat. Hermes 0.23 funziona, con Stanze, chat fissate e nascoste, e un pannello Contesto e utilizzo. Open WebUI 0.13.3 offre come modelli gli agenti di programmazione dei suoi terminali, e Computer apre il desktop di un terminale dall'intestazione della chat.",
+      "bullets": [
+        {
+          "text": "LibreChat (Beta): accedi a un server LibreChat con email o LDAP, verifica in due passaggi o Single Sign-On, e passa da LibreChat a Open WebUI e viceversa da Account. Le sue chat riempiono la scheda Chat e restano leggibili offline. Scegli tra le sue specifiche di modello, i suoi agenti e i suoi modelli, allega file, attiva ricerca web, esecuzione del codice, ricerca nei file e server MCP, rispondi alle richieste di approvazione degli strumenti e inserisci i suoi prompt con /. Le risposte proseguono mentre sei in un'altra chat. Funzionano anche i link di condivisione, i rami, Duplica chat, le voci del server e le memorie in Personalizzazione.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes 0.23: le chat tramite Desktop Gateway e server API funzionano, e puoi collegarti al listener Webapp del gateway stesso. Le approvazioni e le domande compaiono di nuovo, e tutte le domande di uno scambio arrivano in un unico modulo. Una chat avviata in un'altra app Hermes offre Continua in una copia, un'esecuzione interrotta da un riavvio riprende, e la risposta a un messaggio che Hermes ha salvato durante il riavvio compare appena è pronta. Conduit chiede il tuo consenso prima che una connessione invii credenziali tramite HTTP non crittografato, e prima di passare a un modello che Hermes vuole farti confermare.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Chat Hermes: fissa, archivia o nascondi una chat, crea un ramo da qualsiasi risposta o annulla l'ultimo scambio. In una chat Desktop Gateway, modifiche e rigenerazioni proseguono nella stessa sessione, con il suo contesto. Contesto e utilizzo mostra quanto è piena la finestra di contesto e i limiti del tuo piano, e compatta la chat. Un chip sopra il campo di scrittura elenca subagenti e processi in esecuzione da orientare, fermare o terminare. Uno scambio non riuscito mostra una scheda che spiega cosa non ha funzionato e propone una soluzione, i file modificati compaiono in una scheda diff, gli strumenti a pagamento mostrano il prezzo, e il piano dell'agente resta sopra il campo di scrittura.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Stanze e attività Hermes: le connessioni Desktop Gateway ricevono le Stanze, chat di gruppo in cui riunire da due a sei dei tuoi bot. Le loro attività pianificate si possono interrompere a metà esecuzione, scegli cosa fare con le Esecuzioni perse, e Consegna a offre app di messaggistica, Chat dei bot e Chat di gruppo. Le attività del server API si possono modificare, e ora vi si applica il livello di ragionamento che scegli. I server MCP del catalogo chiedono le loro chiavi quando li aggiungi, e con più connessioni passi dall'una all'altra dal nome in cima alla barra laterale.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Open WebUI 0.13.2 e 0.13.3: l'app funziona senza avviso di compatibilità. Seleziona un terminale in una chat salvata e i suoi agenti di programmazione, come Codex e Claude Code, compaiono sotto Agenti di programmazione nel selettore dei modelli. Computer, nell'intestazione della chat, apre a schermo intero il Desktop o il Browser del terminale: guarda mentre una risposta è in corso, oppure usa Prendi il controllo per scrivere, cliccare e navigare. Disattivalo in Impostazioni > Chat. I richiami della memoria e gli elenchi di skill che il server nasconde non compaiono più come blocchi degli strumenti.",
+          "icon": "direct"
+        },
+        {
+          "text": "Direct: le chiamate agli strumenti non si fermano più dopo 8 turni. La nuova impostazione Immagini per richiesta (predefinito: 10) e il budget dei documenti ora valgono per singola richiesta, così gli allegati più vecchi vengono esclusi invece di far fallire ogni scambio successivo. Il limite di contesto che scegli per un modello Ollama locale viene inviato a Ollama. I passaggi di ragionamento e degli strumenti restano quando riapri una chat, il riempimento del contesto nell'utilizzo è calcolato correttamente, e i server che inviano campi vuoti non interrompono più lo streaming.",
+          "icon": "direct"
+        },
+        {
+          "text": "iOS: su iOS 26, menu, avvisi, pannelli e campi di ricerca sono quelli di sistema, e le Impostazioni sono raggruppate come nell'app Impostazioni. Voce e lettura ad alta voce fluttuano su isole di vetro: tocca la barra per spostarti in un altro punto, salta di 15 secondi e segui la parola evidenziata. Chat e note sono elencate per data, l'utilizzo di una risposta si apre in un riquadro a comparsa con il riempimento del contesto, l'editor delle note ha una barra degli strumenti in basso, e le pagine delle impostazioni si sfocano sotto la barra mentre scorri.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chat: le chat lunghe scorrono senza che la barra di scorrimento salti, quella di Android si può trascinare, e la chat resta ferma mentre trascini la barra laterale per aprirla. I blocchi di codice mandano a capo le righe lunghe, le colonne delle tabelle si adattano al contenuto, i suggerimenti di follow-up occupano righe intere, e una risposta mostra Sta pensando… con il tempo di attesa. Un'unica velocità ora regola sia le voci cloud sia quelle del dispositivo, l'accesso alla dashboard di Hermes non diventa più vuoto dietro la tastiera, e toccare due volte il profilo non apre più due volte le Impostazioni.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.2",
+      "title": "Novità",
+      "intro": "Ciao! Arrivano le notifiche push: risposte finite, messaggi dei canali e job di Hermes raggiungono il telefono anche con Conduit chiuso, cifrati sul tuo server così che nessuno lungo il percorso possa leggerli. L'accesso unico può usare le passkey tramite il browser di sistema, Open WebUI 0.13.4 funziona, e ogni pagina delle impostazioni ora si apre dentro le Impostazioni.",
+      "bullets": [
+        {
+          "text": "Notifiche push: attivale in Impostazioni > Notifiche > Notifiche push. Su Open WebUI 0.11 o successivo, un admin installa una volta la funzione open source Conduit Push con Configura, oppure puoi usare Chiedi all'admin. Ricevi risposte finite e non riuscite, da Chat avviate in Conduit o da Tutte le mie chat, e messaggi dei canali. Ogni account mostra il suo stato, una correzione con un tocco e una notifica di prova, e Android può usare Google o UnifiedPush. Un tocco apre l'account giusto, e l'opzione Promemoria calendario ti avvisa degli eventi di Open WebUI anche ad app chiusa.",
+          "icon": "direct"
+        },
+        {
+          "text": "Accesso: l'accesso unico a Open WebUI può avvenire nel browser di sistema, così passkey e chiavi di sicurezza funzionano. Configuralo nelle impostazioni avanzate quando aggiungi un server, o dalla pagina del server in Account. Serve Open WebUI 0.8 o successivo e un client che il tuo admin registra per Conduit, e la sessione si rinnova da sola. L'accesso ora dice quando il server non è raggiungibile o impiega troppo, e su Android Conduit si fida di un server il cui certificato viene da un'autorità che hai installato.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: installa il plugin di Conduit con un tocco dalla dashboard di Hermes, o copia il suo comando, per ricevere notifiche push delle tue risposte, e attiva Avvisami su un job pianificato per sapere quando consegna. L'accesso a un Desktop Gateway ti riporta in Conduit e si rinnova da solo. Disattiva Mostra esecuzioni pianificate nelle impostazioni di Hermes per tenere le esecuzioni fuori dall'elenco delle chat. Le foto funzionano subito in una chat nuova, e Annulla l'ultimo scambio, Rigenera e Modifica funzionano dopo Mantieni il modello attuale.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Open WebUI 0.13.4: l'app funziona senza avviso di compatibilità, e le chat non falliscono più con i provider rigidi. Modelli, strumenti e terminali che i tuoi dispositivi offrono tramite Tether sono etichettati, e Connessioni personali dice cosa si è spostato lì. Gli agenti di programmazione mostrano il vero nome del loro modello e tornano a fare domande, i terminali creati per chat o per modello funzionano, e i video generati restano come li ha salvati il server. Le chat fissate e archiviate altrove arrivano in Conduit, e un messaggio inviato mentre è in corso la risposta di un altro dispositivo la aspetta invece di ricevere una risposta vuota.",
+          "icon": "direct"
+        },
+        {
+          "text": "Riavvii del server e offline: se Open WebUI si ferma a metà risposta, la risposta si chiude con il suo testo, Interrompi lo conserva e il server riceve la risposta finita appena torna. Un messaggio inviato nel frattempo appare in coda, Interrompi funziona per gli account standard mentre una risposta aspetta la connessione, e un server sparito viene controllato ogni 30 secondi invece che ogni 2 minuti. I server che consentono solo il polling trasmettono le risposte in diretta. Un messaggio appena inviato non sparisce più, una chat eliminata subito dopo l'invio resta eliminata, e le eliminazioni in blocco sul web arrivano all'app.",
+          "icon": "direct"
+        },
+        {
+          "text": "Impostazioni: ogni pagina ora si apre dentro le Impostazioni, tra cui Area di lavoro, Hermes Agent, Connessioni dirette, Attività pianificate, memoria, webhook e push, e su iOS il calendario. Le Impostazioni su Android hanno le stesse pagine, righe e ordine di iOS. Su iPad e tablet Android, le Impostazioni mostrano l'elenco accanto alla pagina aperta, come l'app Impostazioni dell'iPad. Le schermate che in altre lingue erano ancora in inglese, come Area di lavoro, i server MCP e le impostazioni di Hermes, sono tradotte.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chat: scegli Intera base di conoscenza sotto # per allegare una base intera, e invia un allegato senza scrivere nulla. Su Android le immagini mantengono la qualità invece di diventare JPEG sfocati. Mostra il nome del modello nel campo messaggio, nelle impostazioni Chat, mette il nome del modello nel campo messaggio vuoto. I suggerimenti di follow-up toccati mantengono gli strumenti della chat, una chat salvata con molte immagini si invia senza una lunga attesa, le app MCP appaiono nella chat a piena altezza, e l'audio e il video che uno strumento collega sul tuo server si riproducono nell'app. Le chat dirette con OpenAI possono usare strumenti con un livello di ragionamento.",
+          "icon": "polish"
+        },
+        {
+          "text": "Voce e scorciatoie: le voci del dispositivo su Android parlano alla velocità che scegli, da 0,25× a 2×, senza lunghe pause nella lettura ad alta voce. Su Android una chiamata in vivavoce non si interrompe più da sola e il pulsante dell'altoparlante mostra dove va davvero la chiamata. Su iOS le risposte in chiamata suonano a volume normale, e Conduit non compare più nel menu di chiamata della scheda contatto. Android ha riquadri nelle Impostazioni rapide per una nuova chat e una chiamata vocale, e una tastiera su iPad o iPhone ha ⌘N, ⌘K, ⌘1 a ⌘5, ⌘, ed Esc.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.3",
+      "title": "Novità",
+      "intro": "Ciao! Open WebUI 0.13.5 è supportato, l'elenco delle chat mostra le chat di ogni servizio mentre rispondono, e una chat che hai letto resta letta sugli altri tuoi dispositivi. Le risposte delle connessioni dirette con codice ora scorrono in modo fluido, e arrivano molte piccole correzioni per sincronizzazione, chat e Hermes.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.13.5: l'app funziona senza avviso di compatibilità, e terminali, agenti di programmazione, attività pianificate e la macchina predefinita di un modello continuano a funzionare. Una chat in una cartella legata a una macchina viene eseguita su quella macchina, e la scelta del Terminale lo indica. Le citazioni numerate su tutta la conversazione aprono la fonte giusta, anche una di uno scambio precedente, e un messaggio inviato mentre una risposta è ancora in corso la aspetta invece di avviarne una seconda.",
+          "icon": "direct"
+        },
+        {
+          "text": "Elenco delle chat: le chat a cui rispondono LibreChat, una connessione diretta, un modello Apple o Hermes dentro Open WebUI mostrano che stanno rispondendo, e una chat LibreChat in pausa mostra che aspetta la tua approvazione. La chat sullo schermo resta letta qui e sugli altri tuoi dispositivi, segnare una chat come letta o non letta non torna più indietro per un attimo, rinominare una chat LibreChat non la segna più come non letta, e il contatore dei non letti di un canale continua a salire con le notifiche disattivate.",
+          "icon": "direct"
+        },
+        {
+          "text": "Sincronizzazione: cambiare la password non cancella più le bozze, le note non sincronizzate e le modifiche non ancora inviate di questo dispositivo. Una modifica a una nota fatta proprio mentre la sessione scadeva viene inviata dopo il nuovo accesso, invece di fermare la sincronizzazione di quella nota. Rinominare una chat non viene più annullato da un salvataggio già in viaggio, e gli aggiornamenti in tempo reale tornano dopo un'interruzione di rete senza riavviare l'app. Un messaggio a un servizio disconnesso o non configurato dice cosa fare e conserva la bozza.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chat: Nuova chat non ferma più una risposta che una connessione diretta, un modello Apple o Hermes sta ancora scrivendo, che si completa nella sua chat. Sotto una scheda di Confronta modelli, Rigenera rifà quella colonna con il suo modello. Le chat arrivate da importazioni o da altre app rispondono ai tuoi messaggi e li mostrano subito, una prima domanda eliminata resta eliminata, e annullare l'ultimo scambio di una chat non lascia più lo schermo vuoto. Un modello diretto o Hermes che hai scelto resta scelto quando cambi account Open WebUI.",
+          "icon": "polish"
+        },
+        {
+          "text": "Connessioni dirette: una risposta lunga con codice scorre in modo fluido invece di bloccarsi finché non raddoppia di lunghezza. I modelli che inviano ragionamento strutturato, come Mistral Large 4, non falliscono più, e un errore di validazione del provider dice quale campo ha rifiutato. Nelle chat dirette, Apple e Hermes, ciò che invii lascia subito il campo messaggio.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: le chat mostrano il titolo che dà loro il gateway e seguono una rinomina, e la notifica di una risposta finita usa quel titolo, o il nome del bot in una chat del bot. I file per un modello Hermes vanno solo nelle sue chat, quindi non finiscono mai su un server Open WebUI. Da Hermes 0.23, le chat dei bot attive tornano evidenziate, e se una non si apre, viene detto perché. Su un Desktop Gateway, un prompt con un file mantiene il testo e il chip del file, e annullare l'unico scambio di una chat la svuota.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Lingue e voce: le chiamate agli strumenti nelle risposte e le anteprime dei contenuti web incorporati sono nella tua lingua invece che in inglese. Il rilevamento della voce durante la dettatura e le chiamate vocali lavora molto meno per ogni frame audio, così le chiamate lunghe usano meno memoria.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.4",
+      "title": "Novità",
+      "intro": "Ciao! Open WebUI 0.14.0 è supportato. Eliminare una cartella ora mantiene le chat e le note al suo interno, e uscire da un account non fa più uscire dagli altri. Le chat Hermes lunghe si aprono sui messaggi più recenti, le chiamate vocali hanno un pulsante Smetti di parlare e l'app si avvia più in fretta.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.14.0: l'app funziona senza avviso di compatibilità. Risposte, Interrompi, titoli, tag ed elenchi di attività funzionano con le nuove route del server, le attività pianificate si possono di nuovo creare e modificare, e la risposta di un modello in un canale cresce mentre viene scritta. Le notifiche delle risposte richiedono l'ultima funzione Conduit Push, che le impostazioni push offrono al tuo admin come aggiornamento. I calendari sottoscritti sono di sola lettura, come stabilisce il server.",
+          "icon": "direct"
+        },
+        {
+          "text": "Cartelle e condivisione: eliminare una cartella dalla barra laterale ora mantiene le chat e le note al suo interno, mentre prima venivano eliminate anche sul server. Una chat scritta in una cartella eliminata prima dell'invio arriva al server fuori da ogni cartella. Aperto dalla barra laterale, il foglio di condivisione mostra il link già esistente di una chat, così Copia link non lo aggiorna più senza dirlo. Le chat Open WebUI hanno Duplica chat nei loro menu.",
+          "icon": "direct"
+        },
+        {
+          "text": "Account e memoria: l'uscita cancella prima l'account da questo dispositivo, così cambiare account o aggiungere un server nel frattempo non fa più uscire dagli altri account, e l'account lasciato resta disconnesso. La memoria segue l'impostazione predefinita del server finché non scegli tu, e la pagina Memoria dice quando il server ha disattivato le memorie invece di restare in caricamento. Un account LibreChat mantiene la scheda Chat quando è configurato anche Hermes.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: le chat lunghe si aprono sui messaggi più recenti, con Mostra precedenti per quelli più vecchi, e una chat del bot con un ultimo turno lungo si apre senza una lunga attesa. La ricerca nella scheda Hermes ora trova le chat e dice quando si possono cercare solo i titoli. Una risposta che finisce mentre la sua chat si apre compare invece di Sta pensando… con Interrompi, e un gateway irraggiungibile viene segnalato subito. Una connessione che accede tramite la dashboard può Passare ad Accedi con Hermes senza essere eliminata.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Voce: le chiamate hanno un pulsante Smetti di parlare mentre l'assistente parla, e su Android le chiamate con il riconoscimento vocale del server continuano ad ascoltare dopo il primo turno. L'opzione Interrompi delle chiamate è disattivata con il riconoscimento vocale del server e spiega che richiede il riconoscimento sul dispositivo. Android indica per ogni voce del dispositivo Sul dispositivo o Richiede rete, e una chiamata avvisa quando la modalità Risparmio energetico potrebbe bloccare il riconoscimento vocale.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chat: l'app si avvia più in fretta, e le risposte lunghe richiedono meno elaborazione mentre arrivano e quando finiscono. Un prompt che condividi o invii da Comandi Rapidi va nella nuova chat invece di sostituire la bozza di un'altra chat. Le connessioni dirette aspettano fino a 30 minuti che un modello locale lento inizi a rispondere. Il testo del foglio del ragionamento (Ha pensato per …) si può selezionare e copiare. Su iPhone, il pannello degli allegati è alto quanto la tastiera e le sue righe restano leggibili, e su alcuni iPhone, come il 13 mini, la barra laterale non lascia più uno spazio vuoto accanto al tuo avatar. Su Android, il pulsante del profilo continua ad aprire le Impostazioni.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

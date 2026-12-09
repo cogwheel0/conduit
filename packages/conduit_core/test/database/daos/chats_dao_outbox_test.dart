@@ -48,6 +48,50 @@ void main() {
     await db.chatsDao.upsertServerChat(rows: rows);
   }
 
+  test('a pull of an undated compaction keeps the summary beside an edit '
+      'still to be saved', () async {
+    // Open WebUI writes a compaction's summary without moving the chat's
+    // `updated_at`.
+    await seedServerChat('c1');
+    await db.chatsDao.updateEnvelopeWithOutbox(
+      'c1',
+      title: const Value('Renamed offline'),
+      enqueue: true,
+    );
+    final compacted = ChatBlobMapper.blobToRows(
+      chatId: 'c1',
+      title: 'Title c1',
+      createdAt: 1,
+      updatedAt: 1,
+      blob: <String, dynamic>{
+        'title': 'Title c1',
+        'history': <String, dynamic>{
+          'currentId': 'm1',
+          'messages': <String, dynamic>{
+            'm1': <String, dynamic>{
+              'id': 'm1',
+              'parentId': null,
+              'childrenIds': <String>[],
+              'role': 'user',
+              'content': 'hello',
+              'timestamp': 1,
+              'contextSummary': 'Greetings were exchanged.',
+            },
+          },
+        },
+      },
+    );
+
+    final result = await db.chatsDao.mergeServerChat(server: compacted);
+
+    check(result.outcome).equals(MergeOutcome.noRemoteChange);
+    check((await db.chatsDao.getChat('c1'))!.title).equals('Renamed offline');
+    final stored = (await db.messagesDao.getForChat('c1')).single;
+    check(jsonDecode(stored.payload)['contextSummary'])
+        .equals('Greetings were exchanged.');
+    check(stored.dirty).isFalse();
+  });
+
   ChatRows newLocalRows(String localId) {
     return ChatBlobMapper.blobToRows(
       chatId: localId,
@@ -1660,6 +1704,36 @@ void main() {
     );
 
     test(
+      'cancelling it while it is in flight keeps it, marked stopped, and its '
+      'placeholders, for every later attempt to read',
+      () async {
+        await seedServerChat('c1');
+        await admit();
+        final op = (await db.outboxDao.pendingForChat(
+          'c1',
+        )).singleWhere((op) => op.kind == OutboxKind.requestCompletion.name);
+        await (db.update(db.outboxDao.outboxOps)
+              ..where((t) => t.seq.equals(op.seq)))
+            .write(
+              const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)),
+            );
+
+        final removed = await db.chatsDao.cancelPendingCompletion('c1');
+
+        check(removed).equals(0);
+        final stored = (await db.outboxDao.opBySeq(op.seq))!;
+        check(
+          RequestCompletionPayload.fromJson(
+            jsonDecode(stored.payload) as Map<String, dynamic>,
+          ).stopped,
+        ).isTrue();
+        check(
+          (await db.messagesDao.getForChat('c1')).map((m) => m.id).toSet(),
+        ).deepEquals({'m1', 'u2', ...slotIds});
+      },
+    );
+
+    test(
       'cancelling a damaged snapshot still clears every readable placeholder',
       () async {
         await seedServerChat('c1');
@@ -1787,6 +1861,289 @@ void main() {
       ).deepEquals(['m1']);
       check(await db.outboxDao.pendingForChat('c1')).isEmpty();
       check((await db.chatsDao.getChat('c1'))!.currentMessageId).equals('m1');
+    });
+  });
+
+  group('a turn the server holds behind a running reply', () {
+    // Open WebUI 0.13.4 answers the question later, under new ids, and only
+    // once nothing answers it.
+    /// The chat as the server holds it at [updatedAt], with the question's
+    /// [questionMeta]: its empty answer `a1` is still there.
+    ChatRows heldTurnRows({
+      int updatedAt = 1,
+      Map<String, dynamic>? questionMeta,
+      bool legacyList = false,
+    }) {
+      return ChatBlobMapper.blobToRows(
+        chatId: 'c1',
+        title: 'Pantry',
+        createdAt: 1,
+        updatedAt: updatedAt,
+        blob: <String, dynamic>{
+          'title': 'Pantry',
+          if (legacyList)
+            'messages': <Map<String, dynamic>>[
+              {
+                'id': 'u1',
+                'role': 'user',
+                'content': 'And the pantry?',
+                'childrenIds': <String>['a1'],
+              },
+              {
+                'id': 'a1',
+                'parentId': 'u1',
+                'role': 'assistant',
+                'content': '',
+              },
+            ],
+          'history': <String, dynamic>{
+            'currentId': 'a1',
+            'messages': <String, dynamic>{
+              'b0': <String, dynamic>{
+                'id': 'b0',
+                'parentId': null,
+                'childrenIds': <String>[],
+                'role': 'user',
+                'content': 'Another branch',
+                'timestamp': 1,
+              },
+              'u1': <String, dynamic>{
+                'id': 'u1',
+                'parentId': null,
+                'childrenIds': <String>['a1'],
+                'role': 'user',
+                'content': 'And the pantry?',
+                'timestamp': 2,
+                'meta': ?questionMeta,
+              },
+              'a1': <String, dynamic>{
+                'id': 'a1',
+                'parentId': 'u1',
+                'childrenIds': <String>[],
+                'role': 'assistant',
+                'content': '',
+                'timestamp': 3,
+              },
+            },
+          },
+        },
+      );
+    }
+
+    Future<void> seedHeldTurn() =>
+        db.chatsDao.upsertServerChat(rows: heldTurnRows());
+
+    test('an empty answer the server kept is deleted there later', () async {
+      await seedHeldTurn();
+
+      await db.chatsDao.settleHeldTurn(
+        'c1',
+        questionId: 'u1',
+        assistantMessageIds: ['a1'],
+        unsentServerDeletes: ['a1'],
+      );
+
+      check(await db.messagesDao.getMessage('c1', 'a1')).isNull();
+      final question = jsonDecode(
+        (await db.messagesDao.getMessage('c1', 'u1'))!.payload,
+      );
+      check(question['meta']).isA<Map>().deepEquals({'status': 'pending'});
+      check(question['childrenIds']).isA<List>().isEmpty();
+      final chat = (await db.chatsDao.getChat('c1'))!;
+      check(chat.currentMessageId).equals('u1');
+      check(chat.dirty).isFalse();
+      final op = (await db.outboxDao.pendingForChat('c1')).single;
+      check(op.kind).equals(OutboxKind.deleteMessages.name);
+      check(jsonDecode(op.payload)).isA<Map>().deepEquals({
+        kDeleteMessagesIdsKey: ['a1'],
+      });
+    });
+
+    test('its record keeps the earlier holds its retry takes for no '
+        'answer', () async {
+      await seedHeldTurn();
+      await db.outboxDao.enqueue(
+        kind: OutboxKind.requestCompletion,
+        chatId: 'c1',
+        payload: const RequestCompletionPayload(
+          assistantMessageId: 'a1',
+          model: 'model-1',
+        ).toJson(),
+      );
+
+      await db.chatsDao.recordHeldTurn(
+        'c1',
+        questionId: 'u1',
+        assistantMessageIds: ['a1'],
+        earlierHoldIds: ['a0', 'a1'],
+      );
+
+      final op = (await db.outboxDao.pendingForChat('c1'))
+          .firstWhere((op) => op.kind == OutboxKind.requestCompletion.name);
+      check(RequestCompletionPayload.fromJson(jsonDecode(op.payload)))
+        ..has((p) => p.held, 'held').isTrue()
+        ..has((p) => p.heldQuestionId, 'heldQuestionId').equals('u1')
+        ..has((p) => p.heldEarlierIds, 'heldEarlierIds').deepEquals(['a0']);
+    });
+
+    // A push sends the chat's legacy top-level message list as it is
+    // stored, once no delete is left to say the empty answer is gone.
+    for (final (label, remove) in <(String, Future<void> Function())>[
+      (
+        'its settle',
+        () => db.chatsDao.settleHeldTurn(
+          'c1',
+          questionId: 'u1',
+          assistantMessageIds: ['a1'],
+        ),
+      ),
+      ('a Stop', () => db.chatsDao.cancelPendingCompletion('c1')),
+      (
+        'dismissing its parked turn',
+        () =>
+            db.chatsDao.cancelQueuedCompletion('c1', assistantMessageId: 'a1'),
+      ),
+    ]) {
+      test('the stored legacy message list loses it with $label', () async {
+        await db.chatsDao.upsertServerChat(
+          rows: heldTurnRows(legacyList: true),
+        );
+        final seq = await db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'c1',
+          payload: const RequestCompletionPayload(
+            assistantMessageId: 'a1',
+            model: 'model-1',
+          ).toJson(),
+        );
+        if (label.startsWith('dismissing')) {
+          await db.outboxDao.markParked(seq, error: 'refused');
+        }
+
+        await remove();
+
+        final pushed = ChatBlobMapper.rowsToBlob(
+          chatRowsFromDb(
+            (await db.chatsDao.getChat('c1'))!,
+            await db.messagesDao.getForChat('c1'),
+          ),
+        );
+        check(pushed['messages']).isA<List>().deepEquals([
+          {
+            'id': 'u1',
+            'role': 'user',
+            'content': 'And the pantry?',
+            'childrenIds': <String>[],
+          },
+        ]);
+      });
+    }
+
+    test('a branch picked while it settles stays picked', () async {
+      await seedHeldTurn();
+      await (db.update(db.chats)..where((t) => t.id.equals('c1'))).write(
+        const ChatsCompanion(currentMessageId: Value('b0')),
+      );
+
+      await db.chatsDao.settleHeldTurn(
+        'c1',
+        questionId: 'u1',
+        assistantMessageIds: ['a1'],
+      );
+
+      check((await db.chatsDao.getChat('c1'))!.currentMessageId).equals('b0');
+      check(await db.outboxDao.pendingForChat('c1')).isEmpty();
+    });
+
+    for (final (label, leftOut) in <(String, Future<void> Function())>[
+      (
+        'held',
+        () => db.chatsDao.recordHeldTurn(
+          'c1',
+          questionId: 'u1',
+          assistantMessageIds: ['a1'],
+        ),
+      ),
+      (
+        'whose delete waits',
+        () => db.outboxDao.enqueue(
+          kind: OutboxKind.deleteMessages,
+          chatId: 'c1',
+          payload: {
+            kDeleteMessagesIdsKey: ['a1'],
+          },
+        ),
+      ),
+    ]) {
+      test('a pull of a copy with no history while the request is out leaves '
+          'an answer $label out', () async {
+        await seedHeldTurn();
+        final seq = await db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'c1',
+          payload: const RequestCompletionPayload(
+            assistantMessageId: 'a1',
+            model: 'model-1',
+          ).toJson(),
+        );
+        await (db.update(db.outboxOps)..where((t) => t.seq.equals(seq))).write(
+          const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)),
+        );
+        await leftOut();
+
+        await db.chatsDao.mergeServerChat(
+          server: ChatBlobMapper.blobToRows(
+            chatId: 'c1',
+            title: 'Pantry',
+            createdAt: 1,
+            updatedAt: 2,
+            blob: <String, dynamic>{
+              'title': 'Pantry',
+              'messages': <Map<String, dynamic>>[
+                {'id': 'u1', 'role': 'user', 'content': 'And the pantry?'},
+              ],
+            },
+          ),
+        );
+
+        check(await db.messagesDao.getMessage('c1', 'a1')).isNull();
+      });
+    }
+
+    test('a pull while its delete waits does not bring the empty answer '
+        'back', () async {
+      await seedHeldTurn();
+      await db.chatsDao.settleHeldTurn(
+        'c1',
+        questionId: 'u1',
+        assistantMessageIds: ['a1'],
+        unsentServerDeletes: ['a1'],
+      );
+
+      // The server's copy, newer, still has the answer: the delete has not
+      // landed. The question is held there.
+      await db.chatsDao.mergeServerChat(
+        server: heldTurnRows(
+          updatedAt: 2,
+          questionMeta: <String, dynamic>{'status': 'pending'},
+        ),
+      );
+
+      check(await db.messagesDao.getMessage('c1', 'a1')).isNull();
+      final question = jsonDecode(
+        (await db.messagesDao.getMessage('c1', 'u1'))!.payload,
+      );
+      check(question['childrenIds']).isA<List>().isEmpty();
+      final chat = (await db.chatsDao.getChat('c1'))!;
+      check(chat.currentMessageId).equals('u1');
+      check(chat.serverUpdatedAt).equals(2);
+      final conversation = assembleConversation(
+        chat,
+        await db.messagesDao.getForChat('c1'),
+      );
+      check(conversation.messages.last)
+        ..has((m) => m.id, 'id').equals('u1')
+        ..has((m) => m.isHeldByServer, 'held').isTrue();
     });
   });
 }

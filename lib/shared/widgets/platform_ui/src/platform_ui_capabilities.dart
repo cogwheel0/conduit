@@ -13,6 +13,7 @@ abstract final class PlatformUiCapabilities {
 
   static Future<void>? _initialization;
   static bool _isIOSAppOnMac = false;
+  static double? _displayCornerRadius;
 
   @visibleForTesting
   static TargetPlatform? debugPlatformOverride;
@@ -26,6 +27,9 @@ abstract final class PlatformUiCapabilities {
   @visibleForTesting
   static bool? debugIOSAppOnMacOverride;
 
+  @visibleForTesting
+  static double? debugDisplayCornerRadiusOverride;
+
   static TargetPlatform get platform =>
       debugPlatformOverride ?? defaultTargetPlatform;
 
@@ -35,20 +39,45 @@ abstract final class PlatformUiCapabilities {
   static bool get isIOSAppOnMac =>
       isIOS && (debugIOSAppOnMacOverride ?? _isIOSAppOnMac);
 
+  /// Radius of the screen's rounded corners in logical pixels: 0 for a
+  /// square screen, and null when the system does not say.
+  static double? get displayCornerRadius =>
+      debugDisplayCornerRadiusOverride ?? _displayCornerRadius;
+
   static Future<void> initialize() =>
       _initialization ??= _initializePlatformEnvironment();
 
   static Future<void> _initializePlatformEnvironment() async {
-    if (!isIOS) return;
-    try {
-      _isIOSAppOnMac =
-          await _platformEnvironmentChannel.invokeMethod<bool>(
-            'isIOSAppOnMac',
-          ) ??
-          false;
-    } catch (_) {
-      _isIOSAppOnMac = false;
+    if (!isIOS && !isAndroid) return;
+    Future<bool> readIsIOSAppOnMac() async {
+      if (!isIOS) return false;
+      try {
+        return await _platformEnvironmentChannel.invokeMethod<bool>(
+              'isIOSAppOnMac',
+            ) ??
+            false;
+      } catch (_) {
+        return false;
+      }
     }
+
+    Future<double?> readDisplayCornerRadius() async {
+      try {
+        final radius = await _platformEnvironmentChannel.invokeMethod<double>(
+          'displayCornerRadius',
+        );
+        return radius != null && radius.isFinite && radius >= 0 ? radius : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final (iosAppOnMac, cornerRadius) = await (
+      readIsIOSAppOnMac(),
+      readDisplayCornerRadius(),
+    ).wait;
+    _isIOSAppOnMac = iosAppOnMac;
+    _displayCornerRadius = cornerRadius;
   }
 
   static int get iOSMajorVersion {
@@ -92,7 +121,9 @@ abstract final class PlatformUiCapabilities {
     debugIOSMajorVersionOverride = null;
     debugNativeIOS26Override = null;
     debugIOSAppOnMacOverride = null;
+    debugDisplayCornerRadiusOverride = null;
     _isIOSAppOnMac = false;
+    _displayCornerRadius = null;
     _initialization = null;
   }
 }

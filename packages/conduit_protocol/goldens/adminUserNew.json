@@ -1,0 +1,7 @@
+{
+  "accountId": "account-1",
+  "name": "Wren Abernathy",
+  "email": "wren.abernathy@example.test",
+  "password": "harbour-lantern-42",
+  "role": "user"
+}

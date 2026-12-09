@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/voice/voice_session.dart';
 
 import 'bridge_call_host.dart';
@@ -93,6 +94,12 @@ final class BridgeCallEngine implements RealtimeCallEngine {
   final _animationCalls = <String>{};
   final _responses = <String, _Response>{};
   final _inputs = <String, _Input>{};
+
+  /// When each segment of speech began, as a count, until it is transcribed:
+  /// transcripts can arrive out of that order.
+  final _spokenAt = <String, int>{};
+  var _spoken = 0;
+
   final _calls = <String, _Turn>{};
   _Turn? _pending;
 
@@ -239,11 +246,22 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       return;
     }
     if (command['type'] == 'bridge.respond' && command.containsKey('item_id')) {
+      // The newest reply hears every transcript, so older unsent ones are
+      // redundant, as in the web client: a sentence a short pause split in
+      // two is answered once. The words they held are saved with this one,
+      // in the order they were said.
+      final input = _inputs[command['item_id']];
+      if (input != null) {
+        for (final queued in _commands) {
+          if (_inputs[queued['item_id']] case final earlier?) {
+            input.takeOver(earlier);
+          }
+        }
+      }
       // Answering the user comes before speaking statuses and results.
-      final index = _commands.indexWhere(
-        (queued) => !queued.containsKey('item_id'),
-      );
-      _commands.insert(index < 0 ? _commands.length : index, command);
+      _commands
+        ..removeWhere((queued) => queued.containsKey('item_id'))
+        ..insert(0, command);
     } else {
       _commands.add(command);
     }
@@ -316,6 +334,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       case 'input_audio_buffer.speech_started':
         if (_state.muted) return;
         _receivingSpeech = _string(event['item_id']);
+        _spokenAt.putIfAbsent(_receivingSpeech, () => _spoken++);
         _update(_state.copyWith(userSpeaking: true));
         // Detected speech may be only noise: hold the voice, and stop it
         // once the words are transcribed.
@@ -398,6 +417,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       _update(_state.copyWith(userSpeaking: false));
     }
     if (_inputs.containsKey(itemId)) return;
+    final spokenAt = _spokenAt.remove(itemId) ?? _spoken++;
     final failed =
         event['type'] == 'conversation.item.input_audio_transcription.failed';
     final transcript = event['transcript'];
@@ -412,7 +432,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       _flush();
       return;
     }
-    _inputs[itemId] = _Input(itemId, text);
+    _inputs[itemId] = _Input(itemId, text, spokenAt);
     _update(_state.copyWith(userCaption: text));
     _enqueue(BridgeCommands.respondToInput(itemId));
   }
@@ -857,8 +877,20 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         outputLevel: 0,
       ),
     );
-    await _transport.close();
-    await _audio.stop();
+    // Ending is started from listeners and timers that drop its future, so
+    // a transport or host port that fails to close is logged here, and the
+    // call still ends.
+    try {
+      await _transport.close();
+      await _audio.stop();
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'close-failed',
+        scope: 'realtime/bridge',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
     await _writes.timeout(const Duration(seconds: 10), onTimeout: () {});
     await _states.close();
   }
@@ -903,10 +935,27 @@ final class _Response {
 
 /// The user's transcribed words.
 final class _Input {
-  _Input(this.itemId, this.text);
+  _Input(this.itemId, String text, int spokenAt)
+    : _segments = [(spokenAt: spokenAt, text: text)];
 
   final String itemId;
-  final String text;
+
+  /// Each segment's words with when it began (see
+  /// [BridgeCallEngine._spokenAt]), in that order: this input's own, and
+  /// those of earlier inputs the reply to this one also answers. They stay
+  /// apart so that segments taken on later still fall into place.
+  final List<({int spokenAt, String text})> _segments;
+
+  /// What was said, in the order it was said.
+  String get text => [for (final segment in _segments) segment.text].join(' ');
+
+  /// Takes on the words of [earlier], which is not answered on its own: the
+  /// reply to this input answers them too.
+  void takeOver(_Input earlier) {
+    _segments
+      ..addAll(earlier._segments)
+      ..sort((a, b) => a.spokenAt.compareTo(b.spokenAt));
+  }
 
   /// Saved into the chat, or handed to it as a turn.
   var persisted = false;

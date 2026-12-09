@@ -7,15 +7,23 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
+import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -86,7 +94,87 @@ final class _RecordingHermesApi extends HermesApiService {
     String runId, {
     String? sessionId,
     CancelToken? cancelToken,
+    int? lastEventId,
+    void Function(int seq)? onSequence,
   }) => Stream<HermesRunEvent>.value(const HermesRunDone());
+}
+
+/// A REST copy whose first attachment starts a Responses chain: Hermes
+/// answers it in a new session holding only that turn.
+final class _ChainingHermesApi extends HermesApiService {
+  final List<String?> previousResponseIds = [];
+  final List<String> deletedSessions = [];
+
+  /// When set, reading the copy's own turns fails.
+  bool failReads = false;
+
+  /// The copy's own turns, when not the default two.
+  List<Map<String, dynamic>>? ownTurns;
+
+  _ChainingHermesApi()
+    : super(
+        config: const HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example',
+          apiKey: 'key',
+        ),
+        dio: Dio(),
+      );
+
+  @override
+  Future<HermesResponseStream> streamResponseWithReasoning(
+    HermesChatInput input, {
+    String? instructions,
+    String? sessionId,
+    String? conversation,
+    String? previousResponseId,
+    List<Map<String, dynamic>>? conversationHistory,
+    String? reasoningEffort,
+    CancelToken? cancelToken,
+  }) async {
+    previousResponseIds.add(previousResponseId);
+    return HermesResponseStream(
+      events: Stream<HermesRunEvent>.value(const HermesRunDone()),
+      sessionId: 'chain-2',
+    );
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getSessionMessages(
+    String id, {
+    CancelToken? cancelToken,
+  }) async => failReads
+      ? throw StateError('unreachable')
+      : id == 'copy-1'
+      ? ownTurns ??
+            const [
+              {'id': 'own-1', 'role': 'user', 'content': 'Which shelf?'},
+              {'id': 'own-2', 'role': 'assistant', 'content': 'The top one.'},
+            ]
+      : const [];
+
+  @override
+  Future<void> deleteSession(String id, {CancelToken? cancelToken}) async {
+    deletedSessions.add(id);
+  }
+}
+
+/// Hands each chat deleted on the server to [onDelete].
+final class _DeletingApi extends ApiService {
+  _DeletingApi(this.onDelete)
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'server',
+          name: 'Server',
+          url: 'https://owui.example',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  final void Function(String id) onDelete;
+
+  @override
+  Future<void> deleteConversation(String id) async => onDelete(id);
 }
 
 ChatMessage _assistant(
@@ -119,7 +207,10 @@ Conversation _openWebUiConversation(
   ChatStorageKind.openWebUi,
 );
 
-ProviderContainer _container(_RecordingHermesApi service) => ProviderContainer(
+ProviderContainer _container(
+  _RecordingHermesApi service, {
+  ApiService? api,
+}) => ProviderContainer(
   overrides: [
     openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
     appDatabaseProvider.overrideWith((ref) {
@@ -127,7 +218,7 @@ ProviderContainer _container(_RecordingHermesApi service) => ProviderContainer(
       ref.onDispose(() => unawaited(database.close()));
       return database;
     }),
-    apiServiceProvider.overrideWithValue(null),
+    apiServiceProvider.overrideWithValue(api),
     socketServiceProvider.overrideWithValue(null),
     hermesConfigProvider.overrideWith(_FixedHermesConfig.new),
     hermesApiServiceProvider.overrideWithValue(service),
@@ -179,6 +270,233 @@ void main() {
     HermesLocalDocumentTrustStore.debugResetRuntimeState();
     HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
     PreferencesStore.debugReset();
+  });
+
+  ProviderContainer copyContainer(
+    _ChainingHermesApi service,
+    HermesCopiedHistoryStore copiedHistory,
+  ) {
+    final container = ProviderContainer(
+      overrides: [
+        openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
+        appDatabaseProvider.overrideWith((ref) {
+          final database = AppDatabase(NativeDatabase.memory());
+          ref.onDispose(() => unawaited(database.close()));
+          return database;
+        }),
+        apiServiceProvider.overrideWithValue(null),
+        socketServiceProvider.overrideWithValue(null),
+        hermesConfigProvider.overrideWith(_FixedHermesConfig.new),
+        hermesApiServiceProvider.overrideWithValue(service),
+        hermesCopiedHistoryStoreProvider.overrideWithValue(copiedHistory),
+      ],
+    );
+    addTearDown(container.dispose);
+    return container;
+  }
+
+  /// A copy with its earlier messages saved, open in the chat, and a turn
+  /// that moves it to a new Responses chain; answers its placeholder.
+  /// [earlier] is a reply already in the chat, which the turn chains from.
+  Future<ChatMessage> runCopyTurn(
+    _ChainingHermesApi service,
+    HermesCopiedHistoryStore copiedHistory,
+    ProviderContainer container, {
+    ChatMessage? earlier,
+    Future<void> Function()? beforeTurn,
+  }) async {
+    await copiedHistory.save(
+      connectionIdentity: _connectionIdentity(container),
+      sessionId: 'copy-1',
+      messages: const [
+        {'id': 'earlier-1', 'role': 'user', 'content': 'Sort the books.'},
+      ],
+    );
+    final placeholder = _assistant(
+      'placeholder',
+      streaming: true,
+      metadata: const <String, dynamic>{'transport': kHermesTransport},
+    );
+    final shown = <ChatMessage>[?earlier, placeholder];
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_copy-1',
+              title: 'Copy',
+              createdAt: DateTime.utc(2026, 7, 14),
+              updatedAt: DateTime.utc(2026, 7, 14),
+              messages: shown,
+              metadata: const <String, dynamic>{
+                'backend': 'hermes',
+                'hermesSessionId': 'copy-1',
+              },
+            ),
+          ),
+        );
+    container.read(chatMessagesProvider.notifier).setMessages(shown);
+    await beforeTurn?.call();
+    await dispatchHermesRunFromChatForTest(
+      container,
+      assistantMessageId: placeholder.id,
+      assistantSeed: placeholder,
+      input: 'Here is the shelf photo.',
+      existingMessages: <ChatMessage>[?earlier],
+      responseInput: HermesChatInput.text('Here is the shelf photo.'),
+      // A first turn replays no history; a later one chains from [earlier].
+      responseHistory: earlier == null ? const <Map<String, dynamic>>[] : null,
+    );
+    for (var i = 0; i < 20; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    return container.read(chatMessagesProvider).last;
+  }
+
+  test('a copy moved to a Responses chain keeps earlier messages', () async {
+    final service = _ChainingHermesApi();
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final copiedHistory = HermesCopiedHistoryStore(database);
+    final container = copyContainer(service, copiedHistory);
+
+    await runCopyTurn(service, copiedHistory, container);
+
+    final carried = await copiedHistory.load(
+      connectionIdentity: _connectionIdentity(container),
+      sessionId: 'chain-2',
+    );
+    check(
+      carried?.map((message) => message['content']).toList(),
+    ).isNotNull().deepEquals([
+      'Sort the books.',
+      'Which shelf?',
+      'The top one.',
+    ]);
+  });
+
+  // When the copy's own turns could not be read, nothing was carried, and
+  // the new session lost the earlier messages too.
+  test('a copy whose own turns cannot be read still carries the earlier '
+      'ones', () async {
+    final service = _ChainingHermesApi()..failReads = true;
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final copiedHistory = HermesCopiedHistoryStore(database);
+    final container = copyContainer(service, copiedHistory);
+
+    await runCopyTurn(service, copiedHistory, container);
+
+    final carried = await copiedHistory.load(
+      connectionIdentity: _connectionIdentity(container),
+      sessionId: 'chain-2',
+    );
+    check(
+      carried?.map((message) => message['content']).toList(),
+    ).isNotNull().deepEquals(['Sort the books.']);
+  });
+
+  // A carry that could not be saved was only logged: the chat moved to the
+  // new session, which reopened without the copy's earlier messages.
+  test('a copy whose earlier messages cannot follow it stays where they are',
+      () async {
+    final service = _ChainingHermesApi();
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final copiedHistory = HermesCopiedHistoryStore(database);
+    final container = copyContainer(service, copiedHistory);
+
+    final reply = await runCopyTurn(
+      service,
+      copiedHistory,
+      container,
+      // Saving them for the new session is the step that fails.
+      beforeTurn: () => database.customStatement(
+        'CREATE TRIGGER refuse_new_copy BEFORE INSERT ON app_cache '
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      ),
+    );
+
+    check(reply.error).isNotNull();
+    check(service.deletedSessions).deepEquals(['chain-2']);
+    check(
+      container.read(activeConversationProvider)?.metadata['hermesSessionId'],
+    ).equals('copy-1');
+    check(
+      await copiedHistory.load(
+        connectionIdentity: _connectionIdentity(container),
+        sessionId: 'copy-1',
+      ),
+    ).isNotNull();
+  });
+
+  // A copy's own message over the bound left nothing to keep, and the new
+  // session reopened without even the earlier messages.
+  test('a copy whose own turns are too large still carries the earlier ones',
+      () async {
+    final service = _ChainingHermesApi()
+      ..ownTurns = [
+        {'id': 'own-1', 'role': 'user', 'content': 'Which shelf?'},
+        {
+          'id': 'own-2',
+          'role': 'assistant',
+          'content': 'x' * (HermesCopiedHistoryStore.maxCopyBytes + 1),
+        },
+      ];
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final copiedHistory = HermesCopiedHistoryStore(database);
+    final container = copyContainer(service, copiedHistory);
+
+    final reply = await runCopyTurn(service, copiedHistory, container);
+
+    check(reply.error).isNull();
+    final carried = await copiedHistory.load(
+      connectionIdentity: _connectionIdentity(container),
+      sessionId: 'chain-2',
+    );
+    check(
+      carried?.map((message) => message['content']).toList(),
+    ).isNotNull().deepEquals(['Sort the books.']);
+  });
+
+  // A chained turn Hermes moved to another session (its own was deleted, or
+  // compressed) left the copy's earlier messages under the old session.
+  test('a copy whose chain Hermes moved keeps earlier messages', () async {
+    final service = _ChainingHermesApi();
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final copiedHistory = HermesCopiedHistoryStore(database);
+    final container = copyContainer(service, copiedHistory);
+
+    await runCopyTurn(
+      service,
+      copiedHistory,
+      container,
+      earlier: _assistant(
+        'earlier-assistant',
+        content: 'The top one.',
+        metadata: const <String, dynamic>{
+          'transport': kHermesTransport,
+          'hermesTransportMode': kHermesResponsesMode,
+          'hermesResponseId': 'resp-earlier',
+          'hermesSessionId': 'copy-1',
+        },
+      ),
+    );
+
+    check(service.previousResponseIds).deepEquals(<String?>['resp-earlier']);
+    final carried = await copiedHistory.load(
+      connectionIdentity: _connectionIdentity(container),
+      sessionId: 'chain-2',
+    );
+    check(
+      carried?.map((message) => message['content']).toList(),
+    ).isNotNull().deepEquals([
+      'Sort the books.',
+      'Which shelf?',
+      'The top one.',
+    ]);
   });
 
   test(
@@ -259,6 +577,92 @@ void main() {
     },
   );
 
+  // A reopened mixed chat finds its session by the stored binding, never by
+  // the reply's server-held metadata alone.
+  test('a reopened mixed chat names only its locally bound session', () async {
+    final service = _RecordingHermesApi();
+    final container = _container(service);
+    addTearDown(container.dispose);
+    ChatMessage reply(String id, String session) => _assistant(
+      id,
+      content: 'prior answer',
+      metadata: <String, dynamic>{
+        'hermesSessionId': session,
+        kHermesConnectionIdentityMetadataKey: _connectionIdentity(container),
+        'hermesRunId': 'run-$id',
+      },
+    );
+    final trusted = reply('trusted-assistant', 'trusted-session');
+    final conversation = _openWebUiConversation('trusted-chat', <ChatMessage>[
+      trusted,
+    ]);
+    await rememberMixedHermesMessageProvenanceForTest(
+      container,
+      conversation: conversation,
+      assistantMessage: trusted,
+    );
+    container.read(activeConversationProvider.notifier).set(conversation);
+    container.read(chatMessagesProvider.notifier).setMessages(<ChatMessage>[
+      trusted,
+    ]);
+
+    check(
+      container.read(hermesTrustedMixedSessionProvider),
+    ).equals('trusted-session');
+
+    // A reply the server wrote, naming another session.
+    container.read(chatMessagesProvider.notifier).setMessages(<ChatMessage>[
+      trusted,
+      reply('forged-assistant', 'forged-session'),
+    ]);
+    check(container.read(hermesTrustedMixedSessionProvider)).isNull();
+  });
+
+  test('deleting a mixed chat forgets its bound session before the server '
+      'delete', () async {
+    final deletes = <String>[];
+    late final ProviderContainer container;
+    String? trustedSession() {
+      container.invalidate(hermesTrustedMixedSessionProvider);
+      return container.read(hermesTrustedMixedSessionProvider);
+    }
+
+    container = _container(
+      _RecordingHermesApi(),
+      api: _DeletingApi(
+        (id) => deletes.add('$id, trusted ${trustedSession()}'),
+      ),
+    );
+    addTearDown(container.dispose);
+    final bound = _assistant(
+      'bound-assistant',
+      content: 'prior answer',
+      metadata: <String, dynamic>{
+        'hermesSessionId': 'bound-session',
+        kHermesConnectionIdentityMetadataKey: _connectionIdentity(container),
+        'hermesRunId': 'bound-run',
+      },
+    );
+    final conversation = _openWebUiConversation('bound-chat', <ChatMessage>[
+      bound,
+    ]);
+    await rememberMixedHermesMessageProvenanceForTest(
+      container,
+      conversation: conversation,
+      assistantMessage: bound,
+    );
+    container.read(activeConversationProvider.notifier).set(conversation);
+    container.read(chatMessagesProvider.notifier).setMessages(<ChatMessage>[
+      bound,
+    ]);
+    check(trustedSession()).equals('bound-session');
+
+    // Named by id alone, as the Mac asks for it.
+    await deleteConversation(container, 'bound-chat');
+
+    check(deletes).deepEquals(<String>['bound-chat, trusted null']);
+  });
+
   test('copied proven metadata is not reusable in another OWUI chat', () async {
     final service = _RecordingHermesApi();
     final container = _container(service);
@@ -310,6 +714,8 @@ void main() {
     bind({
       required bool accept,
       required String connectionIdentity,
+      bool activeAnswers = true,
+      bool otherAnswers = false,
     }) async {
       final asked = <String>[];
       late _SwitchableHermesConfig config;
@@ -338,7 +744,13 @@ void main() {
             asked.add(name);
             return accept;
           }),
-          hermesApiServiceProvider.overrideWithValue(service),
+          // Switched to the other saved connection, that one answers when
+          // [otherAnswers]; until then, the active one when [activeAnswers].
+          hermesApiServiceProvider.overrideWith(
+            (ref) => (ref.watch(_switchedProvider) ? otherAnswers : activeAnswers)
+                ? service
+                : null,
+          ),
           selectedModelProvider.overrideWith(_SelectedHermesModel.new),
           reviewerModeProvider.overrideWithValue(false),
           webSearchEnabledProvider.overrideWith(_NoWebSearch.new),
@@ -347,6 +759,8 @@ void main() {
         ],
       );
       container.read(hermesConfigProvider);
+      config.onSwitch ??= () =>
+          container.read(_switchedProvider.notifier).state = true;
       final history = _assistant(
         'bound-assistant',
         metadata: <String, dynamic>{
@@ -412,6 +826,166 @@ void main() {
       check(bound.service.sessionIds).isEmpty();
     });
 
+    // The saved connection that owns the chat's session may answer where the
+    // active one cannot: the switch is offered before the send is refused.
+    test('a send is offered the switch though the active connection cannot '
+        'answer', () async {
+      final bound = await bind(
+        accept: true,
+        connectionIdentity: otherIdentity,
+        activeAnswers: false,
+      );
+      addTearDown(bound.container.dispose);
+
+      try {
+        await durableSend(bound.container, 'for the bound chat', null);
+      } on Object {
+        // What the send meets after the switch is not this test's question.
+      }
+
+      check(bound.asked).deepEquals(<String>['Other agent']);
+      check(bound.config.switchedTo).deepEquals(<String>[otherId]);
+    });
+
+    // Declined, the send stays on the active connection: one that cannot
+    // answer refuses it before anything is written.
+    test('a declined switch on a connection that cannot answer writes '
+        'nothing', () async {
+      final bound = await bind(
+        accept: false,
+        connectionIdentity: otherIdentity,
+        activeAnswers: false,
+      );
+      addTearDown(bound.container.dispose);
+      final before = bound.container.read(chatMessagesProvider);
+
+      await check(
+        durableSend(bound.container, 'for the bound chat', null),
+      ).throws<ChatBackendNotReadyException>();
+
+      check(bound.asked).deepEquals(<String>['Other agent']);
+      check(bound.config.switchedTo).isEmpty();
+      check(bound.container.read(chatMessagesProvider)).deepEquals(before);
+    });
+
+    // A regenerate in an Open WebUI chat runs through that chat, whatever
+    // the composer holds: it is offered no Hermes connection, and is asked
+    // of the chat's server.
+    test('a regenerate is asked of the chat\'s own server', () async {
+      final bound = await bind(
+        accept: true,
+        connectionIdentity: otherIdentity,
+        activeAnswers: false,
+      );
+      addTearDown(bound.container.dispose);
+      final shown = [
+        ChatMessage(
+          id: 'bound-question',
+          role: 'user',
+          content: 'Count the herons',
+          timestamp: DateTime.utc(2026, 11, 2),
+        ),
+        ...bound.container.read(chatMessagesProvider),
+      ];
+      bound.container.read(chatMessagesProvider.notifier).setMessages(shown);
+
+      await check(
+        regenerateHistoricalMessageById(bound.container, 'bound-assistant'),
+      ).throws<ChatBackendNotReadyException>(
+        (it) => it
+            .has((error) => error.reason, 'reason')
+            .equals(ChatBackendNotReady.openWebUiSignedOut),
+      );
+      check(bound.asked).isEmpty();
+      check(bound.container.read(chatMessagesProvider)).deepEquals(shown);
+    });
+
+    // An edit resends through the same offer, before the transcript is cut.
+    group('an edit', () {
+      final question = ChatMessage(
+        id: 'bound-question',
+        role: 'user',
+        content: 'Count the herons',
+        timestamp: DateTime.utc(2026, 11, 2),
+      );
+
+      test('is offered the switch and, accepted, resends on that connection',
+          () async {
+        final bound = await bind(
+          accept: true,
+          connectionIdentity: otherIdentity,
+          activeAnswers: false,
+          otherAnswers: true,
+        );
+        addTearDown(bound.container.dispose);
+        final shown = bound.container.read(chatMessagesProvider);
+        bound.container.read(chatMessagesProvider.notifier).setMessages([
+          question,
+          ...shown,
+        ]);
+
+        try {
+          await resendEditedUserMessage(
+            bound.container,
+            messageId: 'bound-question',
+            newText: 'Count the egrets',
+          );
+        } on Object {
+          // What the run meets after the resend is not this test's question.
+        }
+
+        check(bound.asked).deepEquals(<String>['Other agent']);
+        check(bound.config.switchedTo).deepEquals(<String>[otherId]);
+        check(
+          bound.container.read(chatMessagesProvider).map((m) => m.content),
+        ).contains('Count the egrets');
+      });
+
+      test('unchanged, is offered nothing and does nothing', () async {
+        final bound = await bind(
+          accept: true,
+          connectionIdentity: otherIdentity,
+          activeAnswers: false,
+        );
+        addTearDown(bound.container.dispose);
+        final shown = [question, ...bound.container.read(chatMessagesProvider)];
+        bound.container.read(chatMessagesProvider.notifier).setMessages(shown);
+
+        check(
+          await resendEditedUserMessage(
+            bound.container,
+            messageId: 'bound-question',
+            newText: question.content,
+          ),
+        ).isFalse();
+        check(bound.asked).isEmpty();
+        check(bound.container.read(chatMessagesProvider)).deepEquals(shown);
+      });
+
+      test('declined on a connection that cannot answer, leaves the '
+          'transcript as it was', () async {
+        final bound = await bind(
+          accept: false,
+          connectionIdentity: otherIdentity,
+          activeAnswers: false,
+        );
+        addTearDown(bound.container.dispose);
+        final shown = [question, ...bound.container.read(chatMessagesProvider)];
+        bound.container.read(chatMessagesProvider.notifier).setMessages(shown);
+
+        await check(
+          resendEditedUserMessage(
+            bound.container,
+            messageId: 'bound-question',
+            newText: 'Count the egrets',
+          ),
+        ).throws<ChatBackendNotReadyException>();
+
+        check(bound.asked).deepEquals(<String>['Other agent']);
+        check(bound.container.read(chatMessagesProvider)).deepEquals(shown);
+      });
+    });
+
     test('keeps the active connection when declined', () async {
       final bound = await bind(
         accept: false,
@@ -453,6 +1027,17 @@ void main() {
 
 /// The active connection is the fixed `https://hermes.example` one; [other]
 /// is a second saved connection reachable through [connectionForIdentity].
+/// Whether the test's Hermes switched connection.
+final _switchedProvider = NotifierProvider<_Switched, bool>(_Switched.new);
+
+final class _Switched extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  @override
+  set state(bool value) => super.state = value;
+}
+
 final class _SwitchableHermesConfig extends _FixedHermesConfig {
   _SwitchableHermesConfig(this.other);
 

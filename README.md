@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong>A native mobile client for Open WebUI, your own model endpoints, and self-hosted agents.</strong>
+  <strong>A native iOS and Android client for Open WebUI, LibreChat, your own model endpoints, and Hermes agents, with a desktop app for macOS, Windows and Linux.</strong>
 </p>
 
 <p align="center">
@@ -74,10 +74,12 @@
 </p>
 
 <p align="center">
+  <a href="https://conduit.mobile">Website</a> ·
+  <a href="https://conduit.mobile/docs/">Setup Guides</a> ·
   <a href="#ways-to-connect">Connect</a> ·
-  <a href="#screenshots">Screenshots</a> ·
   <a href="#what-you-get">Features</a> ·
   <a href="#getting-started">Getting Started</a> ·
+  <a href="#conduit-desktop">Desktop</a> ·
   <a href="#privacy">Privacy</a> ·
   <a href="docs/BUILDING.md">Build from Source</a>
 </p>
@@ -86,8 +88,8 @@
 
 <p align="center">
   <img
-    src="https://github.com/user-attachments/assets/8531f859-a2c4-4e61-877e-9885d1413f4e"
-    alt="Conduit demo"
+    src="docs/screenshots/conduit-demo.gif"
+    alt="Conduit demo: a streamed answer about a photo, code and math in a reply, and the accounts list"
     width="360"
   />
 </p>
@@ -103,6 +105,10 @@ works with or without an Open WebUI server at all.
 Your chats live on your device first. Nothing routes through a backend the
 maintainer operates.
 
+Conduit runs on iOS 16 and Android 7.0 or later. Step-by-step setup guides for
+every kind of connection, in 14 languages, are at
+[conduit.mobile/docs](https://conduit.mobile/docs/).
+
 ## Ways to connect
 
 On first launch Conduit asks how you want to connect. Pick one, add the others
@@ -111,6 +117,7 @@ later, and skip any sign-in you don't need.
 | | | |
 | --- | --- | --- |
 | **Open WebUI** | Your self-hosted server | Full feature set: chats, folders, notes, channels, workspace, tools, web search, image generation |
+| **LibreChat** (beta) | Your self-hosted server | Synced chats, agents and model specs, web search, code, MCP tools with approvals, prompts, memories, shared links |
 | **Direct** | OpenAI-compatible, Ollama, OpenRouter | Talk straight to a provider or a model on your own machine. No Open WebUI account required |
 | **Apple On-Device** | Apple Intelligence | Run Apple's local model offline on eligible iOS 26 devices without an API key |
 | **Apple PCC** | Apple Private Cloud Compute | Use Apple's private cloud model on eligible iOS 27 devices without an API key |
@@ -119,8 +126,11 @@ later, and skip any sign-in you don't need.
 **Direct connections** cover OpenAI-compatible endpoints (Chat Completions or
 Responses), LM Studio, Azure-style API versions, native Ollama, and first-party
 OpenRouter. Bring an API key, or skip it for a local endpoint that doesn't want
-one. Direct connections you already configured in Open WebUI come along
-automatically. Keys and custom headers stay in platform secure storage.
+one. Keys and custom headers stay in platform secure storage. Direct
+connections you configured on an Open WebUI server before 0.13.4 come along
+automatically. Open WebUI 0.13.4 moved direct connections to Tether, its
+companion app: the models your devices offer through Tether appear with the
+server's other models, labelled with the device.
 
 **Apple On-Device** is an iOS-only Direct provider backed by Apple's local
 SystemLanguageModel. It requires iOS 26 and Apple Intelligence, works offline,
@@ -136,16 +146,39 @@ sampling and output limits, JSON-schema responses, live quota/context status,
 and an optional on-device fallback for PCC network failures. Tool calling is
 not enabled.
 
+**LibreChat** (beta) signs in to your own LibreChat server, v0.8.8 or newer,
+with a password, LDAP, two-step verification or single sign-on (Google sign-in
+is not supported inside apps). Your chats sync to the device for offline reading
+and search, and replies keep generating on the server while the app is closed.
+Agents, model specs and the server's chat endpoints (not its Assistants ones)
+appear in the model picker; web search, code, file search and MCP tools follow what your server and
+role allow. A LibreChat account sits alongside Open WebUI accounts in Accounts.
+
 **Hermes Agent** connects to your own Hermes server. You watch its tools work
 live, approve sensitive steps before they run, and let scheduled agents run
 while you sleep. Conversations and schedules get their own tab, and Conduit only
 exposes the capabilities your server actually reports.
 
+Each has a setup guide:
+[Open WebUI](https://conduit.mobile/docs/open-webui/) ·
+[LibreChat](https://conduit.mobile/docs/librechat/) ·
+[Hermes](https://conduit.mobile/docs/hermes/) ·
+[Ollama](https://conduit.mobile/docs/ollama/) ·
+[LM Studio](https://conduit.mobile/docs/lm-studio/) ·
+[OpenRouter](https://conduit.mobile/docs/openrouter/) ·
+[OpenAI-compatible](https://conduit.mobile/docs/openai-compatible/) ·
+[Apple On-Device](https://conduit.mobile/docs/apple-on-device/) ·
+[Apple Private Cloud Compute](https://conduit.mobile/docs/apple-private-cloud-compute/)
+
 ## Screenshots
 
-| Chat | Connect | Chats | Voice |
+| Ask about a photo | Replies | Connect | Chats |
 | --- | --- | --- | --- |
-| <img src="docs/screenshots/1.png" alt="Multimodal chat with an image attachment and streaming response" width="200" /> | <img src="docs/screenshots/2.png" alt="Choose a Conduit chat backend" width="200" /> | <img src="docs/screenshots/3.png" alt="Chat with rich replies and Ask Conduit input" width="200" /> | <img src="docs/screenshots/4.png" alt="Voice call mode listening with call controls" width="200" /> |
+| <img src="docs/screenshots/ask-photo.webp" alt="A photo of a desk in the prompt and a streamed answer about it" width="200" /> | <img src="docs/screenshots/chat-reply.webp" alt="A reply with headings and lists, streaming in" width="200" /> | <img src="docs/screenshots/connect.webp" alt="The welcome screen listing Open WebUI, LibreChat, Hermes Agent and Apple's models" width="200" /> | <img src="docs/screenshots/chat-list.webp" alt="The chat list with pinned chats, folders and recent chats" width="200" /> |
+
+| Notes | Voice | Hermes | Scheduled agents |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/notes.webp" alt="A note with headings and lists" width="200" /> | <img src="docs/screenshots/voice-settings.webp" alt="Voice settings: calls, speech to text and text to speech" width="200" /> | <img src="docs/screenshots/hermes-tab.webp" alt="The Hermes tab with bots, rooms and conversations" width="200" /> | <img src="docs/screenshots/hermes-schedules.webp" alt="Two scheduled Hermes agents with their next run times" width="200" /> |
 
 ## What you get
 
@@ -184,10 +217,15 @@ settings navigation. Sections you don't have permission for simply don't appear.
 | Sharing | Share-sheet ingestion from other apps straight into a prompt |
 | Terminal | Interactive sessions over WebSocket with a file browser, shown only when your server exposes it |
 | Personalization | Light, dark, and system themes; five accent palettes; adaptive Material and Cupertino UI; haptics |
+| Tablets and foldables | A sidebar beside the chat on iPad and Android tablets. On iPhone Duo the chat's buttons and the sections sit in the side strip, as iOS's own bars do. Half open like a book, iPhone Duo and Android foldables put the list on one side of the fold and the chat on the other |
 | Languages | 14 locales: English, German, Spanish, French, Italian, Japanese, Korean, Dutch, Russian, Simplified and Traditional Chinese, Czech, Slovak, Polish |
 
 Server-dependent features (channels, notes, web search, image generation,
 toggle filters, terminal) appear only when your deployment exposes them.
+
+Writing Open WebUI filters or tools? Conduit never runs their JavaScript, but
+a filter can move the user to a new chat on another model with a documented
+event: see [Open WebUI functions in Conduit](docs/open-webui-functions.md).
 
 ## Built for self-hosted reality
 
@@ -198,17 +236,25 @@ that.
   entry, SSO and OAuth providers.
 - **Reverse proxies actually work**: `oauth2-proxy`, Authelia, Authentik,
   Pangolin, and Cloudflare Tunnel, by capturing the right cookies and session
-  state on-device.
+  state on-device ([guide](https://conduit.mobile/docs/login-proxies/)).
 - **Custom headers during setup** for environments that require `X-API-Key`,
   `Authorization`, or organization routing headers.
 - **Credentials in Keychain or Keystore**, never plain-text local storage.
-- **Tracks upstream**: Conduit supports Open WebUI 0.11.
+- **Reach a server at home** over your own Tailscale or Headscale network,
+  with Conduit's inbuilt Tailscale or the Tailscale app
+  ([guide](https://conduit.mobile/docs/tailscale/)).
+- **Tracks upstream**: Conduit follows each Open WebUI release, 0.14.0 at the
+  time of writing. A server newer than the app was tested with gets a notice
+  and still connects. Older servers work too; a few features need a minimum
+  version and are hidden below it.
 
 ## Getting started
 
 Install from the [App Store](https://apps.apple.com/us/app/conduit-open-webui-client/id6749840287)
 or [Google Play](https://play.google.com/store/apps/details?id=app.cogwheel.conduit),
-then pick how you want to connect.
+then pick how you want to connect. The steps below are the short version; the
+[setup guides](https://conduit.mobile/docs/) cover each one in full, and
+[Troubleshooting](https://conduit.mobile/docs/troubleshooting/) covers what goes wrong.
 
 <details open>
 <summary><strong>Open WebUI</strong></summary>
@@ -222,11 +268,22 @@ then pick how you want to connect.
 </details>
 
 <details>
+<summary><strong>LibreChat</strong> (beta)</summary>
+
+1. Launch Conduit and choose LibreChat.
+2. Enter your server's address. It needs LibreChat v0.8.8 or newer.
+3. Sign in with a password, LDAP or single sign-on, and your two-step code if
+   the account has one.
+4. Pick an agent, model spec or model and start chatting.
+
+</details>
+
+<details>
 <summary><strong>Direct connection</strong></summary>
 
 1. Launch Conduit and choose Direct connection.
-2. Add an OpenAI-compatible or Ollama profile with its base URL and any API key
-   or custom headers.
+2. Add an OpenAI-compatible, Ollama or OpenRouter profile with its base URL and
+   any API key or custom headers.
 3. Test the connection, enable it, and select a discovered or manually entered
    model.
 4. Choose whether new direct chats use Open WebUI history when one is signed in,
@@ -283,27 +340,92 @@ and [OpenRouter catalog](https://openrouter.ai/api/v1/models).
    is generated automatically on first chat if you leave it blank.
 4. Open the Hermes tab for conversations and scheduled agents.
 
+If you connect through Hermes' Desktop Gateway and sign in with a Hermes
+password, set `HERMES_DASHBOARD_BASIC_AUTH_SECRET` on the gateway, for example
+to the output of `openssl rand -base64 32`. Without it, the gateway makes a new
+signing key each time it starts, so every restart signs Conduit out.
+
 </details>
+
+## Conduit Desktop
+
+A native desktop app for macOS, Windows and Linux, built on the same core as
+the mobile app: Open WebUI, LibreChat, direct connections and Hermes, several
+accounts, `conduit://` links, Open with Conduit, and on the Mac Quick Ask
+(⌘⇧Space) and a menu-bar item.
+
+<p align="center">
+  <img
+    src="docs/screenshots/desktop.webp"
+    alt="Conduit Desktop's first screen: Open WebUI, LibreChat, Hermes Agent or a direct connection"
+    width="480"
+  />
+</p>
+
+Releases are tagged `desktop-v<version>` on
+[GitHub Releases](https://github.com/cogwheel0/conduit/releases).
+
+- **macOS** (Apple Silicon, macOS 14 Sonoma or later): download
+  `Conduit-<version>.dmg`, open it and drag Conduit to Applications. Builds are
+  signed with a Developer ID and notarized by Apple, and installed copies
+  update themselves.
+- **Windows** (x64, Windows 10 or later): download
+  `Conduit-<version>-windows-x64-setup.exe` and run it. It installs for your
+  account only, without administrator rights, and installed copies update
+  themselves. The installer is not code-signed yet, so SmartScreen asks you to
+  confirm it and Smart App Control blocks it; check the download against
+  `SHA256SUMS-windows.txt` first.
+- **Linux** (x86_64): a `.deb` for Debian 12 or later and Ubuntu 22.04 or
+  later, and an `.rpm` for Fedora and other RPM distributions. The app says
+  when a newer version is out; your package manager installs it.
+- Build it yourself with [docs/BUILDING-DESKTOP.md](docs/BUILDING-DESKTOP.md);
+  development notes are in [desktop/README.md](desktop/README.md), and how a
+  release is made is in [docs/RELEASING-DESKTOP.md](docs/RELEASING-DESKTOP.md).
 
 ## Privacy
 
 - Chats, notes, and drafts are stored on your device. Notes and drafts stay
   available without a connection.
 - Credentials use platform secure storage: Keychain on iOS, Keystore on
-  Android.
+  Android. The desktop app keeps them in an encrypted store whose key sits in
+  the macOS Keychain, Windows Credential Manager or the Linux Secret Service.
+  On Linux with no Secret Service running, you can choose to keep the key in a
+  file instead, which any program running as your user can read.
 - No third-party analytics or advertising SDKs.
-- Diagnostic logging is local and transient.
-- No developer-operated backend relays your data. Traffic goes from your device
-  to the server or provider you configured, and nowhere else.
+- Diagnostic logging is local and transient. On the desktop, logs stay on
+  your computer (`~/Library/Logs/Conduit` on the Mac,
+  `<Local AppData>\Conduit\Logs` on Windows, `$XDG_STATE_HOME/conduit/logs`
+  on Linux) and are never uploaded. Besides your servers and providers, the
+  desktop app contacts other hosts only for updates (the daily automatic
+  check, which you can turn off; Check for Updates when you choose it; and, on
+  the Mac and Windows, the download of an update you accept, from GitHub
+  Releases) and for what you ask for: pictures and PDFs from other sites you
+  choose to load, on-device web search for a direct model (its queries go to a
+  public search engine), or, on the Mac, a speech model you download.
+- No developer-operated backend receives your chats or other content. Traffic
+  goes from your device to the server or provider you configured. The one
+  developer-operated service is for optional push notifications on the phone:
+  they are encrypted on your own server and pass through an open-source relay
+  we run, which cannot read them and sees only delivery details such as your
+  server's IP address and the time
+  ([what each party sees](docs/push/THREAT_MODEL.md)). On Android you can use
+  UnifiedPush instead and skip the relay. Conduit Desktop does not use push.
 - Signing out lets you choose what stays behind. Clearing everything clears
   on-device chats too, and fails safely rather than half-deleting.
+- Inbuilt Tailscale is opt-in and off by default. When it is on, Conduit joins
+  your tailnet through an embedded userspace node (`tsnet`), with Tailscale's
+  log uploads compiled out. The node talks to one coordination server
+  (Tailscale's, or a Headscale server you set), to your tailnet's devices, and
+  to the relays that server lists. It keeps its keys in platform secure storage.
 
 Full details in [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
 
 ## Build from source
 
 See **[docs/BUILDING.md](docs/BUILDING.md)** for requirements, submodules,
-codegen, verification, project layout, and troubleshooting.
+codegen, verification, project layout, and troubleshooting. The desktop app has
+its own guide: **[docs/BUILDING-DESKTOP.md](docs/BUILDING-DESKTOP.md)** (build,
+sign, notarize, the Windows and Linux packages, updates).
 
 ```bash
 git clone --recursive https://github.com/cogwheel0/conduit.git
@@ -324,8 +446,11 @@ Conduit is actively developed and feedback is welcome.
 - Features, deployment notes, questions →
   [GitHub Discussions](https://github.com/cogwheel0/conduit/discussions)
 
-Unsolicited pull requests are not the primary contribution path right now. Open
-an issue or discussion first so changes line up with the roadmap.
+Pull requests that fix a bug are welcome. A feature needs an issue or
+discussion where it was agreed first, so changes line up with the roadmap.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the rules for a pull request, and
+[the security policy](.github/SECURITY.md) says how to report a vulnerability
+privately.
 
 ## Enterprise and white-label
 

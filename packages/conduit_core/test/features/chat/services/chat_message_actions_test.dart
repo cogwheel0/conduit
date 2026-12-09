@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -39,11 +43,16 @@ class _RecordingApi extends ApiService {
   final int? failAfter;
   final deleted = <String>[];
 
+  /// While set, each delete waits for it before the server answers.
+  Completer<void>? hold;
+
   @override
   Future<void> deleteConversationMessage(
     String conversationId,
-    String messageId,
-  ) async {
+    String messageId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    await hold?.future;
     if (failAfter != null && deleted.length >= failAfter!) {
       throw StateError('server rejected the delete');
     }
@@ -232,6 +241,26 @@ void main() {
             .not((it) => it.contains('u2'));
       },
     );
+
+    test('a delete the server made after its view closed ends deleted, and '
+        'touches nothing of that view', () async {
+      final api = _RecordingApi()..hold = Completer<void>();
+      final ref = container(api);
+      var open = true;
+      final deleting = deleteChatMessageGroup(
+        ref,
+        ['a2'],
+        isStillCurrent: () => open,
+      );
+      await pumpEventQueue();
+
+      open = false;
+      ref.dispose();
+      api.hold!.complete();
+
+      check(await deleting).equals(ChatMessageDeleteOutcome.deleted);
+      check(api.deleted).deepEquals(['a2']);
+    });
   });
 
   group('resendEditedUserMessage', () {
@@ -263,16 +292,16 @@ void main() {
       check(ref.read(chatMessagesProvider)).length.equals(4);
     });
 
-    test('drops the edited message and what follows before sending, and a '
-        'failed send rethrows', () async {
+    // Nothing could send it: the transcript is not cut for a send that fails.
+    test('with no model to send it with, refuses before the transcript is '
+        'cut', () async {
       final ref = container();
 
       await check(
         resendEditedUserMessage(ref, messageId: 'u2', newText: 'new text'),
-      ).throws<Object>();
+      ).throws<StateError>();
 
-      check(ref.read(chatMessagesProvider).map((m) => m.id).toList())
-          .deepEquals(['u1', 'a1']);
+      check(ref.read(chatMessagesProvider)).length.equals(4);
     });
   });
 }

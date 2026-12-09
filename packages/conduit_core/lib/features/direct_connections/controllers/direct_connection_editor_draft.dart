@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 
 enum DirectAuthenticationMode { bearer, apiKeyHeader, none, unsupported }
 
@@ -296,6 +297,7 @@ final class DirectConnectionDraft {
     required this.tags,
     required this.models,
     required this.customHeaders,
+    this.tailscaleRouting,
   });
 
   final DirectConnectionEditorMode mode;
@@ -316,6 +318,7 @@ final class DirectConnectionDraft {
   final String tags;
   final String models;
   final Map<String, String> customHeaders;
+  final ServerTailscaleRouting? tailscaleRouting;
 
   bool get isOpenRouter => providerPreset == kOpenRouterProviderPreset;
 
@@ -402,6 +405,10 @@ final class DirectConnectionDraft {
       mtlsPrivateKeyPem: saved?.mtlsPrivateKeyPem,
       mtlsPrivateKeyLabel: saved?.mtlsPrivateKeyLabel,
       mtlsPrivateKeyPassword: saved?.mtlsPrivateKeyPassword,
+      tailscaleRouting:
+          tailscaleRouting ??
+          saved?.tailscaleRouting ??
+          ServerTailscaleRouting.auto,
     );
     final safeProfile = secureDirectDraftForEditedOrigin(
       previous: saved,

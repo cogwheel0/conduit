@@ -10,18 +10,20 @@ List<Model> appendHermesModelIfUsable(
   String? hermesConnectionName,
 }) {
   final directModels = models.where(isLocallyMintedDirectModel);
-  final safeModels = sanitizeRemoteHermesModels(
-    sanitizeRemoteDirectModels(models),
+  final libreChatModels = models.where(isLibreChatModel);
+  final safeModels = sanitizeRemoteLibreChatModels(
+    sanitizeRemoteHermesModels(sanitizeRemoteDirectModels(models)),
   );
   return hermesUsable
       ? <Model>[
           ...safeModels,
           ...directModels,
+          ...libreChatModels,
           if (allowSyntheticHermesModel)
             hermesSyntheticModel(name: hermesConnectionName),
           ...hermesModels,
         ]
-      : <Model>[...safeModels, ...directModels];
+      : <Model>[...safeModels, ...directModels, ...libreChatModels];
 }
 
 bool _sameModelCacheOwnership(
@@ -43,17 +45,58 @@ String _modelBackendForDiagnostics(Model? model) {
   if (model == null) return 'none';
   if (isLocallyMintedDirectModel(model)) return 'direct';
   if (isHermesModel(model)) return 'hermes';
+  if (isLibreChatModel(model)) return 'librechat';
   return 'openwebui';
 }
+
+/// The model a send takes when none is picked, once the models load (see
+/// [unpickedSendModelAmong]). With LibreChat in charge, it waits for
+/// LibreChat's catalog. Null when there is none to take.
+Future<Model?> modelForUnpickedSend(
+  T Function<T>(ProviderListenable<T> provider) read,
+) async {
+  final primary = read(primaryAccountKindProvider);
+  if (primary == PrimaryAccountKind.libreChat) {
+    try {
+      await read(libreChatModelCatalogProvider.future);
+    } catch (_) {
+      // A refresh that failed keeps the models it last listed: one of
+      // those is taken, when there are any.
+    }
+    return unpickedSendModelAmong(await read(modelsProvider.future), primary);
+  }
+  final listed = read(modelsProvider);
+  final models = listed.hasValue
+      ? listed.value!
+      : await read(modelsProvider.future);
+  return unpickedSendModelAmong(models, primary);
+}
+
+/// Among [models], the one a send takes when none is picked: the first. With
+/// LibreChat in charge ([primary]), the first of LibreChat's: the others
+/// listed meanwhile (Direct, Hermes) are not the user's choice.
+Model? unpickedSendModelAmong(
+  Iterable<Model> models,
+  PrimaryAccountKind primary,
+) => primary == PrimaryAccountKind.libreChat
+    ? models.where(isLibreChatModel).firstOrNull
+    : models.firstOrNull;
 
 @Riverpod(keepAlive: true)
 class Models extends _$Models {
   bool _terminalDirectDiscoveryNeedsReconciliation = false;
-  Future<void>? _refreshInFlight;
+  int _hermesDesktopMerges = 0;
+  final ListLoads _loads = ListLoads();
   OpenWebUiCacheOwnershipSnapshot? _warmRefreshOwnership;
 
   @override
   Future<List<Model>> build() async {
+    // This build's own Ref: [ref] reads the provider's current one, so after
+    // an await only this one tells whether Riverpod retired the build. A
+    // retired build runs on, but reads, publishes and saves nothing more:
+    // the build that replaced it does.
+    final buildRef = ref;
+    bool current() => buildRef.mounted;
     // Reviewer mode returns mock models
     if (ref.watch(reviewerModeProvider)) {
       return _demoModels();
@@ -68,17 +111,30 @@ class Models extends _$Models {
     // The synthetic Hermes model carries the active connection's name, so a
     // rename or a switch to a differently named connection rebuilds the list.
     ref.watch(hermesConfigProvider.select((config) => config.name));
-    if (hermesUsable && hermesMode == HermesBackendMode.desktopGateway) {
-      try {
-        await ref.watch(hermesDesktopModelsProvider.future);
-      } catch (error, stackTrace) {
+    if (ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
+      // Watched, not waited for: the models usable now (Direct, Hermes) are
+      // listed while a slow server answers, and the list is built again with
+      // LibreChat's once its catalog arrives.
+      final catalog = ref.watch(libreChatModelCatalogProvider);
+      if (catalog.hasError && !catalog.isLoading) {
         DebugLogger.error(
-          'desktop-discovery-failed',
-          scope: 'models/hermes',
-          error: error,
-          stackTrace: stackTrace,
+          'catalog-failed',
+          scope: 'models/librechat',
+          error: catalog.error,
+          stackTrace: catalog.stackTrace,
         );
       }
+    }
+    if (hermesUsable && hermesMode == HermesBackendMode.desktopGateway) {
+      // Not waited for: a slow or unreachable gateway must not hold the main
+      // backend's models (and the default model and sends waiting on them).
+      // Listened, not watched: an arrival that retired a build in flight
+      // leaves a reader's `future` waiting on a rebuild Riverpod does not
+      // schedule while nothing listens to this provider.
+      ref.listen<AsyncValue<List<Model>>>(
+        hermesDesktopModelsProvider,
+        _handleHermesDesktopModels,
+      );
     }
     final directModels = ref.watch(
       directModelDiscoveryProvider.select((value) {
@@ -152,7 +208,10 @@ class Models extends _$Models {
         );
       }
       DebugLogger.log('skip-unauthed', scope: 'models');
-      _persistModelsAsync(const <Model>[]);
+      _persistModelsAsync(
+        const <Model>[],
+        load: _loads.sinceNow(current: current),
+      );
       return _returnWithSelectionReconciliation(
         const <Model>[],
         deferDirectSelection: deferDirectSelectionReconciliation,
@@ -185,13 +244,23 @@ class Models extends _$Models {
       );
     }
     final storage = ref.watch(optimizedStorageServiceProvider);
+    final cacheAsRead = _loads.cacheAsRead(current: current);
+    final cacheRead = _loads.sinceNow(current: current);
     try {
       final cached = await storage.getLocalModels();
+      if (!current()) return const <Model>[];
       if (cacheOwnership != null &&
           !openWebUiCacheOwnershipIsCurrent(ref, cacheOwnership)) {
         return _returnWithSelectionReconciliation(
           _withLocalModels(const <Model>[], directModels: directModels),
           deferDirectSelection: deferDirectSelectionReconciliation,
+        );
+      }
+      // A read of the server that started while the cache was read is newer
+      // than what the cache holds.
+      if (cached.isNotEmpty && !cacheRead.isNewest) {
+        return await _publishedByNewerLoad(
+          _withLocalModels(const <Model>[], directModels: directModels),
         );
       }
       if (cached.isNotEmpty) {
@@ -207,7 +276,11 @@ class Models extends _$Models {
           },
         );
         if (visibleCached.length != cached.length && cacheOwnership != null) {
-          _persistModelsAsync(visibleCached, ownership: cacheOwnership);
+          _persistModelsAsync(
+            visibleCached,
+            ownership: cacheOwnership,
+            load: cacheAsRead,
+          );
         }
         if (cacheOwnership != null &&
             !_sameModelCacheOwnership(_warmRefreshOwnership, cacheOwnership)) {
@@ -239,30 +312,29 @@ class Models extends _$Models {
         stackTrace: stackTrace,
       );
     }
+    if (!current()) return const <Model>[];
 
     if (api == null) {
       DebugLogger.warning('api-missing', scope: 'models');
-      _persistModelsAsync(const <Model>[]);
+      _persistModelsAsync(
+        const <Model>[],
+        load: _loads.sinceNow(current: current),
+      );
       return _returnWithSelectionReconciliation(
         _withLocalModels(const <Model>[], directModels: directModels),
         deferDirectSelection: deferDirectSelectionReconciliation,
       );
     }
 
-    try {
-      final loaded = await _load(api);
-      if (loaded == null ||
-          !openWebUiCacheOwnershipIsCurrent(ref, loaded.ownership)) {
-        return _returnWithSelectionReconciliation(
-          _withLocalModels(const <Model>[], directModels: directModels),
-          deferDirectSelection: deferDirectSelectionReconciliation,
-        );
-      }
-      return _returnWithSelectionReconciliation(
-        _withLocalModels(loaded.models, directModels: directModels),
-        deferDirectSelection: deferDirectSelectionReconciliation,
+    final load = _loads.start(current: current);
+    final result = await AsyncValue.guard(() => _load(api, load));
+    load.finish();
+    if (!load.isNewest) {
+      return _publishedByNewerLoad(
+        _withLocalModels(const <Model>[], directModels: directModels),
       );
-    } catch (_) {
+    }
+    if (result.hasError) {
       final localModels = _withLocalModels(
         const <Model>[],
         directModels: directModels,
@@ -277,14 +349,38 @@ class Models extends _$Models {
         localModels,
         deferDirectSelection: deferDirectSelectionReconciliation,
       );
-      rethrow;
+      Error.throwWithStackTrace(result.error!, result.stackTrace!);
     }
+    final loaded = result.requireValue;
+    if (loaded == null ||
+        !openWebUiCacheOwnershipIsCurrent(ref, loaded.ownership)) {
+      return _returnWithSelectionReconciliation(
+        _withLocalModels(const <Model>[], directModels: directModels),
+        deferDirectSelection: deferDirectSelectionReconciliation,
+      );
+    }
+    return _returnWithSelectionReconciliation(
+      _withLocalModels(loaded.models, directModels: directModels),
+      deferDirectSelection: deferDirectSelectionReconciliation,
+    );
+  }
+
+  /// What [build] returns once a newer read superseded its own: the list
+  /// that read published, or [fallback] when it published none.
+  Future<List<Model>> _publishedByNewerLoad(List<Model> fallback) async {
+    await _loads.settled();
+    final published = state;
+    if (!published.isLoading && published.hasError) {
+      Error.throwWithStackTrace(published.error!, published.stackTrace!);
+    }
+    return published.value ?? fallback;
   }
 
   List<Model> _returnWithSelectionReconciliation(
     List<Model> models, {
     bool deferDirectSelection = false,
   }) {
+    final mergesAtReturn = _hermesDesktopMerges;
     unawaited(
       Future<void>(() {
         if (ref.mounted) {
@@ -293,8 +389,10 @@ class Models extends _$Models {
           if (reconcileTerminalDiscovery) {
             _terminalDirectDiscoveryNeedsReconciliation = false;
           }
+          // A gateway list merged since then is in the list published now.
+          final merged = _hermesDesktopMerges != mergesAtReturn;
           _reconcileLocalSelection(
-            models,
+            merged ? state.value ?? models : models,
             deferDirectSelection:
                 deferDirectSelection && !reconcileTerminalDiscovery,
           );
@@ -337,14 +435,32 @@ class Models extends _$Models {
     );
   }
 
+  List<Model> _libreChatModelsKept() {
+    final catalog = ref.read(libreChatModelCatalogProvider);
+    return (catalog.hasError ? catalog.value : catalog.asData?.value) ??
+        const <Model>[];
+  }
+
   /// Appends locally minted direct/Hermes models after the OpenWebUI list has
   /// been sanitized and persisted. Local transport models remain runtime-only.
   List<Model> _withLocalModels(
     List<Model> models, {
     List<Model>? directModels,
   }) {
+    // LibreChat's models, minted for its signed-in account, while it owns
+    // the Chats tab: runtime-only like Direct's and Hermes', never cached.
+    // A refresh that failed keeps the list last loaded, and with it the
+    // model chosen there, until a later one succeeds.
+    // Read only then: reading the catalog starts its requests.
+    final libreChatModels =
+        ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+        ? _libreChatModelsKept()
+        : const <Model>[];
     final withDirect = reconcileDirectModelsForDisplay(
-      remoteModels: models,
+      remoteModels: [
+        ...sanitizeRemoteLibreChatModels(models),
+        ...libreChatModels,
+      ],
       directModels:
           directModels ??
           ref.read(directModelDiscoveryProvider).value?.models ??
@@ -388,14 +504,15 @@ class Models extends _$Models {
         return models;
       }
 
+      if (_keepsLocalModelBesideLibreChat(ref, currentSelected) ||
+          _awaitsHermesDesktopList(currentSelected)) {
+        return models;
+      }
       final replacement = _accountlessSelection(
         models: models,
         current: currentSelected,
         preferredBackend: ref.read(preferredBackendProvider),
-        preferredModelId:
-            currentSelected != null && ref.read(isManualModelSelectionProvider)
-            ? null
-            : ref.read(appSettingsProvider).defaultModel,
+        preferredModelId: _accountlessDefaultModelId(ref, currentSelected),
       );
       if (identical(currentSelected, replacement)) return models;
 
@@ -421,6 +538,7 @@ class Models extends _$Models {
     final isLocalTransport =
         currentSelected != null &&
         (isHermesModel(currentSelected) ||
+            isLibreChatModel(currentSelected) ||
             isLocallyMintedDirectModel(currentSelected));
     if (currentSelected == null || !isLocalTransport) {
       return models;
@@ -428,6 +546,7 @@ class Models extends _$Models {
     if (deferDirectSelection && isLocallyMintedDirectModel(currentSelected)) {
       return models;
     }
+    if (_awaitsHermesDesktopList(currentSelected)) return models;
 
     final matching = models
         .where((model) => model.id == currentSelected.id)
@@ -465,6 +584,81 @@ class Models extends _$Models {
     return models;
   }
 
+  void _handleHermesDesktopModels(
+    AsyncValue<List<Model>>? previous,
+    AsyncValue<List<Model>> next,
+  ) {
+    if (next.isLoading) return;
+    if (next.hasError) {
+      DebugLogger.error(
+        'desktop-discovery-failed',
+        scope: 'models/hermes',
+        error: next.error,
+        stackTrace: next.stackTrace,
+      );
+    }
+    _mergeHermesDesktopModels();
+  }
+
+  /// Puts the gateway's current list into the list shown. A build in flight
+  /// may have read the gateway before its list arrived: merged once it lands.
+  void _mergeHermesDesktopModels() {
+    final listed = state;
+    if (listed.isLoading) {
+      unawaited(
+        future.then<void>((_) {
+          if (ref.mounted) _mergeHermesDesktopModels();
+        }, onError: (Object _, StackTrace _) {}),
+      );
+      return;
+    }
+    // A failed load stays reported; the next build lists the gateway's.
+    if (listed.hasError || !listed.hasValue) return;
+    final directDiscovery = ref.read(directModelDiscoveryProvider);
+    final merged = _reconcileLocalSelection(
+      _withLocalModels(
+        listed.requireValue
+            .where(
+              (model) =>
+                  !isHermesModel(model) &&
+                  !isLocallyMintedDirectModel(model) &&
+                  !isLibreChatModel(model),
+            )
+            .toList(growable: false),
+      ),
+      deferDirectSelection:
+          directDiscovery.isLoading && !directDiscovery.hasValue,
+    );
+    _hermesDesktopMerges++;
+    state = AsyncData<List<Model>>(merged);
+    // The chosen gateway model takes the options the gateway lists now.
+    final selected = ref.read(selectedModelProvider);
+    if (selected == null || !isHermesModel(selected)) return;
+    final fresh = merged
+        .where((model) => isHermesModel(model) && model.id == selected.id)
+        .firstOrNull;
+    if (fresh != null && fresh != selected) {
+      ref.read(selectedModelProvider.notifier).set(fresh);
+    }
+  }
+
+  /// Whether [current] is a model the Desktop gateway offered and the
+  /// gateway's list is on its way with none in hand (a cold start, a
+  /// reconnect): it stays chosen until the list says whether it still is.
+  bool _awaitsHermesDesktopList(Model? current) {
+    if (current == null ||
+        !isHermesModel(current) ||
+        current.id == kHermesDefaultModelId) {
+      return false;
+    }
+    final config = ref.read(hermesConfigProvider);
+    if (!config.isUsable || config.mode != HermesBackendMode.desktopGateway) {
+      return false;
+    }
+    final discovery = ref.read(hermesDesktopModelsProvider);
+    return discovery.isLoading && discovery.asData == null;
+  }
+
   void _clearHermesSelection() {
     final currentSelected = ref.read(selectedModelProvider);
     if (currentSelected == null || !isHermesModel(currentSelected)) return;
@@ -474,42 +668,60 @@ class Models extends _$Models {
     DebugLogger.warning('hermes-selection-unavailable', scope: 'models');
   }
 
-  Future<void> refresh() {
-    final inFlight = _refreshInFlight;
-    if (inFlight != null) return inFlight;
-
-    late final Future<void> operation;
-    operation = _refresh().whenComplete(() {
-      if (identical(_refreshInFlight, operation)) {
-        _refreshInFlight = null;
-      }
-    });
-    _refreshInFlight = operation;
-    return operation;
+  /// Reads the list again. A read already under way, which may have asked
+  /// before the server's list changed, is superseded rather than joined.
+  /// Completes once the newest read has finished.
+  Future<void> refresh() async {
+    final load = _loads.start();
+    try {
+      await _refresh(load);
+    } finally {
+      load.finish();
+    }
+    await _loads.settled();
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refresh(ListLoad load) async {
     if (ref.read(reviewerModeProvider)) {
       state = AsyncData<List<Model>>(_reconcileLocalSelection(_demoModels()));
       return;
     }
     await ref.read(directModelDiscoveryProvider.notifier).refresh();
-    if (!ref.mounted) return;
+    if (!ref.mounted || !load.isNewest) return;
     final hermesConfig = ref.read(hermesConfigProvider);
     if (hermesConfig.isUsable &&
         hermesConfig.mode == HermesBackendMode.desktopGateway) {
+      // Asked again but not waited for: its list joins when it arrives.
       ref.invalidate(hermesDesktopModelsProvider);
+    }
+    // LibreChat's catalog is fetched again too: models, agents or specs
+    // added on the server since show up without restarting.
+    if (ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
+      ref.invalidate(libreChatModelCatalogProvider);
       try {
-        await ref.read(hermesDesktopModelsProvider.future);
+        await ref.read(libreChatModelCatalogProvider.future);
       } catch (error, stackTrace) {
         DebugLogger.error(
-          'desktop-discovery-refresh-failed',
-          scope: 'models/hermes',
+          'catalog-refresh-failed',
+          scope: 'models/librechat',
           error: error,
           stackTrace: stackTrace,
         );
       }
-      if (!ref.mounted) return;
+      // Switching the primary account while the catalog loaded rebuilt the
+      // list for the new account already; this refresh's list is stale.
+      if (!ref.mounted ||
+          !load.isNewest ||
+          ref.read(primaryAccountKindProvider) !=
+              PrimaryAccountKind.libreChat) {
+        return;
+      }
+      // Open WebUI is parked while LibreChat is in charge: the list is the
+      // app's own transports and the catalog just fetched. Applied here as
+      // well, since a refresh while auth settles keeps the list it has.
+      state = AsyncData<List<Model>>(
+        _reconcileLocalSelection(_withLocalModels(const <Model>[])),
+      );
     }
     final modelAuth = ref.read(_modelAuthReadinessProvider);
     if (!modelAuth.authenticated && _modelAuthIsPending(modelAuth)) {
@@ -522,7 +734,7 @@ class Models extends _$Models {
       final models = _withLocalModels(const <Model>[]);
       state = AsyncData<List<Model>>(_reconcileLocalSelection(models));
       // Keep locally minted transport models runtime-only.
-      _persistModelsAsync(const <Model>[]);
+      _persistModelsAsync(const <Model>[], load: load);
       return;
     }
     final api = ref.read(apiServiceProvider);
@@ -530,11 +742,11 @@ class Models extends _$Models {
       state = AsyncData<List<Model>>(
         _reconcileLocalSelection(_withLocalModels(const <Model>[])),
       );
-      _persistModelsAsync(const <Model>[]);
+      _persistModelsAsync(const <Model>[], load: load);
       return;
     }
-    final result = await AsyncValue.guard(() => _load(api));
-    if (!ref.mounted) return;
+    final result = await AsyncValue.guard(() => _load(api, load));
+    if (!ref.mounted || !load.isNewest) return;
     final loaded = result.value;
     if (result.hasValue &&
         (loaded == null ||
@@ -573,7 +785,12 @@ class Models extends _$Models {
       final freshModels = currentState.value!;
       final currentSelected = ref.read(selectedModelProvider);
       if (currentSelected != null) {
-        if (currentSelected.isHidden) {
+        // A coding agent is listed by its terminal, never in this list.
+        // terminalAgentSelectionGuardProvider drops it when its terminal is
+        // switched or the server stops offering it.
+        if (currentSelected.isHidden ||
+            isTerminalAgentModel(currentSelected) ||
+            _awaitsHermesDesktopList(currentSelected)) {
           return;
         }
         try {
@@ -614,7 +831,7 @@ class Models extends _$Models {
     }
   }
 
-  Future<_OwnedModels?> _load(ApiService api) async {
+  Future<_OwnedModels?> _load(ApiService api, ListLoad load) async {
     final ownership = captureOpenWebUiCacheOwnership(
       ref,
       api: api,
@@ -637,7 +854,7 @@ class Models extends _$Models {
         },
       );
       _warmRefreshOwnership = ownership;
-      _persistModelsAsync(visibleModels, ownership: ownership);
+      _persistModelsAsync(visibleModels, ownership: ownership, load: load);
       return (models: visibleModels, ownership: ownership);
     } catch (e, stackTrace) {
       DebugLogger.error(
@@ -664,17 +881,21 @@ class Models extends _$Models {
     return models.where((model) => !model.isHidden).toList();
   }
 
+  /// Writes [models] to the cache for [load] ([ListLoad.write]).
   void _persistModelsAsync(
     List<Model> models, {
     OpenWebUiCacheOwnershipSnapshot? ownership,
+    required ListLoad load,
   }) {
-    if (ownership != null &&
-        !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
-      return;
-    }
+    bool owned() =>
+        ownership == null || openWebUiCacheOwnershipIsCurrent(ref, ownership);
+    if (!owned()) return;
     final storage = ref.read(optimizedStorageServiceProvider);
+    final write = load.write(() async {
+      if (owned()) await storage.saveLocalModels(models);
+    });
     unawaited(
-      storage.saveLocalModels(models).onError((error, stack) {
+      write.onError((error, stack) {
         DebugLogger.error(
           'Failed to persist models to cache',
           scope: 'models/cache',
@@ -705,6 +926,23 @@ class Models extends _$Models {
   ];
 }
 
+/// Whether [model] is a Direct or Hermes model that can still send.
+bool _localModelStillSends(Ref ref, Model model) =>
+    (isLocallyMintedDirectModel(model) &&
+        ref.read(directModelRegistryProvider).resolve(model) != null) ||
+    (isHermesModel(model) && ref.read(hermesConfigProvider).isUsable);
+
+/// Whether [current], a Direct or Hermes model, stays selected while
+/// LibreChat owns the Chats tab: they stay on offer beside LibreChat's
+/// models, so one the user chose, or the open chat's, stays while it can
+/// still send.
+bool _keepsLocalModelBesideLibreChat(Ref ref, Model? current) =>
+    current != null &&
+    ref.read(preferredBackendProvider) == PreferredBackend.libreChat &&
+    _localModelStillSends(ref, current) &&
+    (ref.read(isManualModelSelectionProvider) ||
+        ref.read(activeConversationProvider) != null);
+
 @visibleForTesting
 Model? replacementForUnavailableLocalModel({
   required Iterable<Model> models,
@@ -732,6 +970,18 @@ typedef _OwnedModels = ({
   OpenWebUiCacheOwnershipSnapshot ownership,
 });
 
+/// LibreChat's catalog while LibreChat is the preferred backend, and
+/// nothing otherwise, so choosing a model elsewhere never builds LibreChat's
+/// session or fetches its catalog.
+final _preferredLibreChatCatalogProvider = Provider<AsyncValue<List<Model>>>((
+  ref,
+) {
+  if (ref.watch(preferredBackendProvider) != PreferredBackend.libreChat) {
+    return const AsyncData<List<Model>>(<Model>[]);
+  }
+  return ref.watch(libreChatModelCatalogProvider);
+});
+
 @Riverpod(keepAlive: true)
 class SelectedModel extends _$SelectedModel {
   bool _authenticatedDefaultRestoreScheduled = false;
@@ -754,9 +1004,17 @@ class SelectedModel extends _$SelectedModel {
     });
     ref.listen<PreferredBackend>(preferredBackendProvider, (previous, next) {
       _accountlessBackendReconciliationPending =
-          next == PreferredBackend.direct || next == PreferredBackend.hermes;
+          next == PreferredBackend.direct ||
+          next == PreferredBackend.hermes ||
+          next == PreferredBackend.libreChat;
       _schedulePrimaryAccountlessRestore();
     });
+    // LibreChat's models arrive once its account is signed in and its
+    // catalog loads; a LibreChat primary picks among them then.
+    ref.listen<AsyncValue<List<Model>>>(
+      _preferredLibreChatCatalogProvider,
+      (previous, next) => _schedulePrimaryAccountlessRestore(),
+    );
     ref.listen<bool>(
       hermesConfigProvider.select((config) => config.isUsable),
       (previous, next) => _schedulePrimaryAccountlessRestore(),
@@ -824,7 +1082,8 @@ class SelectedModel extends _$SelectedModel {
     // accountless transport that the router has already admitted to chat.
     final preferredBackend = ref.read(preferredBackendProvider);
     if (preferredBackend != PreferredBackend.hermes &&
-        preferredBackend != PreferredBackend.direct) {
+        preferredBackend != PreferredBackend.direct &&
+        preferredBackend != PreferredBackend.libreChat) {
       return (shouldReconcile: false, model: null);
     }
 
@@ -836,6 +1095,23 @@ class SelectedModel extends _$SelectedModel {
         modelAuth.status == AuthStatus.loading ||
         modelAuth.status == AuthStatus.authenticated) {
       return (shouldReconcile: false, model: null);
+    }
+
+    if (preferredBackend == PreferredBackend.libreChat) {
+      if (_keepsLocalModelBesideLibreChat(ref, current)) {
+        return (shouldReconcile: true, model: current);
+      }
+      final catalog = ref.read(libreChatModelCatalogProvider);
+      if (!catalog.hasValue) return (shouldReconcile: false, model: null);
+      return (
+        shouldReconcile: true,
+        model: _accountlessSelection(
+          models: catalog.requireValue,
+          current: current,
+          preferredBackend: preferredBackend,
+          preferredModelId: _accountlessDefaultModelId(ref, current),
+        ),
+      );
     }
 
     if (preferredBackend == PreferredBackend.hermes) {
@@ -898,6 +1174,15 @@ class SelectedModel extends _$SelectedModel {
                       null,
             PreferredBackend.hermes =>
               isHermesModel(current) && ref.read(hermesConfigProvider).isUsable,
+            PreferredBackend.libreChat =>
+              (isLibreChatModel(current) &&
+                      (ref
+                              .read(libreChatModelCatalogProvider)
+                              .asData
+                              ?.value
+                              .any((model) => identical(model, current)) ??
+                          false)) ||
+                  _localModelStillSends(ref, current),
             _ => false,
           };
       if (manualSelectionIsUsable &&
@@ -949,7 +1234,9 @@ class SelectedModel extends _$SelectedModel {
         final current = state;
         final staleLocalTransport =
             current != null &&
-            (isHermesModel(current) || isLocallyMintedDirectModel(current));
+            (isHermesModel(current) ||
+                isLibreChatModel(current) ||
+                isLocallyMintedDirectModel(current));
         if (current != null && !staleLocalTransport) return;
         final auth = ref.read(_modelAuthReadinessProvider);
         if (!auth.authenticated || ref.read(apiServiceProvider) == null) return;

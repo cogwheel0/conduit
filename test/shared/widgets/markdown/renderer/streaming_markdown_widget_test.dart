@@ -5,6 +5,12 @@ import 'dart:ui' as ui;
 import 'package:checks/checks.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/settings_service.dart';
@@ -20,15 +26,19 @@ import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_display_part.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_loading_skeleton.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/markdown_text.dart';
+import 'package:conduit_core/utils/openwebui_source_parser.dart';
 import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
 import 'package:conduit/shared/widgets/markdown/streaming_markdown_widget.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit/shared/widgets/web_content_embed.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 class _RecordedPlatformCall {
@@ -360,6 +370,32 @@ class _DeferredStreamingCompileService extends MarkdownCompileService
       await _release.future;
     }
     return compilePreparedSynchronously(preparedContent);
+  }
+}
+
+/// A server that turns every MCP App request away, recording which app asked.
+final class _RefusingMcpAppApi extends ApiService {
+  _RefusingMcpAppApi()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'invented-server',
+          name: 'Invented server',
+          url: 'http://localhost:0',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  final requests = <(String server, String tool, String binding, String)>[];
+
+  @override
+  Future<Map<String, dynamic>> runMcpAppRequest(
+    OpenWebUiMcpApp app, {
+    required String method,
+    Map<String, dynamic> params = const <String, dynamic>{},
+    CancelToken? cancelToken,
+  }) async {
+    requests.add((app.serverId, app.toolName, app.binding, method));
+    throw const McpAppRpcException('The invented map server is offline.');
   }
 }
 
@@ -1015,8 +1051,10 @@ void main() {
     MarkdownLinkTapCallback? onTapLink,
     Widget Function(Uri uri, String? title, String? alt)? imageBuilderOverride,
     bool enableStreamingTextFade = false,
+    List<Override> overrides = const <Override>[],
   }) {
     return ProviderScope(
+      overrides: overrides,
       child: MaterialApp(
         locale: locale,
         theme: theme ?? defaultHarnessTheme,
@@ -1060,12 +1098,15 @@ void main() {
         home: Scaffold(
           body: MediaQuery(
             data: MediaQueryData(disableAnimations: disableAnimations),
-            child: AssistantMessageWidget(
-              message: message,
-              isStreaming: isStreaming,
-              showFollowUps: false,
-              suppressStreamingHaptics: suppressStreamingHaptics,
-              onDelete: () {},
+            // Rows live in a scrolling timeline, never in a fixed-height box.
+            child: SingleChildScrollView(
+              child: AssistantMessageWidget(
+                message: message,
+                isStreaming: isStreaming,
+                showFollowUps: false,
+                suppressStreamingHaptics: suppressStreamingHaptics,
+                onDelete: () {},
+              ),
             ),
           ),
         ),
@@ -1083,20 +1124,22 @@ void main() {
     await tester.pumpWidget(buildHarness(content));
     await tester.pumpAndSettle();
 
-    DataTable table() => tester.widget<DataTable>(find.byType(DataTable));
-    check(table().rows).length.equals(20);
+    // Header row plus the visible body rows.
+    int bodyRows() =>
+        tester.widget<Table>(find.byType(Table)).children.length - 1;
+    check(bodyRows()).equals(20);
 
-    final showMore = find.text('Show 15 more lines');
+    final showMore = find.text('Show 15 More Lines');
     await tester.ensureVisible(showMore);
     await tester.tap(showMore);
     await tester.pump();
-    check(table().rows).length.equals(35);
+    check(bodyRows()).equals(35);
 
-    final showLess = find.text('Show less');
+    final showLess = find.text('Show Less');
     await tester.ensureVisible(showLess);
     await tester.tap(showLess);
     await tester.pump();
-    check(table().rows).length.equals(20);
+    check(bodyRows()).equals(20);
   });
 
   testWidgets('renders correctly when a streaming display part is dropped', (
@@ -1159,7 +1202,7 @@ graph TD
 
       expect(find.byType(MermaidDiagram), findsOneWidget);
       expect(find.text('Preview deferred for large content.'), findsNothing);
-      expect(find.text('Open preview'), findsNothing);
+      expect(find.text('Open Preview'), findsNothing);
     },
   );
 
@@ -1193,14 +1236,14 @@ graph TD
       ),
     );
     expect(sheet.clipBehavior, Clip.antiAlias);
-    expect(find.bySemanticsLabel('Pan up'), findsOneWidget);
-    expect(find.bySemanticsLabel('Zoom in'), findsOneWidget);
-    expect(find.bySemanticsLabel('Reset diagram position'), findsOneWidget);
+    expect(find.bySemanticsLabel('Pan Up'), findsOneWidget);
+    expect(find.bySemanticsLabel('Zoom In'), findsOneWidget);
+    expect(find.bySemanticsLabel('Reset Diagram Position'), findsOneWidget);
     expect(find.bySemanticsLabel('Lock pan and zoom'), findsOneWidget);
     expect(find.byTooltip('Close Mermaid preview'), findsOneWidget);
     expect(
       tester
-          .getSemantics(find.bySemanticsLabel('Zoom in'))
+          .getSemantics(find.bySemanticsLabel('Zoom In'))
           .getSemanticsData()
           .hasAction(ui.SemanticsAction.tap),
       isTrue,
@@ -1212,14 +1255,14 @@ graph TD
     final controller = viewer.transformationController!;
     final initialTransform = Matrix4.copy(controller.value);
 
-    await tester.tap(find.bySemanticsLabel('Zoom in'));
+    await tester.tap(find.bySemanticsLabel('Zoom In'));
     await tester.pump();
     expect(
       controller.value.getMaxScaleOnAxis(),
       greaterThan(initialTransform.getMaxScaleOnAxis()),
     );
 
-    await tester.tap(find.bySemanticsLabel('Reset diagram position'));
+    await tester.tap(find.bySemanticsLabel('Reset Diagram Position'));
     await tester.pump();
     expect(controller.value.storage, orderedEquals(initialTransform.storage));
 
@@ -1306,7 +1349,7 @@ graph TD
       await tester.pumpWidget(buildHarness(content, isStreaming: true));
 
       expect(find.text('Preview deferred for large content.'), findsOneWidget);
-      expect(find.text('Open preview'), findsNothing);
+      expect(find.text('Open Preview'), findsNothing);
       expect(find.byType(MermaidDiagram), findsNothing);
 
       await tester.pumpWidget(buildHarness(content, isStreaming: false));
@@ -1314,7 +1357,7 @@ graph TD
 
       expect(find.byType(MermaidDiagram), findsOneWidget);
       expect(find.text('Preview deferred for large content.'), findsNothing);
-      expect(find.text('Open preview'), findsNothing);
+      expect(find.text('Open Preview'), findsNothing);
     },
   );
 
@@ -1412,7 +1455,7 @@ graph TD
 
       expect(find.byType(MermaidDiagram), findsNWidgets(2));
       expect(find.text('Preview deferred for large content.'), findsNothing);
-      expect(find.text('Open preview'), findsNothing);
+      expect(find.text('Open Preview'), findsNothing);
     },
   );
 
@@ -1478,10 +1521,10 @@ graph TD
         find.ancestor(of: find.text('•'), matching: find.byType(Row)),
       );
       final expanded = row.children.last as Expanded;
-      final textWidget = expanded.child as Text;
+      final textWidget = expanded.child as MarkdownText;
 
       expect(
-        textWidget.textSpan?.toPlainText(),
+        textWidget.span.toPlainText(),
         'First paragraph. Second paragraph.',
       );
     },
@@ -1539,6 +1582,40 @@ graph TD
     },
   );
 
+  testWidgets('a citation names the source Open WebUI numbered it by', (
+    tester,
+  ) async {
+    // A later turn: Open WebUI 0.13.5 numbers sources across the chat, so
+    // this answer's sources are 4 and 5, not 1 and 2.
+    final sources = parseOpenWebUISourceList([
+      for (final (number, url) in [
+        (4, 'https://moon.example/phases'),
+        (5, 'https://tides.example/spring'),
+      ])
+        {
+          'source': {'id': url},
+          'document': ['Notes from $url'],
+          'metadata': [
+            {'source': url},
+          ],
+          'citation_ids': [number],
+        },
+    ]);
+
+    await tester.pumpWidget(
+      buildHarness(
+        'Spring tides [5] follow the moon [4], as before [1].',
+        sources: sources,
+      ),
+    );
+
+    expect(find.text('tides.example'), findsOneWidget);
+    expect(find.text('moon.example'), findsOneWidget);
+    // No source here is numbered 1, so that marker stays text.
+    expect(find.textContaining('[1]', findRichText: true), findsOneWidget);
+    expect(find.textContaining('[5]', findRichText: true), findsNothing);
+  });
+
   testWidgets('citation-like text stays literal when sources are absent', (
     tester,
   ) async {
@@ -1558,11 +1635,10 @@ graph TD
     final paragraphPaddings = tester
         .widgetList<Padding>(
           find.byWidgetPredicate((widget) {
-            if (widget is! Padding || widget.child is! Text) {
+            if (widget is! Padding || widget.child is! MarkdownText) {
               return false;
             }
-            final text = widget.child as Text;
-            final plainText = text.textSpan?.toPlainText() ?? text.data;
+            final plainText = (widget.child as MarkdownText).span.toPlainText();
             return plainText == 'First' || plainText == 'Second';
           }),
         )
@@ -1583,11 +1659,11 @@ graph TD
         final paragraphPaddings = tester
             .widgetList<Padding>(
               find.byWidgetPredicate((widget) {
-                if (widget is! Padding || widget.child is! Text) {
+                if (widget is! Padding || widget.child is! MarkdownText) {
                   return false;
                 }
-                final text = widget.child as Text;
-                final plainText = text.textSpan?.toPlainText() ?? text.data;
+                final plainText = (widget.child as MarkdownText).span
+                    .toPlainText();
                 return plainText == 'First' || plainText == 'Second';
               }),
             )
@@ -2258,6 +2334,32 @@ After
     }
   });
 
+  testWidgets('tool headers show the model\'s labels only while running or '
+      'once the call succeeded', (tester) async {
+    _reduceMotion(tester);
+    for (final entry in const [
+      ('completed', true, '', 'Checked R&D flights'),
+      ('completed', false, '', 'Checking flights'),
+      ('in_progress', false, '', 'Checking flights'),
+      ('pending', false, '', 'Tool Approval Needed: search'),
+      ('rejected', false, '', 'Denied search'),
+      ('failed', true, '', 'View Result from search'),
+      ('completed', true, 'Error: offline', 'View Result from search'),
+    ]) {
+      final content =
+          '<details type="tool_calls" done="${entry.$2}" name="search" '
+          'status="${entry.$1}" result="${entry.$3}" '
+          'running_label="Checking flights" '
+          'display_label="Checked R&amp;D flights">'
+          '<summary>Executing...</summary></details>';
+      await tester.pumpWidget(
+        buildHarness(content, isStreaming: entry.$2 != true),
+      );
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(find.text(entry.$4), findsOneWidget);
+    }
+  });
+
   testWidgets('unsuccessful tool detail sheets do not show a success icon', (
     tester,
   ) async {
@@ -2353,6 +2455,43 @@ After
 
     expect(find.text('View Result from search'), findsOneWidget);
     expect(find.text('View Result from browser'), findsOneWidget);
+  });
+
+  testWidgets('a tool call that showed an MCP App loads it in place', (
+    tester,
+  ) async {
+    const content =
+        '<details type="tool_calls" done="true" name="show_map" '
+        'embeds="[{&quot;type&quot;:&quot;mcp_app&quot;,'
+        '&quot;server_id&quot;:&quot;maps&quot;,'
+        '&quot;tool_name&quot;:&quot;show_map&quot;,'
+        '&quot;binding&quot;:&quot;b&quot;,'
+        '&quot;arguments&quot;:{},&quot;result&quot;:{}}]">\n'
+        '<summary>Tool Executed</summary>\n'
+        '</details>\n';
+    final api = _RefusingMcpAppApi();
+
+    await tester.pumpWidget(
+      buildHarness(
+        content,
+        overrides: [
+          apiServiceProvider.overrideWithValue(api),
+          appDatabaseProvider.overrideWithValue(null),
+          currentUserProvider2.overrideWithValue(null),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Nothing was tapped: the app asked for its page as it appeared.
+    expect(find.text('Open App'), findsNothing);
+    expect(api.requests, [('maps', 'show_map', 'b', 'ui/resource')]);
+    expect(
+      find.text(
+        'The app could not be loaded: The invented map server is offline.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -2853,7 +2992,17 @@ Tail keeps growing
         );
         await tester.pump();
 
-        expect(_mediumImpactCalls(platformCalls), hasLength(2));
+        // A selection tick when the reply starts, a medium impact when it
+        // completes.
+        expect(_mediumImpactCalls(platformCalls), hasLength(1));
+        expect(
+          platformCalls.where(
+            (call) =>
+                call.method == 'HapticFeedback.vibrate' &&
+                call.arguments == 'HapticFeedbackType.selectionClick',
+          ),
+          hasLength(1),
+        );
       } finally {
         messenger.setMockMethodCallHandler(SystemChannels.platform, null);
         container.dispose();
@@ -4074,7 +4223,8 @@ Tail keeps growing
       await tester.pumpWidget(buildHarness(content));
 
       expect(find.text('Preview'), findsOneWidget);
-      expect(find.text('html'), findsAtLeastNWidgets(1));
+      // The header names the language properly.
+      expect(find.text('HTML'), findsAtLeastNWidgets(1));
       expect(find.text('HTML Preview'), findsNothing);
       expect(
         find.text('Embedded content preview is unavailable in widget tests.'),
@@ -4125,7 +4275,7 @@ $circles
         find.text('Embedded content preview is unavailable in widget tests.'),
         findsNothing,
       );
-      expect(find.text('Open preview'), findsNothing);
+      expect(find.text('Open Preview'), findsNothing);
       expect(find.text('Preview deferred for large content.'), findsNothing);
 
       await tester.tap(find.text('Load SVG preview'));
@@ -4137,6 +4287,33 @@ $circles
       );
     },
   );
+
+  testWidgets("an svg preview's load button follows a change of language", (
+    tester,
+  ) async {
+    final circles = List<String>.generate(
+      1800,
+      (index) => '<circle cx="${index % 100}" cy="${index % 100}" r="2" />',
+    ).join('\n');
+    final content =
+        '''
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+$circles
+</svg>
+```
+''';
+
+    await tester.pumpWidget(buildHarness(content));
+    expect(find.text('Load SVG preview'), findsOneWidget);
+
+    // The same answer, already rendered, as the app's language changes.
+    await tester.pumpWidget(buildHarness(content, locale: const Locale('de')));
+    await tester.pump();
+
+    expect(find.text('SVG-Vorschau laden'), findsOneWidget);
+    expect(find.text('Load SVG preview'), findsNothing);
+  });
 
   testWidgets('renders reasoning details inline with localized summary text', (
     tester,

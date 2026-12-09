@@ -52,52 +52,245 @@ void main() {
     expect(replies[1]['result'], isNull);
   });
 
-  test('terminal and MCP requests are answered without a chat listener', () async {
-    // Open WebUI 0.12 waits up to 5 s for a terminal's AGENTS.md and up to
-    // 240 s for an MCP elicitation before going on with the turn.
-    final factory = _RecordingSocketFactory();
-    final service = SocketService(
-      serverConfig: _serverConfig,
-      socketFactory: factory.create,
-    );
-    addTearDown(service.dispose);
-    await service.connect();
-    factory.sockets.single.id = 'local-session';
-    final replies = <String, dynamic>{};
-    for (final (type, data) in [
-      (
-        'request:terminal',
-        {'terminal_id': 't1', 'path': '/files/cwd', 'session_id': 'local-session'},
-      ),
-      ('request:terminal:state', {'terminal_id': 't1', 'session_id': 'local-session'}),
-      ('request:elicitation', {'mode': 'form', 'message': 'Pick one', 'server_name': 'mcp'}),
-    ]) {
+  test(
+    'terminal and MCP requests are answered without a chat listener',
+    () async {
+      // Open WebUI 0.12 waits up to 5 s for a terminal's AGENTS.md and up to
+      // 240 s for an MCP elicitation before going on with the turn.
+      final factory = _RecordingSocketFactory();
+      final service = SocketService(
+        serverConfig: _serverConfig,
+        socketFactory: factory.create,
+      );
+      addTearDown(service.dispose);
+      await service.connect();
+      factory.sockets.single.id = 'local-session';
+      final replies = <String, dynamic>{};
+      for (final (type, data) in [
+        (
+          'request:terminal',
+          {
+            'terminal_id': 't1',
+            'path': '/files/cwd',
+            'session_id': 'local-session',
+          },
+        ),
+        (
+          'request:terminal:state',
+          {'terminal_id': 't1', 'session_id': 'local-session'},
+        ),
+        (
+          'request:elicitation',
+          {'mode': 'form', 'message': 'Pick one', 'server_name': 'mcp'},
+        ),
+      ]) {
+        service.debugHandleChatEvent({
+          'chat_id': 'background-chat',
+          'message_id': 'assistant',
+          'data': {'type': type, 'data': data},
+        }, (dynamic result) => replies[type] = result);
+      }
+
+      expect(replies['request:terminal'], isEmpty);
+      expect(replies['request:terminal:state'], {'connected': false});
+      expect(replies['request:elicitation'], {'action': 'cancel'});
+
+      // The server's note that such a request is over needs no handling.
+      var delivered = 0;
+      service.addChatEventHandler(
+        conversationId: 'background-chat',
+        handler: (_, _) => delivered += 1,
+      );
       service.debugHandleChatEvent({
         'chat_id': 'background-chat',
         'message_id': 'assistant',
-        'data': {'type': type, 'data': data},
-      }, (dynamic result) => replies[type] = result);
-    }
+        'data': {
+          'type': 'request:interaction:done',
+          'data': {'interaction_id': 'interaction-1'},
+        },
+      });
+      expect(delivered, 0);
+    },
+  );
 
-    expect(replies['request:terminal'], isEmpty);
-    expect(replies['request:terminal:state'], {'connected': false});
-    expect(replies['request:elicitation'], {'action': 'cancel'});
+  test(
+    'a host that draws MCP forms gets the request in the answer that asked, '
+    'and cancels one no answer here takes',
+    () async {
+      final factory = _RecordingSocketFactory();
+      final service = SocketService(
+        serverConfig: _serverConfig,
+        socketFactory: factory.create,
+      )..answersElicitation = true;
+      addTearDown(service.dispose);
+      await service.connect();
+      factory.sockets.single.id = 'local-session';
+      final seen = <String>[];
+      // The open chat's answer stream, which takes requests for its answer:
+      // by its own id, or the server id it bound to it.
+      service.addChatEventHandler(
+        conversationId: 'open-chat',
+        sessionId: 'local-session',
+        messageId: 'answer-1',
+        requireFocus: false,
+        handler: (event, _) {
+          seen.add(((event['data'] as Map)['type']).toString());
+          if (const {'answer-1', 'server-answer-1'}.contains(
+                event['message_id'],
+              ) &&
+              event['chat_id'] == 'open-chat') {
+            SocketService.markInteractionTaken(event);
+          }
+        },
+      );
+      // A listener that watches every chat and answers nothing.
+      service.addChatEventHandler(requireFocus: false, handler: (_, _) {});
+      final replies = <String, dynamic>{};
+      for (final (chat, message) in [
+        ('open-chat', 'answer-1'),
+        ('open-chat', 'server-answer-1'),
+        ('open-chat', 'answer-2'),
+        ('other-chat', 'answer-9'),
+      ]) {
+        service.debugHandleChatEvent({
+          'chat_id': chat,
+          'message_id': message,
+          'data': {
+            'type': 'request:elicitation',
+            'data': {
+              'mode': 'form',
+              'message': 'Pick one',
+              'server_name': 'mcp',
+              'interaction_id': 'interaction-$message',
+            },
+          },
+        }, (dynamic result) => replies['$chat/$message'] = result);
+      }
+      service.debugHandleChatEvent({
+        'chat_id': 'open-chat',
+        'message_id': 'answer-1',
+        'data': {
+          'type': 'request:interaction:done',
+          'data': {'interaction_id': 'interaction-answer-1'},
+        },
+      });
 
-    // The server's note that such a request is over needs no handling.
-    var delivered = 0;
-    service.addChatEventHandler(
-      conversationId: 'background-chat',
-      handler: (_, _) => delivered += 1,
-    );
-    service.debugHandleChatEvent({
-      'chat_id': 'background-chat',
-      'message_id': 'assistant',
+      // The answer that asked takes its form; another answer of the chat,
+      // and another chat, have no stream here that asked, so theirs are
+      // cancelled at once.
+      expect(replies.containsKey('open-chat/answer-1'), isFalse);
+      expect(replies.containsKey('open-chat/server-answer-1'), isFalse);
+      expect(replies['open-chat/answer-2'], {'action': 'cancel'});
+      expect(replies['other-chat/answer-9'], {'action': 'cancel'});
+      expect(seen, contains('request:interaction:done'));
+
+      // A send still waiting on its request holds what arrives for its
+      // answer until the stream attaches, forms included.
+      service.startBuffering(
+        'sending-chat',
+        sessionId: 'local-session',
+        messageId: 'answer-3',
+      );
+      service.debugHandleChatEvent({
+        'chat_id': 'sending-chat',
+        'message_id': 'answer-3',
+        'data': {
+          'type': 'request:elicitation',
+          'data': {'mode': 'form', 'message': 'Pick one', 'server_name': 'mcp'},
+        },
+      }, (dynamic result) => replies['sending-chat/answer-3'] = result);
+      expect(replies.containsKey('sending-chat/answer-3'), isFalse);
+      var replayed = 0;
+      service.addChatEventHandler(
+        conversationId: 'sending-chat',
+        sessionId: 'local-session',
+        messageId: 'answer-3',
+        requireFocus: false,
+        handler: (event, _) {
+          if (event['message_id'] != 'answer-3') return;
+          replayed += 1;
+          SocketService.markInteractionTaken(event);
+        },
+      );
+      expect(replayed, 1);
+      expect(replies.containsKey('sending-chat/answer-3'), isFalse);
+      // Handed to its stream: the send's end leaves it to the stream.
+      service.stopBuffering(
+        'sending-chat',
+        sessionId: 'local-session',
+        messageId: 'answer-3',
+      );
+      expect(replies.containsKey('sending-chat/answer-3'), isFalse);
+
+      // Another chat's pending send on this session holds nothing of this
+      // chat's: its form is cancelled at once.
+      service.startBuffering(
+        'busy-chat',
+        sessionId: 'local-session',
+        messageId: 'answer-4',
+      );
+      service.debugHandleChatEvent({
+        'chat_id': 'quiet-chat',
+        'message_id': 'answer-5',
+        'session_id': 'local-session',
+        'data': {
+          'type': 'request:elicitation',
+          'data': {'mode': 'form', 'message': 'Pick one', 'server_name': 'mcp'},
+        },
+      }, (dynamic result) => replies['quiet-chat/answer-5'] = result);
+      expect(replies['quiet-chat/answer-5'], {'action': 'cancel'});
+    },
+  );
+
+  test('a form held for a send whose stream never takes it is cancelled '
+      'once', () {
+    var now = DateTime(2026);
+    final service = SocketService(
+      serverConfig: _serverConfig,
+      now: () => now,
+    )..answersElicitation = true;
+    addTearDown(service.dispose);
+    final replies = <String, List<dynamic>>{};
+    void form(String chat) => service.debugHandleChatEvent({
+      'chat_id': chat,
+      'message_id': 'answer-1',
       'data': {
-        'type': 'request:interaction:done',
-        'data': {'interaction_id': 'interaction-1'},
+        'type': 'request:elicitation',
+        'data': {'mode': 'form', 'message': 'Pick one', 'server_name': 'mcp'},
       },
-    });
-    expect(delivered, 0);
+    }, (dynamic result) => (replies[chat] ??= []).add(result));
+
+    // The send fails before its stream attaches.
+    service.startBuffering('failed-send', messageId: 'answer-1');
+    form('failed-send');
+    expect(replies['failed-send'], isNull);
+    service.stopBuffering('failed-send', messageId: 'answer-1');
+    service.stopBuffering('failed-send', messageId: 'answer-1');
+    expect(replies['failed-send'], [
+      {'action': 'cancel'},
+    ]);
+
+    // The buffer outlives its limit.
+    service.startBuffering('slow-send');
+    form('slow-send');
+    now = now.add(SocketService.bufferedEventExpiry);
+    service.startBuffering('another-send');
+    service.stopBuffering('slow-send');
+    expect(replies['slow-send'], [
+      {'action': 'cancel'},
+    ]);
+
+    // Replayed to a handler that is not its answer's stream.
+    service.startBuffering('passive-chat');
+    form('passive-chat');
+    service.addChatEventHandler(
+      conversationId: 'passive-chat',
+      requireFocus: false,
+      handler: (_, _) {},
+    );
+    expect(replies['passive-chat'], [
+      {'action': 'cancel'},
+    ]);
   });
 
   test('a voice avatar gesture is answered as unavailable', () async {
@@ -130,6 +323,173 @@ void main() {
       {'status': 'unavailable'},
     ]);
     expect(delivered, 0);
+  });
+
+  test('the execute reply names Conduit and what it does instead', () async {
+    final factory = _RecordingSocketFactory();
+    final service = SocketService(
+      serverConfig: _serverConfig,
+      socketFactory: factory.create,
+    );
+    addTearDown(service.dispose);
+    await service.connect();
+    final replies = <dynamic>[];
+
+    service.debugHandleChatEvent({
+      'chat_id': 'chat-1',
+      'message_id': 'assistant',
+      'data': {
+        'type': 'execute',
+        'data': {'code': 'return true'},
+      },
+    }, replies.add);
+
+    // The error is unchanged for functions that already read it.
+    expect(replies, [
+      {
+        'error':
+            'Conduit does not support client-side JavaScript execution. '
+            'Use a server-side tool or the Open WebUI browser client.',
+        'client': 'conduit',
+        'capabilities': ['chat:handoff'],
+      },
+    ]);
+  });
+
+  group('a chat handoff', () {
+    Map<String, dynamic> handoff({String? session}) => {
+      'chat_id': 'chat-1',
+      'message_id': 'assistant',
+      'data': {
+        'type': 'chat:handoff',
+        'data': {
+          'model_id': 'coder',
+          'prompt': 'Review this diff',
+          'session_id': ?session,
+        },
+      },
+    };
+
+    Future<(SocketService, io.Socket)> connected() async {
+      final factory = _RecordingSocketFactory();
+      final service = SocketService(
+        serverConfig: _serverConfig,
+        socketFactory: factory.create,
+      );
+      addTearDown(service.dispose);
+      await service.connect();
+      return (service, factory.sockets.single);
+    }
+
+    test('is answered with the handler reply, and only there', () async {
+      final (service, _) = await connected();
+      final calls = <(String?, String?, Object?)>[];
+      service.chatHandoffHandler =
+          ({required chatId, required messageId, required data}) async {
+            calls.add((chatId, messageId, data));
+            return {'handled': true};
+          };
+      var delivered = 0;
+      service.addChatEventHandler(
+        conversationId: 'chat-1',
+        handler: (_, _) => delivered += 1,
+      );
+      final replies = <dynamic>[];
+
+      service.debugHandleChatEvent(handoff(), replies.add);
+      await _flushMicrotasks(3);
+
+      expect(calls, hasLength(1));
+      expect(calls.single.$1, 'chat-1');
+      expect(calls.single.$2, 'assistant');
+      expect(calls.single.$3, {
+        'model_id': 'coder',
+        'prompt': 'Review this diff',
+      });
+      expect(replies, [
+        {'handled': true},
+      ]);
+      expect(delivered, 0);
+      expect(service.debugBufferedScopeCount, 0);
+    });
+
+    test('sent without waiting for a reply is still decided', () async {
+      final (service, _) = await connected();
+      var calls = 0;
+      service.chatHandoffHandler =
+          ({required chatId, required messageId, required data}) async {
+            calls += 1;
+            return {'handled': true};
+          };
+
+      service.debugHandleChatEvent(handoff());
+      await _flushMicrotasks(3);
+
+      expect(calls, 1);
+    });
+
+    test('is refused as unsupported without a handler', () async {
+      final (service, _) = await connected();
+      final replies = <dynamic>[];
+
+      service.debugHandleChatEvent(handoff(), replies.add);
+      await _flushMicrotasks(3);
+
+      expect(replies, [
+        {'handled': false, 'reason': 'unsupported'},
+      ]);
+    });
+
+    test('is refused as failed when the handler throws', () async {
+      final (service, _) = await connected();
+      service.chatHandoffHandler = ({
+        required chatId,
+        required messageId,
+        required data,
+      }) => Future.error(StateError('boom'));
+      final replies = <dynamic>[];
+
+      service.debugHandleChatEvent(handoff(), replies.add);
+      await _flushMicrotasks(3);
+
+      expect(replies, [
+        {'handled': false, 'reason': 'failed'},
+      ]);
+    });
+
+    test('for another session is ignored', () async {
+      final (service, socket) = await connected();
+      socket.id = 'local-session';
+      var calls = 0;
+      service.chatHandoffHandler =
+          ({required chatId, required messageId, required data}) async {
+            calls += 1;
+            return {'handled': true};
+          };
+      var delivered = 0;
+      service.addChatEventHandler(
+        conversationId: 'chat-1',
+        handler: (_, _) => delivered += 1,
+      );
+      final replies = <dynamic>[];
+
+      service.debugHandleChatEvent(
+        handoff(session: 'other-session'),
+        replies.add,
+      );
+      await _flushMicrotasks(3);
+      expect(calls, 0);
+      expect(replies, isEmpty);
+      expect(delivered, 0);
+
+      service.debugHandleChatEvent(
+        handoff(session: 'local-session'),
+        replies.add,
+      );
+      await _flushMicrotasks(3);
+      expect(calls, 1);
+      expect(replies, hasLength(1));
+    });
   });
 
   group('a direct tool call is always answered once', () {
@@ -546,6 +906,80 @@ void main() {
     );
   });
 
+  test('a server that cannot be reached is retried on its WebSocket, not '
+      'moved to polling', () async {
+    // A WebSocket-only server answers every polling handshake 400: moved to
+    // polling while it was down, the socket would never reach it again.
+    final lifecycle = FakeAppLifecycle();
+    addTearDown(lifecycle.dispose);
+    final socketFactory = _RecordingSocketFactory();
+    final service = SocketService(
+      lifecycle: lifecycle,
+      serverConfig: _serverConfig,
+      websocketOnly: true,
+      socketFactory: socketFactory.create,
+    );
+    addTearDown(service.dispose);
+
+    await service.connect();
+    socketFactory.sockets.single.emitReserved(
+      'connect_error',
+      const SocketException('Connection refused'),
+    );
+    await _flushMicrotasks(4);
+    expect(socketFactory.sockets, hasLength(1));
+
+    // Nor is a failed host lookup.
+    socketFactory.sockets.single.emitReserved(
+      'connect_error',
+      const SocketException('Failed host lookup: chat.example'),
+    );
+    await _flushMicrotasks(4);
+    expect(socketFactory.sockets, hasLength(1));
+
+    // Nor a network that is down (ENETDOWN on iOS).
+    socketFactory.sockets.single.emitReserved(
+      'connect_error',
+      const SocketException(
+        'Connection failed',
+        osError: OSError('Network is down', 50),
+      ),
+    );
+    await _flushMicrotasks(4);
+    expect(socketFactory.sockets, hasLength(1));
+
+    // A WebSocket that is refused still falls back (issue #172).
+    socketFactory.sockets.single.emitReserved(
+      'connect_error',
+      StateError('websocket failed'),
+    );
+    await _flushMicrotasks(4);
+    expect(socketFactory.sockets, hasLength(2));
+  });
+
+  test('a connection reset on the WebSocket still moves to polling', () async {
+    // A proxy that drops WebSockets resets the connection after it is made;
+    // the server may still answer polling (issue #172).
+    final lifecycle = FakeAppLifecycle();
+    addTearDown(lifecycle.dispose);
+    final socketFactory = _RecordingSocketFactory();
+    final service = SocketService(
+      lifecycle: lifecycle,
+      serverConfig: _serverConfig,
+      websocketOnly: true,
+      socketFactory: socketFactory.create,
+    );
+    addTearDown(service.dispose);
+
+    await service.connect();
+    socketFactory.sockets.single.emitReserved(
+      'connect_error',
+      const SocketException('Connection reset by peer'),
+    );
+    await _flushMicrotasks(4);
+    expect(socketFactory.sockets, hasLength(2));
+  });
+
   test('resuming from background forces a fresh socket connection', () async {
     final lifecycle = FakeAppLifecycle();
     addTearDown(lifecycle.dispose);
@@ -798,8 +1232,10 @@ void main() {
     }, _RealHttpOverrides());
   });
 
+  // A device that joined or left while the app was away told a socket that
+  // wasn't there, so the reconnect asks for the device lists again.
   test(
-    'resume reconnect emits onReconnect after the new socket connects',
+    'resume reconnect emits onReconnect and reads the device lists again',
     () async {
       final lifecycle = FakeAppLifecycle();
       addTearDown(lifecycle.dispose);
@@ -817,6 +1253,8 @@ void main() {
         reconnectCount += 1;
       });
       addTearDown(reconnectSub.cancel);
+      var deviceRefreshes = 0;
+      service.tetherDevicesChangedHandler = () => deviceRefreshes++;
 
       lifecycle.emit(AppLifecyclePhase.paused);
       lifecycle.emit(AppLifecyclePhase.resumed);
@@ -824,12 +1262,14 @@ void main() {
 
       expect(socketFactory.sockets, hasLength(1));
       expect(reconnectCount, 0);
+      expect(deviceRefreshes, 0);
 
       socketFactory.sockets.single.id = 'session-after-resume';
       socketFactory.sockets.single.emitReserved('connect');
       await _flushMicrotasks(2);
 
       expect(reconnectCount, 1);
+      expect(deviceRefreshes, 1);
     },
   );
 
@@ -1073,6 +1513,83 @@ void main() {
     },
   );
 
+  // Each way a connection comes back after the first, as the socket that
+  // connects next.
+  for (final (label, comeBack)
+      in <(String, io.Socket Function(SocketService, List<io.Socket>))>[
+        (
+          'the network returns',
+          (service, sockets) {
+            service
+              ..updateNetworkAvailability(false)
+              ..updateNetworkAvailability(true);
+            return sockets.last;
+          },
+        ),
+        (
+          'Socket.IO reconnects it',
+          (service, sockets) {
+            sockets.single
+              ..connected = false
+              ..emitReserved('disconnect', 'transport close');
+            return sockets.single;
+          },
+        ),
+        (
+          'a chat needs it',
+          (service, sockets) {
+            sockets.single
+              ..connected = false
+              ..emitReserved('disconnect', 'transport close');
+            service.addChatEventHandler(
+              keepsAliveInBackground: true,
+              handler: (_, _) {},
+            );
+            return sockets.last;
+          },
+        ),
+      ]) {
+    test('a later connection is announced when $label', () {
+      fakeAsync((async) {
+        final socketFactory = _RecordingSocketFactory();
+        final service = SocketService(
+          serverConfig: _serverConfig,
+          socketFactory: socketFactory.create,
+        );
+        addTearDown(service.dispose);
+        var reconnectSignals = 0;
+        final reconnectSub = service.onReconnect.listen(
+          (_) => reconnectSignals++,
+        );
+        addTearDown(reconnectSub.cancel);
+        var deviceRefreshes = 0;
+        service.tetherDevicesChangedHandler = () => deviceRefreshes++;
+
+        unawaited(service.connect());
+        async.elapse(Duration.zero);
+        socketFactory.sockets.single
+          ..connected = true
+          ..id = 'first-session'
+          ..emitReserved('connect');
+        async.elapse(Duration.zero);
+        expect(reconnectSignals, 0);
+        expect(deviceRefreshes, 0);
+
+        final next = comeBack(service, socketFactory.sockets);
+        async.elapse(Duration.zero);
+        next
+          ..connected = true
+          ..id = 'next-session'
+          ..emitReserved('connect');
+        async.elapse(Duration.zero);
+
+        expect(service.sessionId, 'next-session');
+        expect(reconnectSignals, 1);
+        expect(deviceRefreshes, 1);
+      });
+    });
+  }
+
   group('bounded pre-handler replay', () {
     Map<String, dynamic> event(
       String chatId,
@@ -1290,20 +1807,59 @@ void main() {
     addTearDown(service.dispose);
 
     await service.connect();
+    final policyChanges = <(bool, bool)>[];
+    final policyStreamClosed = Completer<void>();
+    var awaitedPolicyChanges = 0;
+    Completer<void>? policyChangesReached;
+    final policySubscription = service.transportPolicyChanges.listen((_) {
+      policyChanges.add((
+        service.isAppForeground,
+        service.mayMaintainTransport,
+      ));
+      if (policyChanges.length == awaitedPolicyChanges) {
+        policyChangesReached?.complete();
+      }
+    }, onDone: policyStreamClosed.complete);
+    addTearDown(policySubscription.cancel);
+    Future<void> policyChangeCount(int count) {
+      if (policyChanges.length >= count) return Future<void>.value();
+      awaitedPolicyChanges = count;
+      return (policyChangesReached = Completer<void>()).future;
+    }
+
     final subscription = service.addChatEventHandler(
       sessionId: 'stream-session',
       requireFocus: false,
       keepsAliveInBackground: true,
       handler: (_, _) {},
     );
+    var policyChanged = policyChangeCount(1);
     lifecycle.emit(AppLifecyclePhase.paused);
 
     expect(socketFactory.sockets.single.io.reconnection, isTrue);
     expect(service.backgroundActivityLeaseCount, 1);
+    expect(service.mayMaintainTransport, isTrue);
+    await policyChanged;
+    expect(policyChanges, [(false, true)]);
 
+    policyChanged = policyChangeCount(2);
     subscription.dispose();
     expect(socketFactory.sockets.single.io.reconnection, isFalse);
     expect(service.backgroundActivityLeaseCount, 0);
+    expect(service.mayMaintainTransport, isFalse);
+    await policyChanged;
+    expect(policyChanges, [(false, true), (false, false)]);
+
+    policyChanged = policyChangeCount(3);
+    lifecycle.emit(AppLifecyclePhase.inactive);
+    await policyChanged;
+    expect(policyChanges, [(false, true), (false, false), (true, true)]);
+
+    // Closing the stream delivers anything still queued, so a duplicate of
+    // the last change shows here.
+    service.dispose();
+    await policyStreamClosed.future;
+    expect(policyChanges, [(false, true), (false, false), (true, true)]);
   });
 
   test('a handler lease does not create the initial transport', () async {

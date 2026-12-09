@@ -22,6 +22,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 
+import '../../support/fake_time.dart';
+
 void main() {
   const previousConfig = ServerConfig(
     id: 'previous',
@@ -92,6 +94,8 @@ void main() {
         publish: any(named: 'publish'),
         canCommit: any(named: 'canCommit'),
         onRollbackUncertain: any(named: 'onRollbackUncertain'),
+        joins: any(named: 'joins'),
+        onWriting: any(named: 'onWriting'),
       ),
     ).thenAnswer((invocation) async {
       final config = invocation.positionalArguments.single as ServerConfig;
@@ -104,6 +108,8 @@ void main() {
         await releaseFirst.future;
       }
       if (!canCommit()) return false;
+      // As storage does: its first write is announced before publication.
+      (invocation.namedArguments[#onWriting] as void Function()?)?.call();
       await publish();
       publishedServerIds.add(config.id);
       return true;
@@ -983,6 +989,7 @@ void main() {
     when(() => storage.saveLocalUser(null)).thenAnswer((_) async {});
     when(() => storage.saveLocalUserWithAvatar(user, avatarUrl: null))
         .thenAnswer((_) async {});
+    when(() => storage.clearAuthData()).thenAnswer((_) async {});
     _routeConditionalAuthClearToLegacyMock(storage);
     when(
       () => storage.captureServerSessionOwnership(
@@ -1035,7 +1042,9 @@ void main() {
     releaseLogout.complete();
     await logout;
 
-    verifyNever(() => storage.clearAuthData());
+    // The sign-out's own clear, made before it asked the server and so
+    // before the newer sign-in: nothing of that session is cleared after.
+    verify(() => storage.clearAuthData()).called(1);
     final settled = container.read(authStateManagerProvider).requireValue;
     check(settled.status).equals(AuthStatus.authenticated);
     check(settled.token).equals('rotated-session-token');
@@ -1114,7 +1123,9 @@ void main() {
       releaseLogout.complete();
       await logout;
 
-      verifyNever(() => storage.clearAuthData());
+      // The sign-out's own clear, made before it asked the server and so
+      // before the newer sign-in: nothing of that session is cleared after.
+      verify(() => storage.clearAuthData()).called(1);
       final settled = container.read(authStateManagerProvider).requireValue;
       check(settled.status).equals(AuthStatus.error);
       check(settled.token).equals('rotated-session-token');
@@ -1280,6 +1291,225 @@ void main() {
     check(kept.token).equals(token);
   });
 
+  // The connection issue's Retry, behind a sign-in proxy whose own session
+  // ran out: the server is asked before the kept session is shown signed in
+  // again, so the app never flashes the chat while the proxy still turns
+  // the session away.
+  test('the connection issue Retry asks the server before showing the kept '
+      'session signed in', () async {
+    SharedPreferences.setMockInitialValues({});
+    PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
+    addTearDown(PreferencesStore.debugReset);
+    final storage = _Storage();
+    var storedToken = '';
+    when(() => storage.getAuthTokenStrict())
+        .thenAnswer((_) async => storedToken);
+    when(() => storage.getSavedCredentialsStrict())
+        .thenAnswer((_) async => null);
+    when(() => storage.getLocalUserWithAvatar()).thenAnswer((_) async => user);
+    when(() => storage.saveLocalUser(null)).thenAnswer((_) async {});
+    when(() => storage.saveLocalUserWithAvatar(user, avatarUrl: null))
+        .thenAnswer((_) async {});
+    when(
+      () => storage.captureServerSessionOwnership(
+        validatedConfig: any(named: 'validatedConfig'),
+        requireActive: true,
+      ),
+    ).thenAnswer(
+      (_) async =>
+          (revision: 1, serverConfig: previousConfig, requireActive: true),
+    );
+    when(
+      () => storage.commitExistingServerSession(
+        ownership: any(named: 'ownership'),
+        token: any(named: 'token'),
+        canCommit: any(named: 'canCommit'),
+        publish: any(named: 'publish'),
+        rememberedCredentials: any(named: 'rememberedCredentials'),
+        onRollbackUncertain: any(named: 'onRollbackUncertain'),
+      ),
+    ).thenAnswer((invocation) async {
+      final publish =
+          invocation.namedArguments[#publish] as FutureOr<void> Function();
+      await publish();
+      storedToken = token;
+      return true;
+    });
+    final api = _SuccessfulAuthApi();
+    final container = ProviderContainer(
+      overrides: [
+        optimizedStorageServiceProvider.overrideWithValue(storage),
+        apiServiceProvider.overrideWithValue(api),
+        activeServerProvider.overrideWith((ref) async => previousConfig),
+        defaultModelProvider.overrideWith((ref) async => null),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(api.dispose);
+    await container.read(authStateManagerProvider.future);
+    await _waitForAuthStatus(container, AuthStatus.unauthenticated);
+    final notifier = container.read(authStateManagerProvider.notifier);
+    check(await notifier.login('user', 'password')).isTrue();
+    notifier.onAuthIssue();
+    final seen = <AuthStatus?>[];
+    final watch = container.listen(
+      authStateManagerProvider,
+      (_, next) => seen.add(next.value?.status),
+    );
+    addTearDown(watch.close);
+
+    // The proxy answers with its own sign-in page, not Open WebUI's.
+    final request = RequestOptions(path: '/api/v1/auths/');
+    api.currentUserFailure = DioException(
+      requestOptions: request,
+      response: Response<void>(requestOptions: request, statusCode: 302),
+      type: DioExceptionType.badResponse,
+    );
+    await notifier.retryConnectionIssue();
+    await pumpEventQueue();
+    check(seen).not((it) => it.contains(AuthStatus.authenticated));
+    final refused = container.read(authStateManagerProvider).requireValue;
+    check(refused.status).equals(AuthStatus.error);
+    check(refused.token).equals(token);
+    check(refused.user).equals(user);
+
+    // The proxy's sign-in page sent with a 401 refuses the route, not the
+    // token, as every other request reads it.
+    api.currentUserFailure = DioException(
+      requestOptions: request,
+      response: Response<void>(
+        requestOptions: request,
+        statusCode: 401,
+        headers: Headers.fromMap({
+          Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+        }),
+      ),
+      type: DioExceptionType.badResponse,
+    );
+    await notifier.retryConnectionIssue();
+    await pumpEventQueue();
+    check(seen).not((it) => it.contains(AuthStatus.authenticated));
+    final pageRefused = container.read(authStateManagerProvider).requireValue;
+    check(pageRefused.status).equals(AuthStatus.error);
+    check(pageRefused.token).equals(token);
+
+    // A proxy that holds the request until it times out has not answered,
+    // but neither is the device offline: the issue stays shown.
+    api.currentUserFailure = DioException(
+      requestOptions: request,
+      type: DioExceptionType.receiveTimeout,
+    );
+    await notifier.retryConnectionIssue();
+    await pumpEventQueue();
+    check(seen).not((it) => it.contains(AuthStatus.authenticated));
+    final timedOut = container.read(authStateManagerProvider).requireValue;
+    check(timedOut.status).equals(AuthStatus.error);
+    check(timedOut.token).equals(token);
+
+    // The proxy lets the session through again.
+    api.currentUserFailure = null;
+    await notifier.retryConnectionIssue();
+    final restored = container.read(authStateManagerProvider).requireValue;
+    check(restored.status).equals(AuthStatus.authenticated);
+    check(restored.token).equals(token);
+
+    // Back on the connection issue, a connection that could not even be
+    // opened in time is offline (a network that drops the packets):
+    // refreshed as on launch, which reads the stored session again. Last,
+    // since a refresh shows the stored session signed in.
+    notifier.onAuthIssue();
+    check(container.read(authStateManagerProvider).requireValue.status)
+        .equals(AuthStatus.error);
+    api.currentUserFailure = DioException(
+      requestOptions: request,
+      type: DioExceptionType.connectionTimeout,
+    );
+    clearInteractions(storage);
+    await notifier.retryConnectionIssue();
+    await pumpEventQueue();
+    verify(() => storage.getAuthTokenStrict()).called(greaterThanOrEqualTo(1));
+  });
+
+  test('a Retry refused on an address moved away from meanwhile keeps the '
+      'session', () async {
+    SharedPreferences.setMockInitialValues({});
+    PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
+    addTearDown(PreferencesStore.debugReset);
+    final storage = _Storage();
+    when(() => storage.getAuthTokenStrict()).thenAnswer((_) async => '');
+    when(() => storage.getSavedCredentialsStrict())
+        .thenAnswer((_) async => null);
+    when(() => storage.saveLocalUser(null)).thenAnswer((_) async {});
+    when(() => storage.saveLocalUserWithAvatar(user, avatarUrl: null))
+        .thenAnswer((_) async {});
+    when(
+      () => storage.captureServerSessionOwnership(
+        validatedConfig: any(named: 'validatedConfig'),
+        requireActive: true,
+      ),
+    ).thenAnswer(
+      (_) async =>
+          (revision: 1, serverConfig: previousConfig, requireActive: true),
+    );
+    when(
+      () => storage.commitExistingServerSession(
+        ownership: any(named: 'ownership'),
+        token: any(named: 'token'),
+        canCommit: any(named: 'canCommit'),
+        publish: any(named: 'publish'),
+        rememberedCredentials: any(named: 'rememberedCredentials'),
+        onRollbackUncertain: any(named: 'onRollbackUncertain'),
+      ),
+    ).thenAnswer((invocation) async {
+      final publish =
+          invocation.namedArguments[#publish] as FutureOr<void> Function();
+      await publish();
+      return true;
+    });
+    final moved = _SuccessfulAuthApi();
+    final api = _SuccessfulAuthApi();
+    var inUse = api;
+    final container = ProviderContainer(
+      overrides: [
+        optimizedStorageServiceProvider.overrideWithValue(storage),
+        apiServiceProvider.overrideWith((ref) => inUse),
+        activeServerProvider.overrideWith((ref) async => previousConfig),
+        defaultModelProvider.overrideWith((ref) async => null),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(api.dispose);
+    addTearDown(moved.dispose);
+    await container.read(authStateManagerProvider.future);
+    await _waitForAuthStatus(container, AuthStatus.unauthenticated);
+    final notifier = container.read(authStateManagerProvider.notifier);
+    check(await notifier.login('user', 'password')).isTrue();
+    notifier.onAuthIssue();
+
+    // The address being asked turns the session away, but only after the
+    // server has moved on to another address.
+    final request = RequestOptions(path: '/api/v1/auths/');
+    api.currentUserFailure = DioException(
+      requestOptions: request,
+      response: Response<void>(requestOptions: request, statusCode: 401),
+      type: DioExceptionType.badResponse,
+    );
+    final gate = api.currentUserGate = Completer<void>();
+    final asked = api.currentUserCalls;
+    final retry = notifier.retryConnectionIssue();
+    while (api.currentUserCalls == asked) {
+      await pumpEventQueue();
+    }
+    inUse = moved;
+    container.invalidate(apiServiceProvider);
+    gate.complete();
+    await retry;
+
+    final kept = container.read(authStateManagerProvider).requireValue;
+    check(kept.status).equals(AuthStatus.error);
+    check(kept.token).equals(token);
+  });
+
   test(
     'successful refresh carries newer session ownership past delayed logout',
     () async {
@@ -1356,7 +1586,9 @@ void main() {
       releaseLogout.complete();
       await logout;
 
-      verifyNever(() => storage.clearAuthData());
+      // The sign-out's own clear, made before it asked the server and so
+      // before the newer sign-in: nothing of that session is cleared after.
+      verify(() => storage.clearAuthData()).called(1);
       final settled = container.read(authStateManagerProvider).requireValue;
       check(settled.status).equals(AuthStatus.authenticated);
       check(settled.token).equals('rotated-session-token');
@@ -1767,14 +1999,16 @@ void main() {
     check(settled.token).isNull();
     check(settled.user).isNull();
     check(settled.isLoading).isFalse();
-    check(container.read(incompleteLogoutFenceProvider)).isTrue();
+    // The clear finished before the server was asked, so nothing is left
+    // to fence: the marker went with it.
+    check(container.read(incompleteLogoutFenceProvider)).isFalse();
     final adapter = _RecordingAdapter();
     api.dio.httpClientAdapter = adapter;
     await api.dio.get<void>('/health');
     check(_hasCookieHeader(adapter.requests.single)).isFalse();
   });
 
-  test(
+  fakeTimeTest(
     'logout settles when a newer authentication attempt stays loading',
     () async {
       SharedPreferences.setMockInitialValues({});
@@ -1847,15 +2081,17 @@ void main() {
         return null;
       });
 
+      // The newer sign-in begins before the sign-out reaches its wait, and
+      // stays loading: the sign-out goes on once the grace is over.
       final logout = notifier.logout();
-      await logoutEntered.future;
       final newerLogin = notifier
           .login('new-user', 'password')
           .then<Object?>((value) => value, onError: (Object error) => error);
       await newerCaptureEntered.future;
+      await logoutEntered.future;
 
       releaseLogout.complete();
-      await logout.timeout(const Duration(seconds: 3));
+      await logout;
 
       final settled = container.read(authStateManagerProvider).requireValue;
       check(settled.isLoading).isFalse();
@@ -1934,7 +2170,9 @@ void main() {
       check(settled.status).equals(AuthStatus.unauthenticated);
       check(settled.token).isNull();
       check(settled.error).isNotNull();
-      verify(() => storage.clearAuthData()).called(2);
+      // Every step is attempted once; a failed clear is finished by the next
+      // start, not tried again here.
+      verify(() => storage.clearAuthData()).called(1);
     },
   );
 
@@ -2670,8 +2908,12 @@ void main() {
         check(
           container.read(authStateManagerProvider).requireValue.isAuthenticated,
         ).isFalse();
+        // The sign-out set its marker after the older sign-in's delayed clear
+        // of it, cleared the session, and cleared the marker, all before
+        // asking the server: nothing is left pending while it answers.
+        verify(() => storage.clearAuthData()).called(1);
         check(PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence))
-            .equals(true);
+            .isNull();
 
         releaseLogout.complete();
         await logout;
@@ -3269,7 +3511,10 @@ void main() {
       role: 'user',
     );
     final storage = _Storage();
-    when(() => storage.getAuthTokenStrict()).thenAnswer((_) async => '');
+    // As storage does: the token a commit saved is the one read back.
+    var savedToken = '';
+    when(() => storage.getAuthTokenStrict())
+        .thenAnswer((_) async => savedToken);
     when(() => storage.getSavedCredentialsStrict())
         .thenAnswer((_) async => null);
     when(() => storage.saveLocalUser(null)).thenAnswer((_) async {});
@@ -3321,6 +3566,7 @@ void main() {
       // As the storage does: a commit no longer owned leaves the account
       // active before it as it was.
       if (!canCommit()) return false;
+      savedToken = invocation.namedArguments[#token] as String;
       await publish();
       published.add(committing.id);
       return true;
@@ -3381,7 +3627,10 @@ void main() {
       role: 'user',
     );
     final storage = _Storage();
-    when(() => storage.getAuthTokenStrict()).thenAnswer((_) async => '');
+    // As storage does: the token a commit saved is the one read back.
+    var savedToken = '';
+    when(() => storage.getAuthTokenStrict())
+        .thenAnswer((_) async => savedToken);
     when(() => storage.getSavedCredentialsStrict())
         .thenAnswer((_) async => null);
     when(() => storage.saveLocalUser(null)).thenAnswer((_) async {});
@@ -3420,6 +3669,7 @@ void main() {
       final publish =
           invocation.namedArguments[#publish] as FutureOr<void> Function();
       if (!canCommit()) return false;
+      savedToken = invocation.namedArguments[#token] as String;
       await publish();
       return true;
     });
@@ -3598,12 +3848,51 @@ final class _SuccessfulAuthApi extends ApiService {
   }
 }
 
-final class _Storage extends Mock implements OptimizedStorageService {}
+final class _Storage extends Mock implements OptimizedStorageService {
+  /// The sign-out's clear, as storage's live path makes it: the marker set,
+  /// the account in use cleared unless a newer session owns it (through
+  /// [clearActiveAccountAuthDataIf], which each test stubs), and the marker
+  /// cleared unless that threw.
+  @override
+  Future<SignOutSessionResult> signOutSession({
+    required String? accountId,
+    required String? token,
+    required bool Function() newerSessionCommitted,
+    required Future<bool> Function() markIncomplete,
+    required Future<bool> Function() retireMarker,
+    bool Function()? markerFound,
+    String? serverId,
+    Future<bool>? webViewPurge,
+    bool byIdIfNotFound = true,
+  }) async {
+    await markIncomplete();
+    try {
+      final cleared = await clearActiveAccountAuthDataIf(
+        canClear: () => !newerSessionCommitted(),
+      );
+      await retireMarker();
+      return (inUse: cleared, token: token, error: null);
+    } catch (error) {
+      return (inUse: true, token: token, error: error);
+    }
+  }
+
+
+  /// The crash recovery's clear, as storage makes it: every saved sign-in
+  /// cleared ([clearAuthData], which each test stubs) while [canClear] says
+  /// the marker is still set.
+  @override
+  Future<bool> clearAuthDataIf({required bool Function() canClear}) {
+    if (!canClear()) return Future.value(false);
+    return clearAuthData().then((_) => true);
+  }
+}
 
 void _routeConditionalAuthClearToLegacyMock(_Storage storage) {
   when(
-    () =>
-        storage.clearActiveAccountAuthDataIf(canClear: any(named: 'canClear')),
+    () => storage.clearActiveAccountAuthDataIf(
+      canClear: any(named: 'canClear'),
+    ),
   ).thenAnswer((invocation) async {
     final canClear = invocation.namedArguments[#canClear] as bool Function();
     if (!canClear()) return false;

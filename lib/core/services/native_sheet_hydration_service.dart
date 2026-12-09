@@ -1,20 +1,32 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show LicenseParagraph, LicenseRegistry, TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show nativeScreensOfferedProvider;
+import 'package:conduit_core/utils/model_system_prompt.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 import '../../features/chat/providers/text_to_speech_provider.dart';
+import '../../features/chat/services/voice_input_service.dart'
+    show
+        localVoiceRecognitionAvailableProvider,
+        serverVoiceRecognitionAvailableProvider;
 
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         captureOpenWebUiReasoningPickTarget,
         chatDataControlsEntryVisibleProvider,
+        modelControlChoicesProvider,
+        modelControlStates,
         selectReasoningEffortForModel;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
 
@@ -23,13 +35,23 @@ import '../../shared/theme/theme_extensions.dart';
 import '../../shared/theme/tweakcn_themes.dart';
 
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/model_controls.dart';
+import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
+    show isTerminalAgentModel;
+import 'package:conduit_core/utils/model_display_name.dart';
+import 'package:conduit_core/models/server_about_info.dart';
+import 'package:conduit_core/models/server_memory.dart';
 import 'package:conduit_core/models/tool.dart';
 
 import '../network/image_header_utils.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/utils/user_display_name.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/features/automations/providers/automation_providers.dart'
     show scheduledTasksEntryVisibleProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
@@ -39,13 +61,20 @@ import 'package:conduit_core/features/calendar/providers/calendar_providers.dart
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart'
     show personalConnectionsEntryVisibleProvider;
 import 'package:conduit_core/features/notifications/providers/notification_target_providers.dart'
-    show notificationTargetsAvailableProvider, notificationTargetsProvider;
+    show notificationTargetsAvailableProvider;
 import 'package:conduit_core/navigation/routes.dart'
     show permittedWorkspaceSections;
 import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart'
     show workspaceCapabilitiesProvider;
 
+import 'package:conduit_core/models/socket_health.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/features/push/models/push_status.dart';
+import 'package:conduit_core/features/push/providers/push_providers.dart';
+import '../../features/push/widgets/push_target_actions.dart'
+    show pushTargetNeedsAttention, pushTargetTitle;
+import '../../features/notifications/services/local_notification_service.dart'
+    show localNotificationServiceProvider;
 
 import '../utils/model_icon_utils.dart';
 import '../utils/model_logos.dart';
@@ -61,6 +90,24 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import '../utils/native_sheet_utils.dart';
 import 'native_sheet_avatar_bytes_hydrator.dart';
 import 'native_sheet_bridge.dart';
+import '../../features/release_notes/data/release_links.dart';
+import '../../features/release_notes/data/release_notes_repository.dart';
+import '../../features/release_notes/release_notes_presenter.dart'
+    show latestBundledReleaseNotesForVersion;
+import 'package:conduit_core/features/support/support_links.dart';
+import '../../features/settings/pages/webhook_settings_pages.dart'
+    show readNotificationTargets, webhookListPageId;
+import '../../features/settings/pages/direct_connection_settings_page_builders.dart'
+    show directAccountsChildPages;
+import '../../features/settings/pages/push_page_ids.dart'
+    show buildPushTargetLoadingPage;
+import '../../features/settings/pages/push_settings_pages.dart'
+    show buildPushPrivacyPage, pushTargetChildPages;
+import '../../features/settings/settings_page_module.dart';
+import '../../features/settings/settings_pages.dart';
+import '../../features/chat/widgets/model_control_labels.dart';
+import '../../platform/conduit_platform_apis.g.dart'
+    show PlatformNativeSheetModelControl;
 import '../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
@@ -70,6 +117,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import '../../shared/theme/theme_providers.dart';
 import '../../shared/services/app_package_info.dart';
 import '../utils/account_display.dart';
+import '../../shared/utils/model_picker_subtitles.dart';
 
 final nativeSheetHydrationServiceProvider =
     Provider<NativeSheetHydrationService>(NativeSheetHydrationService.new);
@@ -108,7 +156,9 @@ class NativeSheetPresentationAdmission {
 }
 
 /// Reads a provider once; both `Ref.read` and `WidgetRef.read` fit.
-typedef NativeSheetProviderReader = T Function<T>(ProviderListenable<T> provider);
+typedef NativeSheetProviderReader = T Function<T>(
+  ProviderListenable<T> provider,
+);
 
 /// Which root rows the signed-in account is offered right now, read from the
 /// providers the Flutter Settings page watches.
@@ -123,10 +173,16 @@ NativeProfileRootVisibility readNativeProfileRootVisibility(
   showScheduledTasks: read(scheduledTasksEntryVisibleProvider),
   showPersonalConnections: read(personalConnectionsEntryVisibleProvider),
   showChatDataControls: read(chatDataControlsEntryVisibleProvider),
+  showNotificationsWithoutAccount: read(notificationsWithoutAccountProvider),
+  showLibreChatPersonalization:
+      read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat,
+  // Asked of iOS as Settings opens; false until it has answered.
+  showLabs: read(nativeScreensOfferedProvider).value ?? false,
 );
 
 /// Whom the account card atop the native Settings root is for, and what it
-/// says, read now.
+/// says, read now. An Open WebUI account's card opens its profile, with
+/// Accounts in a row of its own, so it does not count the others.
 ({AccountCardKind kind, String title, String? subtitle}) readNativeAccountCard(
   NativeSheetProviderReader read,
   AppLocalizations l10n, {
@@ -135,19 +191,76 @@ NativeProfileRootVisibility readNativeProfileRootVisibility(
   return accountCardSummary(
     l10n,
     signedInName: account?.displayName,
+    signedInEmail: account?.email,
     accounts: read(openWebUiAccountsProvider).value ?? const [],
     hermesConnections: read(hermesConnectionsProvider),
     hermesInUseId: read(hermesEnabledProvider)
         ? read(hermesActiveConnectionIdProvider)
         : null,
+    countsOthers: account == null,
+    libreChatPrimary:
+        read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+        ? read(activeLibreChatAccountProvider)
+        : null,
+    libreChatAccounts:
+        read(libreChatRegistryProvider).value?.accounts ?? const [],
   );
 }
 
+/// Which speech engines can work now, read from the providers the voice
+/// features use. Device recognition still being checked counts as able.
+NativeVoiceEngineAvailability readNativeVoiceEngineAvailability(
+  NativeSheetProviderReader read,
+) {
+  final tts = read(textToSpeechServiceProvider);
+  return NativeVoiceEngineAvailability(
+    deviceRecognition:
+        read(localVoiceRecognitionAvailableProvider).value ?? true,
+    serverRecognition: read(serverVoiceRecognitionAvailableProvider),
+    deviceSpeech: tts.deviceEngineAvailable || !tts.isInitialized,
+    serverSpeech: read(serverSpeechProviderProvider)?.canSynthesize == true,
+  );
+}
+
+/// The language the app is set to, as the App Language row names it: a
+/// language tag, or `system`.
+String readNativeAppLanguageTag(NativeSheetProviderReader read) =>
+    read(appLocaleProvider)?.toLanguageTag() ?? 'system';
+
 /// The saved Open WebUI accounts besides the active one, read now; null
 /// when they could not be read.
-int? readNativeOtherAccountCount(NativeSheetProviderReader read) => read(
-  openWebUiAccountsProvider,
-).value?.where((entry) => !entry.isActive).length;
+int? readNativeOtherAccountCount(NativeSheetProviderReader read) {
+  final others = read(
+    openWebUiAccountsProvider,
+  ).value?.where((entry) => !entry.isActive).length;
+  if (others == null) return null;
+  // Saved LibreChat accounts are others too: signing out of every account
+  // would forget them, and their chats, with this one. Not read yet, there
+  // may be some.
+  final libreChatAccounts = read(libreChatRegistryProvider).value?.accounts;
+  if (libreChatAccounts == null) return null;
+  return others + libreChatAccounts.length;
+}
+
+/// The page that signs out of one saved account, read now.
+NativeSheetDetailConfig readNativeAccountSignOutDetail(
+  NativeSheetProviderReader read,
+  AppLocalizations l10n,
+) => buildNativeAccountSignOutDetail(
+  l10n,
+  accounts: read(openWebUiAccountsProvider).value,
+  libreChatAccounts:
+      read(libreChatRegistryProvider).value?.accounts ?? const [],
+);
+
+/// The Add Account page, read now.
+NativeSheetDetailConfig readNativeAddAccountDetail(
+  NativeSheetProviderReader read,
+  AppLocalizations l10n,
+) => buildNativeAddAccountDetail(
+  l10n,
+  libreChatEnabled: read(libreChatBackendEnabledProvider),
+);
 
 /// The native Accounts page, read now.
 NativeSheetDetailConfig readNativeAccountsDetail(
@@ -157,8 +270,19 @@ NativeSheetDetailConfig readNativeAccountsDetail(
   // The Apple toggles default to on: only where Apple Intelligence can exist
   // are they rows.
   final apple = read(applePccPlatformSupportedProvider);
+  final libreChatSession = read(libreChatSessionProvider).value;
   return buildNativeAccountsDetail(
     l10n,
+    libreChatEnabled: read(libreChatBackendEnabledProvider),
+    libreChatAccounts:
+        read(libreChatRegistryProvider).value?.accounts ?? const [],
+    libreChatInChargeId:
+        read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+        ? read(activeLibreChatAccountProvider)?.id
+        : null,
+    // Only a session known to be signed in is shown in use: one that could
+    // not be read keeps its sign-in a tap away.
+    libreChatInChargeSignedIn: libreChatSession is LibreChatSignedInState,
     accounts: read(openWebUiAccountsProvider).value,
     hermesConnections: read(hermesConnectionsProvider),
     hermesInUseId: read(hermesEnabledProvider)
@@ -167,7 +291,50 @@ NativeSheetDetailConfig readNativeAccountsDetail(
     directProfiles: read(directConnectionProfilesProvider).value,
     appleOnDevice: apple && read(appleOnDeviceEnabledProvider),
     applePcc: apple && read(applePccEnabledProvider),
+    pushAttention: readNativePushAttention(read),
   );
+}
+
+/// The push scopes whose setup needs the user, where push is on: the
+/// account rows say so, as the Flutter account rows' chip did.
+Set<String> readNativePushAttention(NativeSheetProviderReader read) {
+  final push = read(pushStateIfUsedProvider);
+  return {
+    if (push != null && push.enabled)
+      for (final target in push.targets.values)
+        if (pushTargetNeedsAttention(target)) target.scope,
+  };
+}
+
+/// The pages of the push targets that need the user, which the Accounts
+/// rows' menus open.
+List<NativeSheetDetailConfig> readNativePushAttentionPages(
+  NativeSheetProviderReader read,
+  AppLocalizations l10n,
+) => [
+  for (final scope in readNativePushAttention(read))
+    buildPushTargetLoadingPage(l10n, scope),
+];
+
+/// Waits for what the native Accounts page shows from secure storage:
+/// LibreChat's saved accounts, rather than showing none, and the session of
+/// the one in charge, which while loading is neither signed in nor out.
+Future<void> settleNativeAccountsDetail(NativeSheetProviderReader read) async {
+  // Not for ever: storage that does not answer leaves the accounts as the
+  // providers have them.
+  const patience = Duration(seconds: 2);
+  try {
+    await read(libreChatRegistryProvider.future).timeout(patience);
+    if (read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
+      await read(libreChatSessionProvider.future).timeout(patience);
+    }
+  } catch (error) {
+    DebugLogger.warning(
+      'native-accounts-librechat-unreadable',
+      scope: 'native-sheet/hydration',
+      data: {'error': error.runtimeType.toString()},
+    );
+  }
 }
 
 /// The native Settings root on screen and the account it was built for.
@@ -198,14 +365,20 @@ nativeHydratedServerReasoningEffort({
   String? localEffort,
 }) {
   final modelEffort = detail.value ?? modelConfiguredReasoningEffort(model);
-  final policy = model.supportsReasoningEffort || modelEffort != null
-      ? ReasoningEffortPolicy.generic
-      : ReasoningEffortPolicy.unsupported;
+  // Offer the picker for every server model that does not explicitly refuse
+  // the parameter (issue #779). The user-level fallback stays restricted to
+  // advertising models, mirroring configuredReasoningEffortProvider.
+  final policy = model.explicitlyRejectsReasoningEffort
+      ? ReasoningEffortPolicy.unsupported
+      : ReasoningEffortPolicy.generic;
+  final fallback = model.advertisesReasoningEffort
+      ? personalizationEffort
+      : null;
   return (
     policy: policy,
     value:
         policy.effectiveConfiguredEffort(
-          localEffort ?? modelEffort ?? personalizationEffort,
+          localEffort ?? modelEffort ?? fallback,
         ) ??
         kAutomaticReasoningEffort,
   );
@@ -214,20 +387,33 @@ nativeHydratedServerReasoningEffort({
 class NativeSheetHydrationService {
   NativeSheetHydrationService(this._ref) {
     final sheetEvents = NativeSheetBridge.instance.events.listen((event) {
-      if (event is NativeSheetDismissed) _appearanceDetailPresented = false;
+      if (event is NativeSheetDismissed) {
+        _appearanceDetailPresented = false;
+        // A Notifications load still on its way has no page left to fill,
+        // and the pages it would hand over were forgotten with the sheet.
+        _notificationsHydration.begin();
+        stopFollowing(nativeSocketHealthDetailId);
+      }
     });
     _ref.onDispose(sheetEvents.cancel);
+    _ref.onDispose(() => _socketHealthUpdates?.cancel());
     // The native sheet keeps the rows it was handed, so a language chosen
     // inside it left every label in the old language until the sheet was
-    // reopened. Hand it rows built in the new language.
+    // reopened. Hand it rows built in the new language: the root, where the
+    // language is picked, and Appearance when it was opened.
     _ref.listen<Locale?>(appLocaleProvider, (previous, next) {
-      if (previous == next || !_appearanceDetailPresented) return;
-      unawaited(_rehydrateAppearanceAfterLocaleChange());
+      if (previous == next) return;
+      if (!_appearanceDetailPresented && _profileRoot == null) return;
+      unawaited(_rehydrateAfterLocaleChange());
     });
   }
 
   final Ref _ref;
+  SettingsSurface get _surface => _ref.read(settingsSurfaceProvider);
   bool _appearanceDetailPresented = false;
+
+  /// The connection's health, followed while its page is on screen.
+  StreamSubscription<SocketHealth>? _socketHealthUpdates;
   MemoryOwner? _memoryOwner;
   _NativeProfileRoot? _profileRoot;
   final NativeSheetHydrationGeneration _notificationsHydration =
@@ -268,7 +454,7 @@ class NativeSheetHydrationService {
     if (ctx == null || !ctx.mounted) return false;
     final l10n = AppLocalizations.of(ctx);
     if (l10n == null) return false;
-    final applied = await NativeSheetBridge.instance.applyDetailPatch(
+    final applied = await _surface.applyDetailPatch(
       detailId: NativeSheetRoutes.profileMenu,
       title: nativeSettingsTitle(l10n),
       items: const [],
@@ -286,6 +472,7 @@ class NativeSheetHydrationService {
             subtitle: subtitle,
           ),
         },
+        appLanguageTag: readNativeAppLanguageTag(_ref.read),
         otherAccountCount: readNativeOtherAccountCount(_ref.read),
       ),
     );
@@ -305,6 +492,59 @@ class NativeSheetHydrationService {
     return _ref.read(modelsProvider.future);
   }
 
+  /// [model]'s own settings for the native selector's rows, with the
+  /// account's picks as stored on the server (waited for briefly: a slow
+  /// read shows each control's default instead).
+  Future<List<PlatformNativeSheetModelControl>> _modelControlsForSelector(
+    Model? model,
+    AppLocalizations? l10n,
+  ) async {
+    if (model == null || l10n == null || modelControlsOf(model).isEmpty) {
+      return const <PlatformNativeSheetModelControl>[];
+    }
+    var choices = const <String, Map<String, String>>{};
+    try {
+      choices = await _ref
+          .read(modelControlChoicesProvider.future)
+          .timeout(const Duration(seconds: 1));
+    } catch (error) {
+      // A slow or failed read shows each control's default, or what was
+      // last read; the sheet does not wait on it.
+      DebugLogger.warning(
+        'model-control-choices-unread',
+        scope: 'native-sheet/model-controls',
+        data: {'error': error.runtimeType.toString()},
+      );
+      choices = _ref.read(modelControlChoicesProvider).asData?.value ?? choices;
+    }
+    return _nativeModelControls(model, choices, l10n);
+  }
+
+  /// [model]'s control rows for the native selector under [choices].
+  List<PlatformNativeSheetModelControl> _nativeModelControls(
+    Model model,
+    ModelControlChoices choices,
+    AppLocalizations l10n,
+  ) {
+    return [
+      for (final state in modelControlStates(model, choices))
+        PlatformNativeSheetModelControl(
+          key: state.control.key,
+          title: modelControlTitle(l10n, state.control),
+          value: state.value,
+          options: [for (final option in state.control.options) option.value],
+          labels: {
+            for (final option in state.control.options)
+              option.value: modelControlOptionLabel(
+                l10n,
+                state.control,
+                option.value,
+              ),
+          },
+        ),
+    ];
+  }
+
   Future<String?> presentModelSelector(
     BuildContext context, {
     required String title,
@@ -313,6 +553,7 @@ class NativeSheetHydrationService {
     List<NativeSheetModelOption> leadingOptions =
         const <NativeSheetModelOption>[],
     bool allowsPinning = false,
+    bool includeModelControls = false,
     bool rethrowErrors = true,
   }) async {
     // Native permits only one selector at a time. Reject overlap before a
@@ -348,6 +589,8 @@ class NativeSheetHydrationService {
         models: orderedModels,
         pinnedModelIds: pinnedModelIds,
         defaultModelId: defaultModelId,
+        // A coding agent leads the list only when pinned or selected.
+        fillsFallback: (model) => !isTerminalAgentModel(model),
       );
       final effortModel = orderedModels
           .where((model) => model.id == selectedModelId)
@@ -380,6 +623,9 @@ class NativeSheetHydrationService {
       );
       final allowsCustomEffort = effortPolicy.allowsCustom;
       final effortOptions = effortPolicy.options;
+      final controlModel = includeModelControls ? effortModel : null;
+      final modelControls = await _modelControlsForSelector(controlModel, l10n);
+      if (!context.mounted) return null;
 
       Uint8List? hermesAvatarBytes;
       if (orderedModels.any(isHermesModel)) {
@@ -400,6 +646,13 @@ class NativeSheetHydrationService {
 
       // The native sheet can't draw SVG, so bundled model logos go over as
       // PNG bytes, rendered once per logo in the current theme's ink.
+      // If startup kicked off catalog loading, wait for it before resolving
+      // logo ids (without starting an asset read inside isolated widget tests).
+      final pendingLogos = ModelLogos.pendingLoad;
+      if (pendingLogos != null) {
+        await pendingLogos;
+        if (!context.mounted) return null;
+      }
       // Rendered in parallel and cached across openings, so only the first
       // opening with a new logo waits for it.
       final logoInk = context.conduitTheme.textPrimary;
@@ -429,23 +682,30 @@ class NativeSheetHydrationService {
           // A system symbol is UIKit's to draw, so hand the native sheet the
           // symbol name instead of an image reference it cannot fetch.
           final symbolName = nativeSymbolNameFromUrl(avatarUrl);
+          // Friendly names, with the full id underneath whenever the name
+          // was derived from it.
+          final name = displayNameForModel(model);
+          final subtitle = modelPickerSubtitle(
+            model,
+            apple: appleModelPickerSubtitles(l10n),
+          );
           if (symbolName != null) {
             return NativeSheetModelOption(
               id: model.id,
-              name: model.name,
-              subtitle: model.description,
+              name: name,
+              subtitle: subtitle,
               sfSymbol: symbolName,
-              tags: model.modelTags,
+              tags: modelPickerTags(model),
             );
           }
           final logoId = modelLogoIdFromUrl(avatarUrl);
           if (logoId != null) {
             return NativeSheetModelOption(
               id: model.id,
-              name: model.name,
-              subtitle: model.description,
+              name: name,
+              subtitle: subtitle,
               avatarBytes: logoBytes[logoId],
-              tags: model.modelTags,
+              tags: modelPickerTags(model),
             );
           }
           final avatarHeaders = avatarUrl == null
@@ -454,11 +714,11 @@ class NativeSheetHydrationService {
                     const <String, String>{};
           return NativeSheetModelOption(
             id: model.id,
-            name: model.name,
-            subtitle: model.description,
+            name: name,
+            subtitle: subtitle,
             avatarUrl: avatarUrl,
             avatarHeaders: avatarHeaders,
-            tags: model.modelTags,
+            tags: modelPickerTags(model),
           );
         }),
       ];
@@ -513,6 +773,32 @@ class NativeSheetHydrationService {
             l10n?.customReasoningEffort ?? 'Custom effort',
         customReasoningEffortHint:
             l10n?.customReasoningEffortHint ?? 'Enter effort',
+        modelControls: modelControls,
+        modelControlDefaultTitle: l10n?.defaultLabel ?? 'Default',
+        onModelControlChanged:
+            controlModel == null || modelControls.isEmpty || l10n == null
+            ? null
+            : (key, value) async {
+                try {
+                  await _ref
+                      .read(modelControlChoicesProvider.notifier)
+                      .choose(controlModel, key, value);
+                } catch (_) {
+                  // The row already shows the pick; put back what the
+                  // account holds, so the sheet does not claim a setting
+                  // that was never saved.
+                  await bridge.updateModelSelectorModelControls(
+                    presentationId: presentationId,
+                    controls: _nativeModelControls(
+                      controlModel,
+                      _ref.read(modelControlChoicesProvider).asData?.value ??
+                          const <String, Map<String, String>>{},
+                      l10n,
+                    ),
+                  );
+                  rethrow;
+                }
+              },
         onTogglePinned: canTogglePinnedModels
             ? (modelId) => _ref
                   .read(personalizationSettingsProvider.notifier)
@@ -629,10 +915,12 @@ class NativeSheetHydrationService {
 
   /// The rows read their strings from the app's localizations, which switch on
   /// the frame that follows the locale change, so wait for that frame first.
-  Future<void> _rehydrateAppearanceAfterLocaleChange() async {
+  Future<void> _rehydrateAfterLocaleChange() async {
     try {
       await WidgetsBinding.instance.endOfFrame;
-      await hydrateDetail(NativeSheetRoutes.appearance);
+      if (_appearanceDetailPresented) {
+        await hydrateDetail(NativeSheetRoutes.appearance);
+      }
       await refreshProfileRoot();
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -655,20 +943,85 @@ class NativeSheetHydrationService {
       return;
     }
 
+    // Another page on screen means the health page is not.
+    if (detailId != nativeSocketHealthDetailId) {
+      stopFollowing(nativeSocketHealthDetailId);
+    }
+
+    for (final module in _ref.read(settingsPageModulesProvider)) {
+      if (module.ownsPage(detailId)) {
+        await module.hydrate(detailId, l10n);
+        return;
+      }
+    }
+
+    if (detailId.startsWith(nativeLicensePagePrefix)) {
+      await _hydrateNativeLicenseDetail(l10n, detailId);
+      return;
+    }
+
     switch (detailId) {
+      case NativeSheetRoutes.releaseNotesManual:
+        await _hydrateNativeReleaseNotesDetail(ctx, l10n);
+        return;
+      case NativeSheetRoutes.openSourceLicenses:
+        await _hydrateNativeLicensesDetail(l10n);
+        return;
+      case nativeSocketHealthDetailId:
+        _followSocketHealth(l10n);
+        return;
+      case nativeAccountSignOutOfDetailId:
+        await _applyNativeDetail(
+          readNativeAccountSignOutDetail(_ref.read, l10n),
+        );
+        return;
       case nativeAccountsDetailId:
         // As they are now: the Direct providers may have been read since the
         // sheet opened, and a pushed page comes back to this one.
+        await settleNativeAccountsDetail(_ref.read);
         final accounts = readNativeAccountsDetail(_ref.read, l10n);
-        await NativeSheetBridge.instance.applyDetailPatch(
+        final apple = _ref.read(applePccPlatformSupportedProvider);
+        await _surface.applyDetailPatch(
           detailId: nativeAccountsDetailId,
           title: accounts.title,
           items: const [],
           sections: accounts.sections,
+          detailSheets: [
+            readNativeAccountSignOutDetail(_ref.read, l10n),
+            readNativeAddAccountDetail(_ref.read, l10n),
+            ...buildHermesAccountsDetails(l10n),
+            // The push pages the rows' menus open while push needs the user,
+            // those not drawn yet.
+            for (final page in readNativePushAttentionPages(_ref.read, l10n))
+              if (!_ref.read(settingsPagesProvider).contains(page.id)) page,
+            // Each server's page, filled in as it appears.
+            for (final serverId in {
+              for (final entry
+                  in _ref.read(openWebUiAccountsProvider).value ??
+                      const <OpenWebUiAccountEntry>[])
+                entry.server.id,
+            })
+              buildNativeLoadingDetail(
+                l10n: l10n,
+                id:
+                    '$nativeServerAddressesPagePrefix'
+                    '${Uri.encodeComponent(serverId)}',
+                title: l10n.accountsServerAddresses,
+              ),
+            // Direct's pages and its accounts', and the editor adding one.
+            ...directAccountsChildPages(
+              l10n,
+              profiles:
+                  _ref.read(directConnectionProfilesProvider).value ??
+                  const [],
+              appleOnDevice: apple && _ref.read(appleOnDeviceEnabledProvider),
+              applePcc: apple && _ref.read(applePccEnabledProvider),
+            ),
+          ],
         );
         return;
-      case NativeSheetRoutes.accountSettings:
-        await _hydrateNativeAccountSettingsDetail(ctx, l10n);
+      case 'password':
+        await _hydrateNativePasswordDetail(ctx, l10n);
         return;
       case NativeSheetRoutes.appearance:
       case NativeSheetRoutes.chats:
@@ -713,6 +1066,11 @@ class NativeSheetHydrationService {
       case 'memory-manage':
         await _hydrateNativeMemoryManageDetail(ctx, l10n);
         return;
+      case 'message-actions':
+        await _applyNativeDetail(
+          buildNativeMessageActionsDetail(l10n, _ref.read(appSettingsProvider)),
+        );
+        return;
       case 'quick-pills':
         await _hydrateNativeQuickPillsDetail(ctx, l10n);
         return;
@@ -722,6 +1080,22 @@ class NativeSheetHydrationService {
       case 'personalization-memory':
         await _hydrateNativeMemoryDetail(ctx, l10n);
         return;
+    }
+  }
+
+  /// The server's name and version, or null when they can't be read: About
+  /// then says so in their rows and keeps the rows that need no server.
+  Future<ServerAboutInfo?> _readServerAbout() async {
+    try {
+      return await _ref.read(serverAboutInfoProvider.future);
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'native-about-server-lookup-failed',
+        scope: 'native-sheet',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
     }
   }
 
@@ -735,9 +1109,7 @@ class NativeSheetHydrationService {
       // the server name/version rows entirely.
       final hermesOnly = _ref.read(hermesOnlyModeProvider);
       final packageInfo = await _ref.read(packageInfoProvider.future);
-      final about = hermesOnly
-          ? null
-          : await _ref.read(serverAboutInfoProvider.future);
+      final about = hermesOnly ? null : await _readServerAbout();
       if (!context.mounted) return;
 
       final appVersionLabel = packageInfo.buildNumber.isEmpty
@@ -763,6 +1135,18 @@ class NativeSheetHydrationService {
             serverVersion: hermesOnly ? null : serverVersion,
           ),
         ),
+        detailSheets: [
+          buildNativeLoadingDetail(
+            l10n: l10n,
+            id: NativeSheetRoutes.releaseNotesManual,
+            title: l10n.releaseNotesTitle,
+          ),
+          buildNativeLoadingDetail(
+            l10n: l10n,
+            id: NativeSheetRoutes.openSourceLicenses,
+            title: l10n.openSourceLicenses,
+          ),
+        ],
       );
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -778,59 +1162,130 @@ class NativeSheetHydrationService {
     }
   }
 
-  Future<void> _hydrateNativeAccountSettingsDetail(
+  /// Turns the Change Password page into a note that the server does not
+  /// allow it, when the server says so. An allowed change leaves the form
+  /// as it is, so nothing typed into it is lost -- unless the page was
+  /// forgotten while open (another account took over) and shows a loading
+  /// row again: then it gets its form back.
+  Future<void> _hydrateNativePasswordDetail(
     BuildContext context,
     AppLocalizations l10n,
   ) async {
+    // The answer is for the account signed in as the page asked; another
+    // account's page is filled in by its own visit.
+    final api = _ref.read(apiServiceProvider);
+    final userId = _ref.read(currentUserProvider2)?.id;
+    var allowed = true;
     try {
       final about = await _ref.read(serverAboutInfoProvider.future);
-      if (!context.mounted) return;
-      final passwordChangeEnabled = about?.enablePasswordChangeForm ?? true;
-
-      await _applyNativeDetail(
-        NativeSheetDetailConfig(
-          id: NativeSheetRoutes.accountSettings,
-          title: l10n.accountSettingsTitle,
-          items: [
-            if (passwordChangeEnabled)
-              NativeSheetItemConfig(
-                id: 'password',
-                title: l10n.changePasswordTitle,
-                subtitle: l10n.passwordChangeDescription,
-                sfSymbol: 'lock',
-              )
-            else
-              NativeSheetItemConfig(
-                id: 'password-unavailable',
-                title: l10n.changePasswordTitle,
-                subtitle: l10n.passwordChangeUnavailable,
-                sfSymbol: 'lock.slash',
-                kind: NativeSheetItemKind.info,
-              ),
-          ],
-        ),
-        detailSheets: passwordChangeEnabled
-            ? [
-                buildNativePasswordDetail(
-                  l10n,
-                  passwordChangeEnabled: true,
-                  subtitle: l10n.passwordFieldsRequired,
-                ),
-              ]
-            : const [],
-      );
+      allowed = about?.enablePasswordChangeForm ?? true;
     } catch (error, stackTrace) {
+      // The form stays; the server refuses a change it does not allow.
       DebugLogger.error(
-        'native-account-settings-hydration-failed',
+        'native-password-hydration-failed',
         scope: 'native-sheet',
         error: error,
         stackTrace: stackTrace,
       );
-      await _patchNativeDetailError(
-        NativeSheetRoutes.accountSettings,
-        l10n.unableToLoadOpenWebuiSettings,
+    }
+    if (!context.mounted ||
+        !identical(_ref.read(apiServiceProvider), api) ||
+        _ref.read(currentUserProvider2)?.id != userId) {
+      return;
+    }
+    if (allowed && !_passwordPageIsLoading()) return;
+    final page = buildNativePasswordDetail(
+      l10n,
+      passwordChangeEnabled: allowed,
+    );
+    // Sent whole, Done and all, to the native sheet and the Flutter pages:
+    // a patch keeps the bar actions a page had, so the page a server that
+    // refuses changes draws would keep the form's Done, and one opened from
+    // a link would never get it.
+    await _surface.applyDetail(page);
+  }
+
+  /// Whether the Flutter pages hold the Change Password page without its
+  /// form: the loading page a forgotten page is drawn as until described.
+  bool _passwordPageIsLoading() {
+    final page = _ref.read(settingsPagesProvider)['password'];
+    if (page == null) return false;
+    return ![
+      ...page.items,
+      for (final section in page.sections) ...section.items,
+    ].any((row) => row.id == 'current-password');
+  }
+
+  /// Counts the Profile page's fills, so one finishing after a newer one
+  /// puts nothing over it.
+  int _profileVisits = 0;
+
+  /// Fills in the Profile page the Flutter Settings pages draw. Its editors
+  /// save every field, so the page waits on its loading row until the
+  /// profile has been read from the server again; when that fails, the copy
+  /// the app holds is shown, and with none the page says so. (The native
+  /// sheet fills its own Profile page as it opens.)
+  Future<void> hydrateFlutterProfileDetail(AppLocalizations l10n) async {
+    const pageId = NativeSheetRoutes.profile;
+    final user = _ref.read(currentUserProvider2);
+    if (user == null) {
+      await _patchNativeDetailError(pageId, l10n.unableToLoadProfile);
+      return;
+    }
+    final api = _ref.read(apiServiceProvider);
+    // The copy kept from before an earlier refresh that failed counts too,
+    // but never one left from another account.
+    final held = api == null
+        ? _ref.read(accountProfileProvider).value
+        : _ref
+              .read(accountProfileProvider.notifier)
+              .profileOn(api.serverConfig.id);
+    final cached = held?.id == user.id ? held : null;
+    final visit = ++_profileVisits;
+    var refreshed = true;
+    try {
+      await _ref
+          .read(accountProfileProvider.notifier)
+          .refresh()
+          .timeout(const Duration(seconds: 5));
+    } catch (error) {
+      refreshed = false;
+      DebugLogger.warning(
+        'account-profile-refresh-failed',
+        scope: 'settings/profile',
+        data: {'error': error.toString()},
       );
     }
+    // Another account took over meanwhile, or the page opened again: the
+    // page is the newer visit's to fill.
+    if (visit != _profileVisits ||
+        !identical(_ref.read(apiServiceProvider), api) ||
+        _ref.read(currentUserProvider2)?.id != user.id) {
+      return;
+    }
+    // `refresh` keeps a failed request in the provider rather than throwing.
+    final state = _ref.read(accountProfileProvider);
+    final fresh = refreshed && !state.hasError ? state.asData?.value : null;
+    final profile = fresh ?? cached;
+    if (profile == null) {
+      await _patchNativeDetailError(pageId, l10n.unableToLoadProfile);
+      return;
+    }
+    await _applyNativeDetail(
+      NativeSheetDetailConfig(
+        id: pageId,
+        title: nativeProfileTitle(l10n),
+        sections: buildNativeProfileDetailSections(
+          l10n,
+          // The name the profile was just read with, which the Name editor
+          // starts from too.
+          displayName: profile.name.trim().isNotEmpty
+              ? profile.name.trim()
+              : deriveUserDisplayName(user, fallback: l10n.userFallbackName),
+          accountProfile: profile,
+        ),
+      ),
+    );
   }
 
   Future<void> _hydrateNativePersonalizationDetail(
@@ -967,6 +1422,7 @@ class NativeSheetHydrationService {
           title: nativeAiMemoryTitle(l10n),
           sections: [
             NativeSheetSectionConfig(
+              footer: memoriesPermitted ? l10n.aiMemoryFooter : null,
               items: [
                 NativeSheetItemConfig(
                   id: 'system-prompt',
@@ -1040,9 +1496,10 @@ class NativeSheetHydrationService {
   /// could not be read in time; the row then shows no count.
   Future<int?> _nativeNotificationTargetsCount() async {
     try {
-      final data = await _ref
-          .read(notificationTargetsProvider.future)
-          .timeout(const Duration(seconds: 2));
+      final data = await readNotificationTargets(
+        _ref,
+        patience: const Duration(seconds: 2),
+      );
       return data.targets.length;
     } catch (_) {
       return null;
@@ -1058,22 +1515,47 @@ class NativeSheetHydrationService {
     final masterItem = NativeSheetItemConfig(
       id: 'notifications-enabled',
       title: l10n.notificationsEnabledTitle,
-      subtitle: s.notificationsEnabled
-          ? l10n.notificationsEnabledDescription
-          : l10n.notificationRequiresMaster,
       sfSymbol: 'bell',
       kind: NativeSheetItemKind.toggle,
       value: s.notificationsEnabled,
     );
+    final masterSection = NativeSheetSectionConfig(
+      footer: l10n.notificationsEnabledDescription,
+      items: [
+        masterItem,
+        // Android lets each kind of notification be turned off in its own
+        // settings; iOS keeps one switch per app there, so it has no row.
+        if (defaultTargetPlatform == TargetPlatform.android)
+          NativeSheetItemConfig(
+            id: nativeNotificationSystemSettingsId,
+            title: l10n.notificationSystemSettingsTitle,
+            subtitle: l10n.notificationSystemSettingsDescription,
+            sfSymbol: 'gearshape.2',
+            showsDisclosure: true,
+          ),
+      ],
+    );
+    // Push is its own switch, with its keys and how it stays private: it
+    // stays, so it can be turned off with the rest.
+    final pushSections = buildNativePushSections(
+      l10n,
+      _ref.read(pushStateIfUsedProvider),
+      android: defaultTargetPlatform == TargetPlatform.android,
+      advanced: s.advancedFeaturesEnabled,
+      distributors: _pushDistributors,
+      distributorsFailed: _pushDistributorsFailed,
+    );
+    // With notifications off the rest cannot do anything, so it is not
+    // shown, as Settings hides an app's alert options until they are
+    // allowed. Turning them on redraws the page with every option.
+    if (!s.notificationsEnabled) return [masterSection, ...pushSections];
     final deliveryItems = <NativeSheetItemConfig>[
       NativeSheetItemConfig(
         id: 'notification-in-app-banner',
         title: l10n.notificationInAppBannerTitle,
         subtitle: l10n.notificationInAppBannerDescription,
         sfSymbol: 'rectangle.topthird.inset.filled',
-        kind: s.notificationsEnabled
-            ? NativeSheetItemKind.toggle
-            : NativeSheetItemKind.info,
+        kind: NativeSheetItemKind.toggle,
         value: s.notificationInAppBanner,
       ),
       NativeSheetItemConfig(
@@ -1081,9 +1563,7 @@ class NativeSheetHydrationService {
         title: l10n.notificationSystemTitle,
         subtitle: l10n.notificationSystemDescription,
         sfSymbol: 'bell.badge',
-        kind: s.notificationsEnabled
-            ? NativeSheetItemKind.toggle
-            : NativeSheetItemKind.info,
+        kind: NativeSheetItemKind.toggle,
         value: s.notificationSystem,
       ),
     ];
@@ -1093,19 +1573,17 @@ class NativeSheetHydrationService {
         title: l10n.notificationSoundTitle,
         subtitle: l10n.notificationSoundDescription,
         sfSymbol: 'speaker.wave.2',
-        kind: s.notificationsEnabled
-            ? NativeSheetItemKind.toggle
-            : NativeSheetItemKind.info,
+        kind: NativeSheetItemKind.toggle,
         value: s.notificationSound,
       ),
       NativeSheetItemConfig(
         id: 'notification-sound-always',
         title: l10n.notificationSoundAlwaysTitle,
-        subtitle: s.notificationsEnabled && !s.notificationSound
+        subtitle: !s.notificationSound
             ? l10n.notificationRequiresSound
             : l10n.notificationSoundAlwaysDescription,
         sfSymbol: 'speaker.wave.3',
-        kind: s.notificationsEnabled && s.notificationSound
+        kind: s.notificationSound
             ? NativeSheetItemKind.toggle
             : NativeSheetItemKind.info,
         value: s.notificationSoundAlways,
@@ -1117,28 +1595,81 @@ class NativeSheetHydrationService {
         title: l10n.notificationChatTitle,
         subtitle: l10n.notificationChatDescription,
         sfSymbol: 'bubble.left.and.bubble.right',
-        kind: s.notificationsEnabled
-            ? NativeSheetItemKind.toggle
-            : NativeSheetItemKind.info,
+        kind: NativeSheetItemKind.toggle,
         value: s.notificationChatEnabled,
       ),
+      // Channels are Open WebUI's; without an account there are none.
+      if (_ref.read(openWebUiAccountAvailableProvider))
+        NativeSheetItemConfig(
+          id: 'notification-channel',
+          title: l10n.notificationChannelTitle,
+          subtitle: l10n.notificationChannelDescription,
+          sfSymbol: 'number',
+          kind: NativeSheetItemKind.toggle,
+          value: s.notificationChannelEnabled,
+        ),
       NativeSheetItemConfig(
-        id: 'notification-channel',
-        title: l10n.notificationChannelTitle,
-        subtitle: l10n.notificationChannelDescription,
-        sfSymbol: 'number',
+        id: 'notification-scheduled',
+        title: l10n.notificationScheduledTitle,
+        subtitle: l10n.notificationScheduledDescription,
+        sfSymbol: 'clock',
         kind: s.notificationsEnabled
             ? NativeSheetItemKind.toggle
             : NativeSheetItemKind.info,
-        value: s.notificationChannelEnabled,
+        value: s.notificationScheduledEnabled,
       ),
+      // Reminders of the Open WebUI calendar, shown where the account can use
+      // the calendar.
+      if (_ref.read(calendarAvailableProvider))
+        NativeSheetItemConfig(
+          id: 'notification-calendar',
+          title: l10n.notificationCalendarTitle,
+          subtitle: l10n.notificationCalendarDescription,
+          sfSymbol: 'calendar',
+          kind: NativeSheetItemKind.toggle,
+          value: s.notificationCalendarEnabled,
+        ),
+      // Offered, never asked.
+      if (_offersExactTiming(s) &&
+          _ref.read(localNotificationServiceProvider).exactRemindersAllowed ==
+              false)
+        NativeSheetItemConfig(
+          id: nativeNotificationCalendarExactId,
+          title: l10n.notificationCalendarExactTitle,
+          subtitle: l10n.notificationCalendarExactDescription,
+          sfSymbol: 'clock',
+          showsDisclosure: true,
+        ),
     ];
     return [
-      NativeSheetSectionConfig(items: [masterItem]),
+      masterSection,
+      ...pushSections,
       NativeSheetSectionConfig(items: deliveryItems),
       NativeSheetSectionConfig(items: soundItems),
       NativeSheetSectionConfig(items: contentItems),
     ];
+  }
+
+  /// Whether the page has a place for the Exact Timing row: Android delivers
+  /// calendar reminders on the minute only with "Alarms & reminders", which
+  /// is off for new installs since Android 14.
+  bool _offersExactTiming(AppSettings s) =>
+      defaultTargetPlatform == TargetPlatform.android &&
+      s.notificationsEnabled &&
+      s.notificationCalendarEnabled &&
+      _ref.read(calendarAvailableProvider);
+
+  /// Asks whether calendar reminders can fire on the minute, where the page
+  /// would offer Exact Timing. A reminder sync asks only once it has read the
+  /// agenda, and the answer can change in Android's settings at any time.
+  /// Returns whether it asked: a sync can also learn the answer while the
+  /// first page is drawn, so the page is drawn again from what is known now.
+  Future<bool> _readExactReminders() async {
+    if (!_offersExactTiming(_ref.read(appSettingsProvider))) return false;
+    await _ref
+        .read(localNotificationServiceProvider)
+        .canScheduleExactReminders();
+    return true;
   }
 
   /// Shows the local toggles at once, then adds the Webhook destinations group
@@ -1153,7 +1684,21 @@ class NativeSheetHydrationService {
           title: l10n.notificationsTitle,
           sections: _nativeNotificationToggleSections(l10n),
         ),
+        detailSheets: _nativePushDetailSheets(l10n),
       );
+      final distributorsRead = await _readPushDistributors();
+      final exactRead = await _readExactReminders();
+      if ((distributorsRead || exactRead) &&
+          _notificationsHydration.isActive(generation)) {
+        await _applyNativeDetail(
+          NativeSheetDetailConfig(
+            id: NativeSheetRoutes.notificationSettings,
+            title: l10n.notificationsTitle,
+            sections: _nativeNotificationToggleSections(l10n),
+          ),
+          detailSheets: _nativePushDetailSheets(l10n),
+        );
+      }
       if (!await _showNativeNotificationTargets()) return;
       final count = await _nativeNotificationTargetsCount();
       // A newer opening of this page, or another account, owns it now.
@@ -1172,6 +1717,14 @@ class NativeSheetHydrationService {
             buildNativeNotificationTargetsSection(l10n, count: count),
           ],
         ),
+        detailSheets: [
+          ..._nativePushDetailSheets(l10n),
+          buildNativeLoadingDetail(
+            l10n: l10n,
+            id: webhookListPageId,
+            title: l10n.notificationTargetsTitle,
+          ),
+        ],
       );
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -1185,6 +1738,83 @@ class NativeSheetHydrationService {
         l10n.unableToLoadOpenWebuiSettings,
       );
     }
+  }
+
+  /// The UnifiedPush distributors on this device, once read: Android's
+  /// Advanced delivery options list them.
+  List<String>? _pushDistributors;
+
+  /// Whether the last read of the distributors failed with none read
+  /// before, so the page says so rather than waiting.
+  bool _pushDistributorsFailed = false;
+
+  /// Reads the distributors where Android's Advanced delivery options show
+  /// them. Returns whether it read them.
+  Future<bool> _readPushDistributors() async {
+    if (defaultTargetPlatform != TargetPlatform.android ||
+        !_ref.read(appSettingsProvider).advancedFeaturesEnabled ||
+        !(_ref.read(pushStateIfUsedProvider)?.enabled ?? false)) {
+      return false;
+    }
+    // Read on every visit: one installed from the link on this page shows
+    // when it is opened again. A read that fails keeps the last list.
+    try {
+      _pushDistributors = await _ref
+          .read(pushCoordinatorProvider.notifier)
+          .distributors(throwOnFailure: true);
+      _pushDistributorsFailed = false;
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'push-distributors-read-failed',
+        scope: 'native-sheet',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      // With a list read before, the page keeps it; with none, the page
+      // stops waiting and says the read failed.
+      _pushDistributorsFailed = _pushDistributors == null;
+      return _pushDistributorsFailed;
+    }
+    return true;
+  }
+
+  /// The distributors as last read, for a delivery change to choose from.
+  List<String>? get pushDistributors => _pushDistributors;
+
+  /// The pages the Notifications page's push rows open: "How Push Stays
+  /// Private", and while push is on, the targets list and each target's
+  /// page.
+  List<NativeSheetDetailConfig> _nativePushDetailSheets(
+    AppLocalizations l10n,
+  ) {
+    final push = _ref.read(pushStateIfUsedProvider);
+    final known = _ref.read(settingsPagesProvider);
+    return [
+      buildPushPrivacyPage(l10n),
+      if (push != null && push.enabled) ...[
+        _nativePushTargetsDetail(l10n, push),
+        // A target's page already drawn keeps what it shows.
+        for (final page in pushTargetChildPages(l10n, push))
+          if (!known.contains(page.id)) page,
+      ],
+    ];
+  }
+
+  NativeSheetDetailConfig _nativePushTargetsDetail(
+    AppLocalizations l10n,
+    PushState push,
+  ) {
+    final accounts = {
+      for (final entry
+          in _ref.read(openWebUiAccountsProvider).asData?.value ??
+              const <OpenWebUiAccountEntry>[])
+        entry.id: entry,
+    };
+    return buildNativePushTargetsDetail(
+      l10n,
+      push,
+      titleOf: (target) => pushTargetTitle(l10n, target, accounts),
+    );
   }
 
   /// The Voice pages, with [detailId] as the one patched: iOS redraws only
@@ -1213,6 +1843,10 @@ class NativeSheetHydrationService {
               .toList(growable: false),
       serverOffersVoiceChoice:
           _ref.read(serverSpeechProviderProvider)?.offersVoiceChoice ?? false,
+      // The provider's page shows no engines.
+      availability: providerOnly
+          ? const NativeVoiceEngineAvailability()
+          : readNativeVoiceEngineAvailability(_ref.read),
     );
     if (providerOnly) {
       await _applyNativeDetail(nativeAudio.voiceProviderDetail);
@@ -1222,6 +1856,7 @@ class NativeSheetHydrationService {
       NativeSheetDetailConfig(
         id: NativeSheetRoutes.voice,
         title: l10n.voice,
+        discardPrompt: nativeDiscardPrompt(l10n),
         sections: nativeAudio.mainSections,
       ),
       nativeAudio.voicePickerDetail,
@@ -1260,49 +1895,94 @@ class NativeSheetHydrationService {
   Future<void> _applyNativeAppearanceDetail(AppLocalizations l10n) async {
     try {
       final themeMode = _ref.read(appThemeModeProvider);
-      final appLocale = _ref.read(appLocaleProvider);
       final activePalette = _ref.read(appThemePaletteProvider);
-      final currentLanguageTag = appLocale?.toLanguageTag() ?? 'system';
-      final themeItems = <NativeSheetItemConfig>[
-        NativeSheetItemConfig(
-          id: 'theme-light',
-          title: l10n.colorScheme,
-          sfSymbol: 'moon.stars',
-          kind: NativeSheetItemKind.segment,
-          value: themeMode.name,
-          options: [
-            NativeSheetOptionConfig(id: 'system', label: l10n.system),
-            NativeSheetOptionConfig(id: 'light', label: l10n.themeLight),
-            NativeSheetOptionConfig(id: 'dark', label: l10n.themeDark),
-          ],
-        ),
-        NativeSheetItemConfig(
-          id: 'theme-palette',
-          title: l10n.themePalette,
-          sfSymbol: 'paintpalette',
-          kind: NativeSheetItemKind.searchablePicker,
-          value: activePalette.id,
-          options: [
-            for (final theme in TweakcnThemes.all)
-              NativeSheetOptionConfig(id: theme.id, label: theme.label(l10n)),
-          ],
-        ),
-      ];
-      final languageItem = NativeSheetItemConfig(
-        id: 'language',
-        title: l10n.appLanguage,
-        sfSymbol: 'globe',
-        kind: NativeSheetItemKind.searchablePicker,
-        value: currentLanguageTag,
-        options: nativeLanguageDropdownOptions(l10n),
-      );
+      final appSettings = _ref.read(appSettingsProvider);
+      // How the app looks. The colour scheme leads as preview tiles, as
+      // Display & Brightness shows Light and Dark, each painted in the
+      // palette in use; the palette and citation shading follow, then the
+      // sidebar. Its language is a row of the Settings root. A toggle that
+      // needs explaining is explained in its group's footer, as Settings
+      // does, rather than in a second line under its title.
       await _applyNativeDetail(
         NativeSheetDetailConfig(
           id: NativeSheetRoutes.appearance,
           title: nativeAppearanceTitle(l10n),
           sections: [
-            NativeSheetSectionConfig(items: themeItems),
-            NativeSheetSectionConfig(items: [languageItem]),
+            NativeSheetSectionConfig(
+              items: [
+                NativeSheetItemConfig(
+                  id: 'theme-light',
+                  title: l10n.colorScheme,
+                  sfSymbol: 'circle.lefthalf.filled',
+                  kind: NativeSheetItemKind.appearanceTiles,
+                  value: themeMode.name,
+                  options: [
+                    NativeSheetOptionConfig(
+                      id: 'system',
+                      label: l10n.system,
+                      swatches: nativeSchemePreviewSwatches(
+                        activePalette.light,
+                      ),
+                      darkSwatches: nativeSchemePreviewSwatches(
+                        activePalette.dark,
+                      ),
+                    ),
+                    NativeSheetOptionConfig(
+                      id: 'light',
+                      label: l10n.themeLight,
+                      swatches: nativeSchemePreviewSwatches(
+                        activePalette.light,
+                      ),
+                    ),
+                    NativeSheetOptionConfig(
+                      id: 'dark',
+                      label: l10n.themeDark,
+                      swatches: nativeSchemePreviewSwatches(activePalette.dark),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            NativeSheetSectionConfig(
+              footer: l10n.citationBackgroundDescription,
+              items: [
+                NativeSheetItemConfig(
+                  id: 'theme-palette',
+                  title: l10n.themePalette,
+                  sfSymbol: 'paintpalette',
+                  kind: NativeSheetItemKind.searchablePicker,
+                  value: activePalette.id,
+                  options: [
+                    for (final theme in TweakcnThemes.all)
+                      NativeSheetOptionConfig(
+                        id: theme.id,
+                        label: theme.label(l10n),
+                        swatches: nativePaletteSwatches(theme.light),
+                        darkSwatches: nativePaletteSwatches(theme.dark),
+                      ),
+                  ],
+                ),
+                NativeSheetItemConfig(
+                  id: nativeCitationBackgroundId,
+                  title: l10n.citationBackground,
+                  sfSymbol: 'quote.bubble',
+                  kind: NativeSheetItemKind.toggle,
+                  value: appSettings.citationBackground,
+                ),
+              ],
+            ),
+            NativeSheetSectionConfig(
+              footer: l10n.slidingSidebarDescription,
+              items: [
+                NativeSheetItemConfig(
+                  id: nativeSlidingSidebarId,
+                  title: l10n.slidingSidebar,
+                  sfSymbol: 'sidebar.left',
+                  kind: NativeSheetItemKind.toggle,
+                  value: appSettings.slidingSidebarEnabled,
+                ),
+              ],
+            ),
           ],
         ),
       );
@@ -1326,7 +2006,7 @@ class NativeSheetHydrationService {
   ) async {
     // Appearance reads only local settings, so it is applied before anything
     // that waits on the server, and a failed models or tools request cannot
-    // replace it (and the language picker) with an error row.
+    // replace it with an error row.
     await _applyNativeAppearanceDetail(l10n);
     try {
       final hasOpenWebUiAccount = _ref.read(openWebUiAccountAvailableProvider);
@@ -1359,15 +2039,10 @@ class NativeSheetHydrationService {
           ? l10n.transportModePolling
           : l10n.transportModeWs;
       final filters = selectedModel?.filters ?? const [];
-      final allowedQuickIds = <String>{
-        'web',
-        'image',
-        ...tools.map((tool) => tool.id),
-        ...filters.map((filter) => 'filter:${filter.id}'),
-      };
-      final selectedQuickPills = appSettings.quickPills
-          .where((id) => allowedQuickIds.contains(id))
-          .toList();
+      final selectedQuickPills = availableQuickPills(
+        appSettings.quickPills,
+        quickPillCandidates(tools: tools, filters: filters),
+      );
       final quickActionsTitle = nativeQuickActionsTitle(l10n);
       final quickPillsSubtitle = l10n.quickActionsSelectedCount(
         selectedQuickPills.length,
@@ -1390,8 +2065,8 @@ class NativeSheetHydrationService {
             subtitle: quickPillsSubtitle,
             sfSymbol: 'bolt',
           ),
+        _nativeMessageActionsItem(l10n),
       ];
-      final behaviorItems = _nativeChatBehaviorItems(l10n, appSettings);
       final promptOverridesItem = hasOpenWebUiAccount
           ? NativeSheetItemConfig(
               id: 'advanced-prompt-overrides',
@@ -1406,7 +2081,7 @@ class NativeSheetHydrationService {
           title: nativeChatsTitle(l10n),
           sections: [
             NativeSheetSectionConfig(items: modelItems),
-            NativeSheetSectionConfig(items: behaviorItems),
+            ..._nativeChatBehaviorSections(l10n, appSettings),
             if (promptOverridesItem != null)
               NativeSheetSectionConfig(items: [promptOverridesItem]),
             // Advanced stays last and on its own, as on the Flutter page: it
@@ -1415,6 +2090,7 @@ class NativeSheetHydrationService {
           ],
         ),
         detailSheets: [
+          buildNativeMessageActionsDetail(l10n, appSettings),
           buildNativeLoadingDetail(
             l10n: l10n,
             id: 'default-model',
@@ -1452,10 +2128,11 @@ class NativeSheetHydrationService {
           items: [
             if (transportAvail.allowPolling &&
                 transportAvail.allowWebsocketOnly)
+              // The row's menu shows the mode in use; a subtitle would
+              // only repeat it.
               NativeSheetItemConfig(
                 id: 'transport-mode',
                 title: l10n.transportMode,
-                subtitle: transportLabel,
                 sfSymbol: 'network',
                 kind: NativeSheetItemKind.segment,
                 value: effectiveTransport == 'ws' ? 'ws' : 'polling',
@@ -1478,17 +2155,9 @@ class NativeSheetHydrationService {
                 sfSymbol: 'network',
                 kind: NativeSheetItemKind.info,
               ),
-            NativeSheetItemConfig(
-              id: 'disable-haptics-streaming',
-              title: l10n.disableHapticsWhileStreaming,
-              subtitle: l10n.disableHapticsWhileStreamingDescription,
-              sfSymbol: 'waveform.path',
-              kind: NativeSheetItemKind.toggle,
-              value: appSettings.disableHapticsWhileStreaming,
-            ),
             if (socketService != null)
               NativeSheetItemConfig(
-                id: 'socket-health',
+                id: nativeSocketHealthDetailId,
                 title: l10n.connectionHealth,
                 subtitle: nativeSocketHealthSummary(
                   l10n,
@@ -1501,7 +2170,7 @@ class NativeSheetHydrationService {
         detailSheets: [
           if (socketService != null)
             NativeSheetDetailConfig(
-              id: 'socket-health',
+              id: nativeSocketHealthDetailId,
               title: l10n.connectionHealth,
               subtitle: nativeSocketHealthSummary(
                 l10n,
@@ -1525,11 +2194,10 @@ class NativeSheetHydrationService {
           id: NativeSheetRoutes.chats,
           title: nativeChatsTitle(l10n),
           sections: [
-            NativeSheetSectionConfig(
-              items: _nativeChatBehaviorItems(
-                l10n,
-                _ref.read(appSettingsProvider),
-              ),
+            NativeSheetSectionConfig(items: [_nativeMessageActionsItem(l10n)]),
+            ..._nativeChatBehaviorSections(
+              l10n,
+              _ref.read(appSettingsProvider),
             ),
             NativeSheetSectionConfig(
               items: [
@@ -1544,6 +2212,9 @@ class NativeSheetHydrationService {
             _nativeChatAdvancedSection(l10n, _ref.read(appSettingsProvider)),
           ],
         ),
+        detailSheets: [
+          buildNativeMessageActionsDetail(l10n, _ref.read(appSettingsProvider)),
+        ],
       );
       await _patchNativeDetailError(
         NativeSheetRoutes.dataConnection,
@@ -1552,35 +2223,118 @@ class NativeSheetHydrationService {
     }
   }
 
-  List<NativeSheetItemConfig> _nativeChatBehaviorItems(
+  /// The Message actions row: a page of its own, which explains itself.
+  NativeSheetItemConfig _nativeMessageActionsItem(AppLocalizations l10n) =>
+      NativeSheetItemConfig(
+        id: 'message-actions',
+        title: l10n.messageActionsTitle,
+        sfSymbol: 'ellipsis.circle',
+      );
+
+  /// The Chats page's toggles: how the message field behaves, then how
+  /// chats and replies behave (the Computer viewer leading). They read only
+  /// local settings.
+  List<NativeSheetSectionConfig> _nativeChatBehaviorSections(
     AppLocalizations l10n,
     AppSettings appSettings,
   ) {
     return [
-      NativeSheetItemConfig(
-        id: 'send-on-enter',
-        title: l10n.sendOnEnter,
-        subtitle: l10n.sendOnEnterDescription,
-        sfSymbol: 'paperplane',
-        kind: NativeSheetItemKind.toggle,
-        value: appSettings.sendOnEnter,
+      NativeSheetSectionConfig(
+        items: [
+          NativeSheetItemConfig(
+            id: 'send-on-enter',
+            title: l10n.sendOnEnter,
+            subtitle: l10n.sendOnEnterDescription,
+            sfSymbol: 'paperplane',
+            kind: NativeSheetItemKind.toggle,
+            value: appSettings.sendOnEnter,
+          ),
+          // A button in the message field, so it sits with the other
+          // message field setting rather than under Appearance.
+          NativeSheetItemConfig(
+            id: 'composer-notes-button',
+            title: l10n.showComposerNotesButton,
+            subtitle: l10n.showComposerNotesButtonDescription,
+            sfSymbol: 'note.text.badge.plus',
+            kind: NativeSheetItemKind.toggle,
+            value: appSettings.showComposerNotesButton,
+          ),
+          NativeSheetItemConfig(
+            id: 'composer-model-name',
+            title: l10n.showModelNameInComposer,
+            subtitle: l10n.showModelNameInComposerDescription,
+            sfSymbol: 'text.cursor',
+            kind: NativeSheetItemKind.toggle,
+            value: appSettings.showModelNameInComposer,
+          ),
+        ],
       ),
-      NativeSheetItemConfig(
-        id: 'temporary-chat-default',
-        title: l10n.temporaryChatByDefault,
-        subtitle: l10n.temporaryChatByDefaultDescription,
-        sfSymbol: 'clock.arrow.circlepath',
-        kind: NativeSheetItemKind.toggle,
-        value: appSettings.temporaryChatByDefault,
+      NativeSheetSectionConfig(
+        items: [
+          NativeSheetItemConfig(
+            id: 'computer-enabled',
+            title: l10n.computerTitle,
+            subtitle: l10n.computerEnabledDescription,
+            sfSymbol: 'display',
+            kind: NativeSheetItemKind.toggle,
+            value: appSettings.computerEnabled,
+          ),
+          NativeSheetItemConfig(
+            id: 'temporary-chat-default',
+            title: l10n.temporaryChatByDefault,
+            subtitle: l10n.temporaryChatByDefaultDescription,
+            sfSymbol: 'clock.arrow.circlepath',
+            kind: NativeSheetItemKind.toggle,
+            value: appSettings.temporaryChatByDefault,
+          ),
+          NativeSheetItemConfig(
+            id: nativeCitationShowTitlesId,
+            title: l10n.citationShowTitles,
+            subtitle: l10n.citationShowTitlesDescription,
+            sfSymbol: 'link',
+            kind: NativeSheetItemKind.toggle,
+            value: appSettings.citationShowTitles,
+          ),
+          // How a streaming reply feels, so it belongs with chats, not with
+          // the connection it streams over.
+          NativeSheetItemConfig(
+            id: 'disable-haptics-streaming',
+            title: l10n.disableHapticsWhileStreaming,
+            subtitle: l10n.disableHapticsWhileStreamingDescription,
+            sfSymbol: 'waveform.path',
+            kind: NativeSheetItemKind.toggle,
+            value: appSettings.disableHapticsWhileStreaming,
+          ),
+        ],
       ),
-      NativeSheetItemConfig(
-        id: nativeCitationShowTitlesId,
-        title: l10n.citationShowTitles,
-        subtitle: l10n.citationShowTitlesDescription,
-        sfSymbol: 'link',
-        kind: NativeSheetItemKind.toggle,
-        value: appSettings.citationShowTitles,
-      ),
+      // Only Android lets Conduit be the default assistant.
+      if (defaultTargetPlatform == TargetPlatform.android)
+        NativeSheetSectionConfig(
+          footer: l10n.androidAssistantDescription,
+          items: [
+            NativeSheetItemConfig(
+              id: nativeAndroidAssistantTriggerId,
+              title: l10n.androidAssistantTitle,
+              sfSymbol: 'sparkles',
+              kind: NativeSheetItemKind.segment,
+              value: appSettings.androidAssistantTrigger.name,
+              options: [
+                NativeSheetOptionConfig(
+                  id: AndroidAssistantTrigger.overlay.name,
+                  label: l10n.androidAssistantOverlayOption,
+                ),
+                NativeSheetOptionConfig(
+                  id: AndroidAssistantTrigger.newChat.name,
+                  label: l10n.androidAssistantNewChatOption,
+                ),
+                NativeSheetOptionConfig(
+                  id: AndroidAssistantTrigger.voiceCall.name,
+                  label: l10n.androidAssistantVoiceCallOption,
+                ),
+              ],
+            ),
+          ],
+        ),
     ];
   }
 
@@ -1719,11 +2473,27 @@ class NativeSheetHydrationService {
     BuildContext context,
     AppLocalizations l10n,
   ) async {
+    // Held while the page waits: Riverpod retries a failed read only while
+    // something listens, and the page would otherwise wait for it forever.
+    final listening = [
+      _ref.listen(personalizationSettingsProvider, (_, _) {}),
+      _ref.listen(userMemoriesProvider, (_, _) {}),
+    ];
     try {
-      final settingsFuture = _ref.read(personalizationSettingsProvider.future);
-      final memoriesFuture = _ref.read(userMemoriesProvider.future);
-      final settings = await settingsFuture;
-      final memories = await memoriesFuture;
+      // What could not be read is read again each time the page opens.
+      if (_ref.read(personalizationSettingsProvider).hasError) {
+        _ref.invalidate(personalizationSettingsProvider);
+      }
+      if (_ref.read(userMemoriesProvider).hasError) {
+        _ref.invalidate(userMemoriesProvider);
+      }
+      final (settings, memories) = await (
+        _ref.read(personalizationSettingsProvider.future),
+        _ref
+            .read(userMemoriesProvider.future)
+            .then<List<ServerMemory>?>((memories) => memories)
+            .onError<ServerMemoriesOffException>((_, _) => null),
+      ).wait;
       if (!context.mounted) return;
       if (!await _ref.read(memoriesPermittedProvider.future)) {
         await _patchNativeDetailError(
@@ -1751,21 +2521,30 @@ class NativeSheetHydrationService {
               kind: NativeSheetItemKind.toggle,
               value: settings.memoryEnabled,
             ),
-            NativeSheetItemConfig(
-              id: 'memory-manage',
-              title: l10n.manageMemories,
-              subtitle: l10n.savedMemoriesCount(memories.length),
-              sfSymbol: 'rectangle.stack',
-            ),
+            if (memories == null)
+              NativeSheetItemConfig(
+                id: 'memory-server-off',
+                title: l10n.memoryServerOff,
+                sfSymbol: 'info.circle',
+                kind: NativeSheetItemKind.info,
+              )
+            else
+              NativeSheetItemConfig(
+                id: 'memory-manage',
+                title: l10n.manageMemories,
+                subtitle: l10n.savedMemoriesCount(memories.length),
+                sfSymbol: 'rectangle.stack',
+              ),
           ],
         ),
         detailSheets: [
-          buildNativeLoadingDetail(
-            l10n: l10n,
-            id: 'memory-manage',
-            title: l10n.manageMemories,
-            subtitle: l10n.savedMemoriesCount(memories.length),
-          ),
+          if (memories != null)
+            buildNativeLoadingDetail(
+              l10n: l10n,
+              id: 'memory-manage',
+              title: l10n.manageMemories,
+              subtitle: l10n.savedMemoriesCount(memories.length),
+            ),
         ],
       );
     } catch (error, stackTrace) {
@@ -1778,7 +2557,20 @@ class NativeSheetHydrationService {
       await _patchNativeDetailError(
         'personalization-memory',
         l10n.unableToLoadOpenWebuiSettings,
+        actions: [
+          NativeSheetItemConfig(
+            id: nativeMemoryRetryId,
+            title: l10n.retry,
+            sfSymbol: 'arrow.clockwise',
+            accent: true,
+            showsDisclosure: false,
+          ),
+        ],
       );
+    } finally {
+      for (final subscription in listening) {
+        subscription.close();
+      }
     }
   }
 
@@ -1812,7 +2604,7 @@ class NativeSheetHydrationService {
           title: l10n.manageMemories,
           subtitle: l10n.savedMemoriesCount(memories.length),
           items: [
-            buildNativeMemoryAddItem(l10n, advanced: advanced),
+            buildNativeMemoryAddItem(l10n),
             if (memories.isEmpty)
               NativeSheetItemConfig(
                 id: 'memory-empty-info',
@@ -1839,7 +2631,7 @@ class NativeSheetHydrationService {
           ],
         ),
         detailSheets: [
-          if (!advanced) buildNativeMemoryAddDetail(l10n),
+          buildNativeMemoryAddDetail(l10n, advanced: advanced),
           ...buildNativeMemoryEditDetails(l10n, memories, advanced: advanced),
         ],
       );
@@ -1868,17 +2660,12 @@ class NativeSheetHydrationService {
       final appSettings = _ref.read(appSettingsProvider);
       final selectedModel = _ref.read(selectedModelProvider);
       final filters = selectedModel?.filters ?? const [];
-      final allowedIds = <String>{
-        'web',
-        'image',
-        ...tools.map((tool) => tool.id),
-        ...filters.map((filter) => 'filter:${filter.id}'),
-      };
-      final selected = appSettings.quickPills
-          .where((id) => allowedIds.contains(id))
-          .toSet();
+      final selected = availableQuickPills(
+        appSettings.quickPills,
+        quickPillCandidates(tools: tools, filters: filters),
+      ).toSet();
 
-      await NativeSheetBridge.instance.applyDetailPatch(
+      await _surface.applyDetailPatch(
         detailId: 'quick-pills',
         clearSubtitle: true,
         items: [
@@ -1945,7 +2732,7 @@ class NativeSheetHydrationService {
     final modelId = Uri.decodeComponent(encodedModel);
 
     Future<void> patchFailure() async {
-      await NativeSheetBridge.instance.applyDetailPatch(
+      await _surface.applyDetailPatch(
         detailId: detailId,
         clearSubtitle: true,
         items: [
@@ -1965,10 +2752,17 @@ class NativeSheetHydrationService {
       return;
     }
 
+    final userId = _ref.read(currentUserProvider2)?.id;
     final detail = await api.getModelDetails(modelId);
-    if (!context.mounted) return;
+    // Read for an account since gone: its prompt is not put on the page
+    // another account opens by the same id, which a save would send.
+    if (!context.mounted ||
+        !identical(_ref.read(apiServiceProvider), api) ||
+        _ref.read(currentUserProvider2)?.id != userId) {
+      return;
+    }
     if (detail == null) {
-      await NativeSheetBridge.instance.applyDetailPatch(
+      await _surface.applyDetailPatch(
         detailId: detailId,
         clearSubtitle: true,
         items: [
@@ -1983,12 +2777,8 @@ class NativeSheetHydrationService {
       return;
     }
 
-    final writeAccess = detail['write_access'] == true;
-    var prompt = '';
-    final params = detail['params'];
-    if (params is Map && params['system'] is String) {
-      prompt = (params['system'] as String).trim();
-    }
+    final writeAccess = modelRecordWritable(detail);
+    final prompt = modelSystemPromptOf(detail) ?? '';
 
     final items = writeAccess
         ? [
@@ -2011,15 +2801,159 @@ class NativeSheetHydrationService {
             ),
           ];
 
-    await NativeSheetBridge.instance.applyDetailPatch(
+    await _surface.applyDetailPatch(
       detailId: detailId,
       subtitle: l10n.modelSystemPromptEditorDescription,
       items: items,
     );
   }
 
-  Future<void> _patchNativeDetailError(String detailId, String title) {
-    return NativeSheetBridge.instance.applyDetailPatch(
+  /// What's New: the releases bundled with the app, up to this one.
+  Future<void> _hydrateNativeReleaseNotesDetail(
+    BuildContext context,
+    AppLocalizations l10n,
+  ) async {
+    try {
+      final locale = Localizations.localeOf(context);
+      final packageInfo = await _ref.read(packageInfoProvider.future);
+      final notes = latestBundledReleaseNotesForVersion(
+        currentVersion: packageInfo.version,
+        notes: await const ReleaseNotesRepository().load(locale),
+      );
+      await _applyNativeDetail(
+        buildNativeReleaseNotesDetail(
+          l10n,
+          notes: notes,
+          reviewUrl: reviewUrlForPlatform(),
+          supportUrl: buyMeACoffeeUrl,
+        ),
+      );
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'native-release-notes-hydration-failed',
+        scope: 'native-sheet',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      await _patchNativeDetailError(
+        NativeSheetRoutes.releaseNotesManual,
+        l10n.errorMessage,
+      );
+    }
+  }
+
+  /// The licenses of the packages the app ships, by package, read once.
+  Future<Map<String, List<String>>>? _licenses;
+
+  Future<Map<String, List<String>>> _readLicenses() async {
+    final byPackage = <String, List<String>>{};
+    await for (final entry in LicenseRegistry.licenses) {
+      final text = entry.paragraphs
+          .map(
+            (paragraph) =>
+                paragraph.indent > 0 &&
+                    paragraph.indent != LicenseParagraph.centeredIndent
+                ? '${'  ' * paragraph.indent}${paragraph.text}'
+                : paragraph.text,
+          )
+          .join('\n\n');
+      for (final package in entry.packages) {
+        byPackage.putIfAbsent(package, () => []).add(text);
+      }
+    }
+    return byPackage;
+  }
+
+  /// The licenses, read once; null when they could not be read, which a
+  /// later visit tries again.
+  Future<Map<String, List<String>>?> _readLicensesOnce() async {
+    try {
+      return await (_licenses ??= _readLicenses());
+    } catch (error, stackTrace) {
+      _licenses = null;
+      DebugLogger.error(
+        'licenses-read-failed',
+        scope: 'native-sheet',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
+    }
+  }
+
+  Future<void> _hydrateNativeLicensesDetail(AppLocalizations l10n) async {
+    final licenses = await _readLicensesOnce();
+    if (licenses == null) {
+      await _patchNativeDetailError(
+        NativeSheetRoutes.openSourceLicenses,
+        l10n.errorMessage,
+      );
+      return;
+    }
+    await _applyNativeDetail(
+      buildNativeLicensesDetail(l10n, {
+        for (final MapEntry(:key, :value) in licenses.entries)
+          key: value.length,
+      }),
+      detailSheets: [
+        for (final package in licenses.keys)
+          buildNativeLoadingDetail(
+            l10n: l10n,
+            id: '$nativeLicensePagePrefix${Uri.encodeComponent(package)}',
+            title: package,
+          ),
+      ],
+    );
+  }
+
+  Future<void> _hydrateNativeLicenseDetail(
+    AppLocalizations l10n,
+    String detailId,
+  ) async {
+    final package = Uri.decodeComponent(
+      detailId.substring(nativeLicensePagePrefix.length),
+    );
+    final licenses = await _readLicensesOnce();
+    if (licenses == null) {
+      await _patchNativeDetailError(detailId, l10n.errorMessage);
+      return;
+    }
+    await _applyNativeDetail(
+      buildNativeLicenseDetail(package, licenses[package] ?? const []),
+    );
+  }
+
+  /// Shows the connection's health now, then again each time it changes,
+  /// until the page leaves the screen.
+  void _followSocketHealth(AppLocalizations l10n) {
+    final socket = _ref.read(socketServiceProvider);
+    _socketHealthUpdates?.cancel();
+    _socketHealthUpdates = null;
+    Future<void> show(SocketHealth? health) => _surface.applyDetailPatch(
+      detailId: nativeSocketHealthDetailId,
+      subtitle: nativeSocketHealthSummary(l10n, health),
+      items: nativeSocketHealthItems(l10n, health),
+    );
+    unawaited(show(socket?.currentHealth));
+    if (socket == null) return;
+    _socketHealthUpdates = socket.healthStream.listen(
+      (health) => unawaited(show(health)),
+    );
+  }
+
+  /// Stops keeping page [detailId] current; it has left the screen.
+  void stopFollowing(String detailId) {
+    if (detailId != nativeSocketHealthDetailId) return;
+    _socketHealthUpdates?.cancel();
+    _socketHealthUpdates = null;
+  }
+
+  Future<void> _patchNativeDetailError(
+    String detailId,
+    String title, {
+    List<NativeSheetItemConfig> actions = const [],
+  }) {
+    return _surface.applyDetailPatch(
       detailId: detailId,
       clearSubtitle: true,
       items: [
@@ -2029,6 +2963,7 @@ class NativeSheetHydrationService {
           sfSymbol: 'exclamationmark.triangle',
           kind: NativeSheetItemKind.info,
         ),
+        ...actions,
       ],
     );
   }
@@ -2036,15 +2971,22 @@ class NativeSheetHydrationService {
   Future<void> _applyNativeDetail(
     NativeSheetDetailConfig detail, {
     List<NativeSheetDetailConfig> detailSheets = const [],
-  }) {
-    return NativeSheetBridge.instance.applyDetailPatch(
-      detailId: detail.id,
-      title: detail.title,
-      subtitle: detail.subtitle,
-      clearSubtitle: detail.subtitle == null,
-      items: detail.items,
-      sections: detail.sections,
-      detailSheets: detailSheets,
-    );
-  }
+  }) => _surface.applyDetail(detail, detailSheets: detailSheets);
 }
+
+/// The colour a palette row previews in Appearance, as ARGB: the palette's
+/// primary, its ink and buttons, drawn as one disc beside the palette's
+/// name (as Calendar marks a calendar), so Conduit reads as the monochrome
+/// it is and a coloured palette shows its hue.
+List<int> nativePaletteSwatches(TweakcnThemeVariant variant) => [
+  variant.primary.toARGB32(),
+];
+
+/// The colours a Color Scheme tile paints its miniature screen with, as
+/// ARGB: the palette's background, ink, fill and border in one appearance.
+List<int> nativeSchemePreviewSwatches(TweakcnThemeVariant variant) => [
+  variant.background.toARGB32(),
+  variant.foreground.toARGB32(),
+  variant.card.toARGB32(),
+  variant.border.toARGB32(),
+];

@@ -46,6 +46,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   /// that stopped them.
   final List<_OwedStoppedAnswers> _owedStoppedAnswers = [];
 
+  /// Stopped answers stored on this device only, until the server accepts the
+  /// stop that ended them.
+  final List<_OwedStoppedAnswers> _stoppedAnswersAwaitingStop = [];
+
   /// Stops of an Open WebUI response whose server-side cancellation has not
   /// been accepted yet, with the owner that asked for them.
   final List<_OwedCancellation> _owedCancellations = [];
@@ -74,6 +78,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   int _remoteTaskConsecutiveFailures = 0;
   int _remoteTaskCompletionMisses = 0;
   bool _isAppForeground = true;
+
+  /// Whether the host's view draws, so a flush may wait for its next frame.
+  /// Not the same as [_isAppForeground] while a native screen covers the
+  /// view: the app is in front, and no frame comes.
+  bool _isViewDrawing = true;
   Timer? _passiveConversationRefreshTimer;
   bool _taskStatusCheckInFlight = false;
   int _taskStatusGeneration = 0;
@@ -156,6 +165,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       // indistinguishable from foreground and is treated as such.
       _isAppForeground = lifecycle.current?.isForeground ?? true;
       _subscriptions.add(lifecycle.changes.listen(_onLifecycleChanged));
+      final view = ref.read(viewLifecycleProvider);
+      _isViewDrawing = view.current?.isForeground ?? true;
+      _subscriptions.add(view.changes.listen(_onViewLifecycleChanged));
       _captureActiveOpenWebUiContext();
       ref.listen(appDatabaseProvider, (_, _) => _onOpenWebUiContextChanged());
       ref.listen(apiServiceProvider, (_, _) => _onOpenWebUiContextChanged());
@@ -175,6 +187,18 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         if (active != null) {
           unawaited(_recoverColdHermesCheckpointIfNeeded(active));
         }
+      });
+      // A check of earlier cut-off answers waits while the chat is listed as
+      // running a task: once the listing clears, the chat is checked again,
+      // since no copy of it may follow.
+      ref.listen<Set<String>>(activeChatIdsProvider, (previous, next) {
+        final chatId = ref.read(activeConversationProvider)?.id;
+        if (chatId == null ||
+            !(previous?.contains(chatId) ?? false) ||
+            next.contains(chatId)) {
+          return;
+        }
+        _recheckEarlierAnswers();
       });
       _conversationListener = ref.listen(activeConversationProvider, (
         previous,
@@ -225,6 +249,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
         _configurePassiveConversationSync(next);
         _configureDbMessagesWatch(next);
+        if (previous != null &&
+            previous.id != next?.id &&
+            !isActiveConversationInPlaceRemap(ref, previous.id, next?.id)) {
+          _dropStoppedAnswersAwaitingStop(
+            (entry) => entry.chatId == previous.id,
+          );
+        }
 
         // Only react when the conversation actually changes
         if ((isSameStoredConversation(previous, next) &&
@@ -241,11 +272,14 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
               serverMessages,
               source: 'active conversation update',
             );
+          } else {
+            _recheckEarlierAnswers();
           }
           return;
         }
 
         final modelRebindGeneration = ++_modelRebindGeneration;
+        _answersFinishedWithoutTask.clear();
         // Cancel any existing message stream when switching conversations
         _cancelMessageStream();
         _stopRemoteTaskMonitor();
@@ -254,7 +288,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
         if (next != null) {
           final nextMessages = _restoreLiveTransportRunState(
-            _preserveFreshLocalMessageState(next.messages),
+            _preserveFreshLocalMessageState(
+              _withOthersRunningReply(next.messages),
+            ),
             next,
             settleOrphanedDirect: true,
           );
@@ -267,9 +303,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           _syncStreamingProfileWithState();
           final restoredHermesCheckpoint =
               nextMessages.isNotEmpty &&
-                  nextMessages.last.role == 'assistant' &&
-                  nextMessages.last.isStreaming &&
-                  nextMessages.last.metadata?['transport'] == kHermesTransport
+                  _isColdHermesCheckpoint(nextMessages.last)
               ? nextMessages.last
               : null;
           if (restoredHermesCheckpoint != null) {
@@ -284,6 +318,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
           // Update selected model if conversation has a different model
           _updateModelForConversation(next, generation: modelRebindGeneration);
+          if (isLibreChatConversation(next)) {
+            unawaited(_followLibreChatGenerationOnOpen(ref, next));
+          }
 
           if (_hasOpenWebUiTaskRecoverableTail(next, requireStreaming: false)) {
             if (_shouldProtectLocalStreamingState) {
@@ -297,6 +334,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
             }
           } else {
             _stopRemoteTaskMonitor();
+            unawaited(_finishEarlierAnswersWithoutTask(next));
           }
         } else {
           state = [];
@@ -338,15 +376,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _configurePassiveConversationSync(activeConversation);
     _configureDbMessagesWatch(activeConversation);
     final initialMessages = _restoreLiveTransportRunState(
-      activeConversation?.messages ?? const [],
+      _withOthersRunningReply(activeConversation?.messages ?? const []),
       activeConversation,
       settleOrphanedDirect: true,
     );
     final initialHermesCheckpoint =
         initialMessages.isNotEmpty &&
-            initialMessages.last.role == 'assistant' &&
-            initialMessages.last.isStreaming &&
-            initialMessages.last.metadata?['transport'] == kHermesTransport
+            _isColdHermesCheckpoint(initialMessages.last)
         ? initialMessages.last
         : null;
     if (activeConversation != null && initialHermesCheckpoint != null) {
@@ -374,14 +410,25 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
               ref.read(activeConversationProvider),
               activeConversation,
             ) ||
-            !_hasOpenWebUiTaskRecoverableTail(
-              activeConversation,
-              requireStreaming: false,
-            ) ||
             _shouldProtectLocalStreamingState) {
           return;
         }
         unawaited(_detectActiveOnOpen(activeConversation));
+      });
+    }
+    // A LibreChat chat already open when the messages are first read
+    // follows a reply its server is still writing, as opening it does.
+    if (activeConversation != null &&
+        isLibreChatConversation(activeConversation)) {
+      Future.microtask(() {
+        if (_disposed ||
+            !isSameStoredConversation(
+              ref.read(activeConversationProvider),
+              activeConversation,
+            )) {
+          return;
+        }
+        unawaited(_followLibreChatGenerationOnOpen(ref, activeConversation));
       });
     }
     return initialMessages;
@@ -435,6 +482,15 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     }
     _openWebUiContextChangedSinceConversation = true;
     _captureActiveOpenWebUiContext();
+    // Which answers ran no task was the earlier account's finding; the next
+    // one may see its own still running.
+    _answersFinishedWithoutTask.clear();
+    _dropStoppedAnswersAwaitingStop(
+      (entry) =>
+          !identical(entry.owner.openWebUiDatabase, database) ||
+          !identical(entry.owner.openWebUiApi, api) ||
+          !identical(entry.owner.openWebUiAuthSessionEpoch, authSessionEpoch),
+    );
 
     final active = ref.read(activeConversationProvider);
     if (!conversationUsesOpenWebUiStorage(active)) return;
@@ -554,6 +610,26 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         );
   }
 
+  /// The answer Continue Response is marking to go on, until its stream
+  /// attaches ([holdContinuation]).
+  String? _continuationPending;
+
+  /// Keeps [messageId], marked to go on, from saved-copy updates until its
+  /// stream attaches.
+  void holdContinuation(String messageId) => _continuationPending = messageId;
+
+  /// Ends [holdContinuation]'s hold on [messageId]. [reread]: the answer was
+  /// put back as it was, so the stored copy is read again (an update it
+  /// skipped meanwhile lands now).
+  void releaseContinuation(String messageId, {bool reread = false}) {
+    if (_continuationPending != messageId) return;
+    _continuationPending = null;
+    if (reread && !_disposed) {
+      _cancelDbMessagesWatch();
+      _configureDbMessagesWatch(ref.read(activeConversationProvider));
+    }
+  }
+
   void _cancelDbMessagesWatch() {
     _dbMessagesSubscription?.cancel();
     _dbMessagesSubscription = null;
@@ -627,7 +703,14 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       )) {
         return;
       }
-      _adoptServerMessages(conversation.messages, source: 'database watch');
+      // Rows read from the LibreChat database carry its provenance, stamped
+      // here as on every LibreChat load: stored metadata is never trusted
+      // for it.
+      final adopted =
+          chatStorageKindOf(watchedConversation) == ChatStorageKind.libreChat
+          ? stampLibreChatProvenance(conversation)
+          : conversation;
+      _adoptServerMessages(adopted.messages, source: 'database watch');
     } catch (error, stackTrace) {
       DebugLogger.error(
         'db-adopt-failed',
@@ -647,16 +730,82 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         return null;
       }
     }
+    if (storage == ChatStorageKind.libreChat) {
+      try {
+        return ref
+            .read(chatDatabaseRepositoryProvider)
+            .libreChatLocation
+            ?.database;
+      } catch (_) {
+        return null;
+      }
+    }
     // Database dependencies unavailable (e.g. teardown or test harness
     // without an active server) resolve to null.
     return _readAppDatabaseOrNull(ref);
   }
 
+  /// The database local turn echoes and pause checkpoints go to. Never
+  /// LibreChat's: its server keeps every turn, and its rows arrive by pull.
   AppDatabase? _maybeDatabase() {
     final active = ref.read(activeConversationProvider);
-    return _databaseForStorage(
-      chatStorageKindOf(active) ?? ChatStorageKind.openWebUi,
-    );
+    final storage = chatStorageKindOf(active) ?? ChatStorageKind.openWebUi;
+    if (storage == ChatStorageKind.libreChat) return null;
+    return _databaseForStorage(storage);
+  }
+
+  /// Whether the transcript ends in turn state that is still only local, and
+  /// that a stored copy would wrongly replace:
+  ///
+  /// * an answer marked `archivedVariant` that the stored rows do not mark:
+  ///   a regeneration is preparing to replace it, and holds its claim on the
+  ///   transcript only while that marker stands. Any emission for the chat
+  ///   meanwhile -- a sync cycle, a post-turn pull -- would otherwise end the
+  ///   regeneration without a word. Held only while a regeneration prepares
+  ///   ([whileRegenerationPrepares]): one that gave up before its answer
+  ///   left the marker, and the stored copy then puts the answer back;
+  /// * an empty, streaming answer placeholder the stored rows do not have
+  ///   yet, for the question (or the archived answer) before it: a send or a
+  ///   regeneration whose transport has not attached. Once any text arrives
+  ///   the stream protects or settles it.
+  ///
+  /// A model comparison's answers are bound and settled through their own
+  /// transports, and their stored copies are what settles them.
+  bool _awaitsUnstoredPlaceholder(List<ChatMessage> stored) {
+    if (state.length < 2 || _slotTransports.isNotEmpty) return false;
+    final tail = state.last;
+    if (tail.role != 'assistant') return false;
+    if (tail.metadata?['archivedVariant'] == true) {
+      if (_regenerationsPreparing == 0) return false;
+      final storedTail = stored.where((m) => m.id == tail.id).firstOrNull;
+      return storedTail?.metadata?['archivedVariant'] != true;
+    }
+    if (!tail.isStreaming || tail.content.isNotEmpty) return false;
+    final previous = state[state.length - 2];
+    if (previous.role != 'user' &&
+        previous.metadata?['archivedVariant'] != true) {
+      return false;
+    }
+    return !stored.any((message) => message.id == tail.id);
+  }
+
+  @visibleForTesting
+  bool debugAwaitsUnstoredPlaceholder(List<ChatMessage> stored) =>
+      _awaitsUnstoredPlaceholder(stored);
+
+  int _regenerationsPreparing = 0;
+
+  /// Runs [prepare], a regeneration that has marked the answer it replaces
+  /// as an archived variant, while stored copies of the chat leave that
+  /// local marker alone. Once [prepare] ends, by succeeding or giving up,
+  /// stored copies are taken as before.
+  Future<T> whileRegenerationPrepares<T>(Future<T> Function() prepare) async {
+    _regenerationsPreparing += 1;
+    try {
+      return await prepare();
+    } finally {
+      _regenerationsPreparing -= 1;
+    }
   }
 
   bool _shouldAdoptServerMessages(List<ChatMessage> serverMessages) {
@@ -959,8 +1108,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     List<ChatMessage> storedMessages, {
     required String source,
   }) {
-    final serverMessages = _keepRunningComparisonAnswers(storedMessages);
+    final serverMessages = _keepRunningComparisonAnswers(
+      _withOthersRunningReply(_withoutAnswersFinishedHere(storedMessages)),
+    );
     if (!_shouldAdoptServerMessages(serverMessages)) {
+      _recheckEarlierAnswers();
       return;
     }
 
@@ -968,6 +1120,36 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       DebugLogger.log(
         'Skipping server state adoption during active streaming '
         '(source: $source, message: ${state.lastOrNull?.id ?? "unknown"})',
+        scope: 'chat/providers',
+      );
+      return;
+    }
+
+    // A send's answer placeholder is local until its transport attaches,
+    // and only then is it protected. A copy of the chat that lands first --
+    // a new chat pulled into the database, the chat read again after its
+    // tags changed -- has the question and not the placeholder: adopting it
+    // dropped the placeholder, and the stream that attached a moment later
+    // had no answer to write into.
+    // Continue Response, until its stream attaches: the stored copy still
+    // has the answer finished, and adopting it would end the continuation
+    // before it starts.
+    final continuing = _continuationPending;
+    if (continuing != null &&
+        state.lastOrNull?.id == continuing &&
+        state.last.isStreaming) {
+      DebugLogger.log(
+        'Skipping server state adoption while an answer is being continued '
+        '(source: $source)',
+        scope: 'chat/providers',
+      );
+      return;
+    }
+
+    if (_awaitsUnstoredPlaceholder(storedMessages)) {
+      DebugLogger.log(
+        'Skipping server state adoption while an answer is only local '
+        '(source: $source)',
         scope: 'chat/providers',
       );
       return;
@@ -1011,6 +1193,33 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       '(${serverMessages.length} messages)',
       scope: 'chat/providers',
     );
+    // Another person's reply this copy is the first to show running is
+    // followed to its end: no event of this account's would end it here.
+    // A monitor still on another reply, one a branch change replaced, moves
+    // to this one.
+    if (_tailIsAnotherPersons &&
+        (state.lastOrNull?.isStreaming ?? false) &&
+        _remoteTaskMonitorMessageId != state.last.id) {
+      _engageReopenedTailMonitor(state.last.id);
+    }
+    // After adoption: the copy may be the first to show the answers.
+    _recheckEarlierAnswers();
+  }
+
+  /// Checks again whether an earlier turn's answers a restart cut off can be
+  /// finished, for each new copy of the open chat: a check this visit made
+  /// may have failed, or found a task that has since ended, such as the
+  /// reply to a later prompt, which the copy now holds. A reply of this
+  /// account's still streaming at the end is the task monitor's to follow.
+  /// Another person's runs under a task this account's list never shows, so
+  /// it does not hold the check up.
+  void _recheckEarlierAnswers() {
+    final active = ref.read(activeConversationProvider);
+    if (active == null) return;
+    final tail = state.lastOrNull;
+    final userId = ref.read(currentUserProvider2)?.id;
+    if (tail != null && tail.isStreaming && tail.isWrittenBy(userId)) return;
+    unawaited(_finishEarlierAnswersWithoutTask(active));
   }
 
   void _configurePassiveConversationSync(Conversation? conversation) {
@@ -1149,12 +1358,88 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     return true;
   }
 
-  List<ChatMessage> _preserveFreshLocalMessageState(
-    List<ChatMessage> serverMessages,
-  ) {
-    if (state.isEmpty || serverMessages.isEmpty) {
-      return serverMessages;
+  /// The answers in the open chat recorded as asked of one of the user's
+  /// devices, by id, as the last copy of the chat read with this device's
+  /// records found them, on screen or among another's versions.
+  Set<String> _deviceAnswerIds = const <String>{};
+
+  /// [serverMessages] with what this device recorded on its own copies of
+  /// the answers (see [withTetherRecordOf]): Open WebUI's copies keep
+  /// neither that one of the user's devices was asked nor the relay that
+  /// failed.
+  ///
+  /// Matched by answer id, wherever either side keeps the answer: on screen
+  /// or among another answer's versions, as a comparison's other answers and
+  /// a regeneration's earlier ones are kept. A version holds no record of its
+  /// own, so [_deviceAnswerIds] keeps it for an answer seen on screen first.
+  List<ChatMessage> _withLocalTetherRecords(List<ChatMessage> serverMessages) {
+    final viaTether = <String>{};
+    final relayErrors = <String, ChatMessageError>{};
+    for (final message in state) {
+      if (message.role != 'assistant') continue;
+      for (final version in message.versions) {
+        if (_deviceAnswerIds.contains(version.id)) viaTether.add(version.id);
+        if (version.error case final error? when error.relay != null) {
+          relayErrors[version.id] = error;
+        }
+      }
+      if (answerViaTether(message)) viaTether.add(message.id);
+      if (message.error case final error? when error.relay != null) {
+        relayErrors[message.id] = error;
+      }
     }
+    _deviceAnswerIds = viaTether;
+    if (viaTether.isEmpty && relayErrors.isEmpty) return serverMessages;
+    bool recorded(String id) =>
+        viaTether.contains(id) || relayErrors.containsKey(id);
+
+    var changed = false;
+    final kept = <ChatMessage>[];
+    for (final message in serverMessages) {
+      // A resumed tail may be bound to the server's id for it.
+      final localId =
+          !recorded(message.id) &&
+              message.id == _boundRemoteMessageId &&
+              state.isNotEmpty
+          ? state.last.id
+          : message.id;
+      var next = recorded(localId)
+          ? withTetherRecordOf(
+              message,
+              localError: relayErrors[localId],
+              viaTether: viaTether.contains(localId),
+            )
+          : message;
+      final versions = next.versions;
+      final keptVersions = [
+        for (final version in versions)
+          recorded(version.id)
+              ? withTetherRecordOfVersion(
+                  version,
+                  localError: relayErrors[version.id],
+                  viaTether: viaTether.contains(version.id),
+                )
+              : version,
+      ];
+      for (var index = 0; index < versions.length; index++) {
+        if (!identical(keptVersions[index], versions[index])) {
+          next = next.copyWith(versions: keptVersions);
+          break;
+        }
+      }
+      changed = changed || !identical(next, message);
+      kept.add(next);
+    }
+    return changed ? List<ChatMessage>.unmodifiable(kept) : serverMessages;
+  }
+
+  List<ChatMessage> _preserveFreshLocalMessageState(
+    List<ChatMessage> incomingMessages,
+  ) {
+    if (state.isEmpty || incomingMessages.isEmpty) {
+      return incomingMessages;
+    }
+    final serverMessages = _withLocalTetherRecords(incomingMessages);
 
     final localTrailingUserId = state
         .where((message) => message.role == 'user')
@@ -1408,19 +1693,29 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     List<ChatMessage> messages,
     Conversation? conversation, {
     bool settleOrphanedDirect = false,
-  }) => _restoreLiveHermesRunState(
-    _restoreLiveDirectRunState(
-      messages,
+    Set<String> removedIds = const <String>{},
+  }) => _restoreLiveLibreChatRunState(
+    ref,
+    _restoreLiveHermesRunState(
+      _restoreLiveDirectRunState(
+        messages,
+        conversation,
+        settleOrphaned: settleOrphanedDirect,
+      ),
       conversation,
-      settleOrphaned: settleOrphanedDirect,
+      removedIds: removedIds,
     ),
     conversation,
   );
 
+  /// [removedIds] are messages this chat showed that its new messages leave
+  /// out: a finished reply among them was taken off (an undo, a delete, an
+  /// edit's cut), and its run's snapshot is dropped rather than added back.
   List<ChatMessage> _restoreLiveHermesRunState(
     List<ChatMessage> messages,
-    Conversation? conversation,
-  ) {
+    Conversation? conversation, {
+    Set<String> removedIds = const <String>{},
+  }) {
     if (conversation == null) return messages;
     _HermesRunProjectionStore store;
     HermesRunBackendIdentity? backendIdentity;
@@ -1489,6 +1784,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     // answers such as "OK" are common across independent turns.
     for (final projection in projections) {
       if (matched.contains(projection)) continue;
+      if (removedIds.contains(projection.message.id) &&
+          projection.finalized &&
+          projection.dispatchSettled &&
+          projection.durablePersistenceComplete) {
+        store.discard(projection);
+        continue;
+      }
       restored.add(projection.message);
       if (projection.finalized && projection.dispatchSettled) {
         store.markRecoveryDelivered(projection);
@@ -1571,18 +1873,21 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     }
   }
 
+  /// Whether [message] is a Hermes reply cold recovery asks after: one still
+  /// streaming, or one whose run was saved during a restart and had not run
+  /// when its stream ended.
+  static bool _isColdHermesCheckpoint(ChatMessage message) =>
+      message.role == 'assistant' &&
+      (message.isStreaming ||
+          message.metadata?[kHermesRunAwaitingAnswerKey] == true) &&
+      message.metadata?['transport'] == kHermesTransport;
+
+  /// What a recovered checkpoint with [status] ends with, as the live
+  /// recovery shows it: an error, or a note beside a wrap-up or a
+  /// stopped-short answer, which is still the answer.
   ChatMessageError? _coldHermesTerminalError(String status) {
-    return switch (status) {
-      'completed' => null,
-      'cancelled' || 'canceled' => const ChatMessageError(
-        content: 'Hermes run was cancelled.',
-      ),
-      'stopped' => const ChatMessageError(content: 'Hermes run was stopped.'),
-      'incomplete' => const ChatMessageError(
-        content: 'Hermes stopped this response before it completed.',
-      ),
-      _ => const ChatMessageError(content: 'Hermes run failed.'),
-    };
+    final message = hermesRecoveredRunError(status);
+    return message == null ? null : ChatMessageError(content: message);
   }
 
   void _settleColdHermesCheckpoint(
@@ -1590,21 +1895,61 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     ChatMessage checkpoint, {
     String? authoritativeContent,
     ChatMessageError? error,
+    String? notice,
   }) {
     if (!owner.isActive(ref)) return;
+    final streaming = state.any(
+      (message) => message.id == checkpoint.id && message.isStreaming,
+    );
     updateMessageById(checkpoint.id, (current) {
       if (current.metadata?['transport'] != kHermesTransport) return current;
+      // Settled: no longer waiting for its answer.
+      final metadata = Map<String, dynamic>.from(current.metadata!)
+        ..remove(kHermesRunAwaitingAnswerKey);
+      final history = [
+        for (final status in current.statusHistory)
+          if (status.action != kHermesRunAwaitingAction) status,
+      ];
+      final noted =
+          notice == null ||
+              history.any(
+                (status) =>
+                    status.action == kHermesRunNoticeAction &&
+                    status.description == notice,
+              )
+          ? history
+          : [
+              ...history,
+              ChatStatusUpdate(
+                action: kHermesRunNoticeAction,
+                description: notice,
+                done: true,
+                occurredAt: DateTime.now(),
+              ),
+            ];
       return current.copyWith(
         content: authoritativeContent != null && authoritativeContent.isNotEmpty
             ? authoritativeContent
             : current.content,
         error: error,
+        statusHistory: noted,
+        metadata: metadata,
       );
     });
-    finishStreamingMessage(
-      checkpoint.id,
-      ownerConversationId: owner.scopedConversationId,
-      requireConversationOwner: true,
+    if (streaming) {
+      finishStreamingMessage(
+        checkpoint.id,
+        ownerConversationId: owner.scopedConversationId,
+        requireConversationOwner: true,
+      );
+      return;
+    }
+    // A reply waiting for its saved run had stopped streaming, so finishing
+    // it does nothing: its answer is put in the chat and saved here, or a
+    // reload would bring back the empty reply and ask again.
+    _syncConversationStateAfterStreamingUpdate();
+    _persistCompletedTurnForMessage(
+      state.indexWhere((message) => message.id == checkpoint.id),
     );
   }
 
@@ -1615,9 +1960,12 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   }) async {
     if (_disposed || state.isEmpty) return;
     final checkpoint = state.last;
+    // A reply whose run was saved during a restart and had not run yet is
+    // asked after again, though its stream ended.
+    final awaiting = checkpoint.metadata?[kHermesRunAwaitingAnswerKey] == true;
     if (checkpoint.role != 'assistant' ||
         (expectedMessageId != null && checkpoint.id != expectedMessageId) ||
-        !checkpoint.isStreaming ||
+        !(checkpoint.isStreaming || awaiting) ||
         isRestoredHermesDesktopRunningMessage(checkpoint) ||
         checkpoint.metadata?['transport'] != kHermesTransport ||
         _hasLiveHermesProjection(conversation, checkpoint) ||
@@ -1628,7 +1976,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     final owner = _HermesConversationOwner.capture(ref, conversation);
     final service = ref.read(hermesApiServiceProvider);
     if (service == null) {
-      if (settleUnrecoverable) {
+      // No service yet (its credentials may still be loading): a reply
+      // waiting for its saved run keeps waiting, so a later one can ask.
+      if (settleUnrecoverable && !awaiting) {
         _settleColdHermesCheckpoint(
           owner,
           checkpoint,
@@ -1752,9 +2102,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         checkpoint,
         authoritativeContent: recovered.text,
         error: _coldHermesTerminalError(recovered.status),
+        notice: hermesRecoveredRunNotice(recovered.status),
       );
     } catch (_) {
-      if (!cancelToken.isCancelled &&
+      // A reply still waiting for its answer keeps waiting: the next open
+      // asks again.
+      if (!awaiting &&
+          !cancelToken.isCancelled &&
           !_disposed &&
           generation == _coldHermesRecoveryGeneration &&
           identical(ref.read(hermesApiServiceProvider), service) &&
@@ -1989,6 +2343,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       'chat:completed',
       'chat:title',
       'chat:tags',
+      // Open WebUI 0.13.4's answer to a message it held while another reply
+      // ran: new ids, announced by this alone.
+      'chat:reload',
     };
 
     if (!refreshingTypes.contains(type)) {
@@ -2496,6 +2853,210 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   /// an OpenWebUI-backed chat, but its lifecycle remains owned by that provider
   /// and must never start an OpenWebUI task poll. A null transport marker is a
   /// normal OpenWebUI preseed/resume shape and therefore remains eligible.
+  /// Finishes the answers of this account that the server still reports as
+  /// not done while it runs no task of the account's for the chat.
+  ///
+  /// Open WebUI 0.12.5 marks a reply `done: false` itself when it starts and
+  /// done when it ends, so a reply cut off by a server restart is never done.
+  /// Its web client takes such replies as finished once no task runs, and so
+  /// does this: a multi-model answer would otherwise show as still being
+  /// written for good. Another person's reply in a shared chat may be running
+  /// under their task, which this account's task list does not show.
+  ///
+  /// [ids] are the answers the task lookup was made for; an answer that shows
+  /// up while it is answered may run under a task that started since, and
+  /// waits for the next check.
+  void _finishAnswersWithoutTask([Iterable<String>? ids]) {
+    // Still this account's now: a copy that came in meanwhile may name
+    // another owner for an answer that named no author.
+    final current = _answersThisAccountRuns();
+    _answersFinishedWithoutTask.addAll(
+      ids == null ? current : ids.where(current.toSet().contains),
+    );
+    final next = _withoutAnswersFinishedHere(state);
+    if (!identical(next, state)) state = next;
+  }
+
+  /// The answers the server reports as not done that ran under this
+  /// account's tasks, so that none running means they are finished. In a
+  /// shared chat another person's answer may run under their task, which
+  /// this account's list omits: each answer goes by its own author.
+  ///
+  /// With [inMessage], only that message's comparison. With
+  /// [beforeLastTurn], only the turns before the answers that end the list.
+  List<String> _answersThisAccountRuns({
+    String? inMessage,
+    bool beforeLastTurn = false,
+  }) {
+    final userId = ref.read(currentUserProvider2)?.id;
+    // A message that names no author is the chat owner's, as the web client
+    // takes it.
+    final owner = ref.read(activeConversationProvider)?.userId;
+    var end = state.length;
+    if (beforeLastTurn) {
+      while (end > 0 && state[end - 1].role == 'assistant') {
+        end -= 1;
+      }
+    }
+    return <String>[
+      for (final message in state.take(end))
+        if (inMessage == null || message.id == inMessage)
+          if (message.metadata?[kMessageUnfinishedAnswersMetadataKey]
+              case final List<Object?> unfinished)
+            for (final id in unfinished.whereType<String>())
+              if (_isThisAccounts(
+                _answerAuthor(message, id, owner),
+                userId,
+              ))
+                id,
+    ];
+  }
+
+  /// Who wrote answer [id] of [message]'s comparison: the list names only
+  /// the authors the server gave, and another answer that names none is the
+  /// owner's, whoever wrote the one shown.
+  static String? _answerAuthor(ChatMessage message, String id, String? owner) {
+    final authors =
+        message.metadata?[kMessageUnfinishedAnswerAuthorsMetadataKey];
+    final named = authors is Map ? authors[id] : null;
+    if (named is String) return named;
+    return id == message.id ? message.authorUserId ?? owner : owner;
+  }
+
+  static bool _isThisAccounts(String? author, String? userId) =>
+      author == null || userId == null || author == userId;
+
+  /// Whether [answer] is this account's, an answer that names no author
+  /// being the chat owner's, as in [_answersThisAccountRuns]: only then does
+  /// no task of this account's mean the server stopped in the middle of it.
+  bool _isThisAccountsAnswer(ChatMessage answer) => _isThisAccounts(
+    _answerAuthor(
+      answer,
+      answer.id,
+      ref.read(activeConversationProvider)?.userId,
+    ),
+    ref.read(currentUserProvider2)?.id,
+  );
+
+  /// Finishes answers of an earlier turn that the server still reports as
+  /// not done once the chat runs no task of this account's: a chat whose
+  /// last message is not an answer, say a prompt sent after a comparison a
+  /// server restart cut off, has nothing for [_detectActiveOnOpen] to resume.
+  /// The chat's tasks are asked for only when such answers show.
+  Future<void> _finishEarlierAnswersWithoutTask(
+    Conversation conversation,
+  ) async {
+    // A copy of the chat that arrives while its tasks are asked for is
+    // checked once that ask is done, whatever it finds.
+    if (_earlierAnswersCheckFor == conversation.id) {
+      _earlierAnswersRecheckQueued = true;
+      return;
+    }
+    // Asked only for answers this account's tasks ran: another person's in a
+    // shared chat stays as the server has it whatever this account runs.
+    // While a reply streams at the end, its turn is the task monitor's: an
+    // answer of this account's in it may have started on another client and
+    // be stored before its task is listed. Only earlier turns are asked about.
+    final eligible = _answersThisAccountRuns(
+      beforeLastTurn: state.lastOrNull?.isStreaming ?? false,
+    );
+    if (!_conversationUsesOpenWebUiContext(conversation) ||
+        _shouldProtectLocalStreamingState ||
+        eligible.isEmpty) {
+      return;
+    }
+    final chatId = conversation.id;
+    // The chat's listing as active is not asked: it may be another person's
+    // task in a shared chat, or one a missed event left behind, and the
+    // server's list of this account's own tasks is what decides for its own
+    // answers.
+    final api = _readApiServiceOrNull(ref);
+    if (api is! ApiService) return;
+    final owner = captureOpenWebUiCompletionOwner(
+      ref,
+      chatId: chatId,
+      api: api,
+    );
+    if (activeOpenWebUiChatIdForMutation(ref, owner) == null) return;
+    _earlierAnswersCheckFor = chatId;
+    _earlierAnswersRecheckQueued = false;
+    try {
+      final List<String> taskIds;
+      try {
+        taskIds = await api.getTaskIdsByChat(chatId);
+      } catch (_) {
+        // Unknown: the answers stay as the server has them until the chat's
+        // next copy checks again.
+        return;
+      }
+      if (taskIds.isNotEmpty ||
+          _disposed ||
+          activeOpenWebUiChatIdForMutation(ref, owner) == null ||
+          _shouldProtectLocalStreamingState) {
+        return;
+      }
+      _finishAnswersWithoutTask(eligible);
+    } finally {
+      if (_earlierAnswersCheckFor == chatId) {
+        _earlierAnswersCheckFor = null;
+        if (_earlierAnswersRecheckQueued && !_disposed) {
+          _earlierAnswersRecheckQueued = false;
+          _recheckEarlierAnswers();
+        }
+      }
+    }
+  }
+
+  /// The chat [_finishEarlierAnswersWithoutTask] is asking the tasks of,
+  /// which it does once at a time; another chat opened meanwhile is asked
+  /// about at once.
+  String? _earlierAnswersCheckFor;
+
+  /// Whether a copy of the chat arrived while its tasks were asked for, to be
+  /// checked once the ask is done.
+  bool _earlierAnswersRecheckQueued = false;
+
+  /// Answers [_finishAnswersWithoutTask] finished in the open chat. The
+  /// server keeps them not done for good, so each later copy of it would
+  /// show them running again; they stay finished here.
+  final Set<String> _answersFinishedWithoutTask = <String>{};
+
+  /// [messages] with the answers finished here no longer listed as
+  /// unfinished; [messages] itself when none was.
+  List<ChatMessage> _withoutAnswersFinishedHere(List<ChatMessage> messages) {
+    if (_answersFinishedWithoutTask.isEmpty) return messages;
+    var changed = false;
+    final next = <ChatMessage>[
+      for (final message in messages)
+        switch (message.metadata?[kMessageUnfinishedAnswersMetadataKey]) {
+          final List<Object?> unfinished
+              when unfinished.any(_answersFinishedWithoutTask.contains) =>
+            () {
+              changed = true;
+              final left = [
+                for (final id in unfinished)
+                  if (!_answersFinishedWithoutTask.contains(id)) id,
+              ];
+              return message.copyWith(
+                // The answer shown is finished too when it is one of these;
+                // another person's live answer runs on.
+                isStreaming:
+                    !_answersFinishedWithoutTask.contains(message.id) &&
+                    message.isStreaming,
+                metadata: <String, dynamic>{...message.metadata!}
+                  ..remove(kMessageUnfinishedAnswersMetadataKey)
+                  ..addAll({
+                    if (left.isNotEmpty)
+                      kMessageUnfinishedAnswersMetadataKey: left,
+                  }),
+              );
+            }(),
+          _ => message,
+        },
+    ];
+    return changed ? next : messages;
+  }
+
   bool _hasOpenWebUiTaskRecoverableTail(
     Conversation? conversation, {
     bool requireStreaming = true,
@@ -2542,7 +3103,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     // authoritative until dispatch finalizes them; a Drift echo emitted during
     // preflight must not roll an optimistic turn back to the previous tip.
     final transport = state.last.metadata?['transport'];
-    if (transport == kDirectTransport || transport == kHermesTransport) {
+    if (transport == kDirectTransport ||
+        transport == kHermesTransport ||
+        transport == kLibreChatTransport) {
       return true;
     }
     if (_activeStreamingTransportMessageId != lastMessageId) {
@@ -2601,6 +3164,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
   @visibleForTesting
   bool get debugHasRemoteTaskMonitor => _remoteTaskMonitorMessageId != null;
+
+  @visibleForTesting
+  String? get debugRemoteTaskMonitorMessageId => _remoteTaskMonitorMessageId;
 
   @visibleForTesting
   bool get debugHasRemoteTaskPollScheduled =>
@@ -2696,12 +3262,12 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   /// in-flight chat would otherwise render as an empty/partial response.
   Future<void> _detectActiveOnOpen(Conversation conversation) async {
     final chatId = conversation.id;
-    if (_disposed ||
-        isTemporaryChat(chatId) ||
-        !_hasOpenWebUiTaskRecoverableTail(
-          conversation,
-          requireStreaming: false,
-        )) {
+    if (_disposed || isTemporaryChat(chatId)) return;
+    if (!_hasOpenWebUiTaskRecoverableTail(
+      conversation,
+      requireStreaming: false,
+    )) {
+      await _finishEarlierAnswersWithoutTask(conversation);
       return;
     }
     // A genuine local stream owns this chat. A restored `isStreaming` value,
@@ -2729,6 +3295,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     );
     if (activeOpenWebUiChatIdForMutation(ref, owner) == null) return;
     String? resumeTaskId;
+    // The answers the lookup below is for: one that shows up meanwhile may
+    // run under a task that started since.
+    final eligible = _answersThisAccountRuns();
     var isActive = ref.read(activeChatIdsProvider).contains(chatId);
     if (!isActive) {
       try {
@@ -2763,7 +3332,25 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     }
 
     if (!isActive) {
-      if (!openedAsStreaming) {
+      // An answer of this account's that the server keeps not done, with no
+      // task, shown finished because nothing marked it running: the server
+      // stopped in the middle of it, and the final fetch below settles it as
+      // cut off. One waiting on a saved prompt is not.
+      final cutOffAsOpened =
+          !openedAsStreaming &&
+          _isThisAccountsAnswer(openedTail) &&
+          openedTail.metadata?[kMessageServerUnfinishedMetadataKey] == true &&
+          findPendingOpenWebUiToolPrompt([openedTail]) == null;
+      final settlesThroughFetch = openedAsStreaming || cutOffAsOpened;
+      // A restored streaming tail settles through the final fetch below:
+      // finished first, it would leave nothing to retry that fetch should it
+      // fail. Its answers are finished once the fetch succeeds.
+      _finishAnswersWithoutTask(
+        settlesThroughFetch
+            ? eligible.where((id) => id != openedMessageId)
+            : eligible,
+      );
+      if (!settlesThroughFetch) {
         _reopenedStreamingMessageId = null;
         _stopRemoteTaskMonitor();
         return;
@@ -2773,18 +3360,48 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       // local checkpoint was finalized. Zero tasks is therefore a terminal
       // signal for an already-streaming restored tail: fetch the final branch
       // instead of waiting forever for a task this process never observed.
+      // Another person's reply runs under a task this account's list never
+      // shows: it runs on, or is done, as the server's copy of it says.
+      final othersReply = !openedTail.isWrittenBy(
+        ref.read(currentUserProvider2)?.id,
+      );
       final reconciled = await _refreshReopenedStreamFromServer(
         api: api,
         owner: owner,
         expectedLocalMessageId: openedMessageId,
-        streaming: false,
+        streaming: othersReply ? null : false,
         source: 'cold-open completion',
         persist: true,
       );
+      if (reconciled && othersReply && _hasStreamingAssistant) {
+        // The reply that runs may be a newer one of theirs that the copy ends
+        // on: the monitor follows the reply shown.
+        _engageReopenedTailMonitor(state.last.id);
+        return;
+      }
       if (reconciled) {
+        final reopenedRemoteId = _boundRemoteMessageId;
         _cancelMessageStream();
+        // The reopened answer itself; the rest of its comparison, which the
+        // final copy may first show, is checked by a fresh lookup, since an
+        // answer in it may have started after this one.
+        _finishAnswersWithoutTask(<String>{
+          ...eligible,
+          openedMessageId,
+          ?reopenedRemoteId,
+        });
+        _recheckEarlierAnswers();
       } else if (_stillOwnsReopenedTail(owner, openedMessageId) &&
-          _hasStreamingAssistant) {
+          (_hasStreamingAssistant || cutOffAsOpened)) {
+        // Its copy could not be read: it is read again on the task checks'
+        // schedule, as an answer restored running is, rather than settled
+        // with this device's copy, which may hold less than the server's.
+        if (!_hasStreamingAssistant) {
+          state = [
+            ...state.sublist(0, state.length - 1),
+            state.last.copyWith(isStreaming: true),
+          ];
+        }
         _engageReopenedTailMonitor(openedMessageId);
       }
       return;
@@ -2871,6 +3488,52 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _engageReopenedTailMonitor(state.last.id);
   }
 
+  /// Whether the reply at the end is another person's, in a chat shared with
+  /// Allow replies. It runs under their task, which this account's task list
+  /// never shows, so that list says nothing of whether it is done.
+  bool get _tailIsAnotherPersons {
+    final tail = state.lastOrNull;
+    return tail != null &&
+        tail.role == 'assistant' &&
+        !tail.isWrittenBy(ref.read(currentUserProvider2)?.id);
+  }
+
+  /// Whether the server's copy [message] says it is still running: a
+  /// checkpoint a Conduit client keeps while it writes, or `done: false`,
+  /// which Open WebUI's web client keeps instead (on the answer itself, or in
+  /// the list of its comparison's unfinished answers).
+  static bool _serverReportsRunning(ChatMessage message) {
+    if (message.isStreaming) return true;
+    if (message.metadata?[kMessageServerUnfinishedMetadataKey] == true) {
+      return true;
+    }
+    final unfinished = message.metadata?[kMessageUnfinishedAnswersMetadataKey];
+    return unfinished is List && unfinished.contains(message.id);
+  }
+
+  /// [messages] with the reply at the end shown running when it is another
+  /// person's and the server reports it still running. A reply written in Open
+  /// WebUI's web client keeps no `isStreaming`; it is running while its copy is
+  /// not done, as the web client takes it. [messages] itself otherwise.
+  List<ChatMessage> _withOthersRunningReply(List<ChatMessage> messages) {
+    final tail = messages.lastOrNull;
+    if (tail == null ||
+        tail.role != 'assistant' ||
+        tail.isStreaming ||
+        tail.isWrittenBy(ref.read(currentUserProvider2)?.id) ||
+        !_serverReportsRunning(tail)) {
+      return messages;
+    }
+    final transport = tail.metadata?['transport'];
+    if (transport == kDirectTransport || transport == kHermesTransport) {
+      return messages;
+    }
+    return List<ChatMessage>.unmodifiable(<ChatMessage>[
+      ...messages.sublist(0, messages.length - 1),
+      tail.copyWith(isStreaming: true),
+    ]);
+  }
+
   void _engageReopenedTailMonitor(String messageId) {
     _reopenedStreamingMessageId = messageId;
     _ensureRemoteTaskMonitor();
@@ -2893,11 +3556,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         state.last.id == _boundRemoteMessageId;
   }
 
+  /// With [streaming] null, the reply is left running or finished as the
+  /// server's copy of it says (see [_serverReportsRunning]).
   Future<bool> _refreshReopenedStreamFromServer({
     required ApiService api,
     required OpenWebUiCompletionOwner owner,
     required String expectedLocalMessageId,
-    required bool streaming,
+    required bool? streaming,
     required String source,
     bool persist = false,
   }) async {
@@ -2908,7 +3573,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         return false;
       }
       final adopted = _reconcileReopenedServerSnapshot(
-        serverConversation.messages,
+        _withoutAnswersFinishedHere(serverConversation.messages),
         expectedLocalMessageId: expectedLocalMessageId,
         streaming: streaming,
         source: source,
@@ -2929,7 +3594,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   bool _reconcileReopenedServerSnapshot(
     List<ChatMessage> serverMessages, {
     required String expectedLocalMessageId,
-    required bool streaming,
+    required bool? streaming,
     required String source,
   }) {
     if (serverMessages.isEmpty || state.isEmpty) return false;
@@ -2963,18 +3628,49 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       }
     }
     if (serverIndex < 0) return false;
+    final live =
+        streaming ?? _serverReportsRunning(serverMessages[serverIndex]);
     // Open WebUI advances history.currentId on every streamed upsert. The
     // assistant being resumed must therefore be the fetched active-branch tip;
     // never mark an older assistant and the current tip as streaming together.
-    if (streaming && serverIndex != serverMessages.length - 1) return false;
+    if (live && serverIndex != serverMessages.length - 1) return false;
 
     final authoritativeServerTail = serverMessages[serverIndex];
-    if (!streaming &&
-        (authoritativeServerTail.content.trim().isEmpty ||
-            _shouldPreserveLocalAssistantContent(
-              localTail,
-              authoritativeServerTail,
-            ))) {
+    // No task runs for the answer, yet the server's copy is not done: Open
+    // WebUI marks an answer done before its task ends, also when it is
+    // stopped, so the server itself stopped in the middle of it (a restart,
+    // a crash). It never finishes that copy, and keeps no more text than it
+    // had stored, often none.
+    // An answer waiting for a saved tool approval or an `ask_user` answer is
+    // also kept not done with no task, and is not cut off.
+    // Another person's answer runs under a task this account's list never
+    // shows.
+    final cutOff =
+        streaming == false &&
+        _isThisAccountsAnswer(authoritativeServerTail) &&
+        _serverReportsRunning(authoritativeServerTail) &&
+        findPendingOpenWebUiToolPrompt([authoritativeServerTail]) == null &&
+        findPendingOpenWebUiToolPrompt([localTail]) == null;
+    // A cut-off copy is no catching-up frame of what streamed here: whichever
+    // holds more is kept, whether or not one begins as the other does.
+    final keepsLocalText = cutOff
+        ? answerHoldsMoreThan(
+            localTail.content,
+            localTail.output,
+            authoritativeServerTail.content,
+            authoritativeServerTail.output,
+          )
+        : _shouldPreserveLocalAssistantContent(
+            localTail,
+            authoritativeServerTail,
+          );
+    // A failed answer is final however little text it has. Waiting for more
+    // would keep it running, its error unshown, for as long as each poll
+    // brings the same copy.
+    if (!live &&
+        !cutOff &&
+        authoritativeServerTail.error == null &&
+        (authoritativeServerTail.content.trim().isEmpty || keepsLocalText)) {
       DebugLogger.log(
         'Deferring reopened completion until the authoritative assistant '
         'body catches up',
@@ -2993,7 +3689,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     );
     var serverTail = mergedServerMessages[serverIndex];
     final foreignLiveBinding =
-        streaming &&
+        live &&
         remoteId != null &&
         serverTail.id == remoteId &&
         serverTail.id != localTail.id;
@@ -3003,13 +3699,51 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       // server id once transport ownership is released.
       serverTail = serverTail.copyWith(id: localTail.id);
     }
-    serverTail = serverTail.copyWith(isStreaming: streaming);
+    serverTail = serverTail.copyWith(isStreaming: live);
+    if (cutOff) {
+      final metadata = <String, dynamic>{...?serverTail.metadata}
+        ..remove(kMessageServerUnfinishedMetadataKey);
+      // Text and output go together: the stored text is read from the output
+      // when there is one.
+      final kept = keepsLocalText ? localTail : authoritativeServerTail;
+      serverTail = serverTail.copyWith(
+        content: kept.content,
+        output: kept.output,
+        error:
+            serverTail.error ??
+            const ChatMessageError(
+              content: TemporaryChatResume.connectionLostMessage,
+            ),
+        metadata: metadata.isEmpty ? null : metadata,
+      );
+    }
 
     final reconciled = List<ChatMessage>.from(mergedServerMessages);
     reconciled[serverIndex] = serverTail;
+    // Following another person's reply as the server's copy has it: a newer
+    // reply of theirs that the copy ends on, and reports still running,
+    // shows running too, as on open. That is read from the copy itself, as
+    // `live` is: the merge with local state above may keep a marker the copy
+    // has dropped. (`_withOthersRunningReply` returns the list it is given
+    // when the tail does not run.)
+    final othersNewerReplyRuns =
+        streaming == null &&
+        serverIndex != serverMessages.length - 1 &&
+        !identical(_withOthersRunningReply(serverMessages), serverMessages);
+    if (othersNewerReplyRuns) {
+      reconciled[reconciled.length - 1] = reconciled.last.copyWith(
+        isStreaming: true,
+      );
+    }
     state = List<ChatMessage>.unmodifiable(reconciled);
+    // Stored finished, with the error, so the chat opens on it with Retry,
+    // and the server's copy is given what streamed here when it has less.
+    if (cutOff) {
+      final target = _endedAnswersTarget([serverTail]);
+      if (target != null) unawaited(_storeEndedAnswers(target));
+    }
 
-    if (streaming && state.last.role == 'assistant') {
+    if ((live || othersNewerReplyRuns) && state.last.role == 'assistant') {
       _streamingContentTimer?.cancel();
       _streamingContentTimer = null;
       _streamingBuffer = StringBuffer(state.last.content);
@@ -3159,6 +3893,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         ownsPendingPlaceholder: () =>
             _hasStreamingAssistant &&
             _stillOwnsReopenedTail(resumeOwner, last.id),
+        viaTether: answerViaTether(last),
       );
     } catch (error) {
       DebugLogger.log(
@@ -3451,6 +4186,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     var completionNeedsRetry = false;
     var completionGraceActive = false;
     try {
+      // The answers this lookup is for, before it is answered.
+      final answersBeforeLookup = _answersThisAccountRuns();
       // Check both task status and server message state
       final taskIds = await api.getTaskIdsByChat(activeConversation.id);
       taskLookupSucceeded = true;
@@ -3460,6 +4197,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       }
       hasActiveTasks = taskIds.isNotEmpty;
       final reopenedTail = _isReopenedStreamingTail;
+      // Another person's reply is not finished by this account's list being
+      // empty: the server's copy of it decides, below.
+      final othersReply = _tailIsAnotherPersons;
 
       if (hasActiveTasks) {
         _observedRemoteTask = true;
@@ -3475,6 +4215,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       // empty registry observations before treating that checkpoint as done.
       // This retains eventual settlement without racing task registration.
       final tasksDone =
+          !othersReply &&
           !hasActiveTasks &&
           (_observedRemoteTask ||
               (reopenedTail &&
@@ -3530,8 +4271,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       // server task runs. A reattached socket only sees future events, so its
       // transport protection must not suppress snapshots that fill the gap
       // accumulated while another chat (or no app process) owned the screen.
+      // Another person's reply is left to the branch below: a task of this
+      // account's in the chat says nothing of whether theirs runs.
       if (_hasStreamingAssistant &&
           hasActiveTasks &&
+          !othersReply &&
           (unprotectedResumeNeedsSnapshot || protectedResumeNeedsSnapshot)) {
         final expectedMessageId = _reopenedStreamingMessageId ?? state.last.id;
         if (_shouldProtectLocalStreamingState &&
@@ -3551,6 +4295,41 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
             generation != _taskStatusGeneration ||
             activeOpenWebUiChatIdForMutation(ref, owner) == null) {
           return;
+        }
+      }
+
+      // Another person's reply, whatever tasks this account runs in the chat:
+      // it runs on, or is done, as the server's copy of it says, as Open
+      // WebUI's web client takes it. Asked no more often than a stalled
+      // resume is.
+      if (_hasStreamingAssistant &&
+          othersReply &&
+          (_lastReopenedSnapshotAt == null ||
+              now.difference(_lastReopenedSnapshotAt!) >=
+                  _reopenedSocketStallThreshold)) {
+        final expectedMessageId = _reopenedStreamingMessageId ?? state.last.id;
+        final followed = await _refreshReopenedStreamFromServer(
+          api: api,
+          owner: owner,
+          expectedLocalMessageId: expectedMessageId,
+          streaming: null,
+          source: 'another person\'s reply poll',
+        );
+        if (_disposed ||
+            generation != _taskStatusGeneration ||
+            activeOpenWebUiChatIdForMutation(ref, owner) == null) {
+          return;
+        }
+        if (followed && !_hasStreamingAssistant) {
+          _cancelMessageStream();
+          schedulePullChatNow(ref, owner.chatId);
+          _recheckEarlierAnswers();
+        } else if (followed &&
+            _tailIsAnotherPersons &&
+            _remoteTaskMonitorMessageId != state.last.id) {
+          // The copy ends on a newer reply of theirs, still running: it is
+          // followed in its turn.
+          _engageReopenedTailMonitor(state.last.id);
         }
       }
 
@@ -3583,7 +4362,21 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           return;
         }
         if (reconciled) {
+          // The polled answer may carry the server's id by now, which the
+          // stream's binding holds until it is cancelled.
+          final polledRemoteId = _boundRemoteMessageId;
           _cancelMessageStream();
+          // The account runs no task in the chat any more: answers a server
+          // restart cut off are finished, as on open. Only those the lookup
+          // was made for and the polled answer itself; the rest of the final
+          // copy, which may first show the answer's comparison unfinished or
+          // one another session started since, is checked by a fresh lookup.
+          _finishAnswersWithoutTask(<String>{
+            ...answersBeforeLookup,
+            expectedMessageId,
+            ?polledRemoteId,
+          });
+          _recheckEarlierAnswers();
         } else {
           completionNeedsRetry = true;
         }
@@ -3705,6 +4498,16 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (!wasForeground) _wakeRemoteTaskMonitor();
   }
 
+  void _onViewLifecycleChanged(AppLifecyclePhase phase) {
+    _isViewDrawing = phase.isForeground;
+    // A flush waiting for a frame or for the cadence goes now: no frame
+    // comes until the view draws again.
+    if (!_isViewDrawing &&
+        (_streamingContentFrameScheduled || _streamingContentTimer != null)) {
+      _scheduleStreamingContentFrame(reason: _pendingStreamingFlushReason);
+    }
+  }
+
   // Enhanced streaming recovery method similar to OpenWebUI's approach
   void recoverStreamingIfNeeded() {
     if (state.isEmpty) return;
@@ -3780,33 +4583,36 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       return;
     }
 
-    // Open WebUI persists the provider-facing id for direct models. Prefer the
-    // current trusted synthetic model that owns that wire id before considering
-    // a same-id server model, matching Open WebUI's direct-model last-wins rule.
-    // Existing chats must keep using their saved model, even if an admin later
-    // hides it from selectors.
-    try {
-      final api = ref.read(apiServiceProvider);
-      final visibleModels = await ref.read(modelsProvider.future);
-      if (!stillOwnsSelection()) return;
-      Model? conversationModel = directRegistry.resolveOpenWebUiWireModel(
-        visibleModels,
-        conversationModelId,
-      );
-      conversationModel ??= visibleModels
-          .where((model) => model.id == conversationModelId)
-          .firstOrNull;
-
-      // Locally minted direct models live only in modelsProvider and must never
-      // be replaced by an untrusted server object with the same id.
-      if (conversationModel == null && api != null) {
-        final serverModels = await api.getModels(includeHidden: true);
-        if (!stillOwnsSelection()) return;
-        conversationModel = serverModels
-            .where((model) => model.id == conversationModelId)
-            .firstOrNull;
+    // A chat started with a coding agent reopens with it once its terminal
+    // offers it again; until then the current model stays, as before.
+    if (isTerminalAgentModelId(conversationModelId)) {
+      try {
+        final agent = await resolveTerminalAgentModel(
+          ref,
+          conversationModelId,
+          chatId: conversation.id,
+        );
+        if (agent == null || !stillOwnsSelection()) return;
+        ref
+            .read(selectedTerminalIdProvider.notifier)
+            .set(terminalAgentTerminalId(agent));
+        ref.read(selectedModelProvider.notifier).set(agent, allowHidden: true);
+      } catch (error) {
+        DebugLogger.warning(
+          'agent-model-restore-failed',
+          scope: 'chat/agents',
+          data: {'error': error.runtimeType.toString()},
+        );
       }
+      return;
+    }
 
+    try {
+      final conversationModel = await modelSavedWithChat(
+        ref.read,
+        conversationModelId,
+        isCurrent: stillOwnsSelection,
+      );
       if (conversationModel == null ||
           identical(conversationModel, currentSelectedModel) ||
           !stillOwnsSelection()) {
@@ -3934,18 +4740,128 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _syncConversationStateAfterStreamingUpdate();
   }
 
-  /// Settles every answer still streaming in the turn that ends the list:
-  /// the explicit stop of a whole multi-model turn. Completes once their
-  /// settled state is stored (see [settleStoppedSlotMessages]).
+  /// Settles this account's answers still streaming in the turn that ends
+  /// the list: the explicit stop of a whole multi-model turn. Completes once
+  /// their settled state is stored (see [settleStoppedSlotMessages]). The
+  /// server is told to stop as this runs, so they go to it only once it has
+  /// accepted.
+  ///
+  /// In a chat shared with Allow replies the turn can hold another person's
+  /// answer, even as the one shown. Only they can stop it, so it runs on and
+  /// is neither settled nor stored here. This account's answers among the
+  /// turn's versions stop with the chat's tasks and are finished here.
   Future<bool> settleTrailingStreamingAnswers() {
     releaseAllSlotTransports();
+    final userId = ref.read(currentUserProvider2)?.id;
     final ids = <String>[];
+    final versions = <String>[];
     for (var index = state.length - 1; index >= 0; index -= 1) {
       final message = state[index];
       if (message.role != 'assistant') break;
-      if (message.isStreaming) ids.add(message.id);
+      if (message.isStreaming && message.isWrittenBy(userId)) {
+        ids.add(message.id);
+      }
+      versions.addAll(_answersThisAccountRuns(inMessage: message.id));
     }
-    return settleStoppedSlotMessages(ids);
+    final settled = settleStoppedSlotMessages(ids, stopAccepted: false);
+    // Only once the answers shown are settled: those are stored only while
+    // they still show running.
+    if (versions.isNotEmpty) _finishAnswersWithoutTask(versions);
+    return settled;
+  }
+
+  /// Keeps answer [answerId], stopped here, finished once the server has
+  /// answered the stop ([serverStopped]), when the server ran no task for it
+  /// as Stop was pressed ([taskRan]).
+  ///
+  /// Open WebUI saves an answer stopped while its task runs itself, and that
+  /// save, which can land after the stop is answered, is the answer. With no
+  /// task left (the server stopped in the middle of it), its stop finishes
+  /// the answer with the text it had stored, often none, or leaves it not
+  /// done, and only this device may still have what streamed. Whichever copy
+  /// holds more, its text and output together, is then stored finished, as a
+  /// stopped comparison's answers are ([settleStoppedSlotMessages]): as edits
+  /// that go to the server once it has accepted the stop, and on this device
+  /// alone until then. A copy that cannot be read keeps what streamed here,
+  /// when anything did.
+  ///
+  /// The answer and its store are captured now, before anything awaits. The
+  /// result is false only when storing it failed.
+  Future<bool> _keepStoppedAnswerText(
+    String answerId, {
+    required ApiService api,
+    required Future<bool?> taskRan,
+    required Future<List<bool>> serverStopped,
+  }) async {
+    final answer = state.where((message) => message.id == answerId).lastOrNull;
+    // A comparison's answers are stored with their turn.
+    if (answer == null ||
+        answer.role != 'assistant' ||
+        answer.isStreaming ||
+        answer.metadata?[kMessageModelIdxMetadataKey] is int) {
+      return true;
+    }
+    final target = _endedAnswersTarget([answer]);
+    if (target == null) return true;
+    if (await taskRan == true) return true;
+    var stopAccepted = false;
+    try {
+      stopAccepted = (await serverStopped).every((accepted) => accepted);
+    } catch (_) {}
+    // This Stop's ask, still owed when the server refused it: a later ask
+    // accepted while the server's copy is read is seen when the answer is
+    // stored, as no answer waits on it yet.
+    final cancellation = stopAccepted
+        ? null
+        : _owedCancellations
+              .where(
+                (entry) =>
+                    entry.chatId == target.chatId &&
+                    _sameOwner(entry.owner, target.owner),
+              )
+              .lastOrNull;
+    Future<bool> store(ChatMessage kept) {
+      final accepted = stopAccepted || (cancellation?.accepted ?? false);
+      final owed = _OwedStoppedAnswers(
+        owner: target.owner,
+        db: target.db,
+        locks: target.locks,
+        chatId: target.chatId,
+        answers: [kept],
+        updatedAt: target.updatedAt,
+        stopAccepted: accepted,
+      );
+      if (accepted) return _storeEndedAnswers(owed);
+      // Sent as edits once a later ask for this stop is accepted.
+      owed.cancellation = cancellation;
+      _stoppedAnswersAwaitingStop.add(owed);
+      return _storeStoppedAnswersHere(owed);
+    }
+
+    ChatMessage? copy;
+    try {
+      copy = (await api.getConversation(target.chatId)).messages
+          .where((message) => message.id == answerId)
+          .lastOrNull;
+    } catch (_) {
+      if (!answerHoldsMoreThan(answer.content, answer.output, '', null)) {
+        return true;
+      }
+      return store(answer);
+    }
+    if (copy == null ||
+        answerHoldsMoreThan(
+          answer.content,
+          answer.output,
+          copy.content,
+          copy.output,
+        )) {
+      return store(answer);
+    }
+    // The server's copy holds as much: left to it once it is finished, and
+    // stored finished otherwise.
+    if (!_serverReportsRunning(copy)) return true;
+    return store(answer.copyWith(content: copy.content, output: copy.output));
   }
 
   /// Ends the answers [messageIds] whose tasks the server was told to stop, and
@@ -3960,6 +4876,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   /// The echo of a whole turn would also move the chat's active branch to the
   /// answer it names, and the answer that was shown must stay shown.
   ///
+  /// Without [stopAccepted] (the server has not answered the stop yet), they
+  /// are stored once it has: as edits if it accepted, and otherwise on this
+  /// device only, not as edits, since a server never told to stop finishes the
+  /// answers and a push would replace those with these. A pull then takes the
+  /// server's copy once it has moved on. They still go as edits if a later ask
+  /// is accepted.
+  ///
   /// The chat, store, lock and owner are captured before anything awaits, so a
   /// sign-in or chat change while the write waits for the lock cannot redirect
   /// it.
@@ -3968,7 +4891,45 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   /// store, or an answer with no stored row, has nothing to store and is not a
   /// failure. A write that failed stays owed, with the answers as they were
   /// stopped, until [settlePendingStoppedAnswers] stores it for that owner.
-  Future<bool> settleStoppedSlotMessages(Iterable<String> messageIds) {
+  Future<bool> settleStoppedSlotMessages(
+    Iterable<String> messageIds, {
+    bool stopAccepted = true,
+  }) {
+    final running = <String>{
+      for (final message in state)
+        if (message.role == 'assistant' && message.isStreaming) message.id,
+    };
+    final ids = messageIds.where(running.contains).toList(growable: false);
+    for (final id in ids) {
+      finishSlotMessage(id);
+    }
+    // Only the answers of a comparison carry a model slot.
+    final owed = _endedAnswersTarget([
+      for (final message in state)
+        if (ids.contains(message.id) &&
+            message.role == 'assistant' &&
+            !message.isStreaming &&
+            message.metadata?[kMessageModelIdxMetadataKey] is int)
+          message,
+    ], stopAccepted: stopAccepted);
+    if (owed == null) return Future<bool>.value(true);
+    if (stopAccepted) return _storeEndedAnswers(owed);
+    // Stored once the server answers the stop ([_oweCancellation]), in one
+    // write either way; at once when this stop asks the server nothing.
+    _stoppedAnswersAwaitingStop.add(owed);
+    scheduleMicrotask(() {
+      if (owed.cancellation == null) unawaited(_storeStoppedAnswersHere(owed));
+    });
+    return owed.firstStored.future;
+  }
+
+  /// [answers], ended here, as they are to be stored in the open chat's store
+  /// under its owner, captured now so that nothing awaited after can redirect
+  /// the write. Null when there is nothing to store, or nowhere to store it.
+  _OwedStoppedAnswers? _endedAnswersTarget(
+    List<ChatMessage> answers, {
+    bool stopAccepted = true,
+  }) {
     final active = ref.read(activeConversationProvider);
     final chatId = active?.id;
     final db = _maybeDatabase();
@@ -3978,40 +4939,31 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       locks = ref.read(chatLocksProvider);
       updatedAt = ref.read(syncClockProvider).nowEpochSeconds();
     } catch (_) {}
-    final running = <String>{
-      for (final message in state)
-        if (message.role == 'assistant' && message.isStreaming) message.id,
-    };
-    final ids = messageIds.where(running.contains).toList(growable: false);
-    for (final id in ids) {
-      finishSlotMessage(id);
-    }
-    if (chatId == null ||
+    if (answers.isEmpty ||
+        active == null ||
+        chatId == null ||
         chatId.isEmpty ||
         isTemporaryChat(chatId) ||
         db == null ||
         locks == null ||
         updatedAt == null) {
-      return Future<bool>.value(true);
+      return null;
     }
-    // Only the answers of a comparison carry a model slot.
-    final answers = <ChatMessage>[
-      for (final message in state)
-        if (ids.contains(message.id) &&
-            message.role == 'assistant' &&
-            !message.isStreaming &&
-            message.metadata?[kMessageModelIdxMetadataKey] is int)
-          message,
-    ];
-    if (answers.isEmpty) return Future<bool>.value(true);
-    final owed = _OwedStoppedAnswers(
+    return _OwedStoppedAnswers(
       owner: captureChatMutationOwner(ref, active),
       db: db,
       locks: locks,
       chatId: chatId,
       answers: answers,
       updatedAt: updatedAt,
+      stopAccepted: stopAccepted,
     );
+  }
+
+  /// Stores [owed]'s answers as finished, as local edits whose update op
+  /// carries them to the server; owed until stored (see
+  /// [settleStoppedSlotMessages]).
+  Future<bool> _storeEndedAnswers(_OwedStoppedAnswers owed) {
     _owedStoppedAnswers.add(owed);
     return _storeOwedStoppedAnswers(owed);
   }
@@ -4054,7 +5006,41 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (steps.isEmpty) return;
     final owed = _OwedCancellation(owner: owner, chatId: chatId, steps: steps);
     _owedCancellations.add(owed);
+    // The answers this same Stop settled, in this same synchronous turn: not
+    // yet stored, and tied to no other Stop.
+    for (final entry in _stoppedAnswersAwaitingStop) {
+      if (entry.cancellation == null &&
+          !entry.firstStored.isCompleted &&
+          entry.chatId == chatId &&
+          _sameOwner(entry.owner, owner)) {
+        entry.cancellation = owed;
+      }
+    }
     unawaited(_settleCancellation(owed));
+  }
+
+  static bool _sameOwner(ChatMutationOwnerToken a, ChatMutationOwnerToken b) =>
+      identical(a.openWebUiDatabase, b.openWebUiDatabase) &&
+      identical(a.openWebUiApi, b.openWebUiApi) &&
+      identical(a.openWebUiAuthSessionEpoch, b.openWebUiAuthSessionEpoch);
+
+  /// Drops the answers stored here for a Stop the server has not accepted
+  /// that [stale] says no longer apply. A Stop accepted later then stores
+  /// nothing for them, and they stay on this device until a pull brings the
+  /// server's copy. Answers not stored yet stay: their Stop is waiting on that
+  /// store.
+  void _dropStoppedAnswersAwaitingStop(
+    bool Function(_OwedStoppedAnswers entry) stale,
+  ) => _stoppedAnswersAwaitingStop.removeWhere(
+    (entry) => entry.firstStored.isCompleted && stale(entry),
+  );
+
+  /// A next turn in the chat on screen: an earlier Stop there that the server
+  /// never accepted no longer stores its answers if it does later.
+  void _dropAnswersOfEarlierStops() {
+    final chatId = ref.read(activeConversationProvider)?.id;
+    if (chatId == null) return;
+    _dropStoppedAnswersAwaitingStop((entry) => entry.chatId == chatId);
   }
 
   /// A local chat became its server chat. The cancellations owed to it under the
@@ -4069,6 +5055,20 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   }) {
     for (final entry in _owedCancellations) {
       if (entry.chatId == fromId &&
+          identical(entry.owner.openWebUiDatabase, database) &&
+          identical(entry.owner.openWebUiApi, api) &&
+          identical(entry.owner.openWebUiAuthSessionEpoch, authSessionEpoch)) {
+        entry.chatId = toId;
+      }
+    }
+    // The answers such a stop settled go to the server's chat once it is
+    // accepted.
+    for (final entry in [
+      ..._owedStoppedAnswers,
+      ..._stoppedAnswersAwaitingStop,
+    ]) {
+      if (!entry.stopAccepted &&
+          entry.chatId == fromId &&
           identical(entry.owner.openWebUiDatabase, database) &&
           identical(entry.owner.openWebUiApi, api) &&
           identical(entry.owner.openWebUiAuthSessionEpoch, authSessionEpoch)) {
@@ -4103,8 +5103,55 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
   Future<bool> _settleCancellation(_OwedCancellation owed) async {
     final accepted = await owed.settle();
-    if (accepted) _owedCancellations.remove(owed);
-    return accepted;
+    if (!accepted) {
+      await Future.wait([
+        for (final entry in List.of(_stoppedAnswersAwaitingStop))
+          if (identical(entry.cancellation, owed) && entry.storedHere.isEmpty)
+            _storeStoppedAnswersHere(entry),
+      ]);
+      return false;
+    }
+    // Still owed until the answers are stored as edits, so a caller that
+    // waits for the stop (a next turn's admission) waits for those too. The
+    // result is the server's answer alone: a write that fails stays owed as
+    // stopped answers ([settlePendingStoppedAnswers] stores them again), which
+    // a next turn's admission reports as a failed store, not a refused Stop.
+    await _storeStoppedAnswersAsEdits(owed);
+    _owedCancellations.remove(owed);
+    return true;
+  }
+
+  /// Stores [entry]'s answers on this device only, their stop not accepted.
+  Future<bool> _storeStoppedAnswersHere(_OwedStoppedAnswers entry) {
+    if (!_stoppedAnswersAwaitingStop.remove(entry)) {
+      return entry.writing ?? Future<bool>.value(true);
+    }
+    _owedStoppedAnswers.add(entry);
+    return _storeOwedStoppedAnswers(entry);
+  }
+
+  /// The server has accepted [cancellation]: the answers its stop settled
+  /// are stored as edits, to go to the server, a write that failed before
+  /// included. Whether all of them are.
+  Future<bool> _storeStoppedAnswersAsEdits(
+    _OwedCancellation cancellation,
+  ) async {
+    final storing = <Future<bool>>[];
+    for (final entry in [
+      ..._owedStoppedAnswers,
+      ..._stoppedAnswersAwaitingStop,
+    ]) {
+      if (!identical(entry.cancellation, cancellation)) continue;
+      entry.stopAccepted = true;
+      if (_stoppedAnswersAwaitingStop.remove(entry)) {
+        _owedStoppedAnswers.add(entry);
+        storing.add(_storeOwedStoppedAnswers(entry));
+      } else {
+        // A write still running is stored again, as edits, once it lands.
+        storing.add(entry.writing ?? _storeOwedStoppedAnswers(entry));
+      }
+    }
+    return (await Future.wait(storing)).every((stored) => stored);
   }
 
   Future<bool> _settleOwedStoppedAnswers(List<_OwedStoppedAnswers> owed) async {
@@ -4118,16 +5165,26 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   }
 
   Future<bool> _storeOwedStoppedAnswers(_OwedStoppedAnswers owed) {
-    final writing = _writeStoppedAnswers(owed).then((stored) {
+    final asEdits = owed.stopAccepted;
+    final writing = () async {
+      final stored = await _writeStoppedAnswers(owed, asEdits: asEdits);
       owed.writing = null;
-      if (stored) _owedStoppedAnswers.remove(owed);
-      return stored;
-    });
+      if (!owed.firstStored.isCompleted) owed.firstStored.complete(stored);
+      if (!stored) return false;
+      // Accepted while this write ran: stored again, as edits.
+      if (!asEdits && owed.stopAccepted) return _storeOwedStoppedAnswers(owed);
+      _owedStoppedAnswers.remove(owed);
+      if (!asEdits) _stoppedAnswersAwaitingStop.add(owed);
+      return true;
+    }();
     owed.writing = writing;
     return writing;
   }
 
-  Future<bool> _writeStoppedAnswers(_OwedStoppedAnswers owed) async {
+  Future<bool> _writeStoppedAnswers(
+    _OwedStoppedAnswers owed, {
+    required bool asEdits,
+  }) async {
     final db = owed.db;
     final chatId = owed.chatId;
     var updatedAt = owed.updatedAt;
@@ -4137,8 +5194,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     try {
       await owed.locks.runExclusive(chatId, () async {
         final rows = <MessageRowData>[];
-        for (final answer in owed.answers) {
-          final stored = await db.messagesDao.getMessage(chatId, answer.id);
+        for (final ended in owed.answers) {
+          final shown = _withOutputAsShown(ended);
+          final stored = await db.messagesDao.getMessage(chatId, shown.id);
           // An answer with no stored row was never made durable; this does not
           // create one.
           if (stored == null) continue;
@@ -4146,8 +5204,46 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           final current = decoded is Map
               ? Map<String, dynamic>.from(decoded)
               : <String, dynamic>{};
-          // A result the store already has as finished is newer than this stop.
-          if (current['done'] == true) continue;
+          final storedOutput = current['output'] is List
+              ? <Map<String, dynamic>>[
+                  for (final item in current['output'] as List)
+                    if (item is Map) Map<String, dynamic>.from(item),
+                ]
+              : null;
+          // Each copy as it shows when read again, its reasoning and tool
+          // blocks rendered with it, so their output items are not counted
+          // again: an answer whose output was dropped has its items rendered.
+          final shownNow = storedAnswerShows(
+            persistedMessageContent(shown),
+            shown.output,
+          );
+          final storedNow = storedAnswerShows(stored.content, storedOutput);
+          final storedHoldsMore = answerHoldsMoreThan(
+            storedNow,
+            null,
+            shownNow,
+            null,
+          );
+          // A result the store already has as finished, holding as much, is
+          // newer than this stop or cut-off, and stays as it is, with no
+          // error added, unless it is still exactly what this stop stored here
+          // before the server accepted it. One that holds less is Open WebUI
+          // finishing an answer that no task runs with the text it had
+          // stored, often none.
+          final storedByThisStop = _isStoredByThisStop(
+            owed.storedHere[shown.id],
+            stored,
+          );
+          if (current['done'] == true &&
+              !storedByThisStop &&
+              !answerHoldsMoreThan(shownNow, null, storedNow, null)) {
+            continue;
+          }
+          // Never cut a stored answer short: an unfinished one that holds
+          // more is finished with its own text and output.
+          final answer = storedHoldsMore
+              ? shown.copyWith(content: stored.content, output: storedOutput)
+              : shown;
           final settled = localEchoRowForMessage(chatId, answer).payload;
           final metadata = <String, dynamic>{
             if (current['metadata'] is Map)
@@ -4155,6 +5251,34 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
             if (settled['metadata'] is Map)
               ...Map<String, dynamic>.from(settled['metadata'] as Map),
           };
+          // Kept on this device until the server accepts the stop: a push of
+          // the chat carries the answer as the server holds it ([PushSync]).
+          if (asEdits) {
+            metadata.remove(kStoppedHereMetadataKey);
+          } else {
+            metadata[kStoppedHereMetadataKey] = true;
+          }
+          metadata[kSettledHereMetadataKey] = true;
+          final payload = <String, dynamic>{
+            // Fields this build does not model stay as the server has them.
+            ...current,
+            ...settled,
+            // Where the answer sits in the graph is the stored row's.
+            for (final key in const ['parentId', 'childrenIds', 'timestamp'])
+              if (current.containsKey(key)) key: current[key],
+            if (metadata.isNotEmpty) 'metadata': metadata,
+          };
+          // The text is read from the output when there is one: an older
+          // output of the stored row's would replace the answer's text.
+          if (!settled.containsKey('output')) {
+            payload.remove('output');
+            // One that shows less text is cleared by name: Open WebUI
+            // 0.13.5 keeps a stored field an update leaves out.
+            if (storedOutput != null &&
+                showsMoreTextThan(shownNow, storedNow)) {
+              payload['output'] = null;
+            }
+          }
           rows.add(
             MessageRowData(
               id: stored.id,
@@ -4165,23 +5289,30 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
               model: answer.model ?? stored.model,
               createdAt: stored.createdAt,
               orderIndex: stored.orderIndex,
-              payload: <String, dynamic>{
-                // Fields this build does not model stay as the server has them.
-                ...current,
-                ...settled,
-                // Where the answer sits in the graph is the stored row's.
-                for (final key in const [
-                  'parentId',
-                  'childrenIds',
-                  'timestamp',
-                ])
-                  if (current.containsKey(key)) key: current[key],
-                if (metadata.isNotEmpty) 'metadata': metadata,
-              },
+              payload: payload,
             ),
           );
         }
         if (rows.isEmpty) return;
+        if (!asEdits) {
+          for (final row in rows) {
+            // The stop owed, kept in the store with each answer: the chat's
+            // push asks it again once the server is back, after a relaunch
+            // too, and sends these only once it is taken ([PushSync]).
+            await db.transaction(() async {
+              await db.messagesDao.upsertLocalEcho(row, keepDirty: true);
+              await db.outboxDao.enqueue(
+                kind: OutboxKind.updateChat,
+                chatId: chatId,
+              );
+            });
+            // As the store keeps it, read back after each write: a row still
+            // exactly this is this stop's own write, anything else is newer.
+            final written = await db.messagesDao.getMessage(chatId, row.id);
+            if (written != null) owed.storedHere[row.id] = written;
+          }
+          return;
+        }
         // No current message is given, so the chat's active branch stays put.
         await db.chatsDao.appendMessagesWithUpdateOp(
           chatId: chatId,
@@ -4190,6 +5321,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           enqueueCompletion: false,
         );
       });
+      _drainStoredAnswers(db);
       return true;
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -4203,7 +5335,55 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     }
   }
 
+  /// Sends what a stopped or cut-off answer's write queued in [db] now: on
+  /// the desktop nothing else drains the outbox until a send, a reconnect or
+  /// a list-prompted pull, and a reconnect's drain may have run before this
+  /// write. Only while [db] is still the store the sync engine serves.
+  void _drainStoredAnswers(AppDatabase db) {
+    try {
+      unawaited(
+        ref
+            .read(syncEngineProvider.notifier)
+            .drainNowForDatabase(db)
+            .catchError((Object error, StackTrace stackTrace) {
+              DebugLogger.error(
+                'stopped-answer-drain-failed',
+                scope: 'chat/providers',
+                error: error,
+                stackTrace: stackTrace,
+              );
+            }),
+      );
+    } catch (_) {}
+  }
+
+  /// Whether [stored] is still the row this stop wrote here ([written]): its
+  /// text and every field, apart from where it sits in the graph, which a pull
+  /// that keeps it takes from the server's copy.
+  static bool _isStoredByThisStop(MessageRow? written, MessageRow stored) {
+    if (written == null || written.content != stored.content) return false;
+    Map<String, dynamic> fields(String payload) {
+      final decoded = jsonDecode(payload);
+      return <String, dynamic>{
+        if (decoded is Map)
+          for (final entry in decoded.entries)
+            if (!const {
+              'parentId',
+              'childrenIds',
+              'timestamp',
+            }.contains(entry.key))
+              '${entry.key}': entry.value,
+      };
+    }
+
+    return const DeepCollectionEquality().equals(
+      fields(written.payload),
+      fields(stored.payload),
+    );
+  }
+
   void addMessage(ChatMessage message) {
+    if (message.role == 'user') _dropAnswersOfEarlierStops();
     state = [...state, message];
     if (message.role == 'assistant' && message.isStreaming) {
       _beginStreamingProfile(message);
@@ -4213,6 +5393,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
   void addMessages(List<ChatMessage> messages) {
     if (messages.isEmpty) return;
+    if (messages.any((message) => message.role == 'user')) {
+      _dropAnswersOfEarlierStops();
+    }
     state = [...state, ...messages];
     for (final message in messages.reversed) {
       if (message.role == 'assistant' && message.isStreaming) {
@@ -4279,9 +5462,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       return;
     }
 
-    final chatError = ChatMessageError(
-      content: chatErrorContentForException(error),
-    );
+    final chatError = chatMessageErrorFor(error);
     if (state.last.id == target.id) {
       updateMessageById(
         target.id,
@@ -4306,9 +5487,14 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   }
 
   void setMessages(List<ChatMessage> messages) {
+    final kept = {for (final message in messages) message.id};
     state = _restoreLiveTransportRunState(
       messages,
       ref.read(activeConversationProvider),
+      removedIds: {
+        for (final message in state)
+          if (!kept.contains(message.id)) message.id,
+      },
     );
     _syncStreamingProfileWithState();
   }
@@ -4370,6 +5556,69 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     state = next;
   }
 
+  /// Ids [renameMessage] replaced, old to new.
+  final Map<String, String> _renamedMessageIds = <String, String>{};
+
+  /// The id message [id] goes by now: the server's, once it renamed one
+  /// minted here, so a page holding the first id can still find it.
+  String currentMessageId(String id) {
+    var current = id;
+    for (var hops = 0; hops < 4; hops++) {
+      final next = _renamedMessageIds[current];
+      if (next == null) break;
+      current = next;
+    }
+    return current;
+  }
+
+  /// Gives message [fromId] the id [toId] its server assigned, and points
+  /// every parent and child reference at it. Does nothing when [fromId] is
+  /// not shown or [toId] already is.
+  void renameMessage(String fromId, String toId) {
+    if (fromId == toId ||
+        !state.any((message) => message.id == fromId) ||
+        state.any((message) => message.id == toId)) {
+      return;
+    }
+    _renamedMessageIds[fromId] = toId;
+    String swap(String id) => id == fromId ? toId : id;
+    state = [
+      for (final message in state)
+        _withRenamedReferences(
+          message.id == fromId ? message.copyWith(id: toId) : message,
+          swap,
+        ),
+    ];
+  }
+
+  static ChatMessage _withRenamedReferences(
+    ChatMessage message,
+    String Function(String id) swap,
+  ) {
+    final metadata = message.metadata;
+    if (metadata == null) return message;
+    final parent = metadata['parentId'];
+    final children = metadata['childrenIds'];
+    final nextParent = parent is String ? swap(parent) : parent;
+    final nextChildren = children is List
+        ? [
+            for (final child in children)
+              if (child is String) swap(child) else child,
+          ]
+        : children;
+    if (nextParent == parent &&
+        (children is! List || listEquals(children, nextChildren as List))) {
+      return message;
+    }
+    return message.copyWith(
+      metadata: <String, dynamic>{
+        ...metadata,
+        'parentId': ?nextParent,
+        'childrenIds': ?nextChildren,
+      },
+    );
+  }
+
   Future<void> resumeAfterOpenWebUiToolCall({
     required String messageId,
     required String callId,
@@ -4384,8 +5633,17 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         state.indexWhere((message) => message.id == messageId) == -1) {
       return;
     }
+    // A coding agent (Open WebUI 0.13.1) waits on its request inside the
+    // turn that is still running: the server hands that turn the answer and
+    // starts nothing, so no task comes back, yet the reply goes on.
+    final agentRequest =
+        taskIds.isEmpty &&
+        isOpenWebUiAgentRequest(
+          state.firstWhere((message) => message.id == messageId).output,
+          callId,
+        );
     final resumeTailOwnsTask =
-        taskIds.isNotEmpty &&
+        (taskIds.isNotEmpty || agentRequest) &&
         state.isNotEmpty &&
         state.last.id == messageId &&
         state.last.role == 'assistant';
@@ -4426,7 +5684,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       return;
     }
 
-    if (taskIds.isEmpty) {
+    if (taskIds.isEmpty && !resumeTailOwnsTask) {
       try {
         final pulled = await ref
             .read(syncEngineProvider.notifier)
@@ -4447,7 +5705,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     await _attachResumeSocketStream(
       conversation,
       state.last,
-      taskId: taskIds.first,
+      taskId: taskIds.firstOrNull,
     );
     if (!_disposed &&
         ref.read(activeConversationProvider)?.id == conversation.id &&
@@ -4752,7 +6010,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       _scheduleStreamingContentFrame(reason: reason);
       return;
     }
-    final elapsed = DateTime.now().difference(lastFlushAt);
+    // `clock` rather than `DateTime.now()`, so under fake time the window
+    // closes on the same clock that runs the timer below.
+    final elapsed = clock.now().difference(lastFlushAt);
     final remaining = streamingContentUpdateInterval - elapsed;
     if (remaining <= Duration.zero) {
       _scheduleStreamingContentFrame(reason: reason);
@@ -4773,7 +6033,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (_disposed) {
       return;
     }
-    if (!_isAppForeground) {
+    if (!_isAppForeground || !_isViewDrawing) {
       _streamingContentFrameScheduled = false;
       final flushReason = _pendingStreamingFlushReason;
       _pendingStreamingFlushReason = _StreamingContentFlushReason.cadence;
@@ -4822,7 +6082,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       _streamingCoalescedUpdateCount += coalescedUpdates;
       return;
     }
-    _lastStreamingContentFlushAt = DateTime.now();
+    _lastStreamingContentFlushAt = clock.now();
     _lastFlushedStreamingBufferVersion = _streamingBufferVersion;
     _streamingVisibleFlushCount += 1;
     _streamingCoalescedUpdateCount += coalescedUpdates;
@@ -5509,6 +6769,105 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   }
 }
 
+final RegExp _whitespace = RegExp(r'\s+');
+
+/// [answer] with an `output` that shows what [answer] showed, for storing: a
+/// stored answer is read again from its output when it has one. A Responses
+/// stream gives the shown text and reasoning the deltas between output
+/// snapshots, which the output lacks until the next one.
+///
+/// The output is kept, with every structured item, when its reasoning and
+/// tool blocks hold as much as those shown and the text it renders (a
+/// message's text, an image it made as its markdown) is the text shown, or
+/// where it begins: the text past it continues its last message, or follows
+/// as a message of its own after another item. Otherwise (blocks behind, or
+/// text that differs, runs past what was shown, or cannot be lined up with
+/// it) it is dropped, and the
+/// answer is stored as shown, its blocks rendered into its text: their items
+/// cannot be rebuilt from that rendering.
+ChatMessage _withOutputAsShown(ChatMessage answer) {
+  final output = answer.output;
+  if (output == null ||
+      output.isEmpty ||
+      parseConduitDirectReplayOutput(output) != null) {
+    return answer;
+  }
+  final rendered = storedAnswerShows(answer.content, output);
+  if (answerBlockTextLength(answer.content) > answerBlockTextLength(rendered)) {
+    return answer.copyWith(output: null);
+  }
+  final shown = comparableAssistantBody(answer.content);
+  final stored = comparableAssistantBody(rendered);
+  if (_words(stored) == _words(shown)) return answer;
+  if (!_words(shown).startsWith(_words(stored)) || !shown.startsWith(stored)) {
+    return answer.copyWith(output: null);
+  }
+  final extended = _outputContinuedWith(output, shown.substring(stored.length));
+  return extended != null &&
+          _words(comparableAssistantBody(storedAnswerShows('', extended))) ==
+              _words(shown)
+      ? answer.copyWith(output: extended)
+      : answer.copyWith(output: null);
+}
+
+/// [text] with whitespace evened out: the text between blocks keeps the
+/// blank lines that set them apart.
+String _words(String text) => text.replaceAll(_whitespace, ' ');
+
+/// [output] followed by [rest], the text shown past what it renders: on its
+/// last message, after that message's own text, or as a message of its own
+/// after another item, its leading whitespace kept (an indented code line's
+/// indent). Null when [rest] does not line up with the last message's text,
+/// which may end in whitespace the rendered text drops.
+List<Map<String, dynamic>>? _outputContinuedWith(
+  List<Map<String, dynamic>> output,
+  String rest,
+) {
+  final last = output.last;
+  final parts = last['content'];
+  if (last['type'] != 'message' || parts is! List || parts.isEmpty) {
+    return [
+      ...output,
+      <String, dynamic>{
+        'type': 'message',
+        'role': 'assistant',
+        'content': [
+          <String, dynamic>{'type': 'output_text', 'text': rest},
+        ],
+      },
+    ];
+  }
+  final lastPart = parts.last;
+  final text = lastPart is Map ? lastPart['text'] : null;
+  if (text is! String) {
+    return [
+      ...output.take(output.length - 1),
+      <String, dynamic>{
+        ...last,
+        'content': [
+          ...parts,
+          <String, dynamic>{'type': 'output_text', 'text': rest},
+        ],
+      },
+    ];
+  }
+  final trailing = text.substring(text.trimRight().length);
+  if (!rest.startsWith(trailing)) return null;
+  return [
+    ...output.take(output.length - 1),
+    <String, dynamic>{
+      ...last,
+      'content': [
+        ...parts.take(parts.length - 1),
+        <String, dynamic>{
+          ...Map<String, dynamic>.from(lastPart as Map),
+          'text': '$text${rest.substring(trailing.length)}',
+        },
+      ],
+    },
+  ];
+}
+
 /// History-message shape for the local turn echo.
 ///
 /// Top-level (rather than a notifier method) so tests can pin payload
@@ -5605,6 +6964,7 @@ MessageRowData localEchoRowForMessage(String chatId, ChatMessage message) {
       if (message.followUps.isNotEmpty)
         'followUps': List<String>.from(message.followUps),
       if (message.error != null) 'error': message.error!.toJson(),
+      'contextSummary': ?message.contextSummary,
     },
   );
 }
@@ -5620,14 +6980,33 @@ final class _OwedStoppedAnswers {
     required this.chatId,
     required this.answers,
     required this.updatedAt,
+    required this.stopAccepted,
   });
 
   final ChatMutationOwnerToken owner;
   final AppDatabase db;
   final ChatLocks locks;
-  final String chatId;
+
+  /// The chat's id, following a local-to-server remap while the stop is not
+  /// accepted.
+  String chatId;
   final List<ChatMessage> answers;
   final int updatedAt;
+
+  /// Whether the server has accepted the stop; until then the answers are
+  /// stored on this device only.
+  bool stopAccepted;
+
+  /// The server-side stop these answers wait on, set in the turn that asks
+  /// for it; null for a Stop that asks the server nothing.
+  _OwedCancellation? cancellation;
+
+  /// The first store's result.
+  final Completer<bool> firstStored = Completer<bool>();
+
+  /// Each answer's row as this stop stored it on this device, before the stop
+  /// was accepted.
+  final Map<String, MessageRow> storedHere = <String, MessageRow>{};
 
   /// The write in flight, if any.
   Future<bool>? writing;
@@ -5639,11 +7018,19 @@ final class _OwedStoppedAnswers {
 ///
 /// A [chatScoped] step is asked for the chat's id as it is now: an ask made
 /// under an id the chat has since been remapped from does not count as accepted.
+/// Asked again, it runs [retry] when given: by then the chat may run an answer
+/// another device started.
 final class _CancellationStep {
-  _CancellationStep(this._run, {this.chatScoped = false});
+  _CancellationStep(
+    this._run, {
+    this.chatScoped = false,
+    Future<bool> Function(String chatId)? retry,
+  }) : _retry = retry;
 
   final Future<bool> Function(String chatId) _run;
+  final Future<bool> Function(String chatId)? _retry;
   final bool chatScoped;
+  bool _asked = false;
   bool _accepted = false;
   String? _askedChatId;
   Future<bool>? _attempt;
@@ -5661,7 +7048,9 @@ final class _CancellationStep {
       return running.then((_) => attempt(chatId));
     }
     _askedChatId = chatId;
-    return _attempt = Future<bool>.sync(() => _run(chatId))
+    final run = _asked ? _retry ?? _run : _run;
+    _asked = true;
+    return _attempt = Future<bool>.sync(() => run(chatId))
         .then((ok) => ok, onError: (Object _) => false)
         .then((ok) {
           _accepted = ok;
@@ -5686,6 +7075,9 @@ final class _OwedCancellation {
   /// The chat's id, following a local-to-server remap.
   String chatId;
   final List<_CancellationStep> steps;
+
+  /// Whether the server has accepted every step for the chat's current id.
+  bool get accepted => steps.every((step) => step.acceptedFor(chatId));
 
   /// True once the server has accepted every step for the chat's current id;
   /// asks again for each that it has not.

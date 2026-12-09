@@ -1,7 +1,11 @@
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
@@ -10,6 +14,9 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_server_speech.dart';
 
 import 'direct_server_speech.dart';
 import 'direct_voice_provider_settings.dart';
@@ -38,37 +45,96 @@ final directVoiceProviderProvider = Provider<DirectVoiceProvider?>((ref) {
   return (profile: profile, settings: settings);
 });
 
+/// The signed-in LibreChat account's speech engines, read once per account:
+/// null while it loads, or when it cannot be read. A read that failed is
+/// tried again once the device is back online (it was offline, say), or the
+/// app back in the foreground (the server failed while the device stayed
+/// online) -- straight away when that happened while the read was out.
+final libreChatServerSpeechProvider = FutureProvider<LibreChatServerSpeech?>((
+  ref,
+) async {
+  final api = ref.watch(libreChatApiServiceProvider);
+  if (api == null) return null;
+  var failed = false;
+  var recovered = false;
+  void recover() {
+    if (failed) {
+      ref.invalidateSelf();
+    } else {
+      recovered = true;
+    }
+  }
+
+  ref.listen<bool>(isOnlineProvider, (_, online) {
+    if (online) recover();
+  });
+  final resumed = ref
+      .read(appLifecycleProvider)
+      .changes
+      .where((phase) => phase == AppLifecyclePhase.resumed)
+      .listen((_) => recover());
+  ref.onDispose(resumed.cancel);
+  try {
+    return await LibreChatServerSpeech.forServer(api);
+  } catch (_) {
+    failed = true;
+    if (recovered && ref.mounted) ref.invalidateSelf();
+    return null;
+  }
+});
+
 /// Speech for the selected model's own backend, or null when it has none.
 ///
 /// Hermes chats use their gateway's audio relay, which only the Desktop
-/// Gateway serves. Direct and Apple chats use the Voice provider. Every other
-/// model belongs to the Open WebUI server. Audio is never sent to a backend
-/// the chat does not belong to; without one the device engines are used.
-final serverSpeechProviderProvider = Provider<ServerSpeechProvider?>((ref) {
-  final model = ref.watch(selectedModelProvider);
+/// Gateway serves. Direct and Apple chats use the Voice provider. LibreChat
+/// chats use their server's speech engines. Every other model belongs to the
+/// Open WebUI server. Audio is never sent to a backend the chat does not
+/// belong to; without one the device engines are used.
+final serverSpeechProviderProvider = Provider<ServerSpeechProvider?>(
+  (ref) => serverSpeechProviderFor(ref.watch, ref.watch(selectedModelProvider)),
+);
+
+/// Reads a provider: `ref.watch` in [serverSpeechProviderProvider], or a
+/// container's `read` for a host that names the model itself.
+typedef ServerSpeechRead = T Function<T>(ProviderListenable<T> provider);
+
+/// Speech for [model]'s own backend, as [serverSpeechProviderProvider]
+/// answers for the selected model; [read] reads everything else.
+///
+/// The desktop daemon, which keeps no model selected per chat, asks this for
+/// the model a window names. A LibreChat server's engines load once per
+/// account ([libreChatServerSpeechProvider]): until they have, this answers
+/// null for its models.
+ServerSpeechProvider? serverSpeechProviderFor(
+  ServerSpeechRead read,
+  Model? model,
+) {
+  if (model != null && isLibreChatModel(model)) {
+    return read(libreChatServerSpeechProvider).asData?.value;
+  }
   if (model != null && isHermesModel(model)) {
-    final service = ref.watch(hermesApiServiceProvider);
+    final service = read(hermesApiServiceProvider);
     return service is HermesDesktopApiService
         ? HermesServerSpeech(service)
         : null;
   }
   if (model != null && isLocallyMintedDirectModel(model)) {
     // The registry mutates in place; discovery is its invalidation signal.
-    ref.watch(directModelDiscoveryProvider);
+    read(directModelDiscoveryProvider);
   }
   if (model != null &&
-      isDeviceDirectModel(ref.watch(directModelRegistryProvider), model)) {
-    final voice = ref.watch(directVoiceProviderProvider);
+      isDeviceDirectModel(read(directModelRegistryProvider), model)) {
+    final voice = read(directVoiceProviderProvider);
     if (voice == null) return null;
     return DirectServerSpeech(
       profile: voice.profile,
       settings: voice.settings,
-      clientPool: ref.watch(directHttpClientPoolProvider),
+      clientPool: read(directHttpClientPoolProvider),
     );
   }
-  final api = ref.watch(apiServiceProvider);
+  final api = read(apiServiceProvider);
   return api == null ? null : OpenWebUiServerSpeech(api);
-});
+}
 
 /// Whether [model] is a Direct or Apple model run from this device, rather
 /// than a Direct connection an Open WebUI server relays.

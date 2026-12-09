@@ -29,13 +29,16 @@ import '../../navigation/widgets/conversation_tile.dart';
 import '../../navigation/utils/sidebar_create_action.dart';
 
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../utils/channel_request_owner.dart';
 import 'channel_form_dialog.dart';
 
 /// Sidebar tab that lists all channels with search and create support.
 class ChannelListTab extends ConsumerStatefulWidget {
-  const ChannelListTab({super.key});
+  const ChannelListTab({super.key, this.searchController});
+
+  final TextEditingController? searchController;
 
   @override
   ConsumerState<ChannelListTab> createState() => _ChannelListTabState();
@@ -105,6 +108,7 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
     return [
       ConduitContextMenuAction(
         cupertinoIcon: muted ? CupertinoIcons.bell : CupertinoIcons.checkmark,
+        sfSymbol: muted ? 'bell' : 'checkmark',
         materialIcon: muted
             ? Icons.notifications_none_rounded
             : Icons.check_rounded,
@@ -115,6 +119,7 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
         cupertinoIcon: muted
             ? CupertinoIcons.checkmark
             : CupertinoIcons.bell_slash,
+        sfSymbol: muted ? 'checkmark' : 'bell.slash',
         materialIcon: muted
             ? Icons.check_rounded
             : Icons.notifications_off_outlined,
@@ -132,6 +137,7 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
         ...notificationActions,
         ConduitContextMenuAction(
           cupertinoIcon: CupertinoIcons.xmark,
+          sfSymbol: 'xmark',
           materialIcon: Icons.close_rounded,
           label: l10n.channelLeave,
           onSelected: () async => _leaveChannel(channel),
@@ -152,6 +158,7 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
       ...notificationActions,
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.gear,
+        sfSymbol: 'gearshape',
         materialIcon: Icons.settings_rounded,
         label: l10n.channelEdit,
         onSelected: () async => _editChannel(channel),
@@ -297,8 +304,7 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
   }
 
   void _showChannelActionError(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    AdaptiveSnackBar.show(context, message: message);
   }
 
   @override
@@ -306,7 +312,9 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
     super.build(context);
     final l10n = AppLocalizations.of(context)!;
     final channelsAsync = ref.watch(channelsListProvider);
-    final searchController = ref.watch(sidebarSearchFieldControllerProvider);
+    final TextEditingController searchController =
+        widget.searchController ??
+        ref.watch(sidebarSearchFieldControllerProvider);
 
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: searchController,
@@ -384,7 +392,7 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
                   )
                 : Scrollbar(controller: _scrollController, child: primary);
           },
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const Center(child: AdaptiveProgressIndicator()),
           error: (err, _) => Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,

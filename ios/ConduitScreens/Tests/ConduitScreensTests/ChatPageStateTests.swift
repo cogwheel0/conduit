@@ -1,0 +1,590 @@
+import ConduitProtocol
+import ConduitStrings
+import CoreText
+import XCTest
+
+@testable import ConduitScreens
+
+final class ChatPageStateTests: XCTestCase {
+  private let english = ConduitStrings(languageTag: "en", preferredLanguages: [])
+
+  func testTheBarNamesTheChatANewChatOrAnUntitledOne() {
+    XCTAssertEqual(
+      ChatPageContent(ChatPageFacts(chatId: "chat-ebb", title: " Tide tables "), strings: english)
+        .title,
+      "Tide tables")
+    XCTAssertEqual(ChatPageContent(ChatPageFacts(), strings: english).title, english.newChat)
+    XCTAssertEqual(
+      ChatPageContent(ChatPageFacts(chatId: "chat-ebb", title: "  "), strings: english).title,
+      english.untitled)
+  }
+
+  func testTheModelShowsWhereFlutterShowsItsPill() {
+    let shown = ChatPageContent(ChatPageFacts(model: "Gull 4"), strings: english)
+    XCTAssertEqual(shown.model, "Gull 4")
+    XCTAssertEqual(shown.modelAccessibilityLabel, "\(english.chooseModel): Gull 4")
+    // A Hermes bot's chat, or a single-agent Hermes-only setup.
+    let hidden = ChatPageContent(
+      ChatPageFacts(model: "Kestrel", showsModel: false), strings: english)
+    XCTAssertNil(hidden.model)
+    XCTAssertNil(hidden.modelAccessibilityLabel)
+  }
+
+  func testTheStatusSaysWhatAppliesInOneOrder() {
+    XCTAssertNil(ChatPageContent(ChatPageFacts(), strings: english).status)
+    let all = ChatPageContent(
+      ChatPageFacts(readOnly: true, temporary: true, hermes: true, answering: true),
+      strings: english)
+    XCTAssertEqual(
+      all.status,
+      [english.temporaryChat, english.readOnly, english.sidebarHermesTab,
+        english.chatComparisonSlotResponding].joined(separator: " · "))
+    XCTAssertEqual(
+      ChatPageContent(ChatPageFacts(answering: true), strings: english).status,
+      english.chatComparisonSlotResponding)
+  }
+
+  func testTheMenuAndItsRevisionPassThroughAndThePageKnowsItsShade() {
+    let items = [
+      ChatPageFacts.MoreItem(label: "Pin", symbol: "pin"),
+      ChatPageFacts.MoreItem(label: "Delete", symbol: "trash", destructive: true, enabled: false),
+    ]
+    let content = ChatPageContent(
+      ChatPageFacts(moreItems: items, moreRevision: 7, rightToLeft: true, pageColor: 0xFF10_1418),
+      strings: english)
+    XCTAssertEqual(content.moreItems, items)
+    XCTAssertEqual(content.moreRevision, 7)
+    XCTAssertTrue(content.rightToLeft)
+    XCTAssertTrue(content.dark)
+    XCTAssertFalse(ChatPageContent(ChatPageFacts(), strings: english).dark)
+  }
+}
+
+final class ChatPagePanGateTests: XCTestCase {
+  private func opens(
+    _ x: Double, _ y: Double = 0, rightToLeft: Bool = false, inTextField: Bool = false,
+    scrollers: [ChatPagePanGate.Scroller] = []
+  ) -> Bool {
+    ChatPagePanGate.opensDrawer(
+      velocityX: x, velocityY: y, rightToLeft: rightToLeft, inTextField: inTextField,
+      scrollers: scrollers)
+  }
+
+  func testASidewaysDragTowardOpenOpensTheDrawer() {
+    XCTAssertTrue(opens(400))
+    XCTAssertTrue(opens(-400, rightToLeft: true))
+    // Away from open, or upright: the page keeps it.
+    XCTAssertFalse(opens(-400))
+    XCTAssertFalse(opens(400, rightToLeft: true))
+    XCTAssertFalse(opens(200, 300))
+    XCTAssertFalse(opens(0, 0))
+  }
+
+  func testAFieldKeepsItsDrags() {
+    XCTAssertFalse(opens(400, inTextField: true))
+  }
+
+  /// A code block or a table that scrolls sideways (none in the placeholder
+  /// page yet): it scrolls while it can, and the drawer opens from its end.
+  func testAScrollerUnderTheFingerWinsWhileItCanStillScrollThatWay() {
+    let midway = ChatPagePanGate.Scroller(fingerRight: 120, fingerLeft: 80)
+    XCTAssertFalse(opens(400, scrollers: [midway]))
+    let atItsStart = ChatPagePanGate.Scroller(fingerRight: 0, fingerLeft: 200)
+    XCTAssertTrue(opens(400, scrollers: [atItsStart]))
+    // Nested: any one that can still scroll keeps it.
+    XCTAssertFalse(opens(400, scrollers: [atItsStart, midway]))
+    // Right to left the drawer opens with the finger moving left.
+    let atItsEnd = ChatPagePanGate.Scroller(fingerRight: 200, fingerLeft: 0.2)
+    XCTAssertTrue(opens(-400, rightToLeft: true, scrollers: [atItsEnd]))
+    XCTAssertFalse(opens(-400, rightToLeft: true, scrollers: [midway]))
+  }
+
+  func testTheJumpButtonShowsPastFortyEightAndHidesUnderTwelve() {
+    XCTAssertFalse(JumpToLatest.shows(distanceFromEnd: 0, showing: false))
+    XCTAssertFalse(JumpToLatest.shows(distanceFromEnd: 30, showing: false), "not yet")
+    XCTAssertTrue(JumpToLatest.shows(distanceFromEnd: 49, showing: false))
+    XCTAssertTrue(JumpToLatest.shows(distanceFromEnd: 30, showing: true), "stays between")
+    XCTAssertTrue(JumpToLatest.shows(distanceFromEnd: 12, showing: true))
+    XCTAssertFalse(JumpToLatest.shows(distanceFromEnd: 11, showing: true))
+  }
+
+  func testAFailureBeforeTheTranscriptShowsSaysSoAndOneAfterStaysSilent() {
+    func overlay(_ status: TranscriptModel.Status, rows: Bool, landed: Bool) -> TranscriptOverlay {
+      TranscriptOverlay.choose(status: status, hasRows: rows, landed: landed)
+    }
+    // Live rows came, then the first read failed: the list never showed.
+    XCTAssertEqual(overlay(.failed(.internal), rows: true, landed: false), .failed)
+    XCTAssertEqual(overlay(.failed(.internal), rows: false, landed: false), .failed)
+    XCTAssertEqual(overlay(.failed(.internal), rows: true, landed: true), .none, "a refresh of what shows")
+    XCTAssertEqual(overlay(.loading, rows: true, landed: false), .loading, "rows not shown yet")
+    XCTAssertEqual(overlay(.loading, rows: true, landed: true), .none)
+    XCTAssertEqual(overlay(.loading, rows: false, landed: false), .loading)
+    XCTAssertEqual(overlay(.ready, rows: false, landed: false), .newChat)
+    XCTAssertEqual(overlay(.ready, rows: true, landed: false), .none)
+    XCTAssertEqual(overlay(.newChat, rows: false, landed: false), .newChat)
+    XCTAssertEqual(overlay(.newChat, rows: true, landed: false), .none, "its first question, sent from here")
+    // Its newest page holds nothing drawn, older pages remain: "Show
+    // earlier" is the content.
+    XCTAssertEqual(
+      TranscriptOverlay.choose(status: .ready, hasRows: false, landed: false, olderRemain: true), .none)
+  }
+
+}
+
+/// The native page's composer: the send table's rules, the draft it shares
+/// with Flutter's composer, and Regenerate by the core's footer rule.
+final class ChatComposerRulesTests: XCTestCase {
+
+  func testTheButtonIsStopOnlyWhileAnAnswerRunsAndNothingIsTyped() {
+    XCTAssertEqual(ComposerRules.button(text: "  ", answering: false), .send(enabled: false))
+    XCTAssertEqual(ComposerRules.button(text: "Tides?", answering: false), .send(enabled: true))
+    XCTAssertEqual(ComposerRules.button(text: " \n", answering: true), .stop)
+    XCTAssertEqual(ComposerRules.button(text: "Tides?", answering: true), .send(enabled: true))
+  }
+
+  func testATapSendsTheTrimmedTextStopsOrStepsAsideWithItWhileAnAnswerRuns() {
+    XCTAssertEqual(ComposerRules.tap(text: "  Tides?\n", answering: false), .send("Tides?"))
+    XCTAssertEqual(ComposerRules.tap(text: " ", answering: false), .none)
+    XCTAssertEqual(ComposerRules.tap(text: "", answering: true), .stop)
+    XCTAssertEqual(
+      ComposerRules.tap(text: "Next one", answering: true), .stepAside,
+      "queue, send next or steer: the standard page's")
+  }
+
+  func testReturnSendsByTheSettingCommandReturnAlwaysShiftReturnNever() {
+    XCTAssertTrue(ComposerRules.sends(.command, sendOnEnter: false, composing: false))
+    XCTAssertFalse(ComposerRules.sends(.plain, sendOnEnter: false, composing: false))
+    XCTAssertTrue(ComposerRules.sends(.plain, sendOnEnter: true, composing: false))
+    XCTAssertFalse(ComposerRules.sends(.shift, sendOnEnter: true, composing: false))
+  }
+
+  func testReturnConfirmsMarkedTextAndNeverSendsWhileComposing() {
+    for key in [ComposerRules.Key.plain, .shift, .command] {
+      XCTAssertFalse(ComposerRules.sends(key, sendOnEnter: true, composing: true))
+    }
+    XCTAssertFalse(ComposerRules.takesReturn(sendOnEnter: true, composing: true), "the input method has it")
+    XCTAssertTrue(ComposerRules.takesReturn(sendOnEnter: true, composing: false))
+    XCTAssertFalse(ComposerRules.takesReturn(sendOnEnter: false, composing: false))
+  }
+
+  func testThePinCorrectsUntilTheQuestionIsMeasuredAtTheTop() {
+    // Laid out from estimates: go where it is thought to be, and look again.
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 900, measured: false, offset: 0, listTop: 100, maxOffset: 2_000),
+      .init(offset: 800, done: false))
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 900, measured: false, offset: 800, listTop: 100, maxOffset: 2_000),
+      .init(offset: nil, done: false), "there by estimate, not yet measured")
+    // Measured somewhere else once the rows above it were drawn.
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 1_140, measured: true, offset: 800, listTop: 100, maxOffset: 2_000),
+      .init(offset: 1_040, done: false))
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 1_140, measured: true, offset: 1_040, listTop: 100, maxOffset: 2_000),
+      .init(offset: nil, done: true))
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 1_140, measured: true, offset: 300, listTop: 100, maxOffset: 500),
+      .init(offset: 500, done: false), "no further than the end can go")
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 1_140, measured: true, offset: 500, listTop: 100, maxOffset: 500),
+      .init(offset: nil, done: true), "at the end, as far as it goes")
+  }
+
+  func testARefusalSaysWhy() {
+    func reason(_ code: ErrorCode, _ args: [String: String] = [:]) -> NotSent {
+      NotSent(RpcError(code: code, args: args))
+    }
+    XCTAssertEqual(reason(.conflict, ["reason": "composerHolds"]), .composerHolds)
+    XCTAssertEqual(reason(.conflict, ["reason": "closed"]), .chatClosed)
+    XCTAssertEqual(reason(.conflict, ["reason": "generating"]), .replyRunning)
+    XCTAssertEqual(reason(.conflict, ["reason": "stopped"]), .stopped)
+    XCTAssertEqual(
+      reason(.conflict), .failed, "a conflict that does not say a reply runs never claims one does")
+    XCTAssertEqual(reason(.conflict, ["reason": "saving"]), .failed)
+    XCTAssertEqual(reason(.conflict, ["reason": "deleting"]), .failed)
+    XCTAssertEqual(
+      reason(.sessionExpired, ["reason": "closed"]), .chatClosed, "the app left the chat while it waited")
+    XCTAssertEqual(reason(.daemonUnavailable), .failed)
+    XCTAssertEqual(
+      reason(.unsupported, ["reason": "libreChatTemporaryChat"]), .libreChatTemporary,
+      "not a missing model")
+    XCTAssertEqual(reason(.unsupported), .noModels)
+    XCTAssertEqual(reason(.unauthenticated), .notReady)
+    XCTAssertEqual(reason(.notFound), .notReady)
+    XCTAssertEqual(reason(.serverError), .failed)
+    XCTAssertEqual(NotSent(CancellationError()), .failed)
+  }
+
+  func testTheFieldNeverAsksLessThanThePillAndScrollsPastFiveLines() {
+    // The body text at the default size: a 20.3 pt line and 8 + 8 insets.
+    let one = ComposerLayout.fieldHeight(fits: 37, lineHeight: 20.3, insets: 16, maxLines: 5)
+    XCTAssertEqual(one.height, ComposerLayout.pillHeight - 2 * ComposerLayout.fieldGap)
+    XCTAssertFalse(one.scrolls)
+    let many = ComposerLayout.fieldHeight(fits: 300, lineHeight: 20.3, insets: 16, maxLines: 5)
+    XCTAssertEqual(many.height, 118)
+    XCTAssertTrue(many.scrolls)
+    let large = ComposerLayout.fieldHeight(fits: 50, lineHeight: 34, insets: 16, maxLines: 5)
+    XCTAssertEqual(large.height, 50, "a larger line sets its own floor")
+  }
+
+  func testARefusedSendsTextGoesBackOnlyToTheConversationItWasTypedIn() {
+    XCTAssertTrue(SendRecovery.putsTextBack(.failed, sameConversation: true))
+    XCTAssertTrue(SendRecovery.putsTextBack(.noModels, sameConversation: true))
+    XCTAssertFalse(
+      SendRecovery.putsTextBack(.failed, sameConversation: false),
+      "another chat shows now: its field is not this text's")
+    XCTAssertFalse(SendRecovery.putsTextBack(.chatClosed, sameConversation: true))
+    XCTAssertTrue(SendRecovery.stepsAside(.composerHolds, sameConversation: true))
+    XCTAssertFalse(SendRecovery.stepsAside(.composerHolds, sameConversation: false))
+    XCTAssertEqual(
+      SendRecovery.textBack(.failed, typed: " Low? ", words: "Low?", sameConversation: true), " Low? ")
+    XCTAssertEqual(
+      SendRecovery.textBack(.composerHolds, typed: nil, words: "Explain the math", sameConversation: true),
+      "Explain the math", "a follow-up the standard page takes goes with it")
+    XCTAssertNil(
+      SendRecovery.textBack(.failed, typed: nil, words: "Explain the math", sameConversation: true),
+      "a follow-up refused otherwise is the not-sent row's")
+    XCTAssertNil(
+      SendRecovery.textBack(.composerHolds, typed: nil, words: "Explain the math", sameConversation: false))
+
+    // Given back once its chat was known (here a new chat shown again). The
+    // page's facts come before Flutter's composer has bound that chat, which
+    // refuses an edit for it until then and tells its draft once bound.
+    var held = SendRecovery.HeldText(text: "First words", chatId: nil, conversation: 4)
+    func now(
+      _ flutterChat: String?, _ flutterDraft: String, _ revision: Int, field: String = "", conversation: Int = 4,
+      page: Int? = nil, read: ChatPageFacts.DraftRead = .read
+    ) -> SendRecovery.HeldText.Now {
+      held.now(
+        shownChat: nil, flutterChat: flutterChat, flutterRead: read, flutterDraft: flutterDraft,
+        flutterRevision: revision, pageRevision: page ?? held.sentAt ?? revision, conversation: conversation,
+        field: field)
+    }
+    XCTAssertEqual(now("chat-reef", "", 3), .wait, "Flutter's composer still holds the chat shown before")
+    XCTAssertEqual(now(nil, "", 3, read: .unknown), .wait, "a cold new chat: its draft is still being read")
+    XCTAssertEqual(
+      now(nil, "", 3, read: .unread), .wait,
+      "its read failed: a stored draft may exist, so the text stays held")
+    XCTAssertEqual(
+      now(nil, "", 3, field: "Low tide?", read: .unread), .wait,
+      "the field is the person's own meanwhile; the text waits for a read that succeeds")
+    XCTAssertEqual(now(nil, "", 3), .put("First words"), "bound to the new chat")
+    held.sentAt = 4
+    XCTAssertEqual(now(nil, "", 3, field: "First words"), .wait, "the edit's answer is not back")
+    XCTAssertEqual(
+      now("chat-reef", "", 4, field: "First words"), .wait, "refused: the composer moved; tried again once bound")
+    XCTAssertEqual(now(nil, "", 4), .put("First words"), "bound again, the field emptied by its draft")
+    held.sentAt = 5
+    XCTAssertEqual(now(nil, "First words", 5, field: "First words"), .taken, "in Flutter's draft: done")
+    XCTAssertEqual(now(nil, "", 3, field: "Low tide?"), .wait, "waits without looking at the field")
+    // Put back, then cleared or sent by the person before Flutter answered:
+    // their edit is newer than the put, and the text never comes back.
+    XCTAssertEqual(now(nil, "", 6, page: 6), .drop, "cleared since it was put: not put again")
+    XCTAssertEqual(now(nil, "", 5, page: 6), .drop, "even before Flutter has that edit")
+    held.sentAt = nil
+    XCTAssertEqual(now(nil, "", 3, field: "Low tide?"), .drop, "never over what was typed since")
+    XCTAssertEqual(now(nil, "", 3, conversation: 5), .drop, "another conversation shows by now")
+    XCTAssertEqual(
+      now(nil, "Saved notes", 3), .drop,
+      "the chat's own saved draft stays: never written over, even before the field shows it")
+  }
+
+  func testTheSharedDraftTakesWhatFlutterHoldsOnlyOnceFlutterHasEveryEditMadeHere() {
+    var draft = SharedDraft()
+    XCTAssertFalse(draft.show(chat: "chat-tide"))
+    XCTAssertEqual(draft.told(draft: "Saved words", chatId: "chat-tide", revision: 0), "Saved words")
+    XCTAssertEqual(draft.edit("Saved words a"), 1)
+    XCTAssertEqual(draft.edit("Saved words ab"), 2)
+    XCTAssertNil(
+      draft.told(draft: "Saved words a", chatId: "chat-tide", revision: 1),
+      "an echo of an older edit never overwrites newer typing")
+    XCTAssertNil(draft.told(draft: "Saved words ab", chatId: "chat-tide", revision: 2), "the same text")
+    XCTAssertEqual(
+      draft.told(draft: "From a share", chatId: "chat-tide", revision: 2), "From a share",
+      "changed in Flutter after every edit here")
+    XCTAssertNil(draft.told(draft: "Reef draft", chatId: "chat-reef", revision: 2), "another chat's")
+    XCTAssertTrue(draft.show(chat: "chat-reef"), "another chat clears what showed")
+    XCTAssertEqual(draft.text, "")
+    XCTAssertEqual(draft.told(draft: "Reef draft", chatId: "chat-reef", revision: 2), "Reef draft")
+
+    // Named, but its draft not read yet: a cold new chat's id is nil, as is
+    // the draft's chat before the composer has told anything.
+    var cold = SharedDraft()
+    XCTAssertFalse(cold.show(chat: nil))
+    XCTAssertNil(cold.told(draft: "", chatId: nil, revision: 0, read: .unknown))
+    XCTAssertFalse(cold.composerHolds, "unknown: the field takes no typing")
+    XCTAssertNil(cold.told(draft: "", chatId: nil, revision: 0, read: .unread))
+    XCTAssertTrue(cold.composerHolds, "its read failed: the field is the person's own")
+    XCTAssertNil(cold.told(draft: "", chatId: nil, revision: 0, read: .read))
+    XCTAssertTrue(cold.composerHolds)
+
+    // The field takes typing only while Flutter's composer holds its chat's
+    // draft: until then a saved draft may still arrive, and an edit for it
+    // would be refused and then replaced by it.
+    XCTAssertTrue(draft.composerHolds)
+    XCTAssertTrue(draft.show(chat: "chat-cove"))
+    XCTAssertFalse(draft.composerHolds, "another chat shows; the composer has not named it")
+    XCTAssertNil(draft.told(draft: "Reef draft", chatId: "chat-reef", revision: 2))
+    XCTAssertFalse(draft.composerHolds, "still reading the cove's saved draft")
+    XCTAssertEqual(draft.told(draft: "Cove draft", chatId: "chat-cove", revision: 2), "Cove draft")
+    XCTAssertTrue(draft.composerHolds)
+    XCTAssertTrue(draft.show(chat: nil))
+    XCTAssertNil(draft.told(draft: "", chatId: nil, revision: 2))
+    XCTAssertTrue(draft.composerHolds, "a new chat is a chat too")
+  }
+
+  private func sharedCases(_ name: String) throws -> [String: Any] {
+    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent().appendingPathComponent(name)
+    return try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+  }
+
+  func testTheBarFollowsTheCoresFooterRule() throws {
+    let file = try sharedCases("footer_actions.json")
+    let base = file["base"] as! [String: Any]
+    let cases = file["cases"] as! [[String: Any]]
+    XCTAssertEqual(cases.count, 28)
+    for testCase in cases {
+      let name = testCase["name"] as! String
+      let facts = base.merging(testCase["facts"] as! [String: Any]) { $1 }
+      func fact(_ key: String) -> Bool { facts[key] as! Bool }
+      let chosen = FooterActions.choose(
+        FooterFacts(
+          responseCompleted: fact("responseCompleted"), uiStreaming: fact("uiStreaming"),
+          rowStreaming: fact("rowStreaming"), chatStreaming: fact("chatStreaming"),
+          readOnly: fact("readOnly"), voiceReply: fact("voiceReply"),
+          allowsRegenerate: fact("allowsRegenerate"), regenerateAvailable: fact("regenerateAvailable"),
+          copyAvailable: fact("copyAvailable"), deleteAvailable: fact("deleteAvailable"),
+          hasError: fact("hasError"), hasText: fact("hasText"),
+          textLooksLikeError: fact("textLooksLikeError"), hasMessageId: fact("hasMessageId"),
+          ttsInitialized: fact("ttsInitialized"), ttsAvailable: fact("ttsAvailable"),
+          ttsActiveHere: fact("ttsActiveHere"), ttsPlaying: fact("ttsPlaying"),
+          preparingTts: fact("preparingTts"), mergeRunningHere: fact("mergeRunningHere"),
+          canMerge: fact("canMerge"), hasUsageReport: fact("hasUsageReport"), canFork: fact("canFork"),
+          hermesBranch: fact("hermesBranch"), hermesUndo: fact("hermesUndo"),
+          previewingVersion: fact("previewingVersion"), hasShareableText: fact("hasShareableText")),
+        rejectsReasoningEffort: { fact("rejectsReasoningEffort") })
+      let expected = (testCase["expected"] as! [[String: Any]]).map {
+        AnswerActionState(
+          action: AnswerAction(rawValue: $0["id"] as! String)!, enabled: $0["enabled"] as! Bool,
+          showsStop: $0["stop"] as! Bool)
+      }
+      XCTAssertEqual(chosen, expected, name)
+    }
+  }
+
+  func testAQuestionsMenuFollowsTheCoresRule() throws {
+    let cases = try sharedCases("message_gates.json")["userMenu"] as! [[String: Any]]
+    XCTAssertFalse(cases.isEmpty)
+    for testCase in cases {
+      XCTAssertEqual(
+        QuestionMenu.actions(
+          editing: testCase["editing"] as! Bool, readOnly: testCase["readOnly"] as! Bool,
+          allowsEdit: testCase["allowsEdit"] as! Bool, deletable: testCase["deletable"] as! Bool
+        ).map(\.rawValue),
+        testCase["expected"] as! [String], testCase["name"] as! String)
+    }
+  }
+
+  func testTheFieldTakesNoTypingWhileAnEditIsOnItsWay() {
+    XCTAssertTrue(ComposerRules.takesTyping(editing: .typing, composerHolds: false), "an edit is the field's own")
+    XCTAssertFalse(
+      ComposerRules.takesTyping(editing: .sending, composerHolds: true),
+      "what is typed after Send would be lost when the draft comes back")
+    XCTAssertTrue(ComposerRules.takesTyping(editing: nil, composerHolds: true))
+    XCTAssertFalse(ComposerRules.takesTyping(editing: nil, composerHolds: false), "the draft is still being read")
+  }
+
+  func testAnEditsAnswerEndsOnlyItsOwnSession() {
+    var edits = ComposerEditing()
+    edits.begin("q1", original: "Low?", conversation: 1)
+    let first = edits.send()!
+    XCTAssertNil(edits.send(), "one send at a time")
+    XCTAssertEqual(edits.state, .sending)
+    edits.end()
+    edits.begin("q1", original: "Low?", conversation: 1)
+    XCTAssertEqual(edits.answered(first, accepted: true), .stale, "a cancelled edit's answer leaves the new one")
+    XCTAssertEqual(edits.answered(first, accepted: false), .stale)
+    XCTAssertEqual(edits.state, .typing)
+    let second = edits.send()!
+    XCTAssertEqual(edits.answered(second, accepted: false), .refused)
+    XCTAssertEqual(edits.current?.messageId, "q1", "a refused edit stays open with its words")
+    XCTAssertEqual(edits.state, .typing)
+    let third = edits.send()!
+    XCTAssertEqual(edits.answered(third, accepted: true), .accepted)
+    XCTAssertNil(edits.current)
+  }
+
+  func testARefusedEditIsSaidWithoutLeavingForTheStandardPage() {
+    let english = ConduitStrings(languageTag: "en", preferredLanguages: [])
+    let words = TranscriptWords(english)
+    XCTAssertEqual(words.editRefusal(.composerHolds), english.nativeChatPageNotSent, "said, and the edit stays")
+    XCTAssertEqual(words.editRefusal(.notReady), english.nativeChatPageNotSent)
+    XCTAssertEqual(words.editRefusal(.replyRunning), english.chatDataControlsResponseRunning)
+    XCTAssertNil(words.editRefusal(.chatClosed))
+    XCTAssertNil(words.editRefusal(.stopped))
+  }
+
+  func testARefusalIsLoggedByItsFixedWordsOnly() {
+    let gateway = RpcError(
+      code: .conflict, args: ["reason": "generating", "detail": "gull.example said no"],
+      debugMessage: "Hermes gateway at gull.example: the tide run is busy")
+    XCTAssertEqual(
+      RefusalLog.line("edit", gateway, answering: true),
+      "edit-refused code=resource.conflict reason=generating page-answering=true held-aside=false")
+    XCTAssertEqual(
+      RefusalLog.line("send", RpcError(code: .other("gull.custom"), args: ["reason": "Ask the tide desk"]), answering: false),
+      "send-refused code=other reason=other page-answering=false held-aside=false",
+      "a code or a reason this build does not know is not repeated")
+    XCTAssertEqual(
+      RefusalLog.line("delete", DeleteTargetChanged(), answering: false, heldAside: true),
+      "delete-refused code=none reason=none error=DeleteTargetChanged page-answering=false held-aside=true")
+  }
+
+  func testWhatPlaysAlwaysHasAStopOverTheComposer() {
+    XCTAssertTrue(ReadingStop.showsOverComposer(.speaking), "the answer's own Stop may be gone or scrolled away")
+    XCTAssertTrue(ReadingStop.showsOverComposer(.preparing))
+    XCTAssertFalse(ReadingStop.showsOverComposer(.idle))
+    XCTAssertFalse(ReadingStop.showsOverComposer(.failed))
+  }
+
+  func testTheBarKeepsInlineWhatFitsAndMovesTheRestIntoMore() {
+    // Six 44-point actions, the sources capsule, then the pager and More.
+    let six = [Double](repeating: 44, count: 6)
+    let all = ActionFit.fit(inline: six, sources: 90, fixed: 44 * 3 + 40, available: 600)
+    XCTAssertEqual(all, ActionFit.Fit(inline: 6, sourcesInline: true))
+    let iPhoneSE = ActionFit.fit(inline: six, sources: 90, fixed: 44 * 3 + 40, available: 288)
+    XCTAssertEqual(iPhoneSE, ActionFit.Fit(inline: 0, sourcesInline: true), "the trailing actions go first")
+    XCTAssertEqual(
+      ActionFit.fit(inline: six, sources: 90, fixed: 44 * 3 + 40, available: 343),
+      ActionFit.Fit(inline: 1, sourcesInline: true))
+    XCTAssertEqual(
+      ActionFit.fit(inline: six, sources: 90, fixed: 44 * 3 + 40, available: 230),
+      ActionFit.Fit(inline: 1, sourcesInline: false), "then the sources, which More lists; their room goes to an action")
+    XCTAssertEqual(
+      ActionFit.fit(inline: [], sources: nil, fixed: 400, available: 300),
+      ActionFit.Fit(inline: 0, sourcesInline: false), "what cannot go into More stays")
+    // At every width, what is drawn fits, or nothing more can move.
+    for available in stride(from: 100.0, through: 700, by: 7) {
+      let fit = ActionFit.fit(inline: six, sources: 90, fixed: 172, available: available)
+      let used = six.prefix(fit.inline).reduce(0, +) + (fit.sourcesInline ? 90 : 0) + 172
+      XCTAssertTrue(used <= available || (fit.inline == 0 && !fit.sourcesInline), "\(available)")
+      if fit.inline < 6 { XCTAssertGreaterThan(used + six[fit.inline], available, "kept as many as fit") }
+      XCTAssertEqual(fit.sourcesInline, available >= 262, "the sources go only when they cannot fit at all")
+    }
+    // The version pager counts at its label's one-line width, measured from
+    // its text in the footnote style's font (13 points by default, 44 at the
+    // largest size): ‹, the label, › and More.
+    func count(_ text: String, size: Double) -> Double {
+      let font = CTFontCreateUIFontForLanguage(.system, size, nil)!
+      return ActionFit.lineWidth(text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+    }
+    // On a 402-point iPhone, five actions beside "2 / 2" do not all fit:
+    // one goes into More.
+    XCTAssertEqual(count("2 / 2", size: 13), 27, accuracy: 1)
+    XCTAssertEqual(
+      ActionFit.fit(
+        inline: [Double](repeating: 44, count: 5), sources: nil, fixed: 44 + count("2 / 2", size: 13) + 44 + 44,
+        available: 370),
+      ActionFit.Fit(inline: 4, sourcesInline: false))
+    // At the largest size "12 / 12" and More (61) still fit the smallest
+    // iPhone (320 points, 288 inside).
+    XCTAssertGreaterThan(count("12 / 12", size: 44), count("2 / 2", size: 44), "it grows with the count")
+    for available in [288.0, 343, 370, 408] {
+      let fixed = 44 + count("12 / 12", size: 44) + 44 + 61
+      let fit = ActionFit.fit(inline: [Double](repeating: 72, count: 5), sources: 60, fixed: fixed, available: available)
+      let used = Double(fit.inline) * 72 + (fit.sourcesInline ? 60 : 0) + fixed
+      XCTAssertLessThanOrEqual(used, available, "\(available)")
+    }
+  }
+
+  func testUsageListsWhatFlutterListsInItsOrder() {
+    let english = ConduitStrings(languageTag: "en", preferredLanguages: [])
+    let rows = UsageRows.rows(
+      ChatUsageDto(
+        generationPerSecond: 42.25, generationTokens: 300, promptTokens: 1_200, totalSeconds: 7.5,
+        contextLength: 131_072, contextTokens: 32_000),
+      strings: english)
+    XCTAssertEqual(
+      rows.map(\.label),
+      [english.usageContextWindow, english.usageTokenGeneration, english.usagePromptEval, english.usageTotalDuration])
+    XCTAssertEqual(rows[0].value, "24% · 32K of 128K", "131,072 tokens are named 128K, as models advertise them")
+    XCTAssertEqual(rows[1].value, "42.2 t/s")
+    XCTAssertEqual(rows[1].detail, "300 tokens", "a rate leads, its count under it")
+    XCTAssertEqual(rows[2].value, "1,200 tokens")
+    XCTAssertEqual(rows[3].value, "7.50s")
+  }
+
+  func testTheBarIsLaidOutByTheCoresRule() throws {
+    let cases = try sharedCases("message_action_layout.json")["cases"] as! [[String: Any]]
+    XCTAssertEqual(cases.count, 8)
+    for testCase in cases {
+      let layout = ActionLayout.layout(
+        testCase["available"] as! [String], preferred: testCase["preferred"] as? [String])
+      let name = testCase["name"] as! String
+      XCTAssertEqual(layout.inline, testCase["inline"] as! [String], name)
+      XCTAssertEqual(layout.more, testCase["more"] as! [String], name)
+    }
+  }
+
+  func testACodingAgentsAnswerIsNotRegenerated() {
+    XCTAssertTrue(RegenerateOffer.isTerminalAgentModelId("agent:box-1:codex:gpt-5"))
+    XCTAssertTrue(RegenerateOffer.isTerminalAgentModelId("agent:my%20box:claude:sonnet"))
+    XCTAssertFalse(RegenerateOffer.isTerminalAgentModelId("agent::codex:gpt"))
+    XCTAssertFalse(RegenerateOffer.isTerminalAgentModelId("agent:box::gpt"))
+    XCTAssertFalse(RegenerateOffer.isTerminalAgentModelId("agent:box:codex:"))
+    XCTAssertFalse(RegenerateOffer.isTerminalAgentModelId("agent:box%zz:codex:gpt"))
+    XCTAssertFalse(RegenerateOffer.isTerminalAgentModelId("tide-model"))
+    XCTAssertFalse(RegenerateOffer.allows(chatRegenerates: false, answerModel: "tide-model"))
+    XCTAssertTrue(RegenerateOffer.allows(chatRegenerates: true, answerModel: nil))
+  }
+
+  func testTheReadingPlaceIsTheFirstMessageWhoseTopShowsOrTheEnd() {
+    let rows = [
+      ReadingPlace.Row(id: "a1", top: -300, bottom: 40),
+      ReadingPlace.Row(id: "q2", top: 40, bottom: 90),
+      ReadingPlace.Row(id: "a2", top: 90, bottom: 900),
+    ]
+    XCTAssertEqual(ReadingPlace.choose(rows: rows, listTop: 0, listBottom: 700, atEnd: true), .end)
+    XCTAssertEqual(
+      ReadingPlace.choose(rows: rows, listTop: 0, listBottom: 700, atEnd: false),
+      .message(id: "q2", offset: 40), "not the long answer above it, cut at the top")
+    XCTAssertEqual(
+      ReadingPlace.choose(rows: [ReadingPlace.Row(id: "a2", top: -800, bottom: 1_600)], listTop: 0, listBottom: 700, atEnd: false),
+      .inside(id: "a2", fraction: 800.0 / 2_400), "inside one long answer: how far through it, not points")
+    XCTAssertEqual(
+      ReadingPlace.choose(rows: [ReadingPlace.Row(id: "a2", top: -900, bottom: 1_100)], listTop: 100, listBottom: 700, atEnd: false),
+      .inside(id: "a2", fraction: 0.5), "measured from the list's top")
+    XCTAssertNil(ReadingPlace.choose(rows: [], listTop: 0, listBottom: 700, atEnd: false))
+
+    // One long answer in chunks: only the chunk at the list's top is drawn,
+    // the others carry absurd estimated heights. How far through is read
+    // from the text: 1,000 units above, a tenth of the next 1,000, of 4,000.
+    let pieces = [
+      ReadingPlace.Piece(text: 1_000, top: -5_040, bottom: -40, measured: false),
+      ReadingPlace.Piece(text: 1_000, top: -40, bottom: 360, measured: true),
+      ReadingPlace.Piece(text: 2_000, top: 360, bottom: 100_360, measured: false),
+    ]
+    let long = ReadingPlace.Row(id: "a2", top: -5_040, bottom: 100_360, pieces: pieces)
+    guard
+      case .inside(let id, let fraction) = ReadingPlace.choose(
+        rows: [long], listTop: 0, listBottom: 700, atEnd: false)
+    else { return XCTFail("inside the answer") }
+    XCTAssertEqual(id, "a2")
+    XCTAssertEqual(fraction, 0.275, accuracy: 1e-9, "by its text, not its estimated heights")
+    // Still streaming: 2,000 units received are not drawn yet here, and
+    // Flutter draws everything received.
+    let streaming = ReadingPlace.Row(
+      id: "a2", top: -5_040, bottom: 360, pieces: Array(pieces.prefix(2)), unreleased: 2_000)
+    guard
+      case .inside(_, let live) = ReadingPlace.choose(
+        rows: [streaming], listTop: 0, listBottom: 700, atEnd: false)
+    else { return XCTFail("inside the streaming answer") }
+    XCTAssertEqual(live, 0.275, accuracy: 1e-9, "over all the text received")
+    // A message whose top shows still wins, in points (exact in both pages).
+    XCTAssertEqual(
+      ReadingPlace.choose(
+        rows: [long, ReadingPlace.Row(id: "q3", top: 650, bottom: 690)], listTop: 0, listBottom: 700,
+        atEnd: false),
+      .message(id: "q3", offset: 650))
+  }
+}

@@ -94,10 +94,12 @@ _ChatFeatureDefaults _resolveChatFeatureDefaults({
       ) ||
       defaultFeatureIds.contains('image_generation');
 
+  // The choice made in a chat stays with that chat (the toggles keep it);
+  // a choice stored by earlier builds for every chat no longer overrides the
+  // account's and the model's defaults.
   return (
-    webSearchEnabled: appSettings.chatWebSearchEnabled ?? webSearchDefault,
-    imageGenerationEnabled:
-        appSettings.chatImageGenerationEnabled ?? imageGenerationDefault,
+    webSearchEnabled: webSearchDefault,
+    imageGenerationEnabled: imageGenerationDefault,
   );
 }
 
@@ -115,7 +117,11 @@ resolveChatFeatureDefaultsForTest({
   );
 }
 
-final _chatFeatureDefaultsProvider = Provider<_ChatFeatureDefaults>((ref) {
+final _chatFeatureDefaultsProvider = Provider<_ChatFeatureDefaults>(
+  _chatFeatureDefaults,
+);
+
+_ChatFeatureDefaults _chatFeatureDefaults(Ref ref) {
   final appSettings = ref.watch(appSettingsProvider);
   final selectedModel = ref.watch(selectedModelProvider);
   final directBinding = selectedModel == null
@@ -131,4 +137,4 @@ final _chatFeatureDefaultsProvider = Provider<_ChatFeatureDefaults>((ref) {
     userSettings: userSettings,
     model: selectedModel,
   );
-});
+}

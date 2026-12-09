@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -222,16 +224,73 @@ class _ResizableTabletSidebarState extends State<ResizableTabletSidebar> {
     );
   }
 
+  /// A fold from the top of the window to the bottom that content should
+  /// keep off, as on a device half open like a book, in window coordinates.
+  static Rect? _bookFold(MediaQueryData mediaQuery) {
+    for (final feature in mediaQuery.displayFeatures) {
+      final bounds = feature.bounds;
+      final isFold =
+          feature.type == DisplayFeatureType.fold ||
+          feature.type == DisplayFeatureType.hinge;
+      final obstructs =
+          bounds.width > 0 ||
+          feature.state == DisplayFeatureState.postureHalfOpened;
+      if (isFold &&
+          obstructs &&
+          bounds.top <= 0 &&
+          bounds.bottom >= mediaQuery.size.height) {
+        return bounds;
+      }
+    }
+    return null;
+  }
+
   Widget _buildForWidth(BuildContext context, double viewportWidth) {
-    final effectiveWidth = _effectiveWidth(viewportWidth);
-    final targetWidth = widget.dismissible && !widget.docked
+    final mediaQuery = MediaQuery.of(context);
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    // Display features and insets are in window coordinates, so they line up
+    // with the panes only while this layout spans the window.
+    final spansWindow = (viewportWidth - mediaQuery.size.width).abs() < 0.5;
+    final fold = spansWindow ? _bookFold(mediaQuery) : null;
+    final foldSplit = fold == null
+        ? null
+        : sidebarFoldSplitFor(
+            viewportWidth: viewportWidth,
+            foldStart: isRtl ? viewportWidth - fold.right : fold.left,
+            foldEnd: isRtl ? viewportWidth - fold.left : fold.right,
+          );
+    final effectiveWidth = math.min(
+      foldSplit?.sidebarWidth ?? _effectiveWidth(viewportWidth),
+      viewportWidth,
+    );
+    final hidden = widget.dismissible && !widget.docked;
+    final targetWidth = hidden
         ? 0.0
-        : effectiveWidth;
+        : math.min(foldSplit?.paneWidth ?? effectiveWidth, viewportWidth);
+    final contentInset = hidden ? 0.0 : foldSplit?.contentInset ?? 0.0;
+    // Each pane keeps the insets of the window edges it touches only, and
+    // neither keeps the fold, so a navigator in a pane opens its routes in it.
+    Rect pane(double start, double end) => Rect.fromLTRB(
+      isRtl ? viewportWidth - end : start,
+      0,
+      isRtl ? viewportWidth - start : end,
+      mediaQuery.size.height,
+    );
+    final drawerMediaQuery = spansWindow
+        ? mediaQuery.removeDisplayFeatures(pane(0, effectiveWidth))
+        : mediaQuery;
+    final contentMediaQuery = spansWindow
+        ? mediaQuery.removeDisplayFeatures(
+            pane(
+              math.min(targetWidth + contentInset, viewportWidth),
+              viewportWidth,
+            ),
+          )
+        : mediaQuery;
     final duration = _duration(context);
+    // The fold sets the width while it splits the window.
     final showResizeHandle =
-        widget.resizable &&
-        (!widget.dismissible || widget.docked) &&
-        targetWidth > 0;
+        widget.resizable && foldSplit == null && !hidden && targetWidth > 0;
     final effectiveMaximum = _effectiveMaximum(viewportWidth);
     String semanticsValue(double width) =>
         widget.resizeSemanticsValueBuilder?.call(width) ??
@@ -260,14 +319,44 @@ class _ResizableTabletSidebarState extends State<ResizableTabletSidebar> {
               ),
               child: ClipRect(
                 child: IgnorePointer(
-                  ignoring: widget.dismissible && !widget.docked,
-                  child: widget.drawer,
+                  ignoring: hidden,
+                  child: ExcludeFocus(
+                    excluding: hidden,
+                    child: ExcludeSemantics(
+                      excluding: hidden,
+                      child: OverflowBox(
+                        alignment: AlignmentDirectional.centerStart,
+                        minWidth: effectiveWidth,
+                        maxWidth: effectiveWidth,
+                        child: MediaQuery(
+                          data: drawerMediaQuery,
+                          child: widget.drawer,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
             // The content's routes put a modal barrier over their pages. Its
             // BlockSemantics would otherwise drop the sidebar painted before it.
-            Expanded(child: Semantics(container: true, child: widget.content)),
+            Expanded(
+              child: Semantics(
+                container: true,
+                child: ColoredBox(
+                  color: widget.drawerColor,
+                  child: AnimatedPadding(
+                    duration: duration,
+                    curve: Curves.easeOutCubic,
+                    padding: EdgeInsetsDirectional.only(start: contentInset),
+                    child: MediaQuery(
+                      data: contentMediaQuery,
+                      child: widget.content,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
         if (showResizeHandle)

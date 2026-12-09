@@ -11,18 +11,25 @@ import 'dart:async';
 
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/providers/account_change_chats.dart';
+import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        ChatSessionScope,
+        chatSessionRegistryProvider,
         isChatStreamingProvider,
-        localChatGenerationActiveProvider,
+        openWebUiReplyStreamingProvider,
+        stopAllLibreChatRunsProvider,
         stopGenerationProvider,
-        stopOpenWebUiMainResponse;
+        stopOpenWebUiMainResponse,
+        stopOpenWebUiMainResponseProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -43,13 +50,43 @@ enum OpenWebUiAccountChangeResult {
   blockedByActiveReply,
 }
 
+/// The chat session scopes still open under this root: an account-wide
+/// action reaches each of them as well as the root's own chat.
+Iterable<ChatSessionScope> _liveChatScopes(Ref ref) => ref
+    .read(chatSessionRegistryProvider)
+    .scopes
+    .where((scope) => !scope.isDisposed);
+
+/// The chat session scopes whose chat an account owns, which an account
+/// change closes ([accountChangeEndsChat]); a chat kept on this device
+/// stays open, its reply with it.
+Iterable<ChatSessionScope> _accountChatScopes(Ref ref) =>
+    _liveChatScopes(ref).where(
+      (scope) => accountChangeEndsChat(
+        AccountChange.chatsAccount,
+        chatOwnerOf(scope.conversation),
+      ),
+    );
+
+/// Whether the root's open chat is one an account change closes.
+bool _rootChatEnds(Ref ref) => accountChangeEndsChat(
+  AccountChange.chatsAccount,
+  chatOwnerOf(ref.read(activeConversationProvider)),
+);
+
 /// Whether a reply is still being written that leaving the active account
-/// would cut off. The host may widen it (background streams it tracks).
+/// would cut off: in the root's chat, or in a chat session scope, the change
+/// closes. A chat kept on this device stays open and its reply runs on, so
+/// it is not counted (nor the on-device generation counter every chat's
+/// Direct run shares). The phone widens it with the background streams it
+/// tracks.
 final accountChangeReplyGuardProvider = Provider<bool Function()>((ref) {
   return () {
     try {
-      return ref.read(isChatStreamingProvider) ||
-          ref.read(localChatGenerationActiveProvider);
+      return (_rootChatEnds(ref) && ref.read(isChatStreamingProvider)) ||
+          _accountChatScopes(
+            ref,
+          ).any((scope) => scope.container.read(isChatStreamingProvider));
     } catch (_) {
       return false;
     }
@@ -64,32 +101,56 @@ final accountChangeReplyGuardProvider = Provider<bool Function()>((ref) {
 final addressChangeReplyGuardProvider = Provider<bool Function()>((ref) {
   return () {
     try {
-      return ref.read(isChatStreamingProvider) &&
-          conversationUsesOpenWebUiStorage(
-            ref.read(activeConversationProvider),
-          );
+      return (ref.read(isChatStreamingProvider) &&
+              conversationUsesOpenWebUiStorage(
+                ref.read(activeConversationProvider),
+              )) ||
+          _liveChatScopes(ref).any(_scopeStreamsOpenWebUi);
     } catch (_) {
       return false;
     }
   };
 });
 
+/// Whether [scope] streams a reply from the Open WebUI server, by the running
+/// turn's transport: a Direct, Apple or Hermes reply in a chat Open WebUI
+/// stores is not cut off by its address changing.
+bool _scopeStreamsOpenWebUi(ChatSessionScope scope) =>
+    scope.container.read(openWebUiReplyStreamingProvider);
+
 /// Stops the reply [addressChangeReplyGuardProvider] reported, once the user
 /// has agreed to change the address anyway: the open chat's Open WebUI one,
 /// and no Direct, Hermes or on-device run.
 final addressChangeStopRepliesProvider = Provider<void Function()>((ref) {
-  return () => unawaited(stopOpenWebUiMainResponse(ref));
+  return () {
+    unawaited(stopOpenWebUiMainResponse(ref));
+    // The same stop as the root's, in each scope: it leaves another
+    // backend's reply alone.
+    for (final scope in _liveChatScopes(ref)) {
+      unawaited(scope.container.read(stopOpenWebUiMainResponseProvider)());
+    }
+  };
 });
 
 /// Stops the replies [accountChangeReplyGuardProvider] reported, once the
 /// user has agreed to leave the account anyway.
 final accountChangeStopRepliesProvider = Provider<void Function()>((ref) {
-  return () => ref.read(stopGenerationProvider)();
+  return () {
+    // The root's chat as the host's guard counted it: the phone's asks about
+    // the chat on screen whoever owns it.
+    ref.read(stopGenerationProvider)();
+    // Each chat session scope's reply too, as the guard counts them.
+    for (final scope in _accountChatScopes(ref)) {
+      scope.container.read(stopGenerationProvider)();
+    }
+    // LibreChat replies run on in chats not open, which the guard counts.
+    ref.read(stopAllLibreChatRunsProvider)();
+  };
 });
 
 /// Called after the active Open WebUI account changed, with the new one (or
-/// null). The host clears what the core cannot name: posted notifications,
-/// home-screen widgets.
+/// null), for the host to follow. Posted notifications stay: each opens in
+/// the account that posted it.
 final hostActiveAccountChangedProvider = Provider<void Function(String?)>(
   (ref) => (_) {},
 );
@@ -181,16 +242,34 @@ class OpenWebUiAccountsController {
   }
 
   /// Makes [accountId] the active account.
+  ///
+  /// [stillFrom] is asked at the change's turn, once the changes before it
+  /// are done, and again after the active account is read: whether the
+  /// account the switch was asked over is still the one in charge. False
+  /// switches nothing and throws [AccountChangeSuperseded].
   Future<OpenWebUiAccountChangeResult> switchTo(
     String accountId, {
     bool force = false,
-  }) => _afterLastChange(() => _switchTo(accountId, force: force));
+    bool Function()? stillFrom,
+  }) => _afterLastChange(
+    () => _switchTo(accountId, force: force, stillFrom: stillFrom),
+  );
 
   Future<OpenWebUiAccountChangeResult> _switchTo(
     String accountId, {
     required bool force,
+    bool Function()? stillFrom,
   }) async {
-    if (await _activeAccountId() == accountId) {
+    void requireFrom() {
+      if (!(stillFrom?.call() ?? true)) {
+        throw const AccountChangeSuperseded();
+      }
+    }
+
+    requireFrom();
+    final activeId = await _activeAccountId();
+    requireFrom();
+    if (activeId == accountId) {
       // Signed out, it goes to auth, which takes up a session it still has.
       final auth = _ref.read(authStateManagerProvider).asData?.value;
       if (auth == null || auth.isAuthenticated) {
@@ -255,45 +334,79 @@ class OpenWebUiAccountsController {
         data: {'errorType': error.runtimeType.toString()},
       );
     }
-    final signedIn = await _ref
-        .read(authStateManagerProvider.notifier)
-        .signOutAccount(accountId, thenActivate: next);
-    // Read again: the sign-out waited on the server, and what is active now
-    // is what it left, or what a sign-in made active meanwhile.
-    final String? now;
+    // While the session still works: the account's push subscription is
+    // removed from its server with its own token. Bounded; never throws.
+    final pushHook = _ref.read(pushSignOutHookProvider);
+    if (pushHook.inUse) await pushHook.beforeOpenWebUiSignOut(accountId);
+    // Leaving the last account, the backend that carries on takes over
+    // before it goes: routing reads again as soon as auth publishes the
+    // sign-out, and Open WebUI in charge with no account opens a sign-in for
+    // the account just left. Anything but a clean exit puts Open WebUI back.
+    final backendBefore = _ref.read(preferredBackendProvider);
+    final carryOn = isActive && next == null
+        ? await _backendWithoutOpenWebUi(stillActive: accountId)
+        : null;
+    final handedOver = carryOn != null && carryOn != backendBefore;
+    var leftOpenWebUi = false;
     try {
-      now = await _activeAccountId();
-    } catch (error, stackTrace) {
-      // The sign-out is done; with the account now in use unknown, nothing
-      // else changes on its behalf, the backend least of all.
-      DebugLogger.error(
-        'active-account-read-failed',
-        scope: 'auth/accounts',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      _ref.invalidate(openWebUiAccountsProvider);
+      // Inside: the backend is in charge before its write lands, and one that
+      // fails is put back too.
+      if (handedOver) await _preferBackend(carryOn);
+      final signedIn = await _ref
+          .read(authStateManagerProvider.notifier)
+          .signOutAccount(accountId, thenActivate: next);
+      notifyHostSignedOut(_ref, accountId);
+      // Read again: the sign-out waited on the server, and what is active
+      // now is what it left, or what a sign-in made active meanwhile.
+      final String? now;
+      try {
+        now = await _activeAccountId();
+      } catch (error, stackTrace) {
+        // The sign-out is done; with the account now in use unknown, nothing
+        // else changes on its behalf, the backend least of all.
+        DebugLogger.error(
+          'active-account-read-failed',
+          scope: 'auth/accounts',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        _ref.invalidate(openWebUiAccountsProvider);
+        return signedIn
+            ? OpenWebUiAccountChangeResult.done
+            : OpenWebUiAccountChangeResult.needsSignIn;
+      }
+      if (now == activeId) {
+        _ref.invalidate(openWebUiAccountsProvider);
+        return OpenWebUiAccountChangeResult.done;
+      }
+      if (now == null) {
+        leftOpenWebUi = true;
+        // Not known to be the last account before: decided now.
+        if (carryOn == null) {
+          final fallback = await _backendWithoutOpenWebUi(stillActive: null);
+          if (fallback != null) await _preferBackend(fallback);
+        }
+        _afterActiveAccountChanged(null);
+      } else if (now == next) {
+        await _ref
+            .read(openWebUiAccountSummariesProvider.notifier)
+            .touch(next!);
+        _afterActiveAccountChanged(next);
+      } else {
+        // Another account became active on its own; it is left alone.
+        _ref.invalidate(openWebUiAccountsProvider);
+      }
       return signedIn
           ? OpenWebUiAccountChangeResult.done
           : OpenWebUiAccountChangeResult.needsSignIn;
+    } finally {
+      // Only over the hand-over: a backend chosen meanwhile stands.
+      if (handedOver &&
+          !leftOpenWebUi &&
+          _ref.read(preferredBackendProvider) == carryOn) {
+        await _preferBackend(backendBefore);
+      }
     }
-    if (now == activeId) {
-      _ref.invalidate(openWebUiAccountsProvider);
-      return OpenWebUiAccountChangeResult.done;
-    }
-    if (now == null) {
-      await _fallBackWithoutOpenWebUi();
-      _afterActiveAccountChanged(null);
-    } else if (now == next) {
-      await _ref.read(openWebUiAccountSummariesProvider.notifier).touch(next!);
-      _afterActiveAccountChanged(next);
-    } else {
-      // Another account became active on its own; it is left alone.
-      _ref.invalidate(openWebUiAccountsProvider);
-    }
-    return signedIn
-        ? OpenWebUiAccountChangeResult.done
-        : OpenWebUiAccountChangeResult.needsSignIn;
   }
 
   /// Leaves a sign-in started for an added account without finishing it.
@@ -433,32 +546,44 @@ class OpenWebUiAccountsController {
     return candidates.firstOrNull?.id;
   }
 
-  Future<void> _fallBackWithoutOpenWebUi() async {
-    var fallback = PreferredBackend.hermes;
-    if (!_ref.read(hermesConfigProvider).isUsable) {
-      // The synchronous view can still be loading with no value, which would
-      // send a user who has usable Direct profiles back to backend selection.
-      var hasUsableDirect = false;
-      try {
-        final direct = await _ref.read(
-          effectiveDirectConnectionProfilesFutureProvider.future,
-        );
-        hasUsableDirect = direct.any((profile) => profile.isUsable);
-      } catch (error) {
-        DebugLogger.warning(
-          'direct-profiles-unavailable',
-          scope: 'auth/accounts',
-          data: {'errorType': error.runtimeType.toString()},
-        );
-      }
-      fallback = hasUsableDirect
-          ? PreferredBackend.direct
-          : PreferredBackend.unset;
+  /// The backend that carries on once Open WebUI has no account, or null to
+  /// leave the one in use: decided only while [stillActive] is the active
+  /// account.
+  Future<PreferredBackend?> _backendWithoutOpenWebUi({
+    required String? stillActive,
+  }) async {
+    // With LibreChat owning the Chats tab, Open WebUI was parked, not left:
+    // losing its last account changes nothing about which backend is in use.
+    if (_ref.read(preferredBackendProvider) == PreferredBackend.libreChat) {
+      return null;
     }
-    // A sign-in can have made an account active while this waited; the app
-    // stays on Open WebUI then, and when that cannot be read.
+    // Direct comes before Hermes: Hermes joins a Direct primary, while
+    // Hermes-only mode hides every Direct provider.
+    // The synchronous view can still be loading with no value, which would
+    // send a user who has usable Direct profiles back to backend selection.
+    // Only the device's count: those the account's server stores go with it.
+    var hasUsableDirect = false;
     try {
-      if (await _activeAccountId() != null) return;
+      final direct = await _ref.read(
+        deviceDirectConnectionProfilesFutureProvider.future,
+      );
+      hasUsableDirect = direct.any((profile) => profile.isUsable);
+    } catch (error) {
+      DebugLogger.warning(
+        'direct-profiles-unavailable',
+        scope: 'auth/accounts',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+    final fallback = hasUsableDirect
+        ? PreferredBackend.direct
+        : _ref.read(hermesConfigProvider).isUsable
+        ? PreferredBackend.hermes
+        : PreferredBackend.unset;
+    // A sign-in can have made another account active while this waited; the
+    // app stays on Open WebUI then, and when that cannot be read.
+    try {
+      if (await _activeAccountId() != stillActive) return null;
     } catch (error, stackTrace) {
       DebugLogger.error(
         'active-account-read-failed',
@@ -466,10 +591,13 @@ class OpenWebUiAccountsController {
         error: error,
         stackTrace: stackTrace,
       );
-      return;
+      return null;
     }
-    await _ref.read(preferredBackendProvider.notifier).set(fallback);
+    return fallback;
   }
+
+  Future<void> _preferBackend(PreferredBackend backend) =>
+      _ref.read(preferredBackendProvider.notifier).set(backend);
 
   void _afterActiveAccountChanged(String? accountId) {
     _ref.invalidate(openWebUiAccountsProvider);
@@ -575,10 +703,7 @@ final openWebUiDuplicateAccountReconcilerProvider = Provider<void>((ref) {
     }
   }
 
-  ref.listen<AsyncValue<AuthState>>(authStateManagerProvider, (
-    previous,
-    next,
-  ) {
+  ref.listen<AsyncValue<AuthState>>(authStateManagerProvider, (previous, next) {
     final auth = next.asData?.value;
     if (auth == null || !auth.isAuthenticated || auth.user == null) return;
     final before = previous?.asData?.value;

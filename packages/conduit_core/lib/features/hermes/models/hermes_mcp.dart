@@ -208,23 +208,160 @@ Map<String, Object?> hermesMcpServerConfig({
   if (toolFilter != null) 'tools': toolFilter.toJson(),
 };
 
+/// A value a catalog server asks for when it is added (one of its manifest's
+/// `auth.env` specs): the environment variable Hermes keeps it under, what to
+/// ask for, and whether the server can start without it.
+final class HermesMcpCatalogCredential {
+  const HermesMcpCatalogCredential({
+    required this.name,
+    this.prompt,
+    this.required = true,
+  });
+
+  final String name;
+  final String? prompt;
+  final bool required;
+}
+
 final class HermesMcpCatalogEntry {
   const HermesMcpCatalogEntry({
     required this.name,
     required this.description,
     required this.installed,
+    this.authType,
+    this.credentials = const [],
+    this.credentialsComplete = true,
+    this.fromDashboard = false,
+    this.runsOnHost = false,
+    this.hostSetup = false,
+    this.hostCommand,
   });
 
-  factory HermesMcpCatalogEntry.fromJson(Map<dynamic, dynamic> json) =>
-      HermesMcpCatalogEntry(
-        name: json['name']?.toString() ?? '',
-        description: json['description']?.toString() ?? '',
-        installed: json['installed'] == true,
-      );
+  /// An entry of the dashboard's catalog (`auth_type`, and `required_env`:
+  /// what to ask and whether it is required) or the gateway's (`requires`:
+  /// the variable names only), as [fromDashboard] says.
+  factory HermesMcpCatalogEntry.fromJson(
+    Map<dynamic, dynamic> json, {
+    bool fromDashboard = false,
+  }) {
+    final credentials = _catalogCredentials(json);
+    final host = hermesMcpCatalogHostAction(json);
+    return HermesMcpCatalogEntry(
+      name: json['name']?.toString() ?? '',
+      description: json['description']?.toString() ?? '',
+      installed: json['installed'] == true,
+      authType: validateHermesBoundedString(
+        json['auth_type'],
+        maxCharacters: 32,
+      ),
+      credentials: credentials ?? const [],
+      credentialsComplete: credentials != null,
+      fromDashboard: fromDashboard,
+      runsOnHost: host.runsOnHost,
+      hostSetup: host.setup,
+      hostCommand: host.command,
+    );
+  }
 
   final String name;
   final String description;
   final bool installed;
+
+  /// How Hermes signs in to it (`api_key`, `oauth` or `none`); null when its
+  /// catalog does not say, as the gateway's does not.
+  final String? authType;
+
+  /// What adding it asks for; empty when nothing.
+  final List<HermesMcpCatalogCredential> credentials;
+
+  /// False when it asks for more values than the app asks for: it is then
+  /// not offered, rather than added without some of them.
+  final bool credentialsComplete;
+
+  /// Read from Hermes' dashboard, whose install adds it: that install runs
+  /// the entry's own setup and takes its [credentials].
+  final bool fromDashboard;
+
+  /// Adding it runs something on the computer Hermes runs on: a command
+  /// it starts, or a setup it downloads and runs first. A server at a web
+  /// address runs nothing there.
+  final bool runsOnHost;
+
+  /// What runs is a setup: a download, then its commands.
+  final bool hostSetup;
+
+  /// What runs, on one line as the catalog gives it (an argument holding a
+  /// `${…}` reference shown as `…`); null when the catalog does not say.
+  final String? hostCommand;
+
+  bool get usesOAuth => authType == 'oauth';
+
+  /// Whether the app can add it with all it needs: it asks for nothing, or
+  /// the install that adds it takes its values.
+  bool get canAdd =>
+      credentialsComplete && (credentials.isEmpty || fromDashboard);
+}
+
+/// The values to send when adding [entry] from [answers] (variable name to
+/// what the user typed): trimmed, the empty ones left out, and only the
+/// variables [entry] asks for. Null while a required one has no value.
+Map<String, String>? hermesMcpCatalogCredentialValues(
+  HermesMcpCatalogEntry entry,
+  Map<String, String> answers,
+) {
+  final values = <String, String>{};
+  for (final credential in entry.credentials) {
+    final value = answers[credential.name]?.trim() ?? '';
+    if (value.isNotEmpty) {
+      values[credential.name] = value;
+    } else if (credential.required) {
+      return null;
+    }
+  }
+  return values;
+}
+
+final RegExp _environmentVariableName = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
+
+/// The most values the app asks for when adding one catalog server.
+const int _maxCatalogCredentials = 32;
+
+/// [json]'s credentials, each valid name once; null when there are more
+/// than the app asks for, or than it reads.
+List<HermesMcpCatalogCredential>? _catalogCredentials(
+  Map<dynamic, dynamic> json,
+) {
+  final specs = json['required_env'];
+  final names = json['requires'];
+  final List<Object?> raw = specs is List
+      ? specs
+      : names is List
+      ? names
+      : const [];
+  if (raw.length > _maxCatalogCredentials * 8) return null;
+  final credentials = <HermesMcpCatalogCredential>[];
+  final seen = <String>{};
+  for (final item in raw) {
+    final spec = specs is List ? (item is Map ? item : null) : {'name': item};
+    final name = validateHermesBoundedString(spec?['name'], maxCharacters: 128);
+    if (name == null ||
+        !_environmentVariableName.hasMatch(name) ||
+        !seen.add(name)) {
+      continue;
+    }
+    credentials.add(
+      HermesMcpCatalogCredential(
+        name: name,
+        prompt: validateHermesBoundedString(
+          spec?['prompt'],
+          maxCharacters: 200,
+        ),
+        required: spec?['required'] != false,
+      ),
+    );
+  }
+  if (credentials.length > _maxCatalogCredentials) return null;
+  return List.unmodifiable(credentials);
 }
 
 final class HermesMcpTestResult {
@@ -282,4 +419,87 @@ String _mcpServerDescription(Map<dynamic, dynamic> json) {
         maxCharacters: 256,
       ) ??
       '';
+}
+
+/// The longest [HermesMcpCatalogEntry.hostCommand] kept: the question
+/// shows it whole, wrapped (it is the one chance to read a setup's later
+/// steps), so this only bounds a manifest far longer than any real one.
+const int _kMaxHermesMcpHostCommandCharacters = 2000;
+
+/// What adding catalog entry [json] runs on Hermes's computer.
+///
+/// The dashboard's catalog says it, as JSON values: `transport`, `command`
+/// and `args` for a server it starts, and `needs_install`, `install_url`
+/// and `bootstrap` for one it downloads and sets up first. The gateway's
+/// (`mcp.catalog`) gives only a text description of the transport, of
+/// which only the type is read: what an entry there runs is never quoted. The line is the
+/// catalog's own words: an argument holding a `${…}` reference (where a
+/// secret is filled in when the server starts) is shown as `…`, and
+/// control characters become spaces.
+({bool runsOnHost, bool setup, String? command}) hermesMcpCatalogHostAction(
+  Map<dynamic, dynamic> json,
+) {
+  String? text(Object? value) {
+    final s = value?.toString().trim();
+    return s == null || s.isEmpty ? null : s;
+  }
+
+  List<String> words(Object? value) => value is List
+      ? [for (final w in value) ?text(w)]
+      : const <String>[];
+
+  final transport = text(json['transport'])?.toLowerCase() ?? '';
+  final installUrl = text(json['install_url']);
+  final bootstrap = words(json['bootstrap']);
+  final setup = json['needs_install'] == true || installUrl != null;
+  final command = text(json['command']);
+  if (setup) {
+    final steps = bootstrap.map(_hostLine).join(' && ');
+    final source = installUrl == null ? '' : _hostLine(installUrl);
+    final line = [
+      if (source.isNotEmpty) source,
+      if (steps.isNotEmpty) steps,
+    ].join(': ');
+    return (runsOnHost: true, setup: true, command: _bounded(line));
+  }
+  if (command != null) {
+    final line = [command, ...words(json['args'])].map(_hostLine).join(' ');
+    return (runsOnHost: true, setup: false, command: _bounded(line));
+  }
+  // Added without asking only when known to be at a web address: the
+  // dashboard's kind, or the gateway's transport description naming an
+  // `http` or `sse` type with a URL. Anything else asks.
+  if (transport == 'http' || transport == 'sse') {
+    return (runsOnHost: false, setup: false, command: null);
+  }
+  // The gateway's catalog describes the transport as Python's
+  // `TransportSpec(type='http', …)`. Only its type, anchored at the very
+  // start, is read: an `http` (or `sse`) entry is configured with its URL
+  // and starts no local process (`hermes_cli/mcp_catalog.py`
+  // `_build_server_config`: only a `stdio` entry gets a `command`). No
+  // command, argument or URL is ever read out of the description.
+  if (_webAddressSpec.hasMatch(text(json['transport']) ?? '')) {
+    return (runsOnHost: false, setup: false, command: null);
+  }
+  return (runsOnHost: true, setup: false, command: null);
+}
+
+final _webAddressSpec = RegExp(r"^TransportSpec\(type='(?:http|sse)'[,)]");
+
+String _hostLine(String words) => words
+    .replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ')
+    .split(RegExp(r'\s+'))
+    .where((w) => w.isNotEmpty)
+    .map((w) => w.contains(r'${') ? '…' : w)
+    .join(' ');
+
+/// [line], or, when longer than the bound, its first characters and `…`
+/// together exactly as long as the bound: cut between whole characters
+/// (runes), never inside one.
+String? _bounded(String line) {
+  if (line.isEmpty) return null;
+  final runes = line.runes;
+  if (runes.length <= _kMaxHermesMcpHostCommandCharacters) return line;
+  final kept = runes.take(_kMaxHermesMcpHostCommandCharacters - 1);
+  return '${String.fromCharCodes(kept)}…';
 }

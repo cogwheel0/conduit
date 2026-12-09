@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 
 /// Where a saved Hermes connection's display name came from.
 ///
@@ -26,6 +27,8 @@ const int kMaxHermesBaseUrlCharacters = 2048;
 /// read synchronously by the router, so it must stay small.
 const int kMaxHermesConnections = 32;
 
+const Object _unset = Object();
+
 final RegExp _uuidV4Pattern = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
 );
@@ -45,6 +48,8 @@ final class HermesConnectionProfile {
     this.desktopAuthKind = HermesDesktopAuthKind.legacyToken,
     this.desktopProfile = 'default',
     this.allowSelfSignedCertificates = false,
+    this.tailscaleRouting = ServerTailscaleRouting.auto,
+    this.plainHttpConsentOrigin,
     this.lastUsedAt,
   });
 
@@ -56,6 +61,11 @@ final class HermesConnectionProfile {
   final HermesDesktopAuthKind desktopAuthKind;
   final String desktopProfile;
   final bool allowSelfSignedCertificates;
+  final ServerTailscaleRouting tailscaleRouting;
+
+  /// The origin the user agreed to send credentials to without encryption
+  /// (`HermesConfig.plainHttpConsentOrigin`).
+  final String? plainHttpConsentOrigin;
 
   /// Random epoch binding local document trust and mixed-chat session reuse to
   /// this connection. Rotated whenever the endpoint or credential identity
@@ -76,6 +86,18 @@ final class HermesConnectionProfile {
     final host = Uri.tryParse(baseUrl.trim())?.host ?? '';
     return host.isEmpty ? kHermesDefaultConnectionName : _boundName(host);
   }
+
+  /// Whether a connection's [name] from [source] follows its URL when that is
+  /// edited: it is the one [baseUrl] gave, and nobody chose it. A connection
+  /// carried over from before saved connections keeps the name it always
+  /// had, which no URL gave.
+  static bool nameFollowsUrl(
+    String name,
+    HermesConnectionNameSource source,
+    String baseUrl,
+  ) =>
+      source == HermesConnectionNameSource.derived &&
+      name == deriveName(baseUrl);
 
   /// Trims and bounds a user- or server-supplied name. Returns null when
   /// nothing printable remains.
@@ -103,6 +125,8 @@ final class HermesConnectionProfile {
     HermesDesktopAuthKind? desktopAuthKind,
     String? desktopProfile,
     bool? allowSelfSignedCertificates,
+    ServerTailscaleRouting? tailscaleRouting,
+    Object? plainHttpConsentOrigin = _unset,
     String? documentTrustPrincipalId,
     DateTime? lastUsedAt,
   }) => HermesConnectionProfile(
@@ -115,6 +139,10 @@ final class HermesConnectionProfile {
     desktopProfile: desktopProfile ?? this.desktopProfile,
     allowSelfSignedCertificates:
         allowSelfSignedCertificates ?? this.allowSelfSignedCertificates,
+    tailscaleRouting: tailscaleRouting ?? this.tailscaleRouting,
+    plainHttpConsentOrigin: identical(plainHttpConsentOrigin, _unset)
+        ? this.plainHttpConsentOrigin
+        : plainHttpConsentOrigin as String?,
     documentTrustPrincipalId:
         documentTrustPrincipalId ?? this.documentTrustPrincipalId,
     lastUsedAt: lastUsedAt ?? this.lastUsedAt,
@@ -129,6 +157,11 @@ final class HermesConnectionProfile {
     'desktop_auth_kind': desktopAuthKind.name,
     'desktop_profile': desktopProfile,
     'allow_self_signed_certificates': allowSelfSignedCertificates,
+    if (tailscaleRouting != ServerTailscaleRouting.auto)
+      'tailscale_routing': tailscaleRouting.storageValue,
+    // Written even when null: a row without it was saved before connections
+    // asked, and keeps working (see [fromJson]).
+    'plain_http_consent_origin': plainHttpConsentOrigin,
     'document_trust_principal_id': documentTrustPrincipalId,
     if (lastUsedAt != null)
       'last_used_at': lastUsedAt!.toUtc().toIso8601String(),
@@ -149,6 +182,7 @@ final class HermesConnectionProfile {
         ? rawProfile
         : 'default';
     final rawPrincipal = value['document_trust_principal_id'];
+    final rawConsent = value['plain_http_consent_origin'];
     return HermesConnectionProfile(
       id: id,
       name:
@@ -172,6 +206,16 @@ final class HermesConnectionProfile {
       desktopProfile: desktopProfile,
       allowSelfSignedCertificates:
           value['allow_self_signed_certificates'] == true,
+      tailscaleRouting: ServerTailscaleRouting.fromStorage(
+        value['tailscale_routing'],
+      ),
+      // A connection saved before connections asked was already in use over
+      // its URL: it keeps that origin's consent rather than stopping.
+      plainHttpConsentOrigin: !value.containsKey('plain_http_consent_origin')
+          ? HermesConfig.plainHttpOrigin(baseUrl)
+          : rawConsent is String
+          ? rawConsent
+          : null,
       // A damaged principal cannot vouch for earlier bindings. A fresh epoch
       // fails closed: old trust simply stops matching.
       documentTrustPrincipalId:
@@ -237,3 +281,14 @@ final class HermesConnectionsDocument {
     );
   }
 }
+
+/// What a connection's one-line summary is made of, in the switcher's menu:
+/// its kind, its host (empty when the address has none), and whether its
+/// credentials travel unencrypted.
+({bool desktopGateway, String host, bool plainHttp}) hermesConnectionSummaryParts(
+  HermesConnectionProfile profile,
+) => (
+  desktopGateway: profile.mode == HermesBackendMode.desktopGateway,
+  host: Uri.tryParse(profile.baseUrl)?.host ?? '',
+  plainHttp: HermesConfig.plainHttpOrigin(profile.baseUrl) != null,
+);

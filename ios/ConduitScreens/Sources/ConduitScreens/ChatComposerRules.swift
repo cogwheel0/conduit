@@ -1,0 +1,552 @@
+import ConduitProtocol
+import Foundation
+
+/// What the native chat page's composer does, by the send table in the
+/// stage's design note: Send, Stop, or the standard chat page, which holds
+/// the choices this composer does not have yet.
+public enum ComposerRules {
+  /// The round button at the composer's end.
+  public enum Button: Equatable, Sendable {
+    case send(enabled: Bool)
+    /// An answer runs and nothing is typed.
+    case stop
+  }
+
+  /// What a tap on the button, or a key that sends, does.
+  public enum Tap: Equatable, Sendable {
+    case none
+    /// The text as it goes out: trimmed.
+    case send(String)
+    case stop
+    /// An answer runs and something is typed: queueing it, sending it
+    /// next or steering are the standard page's, which gets the text.
+    case stepAside
+  }
+
+  public static func button(text: String, answering: Bool) -> Button {
+    let typed = !trimmed(text).isEmpty
+    if answering, !typed { return .stop }
+    return .send(enabled: typed)
+  }
+
+  public static func tap(text: String, answering: Bool) -> Tap {
+    let words = trimmed(text)
+    if words.isEmpty { return answering ? .stop : .none }
+    return answering ? .stepAside : .send(words)
+  }
+
+  /// Return on a hardware keyboard, with what was held.
+  public enum Key: Sendable {
+    case plain
+    case shift
+    case command
+  }
+
+  /// Whether a Return sends: ⌘↩ always, ↩ with the app's Send on Enter,
+  /// ⇧↩ never (a new line). The on-screen Return is always a new line.
+  /// While an input method holds marked text (`composing`), Return is its
+  /// own: it confirms the text, and nothing is sent.
+  public static func sends(_ key: Key, sendOnEnter: Bool, composing: Bool) -> Bool {
+    if composing { return false }
+    return switch key {
+    case .command: true
+    case .plain: sendOnEnter
+    case .shift: false
+    }
+  }
+
+  /// Whether the field takes ↩ and ⇧↩ from the system: with Send on Enter,
+  /// and never while an input method composes.
+  public static func takesReturn(sendOnEnter: Bool, composing: Bool) -> Bool {
+    sendOnEnter && !composing
+  }
+
+  /// A question edited in the composer: being typed, or sent and waiting
+  /// for the app's edit to answer.
+  public enum EditState: Equatable, Sendable {
+    case typing
+    case sending
+  }
+
+  /// Whether the field takes typing: an edit's own words while it is typed,
+  /// none while it is on its way (the draft comes back when it is
+  /// accepted, and anything typed meanwhile would go), else once Flutter's
+  /// composer holds the chat's draft (`SharedDraft.composerHolds`).
+  public static func takesTyping(editing: EditState?, composerHolds: Bool) -> Bool {
+    switch editing {
+    case .typing: true
+    case .sending: false
+    case nil: composerHolds
+    }
+  }
+
+  static func trimmed(_ text: String) -> String {
+    text.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+}
+
+/// The question edited in the composer, one session at a time: each begin
+/// is a session of its own, so the answer to an edit sent from a session
+/// cancelled since leaves the next one alone.
+public struct ComposerEditing: Equatable, Sendable {
+  public struct Edit: Equatable, Sendable {
+    public var messageId: String
+    /// Its words when the edit began.
+    public var original: String
+    /// The model's conversation it began in.
+    public var conversation: Int
+    public var session: Int
+    public var sending = false
+  }
+
+  /// What became of an edit that was sent.
+  public enum Outcome: Equatable, Sendable {
+    /// Its session ended or another began: nothing on the page changes.
+    case stale
+    /// Accepted: the edit ends.
+    case accepted
+    /// Refused: the edit stays open with its words.
+    case refused
+  }
+
+  public private(set) var current: Edit?
+  private var sessions = 0
+
+  public init() {}
+
+  public var state: ComposerRules.EditState? {
+    current.map { $0.sending ? .sending : .typing }
+  }
+
+  public mutating func begin(_ messageId: String, original: String, conversation: Int) {
+    sessions += 1
+    current = Edit(messageId: messageId, original: original, conversation: conversation, session: sessions)
+  }
+
+  public mutating func end() { current = nil }
+
+  /// Marks the edit sent: the session its answer is matched by; nil when no
+  /// edit is open or one is already on its way.
+  public mutating func send() -> Int? {
+    guard let edit = current, !edit.sending else { return nil }
+    current?.sending = true
+    return edit.session
+  }
+
+  public mutating func answered(_ session: Int, accepted: Bool) -> Outcome {
+    guard let edit = current, edit.session == session, edit.sending else { return .stale }
+    if accepted {
+      current = nil
+      return .accepted
+    }
+    current?.sending = false
+    return .refused
+  }
+}
+
+/// What the page logs of a refused action: only fixed text, so nothing a
+/// server or a model wrote reaches the device's log. The action is the
+/// page's own word; the code is one of the protocol's error codes (one this
+/// build does not know is `other`); the reason is one of the services' own
+/// words (any other is `other`); a refusal that is not the services' is
+/// named by its Swift type. The services' `debugMessage` can carry a
+/// backend's own text and is never logged.
+public enum RefusalLog {
+  /// The `reason` words the services refuse turns and messages with.
+  static let reasons: Set<String> = [
+    "account", "accountChanged", "appChat", "busy", "changed", "closed", "composerHolds", "deleting",
+    "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "saving", "stopped",
+    "superseded", "unavailable", "unsupported",
+  ]
+
+  public static func line(_ action: String, _ error: Error, answering: Bool, heldAside: Bool = false) -> String {
+    var words = ["\(action)-refused"]
+    if let refusal = error as? RpcError {
+      if case .other = refusal.code { words.append("code=other") } else { words.append("code=\(refusal.code)") }
+      let reason = refusal.args["reason"].map { reasons.contains($0) ? $0 : "other" } ?? "none"
+      words.append("reason=\(reason)")
+    } else {
+      words.append("code=none reason=none error=\(type(of: error))")
+    }
+    words.append("page-answering=\(answering) held-aside=\(heldAside)")
+    return words.joined(separator: " ")
+  }
+}
+
+/// Why a message sent from the page did not go.
+public enum NotSent: Equatable, Sendable {
+  /// No model to send with.
+  case noModels
+  /// A reply is still running in the chat.
+  case replyRunning
+  /// The chat's backend is signed out or not set up.
+  case notReady
+  /// Flutter's composer holds files or context for its next message: the
+  /// standard page shows them, and the page steps aside with the text.
+  case composerHolds
+  /// The app opened another chat while it was on its way.
+  case chatClosed
+  /// Stopped before it went out: the text goes back, no row says so.
+  case stopped
+  /// A LibreChat chat in temporary mode, which LibreChat cannot send.
+  case libreChatTemporary
+  /// Anything else, a conflict that does not say a reply runs included.
+  case failed
+
+  public init(_ error: Error) {
+    if let held = error as? RefusalHeldAside {
+      self.init(held.refusal)
+      return
+    }
+    guard let error = error as? RpcError else {
+      self = .failed
+      return
+    }
+    // The app opened another chat while it waited, whichever code says so
+    // (a conflict, or the turn's chat closed before it started).
+    if error.args["reason"] == "closed" {
+      self = .chatClosed
+      return
+    }
+    switch error.code {
+    case .conflict:
+      switch error.args["reason"] {
+      case "composerHolds": self = .composerHolds
+      case "closed": self = .chatClosed
+      case "generating": self = .replyRunning
+      case "stopped": self = .stopped
+      // Saving, deleting, merging, a branch, or one this build does not
+      // know: never a reply said to run.
+      default: self = .failed
+      }
+    case .unsupported:
+      self = error.args["reason"] == "libreChatTemporaryChat" ? .libreChatTemporary : .noModels
+    case .unauthenticated, .notFound, .sessionExpired: self = .notReady
+    default: self = .failed
+    }
+  }
+}
+
+/// The draft the page shares with Flutter's composer, which keeps it: what
+/// the page shows, for which chat, and its own edits counted. What Flutter
+/// tells is taken only once Flutter has every edit typed here, so an older
+/// echo never overwrites newer typing.
+public struct SharedDraft: Equatable, Sendable {
+  public private(set) var text = ""
+  public private(set) var chatId: String?
+  public private(set) var revision = 0
+  /// Flutter's composer holds the shown chat's draft, read from its store
+  /// (or its read failed, and the field is the person's own): only then
+  /// does the field take typing. Before, a saved draft may still arrive,
+  /// and an edit made for it would be refused, then replaced by it.
+  public private(set) var composerHolds = false
+
+  public init() {}
+
+  /// Another chat shows: nothing of the last one's draft stays in view.
+  /// True when that cleared the text.
+  public mutating func show(chat: String?) -> Bool {
+    guard chat != chatId else { return false }
+    chatId = chat
+    composerHolds = false
+    let had = !text.isEmpty
+    text = ""
+    return had
+  }
+
+  /// The person changed the text: the edit's number, to send with it.
+  public mutating func edit(_ text: String) -> Int {
+    self.text = text
+    revision += 1
+    return revision
+  }
+
+  /// What Flutter's composer holds now. The text the page shows from now
+  /// on, or nil to keep what it shows.
+  public mutating func told(
+    draft: String, chatId draftChat: String?, revision taken: Int, read: ChatPageFacts.DraftRead = .read
+  ) -> String? {
+    composerHolds = draftChat == chatId && read != .unknown
+    guard taken == revision, draftChat == chatId, draft != text else { return nil }
+    text = draft
+    return draft
+  }
+}
+
+/// Whether an answer's bar offers Regenerate (Retry on an error answer),
+/// as the bar's actions say (`BarActions`).
+public enum RegenerateOffer: Equatable, Sendable {
+  case hidden
+  case offered(enabled: Bool, retry: Bool)
+
+  /// Not in a coding agent's chat, nor on an answer a coding agent wrote
+  /// (`assistantAllowsRegenerate`).
+  public static func allows(chatRegenerates: Bool, answerModel: String?) -> Bool {
+    chatRegenerates && !isTerminalAgentModelId(answerModel)
+  }
+
+  /// The core's `isTerminalAgentModelId`: `agent:<terminal>:<provider>:<model>`,
+  /// the terminal and model percent-encoded, none of the three empty.
+  static func isTerminalAgentModelId(_ id: String?) -> Bool {
+    guard let id, id.hasPrefix("agent:") else { return false }
+    let rest = Substring(id.dropFirst("agent:".count))
+    guard let first = rest.firstIndex(of: ":"), first > rest.startIndex else { return false }
+    let afterFirst = rest.index(after: first)
+    guard let second = rest[afterFirst...].firstIndex(of: ":"), second > afterFirst,
+      rest.index(after: second) < rest.endIndex
+    else { return false }
+    guard let terminal = String(rest[..<first]).removingPercentEncoding,
+      let model = String(rest[rest.index(after: second)...]).removingPercentEncoding
+    else { return false }
+    return !terminal.isEmpty && !rest[afterFirst..<second].isEmpty && !model.isEmpty
+  }
+}
+
+/// The room a list keeps under its end while the question sent from the
+/// page is its last: enough for that question to sit at the list's top
+/// (`visibleHeight` is what shows between the bars), none once what
+/// follows it fills the view.
+public enum PinnedTurn {
+  public static func endSpace(visibleHeight: Double, questionTop: Double, contentEnd: Double) -> Double {
+    max(0, visibleHeight - (contentEnd - questionTop))
+  }
+
+  /// One layout pass of taking the sent question to the list's top.
+  public struct Correction: Equatable, Sendable {
+    /// Where the list scrolls now; nil to stay.
+    public var offset: Double?
+    /// The question is measured where it belongs: the pin holds no more.
+    public var done: Bool
+
+    public init(offset: Double?, done: Bool) {
+      self.offset = offset
+      self.done = done
+    }
+  }
+
+  /// The question's top as laid out now (`questionTop`, in the list's
+  /// coordinates), which is an estimate until its own row is `measured`:
+  /// rows above it that never showed have estimated heights, and drawing
+  /// them moves it. So the list goes where the question is thought to be,
+  /// and corrects on every pass until the question is measured at the top
+  /// (or the list can go no further).
+  public static func correction(
+    questionTop: Double, measured: Bool, offset: Double, listTop: Double, maxOffset: Double
+  ) -> Correction {
+    let target = min(questionTop - listTop, maxOffset)
+    let there = abs(offset - target) <= 0.5
+    return Correction(offset: there ? nil : target, done: measured && there)
+  }
+}
+
+/// Where the person is reading, for the standard page to open the chat
+/// there when the page steps aside.
+public enum ReadingPlace: Equatable, Sendable {
+  /// At the latest message: both pages open there.
+  case end
+  /// The message `id`, its top `offset` points below the list's top
+  /// (negative: above it).
+  case message(id: String, offset: Double)
+  /// Inside the message `id`, whose top is above the list's top: how far
+  /// through its height the list's top is, from 0 at its top. The two pages
+  /// draw one message at different heights, so points would land elsewhere.
+  case inside(id: String, fraction: Double)
+
+  /// A message on screen, top to bottom: where its row starts and ends,
+  /// and its items (`pieces`) in order.
+  public struct Row: Equatable, Sendable {
+    public var id: String
+    public var top: Double
+    public var bottom: Double
+    public var pieces: [Piece]
+    /// Text received but not drawn yet (an answer still streaming, ahead of
+    /// its pace), which the other page draws.
+    public var unreleased: Int
+
+    public init(id: String, top: Double, bottom: Double, pieces: [Piece] = [], unreleased: Int = 0) {
+      self.id = id
+      self.top = top
+      self.bottom = bottom
+      self.pieces = pieces
+      self.unreleased = unreleased
+    }
+  }
+
+  /// One item of a row: how much text it draws (UTF-16 units, `weight`),
+  /// where the layout puts it, and whether that is measured (its cell is on
+  /// screen) or an estimate.
+  public struct Piece: Equatable, Sendable {
+    public var text: Int
+    public var top: Double
+    public var bottom: Double
+    public var measured: Bool
+
+    public init(text: Int, top: Double, bottom: Double, measured: Bool) {
+      self.text = text
+      self.top = top
+      self.bottom = bottom
+      self.measured = measured
+    }
+  }
+
+  /// The first message whose top is on screen, whose place lands the same
+  /// in another rendering; failing that (inside one long message), how far
+  /// through the one the list's top is in. `listTop` and `listBottom` bound
+  /// what shows.
+  ///
+  /// How far through is read from the text, not from heights: the items of
+  /// a long answer that never showed have estimated heights. It is the text
+  /// of the items above the one at the list's top, plus that item's text in
+  /// the share of its measured height above the list's top, over the row's
+  /// text, what is received but not drawn yet included. Without text (a row
+  /// of blocks only), by item count the same way.
+  public static func choose(
+    rows: [Row], listTop: Double, listBottom: Double, atEnd: Bool
+  ) -> ReadingPlace? {
+    if atEnd { return .end }
+    if let shown = rows.first(where: { $0.top >= listTop && $0.top < listBottom }) {
+      return .message(id: shown.id, offset: shown.top - listTop)
+    }
+    let atTop = { (piece: Piece) in piece.measured && piece.top <= listTop && piece.bottom > listTop }
+    if let holding = rows.first(where: { $0.pieces.contains(where: atTop) }),
+      let index = holding.pieces.firstIndex(where: atTop)
+    {
+      let piece = holding.pieces[index]
+      let within = (listTop - piece.top) / (piece.bottom - piece.top)
+      let drawn = holding.pieces.reduce(0) { $0 + $1.text }
+      let total = drawn + holding.unreleased
+      let fraction =
+        drawn > 0
+        ? (Double(holding.pieces[..<index].reduce(0) { $0 + $1.text }) + Double(piece.text) * within)
+          / Double(total)
+        : (Double(index) + within) / Double(holding.pieces.count)
+      return .inside(id: holding.id, fraction: fraction)
+    }
+    guard let holding = rows.first(where: { $0.top < listTop && $0.bottom > listTop }) else {
+      return nil
+    }
+    return .inside(id: holding.id, fraction: (listTop - holding.top) / (holding.bottom - holding.top))
+  }
+
+  /// The text an item draws, in UTF-16 units: a question's and a chunk's
+  /// words and a header's name; nothing for a block's line, the bar and
+  /// the rest.
+  public static func weight(_ content: TranscriptItem.Content) -> Int {
+    switch content {
+    case .question(let text), .chunk(let text, _), .header(let text): text.utf16.count
+    default: 0
+    }
+  }
+}
+
+/// What the page does with a refused send's text and the standard page.
+/// Only while the conversation the send was typed in still shows: after a
+/// switch the field holds another chat's draft, and the standard page would
+/// open that other chat.
+public enum SendRecovery {
+  public static func putsTextBack(_ reason: NotSent, sameConversation: Bool) -> Bool {
+    sameConversation && reason != .chatClosed
+  }
+
+  public static func stepsAside(_ reason: NotSent, sameConversation: Bool) -> Bool {
+    sameConversation && reason == .composerHolds
+  }
+
+  /// The text that goes back into the field: what was `typed`, or, when
+  /// the standard page takes the send (it draws no row for it), the `words`
+  /// of a follow-up, which were never typed.
+  public static func textBack(
+    _ reason: NotSent, typed: String?, words: String, sameConversation: Bool
+  ) -> String? {
+    guard putsTextBack(reason, sameConversation: sameConversation) else { return nil }
+    return typed ?? (reason == .composerHolds ? words : nil)
+  }
+
+  /// A refused send's text going back into the field of the chat `chatId`
+  /// (nil: a new chat): right after the refusal, or given back by the model
+  /// once the chat it was refused in turned out to be its own
+  /// (`TranscriptModel.onTextBack`). Flutter's composer keeps the draft and
+  /// takes an edit only for the chat it is bound to, which it may reach
+  /// after the page shows that chat, and names only once that chat's saved
+  /// draft is read. So the text goes in once both the field and the
+  /// composer hold that chat, only if its draft is empty (a saved draft
+  /// stays, and the text is dropped), and is held until the
+  /// composer's echo of the edit (`flutterRevision`) shows it taken; a
+  /// refused edit is put again. Never over anything typed since, and not at
+  /// all once another conversation shows.
+  public struct HeldText: Equatable, Sendable {
+    public var text: String
+    public var chatId: String?
+    /// The model's conversation when it was given back.
+    public var conversation: Int
+
+    public enum Now: Equatable, Sendable {
+      case wait
+      case put(String)
+      case drop
+      case taken
+    }
+
+    /// The page's edit that carried it to Flutter, until Flutter answers.
+    public var sentAt: Int?
+
+    public init(text: String, chatId: String?, conversation: Int) {
+      self.text = text
+      self.chatId = chatId
+      self.conversation = conversation
+    }
+
+    public func now(
+      shownChat: String?, flutterChat: String?, flutterRead: ChatPageFacts.DraftRead,
+      flutterDraft: String, flutterRevision: Int,
+      pageRevision: Int, conversation shown: Int, field: String
+    ) -> Now {
+      guard shown == conversation else { return .drop }
+      if let sentAt {
+        // The person edited since it was put (cleared it, or sent it): the
+        // field is theirs, and the text is not put a second time.
+        guard pageRevision == sentAt else { return .drop }
+        guard flutterRevision >= sentAt else { return .wait }
+        if flutterChat == chatId, flutterDraft == text { return .taken }
+      }
+      // Flutter's composer names a chat only once its saved draft is read.
+      // Only into a draft that was read: a read that failed may hide a
+      // stored draft, so the text waits for one that succeeds.
+      guard shownChat == chatId, flutterChat == chatId, flutterRead == .read else { return .wait }
+      // Into an empty draft only: the field holds nothing, or this text
+      // still from a put Flutter refused.
+      let empty = { (draft: String) in draft.isEmpty || draft == text }
+      return empty(flutterDraft) && empty(field) ? .put(text) : .drop
+    }
+  }
+}
+
+/// A send refused while the chat that opened meanwhile could not be read,
+/// so whose chat it is cannot be told yet: the model holds its question and
+/// text aside, and gives the text back (`TranscriptModel.onTextBack`) only
+/// once that chat reads as the send's own, or a new chat shows again.
+public struct RefusalHeldAside: Error {
+  /// What the services said.
+  public let refusal: Error
+
+  public init(_ refusal: Error) { self.refusal = refusal }
+}
+
+/// The composer field's height for its text.
+public enum ComposerLayout {
+  /// The pill's least height (T3 Code's radius 27, twice).
+  public static let pillHeight = 54.0
+  /// The field's gap to the pill above and below.
+  public static let fieldGap = 7.0
+
+  /// `fits` is the text's own height. At least one line, and never less
+  /// than fills the pill between its gaps; at most `maxLines`, past which
+  /// the field scrolls.
+  public static func fieldHeight(
+    fits: Double, lineHeight: Double, insets: Double, maxLines: Double
+  ) -> (height: Double, scrolls: Bool) {
+    let most = (lineHeight * maxLines + insets).rounded(.up)
+    let least = max((lineHeight + insets).rounded(.up), pillHeight - 2 * fieldGap)
+    return (min(max(fits, least), most), fits > most)
+  }
+}

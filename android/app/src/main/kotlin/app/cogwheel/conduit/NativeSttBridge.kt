@@ -1,33 +1,34 @@
 package app.cogwheel.conduit
 
+import android.content.Context
 import android.content.Intent
+import android.media.AudioFormat
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.system.ErrnoException
+import android.system.OsConstants
 import android.speech.RecognitionListener
 import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer as AndroidSpeechRecognizer
 import android.util.Log
-import com.google.mlkit.genai.common.DownloadStatus
-import com.google.mlkit.genai.common.FeatureStatus
-import com.google.mlkit.genai.common.audio.AudioSource
-import com.google.mlkit.genai.speechrecognition.SpeechRecognition
-import com.google.mlkit.genai.speechrecognition.SpeechRecognizer as MlKitSpeechRecognizer
-import com.google.mlkit.genai.speechrecognition.SpeechRecognizerOptions
-import com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse
-import com.google.mlkit.genai.speechrecognition.speechRecognizerOptions
-import com.google.mlkit.genai.speechrecognition.speechRecognizerRequest
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.Locale
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -35,13 +36,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.isActive
 
-class NativeSttBridge(private val activity: MainActivity) : MethodChannel.MethodCallHandler,
+class NativeSttBridge internal constructor(
+    private val activity: MainActivity,
+    // Tests supply a pipe whose recognizer never reads.
+    private val createPcmPipe: () -> NativePcmPipe = { NativePcmPipe.create() },
+) : MethodChannel.MethodCallHandler,
     EventChannel.StreamHandler {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var eventSink: EventChannel.EventSink? = null
     @Volatile
-    private var activeMlKitRecognizer: MlKitSpeechRecognizer? = null
+    private var activeMlKitRecognizer: OnDeviceRecognizer? = null
     private var activePlatformRecognizer: AndroidSpeechRecognizer? = null
     private var recognitionJob: kotlinx.coroutines.Job? = null
     private var platformRestartJob: kotlinx.coroutines.Job? = null
@@ -55,6 +62,14 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
     private val platformFailedLocaleIds = mutableSetOf<String?>()
     private var platformEngineName = "android_speech"
     private var platformCommittedText = ""
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pcmSource: NativeDictationAudioSource? = null
+    private var pcmGeneration: Int? = null
+    // Platform recognizers, by whether they run on the device, that left a
+    // call's microphone unread. They listen through their own from then on.
+    private val platformRecognizersIgnoringAudio = mutableSetOf<Boolean>()
+    private var pendingStarts = 0
+    private var recordingTranscriptionId: String? = null
     @Volatile
     private var recognitionGeneration = 0
 
@@ -90,14 +105,40 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
                 val emitPartialResults = call.argument<Boolean>("emitPartialResults") ?: true
                 val accumulateResults = call.argument<Boolean>("accumulateResults") ?: true
                 val allowOnlineFallback = call.argument<Boolean>("allowOnlineFallback") ?: true
+                val emitAudio = call.argument<Boolean>("emitAudio") ?: false
+                // Dart preserves the session for a voice call, whose
+                // coordinator owns the audio mode and route.
+                val voiceCall = call.argument<Boolean>("preserveAudioSession") ?: false
                 scope.launch {
-                    start(
+                    pendingStarts += 1
+                    try { start(
                         localeId,
                         emitPartialResults,
                         accumulateResults,
                         allowOnlineFallback,
+                        emitAudio,
+                        voiceCall,
                         result
-                    )
+                    ) } finally { pendingStarts -= 1 }
+                }
+            }
+            "transcribeRecording" -> {
+                val pcm = call.argument<ByteArray>("pcm")
+                val id = call.argument<String>("requestId")
+                if (pcm == null || pcm.isEmpty() || pcm.size % 2 != 0 || pcm.size > 32000 * 600 || id == null) {
+                    result.error("INVALID_AUDIO", "Invalid recording audio", null)
+                } else {
+                    transcribeRecording(pcm, call.argument<String>("localeId"), id, result)
+                }
+            }
+            "cancelRecordingTranscription" -> {
+                val id = call.argument<String>("requestId")
+                scope.launch {
+                    if (id != null && recordingTranscriptionId == id) {
+                        recognitionGeneration += 1
+                        stopInternal(emitDone = false, awaitCompletion = false)
+                    }
+                    result.success(null)
                 }
             }
             "stop" -> {
@@ -154,12 +195,15 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
     }
 
     private suspend fun checkMlKitAvailability(localeId: String?): Map<String, Any?> {
+        if (!OnDeviceSpeechEngine.isIncluded) {
+            return unavailable("On-device speech recognition is not included in this build")
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             return unavailable("Android 12/API 31 is required for ML Kit microphone input")
         }
 
         return withContext(Dispatchers.IO) {
-            val advanced = createRecognizer(localeId, SpeechRecognizerOptions.Mode.MODE_ADVANCED)
+            val advanced = createRecognizer(localeId, OnDeviceMode.ADVANCED)
             try {
                 val advancedStatus = advanced.checkStatus()
                 if (isUsableStatus(advancedStatus)) {
@@ -171,7 +215,7 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
                 advanced.close()
             }
 
-            val basic = createRecognizer(localeId, SpeechRecognizerOptions.Mode.MODE_BASIC)
+            val basic = createRecognizer(localeId, OnDeviceMode.BASIC)
             try {
                 val basicStatus = basic.checkStatus()
                 if (isUsableStatus(basicStatus)) {
@@ -192,8 +236,15 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
         emitPartialResults: Boolean,
         accumulateResults: Boolean,
         allowOnlineFallback: Boolean,
+        emitAudio: Boolean,
+        voiceCall: Boolean,
         result: MethodChannel.Result
     ) {
+        // A call listens through its own echo-cancelled microphone, which
+        // recognizers only take as an input from Android 13 (ML Kit, which
+        // needs Android 12, always takes it). A call that keeps no recording
+        // lets the recognizer leave that audio unread.
+        val ownMicrophone = emitAudio || voiceCall
         val generation = recognitionGeneration + 1
         recognitionGeneration = generation
         stopInternal(emitDone = false, awaitCompletion = false)
@@ -226,6 +277,36 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
         if (prepared == null) {
             if (platformRecognizerAvailable(allowOnlineFallback)) {
                 try {
+                    val onDevice = usesSystemOnDeviceRecognizer(allowOnlineFallback)
+                    val ignoresAudio = onDevice in platformRecognizersIgnoringAudio
+                    val takesAudio = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    if (takesAudio && (emitAudio || (voiceCall && !ignoresAudio))) {
+                        val source = createPcmSource(
+                            generation,
+                            voiceCall,
+                            emitAudio,
+                            onUnread = if (emitAudio) null else {
+                                { platformRecognizerLeftAudioUnread(generation, onDevice) }
+                            },
+                        )
+                        if (!isCurrentGeneration(generation)) {
+                            source.stop()
+                            source.closeDescriptor()
+                            result.success(unavailable("Speech recognition start was cancelled"))
+                            return
+                        }
+                        pcmSource = source
+                        pcmGeneration = generation
+                    } else if (voiceCall) {
+                        Log.i(
+                            TAG,
+                            if (takesAudio) {
+                                "Call microphone: the recognizer's own, since it left the call microphone unread"
+                            } else {
+                                "Call microphone: the recognizer's own, which takes no audio input before Android 13"
+                            },
+                        )
+                    }
                     startPlatformRecognizer(
                         localeId,
                         emitPartialResults,
@@ -233,13 +314,17 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
                         allowOnlineFallback,
                         languageSwitch
                     )
+                    pcmSource?.start(scope)
                     val engineName = if (usePlatformLanguageSwitch) {
                         "android_speech_auto"
                     } else {
                         "android_speech"
                     }
-                    result.success(available(engineName))
+                    result.success(
+                        available(engineName) + ("audioRecoverySupported" to (emitAudio && pcmSource != null))
+                    )
                 } catch (error: Throwable) {
+                    retirePcmSource(pcmSource)
                     Log.w(TAG, "Android speech recognition startup failed", error)
                     languageSwitch?.recognizer?.takeIf { it !== activePlatformRecognizer }
                         ?.let { runCatching { it.destroy() } }
@@ -255,19 +340,45 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
         }
 
         val (recognizer, engineName) = prepared
+        val source = try {
+            if (ownMicrophone) {
+                createPcmSource(
+                    generation,
+                    voiceCall,
+                    emitAudio,
+                    // ML Kit reads its input in this process, so a gap is
+                    // only a pause: audio is dropped until it reads again.
+                    onUnread = if (emitAudio) null else {
+                        { Log.w(TAG, "ML Kit left the call microphone unread for a second; dropping audio until it reads") }
+                    },
+                )
+            } else {
+                null
+            }
+        } catch (error: Exception) {
+            recognizer.close()
+            result.success(unavailable("Unable to preserve microphone audio"))
+            return
+        }
+        if (!isCurrentGeneration(generation)) {
+            retirePcmSource(source)
+            recognizer.close()
+            result.success(unavailable("Speech recognition start was cancelled"))
+            return
+        }
+        pcmSource = source
+        pcmGeneration = if (source == null) null else generation
         activeMlKitRecognizer = recognizer
         emitStatus("listening", engineName)
         recognitionJob = scope.launch(Dispatchers.IO) {
             var committedText = ""
             var doneEmitted = false
             try {
-                val request = speechRecognizerRequest {
-                    audioSource = AudioSource.fromMic()
-                }
-                recognizer.startRecognition(request).collect { response ->
+                source?.start(scope)
+                recognizer.startRecognition(source?.descriptor).collect { response ->
                     if (!isCurrentGeneration(generation)) return@collect
                     when (response) {
-                        is SpeechRecognizerResponse.PartialTextResponse -> {
+                        is OnDeviceSpeechEvent.Partial -> {
                             if (emitPartialResults) {
                                 val text = if (accumulateResults) {
                                     mergeText(committedText, response.text)
@@ -277,7 +388,7 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
                                 emitResult(text, false, engineName)
                             }
                         }
-                        is SpeechRecognizerResponse.FinalTextResponse -> {
+                        is OnDeviceSpeechEvent.Final -> {
                             val text = if (accumulateResults) {
                                 committedText = mergeText(committedText, response.text)
                                 committedText
@@ -286,14 +397,14 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
                             }
                             emitResult(text, true, engineName)
                         }
-                        is SpeechRecognizerResponse.ErrorResponse -> {
+                        is OnDeviceSpeechEvent.Error -> {
                             emitError(
-                                "MLKIT_ERROR_${response.e.errorCode}",
-                                response.e.message ?: "ML Kit speech recognition failed",
+                                "MLKIT_ERROR_${response.code}",
+                                response.message ?: "ML Kit speech recognition failed",
                                 engineName
                             )
                         }
-                        is SpeechRecognizerResponse.CompletedResponse -> {
+                        is OnDeviceSpeechEvent.Completed -> {
                             doneEmitted = true
                             emitDone(engineName)
                         }
@@ -307,56 +418,155 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
             } catch (error: Throwable) {
                 emitError("MLKIT_ERROR", error.message ?: error.toString(), engineName)
             } finally {
+                retirePcmSource(source)
                 if (activeMlKitRecognizer === recognizer) {
                     activeMlKitRecognizer = null
                     runCatching { recognizer.close() }
                 }
             }
         }
-        result.success(available(engineName))
+        result.success(available(engineName) + ("audioRecoverySupported" to (emitAudio && source != null)))
     }
 
+    /** Prefers advanced recognition; only a current generation receives ownership. */
     private suspend fun prepareRecognizer(
         localeId: String?,
         generation: Int
-    ): Pair<MlKitSpeechRecognizer, String>? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+    ): Pair<OnDeviceRecognizer, String>? {
+        if (!OnDeviceSpeechEngine.isIncluded || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             return null
         }
 
-        val advanced = createRecognizer(localeId, SpeechRecognizerOptions.Mode.MODE_ADVANCED)
-        if (!isCurrentGeneration(generation)) {
-            advanced.close()
-            return null
+        suspend fun prepare(mode: OnDeviceMode, engine: String): Pair<OnDeviceRecognizer, String>? {
+            if (!isCurrentGeneration(generation)) return null
+            val recognizer = createRecognizer(localeId, mode)
+            var transferred = false
+            try {
+                if (ensureReady(recognizer, engine, generation)) {
+                    transferred = true
+                    return recognizer to engine
+                }
+                return null
+            } finally {
+                if (!transferred) recognizer.close()
+            }
         }
-        if (ensureReady(advanced, "mlkit_advanced", generation)) {
-            return advanced to "mlkit_advanced"
-        }
-        advanced.close()
-
-        val basic = createRecognizer(localeId, SpeechRecognizerOptions.Mode.MODE_BASIC)
-        if (!isCurrentGeneration(generation)) {
-            basic.close()
-            return null
-        }
-        if (ensureReady(basic, "mlkit_basic", generation)) {
-            return basic to "mlkit_basic"
-        }
-        basic.close()
-        return null
+        return prepare(OnDeviceMode.ADVANCED, "mlkit_advanced")
+            ?: prepare(OnDeviceMode.BASIC, "mlkit_basic")
     }
 
-    private fun createRecognizer(localeId: String?, mode: Int): MlKitSpeechRecognizer {
-        val locale = parseLocale(localeId)
-        val options = speechRecognizerOptions {
-            this.locale = locale
-            preferredMode = mode
+    /** Transcribes validated PCM exclusively, with a duration-based deadline and one reply. */
+    private fun transcribeRecording(pcm: ByteArray, localeId: String?, id: String, result: MethodChannel.Result) {
+        if (pendingStarts > 0 || recordingTranscriptionId != null ||
+            activeMlKitRecognizer != null || activePlatformRecognizer != null || recognitionJob?.isActive == true) {
+            result.error("BUSY", "Speech recognition is already in progress", null)
+            return
         }
-        return SpeechRecognition.getClient(options)
+        val generation = ++recognitionGeneration
+        recordingTranscriptionId = id
+        recognitionJob = scope.launch(Dispatchers.IO) {
+            var recognizer: OnDeviceRecognizer? = null
+            var registered = false
+            var answered = false
+            suspend fun answer(text: String? = null, error: String? = null) {
+                withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    if (!answered) {
+                        answered = true
+                        if (error == null) result.success(text)
+                        else result.error("TRANSCRIPTION_FAILED", error, null)
+                    }
+                }
+            }
+            try {
+                val prepared = prepareRecognizer(localeId, generation)
+                    ?: error("On-device transcription is unavailable for this device or language")
+                val client = prepared.first
+                recognizer = client
+                withContext(Dispatchers.Main.immediate) {
+                    if (!isCurrentGeneration(generation)) throw CancellationException()
+                    activeMlKitRecognizer = client
+                    registered = true
+                }
+                val text = withTimeout(pcm.size * 1000L / 32000 + 30000L) {
+                    transcribePcm(client, pcm)
+                }
+                if (!isCurrentGeneration(generation)) throw CancellationException()
+                check(text.isNotBlank()) { "No speech was recognized" }
+                answer(text = text)
+            } catch (_: CancellationException) {
+                answer(error = "Recording transcription was cancelled")
+            } catch (_: Exception) {
+                answer(error = "On-device recording transcription failed")
+            } finally {
+                val ownsClient = withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    if (recordingTranscriptionId == id) recordingTranscriptionId = null
+                    if (recognizer != null && activeMlKitRecognizer === recognizer) {
+                        activeMlKitRecognizer = null
+                        recognitionJob = null
+                        true
+                    } else !registered
+                }
+                if (ownsClient) runCatching { recognizer?.close() }
+            }
+        }
+    }
+
+    /** Feeds mono 16 kHz PCM16 through a paced nonblocking pipe, closing it on every exit.
+     * Recognition that ends before all input is submitted fails instead of returning partial text. */
+    private suspend fun transcribePcm(recognizer: OnDeviceRecognizer, pcm: ByteArray): String = coroutineScope {
+        val pipe = NativePcmPipe.create()
+        val submitted = CompletableDeferred<Unit>()
+        val writer = launch(Dispatchers.IO) {
+            try {
+                var offset = 0
+                while (offset < pcm.size) {
+                    val count = minOf(640, pcm.size - offset)
+                    try {
+                        val written = pipe.write(pcm, offset, count)
+                        offset += written
+                        delay(written * 1000L / 32000)
+                    } catch (error: ErrnoException) {
+                        if (error.errno != OsConstants.EAGAIN) throw error
+                        delay(10)
+                    }
+                }
+                submitted.complete(Unit)
+            } catch (error: Exception) {
+                if (isActive) throw error
+            } finally {
+                pipe.closeOutput()
+            }
+        }
+        try {
+            val segments = mutableListOf<String>()
+            recognizer.startRecognition(pipe.input).collect { response ->
+                when (response) {
+                    is OnDeviceSpeechEvent.Final -> segments.add(response.text.trim())
+                    is OnDeviceSpeechEvent.Error -> error("On-device transcription failed")
+                    else -> Unit
+                }
+            }
+            check(submitted.isCompleted) { "Recognition ended before the recording was consumed" }
+            segments.filter { it.isNotEmpty() }.joinToString(" ")
+        } finally {
+            withContext(NonCancellable) {
+                writer.cancel()
+                pipe.close()
+                writer.join()
+            }
+        }
+    }
+
+    private fun createRecognizer(localeId: String?, mode: OnDeviceMode): OnDeviceRecognizer {
+        return OnDeviceSpeechEngine.create(
+            activity.applicationContext,
+            parseLocale(localeId),
+            mode,
+        )
     }
 
     private suspend fun ensureReady(
-        recognizer: MlKitSpeechRecognizer,
+        recognizer: OnDeviceRecognizer,
         engineName: String,
         generation: Int
     ): Boolean {
@@ -364,8 +574,8 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
             return false
         }
         return when (val status = recognizer.checkStatus()) {
-            FeatureStatus.AVAILABLE -> true
-            FeatureStatus.DOWNLOADABLE, FeatureStatus.DOWNLOADING -> {
+            OnDeviceStatus.AVAILABLE -> true
+            OnDeviceStatus.DOWNLOADABLE, OnDeviceStatus.DOWNLOADING -> {
                 if (isCurrentGeneration(generation)) {
                     emitStatus("downloading", engineName)
                 }
@@ -378,27 +588,27 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
                                     throw CancellationException("Stale recognition generation")
                                 }
                                 when (downloadStatus) {
-                                    is DownloadStatus.DownloadStarted -> {
+                                    is OnDeviceDownload.Started -> {
                                         emitStatus("downloading", engineName)
                                     }
-                                    is DownloadStatus.DownloadCompleted -> {
+                                    is OnDeviceDownload.Completed -> {
                                         ready = true
                                         emitStatus("downloaded", engineName)
                                     }
-                                    is DownloadStatus.DownloadProgress -> {
+                                    is OnDeviceDownload.Progress -> {
                                         emit(
                                             mapOf(
                                                 "type" to "status",
                                                 "message" to "downloading",
                                                 "engine" to engineName,
-                                                "bytesDownloaded" to downloadStatus.totalBytesDownloaded
+                                                "bytesDownloaded" to downloadStatus.bytesDownloaded
                                             )
                                         )
                                     }
-                                    is DownloadStatus.DownloadFailed -> {
+                                    is OnDeviceDownload.Failed -> {
                                         emitError(
-                                            "MLKIT_DOWNLOAD_${downloadStatus.e.errorCode}",
-                                            downloadStatus.e.message ?: "ML Kit speech model download failed",
+                                            "MLKIT_DOWNLOAD_${downloadStatus.code}",
+                                            downloadStatus.message ?: "ML Kit speech model download failed",
                                             engineName
                                         )
                                     }
@@ -430,7 +640,7 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
                     }
                     throw error
                 }
-                ready || recognizer.checkStatus() == FeatureStatus.AVAILABLE
+                ready || recognizer.checkStatus() == OnDeviceStatus.AVAILABLE
             }
             else -> {
                 Log.i(TAG, "ML Kit STT $engineName status unavailable: $status")
@@ -505,7 +715,7 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
         return NativeSttLanguagePolicy.platformRecognizerAvailable(
             allowOnlineFallback = allowOnlineFallback,
             sdkInt = Build.VERSION.SDK_INT,
-            recognitionAvailable = AndroidSpeechRecognizer.isRecognitionAvailable(context),
+            recognitionAvailable = otherRecognizerInstalled(context),
             onDeviceRecognitionAvailable = systemOnDeviceRecognitionAvailable()
         )
     }
@@ -570,7 +780,14 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
         platformStopRequested = true
         platformRestartJob?.cancel()
         platformRestartJob = null
-        emitError("ANDROID_SPEECH_$error", platformSpeechErrorMessage(error), platformEngineName)
+        val powerManager =
+            activity.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val code = NativeSttLanguagePolicy.platformErrorCode(
+            error = error,
+            usesOnDeviceRecognizer = usesSystemOnDeviceRecognizer(platformAllowOnlineFallback),
+            isPowerSaveMode = powerManager?.isPowerSaveMode == true
+        )
+        emitError(code, platformSpeechErrorMessage(error), platformEngineName)
         emitDone(platformEngineName)
     }
 
@@ -668,6 +885,14 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, platformEmitPartialResults)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, !platformAllowOnlineFallback)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pcmSource?.let { source ->
+                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, source.descriptor)
+                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16000)
+                }
+            }
         }
     }
 
@@ -827,6 +1052,8 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
     }
 
     private suspend fun stopInternal(emitDone: Boolean, awaitCompletion: Boolean) {
+        val source = pcmSource
+        source?.stop()
         val platformRecognizer = activePlatformRecognizer
         activePlatformRecognizer = null
         platformStopRequested = true
@@ -860,8 +1087,92 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
         }
         recognitionJob = null
         recognizer?.close()
+        retirePcmSource(source)
         if (emitDone) {
             emitDone(if (platformRecognizer != null) "android_speech" else "mlkit")
+        }
+    }
+
+    /** Allocates off-main, gates delivery by generation, and retires cancelled allocations. */
+    private suspend fun createPcmSource(
+        generation: Int,
+        voiceCall: Boolean,
+        emitAudio: Boolean,
+        onUnread: (() -> Unit)?,
+    ): NativeDictationAudioSource {
+        var allocated: NativeDictationAudioSource? = null
+        try {
+            return withContext(Dispatchers.IO) {
+                NativeDictationAudioSource.create(
+                    voiceCall = voiceCall,
+                    onUnread = onUnread,
+                    createPipe = createPcmPipe,
+                    onAudio = if (!emitAudio) null else { bytes ->
+                        mainHandler.post {
+                            if (pcmGeneration == generation) {
+                                eventSink?.success(mapOf("type" to "audio", "pcm" to bytes))
+                            }
+                        }
+                    },
+                    onFailure = {
+                        scope.launch {
+                            if (pcmGeneration == generation) {
+                                pcmSource?.stop()
+                                if (pcmGeneration == generation) {
+                                    emitError("AUDIO_PRESERVATION_FAILED", "Unable to preserve dictation audio", "android_audio")
+                                }
+                            }
+                        }
+                    },
+                ).also { allocated = it }
+            }
+        } catch (error: Throwable) {
+            // withContext can be cancelled after allocation but before delivery.
+            withContext(NonCancellable) {
+                allocated?.stop()
+                allocated?.closeDescriptor()
+            }
+            throw error
+        }
+    }
+
+    /**
+     * Android lets a recognition service ignore EXTRA_AUDIO_SOURCE and open
+     * its own microphone. When a call's pipe goes unread, the call stops
+     * recording: the request already running keeps the service's own
+     * microphone, every later request asks for it, and so does every later
+     * call to this kind of recognizer.
+     */
+    private fun platformRecognizerLeftAudioUnread(generation: Int, onDevice: Boolean) {
+        scope.launch {
+            val source = pcmSource
+            if (source == null || pcmGeneration != generation) return@launch
+            platformRecognizersIgnoringAudio += onDevice
+            Log.w(TAG, "Call microphone: the recognizer left it unread, so it listens through its own")
+            // The next request asks for the recognizer's own microphone even
+            // if it starts before the recorder has stopped.
+            pcmSource = null
+            pcmGeneration = null
+            retirePcmSource(source)
+        }
+    }
+
+    /** Stops without cancellation and drains admitted main-thread events before closing input. */
+    private suspend fun retirePcmSource(source: NativeDictationAudioSource?) {
+        if (source == null) return
+        withContext(NonCancellable) {
+            source.stop()
+            // Drain admitted PCM events before the stop reply detaches Dart.
+            suspendCoroutine<Unit> { continuation ->
+                mainHandler.post {
+                    if (pcmSource === source) {
+                        pcmSource = null
+                        pcmGeneration = null
+                    }
+                    source.closeDescriptor()
+                    continuation.resume(Unit)
+                }
+            }
         }
     }
 
@@ -914,10 +1225,10 @@ class NativeSttBridge(private val activity: MainActivity) : MethodChannel.Method
         return if (normalized == null) Locale.getDefault() else Locale.forLanguageTag(normalized)
     }
 
-    private fun isUsableStatus(status: Int): Boolean {
-        return status == FeatureStatus.AVAILABLE ||
-            status == FeatureStatus.DOWNLOADABLE ||
-            status == FeatureStatus.DOWNLOADING
+    private fun isUsableStatus(status: OnDeviceStatus): Boolean {
+        return status == OnDeviceStatus.AVAILABLE ||
+            status == OnDeviceStatus.DOWNLOADABLE ||
+            status == OnDeviceStatus.DOWNLOADING
     }
 
     private fun mergeText(committed: String, next: String): String {

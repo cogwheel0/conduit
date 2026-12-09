@@ -9,6 +9,7 @@ import 'package:conduit_core/services/openai_responses_codec.dart';
 import 'package:conduit_core/services/sse_frame_scanner.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/json_normalization.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
@@ -17,6 +18,7 @@ import 'package:conduit_core/features/direct_connections/models/openrouter_reaso
 import 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_http_client.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_reasoning_tags.dart';
 import 'package:conduit_core/features/direct_connections/services/openrouter_file_annotations.dart';
 
 const int _kMaxOpenRouterSources = 10;
@@ -39,6 +41,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     DirectDioFactory? dioFactory,
     DirectHttpClientPool? clientPool,
     this.closeClients = true,
+    this.streamFirstEventTimeout = kDirectStreamFirstEventTimeout,
     this.streamIdleTimeout = kDirectStreamIdleTimeout,
     this.streamMaxDuration = kDirectStreamMaxDuration,
     this.maxStreamBytes = kMaxDirectStreamBytes,
@@ -53,6 +56,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
        _clientPool = clientPool ?? DirectHttpClientPool(),
        _ownsClientPool = clientPool == null {
     validateDirectCompletionStreamLimits(
+      firstEventTimeout: streamFirstEventTimeout,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxBytes: maxStreamBytes,
@@ -83,6 +87,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
   final DirectHttpClientPool _clientPool;
   final bool _ownsClientPool;
   final bool closeClients;
+  final Duration streamFirstEventTimeout;
   final Duration streamIdleTimeout;
   final Duration streamMaxDuration;
   final int maxStreamBytes;
@@ -391,6 +396,8 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
           rejectUnsupportedDirectToolParameters(request.parameters);
           final responsesMode =
               profile.openAiApiMode == DirectOpenAiApiMode.responses;
+          final toolTurnOverResponses =
+              !responsesMode && _sendsToolTurnOverResponses(profile, request);
           final useOpenRouterImageApi =
               profile.supportsOpenRouterImageGeneration &&
               request.enableImageGeneration;
@@ -408,7 +415,13 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
               useResponsesApi: responsesMode,
             );
             transportCompletedCleanly = emitter.completedSuccessfully;
-          } else if (responsesMode) {
+          } else if (responsesMode || toolTurnOverResponses) {
+            if (toolTurnOverResponses) {
+              DebugLogger.info(
+                'chat-completions-tools-routed-to-responses',
+                scope: 'direct-connections/openai',
+              );
+            }
             await _runResponsesRounds(
               dio: dio,
               profile: profile,
@@ -436,7 +449,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
               data: requestBody,
               options: Options(
                 responseType: ResponseType.stream,
-                receiveTimeout: streamIdleTimeout,
+                receiveTimeout: streamFirstEventTimeout,
                 headers: {
                   'Accept': 'text/event-stream',
                   if (profile.isOpenRouter) 'X-OpenRouter-Metadata': 'enabled',
@@ -452,6 +465,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
             if (contentType.toLowerCase().contains('json')) {
               final payload = await decodeDirectJsonBody(
                 body,
+                firstEventTimeout: streamFirstEventTimeout,
                 idleTimeout: streamIdleTimeout,
                 maxDuration: streamMaxDuration,
                 maxTransferBytes: maxStreamBytes,
@@ -497,6 +511,9 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
                 'completion-failed',
                 scope: 'direct-connections/openai',
                 error: safeMessage,
+                data: <String, Object?>{
+                  'errorType': error.runtimeType.toString(),
+                },
               );
             }
           }
@@ -523,7 +540,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
       id: const Uuid().v4(),
       profileId: profile.id,
       remoteModelId: request.remoteModelId,
-      events: controller.stream,
+      events: splitInlineReasoningTags(controller.stream),
       cancelToken: cancelToken,
       done: settled.future,
     );
@@ -591,7 +608,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
       },
       options: Options(
         responseType: ResponseType.stream,
-        receiveTimeout: streamIdleTimeout,
+        receiveTimeout: streamFirstEventTimeout,
         headers: const <String, String>{'Accept': 'application/json'},
       ),
     );
@@ -606,6 +623,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     final payload = await decodeDirectJsonBody(
       responseBody,
       maxBytes: maxImageResponseBytes,
+      firstEventTimeout: streamFirstEventTimeout,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxTransferBytes: maxImageResponseBytes,
@@ -712,7 +730,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
             },
       options: Options(
         responseType: ResponseType.stream,
-        receiveTimeout: streamIdleTimeout,
+        receiveTimeout: streamFirstEventTimeout,
         headers: const <String, String>{'Accept': 'application/json'},
       ),
     );
@@ -723,6 +741,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     final payload = await decodeDirectJsonBody(
       body,
       maxBytes: _kMaxOpenRouterParentResponseBytes,
+      firstEventTimeout: streamFirstEventTimeout,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxTransferBytes: maxStreamBytes,
@@ -748,7 +767,9 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
           ? choices.first
           : null;
       final message = firstChoice is Map ? firstChoice['message'] : null;
-      final text = message is Map ? _completionText(message['content']) : null;
+      final text = message is Map
+          ? _extractContentParts(message['content']).content
+          : null;
       final usage = payload['usage'];
       return (
         text: text,
@@ -764,6 +785,8 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     await for (final raw in _parseBoundedSse(
       directStreamingResponseBytes(
         body,
+        firstEventTimeout: streamFirstEventTimeout,
+        answering: emitter.answeringFromHere(),
         idleTimeout: streamIdleTimeout,
         maxDuration: streamMaxDuration,
         maxBytes: maxStreamBytes,
@@ -807,7 +830,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
 
       final usage = payload['usage'];
       final normalized = _normalizeChatPayload(payload)..remove('usage');
-      final event = openai.ChatStreamEvent.fromJson(normalized);
+      final event = _decodeChatStreamEvent(normalized);
       final delta = event.firstChoice?.delta;
       if (delta != null) {
         final reasoning =
@@ -837,11 +860,12 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     final conversation = (requestBody['messages'] as List)
         .map((message) => Map<String, dynamic>.from(message as Map))
         .toList(growable: true);
-    var totalCalls = 0;
+    final guard = DirectToolLoopGuard();
     Map<String, dynamic>? combinedUsage;
 
-    for (var round = 0; round < kDirectMaxToolRounds; round++) {
+    while (true) {
       if (runCancelToken.isCancelled || cancelToken.isCancelled) return;
+      final finalAnswer = guard.mustAnswer;
       final roundCancelToken = CancelToken();
       unawaited(
         cancelToken.whenCancel.then<void>((error) {
@@ -853,10 +877,17 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
       final response = await dio.post<ResponseBody>(
         _completionEndpoint(profile),
         cancelToken: roundCancelToken,
-        data: <String, dynamic>{...requestBody, 'messages': conversation},
+        data: <String, dynamic>{
+          ...requestBody,
+          'messages': conversation,
+          // The final request keeps the tool definitions, which some providers
+          // require while history holds tool calls, but lets the model use
+          // none of them.
+          if (finalAnswer) 'tool_choice': 'none',
+        },
         options: Options(
           responseType: ResponseType.stream,
-          receiveTimeout: streamIdleTimeout,
+          receiveTimeout: streamFirstEventTimeout,
           headers: {
             'Accept': 'text/event-stream',
             if (profile.isOpenRouter) 'X-OpenRouter-Metadata': 'enabled',
@@ -879,7 +910,12 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
         combinedUsage,
         result.usage,
       );
-      if (result.calls.isEmpty) {
+      if (finalAnswer &&
+          result.calls.isNotEmpty &&
+          result.content.trim().isEmpty) {
+        throw const DirectProviderException(kDirectToolLoopNoAnswerMessage);
+      }
+      if (result.calls.isEmpty || finalAnswer) {
         if (!result.hasCompletion) {
           throw const FormatException(
             'OpenAI-compatible response has no usable completion content.',
@@ -889,21 +925,11 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
         emitter.done();
         return;
       }
-      totalCalls += result.calls.length;
-      if (totalCalls > kDirectMaxToolCalls) {
-        throw const DirectProviderException(
-          'The provider exceeded Conduit\'s tool-call limit.',
-        );
-      }
-      if (round + 1 >= kDirectMaxToolRounds) {
-        throw const DirectProviderException(
-          'The provider exceeded Conduit\'s tool round limit.',
-        );
-      }
       conversation.add(<String, dynamic>{
         'role': 'assistant',
-        'content': result.content,
-        if (result.reasoning != null) 'reasoning_content': result.reasoning,
+        'content': result.replayContent ?? result.content,
+        if (result.replayContent == null && result.reasoning != null)
+          'reasoning_content': result.reasoning,
         'tool_calls': [for (final call in result.calls) call.toJson()],
       });
       for (final call in result.calls) {
@@ -951,11 +977,17 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
           }
         }
         emitter.toolCompleted(call.id, call.name, arguments, toolResult);
+        guard.recordResult(isError: toolResult.isError);
         conversation.add(<String, dynamic>{
           'role': 'tool',
           'tool_call_id': call.id,
           'content': toolResult.text,
         });
+      }
+      guard.completeRound();
+      if (guard.mustAnswer) {
+        final last = conversation.last;
+        last['content'] = withDirectFinalAnswerNote(last['content'] as String);
       }
     }
   }
@@ -966,6 +998,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
   ) async {
     final payload = await decodeDirectJsonBody(
       body,
+      firstEventTimeout: streamFirstEventTimeout,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxTransferBytes: maxStreamBytes,
@@ -981,6 +1014,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     final calls = <int, _ChatToolCallBuilder>{};
     final content = StringBuffer();
     final reasoningContent = StringBuffer();
+    final replayContent = _ChatReplayContentBuilder();
     Map<String, dynamic>? usage;
     var hasCompletion = false;
     var sawDone = false;
@@ -989,6 +1023,8 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
       await for (final raw in _parseBoundedSse(
         directStreamingResponseBytes(
           body,
+          firstEventTimeout: streamFirstEventTimeout,
+          answering: emitter.answeringFromHere(),
           idleTimeout: streamIdleTimeout,
           maxDuration: streamMaxDuration,
           maxBytes: maxStreamBytes,
@@ -1022,22 +1058,34 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
             : null;
         final delta = choice is Map ? _stringMap(choice['delta']) : null;
         if (delta != null) {
-          final reasoning = _rawChatReasoning(delta);
-          if (reasoning != null) {
-            emitter.reasoning(reasoning);
-            reasoningContent.write(reasoning);
-            hasCompletion = hasCompletion || reasoning.trim().isNotEmpty;
+          final extracted = _extractContentParts(delta['content']);
+          final topLevelReasoning = _rawChatReasoning(delta);
+          if (topLevelReasoning != null) {
+            emitter.reasoning(topLevelReasoning);
+            reasoningContent.write(topLevelReasoning);
+            hasCompletion =
+                hasCompletion || topLevelReasoning.trim().isNotEmpty;
+          } else if (extracted.reasoning != null) {
+            emitter.reasoning(extracted.reasoning!);
+            hasCompletion =
+                hasCompletion || extracted.reasoning!.trim().isNotEmpty;
           }
-          final text = _completionText(delta['content']);
-          if (text != null) {
-            emitter.content(text);
-            content.write(text);
-            hasCompletion = hasCompletion || text.trim().isNotEmpty;
+          replayContent.addParts(
+            extracted.orderedParts,
+            includeThinking: topLevelReasoning == null,
+            coalesceThinking: true,
+          );
+          if (extracted.content != null) {
+            emitter.content(extracted.content!);
+            content.write(extracted.content!);
+            hasCompletion =
+                hasCompletion || extracted.content!.trim().isNotEmpty;
           }
           final refusal = _nonEmpty(delta['refusal']?.toString());
           if (refusal != null) {
             emitter.content(refusal);
             content.write(refusal);
+            replayContent.addText(refusal);
             hasCompletion = true;
           }
           _appendChatToolCallFragments(calls, delta['tool_calls']);
@@ -1059,11 +1107,13 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
         'The provider stream ended before its completion marker.',
       );
     }
+    final finishedCalls = _finishChatToolCalls(calls);
     final result = _ChatToolRound(
       content: content.toString(),
       reasoning: _nonEmpty(reasoningContent.toString()),
+      replayContent: finishedCalls.isEmpty ? null : replayContent.build(),
       usage: usage,
-      calls: _finishChatToolCalls(calls),
+      calls: finishedCalls,
       hasCompletion: hasCompletion,
     );
     return requiresTransportCancel ? result.withTransportCancel() : result;
@@ -1091,11 +1141,12 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
       throw const FormatException('Responses API input is invalid.');
     }
 
-    var totalCalls = 0;
+    final guard = DirectToolLoopGuard();
     final replayBudget = _ResponsesReplayBudget();
     Map<String, dynamic>? combinedUsage;
-    for (var round = 0; round < kDirectMaxToolRounds; round++) {
+    while (true) {
       if (runCancelToken.isCancelled || cancelToken.isCancelled) return;
+      final finalAnswer = guard.mustAnswer;
       emitter.beginResponsesRound();
       final roundCancelToken = CancelToken();
       unawaited(
@@ -1106,12 +1157,19 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
         }),
       );
       final response = await dio.post<ResponseBody>(
-        _completionEndpoint(profile),
+        // Also the endpoint for a Chat Completions profile's routed tool turn.
+        'responses',
         cancelToken: roundCancelToken,
-        data: <String, dynamic>{...requestBody, 'input': input},
+        data: <String, dynamic>{
+          ...requestBody,
+          'input': input,
+          // As for Chat Completions: keep the definitions the history refers
+          // to, but let the final request use none of them.
+          if (finalAnswer) 'tool_choice': 'none',
+        },
         options: Options(
           responseType: ResponseType.stream,
-          receiveTimeout: streamIdleTimeout,
+          receiveTimeout: streamFirstEventTimeout,
           headers: {
             'Accept': 'text/event-stream',
             if (profile.isOpenRouter) 'X-OpenRouter-Metadata': 'enabled',
@@ -1134,7 +1192,12 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
         combinedUsage,
         result.usage,
       );
-      if (result.calls.isEmpty) {
+      if (finalAnswer &&
+          result.calls.isNotEmpty &&
+          emitter.contentText.trim().isEmpty) {
+        throw const DirectProviderException(kDirectToolLoopNoAnswerMessage);
+      }
+      if (result.calls.isEmpty || finalAnswer) {
         if (!result.hasCompletion) {
           throw const FormatException(
             'Responses API response has no usable completion content.',
@@ -1147,17 +1210,6 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
       if (runtime == null) {
         throw const DirectProviderException(
           kDirectToolCallingUnsupportedMessage,
-        );
-      }
-      totalCalls += result.calls.length;
-      if (totalCalls > kDirectMaxToolCalls) {
-        throw const DirectProviderException(
-          'The provider exceeded Conduit\'s tool-call limit.',
-        );
-      }
-      if (round + 1 >= kDirectMaxToolRounds) {
-        throw const DirectProviderException(
-          'The provider exceeded Conduit\'s tool round limit.',
         );
       }
       for (final item in result.replayItems) {
@@ -1209,6 +1261,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
           }
         }
         emitter.toolCompleted(call.callId, call.name, arguments, toolResult);
+        guard.recordResult(isError: toolResult.isError);
         final output = <String, dynamic>{
           'type': 'function_call_output',
           'call_id': call.callId,
@@ -1216,6 +1269,11 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
         };
         replayBudget.add(output);
         input.add(output);
+      }
+      guard.completeRound();
+      if (guard.mustAnswer) {
+        final last = input.last;
+        last['output'] = withDirectFinalAnswerNote(last['output'] as String);
       }
     }
   }
@@ -1227,6 +1285,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
   ) async {
     final payload = await decodeDirectJsonBody(
       body,
+      firstEventTimeout: streamFirstEventTimeout,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxTransferBytes: maxStreamBytes,
@@ -1259,6 +1318,8 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
       await for (final raw in _parseBoundedSse(
         directStreamingResponseBytes(
           body,
+          firstEventTimeout: streamFirstEventTimeout,
+          answering: emitter.answeringFromHere(),
           idleTimeout: streamIdleTimeout,
           maxDuration: streamMaxDuration,
           maxBytes: maxStreamBytes,
@@ -1452,6 +1513,39 @@ bool _isValidOpenRouterImageBase64(String value) {
   return !paddingStarted || value.length % 4 == 0;
 }
 
+/// Usage fields that add up over the model calls of a reply.
+const _kSummedUsageKeys = <String>{
+  'input_tokens',
+  'output_tokens',
+  'total_tokens',
+  'cost',
+  'total_cost',
+  'input_cost',
+  'output_cost',
+  'prompt_cost',
+  'completion_cost',
+};
+
+/// Per-call breakdowns whose numbers add up key by key over a reply.
+const _kUsageDetailKeys = <String>{
+  'prompt_tokens_details',
+  'completion_tokens_details',
+  'input_tokens_details',
+  'output_tokens_details',
+};
+
+/// Merges the usage of one more model call into the reply's (tool rounds,
+/// the OpenRouter image pipeline), as Open WebUI's `merge_usage` does, so a
+/// reply over several calls reads the same from either backend.
+///
+/// The counts every provider shape maps to (`input_tokens`, `output_tokens`,
+/// `total_tokens`) and the costs add up over the calls. `prompt_tokens` and
+/// `completion_tokens` hold the last call's counts: each call resends the
+/// conversation, so their sum would count it again per round, and they are
+/// what the model's context window held when the reply ended. The provider's
+/// other fields, such as its timings, keep the last call's value, staying
+/// with the counts they were measured on. Unlike Open WebUI, a count no call
+/// reported is left out rather than set to zero.
 Map<String, dynamic>? _mergeOpenRouterPipelineUsage(
   Map<String, dynamic>? current,
   Object? incoming,
@@ -1459,17 +1553,88 @@ Map<String, dynamic>? _mergeOpenRouterPipelineUsage(
   if (incoming is! Map) return current;
   final next = incoming.cast<String, dynamic>();
   if (current == null) return Map<String, dynamic>.from(next);
-  final merged = Map<String, dynamic>.from(current);
-  for (final entry in next.entries) {
-    final previous = merged[entry.key];
-    if (previous is num && entry.value is num) {
-      merged[entry.key] = previous + (entry.value as num);
-    } else if (!merged.containsKey(entry.key)) {
-      merged[entry.key] = entry.value;
+  final previous = _withCanonicalUsageCounts(current);
+  final latest = _withCanonicalUsageCounts(next);
+  final merged = <String, dynamic>{...previous, ...latest};
+  for (final key in _kSummedUsageKeys) {
+    final before = previous[key];
+    final after = latest[key];
+    if (before is num || after is num) {
+      merged[key] = (before is num ? before : 0) + (after is num ? after : 0);
+    }
+  }
+  for (final key in _kUsageDetailKeys) {
+    final before = previous[key];
+    final after = latest[key];
+    if (before is Map || after is Map) {
+      merged[key] = _sumUsageDetails(
+        before is Map ? before.cast<String, dynamic>() : const {},
+        after is Map ? after.cast<String, dynamic>() : const {},
+      );
+    }
+  }
+  final prompt =
+      _usageCount(latest['prompt_tokens']) ??
+      _usageCount(latest['input_tokens']) ??
+      _usageCount(previous['prompt_tokens']);
+  final completion =
+      _usageCount(latest['completion_tokens']) ??
+      _usageCount(latest['output_tokens']) ??
+      _usageCount(previous['completion_tokens']);
+  if (prompt != null) merged['prompt_tokens'] = prompt;
+  if (completion != null) merged['completion_tokens'] = completion;
+  return merged;
+}
+
+/// [usage] with the counts every shape maps to, as Open WebUI's
+/// `normalize_usage` adds them: the prompt as `input_tokens`, the answer as
+/// `output_tokens` and their `total_tokens`, each only when some field gives
+/// it.
+Map<String, dynamic> _withCanonicalUsageCounts(Map<String, dynamic> usage) {
+  num? read(String key) => _usageCount(usage[key]);
+  final promptN = read('prompt_n');
+  final input =
+      read('input_tokens') ??
+      read('prompt_tokens') ??
+      read('prompt_eval_count') ??
+      (promptN == null ? null : promptN + (read('cache_n') ?? 0));
+  final output =
+      read('output_tokens') ??
+      read('completion_tokens') ??
+      read('eval_count') ??
+      read('predicted_n');
+  final total =
+      read('total_tokens') ??
+      (input != null && output != null ? input + output : null);
+  return {
+    ...usage,
+    'input_tokens': ?input,
+    'output_tokens': ?output,
+    'total_tokens': ?total,
+  };
+}
+
+Map<String, dynamic> _sumUsageDetails(
+  Map<String, dynamic> before,
+  Map<String, dynamic> after,
+) {
+  final merged = <String, dynamic>{...before, ...after};
+  for (final key in {...before.keys, ...after.keys}) {
+    final a = before[key];
+    final b = after[key];
+    if (a is Map || b is Map) {
+      merged[key] = _sumUsageDetails(
+        a is Map ? a.cast<String, dynamic>() : const {},
+        b is Map ? b.cast<String, dynamic>() : const {},
+      );
+    } else if (a is num || b is num) {
+      merged[key] = (a is num ? a : 0) + (b is num ? b : 0);
     }
   }
   return merged;
 }
+
+num? _usageCount(Object? value) => value is num ? value : null;
 
 Stream<openai.SseEvent> _parseBoundedSse(
   Stream<List<int>> bytes, {
@@ -1739,10 +1904,32 @@ Map<String, dynamic> _rawChatMessage(DirectChatMessage message) {
   };
 }
 
+/// Whether a Chat Completions turn goes over Responses instead. OpenAI's Chat
+/// Completions refuses `reasoning_effort` beside function tools for its newer
+/// reasoning models, except `none` (#1031), so an OpenAI turn with tools and
+/// any other effort is sent over Responses, which accepts the pair.
+bool _sendsToolTurnOverResponses(
+  DirectConnectionProfile profile,
+  DirectCompletionRequest request,
+) {
+  if (!profile.isOpenAiPlatform || request.tools == null) return false;
+  final effort = request.parameters['reasoning_effort'];
+  if (effort is! String) return false;
+  final normalized = effort.trim().toLowerCase();
+  return normalized.isNotEmpty && normalized != 'none';
+}
+
+/// The Responses request body. Every request resends the whole conversation
+/// and the tool loop's items rather than chaining by `previous_response_id`,
+/// so on the OpenAI platform it asks for nothing to be stored
+/// (`store: false`), as Chat Completions does by default. The tool loop then
+/// replays reasoning from its encrypted content rather than by id. Other
+/// Responses servers get the body they always did.
 Map<String, dynamic> _responsesRequestBody(
   DirectCompletionRequest request,
   DirectConnectionProfile profile,
 ) {
+  final stateless = profile.isOpenAiPlatform;
   final messages = requireSerializableDirectMessages(request.messages);
   if (messages.any((message) => message.annotations.isNotEmpty)) {
     throw const DirectProviderException(
@@ -1764,6 +1951,7 @@ Map<String, dynamic> _responsesRequestBody(
     input: openai.ResponseInput.items([
       for (final message in messages) _responseMessage(message),
     ]),
+    store: stateless ? false : null,
   );
   final input = core['input'];
   if (input is List && input.length == messages.length) {
@@ -1796,6 +1984,7 @@ Map<String, dynamic> _responsesRequestBody(
     ...request.parameters,
     ...core,
     'stream': true,
+    if (stateless) 'include': const ['reasoning.encrypted_content'],
   };
   final runtime = request.tools;
   if (runtime != null) {
@@ -1817,6 +2006,8 @@ Map<String, dynamic> _responsesRequestBody(
   if (profile.isOpenRouter) {
     _normalizeOpenRouterReasoning(body);
     _validateOpenRouterMiniMaxRequest(body);
+  } else {
+    _nestResponsesReasoningEffort(body);
   }
   if (!profile.isOpenRouter &&
       (request.enableWebSearch || request.enableImageGeneration)) {
@@ -1889,6 +2080,19 @@ void _validateOpenRouterMiniMaxRequest(Map<String, dynamic> body) {
   }
 }
 
+/// The Responses API takes the effort as `reasoning.effort`; the top-level
+/// `reasoning_effort` shorthand belongs to Chat Completions.
+void _nestResponsesReasoningEffort(Map<String, dynamic> body) {
+  final effort = body.remove('reasoning_effort');
+  if (effort == null) return;
+  final existing = body['reasoning'];
+  body['reasoning'] = <String, dynamic>{
+    if (existing is Map)
+      for (final entry in existing.entries) entry.key.toString(): entry.value,
+    'effort': effort,
+  };
+}
+
 void _normalizeOpenRouterReasoning(Map<String, dynamic> body) {
   final rawEffort = body.remove('reasoning_effort');
   final existing = body['reasoning'];
@@ -1946,8 +2150,10 @@ Iterable<DirectContentPart> _providerInputParts(DirectChatMessage message) {
 }
 
 Map<String, dynamic> _normalizeChatPayload(Map<String, dynamic> payload) {
-  final normalized = Map<String, dynamic>.from(payload);
-  final choices = payload['choices'];
+  // Compatible servers send unset optional fields as nulls (`"audio": null`
+  // in every delta), which openai_dart rejects.
+  final normalized = withoutNullJsonEntries(payload);
+  final choices = normalized['choices'];
   if (choices is! List) return normalized;
   normalized['choices'] = [
     for (final rawChoice in choices)
@@ -1964,12 +2170,28 @@ Map<String, dynamic> _normalizeChatChoice(Map<String, dynamic> choice) {
   final rawMessage = choice['message'] ?? choice['delta'];
   if (rawMessage is! Map) return normalized;
   final message = Map<String, dynamic>.from(rawMessage);
-  final reasoning = _completionText(
-    message['reasoning_content'] ?? message['reasoning'] ?? message['thinking'],
-  );
-  if (reasoning != null) message['reasoning_content'] = reasoning;
-  final content = _completionText(message['content']);
-  if (content != null) message['content'] = content;
+  final extracted = _extractContentParts(message['content']);
+  final topLevelReasoning =
+      _completionText(message['reasoning_content']) ??
+      _completionText(message['reasoning']) ??
+      _completionText(message['thinking']);
+  final reasoning = topLevelReasoning ?? extracted.reasoning;
+  if (reasoning != null) {
+    message['reasoning_content'] = reasoning;
+  } else if (message['reasoning_content'] is! String) {
+    message.remove('reasoning_content');
+  }
+  if (message['reasoning'] is! String) {
+    message.remove('reasoning');
+  }
+  if (message['thinking'] is! String) {
+    message.remove('thinking');
+  }
+  if (extracted.content != null) {
+    message['content'] = extracted.content;
+  } else if (message['content'] is! String) {
+    message.remove('content');
+  }
   if (choice['delta'] is Map) {
     normalized['delta'] = message;
   } else {
@@ -2003,7 +2225,7 @@ void _emitChatPayload(Map<String, dynamic> payload, _DirectEmitter emitter) {
   }
   final usage = payload['usage'];
   final normalized = _normalizeChatPayload(payload)..remove('usage');
-  final completion = openai.ChatCompletion.fromJson(normalized);
+  final completion = _decodeChatCompletion(normalized);
   final message = completion.firstChoice?.message;
   final reasoning = message == null
       ? null
@@ -2125,12 +2347,22 @@ _ChatToolRound _chatToolRoundFromPayload(
     );
   }
   var hasCompletion = false;
-  final reasoning = _rawChatReasoning(message);
-  if (reasoning != null) {
-    emitter.reasoning(reasoning);
-    hasCompletion = reasoning.trim().isNotEmpty;
+  final extracted = _extractContentParts(message['content']);
+  final topLevelReasoning = _rawChatReasoning(message);
+  final replayContent = _ChatReplayContentBuilder();
+  if (topLevelReasoning != null) {
+    emitter.reasoning(topLevelReasoning);
+    hasCompletion = topLevelReasoning.trim().isNotEmpty;
+  } else if (extracted.reasoning != null) {
+    emitter.reasoning(extracted.reasoning!);
+    hasCompletion = extracted.reasoning!.trim().isNotEmpty;
   }
-  final content = _completionText(message['content']) ?? '';
+  replayContent.addParts(
+    extracted.orderedParts,
+    includeThinking: topLevelReasoning == null,
+    coalesceThinking: false,
+  );
+  final content = extracted.content ?? '';
   if (content.isNotEmpty) {
     emitter.content(content);
     hasCompletion = hasCompletion || content.trim().isNotEmpty;
@@ -2138,16 +2370,19 @@ _ChatToolRound _chatToolRoundFromPayload(
   final refusal = _nonEmpty(message['refusal']?.toString());
   if (refusal != null) {
     emitter.content(refusal);
+    replayContent.addText(refusal);
     hasCompletion = true;
   }
   final calls = <int, _ChatToolCallBuilder>{};
   _appendChatToolCallFragments(calls, message['tool_calls']);
+  final finishedCalls = _finishChatToolCalls(calls);
   final usage = payload['usage'];
   return _ChatToolRound(
     content: '$content${refusal ?? ''}',
-    reasoning: reasoning,
+    reasoning: topLevelReasoning,
+    replayContent: finishedCalls.isEmpty ? null : replayContent.build(),
     usage: usage is Map ? usage.cast<String, dynamic>() : null,
-    calls: _finishChatToolCalls(calls),
+    calls: finishedCalls,
     hasCompletion: hasCompletion,
   );
 }
@@ -2174,7 +2409,7 @@ void _appendChatToolCallFragments(
     final builder = calls.putIfAbsent(index, () {
       if (calls.length >= kDirectMaxToolCalls) {
         throw const DirectProviderException(
-          'The provider exceeded Conduit\'s tool-call limit.',
+          'The provider requested too many tool calls in one response.',
         );
       }
       return _ChatToolCallBuilder();
@@ -2287,6 +2522,7 @@ final class _ChatToolRound {
   const _ChatToolRound({
     required this.content,
     required this.reasoning,
+    required this.replayContent,
     required this.usage,
     required this.calls,
     required this.hasCompletion,
@@ -2295,6 +2531,7 @@ final class _ChatToolRound {
 
   final String content;
   final String? reasoning;
+  final List<Map<String, dynamic>>? replayContent;
   final Map<String, dynamic>? usage;
   final List<_ChatToolCall> calls;
   final bool hasCompletion;
@@ -2303,6 +2540,7 @@ final class _ChatToolRound {
   _ChatToolRound withTransportCancel() => _ChatToolRound(
     content: content,
     reasoning: reasoning,
+    replayContent: replayContent,
     usage: usage,
     calls: calls,
     hasCompletion: hasCompletion,
@@ -2427,7 +2665,7 @@ final class _ResponsesToolCallCollector {
     return _builders.putIfAbsent(outputIndex, () {
       if (_builders.length >= kDirectMaxToolCalls) {
         throw const DirectProviderException(
-          'The provider exceeded Conduit\'s tool-call limit.',
+          'The provider requested too many tool calls in one response.',
         );
       }
       return _ResponsesToolCallBuilder();
@@ -2743,6 +2981,199 @@ void _emitAuthoritativeSuffix({
   if (suffix.isNotEmpty) emit(suffix);
 }
 
+openai.ChatStreamEvent _decodeChatStreamEvent(Map<String, dynamic> json) {
+  try {
+    return openai.ChatStreamEvent.fromJson(json);
+  } catch (error) {
+    throw FormatException(
+      'Invalid OpenAI-compatible chat stream event.',
+      error,
+    );
+  }
+}
+
+openai.ChatCompletion _decodeChatCompletion(Map<String, dynamic> json) {
+  try {
+    return openai.ChatCompletion.fromJson(json);
+  } catch (error) {
+    throw FormatException('Invalid OpenAI-compatible chat completion.', error);
+  }
+}
+
+typedef _ExtractedContentParts = ({
+  String? content,
+  String? reasoning,
+  List<Object> orderedParts,
+});
+
+_ExtractedContentParts _extractContentParts(Object? value) {
+  if (value is String) {
+    final text = _nonEmpty(value);
+    return (
+      content: text,
+      reasoning: null,
+      orderedParts: text == null ? const <Object>[] : <Object>[text],
+    );
+  }
+  if (value is! Iterable) {
+    return (content: null, reasoning: null, orderedParts: const <Object>[]);
+  }
+  final contentBuffer = StringBuffer();
+  final reasoningBuffer = StringBuffer();
+  final orderedParts = <Object>[];
+  for (final part in value) {
+    if (part is! Map) continue;
+    final type = part['type']?.toString();
+    if (type == 'thinking' || part['thinking'] != null) {
+      orderedParts.add(normalizeJsonLikeMap(part));
+      final thinkingText =
+          _completionText(part['thinking']) ??
+          (type == 'thinking' ? _completionText(part['text']) : null);
+      if (thinkingText != null) reasoningBuffer.write(thinkingText);
+      continue;
+    }
+    final text = part['text'];
+    if (text is String && text.isNotEmpty) {
+      contentBuffer.write(text);
+      orderedParts.add(text);
+    }
+  }
+  return (
+    content: _nonEmpty(contentBuffer.toString()),
+    reasoning: _nonEmpty(reasoningBuffer.toString()),
+    orderedParts: orderedParts,
+  );
+}
+
+final class _ChatReplayContentBuilder {
+  final List<Object> _parts = <Object>[];
+  bool _hasThinkingChunks = false;
+
+  void addParts(
+    List<Object> parts, {
+    required bool includeThinking,
+    required bool coalesceThinking,
+  }) {
+    for (final part in parts) {
+      if (part is String) {
+        addText(part);
+      } else if (includeThinking && part is Map<String, dynamic>) {
+        _hasThinkingChunks = true;
+        if (coalesceThinking &&
+            _parts.isNotEmpty &&
+            _parts.last is _StreamedThinkingChunk &&
+            (_parts.last as _StreamedThinkingChunk).canMerge(part)) {
+          (_parts.last as _StreamedThinkingChunk).merge(part);
+        } else if (coalesceThinking) {
+          _parts.add(_StreamedThinkingChunk.fromChunk(part));
+        } else {
+          _parts.add(part);
+        }
+      }
+    }
+  }
+
+  void addText(String text) {
+    if (text.isEmpty) return;
+    if (_parts.isNotEmpty && _parts.last is StringBuffer) {
+      (_parts.last as StringBuffer).write(text);
+    } else {
+      _parts.add(StringBuffer(text));
+    }
+  }
+
+  List<Map<String, dynamic>>? build() {
+    if (!_hasThinkingChunks) return null;
+    return <Map<String, dynamic>>[
+      for (final part in _parts)
+        if (part is _StreamedThinkingChunk)
+          part.toJson()
+        else if (part is Map<String, dynamic>)
+          part
+        else if (part is StringBuffer)
+          <String, dynamic>{'type': 'text', 'text': part.toString()},
+    ];
+  }
+}
+
+final class _StreamedThinkingChunk {
+  _StreamedThinkingChunk._({required this.template, required this.items});
+
+  factory _StreamedThinkingChunk.fromChunk(Map<String, dynamic> chunk) {
+    final thinking = chunk['thinking'];
+    if (thinking is! List) {
+      return _StreamedThinkingChunk._(template: chunk, items: null);
+    }
+    final items = <Object?>[];
+    for (final item in thinking) {
+      if (_isPlainTextChunk(item)) {
+        final text = (item as Map)['text'] as String;
+        if (items.isNotEmpty && items.last is StringBuffer) {
+          (items.last as StringBuffer).write(text);
+        } else {
+          items.add(StringBuffer(text));
+        }
+      } else {
+        items.add(item);
+      }
+    }
+    return _StreamedThinkingChunk._(template: chunk, items: items);
+  }
+
+  final Map<String, dynamic> template;
+  final List<Object?>? items;
+
+  bool canMerge(Map<String, dynamic> incoming) {
+    if (items == null || incoming['thinking'] is! List) return false;
+    if (template['closed'] == true) return false;
+    if (template['type'] != incoming['type']) return false;
+    for (final key in {...template.keys, ...incoming.keys}) {
+      if (key == 'type' || key == 'thinking' || key == 'closed') continue;
+      if (template[key] != incoming[key]) return false;
+    }
+    return true;
+  }
+
+  void merge(Map<String, dynamic> incoming) {
+    final target = items!;
+    for (final item in incoming['thinking'] as List) {
+      if (_isPlainTextChunk(item)) {
+        final text = (item as Map)['text'] as String;
+        if (target.isNotEmpty && target.last is StringBuffer) {
+          (target.last as StringBuffer).write(text);
+        } else {
+          target.add(StringBuffer(text));
+        }
+      } else {
+        target.add(item);
+      }
+    }
+    if (incoming.containsKey('closed') && incoming['closed'] != null) {
+      template['closed'] = incoming['closed'];
+    }
+  }
+
+  Map<String, dynamic> toJson() {
+    if (items == null) return template;
+    return <String, dynamic>{
+      ...template,
+      'thinking': [
+        for (final item in items!)
+          if (item is StringBuffer)
+            <String, dynamic>{'type': 'text', 'text': item.toString()}
+          else
+            item,
+      ],
+    };
+  }
+}
+
+bool _isPlainTextChunk(Object? value) =>
+    value is Map &&
+    value.length == 2 &&
+    value['type'] == 'text' &&
+    value['text'] is String;
+
 String? _completionText(Object? value) {
   if (value is String) return _nonEmpty(value);
   if (value is! Iterable) return null;
@@ -2823,6 +3254,20 @@ final class _DirectEmitter {
     _responseReasoningSummaryOutputIndexes.clear();
   }
 
+  int _answerEvents = 0;
+
+  void _add(DirectStreamEvent event) {
+    if (directEventStartsAnswer(event)) _answerEvents++;
+    controller.add(event);
+  }
+
+  /// Whether the provider has answered since this call: a request's byte
+  /// reader asks it, so each request waits for its own first answer.
+  bool Function() answeringFromHere() {
+    final before = _answerEvents;
+    return () => _answerEvents > before;
+  }
+
   void protocolEvent() => budget.addEvent();
 
   void extensionWork() => budget.addWork(1);
@@ -2835,7 +3280,7 @@ final class _DirectEmitter {
       _hasNonWhitespaceCompletion = true;
       _responseRoundHasCompletion = true;
     }
-    controller.add(DirectContentDelta(value));
+    _add(DirectContentDelta(value));
   }
 
   void reasoning(String value) {
@@ -2881,12 +3326,12 @@ final class _DirectEmitter {
       _hasNonWhitespaceCompletion = true;
       _responseRoundHasCompletion = true;
     }
-    controller.add(DirectReasoningDelta(value));
+    _add(DirectReasoningDelta(value));
   }
 
   void usage(Map<String, dynamic> value) {
     if (!terminalSent && !controller.isClosed) {
-      controller.add(DirectUsageUpdate(value));
+      _add(DirectUsageUpdate(value));
     }
   }
 
@@ -2897,7 +3342,7 @@ final class _DirectEmitter {
     final encoded = jsonEncode(value);
     budget.add(encoded);
     _hasEmittedProviderMetadata = true;
-    controller.add(DirectProviderMetadataUpdate(value));
+    _add(DirectProviderMetadataUpdate(value));
   }
 
   void fileAnnotations(Iterable<Map<String, dynamic>> value) {
@@ -2915,7 +3360,7 @@ final class _DirectEmitter {
     }
     if (novel.isEmpty) return;
     budget.add(jsonEncode(novel));
-    controller.add(DirectFileAnnotationsUpdate(novel));
+    _add(DirectFileAnnotationsUpdate(novel));
   }
 
   void source({required String url, String? title, String? snippet}) {
@@ -2942,7 +3387,7 @@ final class _DirectEmitter {
       title: enrichedTitle,
       snippet: enrichedSnippet,
     );
-    controller.add(
+    _add(
       DirectSourceFound(
         url: normalizedUrl,
         title: enrichedTitle,
@@ -2958,15 +3403,13 @@ final class _DirectEmitter {
     // event budget here.
     budget.add(mediaType);
     _hasNonWhitespaceCompletion = true;
-    controller.add(
-      DirectGeneratedImage(dataUrl: dataUrl, mediaType: mediaType),
-    );
+    _add(DirectGeneratedImage(dataUrl: dataUrl, mediaType: mediaType));
   }
 
   void approvalRequested(DirectToolApprovalRequest request) {
     if (terminalSent || controller.isClosed) return;
     budget.add(jsonEncode(request.toMetadata('pending')));
-    controller.add(DirectMcpApprovalRequested(request));
+    _add(DirectMcpApprovalRequested(request));
   }
 
   void approvalResolved(
@@ -2977,17 +3420,13 @@ final class _DirectEmitter {
     budget.add(
       jsonEncode(request.toMetadata(directToolApprovalState(decision))),
     );
-    controller.add(
-      DirectMcpApprovalResolved(request: request, decision: decision),
-    );
+    _add(DirectMcpApprovalResolved(request: request, decision: decision));
   }
 
   void toolStarted(String id, String name, Map<String, dynamic> arguments) {
     if (terminalSent || controller.isClosed) return;
     budget.add(jsonEncode(arguments));
-    controller.add(
-      DirectToolCallStarted(id: id, name: name, arguments: arguments),
-    );
+    _add(DirectToolCallStarted(id: id, name: name, arguments: arguments));
   }
 
   void toolCompleted(
@@ -2998,7 +3437,7 @@ final class _DirectEmitter {
   ) {
     if (terminalSent || controller.isClosed) return;
     budget.add(result.text);
-    controller.add(
+    _add(
       DirectToolCallCompleted(
         id: id,
         name: name,
@@ -3014,7 +3453,7 @@ final class _DirectEmitter {
       completedSuccessfully = true;
       terminalSent = true;
       _onSuccessfulTerminal();
-      controller.add(const DirectStreamDone());
+      _add(const DirectStreamDone());
     }
   }
 
@@ -3038,6 +3477,6 @@ final class _DirectEmitter {
   void _emitError(String message, {int? statusCode}) {
     if (terminalSent || controller.isClosed) return;
     terminalSent = true;
-    controller.add(DirectStreamError(message, statusCode: statusCode));
+    _add(DirectStreamError(message, statusCode: statusCode));
   }
 }

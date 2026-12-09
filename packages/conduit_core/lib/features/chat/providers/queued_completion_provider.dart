@@ -14,14 +14,18 @@ import 'package:conduit_core/services/connectivity_service.dart';
 
 import 'package:conduit_core/sync/clock.dart';
 
+import 'package:conduit_core/sync/sync_api_client.dart' show kStaleParentError;
 import 'package:conduit_core/sync/sync_engine.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 
+import 'package:conduit_core/models/openwebui_chat_settings.dart';
+
 import 'chat_providers.dart'
     show chatMessagesProvider, conversationUsesOpenWebUiStorage;
+import 'reasoning_effort_provider.dart' show kAutomaticReasoningEffort;
 
 part 'queued_completion_provider.g.dart';
 
@@ -56,6 +60,10 @@ class QueuedCompletionInfo {
     required this.isOffline,
     this.lastError,
     this.nextAttemptAt,
+    this.frozenReasoningEffort,
+    this.frozenPickedReasoningEffort,
+    this.blockedBySeq,
+    this.parentGone = false,
   }) : _databaseOwner = databaseOwner,
        _ownership = null;
 
@@ -69,12 +77,20 @@ class QueuedCompletionInfo {
     required this.isOffline,
     this.lastError,
     this.nextAttemptAt,
+    this.frozenReasoningEffort,
+    this.frozenPickedReasoningEffort,
+    this.blockedBySeq,
+    this.parentGone = false,
   }) : _databaseOwner = ownership.session.database!,
        _ownership = ownership;
 
   final Object _databaseOwner;
   final _QueuedCompletionOwnership? _ownership;
   final int seq;
+
+  /// The earlier op of the same chat that holds this answer up, when that is
+  /// why it shows: a Retry re-arms it too, or the answer stays behind it.
+  final int? blockedBySeq;
   final String chatId;
   final String scopedChatId;
   final String assistantMessageId;
@@ -83,7 +99,27 @@ class QueuedCompletionInfo {
   final String? lastError;
   final int? nextAttemptAt;
 
+  /// The non-automatic `reasoning_effort` frozen in the op's settings
+  /// snapshot — the value a manual replay would still send even after the
+  /// picker and the chat override moved on. Null when the snapshot holds no
+  /// explicit effort (or only the automatic one, e.g. after a prior
+  /// without-effort recovery froze it).
+  final String? frozenReasoningEffort;
+
+  /// The picker's non-automatic value frozen in the snapshot: the only effort
+  /// a replay sends a model that does not advertise support (issue #611).
+  final String? frozenPickedReasoningEffort;
+
+  /// The server refused the request because the message it follows is no
+  /// longer in the chat: sent again it is refused again, so only Remove is
+  /// offered.
+  final bool parentGone;
+
   bool get isFailed => phase == QueuedCompletionPhase.failed;
+
+  /// Shown as failed: failed itself, or held up behind a request refused
+  /// for its gone parent, which is not sent again (only Remove is offered).
+  bool get showsFailed => isFailed || parentGone;
 
   bool _isCurrent(dynamic ref) {
     final ownership = _ownership;
@@ -108,7 +144,11 @@ class QueuedCompletionInfo {
           phase == other.phase &&
           isOffline == other.isOffline &&
           lastError == other.lastError &&
-          nextAttemptAt == other.nextAttemptAt;
+          nextAttemptAt == other.nextAttemptAt &&
+          frozenReasoningEffort == other.frozenReasoningEffort &&
+          frozenPickedReasoningEffort == other.frozenPickedReasoningEffort &&
+          blockedBySeq == other.blockedBySeq &&
+          parentGone == other.parentGone;
 
   @override
   int get hashCode => Object.hash(
@@ -122,6 +162,10 @@ class QueuedCompletionInfo {
     isOffline,
     lastError,
     nextAttemptAt,
+    frozenReasoningEffort,
+    frozenPickedReasoningEffort,
+    blockedBySeq,
+    parentGone,
   );
 }
 
@@ -217,54 +261,202 @@ Stream<Map<String, QueuedCompletionInfo>> queuedCompletionInfoByMessage(
     scopedChatId: scopedChatId,
   );
 
-  return db.outboxDao.watchQueuedCompletionsForChat(chatId).map((ops) {
+  return db.outboxDao.watchChatQueuesWithCompletions(chatId: chatId).map((ops) {
     final infos = <String, QueuedCompletionInfo>{};
-    for (final op in ops) {
-      final id = _assistantMessageIdFromPayload(op.payload);
-      if (id == null || infos.containsKey(id)) {
-        continue;
-      }
-
-      final phase = op.status == OutboxStatus.failed
-          ? QueuedCompletionPhase.failed
-          : QueuedCompletionPhase.pending;
-      final offline = op.lastError == 'offline' || !isOnline;
-
-      // Only surface a PENDING completion when it genuinely needs the user's
-      // attention — never for a transient auto-retry. A normal send (and
-      // especially the FIRST send of a session, which can race a cold
-      // network/socket connection) often fails once and is retried with a
-      // ~1s backoff; showing the retry/cancel banner for that single attempt
-      // makes it flash on screen. Surface a pending op only when:
-      //   • it is offline-deferred (queued until connectivity returns), or
-      //   • it has stalled across multiple attempts (the drainer has retried
-      //     it `>= _queuedCompletionStallAttempts` times without success).
-      // A `failed` (parked) op always surfaces for manual retry. This is
-      // independent of `isOnline`, which can be transiently not-online while
-      // connectivity is still resolving at startup.
-      if (phase == QueuedCompletionPhase.pending) {
-        final offlineDeferred = op.lastError == 'offline';
-        final stalled = op.attempts >= _queuedCompletionStallAttempts;
-        if (!offlineDeferred && !stalled) {
-          continue;
-        }
-      }
-
-      infos[id] = QueuedCompletionInfo._owned(
+    for (final (:op, :shown, :blocker) in _queuedCompletionDisplayEntries(
+      ops,
+      isOnline: isOnline,
+    )) {
+      if (infos.containsKey(shown.assistantMessageId)) continue;
+      infos[shown.assistantMessageId] = QueuedCompletionInfo._owned(
         ownership: ownership,
         seq: op.seq,
+        blockedBySeq: blocker?.seq,
         chatId: chatId,
         scopedChatId: scopedChatId,
-        assistantMessageId: id,
-        phase: phase,
-        isOffline: offline,
-        lastError: op.lastError,
+        assistantMessageId: shown.assistantMessageId,
+        phase: shown.phase,
+        isOffline: shown.isOffline,
+        lastError: shown.lastError,
         nextAttemptAt: op.nextAttemptAt,
+        frozenReasoningEffort: shown.frozenReasoningEffort,
+        frozenPickedReasoningEffort: shown.frozenPickedReasoningEffort,
+        parentGone: shown.parentGone,
       );
     }
     return Map<String, QueuedCompletionInfo>.unmodifiable(infos);
   });
 }
+
+/// What a queued request-completion [op] shows on its answer, or null when
+/// it shows nothing (yet).
+///
+/// A failed (parked) op always shows, for a manual retry. A pending one
+/// shows only when it genuinely needs the user's attention, never for a
+/// transient auto-retry: a normal send (especially the first of a session,
+/// which can race a cold connection) often fails once and is retried after
+/// about a second, and a banner for that one attempt flashes on screen. So
+/// a pending op shows when it is offline-deferred (queued until the
+/// connection returns), has stalled across [_queuedCompletionStallAttempts]
+/// attempts, or failed an attempt and the connection is gone since: the
+/// drainer tries nothing more until it is back. An op never tried shows
+/// nothing for [isOnline] alone, which can be briefly false while
+/// connectivity resolves at startup.
+///
+/// [blockedBy] is an earlier op of the same chat that is stuck the same way
+/// (see [queuedCompletionDisplaysOf]): a pending op behind it shows too, as
+/// waiting for what holds it up.
+QueuedCompletionDisplay? queuedCompletionDisplayOf(
+  OutboxOp op, {
+  required bool isOnline,
+  OutboxOp? blockedBy,
+}) {
+  final id = _assistantMessageIdFromPayload(op.payload);
+  if (id == null) return null;
+  final phase = op.status == OutboxStatus.failed
+      ? QueuedCompletionPhase.failed
+      : QueuedCompletionPhase.pending;
+  if (phase == QueuedCompletionPhase.pending &&
+      !_queuedOpIsStuck(op, isOnline: isOnline) &&
+      blockedBy == null) {
+    return null;
+  }
+  final frozen = phase == QueuedCompletionPhase.failed
+      ? _frozenReasoningEffortsFromPayload(op.payload)
+      : null;
+  final recorded = phase == QueuedCompletionPhase.pending
+      ? (op.lastError ?? blockedBy?.lastError)
+      : op.lastError;
+  final parentGone = recorded == kStaleParentError;
+  final lastError = parentGone ? null : recorded;
+  return QueuedCompletionDisplay(
+    assistantMessageId: id,
+    phase: phase,
+    parentGone: parentGone,
+    isOffline: lastError == 'offline' || !isOnline,
+    lastError: lastError,
+    frozenReasoningEffort: frozen?.chat ?? frozen?.picked,
+    frozenPickedReasoningEffort: frozen?.picked,
+  );
+}
+
+/// What each queued request-completion in [ops] shows, by its answer's
+/// message id; [ops] are the live outbox ops of one or more chats, seq
+/// ascending (`OutboxDao.watchChatQueuesWithCompletions`).
+///
+/// As [queuedCompletionDisplayOf], and more: a chat's ops run in order, so
+/// an answer whose request waits behind an earlier op of its chat (the
+/// chat's create or update, sent first) has not been tried itself, and on
+/// its own would never show. Once that op is offline-deferred, has stalled,
+/// or is parked, the answer is just as stuck, and shows as waiting.
+Map<String, QueuedCompletionDisplay> queuedCompletionDisplaysOf(
+  Iterable<OutboxOp> ops, {
+  required bool isOnline,
+}) {
+  final displays = <String, QueuedCompletionDisplay>{};
+  for (final (op: _, :shown, blocker: _) in _queuedCompletionDisplayEntries(
+    ops,
+    isOnline: isOnline,
+  )) {
+    displays.putIfAbsent(shown.assistantMessageId, () => shown);
+  }
+  return displays;
+}
+
+/// Each request-completion in [ops] that shows, with what it shows and the
+/// earlier op of its chat that holds it up, if any, in order
+/// ([queuedCompletionDisplaysOf]).
+Iterable<({OutboxOp op, QueuedCompletionDisplay shown, OutboxOp? blocker})>
+_queuedCompletionDisplayEntries(
+  Iterable<OutboxOp> ops, {
+  required bool isOnline,
+}) sync* {
+  final stuck = <String, OutboxOp>{};
+  for (final op in ops) {
+    final chatId = op.chatId;
+    final blocker = chatId == null ? null : stuck[chatId];
+    if (op.kind == OutboxKind.requestCompletion.name) {
+      final shown = queuedCompletionDisplayOf(
+        op,
+        isOnline: isOnline,
+        blockedBy: blocker,
+      );
+      if (shown != null) yield (op: op, shown: shown, blocker: blocker);
+    }
+    // Only the chat's own ops hold its answers up: a note or folder op that
+    // shares the id runs in its own domain.
+    final kind = OutboxKind.fromName(op.kind);
+    final chatDomain = kind != null && !kind.isFolderKind && !kind.isNoteKind;
+    if (chatId != null &&
+        chatDomain &&
+        !stuck.containsKey(chatId) &&
+        op.status != OutboxStatus.inFlight &&
+        ((op.status == OutboxStatus.failed &&
+                OutboxDao.parkedOpHoldsUpLaterOps(op.kind)) ||
+            _queuedOpIsStuck(op, isOnline: isOnline))) {
+      stuck[chatId] = op;
+    }
+  }
+}
+
+/// A pending op that genuinely waits: offline-deferred, stalled across
+/// [_queuedCompletionStallAttempts] attempts, or tried and failed with the
+/// connection gone since ([queuedCompletionDisplayOf]). One being sent right
+/// now is not waiting, whatever its history: Retry and Cancel only reach a
+/// pending op, so it is not shown as queued.
+bool _queuedOpIsStuck(OutboxOp op, {required bool isOnline}) =>
+    op.status == OutboxStatus.pending &&
+    (op.lastError == 'offline' ||
+        op.attempts >= _queuedCompletionStallAttempts ||
+        (!isOnline && op.attempts > 0));
+
+/// What one queued completion shows ([queuedCompletionDisplayOf]).
+final class QueuedCompletionDisplay {
+  const QueuedCompletionDisplay({
+    required this.assistantMessageId,
+    required this.phase,
+    required this.isOffline,
+    this.lastError,
+    this.frozenReasoningEffort,
+    this.frozenPickedReasoningEffort,
+    this.parentGone = false,
+  });
+
+  final String assistantMessageId;
+  final QueuedCompletionPhase phase;
+  final bool isOffline;
+  final String? lastError;
+
+  /// As [QueuedCompletionInfo.frozenReasoningEffort].
+  final String? frozenReasoningEffort;
+
+  /// As [QueuedCompletionInfo.frozenPickedReasoningEffort].
+  final String? frozenPickedReasoningEffort;
+
+  /// As [QueuedCompletionInfo.parentGone].
+  final bool parentGone;
+
+  bool get isFailed => phase == QueuedCompletionPhase.failed;
+
+  /// Shown as failed: failed itself, or held up behind a request refused
+  /// for its gone parent, which is not sent again (only Remove is offered).
+  bool get showsFailed => isFailed || parentGone;
+}
+
+/// A chat session scope's own queued-completion state and actions, so they
+/// follow the scope's conversation rather than the root's (see
+/// `chatSessionScopeOverrides`).
+List<Override> chatSessionScopedQueuedCompletionOverrides() => <Override>[
+  queuedCompletionInfoByMessageProvider.overrideWith(
+    queuedCompletionInfoByMessage,
+  ),
+  // A family with no overrides is mounted in the root, where it would read
+  // the root's map; the per-answer banner must read the scope's.
+  queuedCompletionInfoForMessageProvider.overrideWith(
+    queuedCompletionInfoForMessage,
+  ),
+  queuedCompletionActionsProvider.overrideWith(queuedCompletionActions),
+];
 
 /// Per-row compatibility selector backed by one chat-scoped Drift watcher.
 ///
@@ -305,6 +497,53 @@ class QueuedCompletionActions {
 
   Future<void> retry(QueuedCompletionInfo info) async {
     final db = _ref.read(appDatabaseProvider);
+    if (info.parentGone ||
+        db == null ||
+        !identical(info._databaseOwner, db) ||
+        !info._isCurrent(_ref)) {
+      return;
+    }
+
+    final result = await _runSessionAtomicMutation<bool>(
+      info: info,
+      database: db,
+      mutation: () async {
+        if (await _parentGone(db, info.seq)) return false;
+        await _rearm(db, info);
+        return true;
+      },
+      afterCommit: () async {
+        if (!info._isCurrent(_ref)) return;
+        await _ref.read(syncEngineProvider.notifier).drainNowForDatabase(db);
+      },
+    );
+    if (!result.committed) return;
+  }
+
+  /// Re-arms [info]'s request, and first the op that holds it up: neither
+  /// one refused, as stored now, for a gone parent (sent again it would be
+  /// refused again). Each re-arm touches the op only in the state it names.
+  Future<void> _rearm(AppDatabase db, QueuedCompletionInfo info) async {
+    final now = _ref.read(syncClockProvider).nowEpochSeconds();
+    if (info.blockedBySeq case final blocker?) {
+      if (await _parentGone(db, blocker)) return;
+      await db.outboxDao.requeueParked(blocker, nowEpochSeconds: now);
+      await db.outboxDao.retryPendingNow(blocker, nowEpochSeconds: now);
+    }
+    if (info.phase == QueuedCompletionPhase.failed) {
+      await db.outboxDao.requeueParked(info.seq, nowEpochSeconds: now);
+    } else {
+      await db.outboxDao.retryPendingNow(info.seq, nowEpochSeconds: now);
+    }
+  }
+
+  /// Manual retry without the frozen `reasoning_effort` (issue #779
+  /// recovery): freezes an explicit automatic into the queued completion's
+  /// settings snapshot before re-arming, so the replay can neither resend
+  /// the rejected value nor fall back to the admitted global default.
+  /// Plain [retry] replays the stored snapshot verbatim.
+  Future<void> retryWithoutReasoningEffort(QueuedCompletionInfo info) async {
+    final db = _ref.read(appDatabaseProvider);
     if (db == null ||
         !identical(info._databaseOwner, db) ||
         !info._isCurrent(_ref)) {
@@ -315,12 +554,13 @@ class QueuedCompletionActions {
       info: info,
       database: db,
       mutation: () async {
-        final now = _ref.read(syncClockProvider).nowEpochSeconds();
-        if (info.phase == QueuedCompletionPhase.failed) {
-          await db.outboxDao.requeueParked(info.seq, nowEpochSeconds: now);
-        } else {
-          await db.outboxDao.retryPendingNow(info.seq, nowEpochSeconds: now);
+        if (await _parentGone(db, info.seq)) return false;
+        if (!await db.outboxDao.freezeAutomaticReasoningEffortOnCompletion(
+          info.seq,
+        )) {
+          return false;
         }
+        await _rearm(db, info);
         return true;
       },
       afterCommit: () async {
@@ -330,6 +570,12 @@ class QueuedCompletionActions {
     );
     if (!result.committed) return;
   }
+
+  /// Whether request [seq] was refused, as stored now, because the message
+  /// it follows is gone: a [QueuedCompletionInfo] read before that refusal
+  /// still offers Retry, and sent again it would be refused again.
+  static Future<bool> _parentGone(AppDatabase db, int seq) async =>
+      (await db.outboxDao.opBySeq(seq))?.lastError == kStaleParentError;
 
   Future<int> cancel(QueuedCompletionInfo info) async {
     final db = _ref.read(appDatabaseProvider);
@@ -444,6 +690,39 @@ String? _assistantMessageIdFromPayload(String rawPayload) {
       final id = decoded['assistantMessageId'] as String;
       return id.isEmpty ? null : id;
     }
+  } catch (_) {}
+  return null;
+}
+
+/// The non-automatic `reasoning_effort` values frozen in the op's settings
+/// snapshot, [chat] saved on the chat and [picked] the picker's admitted one:
+/// what a manual replay can put on the wire whatever the picker and the chat
+/// hold now (issue #779). A default saved on the chat outranks the pick, so
+/// [picked] is null then too. Both are null after a without-effort recovery
+/// froze `automatic`.
+({String? chat, String? picked})? _frozenReasoningEffortsFromPayload(
+  String rawPayload,
+) {
+  String? explicit(Object? value) =>
+      value is String &&
+          value.trim().isNotEmpty &&
+          value.trim().toLowerCase() != kAutomaticReasoningEffort
+      ? value
+      : null;
+  try {
+    final decoded = jsonDecode(rawPayload);
+    if (decoded is! Map) return null;
+    final settings = OpenWebUiChatSettingsSnapshot.tryFromJson(
+      decoded['chatSettings'],
+    );
+    if (settings == null) return null;
+    final chat = explicit(settings.params[kChatParamReasoningEffort]);
+    final chatSavedDefault =
+        settings.params.containsKey(kChatParamReasoningEffort) && chat == null;
+    return (
+      chat: chat,
+      picked: chatSavedDefault ? null : explicit(settings.reasoningEffort),
+    );
   } catch (_) {}
   return null;
 }

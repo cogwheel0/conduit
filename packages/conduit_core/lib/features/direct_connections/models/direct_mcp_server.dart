@@ -1,8 +1,8 @@
 import 'dart:collection';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/utils/loopback_host.dart';
 
 enum DirectMcpAuthMode { none, bearer, oauth }
 
@@ -245,7 +245,10 @@ final class DirectMcpServer {
        rememberedApprovals = List.unmodifiable(rememberedApprovals);
 
   static const int currentSchemaVersion = 4;
-  static const Set<String> _reservedHeaders = {
+
+  /// Header names an MCP server's custom headers may not use: a provider's,
+  /// and the hop-by-hop ones the transport owns.
+  static const Set<String> reservedHeaderNames = {
     ...DirectConnectionProfile.reservedHeaderNames,
     'connection',
     'keep-alive',
@@ -348,7 +351,7 @@ final class DirectMcpServer {
           !DirectConnectionProfile.isValidCustomHeaderValue(entry.value)) {
         return 'A custom header is invalid.';
       }
-      if (_reservedHeaders.contains(normalizedName)) {
+      if (reservedHeaderNames.contains(normalizedName)) {
         return 'A reserved HTTP header cannot be customized.';
       }
     }
@@ -758,11 +761,8 @@ Uri? _validOAuthUri(String value) {
   return uri;
 }
 
-bool isDirectLoopbackHost(String host) {
-  final normalized = host.toLowerCase();
-  return normalized == 'localhost' ||
-      InternetAddress.tryParse(normalized)?.isLoopback == true;
-}
+/// Whether [host] is this device; the one rule Hermes connections use too.
+bool isDirectLoopbackHost(String host) => isLoopbackHost(host);
 
 String? directMcpOriginOf(String value) {
   final uri = Uri.tryParse(value.trim());

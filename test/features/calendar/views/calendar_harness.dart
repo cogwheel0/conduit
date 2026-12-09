@@ -6,6 +6,7 @@ import 'package:conduit/features/navigation/providers/conversation_selection_pro
 import 'package:conduit/features/workspace/widgets/workspace_access_grants.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
@@ -23,6 +24,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -473,6 +475,7 @@ Future<CalendarSession> pumpCalendar(
   String role = 'user',
   bool alwaysUse24HourFormat = false,
   void Function(CalendarWire wire)? configureWire,
+  List<Override> overrides = const [],
 }) async {
   tester.view
     ..physicalSize = const Size(800, 3200)
@@ -535,6 +538,7 @@ Future<CalendarSession> pumpCalendar(
 
   final container = ProviderContainer(
     overrides: [
+      ...overrides,
       // Advanced stays off: the calendar does not depend on it.
       appSettingsProvider.overrideWith(() => _Settings(const AppSettings())),
       apiServiceProvider.overrideWithValue(api),
@@ -592,11 +596,11 @@ Future<CalendarSession> pumpCalendar(
         routerConfig: router,
         localizationsDelegates: conduitLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
+        // As in the app, legacy-design widgets read its theme through this.
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(alwaysUse24HourFormat: alwaysUse24HourFormat),
-          child: child!,
+          data: MediaQuery.of(context)
+              .copyWith(alwaysUse24HourFormat: alwaysUse24HourFormat),
+          child: LegacyDesignCompatibility(child: child!),
         ),
       ),
     ),

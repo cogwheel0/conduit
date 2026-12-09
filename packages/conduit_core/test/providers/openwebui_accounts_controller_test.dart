@@ -9,6 +9,9 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
     show kDirectTransport;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/openwebui_direct_connection.dart';
+import 'package:conduit_core/features/direct_connections/providers/apple_pcc_providers.dart'
+    show appleOnDeviceOfferedProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -149,6 +152,15 @@ final class _EmptyHermes extends HermesConfigController {
   HermesConfig build() => const HermesConfig();
 }
 
+final class _UsableHermes extends HermesConfigController {
+  @override
+  HermesConfig build() => const HermesConfig(
+    enabled: true,
+    baseUrl: 'https://agent.example',
+    apiKey: 'key',
+  );
+}
+
 OpenWebUiAccountEntry _accountEntry(
   String id, {
   bool hasSession = true,
@@ -167,32 +179,98 @@ OpenWebUiAccountEntry _accountEntry(
   hasSession: hasSession,
 );
 
+/// The device's own Direct profiles, once [direct] resolves.
+final class _DeviceProfiles extends DirectConnectionProfilesController {
+  _DeviceProfiles(this.direct);
+
+  final Future<List<DirectConnectionProfile>> Function() direct;
+
+  @override
+  Future<List<DirectConnectionProfile>> build() => direct();
+}
+
+/// Direct profiles the signed-in account's server stores.
+final class _ServerStoredProfiles extends OpenWebUiDirectConnectionsController {
+  _ServerStoredProfiles(this.profiles);
+
+  final List<DirectConnectionProfile> profiles;
+
+  @override
+  Future<OpenWebUiDirectConnectionsSnapshot?> build() async =>
+      OpenWebUiDirectConnectionsSnapshot(
+        serverId: 'server',
+        accountId: 'user',
+        records: [
+          for (final (index, profile) in profiles.indexed)
+            OpenWebUiDirectConnectionRecord(
+              index: index,
+              profile: profile,
+              revision: 'r$index',
+              contentRevision: 'c$index',
+              rawConfig: const {},
+              authType: 'bearer',
+              compatibility: OpenWebUiDirectConnectionCompatibility.compatible,
+            ),
+        ],
+        ui: const {},
+        documentRevision: 'd',
+      );
+}
+
 /// Signs out of the only account, with Direct profiles still loading
-/// synchronously and resolving to [direct] once awaited.
+/// synchronously and the device's own resolving to [direct] once awaited.
+/// [serverStored] come from the account's server; [appleOnDevice] offers
+/// Apple's on-device model.
 Future<PreferredBackend> _signOutOfLastAccount(
   Future<List<DirectConnectionProfile>> Function() direct, {
   _LastAccountStorage? storage,
+  bool hermesUsable = false,
+  PreferredBackend? preferred,
+  FutureOr<void> Function(ProviderContainer container)? duringSignOut,
+  List<DirectConnectionProfile> serverStored = const [],
+  bool appleOnDevice = false,
+  void Function(ProviderContainer container)? onContainer,
 }) async {
   final accountStorage = storage ?? _LastAccountStorage();
-  final container = ProviderContainer(
+  late final ProviderContainer container;
+  container = ProviderContainer(
     overrides: [
       optimizedStorageServiceProvider.overrideWithValue(accountStorage),
       authStateManagerProvider.overrideWith(
-        () => _LastAccountAuth(accountStorage),
+        () => _LastAccountAuth(
+          accountStorage,
+          duringSignOut: duringSignOut == null
+              ? null
+              : () => duringSignOut(container),
+        ),
       ),
-      hermesConfigProvider.overrideWith(_EmptyHermes.new),
+      hermesConfigProvider.overrideWith(
+        hermesUsable ? _UsableHermes.new : _EmptyHermes.new,
+      ),
       openWebUiAccountsProvider.overrideWith((ref) async => const []),
       accountChangeReplyGuardProvider.overrideWithValue(() => false),
       effectiveDirectConnectionProfilesProvider.overrideWithValue(
         const AsyncLoading(),
       ),
-      effectiveDirectConnectionProfilesFutureProvider.overrideWith(
-        (ref) => direct(),
+      directConnectionProfilesProvider.overrideWith(
+        () => _DeviceProfiles(direct),
       ),
+      openWebUiDirectConnectionsAvailableProvider.overrideWithValue(
+        serverStored.isNotEmpty,
+      ),
+      openWebUiDirectConnectionsProvider.overrideWith(
+        () => _ServerStoredProfiles(serverStored),
+      ),
+      applePccPlatformSupportedProvider.overrideWithValue(appleOnDevice),
+      appleOnDeviceOfferedProvider.overrideWithValue(appleOnDevice),
     ],
   );
   addTearDown(container.dispose);
+  onContainer?.call(container);
 
+  if (preferred != null) {
+    await container.read(preferredBackendProvider.notifier).set(preferred);
+  }
   await container.read(openWebUiAccountsControllerProvider).signOut('a');
   return container.read(preferredBackendProvider);
 }
@@ -560,6 +638,159 @@ void main() {
       },
     );
 
+    // Hermes-only mode hides Direct, so a Hermes fallback left the Direct
+    // providers out of reach (#862).
+    test('usable Direct profiles come before Hermes', () async {
+      final profile = DirectConnectionProfile(
+        id: 'profile',
+        name: 'Provider',
+        adapterKey: kOpenAiCompatibleAdapterKey,
+        baseUrl: 'https://provider.example/v1',
+      );
+
+      check(
+        await _signOutOfLastAccount(() async => [profile], hermesUsable: true),
+      ).equals(PreferredBackend.direct);
+      // Apple's on-device model is the device's too.
+      check(
+        await _signOutOfLastAccount(
+          () async => const [],
+          hermesUsable: true,
+          appleOnDevice: true,
+        ),
+      ).equals(PreferredBackend.direct);
+    });
+
+    test('Direct profiles the account\'s server stores go with it', () async {
+      final serverStored = DirectConnectionProfile(
+        id: 'server-stored',
+        name: 'Provider',
+        adapterKey: kOpenAiCompatibleAdapterKey,
+        baseUrl: 'https://provider.example/v1',
+      );
+      PreferredBackend? whileSigningOut;
+
+      check(
+        await _signOutOfLastAccount(
+          () async => const [],
+          serverStored: [serverStored],
+          hermesUsable: true,
+          preferred: PreferredBackend.owui,
+          duringSignOut: (container) =>
+              whileSigningOut = container.read(preferredBackendProvider),
+        ),
+      ).equals(PreferredBackend.hermes);
+      check(whileSigningOut).equals(PreferredBackend.hermes);
+    });
+
+    test('Hermes takes over when no Direct profile is usable, before the '
+        'account goes', () async {
+      final disabled = DirectConnectionProfile(
+        id: 'profile',
+        name: 'Provider',
+        adapterKey: kOpenAiCompatibleAdapterKey,
+        baseUrl: 'https://provider.example/v1',
+        enabled: false,
+      );
+      // Routing reads again as soon as auth publishes the sign-out; Open
+      // WebUI still in charge then opens a sign-in for the account left.
+      PreferredBackend? whileSigningOut;
+
+      check(
+        await _signOutOfLastAccount(
+          () async => [disabled],
+          hermesUsable: true,
+          preferred: PreferredBackend.owui,
+          duringSignOut: (container) =>
+              whileSigningOut = container.read(preferredBackendProvider),
+        ),
+      ).equals(PreferredBackend.hermes);
+      check(whileSigningOut).equals(PreferredBackend.hermes);
+    });
+
+    test('Open WebUI stays in charge when the account is not left', () async {
+      final storage = _LastAccountStorage();
+      final failed = _signOutOfLastAccount(
+        () async => const [],
+        hermesUsable: true,
+        preferred: PreferredBackend.owui,
+        duringSignOut: (_) => throw StateError('storage'),
+      );
+      await check(failed).throws<StateError>();
+      check(
+        PreferencesStore.getString(PreferenceKeys.preferredBackend),
+      ).equals(PreferredBackend.owui.name);
+
+      // A sign-in makes another account active while the server is asked.
+      check(
+        await _signOutOfLastAccount(
+          () async => const [],
+          storage: storage,
+          hermesUsable: true,
+          preferred: PreferredBackend.owui,
+          duringSignOut: (_) => storage.active = 'c',
+        ),
+      ).equals(PreferredBackend.owui);
+
+      // A switch to LibreChat lands while the server is asked: its choice
+      // stands over the one put back.
+      late ProviderContainer switched;
+      await check(
+        _signOutOfLastAccount(
+          () async => const [],
+          hermesUsable: true,
+          preferred: PreferredBackend.owui,
+          onContainer: (created) => switched = created,
+          duringSignOut: (container) async {
+            await container
+                .read(preferredBackendProvider.notifier)
+                .set(PreferredBackend.libreChat);
+            throw StateError('storage');
+          },
+        ),
+      ).throws<StateError>();
+      check(
+        switched.read(preferredBackendProvider),
+      ).equals(PreferredBackend.libreChat);
+
+      // Handing over fails to reach disk, so the sign-out never starts.
+      PreferencesStore.debugOverride(
+        PreferencesStore.instance,
+        writeInterceptor: (_, key, value) async =>
+            key == PreferenceKeys.preferredBackend &&
+                value == PreferredBackend.hermes.name
+            ? throw StateError('preferences')
+            : null,
+      );
+      late ProviderContainer container;
+      await check(
+        _signOutOfLastAccount(
+          () async => const [],
+          hermesUsable: true,
+          preferred: PreferredBackend.owui,
+          onContainer: (created) => container = created,
+        ),
+      ).throws<StateError>();
+      check(
+        container.read(preferredBackendProvider),
+      ).equals(PreferredBackend.owui);
+    });
+
+    test('with LibreChat in use, Open WebUI was parked, not left', () async {
+      final profile = DirectConnectionProfile(
+        id: 'profile',
+        name: 'Provider',
+        adapterKey: kOpenAiCompatibleAdapterKey,
+        baseUrl: 'https://provider.example/v1',
+      );
+      check(
+        await _signOutOfLastAccount(
+          () async => [profile],
+          preferred: PreferredBackend.libreChat,
+        ),
+      ).equals(PreferredBackend.libreChat);
+    });
+
     test('Direct profiles that fail to load count as no Direct', () async {
       check(await _signOutOfLastAccount(() async => throw StateError('locked')))
           .equals(PreferredBackend.unset);
@@ -873,6 +1104,7 @@ void main() {
     late _LastAccountAuth auth;
     late ProviderContainer container;
     late List<String?> hostChanges;
+    late List<String?> hostSignOuts;
 
     void start({
       FutureOr<void> Function()? duringSignOut,
@@ -885,6 +1117,7 @@ void main() {
         duringAbandon: duringAbandon,
       );
       hostChanges = [];
+      hostSignOuts = [];
       container = ProviderContainer(
         overrides: [
           optimizedStorageServiceProvider.overrideWithValue(storage),
@@ -899,10 +1132,30 @@ void main() {
           ),
           accountChangeReplyGuardProvider.overrideWithValue(() => false),
           hostActiveAccountChangedProvider.overrideWithValue(hostChanges.add),
+          hostSignedOutProvider.overrideWithValue(hostSignOuts.add),
         ],
       );
       addTearDown(container.dispose);
     }
+
+    test('signing out of an account tells the host which one', () async {
+      start();
+      storage.active = 'a';
+
+      await container.read(openWebUiAccountsControllerProvider).signOut('b');
+
+      check(hostSignOuts).deepEquals(['b']);
+    });
+
+    test('switching accounts is not a sign-out', () async {
+      start();
+      storage.active = 'a';
+
+      await container.read(openWebUiAccountsControllerProvider).switchTo('b');
+
+      check(hostSignOuts).isEmpty();
+      check(hostChanges).deepEquals(['b']);
+    });
 
     test('a switch landing during the active account\'s sign-out is left '
         'alone', () async {

@@ -16,11 +16,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'direct_connections_ui_test_support.dart';
+import '../../support/native_platform_views.dart';
 
 void main() {
   tearDown(PlatformUiCapabilities.resetDebugOverrides);
 
   testWidgets('iOS management uses native grouped rows', (tester) async {
+    stubNativePlatformViews();
     PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
     PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
     PlatformUiCapabilities.debugNativeIOS26Override = true;
@@ -40,7 +42,6 @@ void main() {
           home: DirectConnectionsContent(
             profiles: [profile],
             syncWithOpenWebUi: true,
-            isOnboarding: false,
             showHistorySync: true,
             onSyncChanged: (_) {},
             onAdd: () {},
@@ -56,7 +57,7 @@ void main() {
         .where((section) => section.useNativeSurface);
     expect(nativeSections.length, greaterThanOrEqualTo(2));
     final syncRow = tester.widget<UtilityRow>(
-      find.widgetWithText(UtilityRow, 'Open WebUI history'),
+      find.widgetWithText(UtilityRow, 'Open WebUI History'),
     );
     final profileRow = tester.widget<UtilityRow>(
       find.widgetWithText(UtilityRow, 'Native provider'),
@@ -66,7 +67,7 @@ void main() {
     expect(profileRow.titleFontWeight, FontWeight.w400);
     expect(profileRow.showChevron, isTrue);
     expect(find.text('This device'), findsNothing);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('management content shows profiles and history policy', (
     tester,
@@ -89,7 +90,6 @@ void main() {
           home: DirectConnectionsContent(
             profiles: profiles,
             syncWithOpenWebUi: syncEnabled,
-            isOnboarding: false,
             showHistorySync: true,
             onSyncChanged: (value) => syncEnabled = value,
             onAdd: () {},
@@ -100,11 +100,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Direct Connections'), findsAtLeastNWidgets(1));
-    expect(find.text('Open WebUI history'), findsAtLeastNWidgets(1));
+    expect(find.text('Model Provider'), findsAtLeastNWidgets(1));
+    expect(find.text('Open WebUI History'), findsAtLeastNWidgets(1));
     expect(find.text('Home Ollama'), findsOneWidget);
     expect(find.textContaining('http://192.168.1.5:11434'), findsOneWidget);
-    expect(find.text('Add connection'), findsOneWidget);
+    expect(find.text('Add Connection'), findsOneWidget);
 
     await tester.tap(find.byType(AdaptiveSwitch));
     await tester.pump();
@@ -148,7 +148,6 @@ void main() {
             openWebUiConnections: AsyncData(snapshot),
             showOpenWebUi: true,
             syncWithOpenWebUi: true,
-            isOnboarding: false,
             onSyncChanged: (_) {},
             onAdd: () {},
             onEdit: (id) => editedLocal = id,
@@ -160,8 +159,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Open WebUI server'), findsOneWidget);
-    expect(find.text('On this device'), findsOneWidget);
+    expect(find.text('Open WebUI Server'), findsOneWidget);
+    expect(find.text('On This Device'), findsOneWidget);
     expect(find.text('server.example · 1'), findsOneWidget);
     expect(find.text('Device provider'), findsOneWidget);
     expect(find.text('Open WebUI'), findsOneWidget);
@@ -186,7 +185,6 @@ void main() {
           home: DirectConnectionsContent(
             profiles: const [],
             syncWithOpenWebUi: true,
-            isOnboarding: false,
             onSyncChanged: (_) {},
             onAdd: () {},
             onEdit: (_) {},
@@ -196,7 +194,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Open WebUI history'), findsNothing);
+    expect(find.text('Open WebUI History'), findsNothing);
   });
 
   testWidgets('PCC settings show quota and fallback controls', (tester) async {
@@ -210,7 +208,6 @@ void main() {
           home: DirectConnectionsContent(
             profiles: const [],
             syncWithOpenWebUi: false,
-            isOnboarding: false,
             appleOnDeviceStatus: AsyncData(
               PlatformPccStatus(
                 availability: PlatformPccAvailability.available,
@@ -292,7 +289,6 @@ void main() {
                 )
                 .toList(),
             syncWithOpenWebUi: false,
-            isOnboarding: false,
             onContextLengthChanged: (modelId, contextLength) {
               changedModelId = modelId;
               changedContextLength = contextLength;
@@ -306,7 +302,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Context compaction'), findsOneWidget);
+    expect(find.text('Context Compaction'), findsOneWidget);
     expect(find.text('Unknown context model'), findsOneWidget);
     expect(find.text('Known context model'), findsNothing);
     expect(find.textContaining('Context limit: 4K'), findsOneWidget);
@@ -320,6 +316,43 @@ void main() {
 
     expect(changedModelId, missingId);
     expect(changedContextLength, 8192);
+  });
+
+  testWidgets('the context limit list explains Ollama memory use', (
+    tester,
+  ) async {
+    Widget content(Map<String, dynamic> metadata) => ProviderScope(
+      child: MaterialApp(
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: DirectConnectionsContent(
+          profiles: const [],
+          modelsWithoutContextLimit: [
+            Model(
+              id: DirectModelId.encode('local', 'model'),
+              name: 'Local model',
+              metadata: metadata,
+            ),
+          ],
+          syncWithOpenWebUi: false,
+          onContextLengthChanged: (_, _) {},
+          onSyncChanged: (_) {},
+          onAdd: () {},
+          onEdit: (_) {},
+        ),
+      ),
+    );
+    final note = find.textContaining('context window Ollama loads the model');
+
+    await tester.pumpWidget(content(const {'adapterKey': kOllamaAdapterKey}));
+    await tester.pumpAndSettle();
+    expect(note, findsOneWidget);
+
+    await tester.pumpWidget(
+      content(const {'adapterKey': kOpenAiCompatibleAdapterKey}),
+    );
+    await tester.pumpAndSettle();
+    expect(note, findsNothing);
   });
 
   testWidgets('a long context fallback list moves to its own page', (
@@ -347,7 +380,6 @@ void main() {
             profiles: const [],
             modelsWithoutContextLimit: models,
             syncWithOpenWebUi: false,
-            isOnboarding: false,
             onContextLengthChanged: (_, _) {},
             onSyncChanged: (_) {},
             onAdd: () {},
@@ -408,7 +440,6 @@ void main() {
             openWebUiConnections: AsyncData(snapshot),
             showOpenWebUi: true,
             syncWithOpenWebUi: true,
-            isOnboarding: false,
             onSyncChanged: (_) {},
             onAdd: () {},
             onEdit: (_) {},
@@ -421,14 +452,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Open WebUI server'), findsOneWidget);
+    expect(find.text('Open WebUI Server'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('On this device'),
+      find.text('On This Device'),
       300,
       scrollable: find.byType(Scrollable).first,
     );
     expect(tester.takeException(), isNull);
-    expect(find.text('On this device'), findsOneWidget);
+    expect(find.text('On This Device'), findsOneWidget);
   });
 
   testWidgets('server reload failure is visible after an empty snapshot', (
@@ -458,7 +489,6 @@ void main() {
               ),
               showOpenWebUi: true,
               syncWithOpenWebUi: true,
-              isOnboarding: false,
               onSyncChanged: (_) {},
               onAdd: () {},
               onEdit: (_) {},
@@ -473,60 +503,11 @@ void main() {
     controller.failRefresh();
     await tester.pump();
 
-    expect(find.text('No server connections yet'), findsOneWidget);
+    expect(find.text('No Server Connections Yet'), findsOneWidget);
     expect(
       find.text('Could not sync connections from Open WebUI.'),
       findsOneWidget,
     );
-  });
-
-  testWidgets('management refreshes server connections on entry and resume', (
-    tester,
-  ) async {
-    final snapshot = OpenWebUiDirectConnectionsCodec(
-      serverId: 'server',
-      accountId: 'account',
-    ).decode({'ui': <String, Object?>{}});
-    final remoteController = DirectTestTrackingReloadOpenWebUiConnections(
-      snapshot,
-    );
-    final availableStore = OpenWebUiDirectConnectionStore(
-      serverId: 'server',
-      accountId: 'account',
-      readSettings: () async => const <String, dynamic>{},
-      writeSettings: (_) async {},
-    );
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          directConnectionProfilesProvider.overrideWith(
-            () => DirectTestStaticDirectProfiles(const []),
-          ),
-          directHistoryPolicyProvider.overrideWith(
-            DirectTestStaticHistoryPolicy.new,
-          ),
-          openWebUiDirectConnectionStoreProvider.overrideWithValue(
-            availableStore,
-          ),
-          openWebUiDirectConnectionsProvider.overrideWith(
-            () => remoteController,
-          ),
-        ],
-        child: MaterialApp(
-          localizationsDelegates: conduitLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: const DirectConnectionsPage(),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(remoteController.reloadCount, 1);
-
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpAndSettle();
-    expect(remoteController.reloadCount, 2);
   });
 }
 

@@ -13,7 +13,8 @@ instead.
 | Flutter SDK | Flutter `3.47.0` or newer, with Dart `3.13.0` or newer |
 | Android | Java 17+, AGP 9.1.0, KGP 2.4.0, Gradle 9.3.1, Android SDK 36, Android 7.0+ (API 24) at runtime |
 | iOS | Xcode with an iOS 16.0+ deployment target |
-| Backend | An Open WebUI instance, an OpenAI-compatible API, an Ollama endpoint, or a Hermes server |
+| Go (optional) | Go 1.27.4+ (matching `native/tailscale/go.mod`) to compile the inbuilt Tailscale library (`native/tailscale/build.sh`). Without it the app builds without inbuilt Tailscale. Android rebuilds the library when its sources change; iOS rebuilds it only during `pod install`, so after editing `native/tailscale` run `native/tailscale/build.sh ios` or `pod install` again |
+| Backend | An Open WebUI instance, a LibreChat server, an OpenAI-compatible API, an Ollama endpoint, or a Hermes server |
 
 Apple On-Device requires Xcode 26 and an iOS 26 device that supports Apple
 Intelligence. It uses the local SystemLanguageModel with a 4K context window;
@@ -33,7 +34,7 @@ git clone --recursive https://github.com/cogwheel0/conduit.git
 cd conduit
 ```
 
-`--recursive` matters. Conduit vendors four submodules:
+`--recursive` matters. Conduit vendors five submodules:
 
 - `third_party/mermaid`: the native Mermaid renderer packages
   (`mermaid_core`, `mermaid_flutter`), referenced by path from `pubspec.yaml`.
@@ -44,6 +45,11 @@ cd conduit
 - `hermes-src`: a vendored Hermes Agent checkout (NousResearch/hermes-agent)
   used **only** as the reference for the Hermes gateway RPC and REST contracts
   (`tui_gateway/`, `gateway/platforms/api_server.py`). It is not built or
+  shipped.
+- `librechat-src`: a vendored LibreChat checkout (danny-avila/LibreChat,
+  pinned to the oldest release Conduit supports) used **only** as the
+  reference for the LibreChat REST and stream contracts (`api/server/routes/`,
+  `client/src/hooks/SSE/`, `packages/data-provider/`). It is not built or
   shipped.
 
 For an existing clone:
@@ -90,23 +96,51 @@ recorder. Remove the override and exact VAD pin when [upstream issue
 the Conduit-owned stream until upstream can also preserve externally managed
 iOS audio sessions.
 
+### A LibreChat server
+
+`tool/librechat_dev/` runs the vendored LibreChat release in Docker, with
+the features Conduit uses turned on and chat sent to Ollama on the host. Web
+search, server speech and file search need services the stack does not run;
+its README says what each needs. It also covers setup, the User-Agent ban
+LibreChat applies to non-browser clients, and recording stream fixtures.
+
 ## Verify
 
 ```bash
-flutter pub get
-dart run build_runner build
+dart tool/setup_worktree.dart        # once per clone or worktree
+dart run tool/check_changed.dart     # before you push
+```
+
+`tool/setup_worktree.dart` fetches the two submodules the build needs if they
+are missing, runs `flutter pub get`, and generates code for the app and the
+packages. It is the same as running those steps by hand.
+
+`tool/check_changed.dart` is the local gate before handing work off. It
+compares the branch with `origin/main` (or the ref you pass) and runs CI's fast
+checks for what changed: the platform UI seam, the package boundaries, the ARB
+checks, the analyzer for each changed workspace package and everything that
+depends on it, the test files beside the changed files, the relay's format
+and lint checks, and for the desktop Cargo workspace the protocol's generated
+Rust, `cargo fmt` and `cargo check`. `--list` prints the steps without running
+them. It ends by naming the CI jobs it left out.
+
+CI (`.github/workflows/ci.yml`) runs everything on pushes to `main` and on pull
+requests. To run the whole app suite yourself, for a dependency bump or a
+change to shared test setup:
+
+```bash
 flutter analyze
 dart run tool/run_test_shards.dart
 ```
 
-`flutter analyze` and the test suite are the local gates before handing work
-off. `tool/run_test_shards.dart` runs every test file through a few combined
+`tool/run_test_shards.dart` runs every test file through a few combined
 entrypoints, which is much faster than plain `flutter test`; use
-`flutter test <file>` for a single file. CI (`.github/workflows/ci.yml`) runs
-the analyzer and this test runner on pushes to `main` and on pull requests.
+`flutter test <file>` for a single file.
 
 Tests use `flutter_test` with `package:checks` for assertions and `mocktail` for
 mocks. Lints come from `flutter_lints` plus `riverpod_lint`.
+[internals/testing.md](internals/testing.md) says what to test and how tests
+wait for work.
 
 ## Release builds
 
@@ -120,6 +154,69 @@ XCODE_XCCONFIG_FILE="$PWD/ios/Flutter/ArmOnly.xcconfig" flutter build ios --rele
 ```
 
 `scripts/release.sh` drives the tagged release flow used by the maintainer.
+
+### Native iPhone screens (TestFlight only)
+
+A build with the native iPhone screens takes both sides of one flag, the
+Dart define and the Xcode settings; the Runner's first build phase refuses a
+release build with only one of them. Add your other defines as usual:
+
+```bash
+XCODE_XCCONFIG_FILE="$PWD/ios/Flutter/NativeScreens.xcconfig" \
+  flutter build ipa --release --dart-define=CONDUIT_NATIVE_SCREENS=true
+```
+
+Such a build is for TestFlight only. Before any upload for review, check the
+build holds no native-screen code; from a fastlane lane, before the submit
+step:
+
+```ruby
+sh("cd \"$(git rev-parse --show-toplevel)\" && dart run tool/check_ios_build_has_no_native_screens.dart build/ios/ipa/conduit.ipa")
+```
+
+It takes an `.ipa`, a `Runner.app` or an `.xcarchive`, lists what it looked
+for, and exits 1 when it finds native-screen code. In debug builds the Swift
+side is always in; `flutter run --dart-define=CONDUIT_NATIVE_SCREENS=true`
+adds the Dart side and the debug placeholder in the sidebar
+([internals/phone-protocol-host.md](internals/phone-protocol-host.md)).
+
+## Push notifications on Android
+
+Android comes in two push builds, chosen with the `conduitPushVariant` Gradle
+property. It is not a product flavor, so `flutter run` and every command above
+keep building `play`.
+
+| Variant | Push delivery | Ships to |
+| --- | --- | --- |
+| `play` (default) | Firebase Cloud Messaging through the Conduit relay, and UnifiedPush | Google Play |
+| `foss` | UnifiedPush only. No Firebase, Google Play services or ML Kit code. | F-Droid, IzzyOnDroid |
+
+```bash
+flutter build apk --release -P conduitPushVariant=foss
+# Gradle directly
+cd android && ./gradlew :app:assembleRelease -PconduitPushVariant=foss
+```
+
+`-P` is short for `--android-project-arg`. Besides FCM, `foss` leaves out ML
+Kit on-device speech recognition (voice input uses the system recognizer) and
+Play services location (`geolocator` falls back to the platform location
+manager).
+
+The `play` build has no `google-services.json` and no google-services plugin.
+It reads its Firebase project from four values, passed as Gradle properties
+(`-P…` or `~/.gradle/gradle.properties`) or environment variables:
+
+| Name | Firebase console value (`google-services.json` key) |
+| --- | --- |
+| `CONDUIT_FCM_PROJECT_ID` | Project ID (`project_id`) |
+| `CONDUIT_FCM_APP_ID` | Android app ID, `1:…:android:…` (`mobilesdk_app_id`) |
+| `CONDUIT_FCM_API_KEY` | Web API key (`current_key`) |
+| `CONDUIT_FCM_SENDER_ID` | Project number (`project_number`) |
+
+Without them the build still succeeds; FCM reports itself unavailable and
+UnifiedPush still works. Firebase only starts once the user turns push on.
+Debug builds use the application ID `app.cogwheel.conduit.debug`, which needs
+its own Android app in the Firebase project for FCM to work.
 
 ## Localization
 
@@ -166,15 +263,16 @@ lib/
 
 ## Conventions
 
-- Diagnostics go through `DebugLogger` (`lib/core/utils/debug_logger.dart`) with
+- Diagnostics go through `DebugLogger`
+  (`packages/conduit_core/lib/utils/debug_logger.dart`) with
   slash-scoped `scope:` values like `auth/proxy`, `streaming/helper`, or
   `models/default`. No raw `print` calls.
 - Credentials and auth tokens belong in `flutter_secure_storage` via
   `SecureCredentialStorage`. Auth-bearing headers stay scoped to Dio clients
   configured for the selected `ServerConfig.url`.
-- `lib/core/services/api_service.dart` is roughly 6000 lines and mixes many
-  endpoint families. Verify endpoint names against `openwebui-src/` before
-  adding or changing API calls.
+- The Open WebUI client is `packages/conduit_core/lib/services/api_service.dart`
+  and the `api_service_*.dart` files beside it, one per endpoint family. Verify
+  endpoint names against `openwebui-src/` before adding or changing API calls.
 - Chat markdown is sanitized in `lib/features/chat/views/chat_page.dart`, but
   Chart.js blocks still render through a WebView in
   `lib/shared/widgets/markdown/markdown_config.dart`. Treat model output as

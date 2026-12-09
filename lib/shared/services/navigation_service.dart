@@ -14,45 +14,6 @@ final class NativeSheetNavigationOrigin {
   const NativeSheetNavigationOrigin();
 }
 
-typedef NativeSheetNavigationRequest = ({String routeName, Object extra});
-
-/// Direct Connections is pushed as the native profile sheet starts to slide
-/// away, so the page is already underneath when it has gone. Keep its route and transition marker coupled so this entry point cannot
-/// accidentally restore a second Cupertino transition over the native sheet.
-const NativeSheetNavigationRequest
-directConnectionsNativeSheetNavigationRequest = (
-  routeName: RouteNames.directConnections,
-  extra: NativeSheetNavigationOrigin(),
-);
-
-/// Personal connections open the same way: the list page is pushed as the
-/// native sheet slides away, without a second transition over it.
-const NativeSheetNavigationRequest
-personalConnectionsNativeSheetNavigationRequest = (
-  routeName: RouteNames.personalConnections,
-  extra: NativeSheetNavigationOrigin(),
-);
-
-/// Scheduled tasks open the same way, from the native Settings sheet.
-const NativeSheetNavigationRequest scheduledTasksNativeSheetNavigationRequest =
-    (
-      routeName: RouteNames.scheduledTasks,
-      extra: NativeSheetNavigationOrigin(),
-    );
-
-/// The calendar opens the same way, from the native Settings sheet.
-const NativeSheetNavigationRequest calendarNativeSheetNavigationRequest = (
-  routeName: RouteNames.calendar,
-  extra: NativeSheetNavigationOrigin(),
-);
-
-/// Data controls open the same way, from the native Settings sheet.
-const NativeSheetNavigationRequest
-chatDataControlsNativeSheetNavigationRequest = (
-  routeName: RouteNames.chatDataControls,
-  extra: NativeSheetNavigationOrigin(),
-);
-
 /// Service for handling navigation throughout the app.
 ///
 /// With GoRouter in place, this class mostly provides convenient wrappers
@@ -74,12 +35,30 @@ class NavigationService {
     return router;
   }
 
+  /// Locations visited, oldest first, without repeats: returning to one
+  /// drops everything after it, so back never cycles between two pages.
+  static final List<String> _history = [];
+  static const int _maxHistory = 32;
+
   static void attachRouter(GoRouter router) {
     _router?.routeInformationProvider.removeListener(_handleRouteChanged);
     _router = router;
     _lastRoute = router.routeInformationProvider.value.uri.toString();
     _routeRevision += 1;
+    _history
+      ..clear()
+      ..add(_lastRoute!);
     router.routeInformationProvider.addListener(_handleRouteChanged);
+  }
+
+  /// Lets go of the router [attachRouter] took, for a test whose router is
+  /// disposed after it: the next test starts with none attached.
+  @visibleForTesting
+  static void detachRouter() {
+    _router?.routeInformationProvider.removeListener(_handleRouteChanged);
+    _router = null;
+    _lastRoute = null;
+    _history.clear();
   }
 
   static void _handleRouteChanged() {
@@ -87,6 +66,49 @@ class NavigationService {
     if (route == _lastRoute) return;
     _lastRoute = route;
     _routeRevision += 1;
+    if (route != null) _recordVisit(route);
+  }
+
+  static void _recordVisit(String route) {
+    final earlier = _history.lastIndexOf(route);
+    if (earlier != -1) {
+      _history.removeRange(earlier + 1, _history.length);
+      return;
+    }
+    _history.add(route);
+    if (_history.length > _maxHistory) _history.removeAt(0);
+  }
+
+  /// Whether [location] is a page of the main pane beside the sidebar, which
+  /// back may return to, rather than a settings or sign-in screen.
+  static bool _isMainPaneLocation(String location) {
+    final path = Uri.tryParse(location)?.path ?? location;
+    return path == Routes.chat ||
+        path == Routes.notes ||
+        path == Routes.channels ||
+        path == Routes.terminal ||
+        path == Routes.hermesSessions ||
+        path.startsWith('/folder/') ||
+        path.startsWith('/notes/') ||
+        path.startsWith('/channel/') ||
+        path.startsWith('/hermes-room/');
+  }
+
+  /// Goes back to the main-pane page shown before the current one, or to
+  /// [fallback] when there was none, such as after a link opened the app.
+  static void returnToPreviousPage({required String fallback}) {
+    final router = _router;
+    if (router == null) return;
+    final current = currentRoute;
+    final index = current == null ? -1 : _history.lastIndexOf(current);
+    if (index != -1) _history.removeRange(index, _history.length);
+    while (_history.isNotEmpty && !_isMainPaneLocation(_history.last)) {
+      _history.removeLast();
+    }
+    // The history always ends with the page shown, even when the router
+    // reports no change because back stays where it is.
+    if (_history.isEmpty) _history.add(fallback);
+    router.go(_history.last);
   }
 
   static NavigatorState? get navigator => navigatorKey.currentState;
@@ -95,11 +117,61 @@ class NavigationService {
   /// Changes whenever the attached router or its location changes.
   static int get currentRouteRevision => _routeRevision;
 
+  /// Whether the page [context] belongs to is on screen as the route named
+  /// [name] with [pathParameters]. It is not while the shell keeps it in a
+  /// branch no longer shown, or while a page covers it, whether that page was
+  /// pushed through the router, which leaves the location as it was, or
+  /// straight onto a navigator.
+  static bool isShowingNamed(
+    BuildContext context,
+    String name, {
+    Map<String, String> pathParameters = const {},
+  }) {
+    final router = _router;
+    if (router == null || !context.mounted) return false;
+    // The top-most route, which a push through the router replaces.
+    return router.state.matchedLocation ==
+            router.namedLocation(name, pathParameters: pathParameters) &&
+        // A page covering this one, or a branch not shown, mutes its tickers.
+        TickerMode.valuesOf(context).enabled &&
+        (ModalRoute.isCurrentOf(context) ?? true);
+  }
+
+  /// Drops the route named [name] with [pathParameters] from the pages back
+  /// returns to, as once the page it shows is gone. Nothing navigates: a page
+  /// on screen stays, and back from it goes to the page before.
+  static void forgetNamed(
+    String name, {
+    Map<String, String> pathParameters = const {},
+  }) {
+    final router = _router;
+    if (router == null) return;
+    forgetPath(router.namedLocation(name, pathParameters: pathParameters));
+  }
+
+  /// Drops the pages at [path] from the pages back returns to, as
+  /// [forgetNamed] does.
+  static void forgetPath(String path) {
+    _history.removeWhere(
+      (location) => (Uri.tryParse(location)?.path ?? location) == path,
+    );
+  }
+
   /// The current location reported by GoRouter.
   static String? get currentRoute {
     final router = _router;
     if (router == null) return null;
     return router.routeInformationProvider.value.uri.toString();
+  }
+
+  /// The location of the top-most page, a page pushed through the router
+  /// included: a push leaves [currentRoute] as it was.
+  static String? get topMatchedLocation {
+    final router = _router;
+    if (router == null || router.routerDelegate.currentConfiguration.isEmpty) {
+      return null;
+    }
+    return router.state.matchedLocation;
   }
 
   /// The current folder ID when the active route is `/folder/:id`.

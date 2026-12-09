@@ -5,6 +5,8 @@ import 'package:conduit/features/workspace/widgets/workspace_access_grants.dart'
     show WorkspaceAccessOwner;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notes/utils/note_access.dart';
+export 'package:conduit_core/features/notes/utils/note_access.dart'
+    show noteSharedOwner;
 import 'package:conduit_core/features/sharing/models/resource_access.dart';
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -23,17 +25,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// Whether the note's access sheet is offered: for a server note the account
 /// may edit, when the server lets it share notes. Reading and read-only
 /// enforcement do not depend on this.
-bool canShareNote(WidgetRef ref, Note note) {
-  // A `local:` note is not on the server yet, so it has no access to edit.
-  if (note.id.startsWith('local:')) return false;
-  final access = noteWriteAccess(
-    note,
-    accountId: ref.read(currentUserProvider2)?.id,
-  );
-  if (access != NoteWriteAccess.allowed) return false;
-  return ref.read(workspaceCapabilitiesProvider).value?.notes.section.share ==
-      true;
-}
+bool canShareNote(WidgetRef ref, Note note) => noteShareable(
+  note,
+  accountId: ref.read(currentUserProvider2)?.id,
+  notesSharingAllowed:
+      ref.read(workspaceCapabilitiesProvider).value?.notes.section.share ==
+      true,
+);
 
 /// Whether the signed-in account may change [note]. A note it may only read,
 /// or whose access the server has not confirmed yet, is opened rather than
@@ -42,17 +40,6 @@ bool canShareNote(WidgetRef ref, Note note) {
 bool canEditNote(WidgetRef ref, Note note) =>
     noteWriteAccess(note, accountId: ref.read(currentUserProvider2)?.id) ==
     NoteWriteAccess.allowed;
-
-/// The note's owner when it is someone other than the signed-in account, or
-/// null for the account's own notes and notes whose owner is not known.
-NoteUser? noteSharedOwner(Note note, {required String? accountId}) {
-  if (note.id.startsWith('local:')) return null;
-  final ownerId = note.userId ?? note.user?.id;
-  if (ownerId == null || ownerId.isEmpty || ownerId == accountId) return null;
-  final name = note.user?.name?.trim();
-  if (name == null || name.isEmpty) return null;
-  return note.user;
-}
 
 /// Opens the access sheet for [note]. The session is captured here, when the
 /// user asks, and the sheet fixes the note id with it.
@@ -100,13 +87,15 @@ List<ConduitContextMenuAction> buildNoteContextMenuActions({
   return [
     ConduitContextMenuAction(
       cupertinoIcon: canEdit ? CupertinoIcons.pencil : CupertinoIcons.doc_text,
+      sfSymbol: canEdit ? 'pencil' : 'doc.text',
       materialIcon: canEdit ? Icons.edit_rounded : Icons.description_outlined,
       label: canEdit ? l10n.edit : l10n.libraryNoteOpen,
       onBeforeClose: () => ConduitHaptics.selectionClick(),
       onSelected: () async => onEdit(note),
     ),
     ConduitContextMenuAction(
-      cupertinoIcon: CupertinoIcons.doc_on_clipboard,
+      cupertinoIcon: CupertinoIcons.square_on_square,
+      sfSymbol: 'square.on.square',
       materialIcon: Icons.copy_rounded,
       label: l10n.copy,
       onBeforeClose: () => ConduitHaptics.selectionClick(),
@@ -116,6 +105,7 @@ List<ConduitContextMenuAction> buildNoteContextMenuActions({
       cupertinoIcon: note.isPinned
           ? CupertinoIcons.pin_slash
           : CupertinoIcons.pin,
+      sfSymbol: note.isPinned ? 'pin.slash' : 'pin',
       materialIcon: note.isPinned ? UiUtils.unpinIcon : UiUtils.pinIcon,
       label: note.isPinned ? l10n.unpin : l10n.pin,
       onBeforeClose: () => ConduitHaptics.selectionClick(),
@@ -124,6 +114,7 @@ List<ConduitContextMenuAction> buildNoteContextMenuActions({
     if (canShareNote(ref, note))
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.person_2,
+        sfSymbol: 'person.2',
         materialIcon: Icons.group_outlined,
         label: l10n.noteShare,
         onBeforeClose: () => ConduitHaptics.selectionClick(),
@@ -134,6 +125,7 @@ List<ConduitContextMenuAction> buildNoteContextMenuActions({
     if (canEdit)
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.delete,
+        sfSymbol: 'trash',
         materialIcon: Icons.delete_rounded,
         label: l10n.delete,
         destructive: true,

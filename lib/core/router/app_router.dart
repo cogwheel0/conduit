@@ -1,15 +1,22 @@
 import 'dart:async';
 
+import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show kNativeScreensBuilt;
 import 'package:flutter/foundation.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../platform/native_chat_page.dart' show NativeChatPage;
+import '../../platform/native_drawer.dart' show NativeDrawer;
+import '../../platform/native_screens.dart' show NativeScreens;
 import '../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/services/performance_profiler.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/ports/browser_auth_port.dart';
 
 import '../../features/auth/views/authentication_page.dart';
 import '../../features/auth/views/backend_chooser_page.dart';
@@ -23,42 +30,45 @@ import '../../features/navigation/views/folder_page.dart';
 import '../../features/navigation/widgets/drawer_shell_page.dart';
 import '../../features/navigation/views/splash_launcher_page.dart';
 import '../../features/notes/views/notes_list_page.dart';
+import '../../features/navigation/widgets/sidebar_destination_page.dart';
+import '../../features/navigation/widgets/sidebar_tab_registry.dart';
 import '../../shared/widgets/adaptive_route_shell.dart';
 import '../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../features/channels/views/channel_page.dart';
 import '../../features/notes/views/note_editor_page.dart';
-import '../../features/profile/views/about_page.dart';
-import '../../features/profile/views/account_settings_page.dart';
-import '../../features/profile/views/manage_accounts_page.dart';
-import '../../features/profile/views/server_addresses_page.dart';
-import '../../features/profile/views/app_customization_page.dart';
-import '../../features/profile/views/audio_settings_page.dart';
-import '../../features/profile/views/voice_provider_settings_page.dart';
-import '../../features/hermes/views/hermes_connections_page.dart';
+import '../../features/settings/pages/server_address_settings_pages.dart'
+    show serverAddressPageId, serverAddressesPageId;
 import '../../features/hermes/views/hermes_settings_page.dart';
-import '../../features/hermes/views/hermes_jobs_page.dart';
-import '../../features/hermes/views/hermes_mcp_page.dart';
-import '../../features/profile/views/personalization_page.dart';
-import '../../features/profile/views/profile_page.dart';
-import '../../features/notifications/views/notification_settings_page.dart';
-import '../../features/workspace/views/workspace_page.dart';
+import '../../features/tailscale/views/tailscale_settings_page.dart';
+import '../../features/librechat/views/librechat_sign_in_page.dart';
+import '../../features/settings/pages/hermes_page_ids.dart';
+import '../../features/hermes/views/hermes_room_page.dart';
+import '../../features/settings/pages/push_page_ids.dart'
+    show pushPrivacyPageId;
+import '../../features/settings/views/settings_columns.dart';
+import '../../features/settings/views/settings_page_view.dart';
+import '../../features/settings/views/settings_root_page.dart';
+import '../services/native_sheet_bridge.dart' show NativeSheetRoutes;
+import '../utils/native_sheet_utils.dart' show nativeAccountsDetailId;
 import '../../features/workspace/workspace_navigation.dart';
 
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
 
 import '../../features/direct_connections/views/direct_connection_editor_page.dart';
 import '../../features/direct_connections/views/direct_connections_page.dart';
-import '../../features/integrations/views/personal_connection_editor_page.dart';
-import '../../features/integrations/views/personal_connections_page.dart';
-import '../../features/automations/views/scheduled_task_detail_page.dart';
-import '../../features/automations/views/scheduled_task_editor_page.dart';
-import '../../features/automations/views/scheduled_tasks_page.dart';
+import '../../features/settings/pages/personal_connection_settings_pages.dart';
+import '../../features/settings/pages/scheduled_task_settings_pages.dart';
+import '../../features/settings/pages/workspace_page_ids.dart';
+import '../../features/settings/pages/workspace_settings_pages.dart'
+    show workspaceEditorPageId;
 import '../../features/calendar/views/calendar_page.dart';
-import '../../features/profile/views/chat_data_controls_page.dart';
 
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 
 import '../../features/direct_connections/views/direct_mcp_server_editor_page.dart';
+import '../../features/direct_connections/controllers/direct_mcp_server_editor.dart'
+    show directMcpNewServerId;
+import '../../features/settings/pages/direct_connection_page_ids.dart';
 import '../../l10n/app_localizations.dart';
 
 import 'package:conduit_core/models/server_config.dart';
@@ -83,23 +93,34 @@ class RouterNotifier extends ChangeNotifier {
 
   final Ref ref;
   late final List<ProviderSubscription<dynamic>> _subscriptions;
+  String _lastLocation = Routes.splash;
 
   void _onStateChanged(dynamic previous, dynamic next) {
-    // Debounce router refreshes to avoid thrashing on rapid state changes
+    // Debounce router refreshes to avoid thrashing on rapid state changes,
+    // except while leaving splash on cold start where holding 50ms per state
+    // update visibly stalls time-to-interactive.
     _scheduleRefresh();
   }
 
   Timer? _refreshDebounce;
   void _scheduleRefresh() {
     _refreshDebounce?.cancel();
-    _refreshDebounce = Timer(const Duration(milliseconds: 50), () {
+    final delay = _lastLocation == Routes.splash
+        ? Duration.zero
+        : const Duration(milliseconds: 50);
+    _refreshDebounce = Timer(delay, () {
       notifyListeners();
     });
   }
 
   String? redirect(BuildContext context, GoRouterState state) {
+    // A browser sign-in's redirect that launched the app is not a page:
+    // start the app as usual, without it.
+    if (isStrayBrowserAuthCallback(state.uri)) return Routes.splash;
     final location = state.uri.path.isEmpty ? Routes.splash : state.uri.path;
-    return resolveRouteRedirect(location, ref.read);
+    final resolved = resolveRouteRedirect(location, ref.read);
+    _lastLocation = resolved ?? location;
+    return resolved;
   }
 
   @override
@@ -130,57 +151,98 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         child: const SplashLauncherPage(),
       ),
     ),
-    // ShellRoute keeps the drawer/sidebar mounted across page navigations
-    // so it doesn't reload on tablets when switching between chat, channels,
-    // and notes.
-    ShellRoute(
-      builder: (context, state, child) => DrawerShellPage(child: child),
-      routes: [
-        GoRoute(
-          path: Routes.chat,
-          name: RouteNames.chat,
-          pageBuilder: (context, state) =>
-              _buildNoTransitionPage(state: state, child: const ChatPage()),
+    // Retain each destination's existing widget state across menu selections.
+    StatefulShellRoute.indexedStack(
+      builder: (context, state, navigationShell) => DrawerShellPage(
+        child: SidebarDestinationScope(
+          destination: sidebarTabRegistry[navigationShell.currentIndex].id,
+          child: navigationShell,
         ),
-        GoRoute(
-          path: Routes.folder,
-          name: RouteNames.folder,
-          pageBuilder: (context, state) {
-            final folderId = state.pathParameters['id']!;
-            return _buildNoTransitionPage(
-              state: state,
-              child: FolderPage(key: ValueKey(folderId), folderId: folderId),
-            );
-          },
+      ),
+      branches: [
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: Routes.chat,
+              name: RouteNames.chat,
+              pageBuilder: (context, state) =>
+                  _buildNoTransitionPage(state: state, child: const ChatPage()),
+            ),
+            GoRoute(
+              path: Routes.folder,
+              name: RouteNames.folder,
+              pageBuilder: (context, state) {
+                final folderId = state.pathParameters['id']!;
+                return _buildNoTransitionPage(
+                  state: state,
+                  child: FolderPage(
+                    key: ValueKey(folderId),
+                    folderId: folderId,
+                  ),
+                );
+              },
+            ),
+            GoRoute(
+              path: Routes.noteEditor,
+              name: RouteNames.noteEditor,
+              pageBuilder: (context, state) {
+                final noteId = state.pathParameters['id'];
+                if (noteId == null || noteId.isEmpty) {
+                  return _buildNoTransitionPage(
+                    state: state,
+                    child: const NotesListPage(),
+                  );
+                }
+                return _buildNoTransitionPage(
+                  state: state,
+                  child: NoteEditorPage(key: ValueKey(noteId), noteId: noteId),
+                );
+              },
+            ),
+            GoRoute(
+              path: Routes.channel,
+              name: RouteNames.channel,
+              pageBuilder: (context, state) {
+                final channelId = state.pathParameters['id']!;
+                return _buildNoTransitionPage(
+                  state: state,
+                  child: ChannelPage(channelId: channelId),
+                );
+              },
+            ),
+            GoRoute(
+              path: Routes.hermesRoom,
+              name: RouteNames.hermesRoom,
+              pageBuilder: (context, state) {
+                final roomId = state.pathParameters['id']!;
+                return _buildNoTransitionPage(
+                  state: state,
+                  child: HermesRoomPage(
+                    key: ValueKey<String>('hermes-room-$roomId'),
+                    roomId: roomId,
+                  ),
+                );
+              },
+            ),
+          ],
         ),
-        GoRoute(
-          path: Routes.noteEditor,
-          name: RouteNames.noteEditor,
-          pageBuilder: (context, state) {
-            final noteId = state.pathParameters['id'];
-            if (noteId == null || noteId.isEmpty) {
-              return _buildNoTransitionPage(
-                state: state,
-                child: const NotesListPage(),
-              );
-            }
-            return _buildNoTransitionPage(
-              state: state,
-              child: NoteEditorPage(key: ValueKey(noteId), noteId: noteId),
-            );
-          },
-        ),
-        GoRoute(
-          path: Routes.channel,
-          name: RouteNames.channel,
-          pageBuilder: (context, state) {
-            final channelId = state.pathParameters['id']!;
-            return _buildNoTransitionPage(
-              state: state,
-              child: ChannelPage(channelId: channelId),
-            );
-          },
-        ),
+        for (final tab in sidebarTabRegistry.where(
+          (tab) => tab.id != SidebarTabId.chats,
+        ))
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: tab.location,
+                name: tab.id == SidebarTabId.hermes
+                    ? RouteNames.hermesSessions
+                    : tab.id.name,
+                pageBuilder: (context, state) => _buildNoTransitionPage(
+                  state: state,
+                  child: SidebarDestinationPage(destination: tab.id),
+                ),
+              ),
+            ],
+          ),
       ],
     ),
     GoRoute(
@@ -194,6 +256,12 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       name: RouteNames.backendChooser,
       pageBuilder: (context, state) =>
           _buildPlatformPage(state: state, child: const BackendChooserPage()),
+    ),
+    GoRoute(
+      path: Routes.libreChatSignIn,
+      name: RouteNames.libreChatSignIn,
+      pageBuilder: (context, state) =>
+          _buildPlatformPage(state: state, child: const LibreChatSignInPage()),
     ),
     GoRoute(
       path: Routes.serverConnection,
@@ -243,6 +311,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             child: AuthenticationPage(
               serverConfig: extra.serverConfig,
               backendConfig: extra.backendConfig,
+              browserSignIn: extra.browserSignIn,
             ),
           );
         }
@@ -289,39 +358,72 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       path: Routes.profile,
       name: RouteNames.profile,
       pageBuilder: (context, state) =>
-          _buildPlatformPage(state: state, child: const ProfilePage()),
+          _buildPlatformPage(state: state, child: const SettingsRootPage()),
+    ),
+    GoRoute(
+      path: Routes.settingsPage,
+      name: RouteNames.settingsPage,
+      pageBuilder: (context, state) => _buildPlatformPage(
+        state: state,
+        // Opened again as the window narrows: the page was already showing.
+        noTransition: state.extra is SettingsPageReopened ? true : null,
+        // Settings's Calendar is the Flutter calendar wherever Flutter
+        // draws Settings; the native sheet has a calendar page of its own.
+        child: state.pathParameters['id'] == NativeSheetRoutes.calendar
+            ? const SettingsFeaturePage(
+                pageId: NativeSheetRoutes.calendar,
+                child: CalendarPage(),
+              )
+            : SettingsDetailPage(
+                key: ValueKey<String>(
+                  'settings-page-${state.pathParameters['id']}',
+                ),
+                detailId: state.pathParameters['id']!,
+                reopened: state.extra is SettingsPageReopened,
+              ),
+      ),
     ),
     GoRoute(
       path: Routes.personalization,
       name: RouteNames.personalization,
-      pageBuilder: (context, state) =>
-          _buildPlatformPage(state: state, child: const PersonalizationPage()),
+      pageBuilder: (context, state) => _buildPlatformPage(
+        state: state,
+        child: const SettingsDetailPage(detailId: NativeSheetRoutes.aiMemory),
+      ),
     ),
     GoRoute(
       path: Routes.audioSettings,
       name: RouteNames.audioSettings,
-      pageBuilder: (context, state) =>
-          _buildPlatformPage(state: state, child: const AudioSettingsPage()),
+      pageBuilder: (context, state) => _buildPlatformPage(
+        state: state,
+        child: const SettingsDetailPage(detailId: NativeSheetRoutes.voice),
+      ),
     ),
     GoRoute(
       path: Routes.voiceProviderSettings,
       name: RouteNames.voiceProviderSettings,
       pageBuilder: (context, state) => _buildPlatformPage(
         state: state,
-        child: const VoiceProviderSettingsPage(),
+        child: const SettingsDetailPage(
+          detailId: NativeSheetRoutes.voiceProvider,
+        ),
       ),
     ),
     GoRoute(
       path: Routes.accountSettings,
       name: RouteNames.accountSettings,
-      pageBuilder: (context, state) =>
-          _buildPlatformPage(state: state, child: const AccountSettingsPage()),
+      pageBuilder: (context, state) => _buildPlatformPage(
+        state: state,
+        child: const SettingsDetailPage(detailId: NativeSheetRoutes.profile),
+      ),
     ),
     GoRoute(
       path: Routes.accounts,
       name: RouteNames.accounts,
-      pageBuilder: (context, state) =>
-          _buildPlatformPage(state: state, child: const ManageAccountsPage()),
+      pageBuilder: (context, state) => _buildPlatformPage(
+        state: state,
+        child: const SettingsDetailPage(detailId: nativeAccountsDetailId),
+      ),
     ),
     GoRoute(
       path: Routes.serverAddresses,
@@ -330,9 +432,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         final serverId = state.extra;
         return _buildPlatformPage(
           state: state,
-          child: serverId is String
-              ? ServerAddressesPage(serverId: serverId)
-              : const ManageAccountsPage(),
+          child: SettingsDetailPage(
+            detailId: serverId is String
+                ? serverAddressesPageId(serverId)
+                : nativeAccountsDetailId,
+          ),
         );
       },
     ),
@@ -343,12 +447,21 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         final request = state.extra;
         return _buildPlatformPage(
           state: state,
-          child: request is ServerAddressEditorRequest
-              ? ServerConnectionPage(
-                  routesOfServerId: request.serverId,
-                  endpointId: request.endpointId,
-                )
-              : const ManageAccountsPage(),
+          child: switch (request) {
+            // Handed over from Settings to sign in through a proxy: the
+            // connection page carries on with the edit.
+            ServerAddressEditorRequest(:final serverId, :final draft?) =>
+              ServerConnectionPage(
+                routesOfServerId: serverId,
+                endpointId: request.endpointId,
+                routeDraft: draft,
+              ),
+            ServerAddressEditorRequest(:final serverId, :final endpointId) =>
+              SettingsDetailPage(
+                detailId: serverAddressPageId(serverId, endpointId),
+              ),
+            _ => const SettingsDetailPage(detailId: nativeAccountsDetailId),
+          },
         );
       },
     ),
@@ -357,9 +470,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       name: RouteNames.appearanceSettings,
       pageBuilder: (context, state) => _buildPlatformPage(
         state: state,
-        child: const AppCustomizationPage(
-          section: AppCustomizationSection.appearance,
-        ),
+        child: const SettingsDetailPage(detailId: NativeSheetRoutes.appearance),
       ),
     ),
     GoRoute(
@@ -367,9 +478,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       name: RouteNames.chatSettings,
       pageBuilder: (context, state) => _buildPlatformPage(
         state: state,
-        child: const AppCustomizationPage(
-          section: AppCustomizationSection.chat,
-        ),
+        child: const SettingsDetailPage(detailId: NativeSheetRoutes.chats),
       ),
     ),
     GoRoute(
@@ -377,8 +486,8 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       name: RouteNames.dataConnectionSettings,
       pageBuilder: (context, state) => _buildPlatformPage(
         state: state,
-        child: const AppCustomizationPage(
-          section: AppCustomizationSection.dataConnection,
+        child: const SettingsDetailPage(
+          detailId: NativeSheetRoutes.dataConnection,
         ),
       ),
     ),
@@ -387,7 +496,17 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       name: RouteNames.notificationSettings,
       pageBuilder: (context, state) => _buildPlatformPage(
         state: state,
-        child: const NotificationSettingsPage(),
+        child: const SettingsDetailPage(
+          detailId: NativeSheetRoutes.notificationSettings,
+        ),
+      ),
+    ),
+    GoRoute(
+      path: Routes.pushPrivacy,
+      name: RouteNames.pushPrivacy,
+      pageBuilder: (context, state) => _buildPlatformPage(
+        state: state,
+        child: const SettingsDetailPage(detailId: pushPrivacyPageId),
       ),
     ),
     GoRoute(
@@ -395,7 +514,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       name: RouteNames.personalConnections,
       pageBuilder: (context, state) => _buildPlatformPage(
         state: state,
-        child: const PersonalConnectionsPage(),
+        child: const SettingsDetailPage(detailId: personalConnectionsPageId),
       ),
     ),
     GoRoute(
@@ -405,28 +524,39 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         final kind = personalConnectionKindFromRouteValue(
           state.pathParameters['kind'] ?? '',
         );
+        final identity = state.pathParameters['identity']!;
         return _buildPlatformPage(
           state: state,
-          child: kind == null
-              ? const PersonalConnectionsPage()
-              : PersonalConnectionEditorPage(
-                  kind: kind,
-                  identity: state.pathParameters['identity']!,
-                ),
+          child: SettingsDetailPage(
+            detailId: kind == null
+                ? personalConnectionsPageId
+                : personalConnectionEditorPageId(
+                    kind,
+                    identity == personalConnectionNewRouteValue
+                        ? null
+                        : identity,
+                  ),
+          ),
         );
       },
     ),
     GoRoute(
       path: Routes.chatDataControls,
       name: RouteNames.chatDataControls,
-      pageBuilder: (context, state) =>
-          _buildPlatformPage(state: state, child: const ChatDataControlsPage()),
+      pageBuilder: (context, state) => _buildPlatformPage(
+        state: state,
+        child: const SettingsDetailPage(
+          detailId: NativeSheetRoutes.chatDataControls,
+        ),
+      ),
     ),
     GoRoute(
       path: Routes.scheduledTasks,
       name: RouteNames.scheduledTasks,
-      pageBuilder: (context, state) =>
-          _buildPlatformPage(state: state, child: const ScheduledTasksPage()),
+      pageBuilder: (context, state) => _buildPlatformPage(
+        state: state,
+        child: const SettingsDetailPage(detailId: scheduledTasksPageId),
+      ),
     ),
     // `new` is declared before `:id` so it is never read as a task id.
     GoRoute(
@@ -434,7 +564,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       name: RouteNames.scheduledTaskNew,
       pageBuilder: (context, state) => _buildPlatformPage(
         state: state,
-        child: const ScheduledTaskEditorPage(),
+        child: SettingsDetailPage(detailId: scheduledTaskEditorPageId(null)),
       ),
     ),
     GoRoute(
@@ -442,7 +572,9 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       name: RouteNames.scheduledTaskDetail,
       pageBuilder: (context, state) => _buildPlatformPage(
         state: state,
-        child: ScheduledTaskDetailPage(taskId: state.pathParameters['id']!),
+        child: SettingsDetailPage(
+          detailId: scheduledTaskPageId(state.pathParameters['id']!),
+        ),
       ),
     ),
     GoRoute(
@@ -450,7 +582,9 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       name: RouteNames.scheduledTaskEdit,
       pageBuilder: (context, state) => _buildPlatformPage(
         state: state,
-        child: ScheduledTaskEditorPage(taskId: state.pathParameters['id']!),
+        child: SettingsDetailPage(
+          detailId: scheduledTaskEditorPageId(state.pathParameters['id']!),
+        ),
       ),
     ),
     GoRoute(
@@ -459,44 +593,62 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       pageBuilder: (context, state) =>
           _buildPlatformPage(state: state, child: const CalendarPage()),
     ),
+    // Onboarding sets Direct up in pages of its own; afterwards Direct is
+    // Settings's, in its pages.
     GoRoute(
       path: Routes.directConnections,
       name: RouteNames.directConnections,
       pageBuilder: (context, state) => _buildPlatformPage(
         state: state,
-        child: DirectConnectionsPage(
-          isOnboarding: state.uri.queryParameters['onboarding'] == 'true',
-        ),
+        child: _isOnboarding(state)
+            ? const DirectConnectionsPage()
+            : const SettingsDetailPage(detailId: directConnectionsPageId),
       ),
     ),
     GoRoute(
       path: Routes.directMcpServerEditor,
       name: RouteNames.directMcpServerEditor,
-      pageBuilder: (context, state) => _buildPlatformPage(
-        state: state,
-        child: DirectMcpServerEditorPage(serverId: state.pathParameters['id']!),
-      ),
+      pageBuilder: (context, state) {
+        final serverId = state.pathParameters['id']!;
+        return _buildPlatformPage(
+          state: state,
+          child: _isOnboarding(state)
+              ? DirectMcpServerEditorPage(serverId: serverId)
+              : SettingsDetailPage(
+                  detailId: directMcpPageId(
+                    serverId == directMcpNewServerId ? null : serverId,
+                  ),
+                ),
+        );
+      },
     ),
     GoRoute(
       path: Routes.directConnectionEditor,
       name: RouteNames.directConnectionEditor,
-      pageBuilder: (context, state) => _buildPlatformPage(
-        state: state,
-        child: DirectConnectionEditorPage(
-          mode: DirectConnectionEditorMode.fromRoute(
-            profileId: state.pathParameters['id']!,
-            source:
-                state.uri.queryParameters['source'] ==
-                    openWebUiDirectConnectionSourceQueryValue
-                ? DirectConnectionEditorSource.openWebUi
-                : DirectConnectionEditorSource.local,
-          ),
-          isOnboarding: state.uri.queryParameters['onboarding'] == 'true',
-          entry: state.uri.queryParameters['entry'] == 'chooser'
-              ? DirectEditorEntry.chooser
-              : DirectEditorEntry.overview,
-        ),
-      ),
+      pageBuilder: (context, state) {
+        final mode = DirectConnectionEditorMode.fromRoute(
+          profileId: state.pathParameters['id']!,
+          source:
+              state.uri.queryParameters['source'] ==
+                  openWebUiDirectConnectionSourceQueryValue
+              ? DirectConnectionEditorSource.openWebUi
+              : DirectConnectionEditorSource.local,
+        );
+        return _buildPlatformPage(
+          state: state,
+          child: _isOnboarding(state)
+              ? DirectConnectionEditorPage(
+                  mode: mode,
+                  isOnboarding: true,
+                  entry: state.uri.queryParameters['entry'] == 'chooser'
+                      ? DirectEditorEntry.chooser
+                      : DirectEditorEntry.overview,
+                )
+              : SettingsDetailPage(
+                  detailId: directConnectionPageId(mode.source, mode.profileId),
+                ),
+        );
+      },
     ),
     GoRoute(
       path: Routes.hermesSettings,
@@ -504,10 +656,18 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       pageBuilder: (context, state) => _buildPlatformPage(
         state: state,
         // Onboarding sets up the first connection directly; afterwards this
-        // is the list of saved connections.
+        // is Hermes Agent's page of Settings.
         child: state.extra == true
             ? const HermesSettingsPage(isOnboarding: true)
-            : const HermesConnectionsPage(),
+            : const SettingsDetailPage(detailId: hermesSettingsPageId),
+      ),
+    ),
+    GoRoute(
+      path: Routes.tailscale,
+      name: RouteNames.tailscale,
+      pageBuilder: (context, state) => _buildPlatformPage(
+        state: state,
+        child: const TailscaleSettingsPage(),
       ),
     ),
     GoRoute(
@@ -517,9 +677,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         final id = state.pathParameters['id']!;
         return _buildPlatformPage(
           state: state,
-          child: HermesSettingsPage(
+          child: SettingsDetailPage(
             key: ValueKey<String>('hermes-connection-editor-$id'),
-            connectionId: id == Routes.hermesNewConnectionId ? null : id,
+            detailId: hermesConnectionPageId(
+              id == Routes.hermesNewConnectionId ? null : id,
+            ),
           ),
         );
       },
@@ -527,28 +689,36 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     GoRoute(
       path: Routes.hermesJobs,
       name: RouteNames.hermesJobs,
-      pageBuilder: (context, state) =>
-          _buildPlatformPage(state: state, child: const HermesJobsPage()),
+      pageBuilder: (context, state) => _buildPlatformPage(
+        state: state,
+        child: const SettingsDetailPage(detailId: hermesJobsPageId),
+      ),
     ),
     GoRoute(
       path: Routes.hermesMcp,
       name: RouteNames.hermesMcp,
-      pageBuilder: (context, state) =>
-          _buildPlatformPage(state: state, child: const HermesMcpPage()),
+      pageBuilder: (context, state) => _buildPlatformPage(
+        state: state,
+        child: const SettingsDetailPage(detailId: hermesMcpPageId),
+      ),
+    ),
+    GoRoute(
+      path: Routes.hermesHiddenSessions,
+      name: RouteNames.hermesHiddenSessions,
+      pageBuilder: (context, state) => _buildPlatformPage(
+        state: state,
+        child: const SettingsDetailPage(detailId: hermesHiddenChatsPageId),
+      ),
     ),
     GoRoute(
       path: Routes.about,
       name: RouteNames.about,
-      pageBuilder: (context, state) =>
-          _buildPlatformPage(state: state, child: const AboutPage()),
+      pageBuilder: (context, state) => _buildPlatformPage(
+        state: state,
+        child: const SettingsDetailPage(detailId: NativeSheetRoutes.helpAbout),
+      ),
     ),
     ..._workspaceRoutes(),
-    GoRoute(
-      path: Routes.notes,
-      name: RouteNames.notes,
-      pageBuilder: (context, state) =>
-          _buildNoTransitionPage(state: state, child: const NotesListPage()),
-    ),
   ];
 
   final router = GoRouter(
@@ -573,57 +743,62 @@ final goRouterProvider = Provider<GoRouter>((ref) {
   );
 
   NavigationService.attachRouter(router);
+  if (kNativeScreensBuilt) {
+    NativeScreens.instance.followRoutes(router.routeInformationProvider);
+    NativeDrawer.instance.followRoutes(router.routeInformationProvider);
+    NativeChatPage.instance.followRouter(router);
+  }
   return router;
 });
 
 List<GoRoute> _workspaceRoutes() {
-  GoRoute route({
+  /// A route of a section drawn as pages of Settings: the Settings page
+  /// [detailId] names.
+  GoRoute settingsRoute({
     required String path,
     required String name,
-    required WorkspaceSection? section,
-    WorkspaceRouteMode mode = WorkspaceRouteMode.collection,
-  }) {
-    return GoRoute(
-      path: path,
-      name: name,
-      pageBuilder: (context, state) => _buildPlatformPage(
-        state: state,
-        noTransition: usesNoTransitionForWorkspaceRoute(mode, state.extra),
-        child: WorkspacePage(
-          section: section,
-          mode: mode,
-          resourceId: state.pathParameters['id'],
-          openedFromNativeSheet: state.extra is NativeSheetNavigationOrigin,
-        ),
-      ),
-    );
-  }
+    required String Function(GoRouterState state) detailId,
+  }) => GoRoute(
+    path: path,
+    name: name,
+    pageBuilder: (context, state) => _buildPlatformPage(
+      state: state,
+      child: SettingsDetailPage(detailId: detailId(state)),
+    ),
+  );
+
+  String editorPage(WorkspaceSection section, String? id) =>
+      workspaceEditorPageId(section, id);
 
   return [
-    route(path: Routes.workspace, name: RouteNames.workspace, section: null),
+    settingsRoute(
+      path: Routes.workspace,
+      name: RouteNames.workspace,
+      detailId: (_) => workspaceHubPageId,
+    ),
+    // Each section's routes open the matching page of Settings.
     for (final descriptor in workspaceRouteDescriptors) ...[
-      route(
+      settingsRoute(
         path: descriptor.collectionPath,
         name: descriptor.collectionName,
-        section: descriptor.section,
+        detailId: (_) => workspaceSectionPageId(descriptor.section),
       ),
-      route(
+      settingsRoute(
         path: descriptor.createPattern,
         name: descriptor.createName,
-        section: descriptor.section,
-        mode: WorkspaceRouteMode.create,
+        detailId: (_) => editorPage(descriptor.section, null),
       ),
-      route(
+      settingsRoute(
         path: descriptor.detailPattern,
         name: descriptor.detailName,
-        section: descriptor.section,
-        mode: WorkspaceRouteMode.detail,
+        detailId: (state) =>
+            editorPage(descriptor.section, state.pathParameters['id']),
       ),
-      route(
+      settingsRoute(
         path: descriptor.editPattern,
         name: descriptor.editName,
-        section: descriptor.section,
-        mode: WorkspaceRouteMode.edit,
+        detailId: (state) =>
+            editorPage(descriptor.section, state.pathParameters['id']),
       ),
     ],
   ];
@@ -680,6 +855,10 @@ Page<void> _buildNoTransitionPage({
   );
 }
 
+/// Whether [state] is a step of first-run setup rather than of Settings.
+bool _isOnboarding(GoRouterState state) =>
+    state.uri.queryParameters['onboarding'] == 'true';
+
 Page<void> _buildPlatformPage({
   required GoRouterState state,
   required Widget child,
@@ -709,14 +888,3 @@ Page<void> _buildPlatformPage({
 @visibleForTesting
 bool usesNoTransitionForNativeSheet(Object? extra) =>
     extra is NativeSheetNavigationOrigin;
-
-/// Only a Workspace collection is entered from native Settings. Resource
-/// pages are pushed over it in Flutter and keep the native-sheet origin for
-/// their back target, but need a real transition so the edge swipe pops them.
-@visibleForTesting
-bool usesNoTransitionForWorkspaceRoute(
-  WorkspaceRouteMode mode,
-  Object? extra,
-) =>
-    mode == WorkspaceRouteMode.collection &&
-    usesNoTransitionForNativeSheet(extra);

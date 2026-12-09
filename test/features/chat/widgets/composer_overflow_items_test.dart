@@ -6,8 +6,10 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit/features/chat/services/ios_keyboard_attachment_bridge.dart';
 import 'package:conduit/features/chat/widgets/composer_overflow_items.dart';
+import 'package:conduit/features/chat/widgets/composer_overflow_menu.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
@@ -36,6 +38,31 @@ const _toggleFilter = ToggleFilter(
 
 void main() {
   final l10n = AppLocalizationsEn();
+
+  test('attach tiles draw one family of plain filled symbols', () {
+    final tiles = buildComposerOverflowAttachmentItems(
+      l10n: l10n,
+      attachmentAvailability: const ComposerOverflowAttachmentAvailability(
+        file: true,
+        serverFile: true,
+        photo: true,
+        camera: true,
+        web: true,
+      ),
+    );
+    // Every tile is filled at the panel's one size and scale; Server Files
+    // is a plain drive, not the networked one, whose stand and line read as
+    // a heavier, custom glyph beside the others.
+    expect(tiles.map((tile) => tile.sfSymbol), everyElement(endsWith('.fill')));
+    expect(
+      tiles
+          .singleWhere(
+            (tile) => tile.id == ComposerOverflowActionIds.serverFile,
+          )
+          .sfSymbol,
+      'externaldrive.fill',
+    );
+  });
 
   test('shared overflow items include selected model filters', () {
     final items = buildComposerOverflowItems(
@@ -96,7 +123,9 @@ void main() {
   });
 
   test('iOS rows say whether they toggle or run a command, with localized '
-      'section headings', () {
+      "section headings, and group what the user's devices offer", () {
+    // As Open WebUI 0.13.4 lists what a Tether device offers.
+    const device = '3f1c9a52-7d4e-4b8a-9c21-5e6f7a8b9c0d';
     final actions = buildIosKeyboardAttachmentActions(
       l10n: l10n,
       attachmentAvailability: const ComposerOverflowAttachmentAvailability(
@@ -108,12 +137,38 @@ void main() {
       webSearchEnabled: false,
       imageGenerationAvailable: false,
       imageGenerationEnabled: false,
-      availableTools: const [Tool(id: 'calc', name: 'Calculator')],
+      availableTools: const [
+        Tool(id: 'calc', name: 'Calculator'),
+        Tool(
+          id: 'server:tether:$device:garage_tools',
+          name: 'Studio Mac · Garage tools',
+        ),
+        Tool(id: 'server:mcp:tether:$device:notes', name: 'Studio Mac · Notes'),
+      ],
       selectedToolIds: const [],
       availableFilters: const [],
       selectedFilterIds: const [],
       toolSettingsAvailable: true,
       compareModelsAvailable: true,
+      connections: ComposerPersonalConnections(
+        owner: const ComposerConnectionsOwner(),
+        terminals: [
+          TerminalServerInfo(
+            kind: TerminalServerKind.system,
+            selectionId: 'shared-box',
+            systemServerId: 'shared-box',
+            baseUrl: Uri.parse('https://owui.example/api/v1/terminals/box'),
+            name: 'Shared box',
+          ),
+          TerminalServerInfo(
+            kind: TerminalServerKind.system,
+            selectionId: 'tether:$device',
+            systemServerId: 'tether:$device',
+            baseUrl: Uri.parse('https://owui.example/api/v1/terminals/d'),
+            name: 'Studio Mac',
+          ),
+        ],
+      ),
     );
     IosKeyboardAttachmentActionConfig byId(String id) =>
         actions.singleWhere((action) => action.id == id);
@@ -152,6 +207,18 @@ void main() {
       webSearch.toPlatform().kind,
       PlatformKeyboardAttachmentActionKind.toggle,
     );
+
+    Map<String, String> sections(String sectionKey) => {
+      for (final action in actions)
+        if (action.section == sectionKey) action.label: action.sectionTitle!,
+    };
+    expect(sections('devices'), {
+      'Studio Mac · Garage tools': l10n.composerYourDevices,
+      'Studio Mac · Notes': l10n.composerYourDevices,
+      'Studio Mac': l10n.composerYourDevices,
+    });
+    expect(sections('tools'), containsPair('Shared box', l10n.tools));
+    expect(sections('tools'), containsPair('Calculator', l10n.tools));
   });
 
   test('iOS action configuration keeps direct and Hermes restrictions', () {
@@ -227,7 +294,7 @@ void main() {
     // The native panel renders rows by section and sends this id back, which
     // the composer routes to the same handler as the Flutter panel's tile.
     expect(action.section, 'tools');
-    expect(action.label, 'Tool settings');
+    expect(action.label, 'Tool Settings');
     expect(action.selected, isFalse);
     expect(action.dismissesKeyboard, isTrue);
   });
@@ -330,7 +397,7 @@ void main() {
     for (final MapEntry(:key, :value) in states.entries) {
       test('is one features row, $key, in both menus', () {
         final item = flutterItems(value.offer).single;
-        expect(item.label, 'Code interpreter');
+        expect(item.label, 'Code Interpreter');
         expect(item.section, ComposerOverflowSection.features);
         expect(item.subtitle, value.subtitle);
         expect(item.selected, value.selected);
@@ -338,7 +405,7 @@ void main() {
 
         final action = nativeActions(value.offer).single;
         expect(action.id, 'codeInterpreter');
-        expect(action.label, 'Code interpreter');
+        expect(action.label, 'Code Interpreter');
         expect(action.section, 'features');
         expect(action.sfSymbol, 'curlybraces');
         expect(action.kind, IosKeyboardAttachmentActionKind.toggle);
@@ -508,13 +575,23 @@ void main() {
           final container = await pump(tester, block: null, advanced: false);
           await openPanel(tester);
 
-          expect(find.text('Code interpreter'), findsOneWidget);
-          await tester.tap(find.text('Code interpreter'));
+          expect(find.text('Code Interpreter'), findsOneWidget);
+          await tester.tap(find.text('Code Interpreter'));
           await tester.pumpAndSettle();
           expect(container.read(codeInterpreterEnabledProvider), isTrue);
 
-          // The panel's check mark and the composer's own indicator both show it.
-          expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+          // The panel's switch and the composer's own indicator both show it.
+          expect(
+            tester
+                .widget<AdaptiveSwitch>(
+                  find.descendant(
+                    of: find.widgetWithText(ToggleTile, 'Code Interpreter'),
+                    matching: find.byType(AdaptiveSwitch),
+                  ),
+                )
+                .value,
+            isTrue,
+          );
           expect(find.byIcon(Icons.code), findsWidgets);
         },
       );
@@ -526,13 +603,13 @@ void main() {
         container.read(codeInterpreterEnabledProvider.notifier).set(true);
         await tester.pump();
 
-        final pill = find.widgetWithText(GestureDetector, 'Code interpreter');
+        final pill = find.widgetWithText(GestureDetector, 'Code Interpreter');
         expect(pill, findsWidgets);
-        await tester.tap(find.text('Code interpreter').first);
+        await tester.tap(find.text('Code Interpreter').first);
         await tester.pump();
 
         expect(container.read(codeInterpreterEnabledProvider), isFalse);
-        expect(find.text('Code interpreter'), findsNothing);
+        expect(find.text('Code Interpreter'), findsNothing);
       });
 
       testWidgets('a chosen interpreter that can no longer run says why, and '
@@ -540,7 +617,8 @@ void main() {
         final container = await pump(tester, block: null);
         container.read(codeInterpreterEnabledProvider.notifier).set(true);
         // The account loses the interpreter after it was chosen.
-        container.read(_block.notifier).block = CodeInterpreterBlock.noPermission;
+        container.read(_block.notifier).block =
+            CodeInterpreterBlock.noPermission;
         await tester.pump();
 
         final pill = find.byKey(
@@ -562,7 +640,7 @@ void main() {
             hasEnabledState: true,
             isEnabled: true,
             hasTapAction: true,
-            label: 'Code interpreter',
+            label: 'Code Interpreter',
             hint: l10n.codeInterpreterUnavailable,
           ),
         );
@@ -594,24 +672,25 @@ void main() {
           ),
           findsOneWidget,
         );
-        await tester.tap(find.text('Code interpreter'));
+        await tester.tap(find.text('Code Interpreter'));
         await tester.pumpAndSettle();
 
         expect(container.read(codeInterpreterEnabledProvider), isFalse);
       });
 
-      testWidgets('a browser-engine server is explained only with Advanced on', (
-        tester,
-      ) async {
-        await pump(
-          tester,
-          block: CodeInterpreterBlock.unsupportedEngine,
-          advanced: false,
-        );
-        await openPanel(tester);
+      testWidgets(
+        'a browser-engine server is explained only with Advanced on',
+        (tester) async {
+          await pump(
+            tester,
+            block: CodeInterpreterBlock.unsupportedEngine,
+            advanced: false,
+          );
+          await openPanel(tester);
 
-        expect(find.text('Code interpreter'), findsNothing);
-      });
+          expect(find.text('Code Interpreter'), findsNothing);
+        },
+      );
 
       testWidgets('Hermes never shows it', (tester) async {
         final container = await pump(
@@ -622,7 +701,7 @@ void main() {
         container.read(codeInterpreterEnabledProvider.notifier).set(true);
         await tester.pump();
 
-        expect(find.text('Code interpreter'), findsNothing);
+        expect(find.text('Code Interpreter'), findsNothing);
       });
     });
   });
@@ -693,6 +772,68 @@ void main() {
       selected: true,
     );
     expect(container.read(selectedToolIdsProvider), isEmpty);
+  });
+
+  test('a chat whose folder fixes its machine offers no other terminal, and '
+      'says why', () {
+    TerminalServerInfo machine(String id, String name) => TerminalServerInfo(
+      kind: TerminalServerKind.system,
+      selectionId: id,
+      systemServerId: id,
+      baseUrl: Uri.parse('https://owui.example/api/v1/machines/$id'),
+      name: name,
+    );
+    List<ComposerOverflowItem> rows(FolderMachine folder) =>
+        buildComposerOverflowConnectionItems(
+          l10n: l10n,
+          connections: ComposerPersonalConnections(
+            owner: const ComposerConnectionsOwner(),
+            terminals: [
+              machine('buildbox', 'Build box'),
+              machine('sparebox', 'Spare box'),
+            ],
+            selectedTerminalId: folder.selectionId,
+            folderMachine: folder,
+          ),
+          selectedToolIds: const [],
+        );
+    final why = l10n.folderMachineOnly('Build box');
+
+    final fixed = rows(
+      const FolderMachine(
+        machineId: 'buildbox',
+        selectionId: 'buildbox',
+        name: 'Build box',
+        fixed: true,
+      ),
+    );
+    expect([for (final row in fixed) row.enabled], [false, false]);
+    expect([for (final row in fixed) row.selected], [true, false]);
+    expect([for (final row in fixed) row.subtitle == why], [true, false]);
+
+    // One the account cannot use: the chat runs on none, which every row says.
+    final unusable = rows(
+      const FolderMachine(
+        machineId: 'buildbox',
+        selectionId: null,
+        name: 'Build box',
+        fixed: true,
+      ),
+    );
+    expect([for (final row in unusable) row.enabled], [false, false]);
+    expect([for (final row in unusable) row.subtitle], [why, why]);
+
+    // A machine made per chat is only suggested.
+    final suggested = rows(
+      const FolderMachine(
+        machineId: 'template:kiln',
+        selectionId: 'buildbox',
+        name: 'Build box',
+        fixed: false,
+      ),
+    );
+    expect([for (final row in suggested) row.enabled], [true, true]);
+    expect([for (final row in suggested) row.subtitle == why], [false, false]);
   });
 
   group('native personal connections', _nativePersonalConnectionTests);
@@ -773,14 +914,13 @@ void main() {
 
     test('is an action row only when the command is available', () {
       expect(
-        items(
-          available: false,
-        ).any((item) => item.id == ComposerOverflowActionIds.compareModels),
+        items(available: false)
+            .any((item) => item.id == ComposerOverflowActionIds.compareModels),
         isFalse,
       );
-      final item = items(
-        available: true,
-      ).singleWhere((item) => item.id == ComposerOverflowActionIds.compareModels);
+      final item = items(available: true).singleWhere(
+        (item) => item.id == ComposerOverflowActionIds.compareModels,
+      );
       expect(item.kind, ComposerOverflowItemKind.action);
       expect(item.section, ComposerOverflowSection.features);
       expect(item.selected, isFalse);
@@ -788,9 +928,9 @@ void main() {
     });
 
     test('reaches the native iOS panel under the id the composer handles', () {
-      final action = nativeActions(
-        available: true,
-      ).singleWhere((action) => action.id == ComposerOverflowActionIds.compareModels);
+      final action = nativeActions(available: true).singleWhere(
+        (action) => action.id == ComposerOverflowActionIds.compareModels,
+      );
       expect(action.section, 'features');
       expect(action.selected, isFalse);
       expect(action.label, l10n.chatCompareModelsAction);

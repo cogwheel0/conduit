@@ -18,6 +18,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -59,12 +60,23 @@ final _epochProvider = NotifierProvider<_EpochNotifier, Object>(
 final class _CountingSyncEngine extends SyncEngine {
   final drained = <AppDatabase>[];
 
+  /// Whether a drain sends what is queued (the server confirms each op).
+  bool sends = false;
+
+  /// The ops a drain sent, by chat.
+  final sent = <String>[];
+
   @override
   SyncStatus build() => const SyncStatus();
 
   @override
   Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {
     drained.add(expectedDatabase);
+    if (!sends) return;
+    for (final op in await expectedDatabase.outboxDao.pendingForChat('c1')) {
+      sent.add(op.chatId!);
+      await expectedDatabase.outboxDao.markDone(op.seq);
+    }
   }
 
   @override
@@ -87,6 +99,10 @@ final class _BranchApi extends ApiService {
   final bodyLoads = <(String, ApiAuthSnapshot?)>[];
   final forks = <(String, String, ApiAuthSnapshot?)>[];
   var clones = 0;
+
+  /// Each whole-chat clone asked for, and what to answer it with.
+  final wholeClones = <String>[];
+  Map<String, dynamic>? cloneEnvelope;
   Completer<void>? bodyGate;
   Completer<void>? forkGate;
   Map<String, Map<String, dynamic>> envelopes = {};
@@ -114,6 +130,15 @@ final class _BranchApi extends ApiService {
     final error = forkError;
     if (error != null) throw error;
     return forkEnvelope!;
+  }
+
+  @override
+  Future<Map<String, dynamic>> cloneChatRaw(
+    String id, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    wholeClones.add(id);
+    return cloneEnvelope!;
   }
 
   @override
@@ -334,6 +359,30 @@ void main() {
       check((await db.messagesDao.getForChat('c1'))).length.equals(7);
       check(engine.drained).length.equals(1);
       check(await db.outboxDao.hasPendingBranchEdit('c1')).isTrue();
+    });
+
+    test('a model pick still applies after another answer of its prompt is '
+        'shown', () async {
+      await seed();
+      final c = container(active: await _loaded(db, 'c1'));
+      c
+          .read(chatModelPickProvider.notifier)
+          .record(chatId: 'c1', modelId: 'model-x', promptIds: const {'u1'});
+      final answer = c.read(chatMessagesProvider)[1];
+
+      await selectChatBranch(
+        c,
+        conversation: c.read(activeConversationProvider)!,
+        messageId: answer.versions.single.id,
+        alternativeTo: answer.id,
+      );
+      await _settle();
+
+      // The prompt is on this branch too: regenerating an answer to it uses
+      // the model the user picked.
+      check(c.read(chatModelPickProvider)).isNotNull()
+        ..has((pick) => pick.modelId, 'modelId').equals('model-x')
+        ..has((pick) => pick.promptIds, 'promptIds').deepEquals({'u1'});
     });
 
     test('an edited first message continues down its own branch', () async {
@@ -1031,6 +1080,91 @@ void main() {
             .equals(ChatBranchFailure.messageNotFound),
       );
       check(api.forks).isEmpty();
+    });
+  });
+
+  group('duplicating a whole chat', () {
+    Future<Map<String, dynamic>> allowed() async => {
+      'chat': <String, dynamic>{'import': true},
+    };
+
+    test('an edit still waiting to sync reaches the server before the clone '
+        'is asked for', () async {
+      await seed();
+      final c = container(permissions: allowed);
+      final source = await _loaded(db, 'c1');
+      await editChatAnswer(
+        c,
+        conversation: source,
+        messageId: 'a3',
+        text: 'Not on the server yet.',
+      );
+      check(await db.outboxDao.hasUnconfirmedUpdate('c1')).isTrue();
+      engine.sends = true;
+      api.cloneEnvelope = _envelope(_branchedBlob(), id: 'clone-1');
+
+      final copyId = await cloneChatOnServer(
+        c,
+        conversation: source,
+        answering: () => false,
+      );
+
+      check(copyId).equals('clone-1');
+      check(engine.sent).deepEquals(['c1']);
+      check(api.wholeClones).deepEquals(['c1']);
+      check(await db.chatsDao.getChat('clone-1')).isNotNull();
+    });
+
+    test('is refused while the chat is answering, and the server is asked '
+        'nothing', () async {
+      await seed();
+      final c = container(permissions: allowed);
+      api.cloneEnvelope = _envelope(_branchedBlob(), id: 'clone-1');
+
+      await check(
+        cloneChatOnServer(
+          c,
+          conversation: await _loaded(db, 'c1'),
+          answering: () => true,
+        ),
+      ).throws<ChatBranchException>(
+        (e) => e
+            .has((it) => it.reason, 'reason')
+            .equals(ChatBranchFailure.responseRunning),
+      );
+      check(api.wholeClones).isEmpty();
+      check(engine.drained).isEmpty();
+    });
+
+    test('is refused when the chat starts answering while waiting edits are '
+        'sent, and no clone is asked for', () async {
+      await seed();
+      final c = container(permissions: allowed);
+      final source = await _loaded(db, 'c1');
+      await editChatAnswer(
+        c,
+        conversation: source,
+        messageId: 'a3',
+        text: 'Not on the server yet.',
+      );
+      engine.sends = true;
+      api.cloneEnvelope = _envelope(_branchedBlob(), id: 'clone-1');
+
+      var asked = 0;
+      await check(
+        cloneChatOnServer(
+          c,
+          conversation: source,
+          // Quiet when Duplicate is chosen; answering once the edits went.
+          answering: () => asked++ > 0,
+        ),
+      ).throws<ChatBranchException>(
+        (e) => e
+            .has((it) => it.reason, 'reason')
+            .equals(ChatBranchFailure.responseRunning),
+      );
+      check(engine.sent).deepEquals(['c1']);
+      check(api.wholeClones).isEmpty();
     });
   });
 }

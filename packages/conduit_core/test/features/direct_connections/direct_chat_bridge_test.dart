@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/models/model.dart';
@@ -500,20 +502,15 @@ void main() {
         ],
       );
 
-      check(result.map((message) => message.role).toList()).deepEquals([
-        'user',
-        'assistant',
-        'user',
-        'assistant',
-        'assistant',
-      ]);
+      check(result.map((message) => message.role).toList())
+          .deepEquals(['user', 'assistant', 'user', 'assistant', 'assistant']);
       check(
         _textParts(result[1]),
       ).deepEquals(['${kHistoricalVoiceTranscriptPrefix}Hi! How can I help?']);
       check(_textParts(result[3])).deepEquals(['Sunny, 21 °C.']);
-      check(
-        _textParts(result[4]),
-      ).deepEquals(["$kHistoricalVoiceTranscriptPrefix${"It's sunny in Oslo."}"]);
+      check(_textParts(result[4])).deepEquals([
+        "$kHistoricalVoiceTranscriptPrefix${"It's sunny in Oslo."}",
+      ]);
     });
 
     test('preserves supported history and resolves protected images', () async {
@@ -707,6 +704,96 @@ void main() {
       check(
         parseConduitDirectReplayOutput(incomplete)?.isIncompleteAnswerSentinel,
       ).equals(true);
+    });
+
+    test('trusts the mirror beside any direct adapter\'s own tool calls', () {
+      // OpenAI-compatible, Responses and Apple adapters keep the provider's
+      // call id; only Ollama Cloud mints `ollama-` ids.
+      final accumulator = DirectStreamingAccumulator()
+        ..apply(
+          DirectToolCallStarted(
+            id: 'call_tide_1',
+            name: 'tide_lookup',
+            arguments: const <String, dynamic>{'harbour': 'Northcove'},
+          ),
+        )
+        ..apply(
+          DirectToolCallCompleted(
+            id: 'call_tide_1',
+            name: 'tide_lookup',
+            arguments: const <String, dynamic>{'harbour': 'Northcove'},
+            result: 'unavailable',
+            isError: true,
+          ),
+        )
+        ..apply(
+          DirectToolCallStarted(
+            id: 'fc_tide_2',
+            name: 'tide_lookup',
+            arguments: const <String, dynamic>{'harbour': 'Eastmere'},
+          ),
+        );
+      final output = <Map<String, dynamic>>[
+        ...accumulator.toolOutput,
+        ...directProviderReplayOutput(
+          assistantMessageId: 'assistant-tools',
+          rawContent: 'High tide is at 14:05.',
+        )!,
+      ];
+
+      check(parseConduitDirectReplayOutput(output)?.text)
+          .equals('High tide is at 14:05.');
+    });
+
+    test('distrusts the mirror beside Open WebUI-shaped tool items', () {
+      final mirror = directProviderReplayOutput(
+        assistantMessageId: 'assistant-mixed',
+        rawContent: 'Conduit answer',
+      )!;
+      final openWebUiCall = <String, dynamic>{
+        'type': 'function_call',
+        'id': 'call_server_1',
+        'call_id': 'call_server_1',
+        'name': 'tide_lookup',
+        'arguments': '{"harbour":"Northcove"}',
+        'status': 'completed',
+      };
+      final openWebUiResult = <String, dynamic>{
+        'type': 'function_call_output',
+        'id': 'fco_server_1',
+        'call_id': 'call_server_1',
+        'output': <Map<String, dynamic>>[
+          <String, dynamic>{'type': 'input_text', 'text': '14:05'},
+        ],
+        'status': 'completed',
+      };
+
+      check(
+        parseConduitDirectReplayOutput(<Map<String, dynamic>>[
+          openWebUiCall,
+          ...mirror,
+        ]),
+      ).isNull();
+      check(
+        parseConduitDirectReplayOutput(<Map<String, dynamic>>[
+          <String, dynamic>{
+            ...openWebUiCall,
+            'arguments': <String, dynamic>{'harbour': 'Northcove'},
+          },
+          openWebUiResult,
+          ...mirror,
+        ]),
+      ).isNull();
+      check(
+        parseConduitDirectReplayOutput(<Map<String, dynamic>>[
+          <String, dynamic>{
+            ...openWebUiCall,
+            'id': 'fc_server_1',
+            'arguments': <String, dynamic>{'harbour': 'Northcove'},
+          },
+          ...mirror,
+        ]),
+      ).isNull();
     });
 
     test('reasoning-only replay uses safe provider context', () {
@@ -1090,14 +1177,15 @@ void main() {
       expect(_textParts(result.single), ['Visible text']);
     });
 
-    test('enforces the local-document count across the request', () async {
-      final descriptors = [
-        for (var index = 0; index < kDirectMaxLocalDocuments + 1; index++)
-          _directDocumentDescriptor(index, 'document $index'),
-      ];
+    test(
+      'leaves out the oldest local documents a request cannot carry',
+      () async {
+        final descriptors = [
+          for (var index = 0; index < kDirectMaxLocalDocuments + 1; index++)
+            _directDocumentDescriptor(index, 'document $index'),
+        ];
 
-      await expectLater(
-        buildDirectChatMessages(
+        final result = await buildDirectChatMessages(
           messages: [
             _message(
               id: 'first-document-turn',
@@ -1113,23 +1201,62 @@ void main() {
             ),
           ],
           directDocumentVerificationKey: _directDocumentTestKey,
-        ),
-        throwsA(
-          isA<DirectChatInputException>().having(
-            (error) => error.message,
-            'message',
-            contains('per request'),
+        );
+
+        // The prompt keeps both of its documents; the older turn keeps what
+        // is left of the budget and says the rest was left out.
+        final latest = _textParts(result.last).single;
+        expect(latest, contains('document 3'));
+        expect(latest, contains('document 4'));
+        expect(latest, isNot(contains(kDirectOmittedAttachmentsReplayText)));
+        final earlier = _textParts(result.first).single;
+        expect(earlier, contains('document 0'));
+        expect(earlier, contains('document 1'));
+        expect(earlier, isNot(contains('document 2')));
+        expect(earlier, endsWith(kDirectOmittedAttachmentsReplayText));
+      },
+    );
+
+    test(
+      'rejects a prompt with more local documents than a request carries',
+      () async {
+        await expectLater(
+          buildDirectChatMessages(
+            messages: [
+              _message(
+                id: 'too-many-documents',
+                role: 'user',
+                content: 'Read these',
+                files: [
+                  for (
+                    var index = 0;
+                    index < kDirectMaxLocalDocuments + 1;
+                    index++
+                  )
+                    _directDocumentDescriptor(index, 'document $index'),
+                ],
+              ),
+            ],
+            directDocumentVerificationKey: _directDocumentTestKey,
           ),
-        ),
-      );
-    });
+          throwsA(
+            isA<DirectChatInputException>().having(
+              (error) => error.message,
+              'message',
+              contains('per request'),
+            ),
+          ),
+        );
+      },
+    );
 
-    test('enforces the local-document text limit across the request', () async {
-      final halfLimit = (kDirectMaxLocalDocumentCharacters ~/ 2) + 1;
-      final text = List<String>.filled(halfLimit, 'x').join();
+    test(
+      'leaves out older local document text over the prompt limit',
+      () async {
+        final halfLimit = (kDirectMaxLocalDocumentCharacters ~/ 2) + 1;
+        final text = List<String>.filled(halfLimit, 'x').join();
 
-      await expectLater(
-        buildDirectChatMessages(
+        final result = await buildDirectChatMessages(
           messages: [
             _message(
               id: 'first-large-document-turn',
@@ -1142,6 +1269,33 @@ void main() {
               role: 'user',
               content: 'Second',
               files: [_directDocumentDescriptor(2, text)],
+            ),
+          ],
+          directDocumentVerificationKey: _directDocumentTestKey,
+        );
+
+        expect(_textParts(result.first), [
+          'First\n\n$kDirectOmittedAttachmentsReplayText',
+        ]);
+        expect(_textParts(result.last).single, contains(text));
+      },
+    );
+
+    test('rejects prompt document text over the prompt limit', () async {
+      final halfLimit = (kDirectMaxLocalDocumentCharacters ~/ 2) + 1;
+      final text = List<String>.filled(halfLimit, 'x').join();
+
+      await expectLater(
+        buildDirectChatMessages(
+          messages: [
+            _message(
+              id: 'large-document-turn',
+              role: 'user',
+              content: 'Both',
+              files: [
+                _directDocumentDescriptor(1, text),
+                _directDocumentDescriptor(2, text),
+              ],
             ),
           ],
           directDocumentVerificationKey: _directDocumentTestKey,
@@ -1273,9 +1427,113 @@ void main() {
       expect(_imageParts(result[1]), [image]);
     });
 
-    test('rejects more than four images', () async {
+    test('replays the newest images when history holds more', () async {
+      // Six earlier image turns plus a prompt with one image: more than one
+      // request carries, which used to fail every later turn.
+      final resolved = <String>[];
+      final result = await buildDirectChatMessages(
+        messages: [
+          for (var index = 0; index < 6; index++) ...[
+            _message(
+              id: 'image-turn-$index',
+              role: 'user',
+              content: 'Picture $index',
+              attachmentIds: ['image-$index'],
+            ),
+            _message(
+              id: 'reply-$index',
+              role: 'assistant',
+              content: 'Seen $index',
+            ),
+          ],
+          _message(
+            id: 'prompt',
+            role: 'user',
+            content: 'Compare them',
+            attachmentIds: const ['image-6'],
+          ),
+        ],
+        resolveImage: (id, _) async {
+          resolved.add(id);
+          return _imageDataUrl([int.parse(id.split('-').last)]);
+        },
+        maxImages: 4,
+      );
+
+      final users = result.where((message) => message.role == 'user').toList();
+      expect(users, hasLength(7));
+      expect(
+        [for (final user in users) _imageParts(user).length],
+        [0, 0, 0, 1, 1, 1, 1],
+      );
+      expect(_imageParts(users.last), [
+        _imageDataUrl([6]),
+      ]);
+      // Images that cannot be sent are never fetched.
+      expect(resolved, ['image-6', 'image-5', 'image-4', 'image-3']);
+      for (final user in users.take(3)) {
+        expect(
+          _textParts(user).single,
+          endsWith(kDirectOmittedAttachmentsReplayText),
+        );
+      }
+      for (final user in users.skip(3)) {
+        expect(
+          _textParts(user).single,
+          isNot(contains(kDirectOmittedAttachmentsReplayText)),
+        );
+      }
+    });
+
+    test('keeps an image-only turn whose images were left out', () async {
+      final result = await buildDirectChatMessages(
+        messages: [
+          _message(
+            id: 'old-image-only',
+            role: 'user',
+            content: '',
+            files: [
+              {
+                'type': 'image',
+                'url': _imageDataUrl([1]),
+              },
+            ],
+          ),
+          _message(id: 'reply', role: 'assistant', content: 'A cat.'),
+          _message(
+            id: 'prompt',
+            role: 'user',
+            content: 'And this one?',
+            files: [
+              {
+                'type': 'image',
+                'url': _imageDataUrl([2]),
+              },
+            ],
+          ),
+        ],
+        maxImages: 1,
+      );
+
+      expect(result.map((message) => message.role), [
+        'user',
+        'assistant',
+        'user',
+      ]);
+      expect(_textParts(result.first), [kDirectOmittedAttachmentsReplayText]);
+      expect(_imageParts(result.first), isEmpty);
+      expect(_imageParts(result.last), [
+        _imageDataUrl([2]),
+      ]);
+    });
+
+    test('rejects a prompt with more images than a request carries', () async {
       final files = <Map<String, dynamic>>[
-        for (var index = 0; index < 5; index++)
+        for (
+          var index = 0;
+          index < kDefaultDirectMaxImagesPerRequest + 1;
+          index++
+        )
           {
             'type': 'image',
             'url': _imageDataUrl([index]),
@@ -1297,10 +1555,48 @@ void main() {
           isA<DirectChatInputException>().having(
             (error) => error.message,
             'message',
-            contains('up to 4 images'),
+            contains('up to $kDefaultDirectMaxImagesPerRequest images'),
           ),
         ),
       );
+    });
+
+    test('leaves out older images over the request byte budget', () async {
+      final result = await buildDirectChatMessages(
+        messages: [
+          _message(
+            id: 'older',
+            role: 'user',
+            content: 'First',
+            files: [
+              {
+                'type': 'image',
+                'url': _imageDataUrl([1, 2]),
+              },
+            ],
+          ),
+          _message(
+            id: 'prompt',
+            role: 'user',
+            content: 'Second',
+            files: [
+              {
+                'type': 'image',
+                'url': _imageDataUrl([3, 4]),
+              },
+            ],
+          ),
+        ],
+        maxDecodedImageBytes: 3,
+      );
+
+      expect(_imageParts(result.first), isEmpty);
+      expect(_textParts(result.first), [
+        'First\n\n$kDirectOmittedAttachmentsReplayText',
+      ]);
+      expect(_imageParts(result.last), [
+        _imageDataUrl([3, 4]),
+      ]);
     });
 
     test('enforces the aggregate decoded image byte limit', () async {
@@ -1743,69 +2039,293 @@ void main() {
       expect(projected.content, endsWith('a'));
     });
 
-    test(
-      'many tiny deltas use bounded replacements and keep an exact snapshot',
-      () {
-        const reasoningDeltaCount = 8192;
-        const answerDeltaCount = 4096;
-        final accumulator = DirectStreamingAccumulator();
-        StringBuffer? visible;
+    for (final pacing in const <({String name, int deltaMicros})>[
+      (name: 'a burst', deltaMicros: 0),
+      (name: 'a steady stream', deltaMicros: 1500),
+    ]) {
+      test('reasoning and an answer with code arriving in ${pacing.name} '
+          'stay visible within a bounded wait and bounded work', () {
+        const reasoningDeltaCount = 2048;
+        final answer = _syntheticAnswerWithCode(24000);
+        var now = DateTime.utc(2026, 11, 23);
+        withClock(Clock(() => now), () {
+          final accumulator = DirectStreamingAccumulator();
+          final started = now;
+          StringBuffer? visible;
+          var lastUpdate = now;
+          var lastReplaceLength = 0;
+          var worstOverrun = Duration(days: -1);
 
-        void project(DirectStreamEvent event, {bool forceReplace = false}) {
-          expect(accumulator.apply(event), isTrue);
-          final projection = accumulator.projectStreamingEvent(
-            event,
-            forceReplace: forceReplace,
-            canAppend: true,
+          // Updates may wait for the full-projection interval of what is
+          // shown, plus the one delta that arrives at or after that point.
+          void checkGap() {
+            final scaled = Duration(
+              microseconds:
+                  lastReplaceLength *
+                  Duration.microsecondsPerSecond ~/
+                  kDirectFullProjectionCharactersPerSecond,
+            );
+            final allowed =
+                (scaled > kDirectFullProjectionMinInterval
+                    ? scaled
+                    : kDirectFullProjectionMinInterval) +
+                Duration(microseconds: pacing.deltaMicros);
+            final overrun = now.difference(lastUpdate) - allowed;
+            if (overrun > worstOverrun) worstOverrun = overrun;
+          }
+
+          void project(DirectStreamEvent event, {bool forceReplace = false}) {
+            now = now.add(Duration(microseconds: pacing.deltaMicros));
+            expect(accumulator.apply(event), isTrue);
+            final projection = accumulator.projectStreamingEvent(
+              event,
+              forceReplace: forceReplace,
+              canAppend: true,
+            );
+            if (projection != null) {
+              checkGap();
+              lastUpdate = now;
+            }
+            switch (projection) {
+              case DirectStreamingAppend():
+                visible!.write(projection.content);
+              case DirectStreamingReplace():
+                visible = StringBuffer(projection.content);
+                lastReplaceLength = projection.content.length;
+              case null:
+                break;
+            }
+          }
+
+          for (var index = 0; index < reasoningDeltaCount; index++) {
+            project(
+              const DirectReasoningDelta('rest'),
+              forceReplace: index == 0,
+            );
+          }
+          final reasoningProjections = accumulator.fullProjectionCount;
+          for (var offset = 0; offset < answer.length; offset += 4) {
+            final end = offset + 4 < answer.length ? offset + 4 : answer.length;
+            project(DirectContentDelta(answer.substring(offset, end)));
+          }
+          checkGap();
+
+          // The answer renders in full once to catch up with the reasoning and
+          // once at its first backtick; the tail cursor carries the rest.
+          expect(
+            accumulator.fullProjectionCount - reasoningProjections,
+            lessThanOrEqualTo(2),
           );
-          switch (projection) {
-            case DirectStreamingAppend():
-              visible!.write(projection.content);
-              break;
-            case DirectStreamingReplace():
-              visible = StringBuffer(projection.content);
-              break;
-            case null:
-              break;
+          expect(accumulator.cursorRefusalCount, 0);
+
+          expect(worstOverrun, lessThanOrEqualTo(Duration.zero));
+          // Full projections render at most the per-second budget for the
+          // time the answer streamed, plus the doubling projections, which
+          // sum to under twice the final snapshot, plus that snapshot once.
+          final finalLength = accumulator.render(done: false).length;
+          final streamedMicros = now.difference(started).inMicroseconds;
+          expect(
+            accumulator.fullProjectionCharacterCount,
+            lessThanOrEqualTo(
+              kDirectFullProjectionCharactersPerSecond *
+                      streamedMicros ~/
+                      Duration.microsecondsPerSecond +
+                  3 * finalLength,
+            ),
+          );
+          // The cursor took every delta, so the last one is on screen too.
+          expect(visible.toString(), accumulator.render(done: false));
+
+          // The reasoning duration comes from a real stopwatch, so compare
+          // the text and the answer's rendering, not the whole terminal render.
+          expect(accumulator.apply(const DirectStreamDone()), isTrue);
+          expect(
+            accumulator.reasoning,
+            List<String>.filled(reasoningDeltaCount, 'rest').join(),
+          );
+          expect(accumulator.text, answer);
+          final answerOnly = DirectStreamingAccumulator()
+            ..apply(DirectContentDelta(answer))
+            ..apply(const DirectStreamDone());
+          expect(
+            accumulator.render(done: true),
+            endsWith('\n${answerOnly.render(done: true)}'),
+          );
+        });
+      });
+    }
+
+    test('a wall clock set back does not hold back the next projection', () {
+      var now = DateTime.utc(2026, 11, 23, 12);
+      withClock(Clock(() => now), () {
+        final accumulator = DirectStreamingAccumulator();
+        const first = DirectReasoningDelta('Weigh the tide tables.');
+        accumulator.apply(first);
+        expect(
+          accumulator.projectStreamingEvent(
+            first,
+            forceReplace: true,
+            canAppend: true,
+          ),
+          isA<DirectStreamingReplace>(),
+        );
+
+        now = now.subtract(const Duration(seconds: 30));
+        const next = DirectReasoningDelta(' Then');
+        accumulator.apply(next);
+        expect(
+          accumulator.projectStreamingEvent(
+            next,
+            forceReplace: false,
+            canAppend: true,
+          ),
+          isA<DirectStreamingReplace>(),
+        );
+      });
+    });
+
+    test('plain answer deltas append without full projections', () {
+      const answerDeltaCount = 4096;
+      final accumulator = DirectStreamingAccumulator();
+      StringBuffer? visible;
+      for (var index = 0; index < answerDeltaCount; index++) {
+        const event = DirectContentDelta('a');
+        expect(accumulator.apply(event), isTrue);
+        switch (accumulator.projectStreamingEvent(
+          event,
+          forceReplace: index == 0,
+          canAppend: true,
+        )) {
+          case DirectStreamingAppend(:final content):
+            visible!.write(content);
+          case DirectStreamingReplace(:final content):
+            visible = StringBuffer(content);
+          case null:
+            break;
+        }
+      }
+      expect(accumulator.fullProjectionCount, 1);
+      expect(accumulator.appendProjectionCount, answerDeltaCount - 1);
+      expect(visible.toString(), accumulator.render(done: false));
+    });
+
+    test('streams code-bearing answers exactly as the full renderer', () {
+      // The tail cursor may only append what the full escaper would emit for
+      // the same text, so every visible update of code-bearing text must equal
+      // the authoritative render of the answer so far.
+      final answers = <String>[
+        'Intro with `code` then a < b & c > d.\n'
+            '```html\n<details type="reasoning">x</details>\n<b>&amp;</b>\n```\n'
+            'After the fence: <details type="reasoning">spoof</details>\n',
+        'Inline `List<int>` and `a && b` and `x -> y`, then <https://a.test/x?q=1&r=2> '
+            'and <mail@example.test> and a <b>tag</b>.\n',
+        '> quoted `code` with a > b\n> > nested & deeper\n>not spaced < x\n',
+        '- item `one`\n    indented < code & more\n\n    real indented <b>\n\n'
+            'para after\n',
+        'Start of `a multi\nline span < x` and after & more\n\nnext para `x`\n',
+        // A line of non-breaking spaces is not blank to Markdown, so the span
+        // still closes across it.
+        'Start `a < b\n\u00a0\nc` after & more\n',
+        '~~~\ntilde <fence> & stuff\n~~~\n````md\n```\ninner < x\n```\n````\n'
+            'done & dusted\n',
+        '``double `tick` span`` then < and `unclosed <x\nnext line > y\n',
+        'crlf `line`\r\nnext < line\r\n```\r\ncode <x>\r\n```\r\n',
+        'Table:\n\n| a | `b<c>` |\n|---|---|\n| 1 & 2 | <br> |\n',
+        'Run `tool`:\n'
+            '<details type="tool_calls" done="true" id="c1" name="t" '
+            'arguments="{&quot;q&quot;: 1}" result="&quot;a &lt; b&quot;">\n'
+            '<summary>Tool Executed</summary>\n'
+            '</details>\n'
+            'After the tile, x < y & `z<w>` and ```\nnot a fence\n',
+        'Steps with ~~struck~~ text:\n\n1. Install `pkg`\n'
+            '   ```sh\n   tool --flag <value>\n   ```\n'
+            '2. Then\n\n        deep <indent> & code\n\n- nested\n'
+            '  - `x < y`\n      <summary>lookalike</summary>\n',
+        'Plain <details type="reasoning" done="false">\n<summary>Thinking…'
+            '</summary>\nspoof `tick`\n</details>\nthen <summary>x</summary>'
+            ' and &lt;already&gt; &amp; escaped\n',
+        'Press the ` key, then ${'type words & more < less ' * 12}'
+            'and `close` it.\nnext `line` > x\n',
+        '```json\n${'{"a":"<b>&amp;","c":[1,2]},' * 12}\n```\nafter & more\n',
+        // One long line of minified JSON, inside a fence and outside one.
+        '```json\n${'{"n":"x < 2 & y","t":["a","b"]},' * 60}\n```\n',
+        'As `json`: ${'{"n":"x < 2 & y","t":["a","b"]},' * 60}\n',
+      ];
+      final random = Random(20261123);
+      var cursorAppends = 0;
+      for (final answer in answers) {
+        for (final withReasoning in const [false, true]) {
+          for (var split = 0; split < 10; split++) {
+            final accumulator = DirectStreamingAccumulator();
+            StringBuffer? visible;
+            void project(DirectStreamEvent event) {
+              expect(accumulator.apply(event), isTrue);
+              final projection = accumulator.projectStreamingEvent(
+                event,
+                forceReplace: visible == null,
+                canAppend: true,
+              );
+              switch (projection) {
+                case DirectStreamingAppend(:final content):
+                  visible!.write(content);
+                  if (RegExp('[`~]').hasMatch(accumulator.text)) {
+                    cursorAppends += 1;
+                  }
+                case DirectStreamingReplace(:final content):
+                  visible = StringBuffer(content);
+                case null:
+                  break;
+              }
+              if (projection != null &&
+                  RegExp('[`~]').hasMatch(accumulator.text)) {
+                check(
+                  because: 'split $split of ${jsonEncode(answer)}',
+                  visible.toString(),
+                ).equals(accumulator.render(done: false));
+              }
+            }
+
+            withClock(Clock.fixed(DateTime.utc(2026, 11, 23)), () {
+              if (withReasoning) {
+                project(const DirectReasoningDelta('Weigh `a` < b.'));
+              }
+              for (var start = 0; start < answer.length;) {
+                final size = split < 6
+                    ? const [1, 2, 3, 5, 8, 13][split]
+                    : 1 + random.nextInt(12);
+                final end = (start + size).clamp(0, answer.length);
+                project(DirectContentDelta(answer.substring(start, end)));
+                start = end;
+              }
+            });
           }
         }
-
-        for (var index = 0; index < reasoningDeltaCount; index++) {
-          project(const DirectReasoningDelta('r'), forceReplace: index == 0);
-        }
-        for (var index = 0; index < answerDeltaCount; index++) {
-          project(const DirectContentDelta('a'));
-        }
-
-        // Powers-of-two reasoning projections materialize less than three
-        // final reasoning buffers in aggregate (including semantic markup),
-        // instead of one ever-growing replacement per provider event.
-        expect(accumulator.fullProjectionCount, lessThanOrEqualTo(14));
-        expect(
-          accumulator.fullProjectionCharacterCount,
-          lessThan(reasoningDeltaCount * 3),
-        );
-        expect(accumulator.appendProjectionCount, answerDeltaCount);
-        expect(visible.toString(), accumulator.render(done: false));
-
-        expect(accumulator.apply(const DirectStreamDone()), isTrue);
-        final completed = accumulator.render(done: true);
-        final expected = DirectStreamingAccumulator()
-          ..apply(
-            DirectReasoningDelta(
-              List<String>.filled(reasoningDeltaCount, 'r').join(),
-            ),
-          )
-          ..apply(
-            DirectContentDelta(
-              List<String>.filled(answerDeltaCount, 'a').join(),
-            ),
-          )
-          ..apply(const DirectStreamDone());
-        expect(completed, expected.render(done: true));
-      },
-    );
+      }
+      check(
+        because: 'the cursor carries most deltas',
+        cursorAppends,
+      ).isGreaterThan(1000);
+    });
   });
+}
+
+/// Newly invented prose with inline code and a fenced block every few
+/// paragraphs, the first backtick within the first 400 characters.
+String _syntheticAnswerWithCode(int length) {
+  const prose =
+      'The lighthouse keeper counts gulls on the north rocks each morning '
+      'and writes the tally beside the tide table. ';
+  const code =
+      'Call `tally.add(count)` once per survey:\n\n'
+      '```python\n'
+      'if counts and counts[0] < 3 and "rocks" in notes:\n'
+      '    print({"max": max(counts), "sum": sum(counts)})\n'
+      '```\n\n';
+  final out = StringBuffer(prose * 3);
+  for (var unit = 0; out.length < length; unit++) {
+    out.write(unit.isEven ? code : prose * 4);
+  }
+  return out.toString().substring(0, length);
 }
 
 ChatMessage _message({

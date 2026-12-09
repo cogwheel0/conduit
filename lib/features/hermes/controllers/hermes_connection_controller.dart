@@ -5,10 +5,14 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/models/connection_attempt.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 
 export 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
+export 'package:conduit_core/features/hermes/models/hermes_connection_form.dart'
+    show HermesConnectionValidationIssue;
 
 enum HermesConnectionOperation { idle, testing, saving, finishing }
 
@@ -18,8 +22,6 @@ extension HermesConnectionOperationState on HermesConnectionOperation {
       this == HermesConnectionOperation.saving ||
       this == HermesConnectionOperation.finishing;
 }
-
-enum HermesConnectionValidationIssue { invalidUrl, credentialsReentryRequired }
 
 enum HermesConnectionOutcome {
   ignored,
@@ -127,10 +129,13 @@ final class HermesConnectionController extends ChangeNotifier {
                ? HermesConnectionNameSource.derived
                : HermesConnectionNameSource.user),
        url = TextEditingController(text: initialConfig.baseUrl),
+       _previousUrl = initialConfig.baseUrl,
        _mode = initialConfig.mode,
        _desktopAuthKind = initialConfig.desktopAuthKind,
        _desktopProfile = initialConfig.desktopProfile,
        _allowSelfSignedCertificates = initialConfig.allowSelfSignedCertificates,
+       _tailscaleRouting = initialConfig.tailscaleRouting,
+       _plainHttpConsentOrigin = initialConfig.plainHttpConsentOrigin,
        _initialAccessHeaders = Map.of(initialConfig.accessHeaders),
        _accessHeaders = Map.of(initialConfig.accessHeaders);
 
@@ -140,6 +145,9 @@ final class HermesConnectionController extends ChangeNotifier {
   final TextEditingController name;
   HermesConnectionNameSource _nameSource;
   final TextEditingController url;
+
+  /// The server URL before its latest edit: a name it gave follows the edit.
+  String _previousUrl;
   final TextEditingController apiKey = TextEditingController();
   final TextEditingController sessionKey = TextEditingController();
   final TextEditingController desktopLegacyToken = TextEditingController();
@@ -147,6 +155,10 @@ final class HermesConnectionController extends ChangeNotifier {
   HermesDesktopAuthKind _desktopAuthKind;
   String _desktopProfile;
   bool _allowSelfSignedCertificates;
+  ServerTailscaleRouting _tailscaleRouting;
+
+  /// The origin the user agreed to send credentials to unencrypted.
+  String? _plainHttpConsentOrigin;
   Map<String, String> _initialAccessHeaders;
   Map<String, String> _accessHeaders;
 
@@ -172,6 +184,7 @@ final class HermesConnectionController extends ChangeNotifier {
   HermesDesktopAuthKind get desktopAuthKind => _desktopAuthKind;
   String get desktopProfile => _desktopProfile;
   bool get allowSelfSignedCertificates => _allowSelfSignedCertificates;
+  ServerTailscaleRouting get tailscaleRouting => _tailscaleRouting;
   Map<String, String> get accessHeaders => Map.unmodifiable(_accessHeaders);
 
   void reportFailure(String message) {
@@ -185,74 +198,63 @@ final class HermesConnectionController extends ChangeNotifier {
 
   bool draftIsUsable(HermesConfig saved) => _validate(saved) == null;
 
-  HermesConnectionDraft buildDraft(HermesConfig saved) {
-    final trimmedUrl = url.text.trim();
-    final originChanged = _originChanged(saved, trimmedUrl);
-    final trimmedApiKey = apiKey.text.trim();
-    final trimmedSessionKey = sessionKey.text.trim();
-    final trimmedLegacyToken = desktopLegacyToken.text.trim();
-    final previousDesktop = saved.desktopCredentials;
-    final initialHeadersByName = {
-      for (final entry in _initialAccessHeaders.entries)
-        entry.key.toLowerCase(): entry.value,
-    };
-    final initialHeaderValues = _initialAccessHeaders.values.toSet();
-    final newOriginHeaders = <String, String>{
-      for (final entry in _accessHeaders.entries)
-        if (initialHeadersByName[entry.key.toLowerCase()] != entry.value &&
-            !initialHeaderValues.contains(entry.value))
-          entry.key: entry.value,
-    };
-    final nextDesktop = originChanged
-        ? HermesDesktopCredentials(
-            legacyToken: trimmedLegacyToken.isEmpty ? null : trimmedLegacyToken,
-            accessHeaders: accessHeadersDirty ? newOriginHeaders : const {},
-          )
-        : desktopCredentialsDirty
-        ? HermesDesktopCredentials(
-            legacyToken: trimmedLegacyToken.isEmpty
-                ? previousDesktop?.legacyToken
-                : trimmedLegacyToken,
-            nativeTokens: previousDesktop?.nativeTokens,
-            accessHeaders: _accessHeaders,
-          )
-        : previousDesktop;
-    return HermesConnectionDraft(
-      config: HermesConfig(
-        enabled: true,
-        connectionId: _connectionId,
-        // Null keeps the saved name; an empty one derives it from the URL.
-        name: nameDirty ? name.text.trim() : null,
-        baseUrl: trimmedUrl,
-        mode: _mode,
-        desktopAuthKind: _desktopAuthKind,
-        desktopProfile: _desktopProfile,
-        allowSelfSignedCertificates: _allowSelfSignedCertificates,
-        apiKey: originChanged || apiKeyDirty
-            ? (trimmedApiKey.isEmpty ? null : trimmedApiKey)
-            : saved.apiKey,
-        sessionKey: originChanged
-            ? (sessionKeyDirty && trimmedSessionKey.isNotEmpty
-                  ? trimmedSessionKey
-                  : null)
-            : sessionKeyDirty
-            ? (trimmedSessionKey.isEmpty ? null : trimmedSessionKey)
-            : saved.sessionKey,
-        desktopCredentials: nextDesktop,
-      ),
-      apiKeyChanged: originChanged || apiKeyDirty,
-      sessionKeyChanged: originChanged || sessionKeyDirty,
-      desktopCredentialsChanged: originChanged || desktopCredentialsDirty,
-      nameSource: nameDirty ? _nameSource : null,
-    );
+  /// Whether the draft would send its credentials unencrypted to a server
+  /// the user has not agreed to: ask with [grantPlainHttpConsent] before
+  /// testing, saving or signing in.
+  bool needsPlainHttpConsent(HermesConfig saved) =>
+      !buildDraft(saved).config.mayUsePlainHttp;
+
+  /// Records the user's agreement to send credentials unencrypted to the
+  /// draft URL's origin; editing the URL to another one asks again.
+  void grantPlainHttpConsent() {
+    _plainHttpConsentOrigin = HermesConfig.plainHttpOrigin(url.text);
   }
+
+  HermesConnectionDraft buildDraft(HermesConfig saved) =>
+      buildHermesConnectionDraft(saved, _form);
+
+  /// The form as typed, for core's draft rules.
+  HermesConnectionForm get _form => HermesConnectionForm(
+    connectionId: _connectionId,
+    name: name.text,
+    nameDirty: nameDirty,
+    nameSource: _nameSource,
+    url: url.text,
+    mode: _mode,
+    desktopAuthKind: _desktopAuthKind,
+    desktopProfile: _desktopProfile,
+    allowSelfSignedCertificates: _allowSelfSignedCertificates,
+    tailscaleRouting: _tailscaleRouting,
+    plainHttpConsentOrigin: _plainHttpConsentOrigin,
+    apiKey: apiKey.text,
+    apiKeyDirty: apiKeyDirty,
+    sessionKey: sessionKey.text,
+    sessionKeyDirty: sessionKeyDirty,
+    legacyToken: desktopLegacyToken.text,
+    desktopCredentialsDirty: desktopCredentialsDirty,
+    initialAccessHeaders: _initialAccessHeaders,
+    accessHeaders: _accessHeaders,
+    accessHeadersDirty: accessHeadersDirty,
+  );
 
   void markNameChanged() {
     _nameSource = HermesConnectionNameSource.user;
     _markDraftChanged(nameDirty: true);
   }
 
-  void markUrlChanged() => _markDraftChanged();
+  void markUrlChanged() {
+    // Saving names the connection after its new host when the old one gave
+    // its name, so the name shown follows the URL as it is edited.
+    if (HermesConnectionProfile.nameFollowsUrl(
+      name.text,
+      _nameSource,
+      _previousUrl,
+    )) {
+      name.text = HermesConnectionProfile.deriveName(url.text);
+    }
+    _previousUrl = url.text;
+    _markDraftChanged();
+  }
 
   void markApiKeyChanged() => _markDraftChanged(apiKeyDirty: true);
 
@@ -286,6 +288,12 @@ final class HermesConnectionController extends ChangeNotifier {
   void setAllowSelfSignedCertificates(bool value) {
     if (_allowSelfSignedCertificates == value) return;
     _allowSelfSignedCertificates = value;
+    _markDraftChanged();
+  }
+
+  void setTailscaleRouting(ServerTailscaleRouting value) {
+    if (_tailscaleRouting == value) return;
+    _tailscaleRouting = value;
     _markDraftChanged();
   }
 
@@ -529,23 +537,8 @@ final class HermesConnectionController extends ChangeNotifier {
     return buildDraft(saved);
   }
 
-  HermesConnectionValidationIssue? _validate(HermesConfig saved) {
-    final trimmedUrl = url.text.trim();
-    if (HermesConfig.connectionOrigin(trimmedUrl) == null ||
-        trimmedUrl.length > kMaxHermesBaseUrlCharacters) {
-      return HermesConnectionValidationIssue.invalidUrl;
-    }
-    final draft = buildDraft(saved).config;
-    if (draft.mode == HermesBackendMode.responsesApi &&
-        (draft.apiKey?.trim().isEmpty ?? true)) {
-      return HermesConnectionValidationIssue.credentialsReentryRequired;
-    }
-    return null;
-  }
-
-  bool _originChanged(HermesConfig saved, String nextUrl) =>
-      HermesConfig.connectionOrigin(saved.baseUrl) !=
-      HermesConfig.connectionOrigin(nextUrl);
+  HermesConnectionValidationIssue? _validate(HermesConfig saved) =>
+      validateHermesConnectionForm(saved, _form);
 
   int? _beginOperation(
     HermesConnectionOperation operation, {

@@ -268,6 +268,18 @@ enum class PlatformPccEventKind(val raw: Int) {
   }
 }
 
+enum class PlatformPushTransport(val raw: Int) {
+  APNS(0),
+  FCM(1),
+  UNIFIED_PUSH(2);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformPushTransport? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 enum class PlatformNativeSheetItemKind(val raw: Int) {
   NAVIGATION(0),
   TEXT_FIELD(1),
@@ -281,7 +293,31 @@ enum class PlatformNativeSheetItemKind(val raw: Int) {
   INFO(9),
   READ_ONLY_TEXT(10),
   SOURCE(11),
-  STATUS_UPDATE(12);
+  STATUS_UPDATE(12),
+  /**
+   * A choice among a few looks, drawn as preview tiles with a label and a
+   * selection mark under each, as Display & Brightness draws Light and Dark.
+   * Each option's swatches paint its preview; one with dark swatches too
+   * previews both halves.
+   */
+  APPEARANCE_TILES(13),
+  /**
+   * A day as a compact date control: value is local ISO 8601 without a
+   * zone; min and max are the first and last days, in epoch milliseconds.
+   */
+  DATE(14),
+  /** A time of day as a compact time control; value as for [date]. */
+  TIME(15),
+  /**
+   * One read-only line of a comparison: title is the line; value is
+   * `added`, `removed` or `context`; subtitle is what VoiceOver reads.
+   */
+  DIFF_LINE(16),
+  /**
+   * Source code, monospaced, filling the page it is the only row of; value
+   * is the code, sent back as a text row's is; disabled reads only.
+   */
+  CODE(17);
 
   companion object {
     fun ofRaw(raw: Int): PlatformNativeSheetItemKind? {
@@ -300,6 +336,234 @@ enum class PlatformKeyboardAttachmentActionKind(val raw: Int) {
 
   companion object {
     fun ofRaw(raw: Int): PlatformKeyboardAttachmentActionKind? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** A native screen Flutter can open: one value per screen moved to native. */
+enum class PlatformNativeScreen(val raw: Int) {
+  /**
+   * Debug and profile builds only: proves the way in and out, and opens the
+   * measuring transcript.
+   */
+  PLACEHOLDER(0),
+  /** The sidebar's archived chats, as a screen of their own. */
+  ARCHIVED_CHATS(1);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformNativeScreen? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** How a native screen ended. */
+enum class PlatformNativeScreenExit(val raw: Int) {
+  /**
+   * Not shown: this build or platform has no such screen, or another native
+   * screen is up.
+   */
+  UNAVAILABLE(0),
+  /** The person went back. */
+  CLOSED(1),
+  /** The person picked a chat for Flutter to open, named by `chatId`. */
+  OPEN_CHAT(2),
+  /**
+   * The person asked to share the chat named by `chatId`: Flutter shows its
+   * share sheet for it.
+   */
+  SHARE_CHAT(3);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformNativeScreenExit? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** The activation of the window a native screen covers, as iOS reports it. */
+enum class PlatformSceneActivation(val raw: Int) {
+  FOREGROUND_ACTIVE(0),
+  FOREGROUND_INACTIVE(1),
+  BACKGROUND(2);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformSceneActivation? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** What a native drawer shows: one value per drawer content. */
+enum class PlatformNativeDrawerContent(val raw: Int) {
+  /** The sidebar's Chats history. */
+  CHAT_LIST(0);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformNativeDrawerContent? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** What the drawer asks Flutter to do. */
+enum class PlatformNativeDrawerHandOffKind(val raw: Int) {
+  /** Open the chat named by `id`, as the protocol's `chats.list` gives it. */
+  OPEN_CHAT(0),
+  NEW_CHAT(1),
+  OPEN_SETTINGS(2),
+  /** Open the folder page of the folder named by `id`. */
+  OPEN_FOLDER(3),
+  /**
+   * Open the page of the sidebar destination named by `id`: `hermes`,
+   * `notes`, `terminal` or `channels`.
+   */
+  OPEN_DESTINATION(4),
+  /**
+   * Share the chat named by `id` with the app's share sheet, which shows
+   * once the drawer has gone.
+   */
+  SHARE_CHAT(5),
+  /** Open the Hermes session named by `id`, as `hermes.sessions` gives it. */
+  OPEN_HERMES_SESSION(6),
+  /** Start a chat with Hermes, as the Hermes history's New Chat does. */
+  NEW_HERMES_CHAT(7),
+  /** Show the Scheduled Agents sheet, once the drawer has gone. */
+  OPEN_SCHEDULED_AGENTS(8),
+  /** Open the Bot Chat of the bot named by `id` (its profile name). */
+  OPEN_HERMES_BOT(9),
+  /** Open the Hermes room named by `id`. */
+  OPEN_HERMES_ROOM(10),
+  /** Show the sheet that makes a Hermes room, once the drawer has gone. */
+  NEW_HERMES_ROOM(11);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformNativeDrawerHandOffKind? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** How Flutter took a hand-off. */
+enum class PlatformNativeDrawerHandOffOutcome(val raw: Int) {
+  /** Done: the drawer closes. */
+  COMMITTED(0),
+  /**
+   * Dropped, as when something newer took over: the drawer stays. Settings
+   * is the exception: it waits for the drawer to go before it opens, so
+   * when it is dropped the drawer has already gone.
+   */
+  CANCELLED(1),
+  /**
+   * It did not work, and Flutter shows its usual message, which it draws
+   * under the drawer: the drawer closes so it can be read.
+   */
+  FAILED(2),
+  /** This build does not do it yet: the drawer stays. */
+  UNSUPPORTED(3);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformNativeDrawerHandOffOutcome? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/**
+ * What the native chat page shows of the app's open chat: what Flutter's
+ * top bar works out, and how the page looks.
+ * What Flutter's composer knows of the draft it names
+ * ([PlatformNativeChatPageState.draftChatId]).
+ */
+enum class PlatformNativeChatDraftRead(val raw: Int) {
+  /**
+   * Nothing told yet for the chat shown: its saved draft may still be
+   * read, and would replace anything typed for it before.
+   */
+  UNKNOWN(0),
+  /** Its saved draft was read: [PlatformNativeChatPageState.draft] is it. */
+  READ(1),
+  /**
+   * Its read failed: the field is the person's own, as Flutter's field
+   * goes on after a failed read; a stored draft may still exist.
+   */
+  UNREAD(2);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformNativeChatDraftRead? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** The app's read-aloud as the native chat page shows it. */
+enum class PlatformNativeChatReadAloud(val raw: Int) {
+  IDLE(0),
+  /** Getting the engine or the audio ready. */
+  PREPARING(1),
+  /** Speaking, or paused. */
+  SPEAKING(2),
+  FAILED(3);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformNativeChatReadAloud? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** What the native chat page asks Flutter to do. */
+enum class PlatformNativeChatPageHandOffKind(val raw: Int) {
+  /** Open the sidebar, as the top bar's button does. */
+  SIDEBAR(0),
+  /** The page's sideways pan began: show the drawer to follow it. */
+  SIDEBAR_DRAG(1),
+  /** Show the model picker. */
+  PICK_MODEL(2),
+  NEW_CHAT(3),
+  OPEN_SETTINGS(4),
+  /**
+   * Run the More menu's item named by `index` and `revision`, once the page
+   * has stepped aside.
+   */
+  MORE_ITEM(5),
+  /** Show Flutter's chat page for the same chat until the next chat opens. */
+  STEP_ASIDE(6),
+  /**
+   * The page's composer now holds `text` for the chat `chatId` (null: a
+   * new chat); `revision` counts the page's edits.
+   */
+  DRAFT(7),
+  /** Step aside, then open the composer's attach menu, as its plus does. */
+  ATTACH(8),
+  /** Step aside, then start dictation, as the composer's microphone does. */
+  DICTATE(9),
+  /**
+   * Read the answer `messageIds` names aloud (a grouped response's in
+   * order, its last the one the reading goes by), or the version `version`
+   * shown in its place, as its bar's Read aloud does; the page stays.
+   */
+  READ_ALOUD(10),
+  /** Stop reading aloud; the page stays. */
+  STOP_READ_ALOUD(11);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformNativeChatPageHandOffKind? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** How a system-browser sign-in ended. */
+enum class PlatformBrowserAuthOutcome(val raw: Int) {
+  SUCCESS(0),
+  CANCELLED(1),
+  UNAVAILABLE(2),
+  FAILED(3);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformBrowserAuthOutcome? {
       return values().firstOrNull { it.raw == raw }
     }
   }
@@ -1304,7 +1568,14 @@ data class PlatformNativeSheetOption (
   val destructive: Boolean,
   val ancestorHasMoreSiblings: List<Boolean>,
   val showBranch: Boolean,
-  val hasMoreSiblings: Boolean
+  val hasMoreSiblings: Boolean,
+  val filterGroup: String? = null,
+  /**
+   * Colours (ARGB) that preview the option, such as a palette's, in light
+   * and dark appearance. Null for an ordinary option.
+   */
+  val swatchesArgb: List<Long>? = null,
+  val darkSwatchesArgb: List<Long>? = null
 )
  {
   companion object {
@@ -1318,7 +1589,10 @@ data class PlatformNativeSheetOption (
       val ancestorHasMoreSiblings = pigeonVar_list[6] as List<Boolean>
       val showBranch = pigeonVar_list[7] as Boolean
       val hasMoreSiblings = pigeonVar_list[8] as Boolean
-      return PlatformNativeSheetOption(id, label, subtitle, sfSymbol, enabled, destructive, ancestorHasMoreSiblings, showBranch, hasMoreSiblings)
+      val filterGroup = pigeonVar_list[9] as String?
+      val swatchesArgb = pigeonVar_list[10] as List<Long>?
+      val darkSwatchesArgb = pigeonVar_list[11] as List<Long>?
+      return PlatformNativeSheetOption(id, label, subtitle, sfSymbol, enabled, destructive, ancestorHasMoreSiblings, showBranch, hasMoreSiblings, filterGroup, swatchesArgb, darkSwatchesArgb)
     }
   }
   fun toList(): List<Any?> {
@@ -1332,6 +1606,9 @@ data class PlatformNativeSheetOption (
       ancestorHasMoreSiblings,
       showBranch,
       hasMoreSiblings,
+      filterGroup,
+      swatchesArgb,
+      darkSwatchesArgb,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1342,7 +1619,7 @@ data class PlatformNativeSheetOption (
       return true
     }
     val other = other as PlatformNativeSheetOption
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id) && ConduitPlatformApisPigeonUtils.deepEquals(this.label, other.label) && ConduitPlatformApisPigeonUtils.deepEquals(this.subtitle, other.subtitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.sfSymbol, other.sfSymbol) && ConduitPlatformApisPigeonUtils.deepEquals(this.enabled, other.enabled) && ConduitPlatformApisPigeonUtils.deepEquals(this.destructive, other.destructive) && ConduitPlatformApisPigeonUtils.deepEquals(this.ancestorHasMoreSiblings, other.ancestorHasMoreSiblings) && ConduitPlatformApisPigeonUtils.deepEquals(this.showBranch, other.showBranch) && ConduitPlatformApisPigeonUtils.deepEquals(this.hasMoreSiblings, other.hasMoreSiblings)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id) && ConduitPlatformApisPigeonUtils.deepEquals(this.label, other.label) && ConduitPlatformApisPigeonUtils.deepEquals(this.subtitle, other.subtitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.sfSymbol, other.sfSymbol) && ConduitPlatformApisPigeonUtils.deepEquals(this.enabled, other.enabled) && ConduitPlatformApisPigeonUtils.deepEquals(this.destructive, other.destructive) && ConduitPlatformApisPigeonUtils.deepEquals(this.ancestorHasMoreSiblings, other.ancestorHasMoreSiblings) && ConduitPlatformApisPigeonUtils.deepEquals(this.showBranch, other.showBranch) && ConduitPlatformApisPigeonUtils.deepEquals(this.hasMoreSiblings, other.hasMoreSiblings) && ConduitPlatformApisPigeonUtils.deepEquals(this.filterGroup, other.filterGroup) && ConduitPlatformApisPigeonUtils.deepEquals(this.swatchesArgb, other.swatchesArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.darkSwatchesArgb, other.darkSwatchesArgb)
   }
 
   override fun hashCode(): Int {
@@ -1356,10 +1633,13 @@ data class PlatformNativeSheetOption (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.ancestorHasMoreSiblings)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.showBranch)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.hasMoreSiblings)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.filterGroup)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.swatchesArgb)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.darkSwatchesArgb)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeSheetOption(id=$id, label=$label, subtitle=$subtitle, sfSymbol=$sfSymbol, enabled=$enabled, destructive=$destructive, ancestorHasMoreSiblings=$ancestorHasMoreSiblings, showBranch=$showBranch, hasMoreSiblings=$hasMoreSiblings)"
+    return "PlatformNativeSheetOption(id=$id, label=$label, subtitle=$subtitle, sfSymbol=$sfSymbol, enabled=$enabled, destructive=$destructive, ancestorHasMoreSiblings=$ancestorHasMoreSiblings, showBranch=$showBranch, hasMoreSiblings=$hasMoreSiblings, filterGroup=$filterGroup, swatchesArgb=$swatchesArgb, darkSwatchesArgb=$darkSwatchesArgb)"
   }
 }
 
@@ -1487,7 +1767,33 @@ data class PlatformNativeSheetItem (
    * Draws the row as the sheet's profile summary: its large avatar beside
    * the row's own title and subtitle.
    */
-  val usesProfileAvatar: Boolean? = null
+  val usesProfileAvatar: Boolean? = null,
+  val filterAllLabel: String? = null,
+  /** Asked before the row acts; the row's title confirms. */
+  val confirmMessage: String? = null,
+  /** Shown dimmed, and does nothing when tapped. */
+  val disabled: Boolean? = null,
+  /**
+   * The keyboard a text row brings up: `url`, `email`, `number`, or the
+   * default when null.
+   */
+  val keyboard: String? = null,
+  /**
+   * For a secure row holding the account's own password: `current`, or
+   * `newPassword` for one being set. Null marks any other secret (an API
+   * key, a token), which the system must not offer to save as a password.
+   */
+  val passwordRole: String? = null,
+  /**
+   * What else the row can do, besides what a tap does: a long press lists
+   * them, and a swipe offers them where the page is not reordering.
+   */
+  val rowActions: List<PlatformNativeSheetRowAction>? = null,
+  /**
+   * The colour the row's symbol is drawn in, as ARGB, in place of the
+   * page's tint: a calendar's own colour, say.
+   */
+  val symbolColor: Long? = null
 )
  {
   companion object {
@@ -1524,7 +1830,14 @@ data class PlatformNativeSheetItem (
       val checked = pigeonVar_list[29] as Boolean?
       val accent = pigeonVar_list[30] as Boolean?
       val usesProfileAvatar = pigeonVar_list[31] as Boolean?
-      return PlatformNativeSheetItem(id, title, subtitle, sfSymbol, iconAsset, iconSize, showsDisclosure, destructive, dismissOnSelect, actionId, actionValue, url, kind, value, placeholder, options, sourceIndex, sourceUrl, sourceType, snippet, faviconUrl, queries, links, pending, min, max, divisions, avatarName, avatarBytes, checked, accent, usesProfileAvatar)
+      val filterAllLabel = pigeonVar_list[32] as String?
+      val confirmMessage = pigeonVar_list[33] as String?
+      val disabled = pigeonVar_list[34] as Boolean?
+      val keyboard = pigeonVar_list[35] as String?
+      val passwordRole = pigeonVar_list[36] as String?
+      val rowActions = pigeonVar_list[37] as List<PlatformNativeSheetRowAction>?
+      val symbolColor = pigeonVar_list[38] as Long?
+      return PlatformNativeSheetItem(id, title, subtitle, sfSymbol, iconAsset, iconSize, showsDisclosure, destructive, dismissOnSelect, actionId, actionValue, url, kind, value, placeholder, options, sourceIndex, sourceUrl, sourceType, snippet, faviconUrl, queries, links, pending, min, max, divisions, avatarName, avatarBytes, checked, accent, usesProfileAvatar, filterAllLabel, confirmMessage, disabled, keyboard, passwordRole, rowActions, symbolColor)
     }
   }
   fun toList(): List<Any?> {
@@ -1561,6 +1874,13 @@ data class PlatformNativeSheetItem (
       checked,
       accent,
       usesProfileAvatar,
+      filterAllLabel,
+      confirmMessage,
+      disabled,
+      keyboard,
+      passwordRole,
+      rowActions,
+      symbolColor,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1571,7 +1891,7 @@ data class PlatformNativeSheetItem (
       return true
     }
     val other = other as PlatformNativeSheetItem
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.subtitle, other.subtitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.sfSymbol, other.sfSymbol) && ConduitPlatformApisPigeonUtils.deepEquals(this.iconAsset, other.iconAsset) && ConduitPlatformApisPigeonUtils.deepEquals(this.iconSize, other.iconSize) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsDisclosure, other.showsDisclosure) && ConduitPlatformApisPigeonUtils.deepEquals(this.destructive, other.destructive) && ConduitPlatformApisPigeonUtils.deepEquals(this.dismissOnSelect, other.dismissOnSelect) && ConduitPlatformApisPigeonUtils.deepEquals(this.actionId, other.actionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.actionValue, other.actionValue) && ConduitPlatformApisPigeonUtils.deepEquals(this.url, other.url) && ConduitPlatformApisPigeonUtils.deepEquals(this.kind, other.kind) && ConduitPlatformApisPigeonUtils.deepEquals(this.value, other.value) && ConduitPlatformApisPigeonUtils.deepEquals(this.placeholder, other.placeholder) && ConduitPlatformApisPigeonUtils.deepEquals(this.options, other.options) && ConduitPlatformApisPigeonUtils.deepEquals(this.sourceIndex, other.sourceIndex) && ConduitPlatformApisPigeonUtils.deepEquals(this.sourceUrl, other.sourceUrl) && ConduitPlatformApisPigeonUtils.deepEquals(this.sourceType, other.sourceType) && ConduitPlatformApisPigeonUtils.deepEquals(this.snippet, other.snippet) && ConduitPlatformApisPigeonUtils.deepEquals(this.faviconUrl, other.faviconUrl) && ConduitPlatformApisPigeonUtils.deepEquals(this.queries, other.queries) && ConduitPlatformApisPigeonUtils.deepEquals(this.links, other.links) && ConduitPlatformApisPigeonUtils.deepEquals(this.pending, other.pending) && ConduitPlatformApisPigeonUtils.deepEquals(this.min, other.min) && ConduitPlatformApisPigeonUtils.deepEquals(this.max, other.max) && ConduitPlatformApisPigeonUtils.deepEquals(this.divisions, other.divisions) && ConduitPlatformApisPigeonUtils.deepEquals(this.avatarName, other.avatarName) && ConduitPlatformApisPigeonUtils.deepEquals(this.avatarBytes, other.avatarBytes) && ConduitPlatformApisPigeonUtils.deepEquals(this.checked, other.checked) && ConduitPlatformApisPigeonUtils.deepEquals(this.accent, other.accent) && ConduitPlatformApisPigeonUtils.deepEquals(this.usesProfileAvatar, other.usesProfileAvatar)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.subtitle, other.subtitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.sfSymbol, other.sfSymbol) && ConduitPlatformApisPigeonUtils.deepEquals(this.iconAsset, other.iconAsset) && ConduitPlatformApisPigeonUtils.deepEquals(this.iconSize, other.iconSize) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsDisclosure, other.showsDisclosure) && ConduitPlatformApisPigeonUtils.deepEquals(this.destructive, other.destructive) && ConduitPlatformApisPigeonUtils.deepEquals(this.dismissOnSelect, other.dismissOnSelect) && ConduitPlatformApisPigeonUtils.deepEquals(this.actionId, other.actionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.actionValue, other.actionValue) && ConduitPlatformApisPigeonUtils.deepEquals(this.url, other.url) && ConduitPlatformApisPigeonUtils.deepEquals(this.kind, other.kind) && ConduitPlatformApisPigeonUtils.deepEquals(this.value, other.value) && ConduitPlatformApisPigeonUtils.deepEquals(this.placeholder, other.placeholder) && ConduitPlatformApisPigeonUtils.deepEquals(this.options, other.options) && ConduitPlatformApisPigeonUtils.deepEquals(this.sourceIndex, other.sourceIndex) && ConduitPlatformApisPigeonUtils.deepEquals(this.sourceUrl, other.sourceUrl) && ConduitPlatformApisPigeonUtils.deepEquals(this.sourceType, other.sourceType) && ConduitPlatformApisPigeonUtils.deepEquals(this.snippet, other.snippet) && ConduitPlatformApisPigeonUtils.deepEquals(this.faviconUrl, other.faviconUrl) && ConduitPlatformApisPigeonUtils.deepEquals(this.queries, other.queries) && ConduitPlatformApisPigeonUtils.deepEquals(this.links, other.links) && ConduitPlatformApisPigeonUtils.deepEquals(this.pending, other.pending) && ConduitPlatformApisPigeonUtils.deepEquals(this.min, other.min) && ConduitPlatformApisPigeonUtils.deepEquals(this.max, other.max) && ConduitPlatformApisPigeonUtils.deepEquals(this.divisions, other.divisions) && ConduitPlatformApisPigeonUtils.deepEquals(this.avatarName, other.avatarName) && ConduitPlatformApisPigeonUtils.deepEquals(this.avatarBytes, other.avatarBytes) && ConduitPlatformApisPigeonUtils.deepEquals(this.checked, other.checked) && ConduitPlatformApisPigeonUtils.deepEquals(this.accent, other.accent) && ConduitPlatformApisPigeonUtils.deepEquals(this.usesProfileAvatar, other.usesProfileAvatar) && ConduitPlatformApisPigeonUtils.deepEquals(this.filterAllLabel, other.filterAllLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.confirmMessage, other.confirmMessage) && ConduitPlatformApisPigeonUtils.deepEquals(this.disabled, other.disabled) && ConduitPlatformApisPigeonUtils.deepEquals(this.keyboard, other.keyboard) && ConduitPlatformApisPigeonUtils.deepEquals(this.passwordRole, other.passwordRole) && ConduitPlatformApisPigeonUtils.deepEquals(this.rowActions, other.rowActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.symbolColor, other.symbolColor)
   }
 
   override fun hashCode(): Int {
@@ -1608,10 +1928,80 @@ data class PlatformNativeSheetItem (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.checked)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.accent)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.usesProfileAvatar)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.filterAllLabel)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.confirmMessage)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.disabled)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.keyboard)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.passwordRole)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.rowActions)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.symbolColor)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeSheetItem(id=$id, title=$title, subtitle=$subtitle, sfSymbol=$sfSymbol, iconAsset=$iconAsset, iconSize=$iconSize, showsDisclosure=$showsDisclosure, destructive=$destructive, dismissOnSelect=$dismissOnSelect, actionId=$actionId, actionValue=$actionValue, url=$url, kind=$kind, value=$value, placeholder=$placeholder, options=$options, sourceIndex=$sourceIndex, sourceUrl=$sourceUrl, sourceType=$sourceType, snippet=$snippet, faviconUrl=$faviconUrl, queries=$queries, links=$links, pending=$pending, min=$min, max=$max, divisions=$divisions, avatarName=$avatarName, avatarBytes=${avatarBytes?.contentToString()}, checked=$checked, accent=$accent, usesProfileAvatar=$usesProfileAvatar)"
+    return "PlatformNativeSheetItem(id=$id, title=$title, subtitle=$subtitle, sfSymbol=$sfSymbol, iconAsset=$iconAsset, iconSize=$iconSize, showsDisclosure=$showsDisclosure, destructive=$destructive, dismissOnSelect=$dismissOnSelect, actionId=$actionId, actionValue=$actionValue, url=$url, kind=$kind, value=$value, placeholder=$placeholder, options=$options, sourceIndex=$sourceIndex, sourceUrl=$sourceUrl, sourceType=$sourceType, snippet=$snippet, faviconUrl=$faviconUrl, queries=$queries, links=$links, pending=$pending, min=$min, max=$max, divisions=$divisions, avatarName=$avatarName, avatarBytes=${avatarBytes?.contentToString()}, checked=$checked, accent=$accent, usesProfileAvatar=$usesProfileAvatar, filterAllLabel=$filterAllLabel, confirmMessage=$confirmMessage, disabled=$disabled, keyboard=$keyboard, passwordRole=$passwordRole, rowActions=$rowActions, symbolColor=$symbolColor)"
+  }
+}
+
+/**
+ * One more thing a row can do, sent as its own control id.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformNativeSheetRowAction (
+  val id: String,
+  val label: String,
+  val sfSymbol: String? = null,
+  val destructive: Boolean,
+  /** Asked before it acts; the label confirms. */
+  val confirmMessage: String? = null,
+  /** The page it opens instead of sending its id. */
+  val detailId: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeSheetRowAction {
+      val id = pigeonVar_list[0] as String
+      val label = pigeonVar_list[1] as String
+      val sfSymbol = pigeonVar_list[2] as String?
+      val destructive = pigeonVar_list[3] as Boolean
+      val confirmMessage = pigeonVar_list[4] as String?
+      val detailId = pigeonVar_list[5] as String?
+      return PlatformNativeSheetRowAction(id, label, sfSymbol, destructive, confirmMessage, detailId)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      id,
+      label,
+      sfSymbol,
+      destructive,
+      confirmMessage,
+      detailId,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeSheetRowAction
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id) && ConduitPlatformApisPigeonUtils.deepEquals(this.label, other.label) && ConduitPlatformApisPigeonUtils.deepEquals(this.sfSymbol, other.sfSymbol) && ConduitPlatformApisPigeonUtils.deepEquals(this.destructive, other.destructive) && ConduitPlatformApisPigeonUtils.deepEquals(this.confirmMessage, other.confirmMessage) && ConduitPlatformApisPigeonUtils.deepEquals(this.detailId, other.detailId)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.id)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.label)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.sfSymbol)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.destructive)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.confirmMessage)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.detailId)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeSheetRowAction(id=$id, label=$label, sfSymbol=$sfSymbol, destructive=$destructive, confirmMessage=$confirmMessage, detailId=$detailId)"
   }
 }
 
@@ -1664,7 +2054,8 @@ data class PlatformNativeSheetLink (
 data class PlatformNativeSheetSection (
   val title: String? = null,
   val footer: String? = null,
-  val items: List<PlatformNativeSheetItem>
+  val items: List<PlatformNativeSheetItem>,
+  val reorderActionId: String? = null
 )
  {
   companion object {
@@ -1672,7 +2063,8 @@ data class PlatformNativeSheetSection (
       val title = pigeonVar_list[0] as String?
       val footer = pigeonVar_list[1] as String?
       val items = pigeonVar_list[2] as List<PlatformNativeSheetItem>
-      return PlatformNativeSheetSection(title, footer, items)
+      val reorderActionId = pigeonVar_list[3] as String?
+      return PlatformNativeSheetSection(title, footer, items, reorderActionId)
     }
   }
   fun toList(): List<Any?> {
@@ -1680,6 +2072,7 @@ data class PlatformNativeSheetSection (
       title,
       footer,
       items,
+      reorderActionId,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1690,7 +2083,7 @@ data class PlatformNativeSheetSection (
       return true
     }
     val other = other as PlatformNativeSheetSection
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.footer, other.footer) && ConduitPlatformApisPigeonUtils.deepEquals(this.items, other.items)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.footer, other.footer) && ConduitPlatformApisPigeonUtils.deepEquals(this.items, other.items) && ConduitPlatformApisPigeonUtils.deepEquals(this.reorderActionId, other.reorderActionId)
   }
 
   override fun hashCode(): Int {
@@ -1698,10 +2091,11 @@ data class PlatformNativeSheetSection (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.title)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.footer)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.items)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.reorderActionId)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeSheetSection(title=$title, footer=$footer, items=$items)"
+    return "PlatformNativeSheetSection(title=$title, footer=$footer, items=$items, reorderActionId=$reorderActionId)"
   }
 }
 
@@ -1923,7 +2317,33 @@ data class PlatformNativeSheetDetail (
   val maxHeightFraction: Double? = null,
   /** A bar button that closes the sheet and then sends this action. */
   val trailingActionId: String? = null,
-  val trailingActionSfSymbol: String? = null
+  val trailingActionSfSymbol: String? = null,
+  /**
+   * With it, the bar button pushes this page, as a row leading to it
+   * would, rather than sending [trailingActionId].
+   */
+  val trailingActionDetailId: String? = null,
+  /**
+   * What the page asks before its unsaved changes are dropped, by Back,
+   * a swipe back, or the sheet swiped away. Null drops them without asking.
+   */
+  val discardTitle: String? = null,
+  val discardMessage: String? = null,
+  val discardConfirmLabel: String? = null,
+  val discardCancelLabel: String? = null,
+  /** Working on what Done sent: Done waits, and the rows take no taps. */
+  val busy: Boolean? = null,
+  /** Read out by assistive technology as the page is described with it. */
+  val announcement: String? = null,
+  /**
+   * Holds changes not yet saved, made on this page or on the pages it
+   * leads to: leaving asks the discard question.
+   */
+  val edited: Boolean? = null,
+  /** A search field above the rows, filtering them as the person types. */
+  val search: PlatformNativeSheetSearch? = null,
+  /** A month calendar above the rows, the rows being the chosen day's. */
+  val calendar: PlatformNativeSheetMonthCalendar? = null
 )
  {
   companion object {
@@ -1938,7 +2358,17 @@ data class PlatformNativeSheetDetail (
       val maxHeightFraction = pigeonVar_list[7] as Double?
       val trailingActionId = pigeonVar_list[8] as String?
       val trailingActionSfSymbol = pigeonVar_list[9] as String?
-      return PlatformNativeSheetDetail(id, title, subtitle, items, sections, confirmActionId, confirmActionLabel, maxHeightFraction, trailingActionId, trailingActionSfSymbol)
+      val trailingActionDetailId = pigeonVar_list[10] as String?
+      val discardTitle = pigeonVar_list[11] as String?
+      val discardMessage = pigeonVar_list[12] as String?
+      val discardConfirmLabel = pigeonVar_list[13] as String?
+      val discardCancelLabel = pigeonVar_list[14] as String?
+      val busy = pigeonVar_list[15] as Boolean?
+      val announcement = pigeonVar_list[16] as String?
+      val edited = pigeonVar_list[17] as Boolean?
+      val search = pigeonVar_list[18] as PlatformNativeSheetSearch?
+      val calendar = pigeonVar_list[19] as PlatformNativeSheetMonthCalendar?
+      return PlatformNativeSheetDetail(id, title, subtitle, items, sections, confirmActionId, confirmActionLabel, maxHeightFraction, trailingActionId, trailingActionSfSymbol, trailingActionDetailId, discardTitle, discardMessage, discardConfirmLabel, discardCancelLabel, busy, announcement, edited, search, calendar)
     }
   }
   fun toList(): List<Any?> {
@@ -1953,6 +2383,16 @@ data class PlatformNativeSheetDetail (
       maxHeightFraction,
       trailingActionId,
       trailingActionSfSymbol,
+      trailingActionDetailId,
+      discardTitle,
+      discardMessage,
+      discardConfirmLabel,
+      discardCancelLabel,
+      busy,
+      announcement,
+      edited,
+      search,
+      calendar,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1963,7 +2403,7 @@ data class PlatformNativeSheetDetail (
       return true
     }
     val other = other as PlatformNativeSheetDetail
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.subtitle, other.subtitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.items, other.items) && ConduitPlatformApisPigeonUtils.deepEquals(this.sections, other.sections) && ConduitPlatformApisPigeonUtils.deepEquals(this.confirmActionId, other.confirmActionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.confirmActionLabel, other.confirmActionLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.maxHeightFraction, other.maxHeightFraction) && ConduitPlatformApisPigeonUtils.deepEquals(this.trailingActionId, other.trailingActionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.trailingActionSfSymbol, other.trailingActionSfSymbol)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.subtitle, other.subtitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.items, other.items) && ConduitPlatformApisPigeonUtils.deepEquals(this.sections, other.sections) && ConduitPlatformApisPigeonUtils.deepEquals(this.confirmActionId, other.confirmActionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.confirmActionLabel, other.confirmActionLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.maxHeightFraction, other.maxHeightFraction) && ConduitPlatformApisPigeonUtils.deepEquals(this.trailingActionId, other.trailingActionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.trailingActionSfSymbol, other.trailingActionSfSymbol) && ConduitPlatformApisPigeonUtils.deepEquals(this.trailingActionDetailId, other.trailingActionDetailId) && ConduitPlatformApisPigeonUtils.deepEquals(this.discardTitle, other.discardTitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.discardMessage, other.discardMessage) && ConduitPlatformApisPigeonUtils.deepEquals(this.discardConfirmLabel, other.discardConfirmLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.discardCancelLabel, other.discardCancelLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.busy, other.busy) && ConduitPlatformApisPigeonUtils.deepEquals(this.announcement, other.announcement) && ConduitPlatformApisPigeonUtils.deepEquals(this.edited, other.edited) && ConduitPlatformApisPigeonUtils.deepEquals(this.search, other.search) && ConduitPlatformApisPigeonUtils.deepEquals(this.calendar, other.calendar)
   }
 
   override fun hashCode(): Int {
@@ -1978,10 +2418,192 @@ data class PlatformNativeSheetDetail (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.maxHeightFraction)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.trailingActionId)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.trailingActionSfSymbol)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.trailingActionDetailId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.discardTitle)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.discardMessage)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.discardConfirmLabel)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.discardCancelLabel)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.busy)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.announcement)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.edited)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.search)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.calendar)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeSheetDetail(id=$id, title=$title, subtitle=$subtitle, items=$items, sections=$sections, confirmActionId=$confirmActionId, confirmActionLabel=$confirmActionLabel, maxHeightFraction=$maxHeightFraction, trailingActionId=$trailingActionId, trailingActionSfSymbol=$trailingActionSfSymbol)"
+    return "PlatformNativeSheetDetail(id=$id, title=$title, subtitle=$subtitle, items=$items, sections=$sections, confirmActionId=$confirmActionId, confirmActionLabel=$confirmActionLabel, maxHeightFraction=$maxHeightFraction, trailingActionId=$trailingActionId, trailingActionSfSymbol=$trailingActionSfSymbol, trailingActionDetailId=$trailingActionDetailId, discardTitle=$discardTitle, discardMessage=$discardMessage, discardConfirmLabel=$discardConfirmLabel, discardCancelLabel=$discardCancelLabel, busy=$busy, announcement=$announcement, edited=$edited, search=$search, calendar=$calendar)"
+  }
+}
+
+/**
+ * A page's month calendar: the system's month grid, with marks under the
+ * days that hold something. Paging to another month goes back as a change
+ * of `<id>:month` with the month's first day, and choosing a day as a
+ * change of `<id>:day` with that day, each as `yyyy-MM-dd`.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformNativeSheetMonthCalendar (
+  val id: String,
+  /**
+   * The language the grid's month and weekday names are in, as a BCP 47
+   * tag: the app's own, which may not be the device's. Null for the
+   * device's.
+   */
+  val locale: String? = null,
+  /**
+   * The first day of the month to show, `yyyy-MM-dd`. The grid keeps the
+   * month the person paged to unless this changes.
+   */
+  val month: String,
+  /** The chosen day, `yyyy-MM-dd`. */
+  val selectedDay: String,
+  /** The days that hold something, with the colours to mark them in. */
+  val marks: List<PlatformNativeSheetCalendarMark>
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeSheetMonthCalendar {
+      val id = pigeonVar_list[0] as String
+      val locale = pigeonVar_list[1] as String?
+      val month = pigeonVar_list[2] as String
+      val selectedDay = pigeonVar_list[3] as String
+      val marks = pigeonVar_list[4] as List<PlatformNativeSheetCalendarMark>
+      return PlatformNativeSheetMonthCalendar(id, locale, month, selectedDay, marks)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      id,
+      locale,
+      month,
+      selectedDay,
+      marks,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeSheetMonthCalendar
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id) && ConduitPlatformApisPigeonUtils.deepEquals(this.locale, other.locale) && ConduitPlatformApisPigeonUtils.deepEquals(this.month, other.month) && ConduitPlatformApisPigeonUtils.deepEquals(this.selectedDay, other.selectedDay) && ConduitPlatformApisPigeonUtils.deepEquals(this.marks, other.marks)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.id)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.locale)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.month)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.selectedDay)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.marks)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeSheetMonthCalendar(id=$id, locale=$locale, month=$month, selectedDay=$selectedDay, marks=$marks)"
+  }
+}
+
+/**
+ * A day of a month calendar that holds something: a dot under it in each
+ * of [colors] (ARGB), up to three.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformNativeSheetCalendarMark (
+  /** `yyyy-MM-dd`. */
+  val day: String,
+  val colors: List<Long>
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeSheetCalendarMark {
+      val day = pigeonVar_list[0] as String
+      val colors = pigeonVar_list[1] as List<Long>
+      return PlatformNativeSheetCalendarMark(day, colors)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      day,
+      colors,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeSheetCalendarMark
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.day, other.day) && ConduitPlatformApisPigeonUtils.deepEquals(this.colors, other.colors)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.day)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.colors)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeSheetCalendarMark(day=$day, colors=$colors)"
+  }
+}
+
+/**
+ * A page's search field: what is typed goes back as a change of [id] a
+ * moment after typing pauses, and as the empty text on cancel.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformNativeSheetSearch (
+  val id: String,
+  val placeholder: String? = null,
+  /**
+   * The query the page's rows answer; the field keeps text being typed
+   * unless this changes.
+   */
+  val value: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeSheetSearch {
+      val id = pigeonVar_list[0] as String
+      val placeholder = pigeonVar_list[1] as String?
+      val value = pigeonVar_list[2] as String
+      return PlatformNativeSheetSearch(id, placeholder, value)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      id,
+      placeholder,
+      value,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeSheetSearch
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id) && ConduitPlatformApisPigeonUtils.deepEquals(this.placeholder, other.placeholder) && ConduitPlatformApisPigeonUtils.deepEquals(this.value, other.value)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.id)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.placeholder)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.value)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeSheetSearch(id=$id, placeholder=$placeholder, value=$value)"
   }
 }
 
@@ -2142,7 +2764,14 @@ data class PlatformNativeSheetModelSelectorRequest (
   val reasoningEffortLabels: Map<String, String>,
   val allowsCustomReasoningEffort: Boolean,
   val customReasoningEffortTitle: String,
-  val customReasoningEffortHint: String
+  val customReasoningEffortHint: String,
+  /**
+   * The selected model's own settings (a coding agent's effort or service
+   * tier), one row each.
+   */
+  val modelControls: List<PlatformNativeSheetModelControl>,
+  /** What a control's row says while nothing is picked and it has no default. */
+  val modelControlDefaultTitle: String
 )
  {
   companion object {
@@ -2165,7 +2794,9 @@ data class PlatformNativeSheetModelSelectorRequest (
       val allowsCustomReasoningEffort = pigeonVar_list[15] as Boolean
       val customReasoningEffortTitle = pigeonVar_list[16] as String
       val customReasoningEffortHint = pigeonVar_list[17] as String
-      return PlatformNativeSheetModelSelectorRequest(presentationId, title, selectedModelId, models, pinnedModelIds, featuredModelIds, allowsPinning, pinTitle, unpinTitle, moreModelsTitle, searchModelsTitle, reasoningEffortTitle, reasoningEffortValue, reasoningEffortOptions, reasoningEffortLabels, allowsCustomReasoningEffort, customReasoningEffortTitle, customReasoningEffortHint)
+      val modelControls = pigeonVar_list[18] as List<PlatformNativeSheetModelControl>
+      val modelControlDefaultTitle = pigeonVar_list[19] as String
+      return PlatformNativeSheetModelSelectorRequest(presentationId, title, selectedModelId, models, pinnedModelIds, featuredModelIds, allowsPinning, pinTitle, unpinTitle, moreModelsTitle, searchModelsTitle, reasoningEffortTitle, reasoningEffortValue, reasoningEffortOptions, reasoningEffortLabels, allowsCustomReasoningEffort, customReasoningEffortTitle, customReasoningEffortHint, modelControls, modelControlDefaultTitle)
     }
   }
   fun toList(): List<Any?> {
@@ -2188,6 +2819,8 @@ data class PlatformNativeSheetModelSelectorRequest (
       allowsCustomReasoningEffort,
       customReasoningEffortTitle,
       customReasoningEffortHint,
+      modelControls,
+      modelControlDefaultTitle,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -2198,7 +2831,7 @@ data class PlatformNativeSheetModelSelectorRequest (
       return true
     }
     val other = other as PlatformNativeSheetModelSelectorRequest
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.presentationId, other.presentationId) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.selectedModelId, other.selectedModelId) && ConduitPlatformApisPigeonUtils.deepEquals(this.models, other.models) && ConduitPlatformApisPigeonUtils.deepEquals(this.pinnedModelIds, other.pinnedModelIds) && ConduitPlatformApisPigeonUtils.deepEquals(this.featuredModelIds, other.featuredModelIds) && ConduitPlatformApisPigeonUtils.deepEquals(this.allowsPinning, other.allowsPinning) && ConduitPlatformApisPigeonUtils.deepEquals(this.pinTitle, other.pinTitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.unpinTitle, other.unpinTitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.moreModelsTitle, other.moreModelsTitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.searchModelsTitle, other.searchModelsTitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.reasoningEffortTitle, other.reasoningEffortTitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.reasoningEffortValue, other.reasoningEffortValue) && ConduitPlatformApisPigeonUtils.deepEquals(this.reasoningEffortOptions, other.reasoningEffortOptions) && ConduitPlatformApisPigeonUtils.deepEquals(this.reasoningEffortLabels, other.reasoningEffortLabels) && ConduitPlatformApisPigeonUtils.deepEquals(this.allowsCustomReasoningEffort, other.allowsCustomReasoningEffort) && ConduitPlatformApisPigeonUtils.deepEquals(this.customReasoningEffortTitle, other.customReasoningEffortTitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.customReasoningEffortHint, other.customReasoningEffortHint)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.presentationId, other.presentationId) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.selectedModelId, other.selectedModelId) && ConduitPlatformApisPigeonUtils.deepEquals(this.models, other.models) && ConduitPlatformApisPigeonUtils.deepEquals(this.pinnedModelIds, other.pinnedModelIds) && ConduitPlatformApisPigeonUtils.deepEquals(this.featuredModelIds, other.featuredModelIds) && ConduitPlatformApisPigeonUtils.deepEquals(this.allowsPinning, other.allowsPinning) && ConduitPlatformApisPigeonUtils.deepEquals(this.pinTitle, other.pinTitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.unpinTitle, other.unpinTitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.moreModelsTitle, other.moreModelsTitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.searchModelsTitle, other.searchModelsTitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.reasoningEffortTitle, other.reasoningEffortTitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.reasoningEffortValue, other.reasoningEffortValue) && ConduitPlatformApisPigeonUtils.deepEquals(this.reasoningEffortOptions, other.reasoningEffortOptions) && ConduitPlatformApisPigeonUtils.deepEquals(this.reasoningEffortLabels, other.reasoningEffortLabels) && ConduitPlatformApisPigeonUtils.deepEquals(this.allowsCustomReasoningEffort, other.allowsCustomReasoningEffort) && ConduitPlatformApisPigeonUtils.deepEquals(this.customReasoningEffortTitle, other.customReasoningEffortTitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.customReasoningEffortHint, other.customReasoningEffortHint) && ConduitPlatformApisPigeonUtils.deepEquals(this.modelControls, other.modelControls) && ConduitPlatformApisPigeonUtils.deepEquals(this.modelControlDefaultTitle, other.modelControlDefaultTitle)
   }
 
   override fun hashCode(): Int {
@@ -2221,10 +2854,70 @@ data class PlatformNativeSheetModelSelectorRequest (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.allowsCustomReasoningEffort)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.customReasoningEffortTitle)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.customReasoningEffortHint)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.modelControls)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.modelControlDefaultTitle)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeSheetModelSelectorRequest(presentationId=$presentationId, title=$title, selectedModelId=$selectedModelId, models=$models, pinnedModelIds=$pinnedModelIds, featuredModelIds=$featuredModelIds, allowsPinning=$allowsPinning, pinTitle=$pinTitle, unpinTitle=$unpinTitle, moreModelsTitle=$moreModelsTitle, searchModelsTitle=$searchModelsTitle, reasoningEffortTitle=$reasoningEffortTitle, reasoningEffortValue=$reasoningEffortValue, reasoningEffortOptions=$reasoningEffortOptions, reasoningEffortLabels=$reasoningEffortLabels, allowsCustomReasoningEffort=$allowsCustomReasoningEffort, customReasoningEffortTitle=$customReasoningEffortTitle, customReasoningEffortHint=$customReasoningEffortHint)"
+    return "PlatformNativeSheetModelSelectorRequest(presentationId=$presentationId, title=$title, selectedModelId=$selectedModelId, models=$models, pinnedModelIds=$pinnedModelIds, featuredModelIds=$featuredModelIds, allowsPinning=$allowsPinning, pinTitle=$pinTitle, unpinTitle=$unpinTitle, moreModelsTitle=$moreModelsTitle, searchModelsTitle=$searchModelsTitle, reasoningEffortTitle=$reasoningEffortTitle, reasoningEffortValue=$reasoningEffortValue, reasoningEffortOptions=$reasoningEffortOptions, reasoningEffortLabels=$reasoningEffortLabels, allowsCustomReasoningEffort=$allowsCustomReasoningEffort, customReasoningEffortTitle=$customReasoningEffortTitle, customReasoningEffortHint=$customReasoningEffortHint, modelControls=$modelControls, modelControlDefaultTitle=$modelControlDefaultTitle)"
+  }
+}
+
+/**
+ * One of a model's own settings, as the model selector offers it.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformNativeSheetModelControl (
+  val key: String,
+  val title: String,
+  /** The option that applies now, or null when none does. */
+  val value: String? = null,
+  val options: List<String>,
+  val labels: Map<String, String>
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeSheetModelControl {
+      val key = pigeonVar_list[0] as String
+      val title = pigeonVar_list[1] as String
+      val value = pigeonVar_list[2] as String?
+      val options = pigeonVar_list[3] as List<String>
+      val labels = pigeonVar_list[4] as Map<String, String>
+      return PlatformNativeSheetModelControl(key, title, value, options, labels)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      key,
+      title,
+      value,
+      options,
+      labels,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeSheetModelControl
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.key, other.key) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.value, other.value) && ConduitPlatformApisPigeonUtils.deepEquals(this.options, other.options) && ConduitPlatformApisPigeonUtils.deepEquals(this.labels, other.labels)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.key)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.title)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.value)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.options)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.labels)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeSheetModelControl(key=$key, title=$title, value=$value, options=$options, labels=$labels)"
   }
 }
 
@@ -2234,7 +2927,8 @@ data class PlatformNativeSheetOptionsSelectorRequest (
   val subtitle: String? = null,
   val selectedOptionId: String? = null,
   val searchable: Boolean,
-  val options: List<PlatformNativeSheetOption>
+  val options: List<PlatformNativeSheetOption>,
+  val filterAllLabel: String? = null
 )
  {
   companion object {
@@ -2244,7 +2938,8 @@ data class PlatformNativeSheetOptionsSelectorRequest (
       val selectedOptionId = pigeonVar_list[2] as String?
       val searchable = pigeonVar_list[3] as Boolean
       val options = pigeonVar_list[4] as List<PlatformNativeSheetOption>
-      return PlatformNativeSheetOptionsSelectorRequest(title, subtitle, selectedOptionId, searchable, options)
+      val filterAllLabel = pigeonVar_list[5] as String?
+      return PlatformNativeSheetOptionsSelectorRequest(title, subtitle, selectedOptionId, searchable, options, filterAllLabel)
     }
   }
   fun toList(): List<Any?> {
@@ -2254,6 +2949,7 @@ data class PlatformNativeSheetOptionsSelectorRequest (
       selectedOptionId,
       searchable,
       options,
+      filterAllLabel,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -2264,7 +2960,7 @@ data class PlatformNativeSheetOptionsSelectorRequest (
       return true
     }
     val other = other as PlatformNativeSheetOptionsSelectorRequest
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.subtitle, other.subtitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.selectedOptionId, other.selectedOptionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.searchable, other.searchable) && ConduitPlatformApisPigeonUtils.deepEquals(this.options, other.options)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.subtitle, other.subtitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.selectedOptionId, other.selectedOptionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.searchable, other.searchable) && ConduitPlatformApisPigeonUtils.deepEquals(this.options, other.options) && ConduitPlatformApisPigeonUtils.deepEquals(this.filterAllLabel, other.filterAllLabel)
   }
 
   override fun hashCode(): Int {
@@ -2274,10 +2970,186 @@ data class PlatformNativeSheetOptionsSelectorRequest (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.selectedOptionId)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.searchable)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.options)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.filterAllLabel)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeSheetOptionsSelectorRequest(title=$title, subtitle=$subtitle, selectedOptionId=$selectedOptionId, searchable=$searchable, options=$options)"
+    return "PlatformNativeSheetOptionsSelectorRequest(title=$title, subtitle=$subtitle, selectedOptionId=$selectedOptionId, searchable=$searchable, options=$options, filterAllLabel=$filterAllLabel)"
+  }
+}
+
+/**
+ * One answer to a question asked over the sheet.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformNativeSheetAlertAction (
+  val id: String,
+  val label: String,
+  /** `default`, `cancel` or `destructive`. */
+  val style: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeSheetAlertAction {
+      val id = pigeonVar_list[0] as String
+      val label = pigeonVar_list[1] as String
+      val style = pigeonVar_list[2] as String
+      return PlatformNativeSheetAlertAction(id, label, style)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      id,
+      label,
+      style,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeSheetAlertAction
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id) && ConduitPlatformApisPigeonUtils.deepEquals(this.label, other.label) && ConduitPlatformApisPigeonUtils.deepEquals(this.style, other.style)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.id)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.label)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.style)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeSheetAlertAction(id=$id, label=$label, style=$style)"
+  }
+}
+
+/**
+ * A question asked over whatever the sheet shows.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformNativeSheetAlertRequest (
+  val title: String,
+  val message: String? = null,
+  val actions: List<PlatformNativeSheetAlertAction>
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeSheetAlertRequest {
+      val title = pigeonVar_list[0] as String
+      val message = pigeonVar_list[1] as String?
+      val actions = pigeonVar_list[2] as List<PlatformNativeSheetAlertAction>
+      return PlatformNativeSheetAlertRequest(title, message, actions)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      title,
+      message,
+      actions,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeSheetAlertRequest
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.message, other.message) && ConduitPlatformApisPigeonUtils.deepEquals(this.actions, other.actions)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.title)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.message)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.actions)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeSheetAlertRequest(title=$title, message=$message, actions=$actions)"
+  }
+}
+
+/**
+ * A sign-in page shown in a web view over Settings.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformWebSignInRequest (
+  /** Names this sign-in in the questions the web view asks Dart. */
+  val sessionId: String,
+  val title: String,
+  /** The page it opens on. */
+  val url: String,
+  /**
+   * Body of an async JavaScript function (argument `url`) answering
+   * whether the user is signed in; run on a page Dart agrees to.
+   */
+  val checkScript: String,
+  /** The `url` argument of [checkScript]. */
+  val checkUrl: String,
+  val cancelLabel: String,
+  val reloadLabel: String,
+  val loadFailedMessage: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformWebSignInRequest {
+      val sessionId = pigeonVar_list[0] as String
+      val title = pigeonVar_list[1] as String
+      val url = pigeonVar_list[2] as String
+      val checkScript = pigeonVar_list[3] as String
+      val checkUrl = pigeonVar_list[4] as String
+      val cancelLabel = pigeonVar_list[5] as String
+      val reloadLabel = pigeonVar_list[6] as String
+      val loadFailedMessage = pigeonVar_list[7] as String
+      return PlatformWebSignInRequest(sessionId, title, url, checkScript, checkUrl, cancelLabel, reloadLabel, loadFailedMessage)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      sessionId,
+      title,
+      url,
+      checkScript,
+      checkUrl,
+      cancelLabel,
+      reloadLabel,
+      loadFailedMessage,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformWebSignInRequest
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.sessionId, other.sessionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.url, other.url) && ConduitPlatformApisPigeonUtils.deepEquals(this.checkScript, other.checkScript) && ConduitPlatformApisPigeonUtils.deepEquals(this.checkUrl, other.checkUrl) && ConduitPlatformApisPigeonUtils.deepEquals(this.cancelLabel, other.cancelLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.reloadLabel, other.reloadLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.loadFailedMessage, other.loadFailedMessage)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.sessionId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.title)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.url)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.checkScript)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.checkUrl)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.cancelLabel)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.reloadLabel)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.loadFailedMessage)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformWebSignInRequest(sessionId=$sessionId, title=$title, url=$url, checkScript=$checkScript, checkUrl=$checkUrl, cancelLabel=$cancelLabel, reloadLabel=$reloadLabel, loadFailedMessage=$loadFailedMessage)"
   }
 }
 
@@ -2346,7 +3218,8 @@ data class PlatformNativeSheetTextEditorRequest (
   val sendLabel: String? = null,
   val valueId: String,
   val sendActionId: String,
-  val closeActionId: String
+  val closeActionId: String,
+  val emitChanges: Boolean
 )
  {
   companion object {
@@ -2358,7 +3231,8 @@ data class PlatformNativeSheetTextEditorRequest (
       val valueId = pigeonVar_list[4] as String
       val sendActionId = pigeonVar_list[5] as String
       val closeActionId = pigeonVar_list[6] as String
-      return PlatformNativeSheetTextEditorRequest(title, value, placeholder, sendLabel, valueId, sendActionId, closeActionId)
+      val emitChanges = pigeonVar_list[7] as Boolean
+      return PlatformNativeSheetTextEditorRequest(title, value, placeholder, sendLabel, valueId, sendActionId, closeActionId, emitChanges)
     }
   }
   fun toList(): List<Any?> {
@@ -2370,6 +3244,7 @@ data class PlatformNativeSheetTextEditorRequest (
       valueId,
       sendActionId,
       closeActionId,
+      emitChanges,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -2380,7 +3255,7 @@ data class PlatformNativeSheetTextEditorRequest (
       return true
     }
     val other = other as PlatformNativeSheetTextEditorRequest
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.value, other.value) && ConduitPlatformApisPigeonUtils.deepEquals(this.placeholder, other.placeholder) && ConduitPlatformApisPigeonUtils.deepEquals(this.sendLabel, other.sendLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.valueId, other.valueId) && ConduitPlatformApisPigeonUtils.deepEquals(this.sendActionId, other.sendActionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.closeActionId, other.closeActionId)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.value, other.value) && ConduitPlatformApisPigeonUtils.deepEquals(this.placeholder, other.placeholder) && ConduitPlatformApisPigeonUtils.deepEquals(this.sendLabel, other.sendLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.valueId, other.valueId) && ConduitPlatformApisPigeonUtils.deepEquals(this.sendActionId, other.sendActionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.closeActionId, other.closeActionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.emitChanges, other.emitChanges)
   }
 
   override fun hashCode(): Int {
@@ -2392,10 +3267,11 @@ data class PlatformNativeSheetTextEditorRequest (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.valueId)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.sendActionId)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.closeActionId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.emitChanges)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeSheetTextEditorRequest(title=$title, value=$value, placeholder=$placeholder, sendLabel=$sendLabel, valueId=$valueId, sendActionId=$sendActionId, closeActionId=$closeActionId)"
+    return "PlatformNativeSheetTextEditorRequest(title=$title, value=$value, placeholder=$placeholder, sendLabel=$sendLabel, valueId=$valueId, sendActionId=$sendActionId, closeActionId=$closeActionId, emitChanges=$emitChanges)"
   }
 }
 
@@ -2448,7 +3324,12 @@ data class PlatformNativeSheetApplyDetailPatchRequest (
   val title: String? = null,
   val subtitle: String? = null,
   val clearSubtitle: Boolean,
-  val detailSheets: List<PlatformNativeSheetDetail>? = null
+  val detailSheets: List<PlatformNativeSheetDetail>? = null,
+  /**
+   * The page in full, replacing everything it was -- its bar actions and
+   * discard question too, which a patch of rows keeps.
+   */
+  val whole: PlatformNativeSheetDetail? = null
 )
  {
   companion object {
@@ -2460,7 +3341,8 @@ data class PlatformNativeSheetApplyDetailPatchRequest (
       val subtitle = pigeonVar_list[4] as String?
       val clearSubtitle = pigeonVar_list[5] as Boolean
       val detailSheets = pigeonVar_list[6] as List<PlatformNativeSheetDetail>?
-      return PlatformNativeSheetApplyDetailPatchRequest(detailId, items, sections, title, subtitle, clearSubtitle, detailSheets)
+      val whole = pigeonVar_list[7] as PlatformNativeSheetDetail?
+      return PlatformNativeSheetApplyDetailPatchRequest(detailId, items, sections, title, subtitle, clearSubtitle, detailSheets, whole)
     }
   }
   fun toList(): List<Any?> {
@@ -2472,6 +3354,7 @@ data class PlatformNativeSheetApplyDetailPatchRequest (
       subtitle,
       clearSubtitle,
       detailSheets,
+      whole,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -2482,7 +3365,7 @@ data class PlatformNativeSheetApplyDetailPatchRequest (
       return true
     }
     val other = other as PlatformNativeSheetApplyDetailPatchRequest
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.detailId, other.detailId) && ConduitPlatformApisPigeonUtils.deepEquals(this.items, other.items) && ConduitPlatformApisPigeonUtils.deepEquals(this.sections, other.sections) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.subtitle, other.subtitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.clearSubtitle, other.clearSubtitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.detailSheets, other.detailSheets)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.detailId, other.detailId) && ConduitPlatformApisPigeonUtils.deepEquals(this.items, other.items) && ConduitPlatformApisPigeonUtils.deepEquals(this.sections, other.sections) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.subtitle, other.subtitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.clearSubtitle, other.clearSubtitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.detailSheets, other.detailSheets) && ConduitPlatformApisPigeonUtils.deepEquals(this.whole, other.whole)
   }
 
   override fun hashCode(): Int {
@@ -2494,10 +3377,11 @@ data class PlatformNativeSheetApplyDetailPatchRequest (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.subtitle)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.clearSubtitle)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.detailSheets)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.whole)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeSheetApplyDetailPatchRequest(detailId=$detailId, items=$items, sections=$sections, title=$title, subtitle=$subtitle, clearSubtitle=$clearSubtitle, detailSheets=$detailSheets)"
+    return "PlatformNativeSheetApplyDetailPatchRequest(detailId=$detailId, items=$items, sections=$sections, title=$title, subtitle=$subtitle, clearSubtitle=$clearSubtitle, detailSheets=$detailSheets, whole=$whole)"
   }
 }
 
@@ -2650,6 +3534,47 @@ data class PlatformNativeSheetReasoningEffortChangedEvent (
   }
   override fun toString(): String {
     return "PlatformNativeSheetReasoningEffortChangedEvent(value=$value)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PlatformNativeSheetModelControlChangedEvent (
+  val key: String,
+  val value: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeSheetModelControlChangedEvent {
+      val key = pigeonVar_list[0] as String
+      val value = pigeonVar_list[1] as String
+      return PlatformNativeSheetModelControlChangedEvent(key, value)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      key,
+      value,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeSheetModelControlChangedEvent
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.key, other.key) && ConduitPlatformApisPigeonUtils.deepEquals(this.value, other.value)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.key)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.value)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeSheetModelControlChangedEvent(key=$key, value=$value)"
   }
 }
 
@@ -3182,6 +4107,1028 @@ data class PlatformPccStreamEvent (
     return "PlatformPccStreamEvent(runId=$runId, kind=$kind, content=$content, inputTokenCount=$inputTokenCount, outputTokenCount=$outputTokenCount, reasoningTokenCount=$reasoningTokenCount, totalTokenCount=$totalTokenCount)"
   }
 }
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PlatformNativeScreenRequest (
+  val screen: PlatformNativeScreen
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeScreenRequest {
+      val screen = pigeonVar_list[0] as PlatformNativeScreen
+      return PlatformNativeScreenRequest(screen)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      screen,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeScreenRequest
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.screen, other.screen)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.screen)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeScreenRequest(screen=$screen)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PlatformNativeScreenResult (
+  val exit: PlatformNativeScreenExit,
+  /**
+   * The chat to open, for [PlatformNativeScreenExit.openChat], or to share,
+   * for [PlatformNativeScreenExit.shareChat]: an id as the protocol's
+   * `chats.list` gives it.
+   */
+  val chatId: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeScreenResult {
+      val exit = pigeonVar_list[0] as PlatformNativeScreenExit
+      val chatId = pigeonVar_list[1] as String?
+      return PlatformNativeScreenResult(exit, chatId)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      exit,
+      chatId,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeScreenResult
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.exit, other.exit) && ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.exit)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.chatId)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeScreenResult(exit=$exit, chatId=$chatId)"
+  }
+}
+
+/**
+ * What Flutter shows under the drawer, which the drawer marks.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformNativeDrawerShown (
+  /** The chat open in Flutter, as the protocol's `chats.list` names it. */
+  val chatId: String? = null,
+  /** The folder whose page Flutter shows. */
+  val folderId: String? = null,
+  /** The destination page Flutter shows, one of [destinations]. */
+  val destination: String? = null,
+  /**
+   * The sidebar's destinations besides its chats, in its order, by the
+   * core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
+   */
+  val destinations: List<String>,
+  /**
+   * The histories the sidebar has, in its order: `chats` and `hermes`
+   * with an account and Hermes, `chats` alone without Hermes, `hermes`
+   * alone while Hermes is the only backend. The switcher shows with two.
+   */
+  val histories: List<String>,
+  /** The Hermes room Flutter shows, which the Rooms section marks. */
+  val roomId: String? = null,
+  /**
+   * The history the sliding sidebar shows, `chats` or `hermes`
+   * (`sidebarSelectedHistoryTabProvider`): the drawer's switcher shows the
+   * same, with Hermes among [destinations].
+   */
+  val history: String,
+  /**
+   * The sidebar profile button's image, as its native glass button draws
+   * it: the account's photo or initials centred on a 44 pt canvas (PNG).
+   * Null while it loads, or with no account to show.
+   */
+  val profileImage: ByteArray? = null,
+  /**
+   * What the page pushed aside looks like, as the sliding sidebar draws
+   * it: the corner radius it reaches when open (the screen's), the page's
+   * colour behind those corners and under its veil, and its text's colour,
+   * toward which the veil greys and in which its edge is drawn (ARGB).
+   */
+  val pageCornerRadius: Double,
+  val pageColor: Long,
+  val pageTextColor: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeDrawerShown {
+      val chatId = pigeonVar_list[0] as String?
+      val folderId = pigeonVar_list[1] as String?
+      val destination = pigeonVar_list[2] as String?
+      val destinations = pigeonVar_list[3] as List<String>
+      val histories = pigeonVar_list[4] as List<String>
+      val roomId = pigeonVar_list[5] as String?
+      val history = pigeonVar_list[6] as String
+      val profileImage = pigeonVar_list[7] as ByteArray?
+      val pageCornerRadius = pigeonVar_list[8] as Double
+      val pageColor = pigeonVar_list[9] as Long
+      val pageTextColor = pigeonVar_list[10] as Long
+      return PlatformNativeDrawerShown(chatId, folderId, destination, destinations, histories, roomId, history, profileImage, pageCornerRadius, pageColor, pageTextColor)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      chatId,
+      folderId,
+      destination,
+      destinations,
+      histories,
+      roomId,
+      history,
+      profileImage,
+      pageCornerRadius,
+      pageColor,
+      pageTextColor,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeDrawerShown
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.folderId, other.folderId) && ConduitPlatformApisPigeonUtils.deepEquals(this.destination, other.destination) && ConduitPlatformApisPigeonUtils.deepEquals(this.destinations, other.destinations) && ConduitPlatformApisPigeonUtils.deepEquals(this.histories, other.histories) && ConduitPlatformApisPigeonUtils.deepEquals(this.roomId, other.roomId) && ConduitPlatformApisPigeonUtils.deepEquals(this.history, other.history) && ConduitPlatformApisPigeonUtils.deepEquals(this.profileImage, other.profileImage) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageCornerRadius, other.pageCornerRadius) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.chatId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.folderId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.destination)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.destinations)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.histories)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.roomId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.history)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.profileImage)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageCornerRadius)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageColor)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageTextColor)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeDrawerShown(chatId=$chatId, folderId=$folderId, destination=$destination, destinations=$destinations, histories=$histories, roomId=$roomId, history=$history, profileImage=${profileImage?.contentToString()}, pageCornerRadius=$pageCornerRadius, pageColor=$pageColor, pageTextColor=$pageTextColor)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PlatformNativeDrawerRequest (
+  val content: PlatformNativeDrawerContent,
+  /**
+   * Flutter's layout direction: the drawer comes from the trailing edge in
+   * a right-to-left language.
+   */
+  val rightToLeft: Boolean,
+  val shown: PlatformNativeDrawerShown
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeDrawerRequest {
+      val content = pigeonVar_list[0] as PlatformNativeDrawerContent
+      val rightToLeft = pigeonVar_list[1] as Boolean
+      val shown = pigeonVar_list[2] as PlatformNativeDrawerShown
+      return PlatformNativeDrawerRequest(content, rightToLeft, shown)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      content,
+      rightToLeft,
+      shown,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeDrawerRequest
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.content, other.content) && ConduitPlatformApisPigeonUtils.deepEquals(this.rightToLeft, other.rightToLeft) && ConduitPlatformApisPigeonUtils.deepEquals(this.shown, other.shown)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.content)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.rightToLeft)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.shown)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeDrawerRequest(content=$content, rightToLeft=$rightToLeft, shown=$shown)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PlatformNativeDrawerHandOff (
+  val kind: PlatformNativeDrawerHandOffKind,
+  val id: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeDrawerHandOff {
+      val kind = pigeonVar_list[0] as PlatformNativeDrawerHandOffKind
+      val id = pigeonVar_list[1] as String?
+      return PlatformNativeDrawerHandOff(kind, id)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      kind,
+      id,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeDrawerHandOff
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.kind, other.kind) && ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.kind)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.id)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeDrawerHandOff(kind=$kind, id=$id)"
+  }
+}
+
+/**
+ * An item of the chat page's More menu, as Flutter's top bar lists it.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformNativeChatPageMoreItem (
+  val label: String,
+  /** An SF Symbol name. */
+  val symbol: String? = null,
+  val destructive: Boolean,
+  val enabled: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeChatPageMoreItem {
+      val label = pigeonVar_list[0] as String
+      val symbol = pigeonVar_list[1] as String?
+      val destructive = pigeonVar_list[2] as Boolean
+      val enabled = pigeonVar_list[3] as Boolean
+      return PlatformNativeChatPageMoreItem(label, symbol, destructive, enabled)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      label,
+      symbol,
+      destructive,
+      enabled,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeChatPageMoreItem
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.label, other.label) && ConduitPlatformApisPigeonUtils.deepEquals(this.symbol, other.symbol) && ConduitPlatformApisPigeonUtils.deepEquals(this.destructive, other.destructive) && ConduitPlatformApisPigeonUtils.deepEquals(this.enabled, other.enabled)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.label)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.symbol)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.destructive)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.enabled)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeChatPageMoreItem(label=$label, symbol=$symbol, destructive=$destructive, enabled=$enabled)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PlatformNativeChatPageState (
+  /**
+   * The app's open chat, as the protocol's `chats.list` names it; null on
+   * a new chat.
+   */
+  val chatId: String? = null,
+  /** The chat's title; null when it has none yet. */
+  val title: String? = null,
+  /** The model pill's label, as Flutter's top bar shows it. */
+  val model: String,
+  /** Whether the top bar shows the model pill. */
+  val showsModel: Boolean,
+  val readOnly: Boolean,
+  val temporary: Boolean,
+  /** A Hermes chat. */
+  val hermes: Boolean,
+  /** An answer is streaming in the chat. */
+  val answering: Boolean,
+  /** The More menu's items, in order. */
+  val moreItems: List<PlatformNativeChatPageMoreItem>,
+  /**
+   * Changes whenever [moreItems] may name other actions: a pick names the
+   * item by its index and this revision.
+   */
+  val moreRevision: Long,
+  /** Flutter's layout direction. */
+  val rightToLeft: Boolean,
+  /** The app's language, as a BCP 47 tag. */
+  val languageTag: String? = null,
+  /** The page's and its text's colours (ARGB). */
+  val pageColor: Long,
+  val pageTextColor: Long,
+  /**
+   * What Flutter's composer holds for [draftChatId] (null: a new chat), the
+   * draft both composers share; Flutter's composer keeps it.
+   */
+  val draft: String,
+  val draftChatId: String? = null,
+  /**
+   * What Flutter's composer knows of [draftChatId]'s draft: the page's
+   * field takes typing, and a refused message's text, only once it is
+   * read.
+   */
+  val draftRead: PlatformNativeChatDraftRead,
+  /**
+   * The last of the page's own draft edits ([PlatformNativeChatPageHandOff]
+   * `draft`, by its `revision`) Flutter has taken: the page shows [draft]
+   * only once Flutter has every edit it made.
+   */
+  val draftRevision: Long,
+  /** Return on a hardware keyboard sends (the app's setting). */
+  val sendOnEnter: Boolean,
+  /**
+   * Answers in this chat can be regenerated, and its questions edited:
+   * not a coding agent's chat.
+   */
+  val regenerates: Boolean,
+  /** Its messages can be deleted here: not a LibreChat chat's. */
+  val deletes: Boolean,
+  /**
+   * Settings › Chats › Message Actions: the answer actions drawn inline,
+   * by id, in order; null for the automatic layout.
+   */
+  val inlineActions: List<String>? = null,
+  /** The answer the app reads aloud, by the id it reads it by, and how. */
+  val readAloudMessageId: String? = null,
+  val readAloud: PlatformNativeChatReadAloud,
+  /** The app's speech can read (or has not been asked to yet). */
+  val readAloudUsable: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeChatPageState {
+      val chatId = pigeonVar_list[0] as String?
+      val title = pigeonVar_list[1] as String?
+      val model = pigeonVar_list[2] as String
+      val showsModel = pigeonVar_list[3] as Boolean
+      val readOnly = pigeonVar_list[4] as Boolean
+      val temporary = pigeonVar_list[5] as Boolean
+      val hermes = pigeonVar_list[6] as Boolean
+      val answering = pigeonVar_list[7] as Boolean
+      val moreItems = pigeonVar_list[8] as List<PlatformNativeChatPageMoreItem>
+      val moreRevision = pigeonVar_list[9] as Long
+      val rightToLeft = pigeonVar_list[10] as Boolean
+      val languageTag = pigeonVar_list[11] as String?
+      val pageColor = pigeonVar_list[12] as Long
+      val pageTextColor = pigeonVar_list[13] as Long
+      val draft = pigeonVar_list[14] as String
+      val draftChatId = pigeonVar_list[15] as String?
+      val draftRead = pigeonVar_list[16] as PlatformNativeChatDraftRead
+      val draftRevision = pigeonVar_list[17] as Long
+      val sendOnEnter = pigeonVar_list[18] as Boolean
+      val regenerates = pigeonVar_list[19] as Boolean
+      val deletes = pigeonVar_list[20] as Boolean
+      val inlineActions = pigeonVar_list[21] as List<String>?
+      val readAloudMessageId = pigeonVar_list[22] as String?
+      val readAloud = pigeonVar_list[23] as PlatformNativeChatReadAloud
+      val readAloudUsable = pigeonVar_list[24] as Boolean
+      return PlatformNativeChatPageState(chatId, title, model, showsModel, readOnly, temporary, hermes, answering, moreItems, moreRevision, rightToLeft, languageTag, pageColor, pageTextColor, draft, draftChatId, draftRead, draftRevision, sendOnEnter, regenerates, deletes, inlineActions, readAloudMessageId, readAloud, readAloudUsable)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      chatId,
+      title,
+      model,
+      showsModel,
+      readOnly,
+      temporary,
+      hermes,
+      answering,
+      moreItems,
+      moreRevision,
+      rightToLeft,
+      languageTag,
+      pageColor,
+      pageTextColor,
+      draft,
+      draftChatId,
+      draftRead,
+      draftRevision,
+      sendOnEnter,
+      regenerates,
+      deletes,
+      inlineActions,
+      readAloudMessageId,
+      readAloud,
+      readAloudUsable,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeChatPageState
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.model, other.model) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsModel, other.showsModel) && ConduitPlatformApisPigeonUtils.deepEquals(this.readOnly, other.readOnly) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporary, other.temporary) && ConduitPlatformApisPigeonUtils.deepEquals(this.hermes, other.hermes) && ConduitPlatformApisPigeonUtils.deepEquals(this.answering, other.answering) && ConduitPlatformApisPigeonUtils.deepEquals(this.moreItems, other.moreItems) && ConduitPlatformApisPigeonUtils.deepEquals(this.moreRevision, other.moreRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.rightToLeft, other.rightToLeft) && ConduitPlatformApisPigeonUtils.deepEquals(this.languageTag, other.languageTag) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.draft, other.draft) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftChatId, other.draftChatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRead, other.draftRead) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRevision, other.draftRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.sendOnEnter, other.sendOnEnter) && ConduitPlatformApisPigeonUtils.deepEquals(this.regenerates, other.regenerates) && ConduitPlatformApisPigeonUtils.deepEquals(this.deletes, other.deletes) && ConduitPlatformApisPigeonUtils.deepEquals(this.inlineActions, other.inlineActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudMessageId, other.readAloudMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloud, other.readAloud) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudUsable, other.readAloudUsable)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.chatId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.title)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.model)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.showsModel)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.readOnly)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.temporary)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.hermes)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.answering)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.moreItems)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.moreRevision)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.rightToLeft)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.languageTag)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageColor)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageTextColor)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.draft)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.draftChatId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.draftRead)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.draftRevision)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.sendOnEnter)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.regenerates)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.deletes)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.inlineActions)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.readAloudMessageId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.readAloud)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.readAloudUsable)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeChatPageState(chatId=$chatId, title=$title, model=$model, showsModel=$showsModel, readOnly=$readOnly, temporary=$temporary, hermes=$hermes, answering=$answering, moreItems=$moreItems, moreRevision=$moreRevision, rightToLeft=$rightToLeft, languageTag=$languageTag, pageColor=$pageColor, pageTextColor=$pageTextColor, draft=$draft, draftChatId=$draftChatId, draftRead=$draftRead, draftRevision=$draftRevision, sendOnEnter=$sendOnEnter, regenerates=$regenerates, deletes=$deletes, inlineActions=$inlineActions, readAloudMessageId=$readAloudMessageId, readAloud=$readAloud, readAloudUsable=$readAloudUsable)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PlatformNativeChatPageHandOff (
+  val kind: PlatformNativeChatPageHandOffKind,
+  val index: Long? = null,
+  val revision: Long? = null,
+  val text: String? = null,
+  val chatId: String? = null,
+  /**
+   * Where the person was reading when the page stepped aside, for Flutter's
+   * page to open the chat there: the top message on screen and how far its
+   * top stands below the list's top (negative: above). Null at the end.
+   */
+  val anchorMessageId: String? = null,
+  val anchorOffset: Double? = null,
+  /**
+   * Instead of [anchorOffset], when the list's top is inside one message
+   * whose top is above it: how far through the message's height the list's
+   * top is (0 at its top). The two pages draw it at different heights.
+   */
+  val anchorFraction: Double? = null,
+  /**
+   * The person was at the latest message: Flutter's page opens there too,
+   * wherever its own list was left.
+   */
+  val anchorAtEnd: Boolean? = null,
+  /** The messages a `readAloud` reads. */
+  val messageIds: List<String>? = null,
+  /**
+   * The version a `readAloud` reads in place of the one answer it names,
+   * as an index into the answer's versions.
+   */
+  val version: Long? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeChatPageHandOff {
+      val kind = pigeonVar_list[0] as PlatformNativeChatPageHandOffKind
+      val index = pigeonVar_list[1] as Long?
+      val revision = pigeonVar_list[2] as Long?
+      val text = pigeonVar_list[3] as String?
+      val chatId = pigeonVar_list[4] as String?
+      val anchorMessageId = pigeonVar_list[5] as String?
+      val anchorOffset = pigeonVar_list[6] as Double?
+      val anchorFraction = pigeonVar_list[7] as Double?
+      val anchorAtEnd = pigeonVar_list[8] as Boolean?
+      val messageIds = pigeonVar_list[9] as List<String>?
+      val version = pigeonVar_list[10] as Long?
+      return PlatformNativeChatPageHandOff(kind, index, revision, text, chatId, anchorMessageId, anchorOffset, anchorFraction, anchorAtEnd, messageIds, version)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      kind,
+      index,
+      revision,
+      text,
+      chatId,
+      anchorMessageId,
+      anchorOffset,
+      anchorFraction,
+      anchorAtEnd,
+      messageIds,
+      version,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeChatPageHandOff
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.kind, other.kind) && ConduitPlatformApisPigeonUtils.deepEquals(this.index, other.index) && ConduitPlatformApisPigeonUtils.deepEquals(this.revision, other.revision) && ConduitPlatformApisPigeonUtils.deepEquals(this.text, other.text) && ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorMessageId, other.anchorMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorOffset, other.anchorOffset) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorFraction, other.anchorFraction) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorAtEnd, other.anchorAtEnd) && ConduitPlatformApisPigeonUtils.deepEquals(this.messageIds, other.messageIds) && ConduitPlatformApisPigeonUtils.deepEquals(this.version, other.version)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.kind)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.index)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.revision)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.text)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.chatId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.anchorMessageId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.anchorOffset)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.anchorFraction)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.anchorAtEnd)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.messageIds)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.version)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeChatPageHandOff(kind=$kind, index=$index, revision=$revision, text=$text, chatId=$chatId, anchorMessageId=$anchorMessageId, anchorOffset=$anchorOffset, anchorFraction=$anchorFraction, anchorAtEnd=$anchorAtEnd, messageIds=$messageIds, version=$version)"
+  }
+}
+
+/**
+ * One end-to-end-encrypted push subscription: a P-256 key pair and auth
+ * secret kept by the platform (Keychain on iOS, Keystore-wrapped on Android),
+ * for one Open WebUI account or Hermes connection. See docs/push/PROTOCOL.md.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformPushSubscription (
+  /** 16 random bytes, base64url. Names the key pair in every push. */
+  val sid: String,
+  /** `owui:<accountId>` or `hermes:<connectionId>`. */
+  val scope: String,
+  /** Uncompressed P-256 public key, base64url. */
+  val p256dh: String,
+  /** 16-byte auth secret, base64url. */
+  val auth: String,
+  val createdAtMillis: Long,
+  val endpoint: String? = null,
+  val transport: PlatformPushTransport? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformPushSubscription {
+      val sid = pigeonVar_list[0] as String
+      val scope = pigeonVar_list[1] as String
+      val p256dh = pigeonVar_list[2] as String
+      val auth = pigeonVar_list[3] as String
+      val createdAtMillis = pigeonVar_list[4] as Long
+      val endpoint = pigeonVar_list[5] as String?
+      val transport = pigeonVar_list[6] as PlatformPushTransport?
+      return PlatformPushSubscription(sid, scope, p256dh, auth, createdAtMillis, endpoint, transport)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      sid,
+      scope,
+      p256dh,
+      auth,
+      createdAtMillis,
+      endpoint,
+      transport,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformPushSubscription
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.sid, other.sid) && ConduitPlatformApisPigeonUtils.deepEquals(this.scope, other.scope) && ConduitPlatformApisPigeonUtils.deepEquals(this.p256dh, other.p256dh) && ConduitPlatformApisPigeonUtils.deepEquals(this.auth, other.auth) && ConduitPlatformApisPigeonUtils.deepEquals(this.createdAtMillis, other.createdAtMillis) && ConduitPlatformApisPigeonUtils.deepEquals(this.endpoint, other.endpoint) && ConduitPlatformApisPigeonUtils.deepEquals(this.transport, other.transport)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.sid)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.scope)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.p256dh)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.auth)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.createdAtMillis)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.endpoint)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.transport)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformPushSubscription(sid=$sid, scope=$scope, p256dh=$p256dh, auth=$auth, createdAtMillis=$createdAtMillis, endpoint=$endpoint, transport=$transport)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PlatformPushToken (
+  val transport: PlatformPushTransport,
+  /** Hex APNs device token or FCM registration token. */
+  val token: String,
+  /** Bundle id or application id the relay addresses. */
+  val app: String,
+  /** `prod` or `dev` (the APNs sandbox). */
+  val env: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformPushToken {
+      val transport = pigeonVar_list[0] as PlatformPushTransport
+      val token = pigeonVar_list[1] as String
+      val app = pigeonVar_list[2] as String
+      val env = pigeonVar_list[3] as String
+      return PlatformPushToken(transport, token, app, env)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      transport,
+      token,
+      app,
+      env,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformPushToken
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.transport, other.transport) && ConduitPlatformApisPigeonUtils.deepEquals(this.token, other.token) && ConduitPlatformApisPigeonUtils.deepEquals(this.app, other.app) && ConduitPlatformApisPigeonUtils.deepEquals(this.env, other.env)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.transport)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.token)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.app)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.env)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformPushToken(transport=$transport, token=$token, app=$app, env=$env)"
+  }
+}
+
+/**
+ * What the Notification Service Extension / Android receiver needs to show
+ * a push without the Flutter engine. Mirrored into shared storage.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformPushConfig (
+  val enabled: Boolean,
+  val sound: Boolean,
+  /** `cp/1` kinds the user wants shown: reply, reply_failed, channel, cron, test. */
+  val enabledKinds: List<String>,
+  val disabledScopes: List<String>,
+  /** Account or connection name per scope, shown as the subtitle. */
+  val scopeLabels: Map<String, String>,
+  val showScopeLabel: Boolean,
+  /**
+   * Localized strings keyed fallbackTitle, fallbackBody, replyTitle,
+   * replyFailedTitle, replyFailedBody, channelTitle, cronTitle, testTitle,
+   * testBody.
+   */
+  val strings: Map<String, String>
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformPushConfig {
+      val enabled = pigeonVar_list[0] as Boolean
+      val sound = pigeonVar_list[1] as Boolean
+      val enabledKinds = pigeonVar_list[2] as List<String>
+      val disabledScopes = pigeonVar_list[3] as List<String>
+      val scopeLabels = pigeonVar_list[4] as Map<String, String>
+      val showScopeLabel = pigeonVar_list[5] as Boolean
+      val strings = pigeonVar_list[6] as Map<String, String>
+      return PlatformPushConfig(enabled, sound, enabledKinds, disabledScopes, scopeLabels, showScopeLabel, strings)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      enabled,
+      sound,
+      enabledKinds,
+      disabledScopes,
+      scopeLabels,
+      showScopeLabel,
+      strings,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformPushConfig
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.enabled, other.enabled) && ConduitPlatformApisPigeonUtils.deepEquals(this.sound, other.sound) && ConduitPlatformApisPigeonUtils.deepEquals(this.enabledKinds, other.enabledKinds) && ConduitPlatformApisPigeonUtils.deepEquals(this.disabledScopes, other.disabledScopes) && ConduitPlatformApisPigeonUtils.deepEquals(this.scopeLabels, other.scopeLabels) && ConduitPlatformApisPigeonUtils.deepEquals(this.showScopeLabel, other.showScopeLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.strings, other.strings)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.enabled)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.sound)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.enabledKinds)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.disabledScopes)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.scopeLabels)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.showScopeLabel)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.strings)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformPushConfig(enabled=$enabled, sound=$sound, enabledKinds=$enabledKinds, disabledScopes=$disabledScopes, scopeLabels=$scopeLabels, showScopeLabel=$showScopeLabel, strings=$strings)"
+  }
+}
+
+/**
+ * A decrypted push, handed to Dart while the app is in the foreground so the
+ * notification router decides between a banner and nothing.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformPushMessage (
+  val sid: String,
+  val scope: String,
+  /** The `cp/1` plaintext. */
+  val payloadJson: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformPushMessage {
+      val sid = pigeonVar_list[0] as String
+      val scope = pigeonVar_list[1] as String
+      val payloadJson = pigeonVar_list[2] as String
+      return PlatformPushMessage(sid, scope, payloadJson)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      sid,
+      scope,
+      payloadJson,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformPushMessage
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.sid, other.sid) && ConduitPlatformApisPigeonUtils.deepEquals(this.scope, other.scope) && ConduitPlatformApisPigeonUtils.deepEquals(this.payloadJson, other.payloadJson)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.sid)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.scope)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.payloadJson)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformPushMessage(sid=$sid, scope=$scope, payloadJson=$payloadJson)"
+  }
+}
+
+/**
+ * A tapped push notification.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformPushTap (
+  val scope: String,
+  /** The `cp/1` plaintext the notification was built from. */
+  val payloadJson: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformPushTap {
+      val scope = pigeonVar_list[0] as String
+      val payloadJson = pigeonVar_list[1] as String
+      return PlatformPushTap(scope, payloadJson)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      scope,
+      payloadJson,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformPushTap
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.scope, other.scope) && ConduitPlatformApisPigeonUtils.deepEquals(this.payloadJson, other.payloadJson)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.scope)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.payloadJson)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformPushTap(scope=$scope, payloadJson=$payloadJson)"
+  }
+}
+
+/**
+ * A sign-in page to open in the system browser, and the redirect that ends
+ * it. The redirect is matched exactly: scheme, host (empty when the redirect
+ * has none, as `com.googleusercontent.apps.<id>:/oauth2redirect` does) and
+ * path.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformBrowserAuthRequest (
+  val authorizationUrl: String,
+  val callbackScheme: String,
+  val callbackHost: String,
+  val callbackPath: String,
+  /** Asks the browser not to share cookies with its other sessions. */
+  val preferEphemeralSession: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformBrowserAuthRequest {
+      val authorizationUrl = pigeonVar_list[0] as String
+      val callbackScheme = pigeonVar_list[1] as String
+      val callbackHost = pigeonVar_list[2] as String
+      val callbackPath = pigeonVar_list[3] as String
+      val preferEphemeralSession = pigeonVar_list[4] as Boolean
+      return PlatformBrowserAuthRequest(authorizationUrl, callbackScheme, callbackHost, callbackPath, preferEphemeralSession)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      authorizationUrl,
+      callbackScheme,
+      callbackHost,
+      callbackPath,
+      preferEphemeralSession,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformBrowserAuthRequest
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.authorizationUrl, other.authorizationUrl) && ConduitPlatformApisPigeonUtils.deepEquals(this.callbackScheme, other.callbackScheme) && ConduitPlatformApisPigeonUtils.deepEquals(this.callbackHost, other.callbackHost) && ConduitPlatformApisPigeonUtils.deepEquals(this.callbackPath, other.callbackPath) && ConduitPlatformApisPigeonUtils.deepEquals(this.preferEphemeralSession, other.preferEphemeralSession)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.authorizationUrl)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.callbackScheme)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.callbackHost)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.callbackPath)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.preferEphemeralSession)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformBrowserAuthRequest(authorizationUrl=$authorizationUrl, callbackScheme=$callbackScheme, callbackHost=$callbackHost, callbackPath=$callbackPath, preferEphemeralSession=$preferEphemeralSession)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PlatformBrowserAuthResult (
+  val outcome: PlatformBrowserAuthOutcome,
+  /** The redirect the browser ended on, for [PlatformBrowserAuthOutcome.success]. */
+  val callbackUrl: String? = null,
+  /**
+   * Why the sign-in did not finish: `presentation_failed`, `no_browser`,
+   * `start_failed`, `unexpected_callback`, `auth_tab_required`,
+   * `superseded` or `invalid_request`.
+   */
+  val errorCode: String? = null,
+  /**
+   * The browser surface used: `web_authentication_session` (iOS),
+   * `auth_tab`, `custom_tabs` or `external_browser` (Android).
+   */
+  val channel: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformBrowserAuthResult {
+      val outcome = pigeonVar_list[0] as PlatformBrowserAuthOutcome
+      val callbackUrl = pigeonVar_list[1] as String?
+      val errorCode = pigeonVar_list[2] as String?
+      val channel = pigeonVar_list[3] as String?
+      return PlatformBrowserAuthResult(outcome, callbackUrl, errorCode, channel)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      outcome,
+      callbackUrl,
+      errorCode,
+      channel,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformBrowserAuthResult
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.outcome, other.outcome) && ConduitPlatformApisPigeonUtils.deepEquals(this.callbackUrl, other.callbackUrl) && ConduitPlatformApisPigeonUtils.deepEquals(this.errorCode, other.errorCode) && ConduitPlatformApisPigeonUtils.deepEquals(this.channel, other.channel)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.outcome)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.callbackUrl)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.errorCode)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.channel)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformBrowserAuthResult(outcome=$outcome, callbackUrl=$callbackUrl, errorCode=$errorCode, channel=$channel)"
+  }
+}
 private open class ConduitPlatformApisPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -3217,272 +5164,447 @@ private open class ConduitPlatformApisPigeonCodec : StandardMessageCodec() {
       }
       135.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformNativeSheetItemKind.ofRaw(it.toInt())
+          PlatformPushTransport.ofRaw(it.toInt())
         }
       }
       136.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformKeyboardAttachmentActionKind.ofRaw(it.toInt())
+          PlatformNativeSheetItemKind.ofRaw(it.toInt())
         }
       }
       137.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundStreamLease.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformKeyboardAttachmentActionKind.ofRaw(it.toInt())
         }
       }
       138.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundStartRequest.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformNativeScreen.ofRaw(it.toInt())
         }
       }
       139.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundStopRequest.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformNativeScreenExit.ofRaw(it.toInt())
         }
       }
       140.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundKeepAliveRequest.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformSceneActivation.ofRaw(it.toInt())
         }
       }
       141.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundAudioSessionOwnerRequest.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformNativeDrawerContent.ofRaw(it.toInt())
         }
       }
       142.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformServiceFailureEvent.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformNativeDrawerHandOffKind.ofRaw(it.toInt())
         }
       }
       143.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformTimeLimitWarningEvent.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformNativeDrawerHandOffOutcome.ofRaw(it.toInt())
         }
       }
       144.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformStreamsSuspendingEvent.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformNativeChatDraftRead.ofRaw(it.toInt())
         }
       }
       145.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundTaskExtendedEvent.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformNativeChatReadAloud.ofRaw(it.toInt())
         }
       }
       146.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformAppIntentImagePayload.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformNativeChatPageHandOffKind.ofRaw(it.toInt())
         }
       }
       147.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformAppIntentResponse.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformBrowserAuthOutcome.ofRaw(it.toInt())
         }
       }
       148.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativePasteImageItem.fromList(it)
+          PlatformBackgroundStreamLease.fromList(it)
         }
       }
       149.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativePastePayload.fromList(it)
+          PlatformBackgroundStartRequest.fromList(it)
         }
       }
       150.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformKeyboardAttachmentActionConfig.fromList(it)
+          PlatformBackgroundStopRequest.fromList(it)
         }
       }
       151.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformKeyboardAttachmentConfig.fromList(it)
+          PlatformBackgroundKeepAliveRequest.fromList(it)
         }
       }
       152.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformKeyboardAttachmentActionEvent.fromList(it)
+          PlatformBackgroundAudioSessionOwnerRequest.fromList(it)
         }
       }
       153.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformKeyboardAttachmentVisibilityEvent.fromList(it)
+          PlatformServiceFailureEvent.fromList(it)
         }
       }
       154.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformRect.fromList(it)
+          PlatformTimeLimitWarningEvent.fromList(it)
         }
       }
       155.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformDropdownOption.fromList(it)
+          PlatformStreamsSuspendingEvent.fromList(it)
         }
       }
       156.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformImageViewerItem.fromList(it)
+          PlatformBackgroundTaskExtendedEvent.fromList(it)
         }
       }
       157.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformImageViewerRequest.fromList(it)
+          PlatformAppIntentImagePayload.fromList(it)
         }
       }
       158.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformDropdownRequest.fromList(it)
+          PlatformAppIntentResponse.fromList(it)
         }
       }
       159.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetOption.fromList(it)
+          PlatformNativePasteImageItem.fromList(it)
         }
       }
       160.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetTheme.fromList(it)
+          PlatformNativePastePayload.fromList(it)
         }
       }
       161.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetItem.fromList(it)
+          PlatformKeyboardAttachmentActionConfig.fromList(it)
         }
       }
       162.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetLink.fromList(it)
+          PlatformKeyboardAttachmentConfig.fromList(it)
         }
       }
       163.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetSection.fromList(it)
+          PlatformKeyboardAttachmentActionEvent.fromList(it)
         }
       }
       164.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeEditProfileSheetConfig.fromList(it)
+          PlatformKeyboardAttachmentVisibilityEvent.fromList(it)
         }
       }
       165.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeProfileSheetUser.fromList(it)
+          PlatformRect.fromList(it)
         }
       }
       166.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetDetail.fromList(it)
+          PlatformDropdownOption.fromList(it)
         }
       }
       167.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeProfileSheetConfig.fromList(it)
+          PlatformImageViewerItem.fromList(it)
         }
       }
       168.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetModelOption.fromList(it)
+          PlatformImageViewerRequest.fromList(it)
         }
       }
       169.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetModelSelectorRequest.fromList(it)
+          PlatformDropdownRequest.fromList(it)
         }
       }
       170.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetOptionsSelectorRequest.fromList(it)
+          PlatformNativeSheetOption.fromList(it)
         }
       }
       171.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetDatePickerRequest.fromList(it)
+          PlatformNativeSheetTheme.fromList(it)
         }
       }
       172.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetTextEditorRequest.fromList(it)
+          PlatformNativeSheetItem.fromList(it)
         }
       }
       173.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetResultRequest.fromList(it)
+          PlatformNativeSheetRowAction.fromList(it)
         }
       }
       174.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetApplyDetailPatchRequest.fromList(it)
+          PlatformNativeSheetLink.fromList(it)
         }
       }
       175.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetControlChangedEvent.fromList(it)
+          PlatformNativeSheetSection.fromList(it)
         }
       }
       176.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetDetailAppearedEvent.fromList(it)
+          PlatformNativeEditProfileSheetConfig.fromList(it)
         }
       }
       177.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetModelPinToggledEvent.fromList(it)
+          PlatformNativeProfileSheetUser.fromList(it)
         }
       }
       178.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetReasoningEffortChangedEvent.fromList(it)
+          PlatformNativeSheetDetail.fromList(it)
         }
       }
       179.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeEditProfileCommittedEvent.fromList(it)
+          PlatformNativeSheetMonthCalendar.fromList(it)
         }
       }
       180.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetActionResult.fromList(it)
+          PlatformNativeSheetCalendarMark.fromList(it)
         }
       }
       181.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccStatus.fromList(it)
+          PlatformNativeSheetSearch.fromList(it)
         }
       }
       182.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccImage.fromList(it)
+          PlatformNativeProfileSheetConfig.fromList(it)
         }
       }
       183.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccMessage.fromList(it)
+          PlatformNativeSheetModelOption.fromList(it)
         }
       }
       184.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccToolDefinition.fromList(it)
+          PlatformNativeSheetModelSelectorRequest.fromList(it)
         }
       }
       185.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccToolCall.fromList(it)
+          PlatformNativeSheetModelControl.fromList(it)
         }
       }
       186.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccToolResult.fromList(it)
+          PlatformNativeSheetOptionsSelectorRequest.fromList(it)
         }
       }
       187.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccCompletionRequest.fromList(it)
+          PlatformNativeSheetAlertAction.fromList(it)
         }
       }
       188.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeSheetAlertRequest.fromList(it)
+        }
+      }
+      189.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformWebSignInRequest.fromList(it)
+        }
+      }
+      190.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeSheetDatePickerRequest.fromList(it)
+        }
+      }
+      191.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeSheetTextEditorRequest.fromList(it)
+        }
+      }
+      192.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeSheetResultRequest.fromList(it)
+        }
+      }
+      193.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeSheetApplyDetailPatchRequest.fromList(it)
+        }
+      }
+      194.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeSheetControlChangedEvent.fromList(it)
+        }
+      }
+      195.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeSheetDetailAppearedEvent.fromList(it)
+        }
+      }
+      196.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeSheetModelPinToggledEvent.fromList(it)
+        }
+      }
+      197.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeSheetReasoningEffortChangedEvent.fromList(it)
+        }
+      }
+      198.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeSheetModelControlChangedEvent.fromList(it)
+        }
+      }
+      199.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeEditProfileCommittedEvent.fromList(it)
+        }
+      }
+      200.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeSheetActionResult.fromList(it)
+        }
+      }
+      201.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPccStatus.fromList(it)
+        }
+      }
+      202.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPccImage.fromList(it)
+        }
+      }
+      203.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPccMessage.fromList(it)
+        }
+      }
+      204.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPccToolDefinition.fromList(it)
+        }
+      }
+      205.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPccToolCall.fromList(it)
+        }
+      }
+      206.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPccToolResult.fromList(it)
+        }
+      }
+      207.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPccCompletionRequest.fromList(it)
+        }
+      }
+      208.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
           PlatformPccStreamEvent.fromList(it)
+        }
+      }
+      209.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeScreenRequest.fromList(it)
+        }
+      }
+      210.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeScreenResult.fromList(it)
+        }
+      }
+      211.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeDrawerShown.fromList(it)
+        }
+      }
+      212.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeDrawerRequest.fromList(it)
+        }
+      }
+      213.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeDrawerHandOff.fromList(it)
+        }
+      }
+      214.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeChatPageMoreItem.fromList(it)
+        }
+      }
+      215.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeChatPageState.fromList(it)
+        }
+      }
+      216.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeChatPageHandOff.fromList(it)
+        }
+      }
+      217.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPushSubscription.fromList(it)
+        }
+      }
+      218.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPushToken.fromList(it)
+        }
+      }
+      219.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPushConfig.fromList(it)
+        }
+      }
+      220.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPushMessage.fromList(it)
+        }
+      }
+      221.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPushTap.fromList(it)
+        }
+      }
+      222.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformBrowserAuthRequest.fromList(it)
+        }
+      }
+      223.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformBrowserAuthResult.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -3514,220 +5636,360 @@ private open class ConduitPlatformApisPigeonCodec : StandardMessageCodec() {
         stream.write(134)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativeSheetItemKind -> {
+      is PlatformPushTransport -> {
         stream.write(135)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformKeyboardAttachmentActionKind -> {
+      is PlatformNativeSheetItemKind -> {
         stream.write(136)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformBackgroundStreamLease -> {
+      is PlatformKeyboardAttachmentActionKind -> {
         stream.write(137)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformBackgroundStartRequest -> {
+      is PlatformNativeScreen -> {
         stream.write(138)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformBackgroundStopRequest -> {
+      is PlatformNativeScreenExit -> {
         stream.write(139)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformBackgroundKeepAliveRequest -> {
+      is PlatformSceneActivation -> {
         stream.write(140)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformBackgroundAudioSessionOwnerRequest -> {
+      is PlatformNativeDrawerContent -> {
         stream.write(141)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformServiceFailureEvent -> {
+      is PlatformNativeDrawerHandOffKind -> {
         stream.write(142)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformTimeLimitWarningEvent -> {
+      is PlatformNativeDrawerHandOffOutcome -> {
         stream.write(143)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformStreamsSuspendingEvent -> {
+      is PlatformNativeChatDraftRead -> {
         stream.write(144)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformBackgroundTaskExtendedEvent -> {
+      is PlatformNativeChatReadAloud -> {
         stream.write(145)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformAppIntentImagePayload -> {
+      is PlatformNativeChatPageHandOffKind -> {
         stream.write(146)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformAppIntentResponse -> {
+      is PlatformBrowserAuthOutcome -> {
         stream.write(147)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativePasteImageItem -> {
+      is PlatformBackgroundStreamLease -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is PlatformNativePastePayload -> {
+      is PlatformBackgroundStartRequest -> {
         stream.write(149)
         writeValue(stream, value.toList())
       }
-      is PlatformKeyboardAttachmentActionConfig -> {
+      is PlatformBackgroundStopRequest -> {
         stream.write(150)
         writeValue(stream, value.toList())
       }
-      is PlatformKeyboardAttachmentConfig -> {
+      is PlatformBackgroundKeepAliveRequest -> {
         stream.write(151)
         writeValue(stream, value.toList())
       }
-      is PlatformKeyboardAttachmentActionEvent -> {
+      is PlatformBackgroundAudioSessionOwnerRequest -> {
         stream.write(152)
         writeValue(stream, value.toList())
       }
-      is PlatformKeyboardAttachmentVisibilityEvent -> {
+      is PlatformServiceFailureEvent -> {
         stream.write(153)
         writeValue(stream, value.toList())
       }
-      is PlatformRect -> {
+      is PlatformTimeLimitWarningEvent -> {
         stream.write(154)
         writeValue(stream, value.toList())
       }
-      is PlatformDropdownOption -> {
+      is PlatformStreamsSuspendingEvent -> {
         stream.write(155)
         writeValue(stream, value.toList())
       }
-      is PlatformImageViewerItem -> {
+      is PlatformBackgroundTaskExtendedEvent -> {
         stream.write(156)
         writeValue(stream, value.toList())
       }
-      is PlatformImageViewerRequest -> {
+      is PlatformAppIntentImagePayload -> {
         stream.write(157)
         writeValue(stream, value.toList())
       }
-      is PlatformDropdownRequest -> {
+      is PlatformAppIntentResponse -> {
         stream.write(158)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetOption -> {
+      is PlatformNativePasteImageItem -> {
         stream.write(159)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetTheme -> {
+      is PlatformNativePastePayload -> {
         stream.write(160)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetItem -> {
+      is PlatformKeyboardAttachmentActionConfig -> {
         stream.write(161)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetLink -> {
+      is PlatformKeyboardAttachmentConfig -> {
         stream.write(162)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetSection -> {
+      is PlatformKeyboardAttachmentActionEvent -> {
         stream.write(163)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeEditProfileSheetConfig -> {
+      is PlatformKeyboardAttachmentVisibilityEvent -> {
         stream.write(164)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeProfileSheetUser -> {
+      is PlatformRect -> {
         stream.write(165)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetDetail -> {
+      is PlatformDropdownOption -> {
         stream.write(166)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeProfileSheetConfig -> {
+      is PlatformImageViewerItem -> {
         stream.write(167)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetModelOption -> {
+      is PlatformImageViewerRequest -> {
         stream.write(168)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetModelSelectorRequest -> {
+      is PlatformDropdownRequest -> {
         stream.write(169)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetOptionsSelectorRequest -> {
+      is PlatformNativeSheetOption -> {
         stream.write(170)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetDatePickerRequest -> {
+      is PlatformNativeSheetTheme -> {
         stream.write(171)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetTextEditorRequest -> {
+      is PlatformNativeSheetItem -> {
         stream.write(172)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetResultRequest -> {
+      is PlatformNativeSheetRowAction -> {
         stream.write(173)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetApplyDetailPatchRequest -> {
+      is PlatformNativeSheetLink -> {
         stream.write(174)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetControlChangedEvent -> {
+      is PlatformNativeSheetSection -> {
         stream.write(175)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetDetailAppearedEvent -> {
+      is PlatformNativeEditProfileSheetConfig -> {
         stream.write(176)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetModelPinToggledEvent -> {
+      is PlatformNativeProfileSheetUser -> {
         stream.write(177)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetReasoningEffortChangedEvent -> {
+      is PlatformNativeSheetDetail -> {
         stream.write(178)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeEditProfileCommittedEvent -> {
+      is PlatformNativeSheetMonthCalendar -> {
         stream.write(179)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetActionResult -> {
+      is PlatformNativeSheetCalendarMark -> {
         stream.write(180)
         writeValue(stream, value.toList())
       }
-      is PlatformPccStatus -> {
+      is PlatformNativeSheetSearch -> {
         stream.write(181)
         writeValue(stream, value.toList())
       }
-      is PlatformPccImage -> {
+      is PlatformNativeProfileSheetConfig -> {
         stream.write(182)
         writeValue(stream, value.toList())
       }
-      is PlatformPccMessage -> {
+      is PlatformNativeSheetModelOption -> {
         stream.write(183)
         writeValue(stream, value.toList())
       }
-      is PlatformPccToolDefinition -> {
+      is PlatformNativeSheetModelSelectorRequest -> {
         stream.write(184)
         writeValue(stream, value.toList())
       }
-      is PlatformPccToolCall -> {
+      is PlatformNativeSheetModelControl -> {
         stream.write(185)
         writeValue(stream, value.toList())
       }
-      is PlatformPccToolResult -> {
+      is PlatformNativeSheetOptionsSelectorRequest -> {
         stream.write(186)
         writeValue(stream, value.toList())
       }
-      is PlatformPccCompletionRequest -> {
+      is PlatformNativeSheetAlertAction -> {
         stream.write(187)
         writeValue(stream, value.toList())
       }
-      is PlatformPccStreamEvent -> {
+      is PlatformNativeSheetAlertRequest -> {
         stream.write(188)
+        writeValue(stream, value.toList())
+      }
+      is PlatformWebSignInRequest -> {
+        stream.write(189)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeSheetDatePickerRequest -> {
+        stream.write(190)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeSheetTextEditorRequest -> {
+        stream.write(191)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeSheetResultRequest -> {
+        stream.write(192)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeSheetApplyDetailPatchRequest -> {
+        stream.write(193)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeSheetControlChangedEvent -> {
+        stream.write(194)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeSheetDetailAppearedEvent -> {
+        stream.write(195)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeSheetModelPinToggledEvent -> {
+        stream.write(196)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeSheetReasoningEffortChangedEvent -> {
+        stream.write(197)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeSheetModelControlChangedEvent -> {
+        stream.write(198)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeEditProfileCommittedEvent -> {
+        stream.write(199)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeSheetActionResult -> {
+        stream.write(200)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPccStatus -> {
+        stream.write(201)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPccImage -> {
+        stream.write(202)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPccMessage -> {
+        stream.write(203)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPccToolDefinition -> {
+        stream.write(204)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPccToolCall -> {
+        stream.write(205)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPccToolResult -> {
+        stream.write(206)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPccCompletionRequest -> {
+        stream.write(207)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPccStreamEvent -> {
+        stream.write(208)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeScreenRequest -> {
+        stream.write(209)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeScreenResult -> {
+        stream.write(210)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeDrawerShown -> {
+        stream.write(211)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeDrawerRequest -> {
+        stream.write(212)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeDrawerHandOff -> {
+        stream.write(213)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeChatPageMoreItem -> {
+        stream.write(214)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeChatPageState -> {
+        stream.write(215)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeChatPageHandOff -> {
+        stream.write(216)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPushSubscription -> {
+        stream.write(217)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPushToken -> {
+        stream.write(218)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPushConfig -> {
+        stream.write(219)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPushMessage -> {
+        stream.write(220)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPushTap -> {
+        stream.write(221)
+        writeValue(stream, value.toList())
+      }
+      is PlatformBrowserAuthRequest -> {
+        stream.write(222)
+        writeValue(stream, value.toList())
+      }
+      is PlatformBrowserAuthResult -> {
+        stream.write(223)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -4377,6 +6639,10 @@ class NativeKeyboardAttachmentFlutterApi(private val binaryMessenger: BinaryMess
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface NativeDropdownHostApi {
   fun show(request: PlatformDropdownRequest, callback: (Result<String?>) -> Unit)
+  /** Prepares native menu presentation and reports availability. */
+  fun initializeContextMenu(): Boolean
+  fun showContextMenu(requestId: Long, request: PlatformDropdownRequest, previewPng: ByteArray, callback: (Result<String?>) -> Unit)
+  fun cancelContextMenu(requestId: Long)
 
   companion object {
     /** The codec used by NativeDropdownHostApi. */
@@ -4402,6 +6668,61 @@ interface NativeDropdownHostApi {
                 reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
               }
             }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDropdownHostApi.initializeContextMenu$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.initializeContextMenu())
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDropdownHostApi.showContextMenu$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestIdArg = args[0] as Long
+            val requestArg = args[1] as PlatformDropdownRequest
+            val previewPngArg = args[2] as ByteArray
+            api.showContextMenu(requestIdArg, requestArg, previewPngArg) { result: Result<String?> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDropdownHostApi.cancelContextMenu$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestIdArg = args[0] as Long
+            val wrapped: List<Any?> = try {
+              api.cancelContextMenu(requestIdArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)
@@ -4446,6 +6767,492 @@ interface NativeImageViewerHostApi {
         } else {
           channel.setMessageHandler(null)
         }
+      }
+    }
+  }
+}
+/**
+ * Native screens over the Flutter view. iOS debug builds show them; release
+ * builds and Android answer [PlatformNativeScreenExit.unavailable].
+ *
+ * Generated interface from Pigeon that represents a handler of messages from Flutter.
+ */
+interface NativeScreenHostApi {
+  /**
+   * Completes once the screen has gone, saying how, so Flutter acts after
+   * it is off screen.
+   */
+  fun present(request: PlatformNativeScreenRequest, callback: (Result<PlatformNativeScreenResult>) -> Unit)
+  /**
+   * Takes the screen shown away at once, if there is one: Flutter has gone
+   * somewhere else underneath. Its `present` then completes as closed.
+   */
+  fun dismiss()
+
+  companion object {
+    /** The codec used by NativeScreenHostApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      ConduitPlatformApisPigeonCodec()
+    }
+    /** Sets up an instance of `NativeScreenHostApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: NativeScreenHostApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeScreenHostApi.present$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestArg = args[0] as PlatformNativeScreenRequest
+            api.present(requestArg) { result: Result<PlatformNativeScreenResult> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeScreenHostApi.dismiss$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.dismiss()
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+    }
+  }
+}
+/**
+ * What iOS says while a native screen covers Flutter's view. Flutter's own
+ * lifecycle then follows its view, which is out of the window, so it neither
+ * says the app is in front nor hears it leave.
+ *
+ * Generated class from Pigeon that represents Flutter messages that can be called from Kotlin.
+ */
+class NativeScreenFlutterApi(private val binaryMessenger: BinaryMessenger, private val messageChannelSuffix: String = "") {
+  companion object {
+    /** The codec used by NativeScreenFlutterApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      ConduitPlatformApisPigeonCodec()
+    }
+  }
+  /** The window's activation changed while a native screen covers it. */
+  fun sceneActivationChanged(activationArg: PlatformSceneActivation, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeScreenFlutterApi.sceneActivationChanged$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(activationArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+}
+/**
+ * A native drawer over the live Flutter view, iOS only. Flutter keeps its
+ * view in the window and keeps drawing; it recognises the opening drag
+ * (it alone knows which of its own views own a sideways drag) and streams
+ * it here, and the drawer finishes or cancels the movement on release.
+ * Builds without native screens answer `false` to `open` and `dragStarted`
+ * and ignore the rest. Android registers no handler: every call fails with
+ * a channel error, which Flutter takes as `false`.
+ *
+ * Generated interface from Pigeon that represents a handler of messages from Flutter.
+ */
+interface NativeDrawerHostApi {
+  /**
+   * Slides the drawer in. False when it cannot show now: this build has
+   * none, or something is presented over Flutter.
+   */
+  fun open(request: PlatformNativeDrawerRequest): Boolean
+  /**
+   * Flutter's opening drag began: the drawer appears, closed, to follow it.
+   * False as for [open].
+   */
+  fun dragStarted(request: PlatformNativeDrawerRequest): Boolean
+  /**
+   * The drag is [offset] points toward open from where it began. The touch
+   * happened at [touchMicros] on the clock of iOS's touch timestamps, or 0
+   * in a release build, which measures nothing.
+   */
+  fun dragMoved(offset: Double, touchMicros: Long)
+  /**
+   * The drag ended, moving at [velocity] points a second toward open: the
+   * drawer settles open or closed.
+   */
+  fun dragEnded(velocity: Double)
+  /** Slides the drawer away, if it is up: Flutter went somewhere else. */
+  fun close()
+  /** What Flutter shows changed while the drawer is up. */
+  fun update(shown: PlatformNativeDrawerShown)
+
+  companion object {
+    /** The codec used by NativeDrawerHostApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      ConduitPlatformApisPigeonCodec()
+    }
+    /** Sets up an instance of `NativeDrawerHostApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: NativeDrawerHostApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDrawerHostApi.open$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestArg = args[0] as PlatformNativeDrawerRequest
+            val wrapped: List<Any?> = try {
+              listOf(api.open(requestArg))
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDrawerHostApi.dragStarted$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestArg = args[0] as PlatformNativeDrawerRequest
+            val wrapped: List<Any?> = try {
+              listOf(api.dragStarted(requestArg))
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDrawerHostApi.dragMoved$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val offsetArg = args[0] as Double
+            val touchMicrosArg = args[1] as Long
+            val wrapped: List<Any?> = try {
+              api.dragMoved(offsetArg, touchMicrosArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDrawerHostApi.dragEnded$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val velocityArg = args[0] as Double
+            val wrapped: List<Any?> = try {
+              api.dragEnded(velocityArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDrawerHostApi.close$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.close()
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDrawerHostApi.update$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val shownArg = args[0] as PlatformNativeDrawerShown
+            val wrapped: List<Any?> = try {
+              api.update(shownArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+    }
+  }
+}
+/** Generated class from Pigeon that represents Flutter messages that can be called from Kotlin. */
+class NativeDrawerFlutterApi(private val binaryMessenger: BinaryMessenger, private val messageChannelSuffix: String = "") {
+  companion object {
+    /** The codec used by NativeDrawerFlutterApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      ConduitPlatformApisPigeonCodec()
+    }
+  }
+  /**
+   * Asks Flutter to act, then acts on the answer
+   * ([PlatformNativeDrawerHandOffOutcome]).
+   */
+  fun handOff(requestArg: PlatformNativeDrawerHandOff, callback: (Result<PlatformNativeDrawerHandOffOutcome>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.handOff$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(requestArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else if (it[0] == null) {
+          callback(Result.failure(FlutterError("null-error", "Flutter api returned null value for non-null return value.", "")))
+        } else {
+          val output = it[0] as PlatformNativeDrawerHandOffOutcome
+          callback(Result.success(output))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  /** The drawer has gone, or did not show after all. */
+  fun closed(callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.closed$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(null) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  /**
+   * The drawer shows the archived chats, or no longer does. They page into
+   * the chat list the app's sidebar shares: while they show, the sidebar
+   * leaves that list's archived chats as they are, and sets them back after.
+   */
+  fun archivedShown(shownArg: Boolean, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.archivedShown$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(shownArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  /**
+   * The drawer's switcher picked [history], `chats` or `hermes`: the
+   * sidebar shows it from now on, in the drawer and without it.
+   */
+  fun historySelected(historyArg: String, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.historySelected$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(historyArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+}
+/**
+ * The native chat page, iOS only: a page that owns the screen over the live
+ * Flutter view and shows the app's open chat. Flutter keeps its view in the
+ * window and keeps drawing (a plain page while this one is up). Builds
+ * without native screens answer `false` to `show` and ignore the rest.
+ * Android registers no handler: every call fails with a channel error,
+ * which Flutter takes as `false`.
+ *
+ * Generated interface from Pigeon that represents a handler of messages from Flutter.
+ */
+interface NativeChatPageHostApi {
+  /**
+   * Presents the page, or keeps it presented and shows [state]. True when
+   * it is up or will be once nothing else is presented over Flutter; false
+   * when it cannot show.
+   */
+  fun show(state: PlatformNativeChatPageState): Boolean
+  /** What the page shows changed while it is up. */
+  fun update(state: PlatformNativeChatPageState)
+  /**
+   * Takes the page away: sliding out when [stepAside], at once otherwise.
+   * It goes once nothing is presented over it any more.
+   */
+  fun dismiss(stepAside: Boolean)
+
+  companion object {
+    /** The codec used by NativeChatPageHostApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      ConduitPlatformApisPigeonCodec()
+    }
+    /** Sets up an instance of `NativeChatPageHostApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: NativeChatPageHostApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeChatPageHostApi.show$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val stateArg = args[0] as PlatformNativeChatPageState
+            val wrapped: List<Any?> = try {
+              listOf(api.show(stateArg))
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeChatPageHostApi.update$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val stateArg = args[0] as PlatformNativeChatPageState
+            val wrapped: List<Any?> = try {
+              api.update(stateArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeChatPageHostApi.dismiss$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val stepAsideArg = args[0] as Boolean
+            val wrapped: List<Any?> = try {
+              api.dismiss(stepAsideArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+    }
+  }
+}
+/** Generated class from Pigeon that represents Flutter messages that can be called from Kotlin. */
+class NativeChatPageFlutterApi(private val binaryMessenger: BinaryMessenger, private val messageChannelSuffix: String = "") {
+  companion object {
+    /** The codec used by NativeChatPageFlutterApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      ConduitPlatformApisPigeonCodec()
+    }
+  }
+  /** Asks Flutter to act; false when it did not. */
+  fun handOff(requestArg: PlatformNativeChatPageHandOff, callback: (Result<Boolean>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeChatPageFlutterApi.handOff$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(requestArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else if (it[0] == null) {
+          callback(Result.failure(FlutterError("null-error", "Flutter api returned null value for non-null return value.", "")))
+        } else {
+          val output = it[0] as Boolean
+          callback(Result.success(output))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  /** The page has gone, or did not show after all. */
+  fun gone(callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeChatPageFlutterApi.gone$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(null) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
       }
     }
   }
@@ -4507,6 +7314,46 @@ interface ImageGalleryHostApi {
     }
   }
 }
+/**
+ * Android only. The certificate authorities the user installed in Settings,
+ * each as PEM text.
+ *
+ * Generated interface from Pigeon that represents a handler of messages from Flutter.
+ */
+interface UserCertificatesHostApi {
+  /** Async so the host reads the store off its main thread. */
+  fun userCaCertificates(callback: (Result<List<String>>) -> Unit)
+
+  companion object {
+    /** The codec used by UserCertificatesHostApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      ConduitPlatformApisPigeonCodec()
+    }
+    /** Sets up an instance of `UserCertificatesHostApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: UserCertificatesHostApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.UserCertificatesHostApi.userCaCertificates$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            api.userCaCertificates{ result: Result<List<String>> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+    }
+  }
+}
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface NativeSheetHostApi {
   fun setTheme(theme: PlatformNativeSheetTheme)
@@ -4516,11 +7363,36 @@ interface NativeSheetHostApi {
   fun presentModelSelector(request: PlatformNativeSheetModelSelectorRequest, callback: (Result<String?>) -> Unit)
   fun updateModelSelectorModels(presentationId: String, models: List<PlatformNativeSheetModelOption>)
   fun updateModelSelectorReasoningEffort(presentationId: String, value: String, options: List<String>, allowsCustom: Boolean)
+  /**
+   * Shows [controls] as the open selector's control rows again, as the
+   * account holds them (after a pick that could not be saved).
+   */
+  fun updateModelSelectorModelControls(presentationId: String, controls: List<PlatformNativeSheetModelControl>)
   fun presentOptionsSelector(request: PlatformNativeSheetOptionsSelectorRequest, callback: (Result<String?>) -> Unit)
   fun presentDatePicker(request: PlatformNativeSheetDatePickerRequest, callback: (Result<String?>) -> Unit)
   fun presentTextEditor(request: PlatformNativeSheetTextEditorRequest, callback: (Result<PlatformNativeSheetActionResult?>) -> Unit)
   fun presentResultSheet(request: PlatformNativeSheetResultRequest, callback: (Result<PlatformNativeSheetActionResult?>) -> Unit)
   fun applyDetailPatch(request: PlatformNativeSheetApplyDetailPatchRequest): Boolean
+  /**
+   * Closes the open page [detailId] of the native Settings sheet, going
+   * back to the page that opened it. Returns whether it was open.
+   */
+  fun closeDetail(detailId: String): Boolean
+  /**
+   * Asks [request] over whatever is on screen, the Settings sheet and its
+   * pages included, without closing them. Answers the id of the action
+   * chosen, or null when nothing could be shown.
+   */
+  fun presentAlert(request: PlatformNativeSheetAlertRequest, callback: (Result<String?>) -> Unit)
+  /**
+   * Opens [request]'s page in a web view over Settings, for the user to
+   * sign in there. Each main-frame navigation is Dart's to allow
+   * ([NativeSheetFlutterApi.webSignInAllowsNavigation]); on each page Dart
+   * names ([NativeSheetFlutterApi.webSignInChecksPage]) the web view runs
+   * the request's check. Answers true once the check says the user is
+   * signed in, closing the web view; false when it is closed before.
+   */
+  fun presentWebSignIn(request: PlatformWebSignInRequest, callback: (Result<Boolean>) -> Unit)
 
   companion object {
     /** The codec used by NativeSheetHostApi. */
@@ -4660,6 +7532,25 @@ interface NativeSheetHostApi {
         }
       }
       run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeSheetHostApi.updateModelSelectorModelControls$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val presentationIdArg = args[0] as String
+            val controlsArg = args[1] as List<PlatformNativeSheetModelControl>
+            val wrapped: List<Any?> = try {
+              api.updateModelSelectorModelControls(presentationIdArg, controlsArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeSheetHostApi.presentOptionsSelector$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
@@ -4756,6 +7647,63 @@ interface NativeSheetHostApi {
           channel.setMessageHandler(null)
         }
       }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeSheetHostApi.closeDetail$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val detailIdArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              listOf(api.closeDetail(detailIdArg))
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeSheetHostApi.presentAlert$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestArg = args[0] as PlatformNativeSheetAlertRequest
+            api.presentAlert(requestArg) { result: Result<String?> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeSheetHostApi.presentWebSignIn$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestArg = args[0] as PlatformWebSignInRequest
+            api.presentWebSignIn(requestArg) { result: Result<Boolean> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
     }
   }
 }
@@ -4835,6 +7783,24 @@ class NativeSheetFlutterApi(private val binaryMessenger: BinaryMessenger, privat
       }
     }
   }
+  /** Page [event]'s detail is gone: popped, or its sheet closed. */
+  fun onDetailLeft(eventArg: PlatformNativeSheetDetailAppearedEvent, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.onDetailLeft$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(eventArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
   fun onModelPinToggled(eventArg: PlatformNativeSheetModelPinToggledEvent, callback: (Result<Unit>) -> Unit)
 {
     val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
@@ -4869,6 +7835,23 @@ class NativeSheetFlutterApi(private val binaryMessenger: BinaryMessenger, privat
       }
     }
   }
+  fun onModelControlChanged(eventArg: PlatformNativeSheetModelControlChangedEvent, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.onModelControlChanged$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(eventArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
   fun commitEditProfile(eventArg: PlatformNativeEditProfileCommittedEvent, callback: (Result<Unit>) -> Unit)
 {
     val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
@@ -4880,6 +7863,54 @@ class NativeSheetFlutterApi(private val binaryMessenger: BinaryMessenger, privat
           callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
         } else {
           callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  /**
+   * Whether sign-in [sessionId]'s web view may load [url] in its main
+   * frame.
+   */
+  fun webSignInAllowsNavigation(sessionIdArg: String, urlArg: String, callback: (Result<Boolean>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.webSignInAllowsNavigation$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(sessionIdArg, urlArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else if (it[0] == null) {
+          callback(Result.failure(FlutterError("null-error", "Flutter api returned null value for non-null return value.", "")))
+        } else {
+          val output = it[0] as Boolean
+          callback(Result.success(output))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  /**
+   * Whether sign-in [sessionId]'s web view, having loaded [url], should
+   * run its check.
+   */
+  fun webSignInChecksPage(sessionIdArg: String, urlArg: String, callback: (Result<Boolean>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.webSignInChecksPage$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(sessionIdArg, urlArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else if (it[0] == null) {
+          callback(Result.failure(FlutterError("null-error", "Flutter api returned null value for non-null return value.", "")))
+        } else {
+          val output = it[0] as Boolean
+          callback(Result.success(output))
         }
       } else {
         callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
@@ -5022,6 +8053,521 @@ class PccFlutterApi(private val binaryMessenger: BinaryMessenger, private val me
         }
       } else {
         callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+}
+/** Generated interface from Pigeon that represents a handler of messages from Flutter. */
+interface PushHostApi {
+  fun availableTransports(): List<PlatformPushTransport>
+  fun requestPermission(callback: (Result<Boolean>) -> Unit)
+  /**
+   * The current device token, registering for remote notifications first if
+   * needed. Null when the transport is unavailable.
+   */
+  fun currentToken(transport: PlatformPushTransport, callback: (Result<PlatformPushToken?>) -> Unit)
+  /** Generates a fresh key pair, auth secret and sid for [scope]. */
+  fun createSubscription(scope: String): PlatformPushSubscription
+  fun listSubscriptions(): List<PlatformPushSubscription>
+  fun setEndpoint(sid: String, endpoint: String, transport: PlatformPushTransport)
+  fun deleteSubscription(sid: String)
+  fun setConfig(config: PlatformPushConfig)
+  /**
+   * Records [dedupKey] as shown. False when a push or a local notification
+   * already claimed it. [localNotificationId] lets a later push replace a
+   * notification the app posted itself.
+   */
+  fun claimNotification(dedupKey: String, localNotificationId: String?): Boolean
+  /** Removes delivered notifications that belong to [scope]. */
+  fun cancelScope(scope: String)
+  /** The push notification that launched the app, once. */
+  fun takeLaunchTap(): PlatformPushTap?
+  /**
+   * Test nonces the extension or receiver decrypted for [sid] since the last
+   * call.
+   */
+  fun takeVerifiedNonces(sid: String): List<String>
+  /** Installed UnifiedPush distributors (package names). Android only. */
+  fun unifiedPushDistributors(): List<String>
+  /**
+   * Registers [sid] with [distributor] and answers its endpoint, or null when
+   * the distributor refuses or does not answer in time.
+   */
+  fun registerUnifiedPush(sid: String, distributor: String, callback: (Result<String?>) -> Unit)
+  fun unregisterUnifiedPush(sid: String)
+  /**
+   * Stops using [transport] until a token is asked for again: Android turns
+   * FCM's auto-init off, deletes the token and stops starting Firebase at
+   * launch; iOS unregisters from APNs.
+   */
+  fun releaseTransport(transport: PlatformPushTransport)
+
+  companion object {
+    /** The codec used by PushHostApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      ConduitPlatformApisPigeonCodec()
+    }
+    /** Sets up an instance of `PushHostApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: PushHostApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.availableTransports$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.availableTransports())
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.requestPermission$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            api.requestPermission{ result: Result<Boolean> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.currentToken$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val transportArg = args[0] as PlatformPushTransport
+            api.currentToken(transportArg) { result: Result<PlatformPushToken?> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.createSubscription$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val scopeArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              listOf(api.createSubscription(scopeArg))
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.listSubscriptions$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.listSubscriptions())
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.setEndpoint$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sidArg = args[0] as String
+            val endpointArg = args[1] as String
+            val transportArg = args[2] as PlatformPushTransport
+            val wrapped: List<Any?> = try {
+              api.setEndpoint(sidArg, endpointArg, transportArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.deleteSubscription$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sidArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              api.deleteSubscription(sidArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.setConfig$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val configArg = args[0] as PlatformPushConfig
+            val wrapped: List<Any?> = try {
+              api.setConfig(configArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.claimNotification$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val dedupKeyArg = args[0] as String
+            val localNotificationIdArg = args[1] as String?
+            val wrapped: List<Any?> = try {
+              listOf(api.claimNotification(dedupKeyArg, localNotificationIdArg))
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.cancelScope$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val scopeArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              api.cancelScope(scopeArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.takeLaunchTap$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.takeLaunchTap())
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.takeVerifiedNonces$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sidArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              listOf(api.takeVerifiedNonces(sidArg))
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.unifiedPushDistributors$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.unifiedPushDistributors())
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.registerUnifiedPush$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sidArg = args[0] as String
+            val distributorArg = args[1] as String
+            api.registerUnifiedPush(sidArg, distributorArg) { result: Result<String?> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.unregisterUnifiedPush$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sidArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              api.unregisterUnifiedPush(sidArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.releaseTransport$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val transportArg = args[0] as PlatformPushTransport
+            val wrapped: List<Any?> = try {
+              api.releaseTransport(transportArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+    }
+  }
+}
+/** Generated class from Pigeon that represents Flutter messages that can be called from Kotlin. */
+class PushFlutterApi(private val binaryMessenger: BinaryMessenger, private val messageChannelSuffix: String = "") {
+  companion object {
+    /** The codec used by PushFlutterApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      ConduitPlatformApisPigeonCodec()
+    }
+  }
+  fun onToken(tokenArg: PlatformPushToken, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.PushFlutterApi.onToken$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(tokenArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  fun onForegroundPush(messageArg: PlatformPushMessage, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.PushFlutterApi.onForegroundPush$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(messageArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  fun onTap(tapArg: PlatformPushTap, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.PushFlutterApi.onTap$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(tapArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  fun onTestReceived(sidArg: String, nonceArg: String, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.PushFlutterApi.onTestReceived$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(sidArg, nonceArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  /** The push service dropped [sid] (UnifiedPush unregistered it). */
+  fun onUnregistered(sidArg: String, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.PushFlutterApi.onUnregistered$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(sidArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  fun onUnifiedPushEndpoint(sidArg: String, endpointArg: String, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.PushFlutterApi.onUnifiedPushEndpoint$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(sidArg, endpointArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+}
+/**
+ * iOS and Android. Runs a sign-in page in the system browser, where
+ * passkeys and security keys work, and returns the redirect it ends on.
+ * The host ends every sign-in with a [PlatformBrowserAuthResult]; only a
+ * failure of the channel itself throws, as a `PlatformException`.
+ *
+ * Generated interface from Pigeon that represents a handler of messages from Flutter.
+ */
+interface BrowserAuthHostApi {
+  /**
+   * Completes when the browser reaches the redirect, is dismissed, or
+   * fails. Starting another sign-in ends this one as `superseded`.
+   */
+  fun authenticate(request: PlatformBrowserAuthRequest, callback: (Result<PlatformBrowserAuthResult>) -> Unit)
+  /** Ends the sign-in in progress as cancelled, if any. */
+  fun cancel()
+
+  companion object {
+    /** The codec used by BrowserAuthHostApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      ConduitPlatformApisPigeonCodec()
+    }
+    /** Sets up an instance of `BrowserAuthHostApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: BrowserAuthHostApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.BrowserAuthHostApi.authenticate$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestArg = args[0] as PlatformBrowserAuthRequest
+            api.authenticate(requestArg) { result: Result<PlatformBrowserAuthResult> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.BrowserAuthHostApi.cancel$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.cancel()
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
       }
     }
   }

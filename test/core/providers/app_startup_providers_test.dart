@@ -2,7 +2,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit/platform/flutter_app_lifecycle.dart';
+import 'package:conduit_core/conduit_core.dart'
+    show AppLifecyclePhase, AppLifecyclePort, CoverableAppLifecycle;
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show appLifecycleProvider;
+import 'package:conduit_core/testing.dart' show FakeAppLifecycle;
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/knowledge_base.dart';
 import 'package:conduit_core/models/model.dart';
@@ -88,10 +95,12 @@ Future<ProviderContainer> _createAuthenticatedWarmupContainer({
   Override? apiOverride,
   Override? conversationsOverride,
   Override? foldersOverride,
+  AppLifecyclePort? lifecycle,
   List<Override> extraOverrides = const <Override>[],
 }) async {
   final container = ProviderContainer(
     overrides: [
+      if (lifecycle != null) appLifecycleProvider.overrideWithValue(lifecycle),
       authNavigationOverride ??
           authNavigationStateProvider.overrideWithValue(
             AuthNavigationState.authenticated,
@@ -757,12 +766,15 @@ void main() {
   );
 
   test('resume warmup reuses the foreground conversations refresh', () async {
-    final binding = TestWidgetsFlutterBinding.ensureInitialized();
-    final container = await _createAuthenticatedWarmupContainer();
+    final lifecycle = FakeAppLifecycle();
+    addTearDown(lifecycle.dispose);
+    final container = await _createAuthenticatedWarmupContainer(
+      lifecycle: lifecycle,
+    );
     container.read(foregroundRefreshProvider);
 
-    binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    lifecycle.emit(AppLifecyclePhase.paused);
+    lifecycle.emit(AppLifecyclePhase.resumed);
     await _flushMicrotasks(3);
 
     final notifiers = _readWarmupNotifiers(container);
@@ -775,7 +787,8 @@ void main() {
   });
 
   test('resume refreshes the active conversation from the server', () async {
-    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    final lifecycle = FakeAppLifecycle();
+    addTearDown(lifecycle.dispose);
     final api = _StubApiService(
       conversations: {
         'active-chat': _conversation('active-chat')
@@ -783,6 +796,7 @@ void main() {
       },
     );
     final container = await _createAuthenticatedWarmupContainer(
+      lifecycle: lifecycle,
       apiOverride: apiServiceProvider.overrideWithValue(api),
     );
     container
@@ -790,8 +804,8 @@ void main() {
         .set(_conversation('active-chat').copyWith(title: 'Local copy'));
     container.read(foregroundRefreshProvider);
 
-    binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    lifecycle.emit(AppLifecyclePhase.paused);
+    lifecycle.emit(AppLifecyclePhase.resumed);
     await _flushMicrotasks(5);
 
     expect(api.requestedConversationIds, ['active-chat']);
@@ -812,9 +826,11 @@ void main() {
   test(
     'resume active conversation refresh ignores server fetch failures',
     () async {
-      final binding = TestWidgetsFlutterBinding.ensureInitialized();
+      final lifecycle = FakeAppLifecycle();
+      addTearDown(lifecycle.dispose);
       final api = _StubApiService(getConversationError: StateError('offline'));
       final container = await _createAuthenticatedWarmupContainer(
+        lifecycle: lifecycle,
         apiOverride: apiServiceProvider.overrideWithValue(api),
       );
       container
@@ -822,8 +838,8 @@ void main() {
           .set(_conversation('active-chat').copyWith(title: 'Local copy'));
       container.read(foregroundRefreshProvider);
 
-      binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      lifecycle.emit(AppLifecyclePhase.paused);
+      lifecycle.emit(AppLifecyclePhase.resumed);
       await _flushMicrotasks(5);
 
       expect(api.requestedConversationIds, ['active-chat']);
@@ -832,7 +848,8 @@ void main() {
   );
 
   test('resume active conversation refresh ignores stale fetches', () async {
-    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    final lifecycle = FakeAppLifecycle();
+    addTearDown(lifecycle.dispose);
     final getConversationGate = Completer<void>();
     final api = _StubApiService(
       conversations: {
@@ -842,6 +859,7 @@ void main() {
       getConversationGate: getConversationGate,
     );
     final container = await _createAuthenticatedWarmupContainer(
+      lifecycle: lifecycle,
       apiOverride: apiServiceProvider.overrideWithValue(api),
     );
     container
@@ -849,8 +867,8 @@ void main() {
         .set(_conversation('active-chat').copyWith(title: 'Local copy'));
     container.read(foregroundRefreshProvider);
 
-    binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    lifecycle.emit(AppLifecyclePhase.paused);
+    lifecycle.emit(AppLifecyclePhase.resumed);
     await _flushMicrotasks(2);
 
     container
@@ -866,7 +884,8 @@ void main() {
   test(
     'resume active conversation refresh skips protected streaming state',
     () async {
-      final binding = TestWidgetsFlutterBinding.ensureInitialized();
+      final lifecycle = FakeAppLifecycle();
+      addTearDown(lifecycle.dispose);
       final api = _StubApiService(
         conversations: {
           'active-chat': _conversation('active-chat')
@@ -874,6 +893,7 @@ void main() {
         },
       );
       final container = await _createAuthenticatedWarmupContainer(
+        lifecycle: lifecycle,
         apiOverride: apiServiceProvider.overrideWithValue(api),
         extraOverrides: [
           shouldProtectLocalStreamingStateProvider.overrideWithValue(true),
@@ -884,14 +904,100 @@ void main() {
           .set(_conversation('active-chat').copyWith(title: 'Local copy'));
       container.read(foregroundRefreshProvider);
 
-      binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      lifecycle.emit(AppLifecyclePhase.paused);
+      lifecycle.emit(AppLifecyclePhase.resumed);
       await _flushMicrotasks(5);
 
       expect(api.requestedConversationIds, isEmpty);
       expect(container.read(activeConversationProvider)?.title, 'Local copy');
     },
   );
+
+  // Under a native screen Flutter's own lifecycle follows its view, which
+  // the screen takes out of the window: it pauses when the screen opens and
+  // resumes when it closes, and hears nothing of the window meanwhile. The
+  // app's lifecycle is the window's, which iOS reports while covered.
+  group('under a native screen, the pause checkpoint and the resume refresh '
+      'follow the window', () {
+    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    void view(AppLifecycleState state) =>
+        binding.handleAppLifecycleStateChanged(state);
+
+    void scene(CoverableAppLifecycle app, AppLifecyclePhase phase) =>
+        app.coveredSceneChanged(phase);
+
+    // Each step, then how many pause checkpoints and resume refreshes ran.
+    final cases = <String, List<_LifecycleStep>>{
+      'opening and closing the screen is neither': [
+        ((app) => app.cover(), 0, 0),
+        ((_) => view(AppLifecycleState.paused), 0, 0),
+        ((_) => view(AppLifecycleState.resumed), 0, 0),
+        ((app) => app.uncover(), 0, 0),
+      ],
+      'the window going to the background and back is both': [
+        ((app) => app.cover(), 0, 0),
+        ((_) => view(AppLifecycleState.paused), 0, 0),
+        ((app) => scene(app, AppLifecyclePhase.inactive), 0, 0),
+        ((app) => scene(app, AppLifecyclePhase.paused), 1, 0),
+        ((app) => scene(app, AppLifecyclePhase.inactive), 1, 0),
+        ((app) => scene(app, AppLifecyclePhase.resumed), 1, 1),
+        ((_) => view(AppLifecycleState.resumed), 1, 1),
+        ((app) => app.uncover(), 1, 1),
+      ],
+      "with no screen, Flutter's own pause and resume are both": [
+        ((_) => view(AppLifecycleState.paused), 1, 0),
+        ((_) => view(AppLifecycleState.resumed), 1, 1),
+      ],
+    };
+
+    for (final MapEntry(key: name, value: steps) in cases.entries) {
+      test(name, () async {
+        view(AppLifecycleState.resumed);
+        addTearDown(() => view(AppLifecycleState.resumed));
+        final flutter = FlutterAppLifecycle();
+        addTearDown(flutter.dispose);
+        final app = CoverableAppLifecycle(flutter);
+        addTearDown(app.dispose);
+        final container = await _createAuthenticatedWarmupContainer(
+          lifecycle: app,
+          extraOverrides: [
+            chatMessagesProvider.overrideWith(_CheckpointCountingMessages.new),
+          ],
+        );
+        container.read(foregroundRefreshProvider);
+        final messages =
+            container.read(chatMessagesProvider.notifier)
+                as _CheckpointCountingMessages;
+        final folders = _readWarmupNotifiers(container).folders;
+
+        for (final (i, (step, checkpoints, refreshes)) in steps.indexed) {
+          step(app);
+          await _flushMicrotasks(5);
+          expect(
+            (messages.checkpoints, folders.warmIfNeededCalls),
+            (checkpoints, refreshes),
+            reason: 'after step $i',
+          );
+        }
+      });
+    }
+  });
+}
+
+typedef _LifecycleStep = (
+  void Function(CoverableAppLifecycle app) step,
+  int checkpoints,
+  int refreshes,
+);
+
+final class _CheckpointCountingMessages extends ChatMessagesNotifier {
+  int checkpoints = 0;
+
+  @override
+  List<ChatMessage> build() => const <ChatMessage>[];
+
+  @override
+  Future<void> persistPauseCheckpoint() async => checkpoints++;
 }
 
 abstract class _TrackingWarmupFolders extends Folders {

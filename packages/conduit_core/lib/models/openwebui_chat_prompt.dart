@@ -1,10 +1,18 @@
 import 'dart:convert';
 
 import 'chat_message.dart';
+import 'openwebui_elicitation.dart';
 
 import 'package:meta/meta.dart';
 
-enum OpenWebUiComposerPromptKind { askUser, toolApproval, confirmation }
+enum OpenWebUiComposerPromptKind {
+  askUser,
+  toolApproval,
+  confirmation,
+
+  /// An MCP server asks for input ([OpenWebUiComposerPrompt.elicitation]).
+  elicitation,
+}
 
 enum OpenWebUiToolCallAction { approve, reject, answer }
 
@@ -42,6 +50,7 @@ class OpenWebUiComposerPrompt {
     this.message = '',
     this.questions = const <OpenWebUiPromptQuestion>[],
     this.timeout = const Duration(minutes: 2),
+    this.elicitation,
   });
 
   final String identity;
@@ -50,6 +59,9 @@ class OpenWebUiComposerPrompt {
   final String message;
   final List<OpenWebUiPromptQuestion> questions;
   final Duration timeout;
+
+  /// The form, for [OpenWebUiComposerPromptKind.elicitation].
+  final OpenWebUiElicitation? elicitation;
 }
 
 @immutable
@@ -165,6 +177,86 @@ OpenWebUiComposerPrompt? parseOpenWebUiAskUserPrompt(
   );
 }
 
+/// Whether [item] holds a coding agent's own request: as `provider_data`
+/// from Open WebUI 0.13.4, as `native` from 0.13.1.
+bool _carriesAgentRequest(Map<String, dynamic> item) =>
+    item['provider_data'] != null || item['native'] != null;
+
+/// Whether the call [callId] in [output] is a request from one of Open WebUI's
+/// coding agents (0.13.1 and later).
+bool isOpenWebUiAgentRequest(
+  List<Map<String, dynamic>>? output,
+  String callId,
+) {
+  final id = callId.trim();
+  if (output == null || id.isEmpty) return false;
+  return output.any(
+    (item) =>
+        item['type']?.toString() == 'function_call' &&
+        (item['call_id']?.toString().trim() ?? item['id']?.toString().trim()) ==
+            id &&
+        _carriesAgentRequest(item),
+  );
+}
+
+/// The questions a coding agent asks (Open WebUI 0.13.1), shown as the web
+/// client shows them.
+///
+/// The agents pass on their own questions, which the built-in `ask_user`
+/// would refuse: any number of them, choices without descriptions, none at
+/// all for a free answer, and a question's whole text as its id. Each answer
+/// is keyed by that id as it came, so the id is never shortened.
+OpenWebUiComposerPrompt? _parseAgentQuestions(
+  Map<String, dynamic>? arguments, {
+  required String identity,
+}) {
+  final rawQuestions = arguments?['questions'];
+  if (rawQuestions is! List || rawQuestions.isEmpty) return null;
+  final defaultAllowOther = arguments!['allow_other'] != false;
+  final seenIds = <String>{};
+  final questions = <OpenWebUiPromptQuestion>[];
+  for (var index = 0; index < rawQuestions.length; index++) {
+    final rawQuestion = _stringMap(rawQuestions[index]);
+    if (rawQuestion == null) return null;
+    final id = rawQuestion['id']?.toString() ?? '';
+    if (id.isEmpty || !seenIds.add(id)) return null;
+    final rawHeader = boundedOpenWebUiString(rawQuestion['header'], 48);
+    final header = rawHeader.isEmpty ? 'Question ${index + 1}' : rawHeader;
+    final question = boundedOpenWebUiString(rawQuestion['question'], 2000);
+    final rawOptions = rawQuestion['options'];
+    final options = <OpenWebUiPromptOption>[
+      if (rawOptions is List)
+        for (final rawOption in rawOptions)
+          if (_stringMap(rawOption) case final option?)
+            if (boundedOpenWebUiString(option['label'], 200) case final label
+                when label.isNotEmpty)
+              OpenWebUiPromptOption(
+                label: label,
+                description: boundedOpenWebUiString(option['description'], 240),
+              ),
+    ];
+    questions.add(
+      OpenWebUiPromptQuestion(
+        id: id,
+        header: header,
+        question: question.isEmpty ? header : question,
+        options: List<OpenWebUiPromptOption>.unmodifiable(options),
+        // With nothing to choose, the answer can only be written.
+        allowOther:
+            options.isEmpty ||
+            (rawQuestion['allow_other'] is bool
+                ? rawQuestion['allow_other'] as bool
+                : defaultAllowOther),
+      ),
+    );
+  }
+  return OpenWebUiComposerPrompt(
+    identity: identity,
+    kind: OpenWebUiComposerPromptKind.askUser,
+    questions: List<OpenWebUiPromptQuestion>.unmodifiable(questions),
+  );
+}
+
 OpenWebUiPendingToolPrompt? findPendingOpenWebUiToolPrompt(
   List<ChatMessage> messages,
 ) {
@@ -188,17 +280,19 @@ OpenWebUiPendingToolPrompt? findPendingOpenWebUiToolPrompt(
           (status != 'pending' &&
               status != 'queued' &&
               status != 'requires_approval') ||
-          (status == 'queued' && item['approved'] == true)) {
+          (status == 'queued' && item['approved'] == true) ||
+          // An agent's request the server already handed its answer.
+          item['agent_resolution'] != null) {
         continue;
       }
 
       final name = boundedOpenWebUiString(item['name'], 80);
       if (name == 'ask_user') {
         final arguments = _decodeArguments(item['arguments']);
-        final prompt = parseOpenWebUiAskUserPrompt(
-          arguments,
-          identity: 'saved:${message.id}:$callId',
-        );
+        final identity = 'saved:${message.id}:$callId';
+        final prompt = _carriesAgentRequest(item)
+            ? _parseAgentQuestions(arguments, identity: identity)
+            : parseOpenWebUiAskUserPrompt(arguments, identity: identity);
         if (prompt == null) continue;
         return OpenWebUiPendingToolPrompt(
           messageId: message.id,
@@ -223,6 +317,54 @@ OpenWebUiPendingToolPrompt? findPendingOpenWebUiToolPrompt(
     }
   }
   return null;
+}
+
+/// Whether Open WebUI's stop of [chat], asked with no task running, would
+/// reject a tool call an answer waits on, as the chat takes one
+/// ([findPendingOpenWebUiToolPrompt]). [chat] is the chat as
+/// `GET /api/v1/chats/{id}` answers it. The stop finishes each answer of
+/// [userId]'s that its whole stored history holds as not done, on every
+/// branch: by the message's `user_id`, or the chat owner's when it names
+/// none, an empty id naming no one (`main.py`,
+/// `stop_tasks_by_chat_id_endpoint`, `message.get('user_id') or
+/// chat.user_id`). With no [userId], every answer counts.
+bool openWebUiChatStopRejectsPrompt(
+  Map<String, dynamic>? chat, {
+  String? userId,
+}) {
+  final blob = chat?['chat'];
+  final history = blob is Map ? blob['history'] : null;
+  final messages = history is Map ? history['messages'] : null;
+  if (messages is! Map) return false;
+  for (final message in messages.values) {
+    if (message is! Map ||
+        message['role'] != 'assistant' ||
+        message['done'] != false) {
+      continue;
+    }
+    final named = message['user_id'];
+    final author = named is String && named.isNotEmpty
+        ? named
+        : chat?['user_id'];
+    if (userId != null && author != userId) continue;
+    final output = message['output'];
+    final waits = findPendingOpenWebUiToolPrompt([
+      ChatMessage(
+        id: '${message['id']}',
+        role: 'assistant',
+        content: '',
+        timestamp: DateTime.fromMillisecondsSinceEpoch(0),
+        output: output is List
+            ? <Map<String, dynamic>>[
+                for (final item in output)
+                  if (item is Map) Map<String, dynamic>.from(item),
+              ]
+            : null,
+      ),
+    ]);
+    if (waits != null) return true;
+  }
+  return false;
 }
 
 /// The title and message a socket `confirmation` request shows.

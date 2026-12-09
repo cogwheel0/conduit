@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
@@ -86,7 +87,15 @@ void rejectUnsupportedDirectToolParameters(Map<String, dynamic> parameters) {
 Stream<List<int>> directResponseBytes(ResponseBody body) =>
     body.stream.cast<List<int>>();
 
+/// How long a chat request waits for its provider to start answering. A
+/// local server can read a long prompt for many minutes before its first
+/// token.
+const Duration kDirectStreamFirstEventTimeout = Duration(minutes: 30);
+
+/// How long a provider may pause once it has started answering.
 const Duration kDirectStreamIdleTimeout = Duration(minutes: 5);
+
+/// How long an answer may run, counted from its first event.
 const Duration kDirectStreamMaxDuration = Duration(minutes: 30);
 const Duration kDirectSuccessDrainTimeout = Duration(milliseconds: 500);
 const int kMaxDirectStreamBytes = 64 * 1024 * 1024;
@@ -94,8 +103,79 @@ const int kMaxDirectSuccessDrainBytes = 256 * 1024;
 const int kMaxDirectStreamCharacters = 8 * 1024 * 1024;
 const int kMaxDirectStreamEvents = 100000;
 const int kMaxDirectStreamWorkUnits = 1024 * 1024;
-const int kDirectMaxToolRounds = 8;
+
+/// Tool calls one model response may request. A larger response is
+/// malformed; this does not limit how many rounds a reply runs.
 const int kDirectMaxToolCalls = 16;
+
+/// Internal backstop for a Direct tool loop. There is no user-facing round
+/// limit: past this many rounds Conduit stops offering tools and asks the
+/// model to answer.
+const int kDirectToolRoundBackstop = 100;
+
+/// Failed tool calls in a row after which Conduit stops offering tools and
+/// asks the model to answer, so a blocked web search can't loop.
+const int kDirectMaxConsecutiveToolFailures = 3;
+
+/// Appended to the last tool result the model sees before its final request,
+/// which offers no tools.
+const String kDirectFinalAnswerToolNote =
+    'Tool use for this reply has ended. Do not call any more tools. Answer '
+    'the user now with the information gathered so far, and say briefly if '
+    'anything could not be found.';
+
+/// Stored as the reply's error when a model asked for tools again instead of
+/// answering after tools were turned off.
+const String kDirectToolLoopNoAnswerMessage =
+    'The model kept calling tools without giving an answer.';
+
+/// Whether a stored Direct error is [kDirectToolLoopNoAnswerMessage].
+bool isDirectToolLoopNoAnswerError(String? message) =>
+    message?.trim() == kDirectToolLoopNoAnswerMessage;
+
+/// [result] with [kDirectFinalAnswerToolNote] after it.
+String withDirectFinalAnswerNote(String result) => result.trim().isEmpty
+    ? kDirectFinalAnswerToolNote
+    : '$result\n\n$kDirectFinalAnswerToolNote';
+
+/// Follows one Direct tool loop and says when it must end with an answer.
+///
+/// Shared by the OpenAI-compatible, Ollama and Apple adapters so MCP tools,
+/// on-device web search and Ollama Cloud search end the same way: after
+/// [maxConsecutiveFailures] failed calls in a row, or after [maxRounds]
+/// rounds, the model gets one final request with tools turned off.
+final class DirectToolLoopGuard {
+  DirectToolLoopGuard({
+    this.maxRounds = kDirectToolRoundBackstop,
+    this.maxConsecutiveFailures = kDirectMaxConsecutiveToolFailures,
+  }) {
+    if (maxRounds < 1) throw ArgumentError.value(maxRounds, 'maxRounds');
+    if (maxConsecutiveFailures < 1) {
+      throw ArgumentError.value(
+        maxConsecutiveFailures,
+        'maxConsecutiveFailures',
+      );
+    }
+  }
+
+  final int maxRounds;
+  final int maxConsecutiveFailures;
+  int _rounds = 0;
+  int _consecutiveFailures = 0;
+
+  /// Records one tool call's outcome. A denied call counts as failed.
+  void recordResult({required bool isError}) {
+    _consecutiveFailures = isError ? _consecutiveFailures + 1 : 0;
+  }
+
+  /// Records a finished round of tool calls.
+  void completeRound() => _rounds++;
+
+  /// Whether the next model request must be the final one, with no tools.
+  bool get mustAnswer =>
+      _rounds >= maxRounds || _consecutiveFailures >= maxConsecutiveFailures;
+}
+
 const int kDirectMaxToolArgumentBytes = 64 * 1024;
 
 /// Provider-independent limits for normalized direct stream events.
@@ -106,6 +186,7 @@ const int kDirectMaxToolArgumentBytes = 64 * 1024;
 /// liveness bounds.
 final class DirectNormalizedStreamLimits {
   const DirectNormalizedStreamLimits({
+    this.firstEventTimeout = kDirectStreamFirstEventTimeout,
     this.idleTimeout = kDirectStreamIdleTimeout,
     this.maxDuration = kDirectStreamMaxDuration,
     this.maxCharacters = kMaxDirectStreamCharacters,
@@ -113,12 +194,95 @@ final class DirectNormalizedStreamLimits {
     this.maxWorkUnits = kMaxDirectStreamWorkUnits,
   });
 
+  final Duration firstEventTimeout;
   final Duration idleTimeout;
   final Duration maxDuration;
   final int maxCharacters;
   final int maxEvents;
   final int maxWorkUnits;
 }
+
+/// When a Direct stream stops waiting: up to [firstEventTimeout] for the
+/// provider to start answering, then [idleTimeout] between events, all
+/// within [maxDuration] counted from the first answering event. Each request
+/// of a run, such as a tool round, waits for its own first answer, still
+/// within [maxDuration].
+///
+/// The byte reader keeps one per request and the chat dispatcher one per
+/// run, so both apply the same rule.
+final class DirectStreamPace {
+  DirectStreamPace({
+    this.firstEventTimeout = kDirectStreamFirstEventTimeout,
+    this.idleTimeout = kDirectStreamIdleTimeout,
+    this.maxDuration = kDirectStreamMaxDuration,
+  });
+
+  final Duration firstEventTimeout;
+  final Duration idleTimeout;
+  final Duration maxDuration;
+
+  Stopwatch _sinceRequest = clock.stopwatch()..start();
+  Stopwatch? _sinceAnswer;
+  bool _answering = false;
+
+  bool get answering => _answering;
+
+  /// The provider has started answering the current request.
+  void answered() {
+    _answering = true;
+    _sinceAnswer ??= clock.stopwatch()..start();
+  }
+
+  /// Another request of the run starts: it waits for its own first answer.
+  void nextRequest() {
+    _answering = false;
+    _sinceRequest = clock.stopwatch()..start();
+  }
+
+  /// Local work that is not the provider's does not count toward
+  /// [maxDuration] while paused.
+  void pause() => _sinceAnswer?.stop();
+
+  void resume() => _sinceAnswer?.start();
+
+  /// How long to wait for the next event, and whether running out of that
+  /// wait means [maxDuration] has passed.
+  ({Duration wait, bool exceedsMax}) next() {
+    final phase = _answering
+        ? idleTimeout
+        : firstEventTimeout - _sinceRequest.elapsed;
+    final sinceAnswer = _sinceAnswer;
+    if (sinceAnswer != null) {
+      final left = maxDuration - sinceAnswer.elapsed;
+      if (left.compareTo(phase) <= 0) return (wait: left, exceedsMax: true);
+    }
+    return (wait: phase, exceedsMax: false);
+  }
+}
+
+/// Whether [event] shows the provider has started answering. Blank text and
+/// bookkeeping (usage, routing metadata) do not: some servers send those
+/// long before they answer.
+bool directEventStartsAnswer(DirectStreamEvent event) => switch (event) {
+  DirectContentDelta(:final content) => content.trim().isNotEmpty,
+  DirectReasoningDelta(:final content) => content.trim().isNotEmpty,
+  DirectUsageUpdate() || DirectProviderMetadataUpdate() => false,
+  _ => true,
+};
+
+const String _kDirectStreamWaitMessage =
+    'The provider stream timed out while waiting for data.';
+const String _kDirectStreamLimitMessage =
+    'The provider stream exceeded Conduit\'s time limit.';
+
+/// The failure for a [DirectStreamPace] wait that ran out.
+DirectProviderException directStreamTimeout({
+  required bool exceedsMax,
+  Object? cause,
+}) => DirectProviderException(
+  exceedsMax ? _kDirectStreamLimitMessage : _kDirectStreamWaitMessage,
+  cause: cause,
+);
 
 const int kMaxDirectUsageDepth = 8;
 const int kMaxDirectUsageContainerEntries = 128;
@@ -132,12 +296,16 @@ const int kMaxDirectUsageIntegerBitLength = 63;
 /// configuration from producing a run whose event stream or `done` future can
 /// never settle.
 void validateDirectCompletionStreamLimits({
+  Duration firstEventTimeout = kDirectStreamFirstEventTimeout,
   required Duration idleTimeout,
   required Duration maxDuration,
   required int maxBytes,
   required int maxCharacters,
   required int maxEvents,
 }) {
+  if (firstEventTimeout <= Duration.zero) {
+    throw ArgumentError.value(firstEventTimeout, 'firstEventTimeout');
+  }
   if (idleTimeout <= Duration.zero) {
     throw ArgumentError.value(idleTimeout, 'idleTimeout');
   }
@@ -153,8 +321,18 @@ void validateDirectCompletionStreamLimits({
   }
 }
 
+/// [body]'s bytes, within the [DirectStreamPace] rule.
+///
+/// With [firstEventTimeout], the body may go that long, from its start,
+/// before the provider answers; [answering] says once the caller has read
+/// an answer from it, as keep-alive comments and empty deltas are bytes but
+/// not answers. Without [answering], the first byte is the answer. Without
+/// [firstEventTimeout], the first byte is waited for [idleTimeout], as any
+/// other.
 Stream<List<int>> directStreamingResponseBytes(
   ResponseBody body, {
+  Duration? firstEventTimeout,
+  bool Function()? answering,
   Duration idleTimeout = kDirectStreamIdleTimeout,
   Duration maxDuration = kDirectStreamMaxDuration,
   int maxBytes = kMaxDirectStreamBytes,
@@ -162,6 +340,9 @@ Stream<List<int>> directStreamingResponseBytes(
   Duration successDrainTimeout = kDirectSuccessDrainTimeout,
   int maxSuccessDrainBytes = kMaxDirectSuccessDrainBytes,
 }) async* {
+  if (firstEventTimeout != null && firstEventTimeout <= Duration.zero) {
+    throw ArgumentError.value(firstEventTimeout, 'firstEventTimeout');
+  }
   if (idleTimeout <= Duration.zero) {
     throw ArgumentError.value(idleTimeout, 'idleTimeout');
   }
@@ -176,7 +357,11 @@ Stream<List<int>> directStreamingResponseBytes(
     throw RangeError.value(maxSuccessDrainBytes, 'maxSuccessDrainBytes');
   }
 
-  final elapsed = Stopwatch()..start();
+  final pace = DirectStreamPace(
+    firstEventTimeout: firstEventTimeout ?? idleTimeout,
+    idleTimeout: idleTimeout,
+    maxDuration: maxDuration,
+  );
   Stopwatch? successDrainElapsed;
   final iterator = StreamIterator(directResponseBytes(body));
   var receivedBytes = 0;
@@ -185,14 +370,15 @@ Stream<List<int>> directStreamingResponseBytes(
   try {
     while (true) {
       final drainingSuccess = successfulProtocolTerminal?.call() == true;
-      final remaining = maxDuration - elapsed.elapsed;
-      if (remaining <= Duration.zero) {
+      if (!pace.answering && (answering?.call() ?? receivedBytes > 0)) {
+        pace.answered();
+      }
+      final next = pace.next();
+      if (next.wait <= Duration.zero) {
         if (drainingSuccess) {
           throw const DirectStreamDrainException();
         }
-        throw const DirectProviderException(
-          'The provider stream exceeded Conduit\'s time limit.',
-        );
+        throw directStreamTimeout(exceedsMax: next.exceedsMax);
       }
       final drainRemaining = drainingSuccess
           ? successDrainTimeout -
@@ -201,12 +387,10 @@ Stream<List<int>> directStreamingResponseBytes(
       if (drainRemaining != null && drainRemaining <= Duration.zero) {
         throw const DirectStreamDrainException();
       }
-      final enforcingAbsoluteLimit = remaining.compareTo(idleTimeout) <= 0;
-      final normalWait = enforcingAbsoluteLimit ? remaining : idleTimeout;
       final wait =
-          drainRemaining != null && drainRemaining.compareTo(normalWait) < 0
+          drainRemaining != null && drainRemaining.compareTo(next.wait) < 0
           ? drainRemaining
-          : normalWait;
+          : next.wait;
       bool hasNext;
       try {
         hasNext = await iterator.moveNext().timeout(wait);
@@ -214,16 +398,7 @@ Stream<List<int>> directStreamingResponseBytes(
         if (drainingSuccess) {
           throw DirectStreamDrainException(cause: error);
         }
-        if (enforcingAbsoluteLimit) {
-          throw DirectProviderException(
-            'The provider stream exceeded Conduit\'s time limit.',
-            cause: error,
-          );
-        }
-        throw DirectProviderException(
-          'The provider stream timed out while waiting for data.',
-          cause: error,
-        );
+        throw directStreamTimeout(exceedsMax: next.exceedsMax, cause: error);
       } catch (error, stackTrace) {
         if (drainingSuccess) {
           Error.throwWithStackTrace(
@@ -261,7 +436,6 @@ Stream<List<int>> directStreamingResponseBytes(
       yield chunk;
     }
   } finally {
-    elapsed.stop();
     successDrainElapsed?.stop();
     if (!reachedEof) _initiateDirectStreamCancellation(iterator);
   }
@@ -558,9 +732,12 @@ final class _DirectUsageFinish extends _DirectUsageWalkTask {
 
 const int kMaxDirectJsonResponseBytes = 10 * 1024 * 1024;
 
+/// [firstEventTimeout] is as for [directStreamingResponseBytes]: a reply
+/// that arrives whole once it is generated passes it for the first byte.
 Future<Object?> decodeDirectJsonValue(
   ResponseBody body, {
   int maxBytes = kMaxDirectJsonResponseBytes,
+  Duration? firstEventTimeout,
   Duration idleTimeout = kDirectStreamIdleTimeout,
   Duration maxDuration = kDirectStreamMaxDuration,
   int maxTransferBytes = kMaxDirectStreamBytes,
@@ -569,6 +746,7 @@ Future<Object?> decodeDirectJsonValue(
   final bytes = <int>[];
   await for (final chunk in directStreamingResponseBytes(
     body,
+    firstEventTimeout: firstEventTimeout,
     idleTimeout: idleTimeout,
     maxDuration: maxDuration,
     maxBytes: maxTransferBytes,
@@ -584,6 +762,7 @@ Future<Object?> decodeDirectJsonValue(
 Future<Map<String, dynamic>> decodeDirectJsonBody(
   ResponseBody body, {
   int maxBytes = kMaxDirectJsonResponseBytes,
+  Duration? firstEventTimeout,
   Duration idleTimeout = kDirectStreamIdleTimeout,
   Duration maxDuration = kDirectStreamMaxDuration,
   int maxTransferBytes = kMaxDirectStreamBytes,
@@ -591,6 +770,7 @@ Future<Map<String, dynamic>> decodeDirectJsonBody(
   final decoded = await decodeDirectJsonValue(
     body,
     maxBytes: maxBytes,
+    firstEventTimeout: firstEventTimeout,
     idleTimeout: idleTimeout,
     maxDuration: maxDuration,
     maxTransferBytes: maxTransferBytes,
@@ -848,12 +1028,56 @@ String directErrorMessage(
         maxCharacters: maxCharacters,
       );
     }
+    if (current is List) {
+      final formatted = _formatDirectErrorList(current);
+      if (formatted != null) {
+        return sanitizeDirectProviderErrorMessage(
+          formatted,
+          sensitiveValues: sensitiveValues,
+          maxCharacters: maxCharacters,
+        );
+      }
+      break;
+    }
     if (current is! Map || !visited.add(current)) break;
     final nested = current['message'] ?? current['detail'] ?? current['error'];
     if (nested == null || identical(nested, current)) break;
     current = nested;
   }
   return _kDirectUnreportedError;
+}
+
+String? _formatDirectErrorList(List<dynamic> items) {
+  final parts = <String>[];
+  for (final item in items) {
+    if (parts.length >= 4) break;
+    if (item is String) {
+      final trimmed = item.trim();
+      if (trimmed.isNotEmpty) parts.add(trimmed);
+      continue;
+    }
+    if (item is! Map) continue;
+    final rawMessage = item['msg'] ?? item['message'] ?? item['detail'];
+    if (rawMessage is! String) continue;
+    final message = rawMessage.trim();
+    if (message.isEmpty) continue;
+    String? field;
+    final loc = item['loc'];
+    if (loc is List) {
+      for (var i = loc.length - 1; i >= 0; i--) {
+        final segment = loc[i];
+        if (segment is String) {
+          final trimmed = segment.trim();
+          if (trimmed.isNotEmpty && trimmed != 'body') {
+            field = trimmed;
+            break;
+          }
+        }
+      }
+    }
+    parts.add(field == null ? message : '$field: $message');
+  }
+  return parts.isEmpty ? null : parts.join('; ');
 }
 
 String sanitizeDirectProviderErrorMessage(

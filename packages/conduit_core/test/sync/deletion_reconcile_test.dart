@@ -60,9 +60,11 @@ class _AuthFailingProbeClient extends FakeSyncApiClient {
   _AuthFailingProbeClient(
     super.server, {
     this.authFailureAfterSuccessfulProbes = 0,
+    this.statusCode = 401,
   });
 
   final int authFailureAfterSuccessfulProbes;
+  final int statusCode;
 
   @override
   Future<bool> probeChatExists(String id) async {
@@ -76,10 +78,28 @@ class _AuthFailingProbeClient extends FakeSyncApiClient {
       requestOptions: requestOptions,
       response: Response<Map<String, dynamic>>(
         requestOptions: requestOptions,
-        statusCode: 401,
+        statusCode: statusCode,
         data: const {'detail': 'token expired'},
       ),
     );
+  }
+}
+
+/// Runs [whileListLoads] after the server answers the first main list page
+/// and before the reconcile sees it, like a read made on this device
+/// meanwhile.
+class _ListHookClient extends FakeSyncApiClient {
+  _ListHookClient(super.server);
+
+  Future<void> Function()? whileListLoads;
+
+  @override
+  Future<List<Map<String, dynamic>>> getChatListPage(int page) async {
+    final items = await super.getChatListPage(page);
+    final hook = whileListLoads;
+    whileListLoads = null;
+    await hook?.call();
+    return items;
   }
 }
 
@@ -250,6 +270,99 @@ void main() {
       // Both chats survive.
       check(await db.chatsDao.getChat('present')).isNotNull();
       check(await db.chatsDao.getChat('gappy')).isNotNull();
+    });
+  });
+
+  group('read state on list rows', () {
+    test('a chat marked unread elsewhere shows unread after reconcile', () async {
+      await seedServerChat(db, id: 'kept-for-later', updatedAt: 100);
+      await db.chatsDao.setLastReadAt('kept-for-later', 300);
+      server.seedChat(
+        id: 'kept-for-later',
+        blob: blobFor('kept-for-later'),
+        createdAt: 50,
+        updatedAt: 100,
+        lastReadAt: 0,
+      );
+
+      await reconcile.run(ReconcileReason.manualRefresh);
+
+      final row = await db.chatsDao.getChat('kept-for-later');
+      check(row!.lastReadAt).equals(0);
+      check(row.updatedAt).equals(100);
+    });
+
+    test('an older server read never undoes a newer local read', () async {
+      await seedServerChat(db, id: 'read-here', updatedAt: 100);
+      await db.chatsDao.setLastReadAt('read-here', 300);
+      server.seedChat(
+        id: 'read-here',
+        blob: blobFor('read-here'),
+        createdAt: 50,
+        updatedAt: 100,
+        lastReadAt: 200,
+      );
+
+      await reconcile.run(ReconcileReason.manualRefresh);
+
+      check((await db.chatsDao.getChat('read-here'))!.lastReadAt).equals(300);
+    });
+
+    test('a read made here while the list loads is kept', () async {
+      final hookClient = _ListHookClient(server);
+      reconcile = DeletionReconcile(
+        client: hookClient,
+        db: db,
+        locks: locks,
+        clock: clock,
+      );
+      await seedServerChat(db, id: 'opened-now', updatedAt: 100);
+      await db.chatsDao.setLastReadAt('opened-now', 300);
+      server.seedChat(
+        id: 'opened-now',
+        blob: blobFor('opened-now'),
+        createdAt: 50,
+        updatedAt: 100,
+        lastReadAt: 0,
+      );
+      hookClient.whileListLoads = () =>
+          db.chatsDao.setLastReadAt('opened-now', 600);
+
+      await reconcile.run(ReconcileReason.manualRefresh);
+
+      check((await db.chatsDao.getChat('opened-now'))!.lastReadAt).equals(600);
+    });
+
+    test('an unread whose request lands after the list is kept', () async {
+      final hookClient = _ListHookClient(server);
+      reconcile = DeletionReconcile(
+        client: hookClient,
+        db: db,
+        locks: locks,
+        clock: clock,
+      );
+      await seedServerChat(db, id: 'marked-here', updatedAt: 100);
+      await db.chatsDao.setLastReadAt('marked-here', 300);
+      server.seedChat(
+        id: 'marked-here',
+        blob: blobFor('marked-here'),
+        createdAt: 50,
+        updatedAt: 100,
+        lastReadAt: 300,
+      );
+      final previous = await db.chatsDao.markUnread('marked-here');
+      hookClient.whileListLoads = () async {
+        server.markChatUnread('marked-here');
+        await db.chatsDao.finishUnread(
+          'marked-here',
+          refused: false,
+          previous: previous,
+        );
+      };
+
+      await reconcile.run(ReconcileReason.manualRefresh);
+
+      check((await db.chatsDao.getChat('marked-here'))!.lastReadAt).equals(0);
     });
   });
 
@@ -540,25 +653,97 @@ void main() {
   });
 
   group('safety valve against a token-expiry mass-delete', () {
-    test('aborts (purges nothing) when candidates exceed the floor AND half '
-        'the local set', () async {
-      // 8 local server chats, NONE on the server list -> all 8 candidates,
-      // above both the absolute floor (5) and 50% -> abort.
-      final ids = List.generate(8, (i) => 'c$i');
+    // 8 local server chats, none on the server list: above both the absolute
+    // floor (5) and half the local set.
+    final ids = List.generate(8, (i) => 'c$i');
+
+    test('a bulk server delete purges once every sampled probe confirms it '
+        'gone', () async {
       for (final id in ids) {
         await seedServerChat(db, id: id);
-        client.probe401GoneIds.add(id); // would be "gone" if probed
+      }
+      client.nullChatIds.addAll(ids.sublist(0, 4));
+      // Open WebUI answers a normal user's missing chat with a NOT_FOUND 401.
+      client.probe401GoneIds.addAll(ids.sublist(4));
+
+      final result = await reconcile.run(ReconcileReason.manualRefresh);
+
+      check(result.aborted).isFalse();
+      check(result.candidates).equals(8);
+      check(result.purged).equals(8);
+      for (final id in ids) {
+        check(await db.chatsDao.getChat(id)).isNull();
+      }
+      check(await db.syncMetaDao.getLastFullReconcileAt()).equals(clock.now);
+    });
+
+    test('aborts (purges nothing) when a sampled chat is still on the '
+        'server', () async {
+      // Half are gone and half are still on the server, so any sample of
+      // five out of eight meets at least one that still exists.
+      for (final (index, id) in ids.indexed) {
+        await seedServerChat(db, id: id);
+        if (index < 4) {
+          server.seedChat(
+            id: id,
+            blob: blobFor(id),
+            createdAt: 50,
+            updatedAt: 100,
+          );
+          client.hideFromListIds.add(id);
+        } else {
+          client.nullChatIds.add(id);
+        }
       }
 
       final result = await reconcile.run(ReconcileReason.manualRefresh);
+
       check(result.aborted).isTrue();
+      check(result.candidates).equals(8);
       check(result.purged).equals(0);
-      // Nothing probed (aborted before the probe loop).
-      check(client.probeChatExistsCalls).equals(0);
       for (final id in ids) {
         check(await db.chatsDao.getChat(id)).isNotNull();
       }
       // Abort does NOT advance the throttle (retried, not suppressed).
+      check(await db.syncMetaDao.getLastFullReconcileAt()).equals(0);
+    });
+
+    for (final status in [401, 403]) {
+      test('aborts (purges nothing) when a sampled probe answers an auth '
+          '$status', () async {
+        final refusing = _AuthFailingProbeClient(server, statusCode: status);
+        for (final id in ids) {
+          await seedServerChat(db, id: id);
+        }
+
+        final result = await DeletionReconcile(
+          client: refusing,
+          db: db,
+          locks: locks,
+          clock: clock,
+        ).run(ReconcileReason.manualRefresh);
+
+        check(result.aborted).isTrue();
+        check(result.purged).equals(0);
+        check(refusing.probeChatExistsCalls).equals(1);
+        for (final id in ids) {
+          check(await db.chatsDao.getChat(id)).isNotNull();
+        }
+        check(await db.syncMetaDao.getLastFullReconcileAt()).equals(0);
+      });
+    }
+
+    test('aborts (purges nothing) when a sampled probe fails', () async {
+      for (final id in ids) {
+        await seedServerChat(db, id: id);
+      }
+      client.probeThrowIds.addAll(ids);
+
+      final result = await reconcile.run(ReconcileReason.manualRefresh);
+
+      check(result.aborted).isTrue();
+      check(result.purged).equals(0);
+      check(await db.chatsDao.getChat('c0')).isNotNull();
       check(await db.syncMetaDao.getLastFullReconcileAt()).equals(0);
     });
 

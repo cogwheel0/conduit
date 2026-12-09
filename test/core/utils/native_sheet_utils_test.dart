@@ -13,6 +13,43 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   final l10n = AppLocalizationsEn();
 
+  test('voice picker contains an All languages filter without a separate language row', () {
+    const voices = <Map<String, dynamic>>[
+      {
+        'id': 'maple',
+        'name': 'Maple',
+        'locale': 'en-US',
+        'languageName': 'English (US)',
+      },
+      {
+        'id': 'iris',
+        'name': 'Iris',
+        'locale': 'fr-FR',
+        'languageName': 'French',
+      },
+    ];
+    final parts = buildNativeAudioSheetParts(
+      l10n,
+      const AppSettings(ttsEngine: TtsEngine.server, ttsServerVoiceId: 'maple'),
+      ttsVoices: voices,
+    );
+    final rows = parts.mainSections.expand((section) => section.items);
+    expect(rows.where((item) => item.id == 'tts-voice-language'), isEmpty);
+    final picker = rows.singleWhere((item) => item.id == 'tts-voice-picker');
+    expect(picker.filterAllLabel, 'All Languages');
+    expect(picker.options.map((option) => option.label), [
+      l10n.ttsSystemDefault,
+      'Maple',
+      'Iris',
+    ]);
+    expect(picker.options.map((option) => option.filterGroup), [
+      '',
+      'English (US)',
+      'French',
+    ]);
+    expect(picker.value, 'maple');
+  });
+
   test('the native About page links the open source licenses', () {
     final items = buildNativeAboutItems(
       l10n,
@@ -24,7 +61,7 @@ void main() {
     final licenses = items.singleWhere(
       (item) => item.id == NativeSheetRoutes.openSourceLicenses,
     );
-    check(licenses.title).equals('Open source licenses');
+    check(licenses.title).equals('Open Source Licenses');
     check(items.map((item) => item.id)).contains('server-version');
   });
 
@@ -86,6 +123,36 @@ void main() {
     check(item).isNull();
   });
 
+  test('an engine that cannot work now is greyed, and says so when chosen', () {
+    final parts = buildNativeAudioSheetParts(
+      l10n,
+      const AppSettings(ttsEngine: TtsEngine.server),
+      availability: const NativeVoiceEngineAvailability(
+        serverRecognition: false,
+        serverSpeech: false,
+      ),
+    );
+    final sections = parts.mainSections;
+    NativeSheetItemConfig row(String id) => sections
+        .expand((section) => section.items)
+        .singleWhere((item) => item.id == id);
+    bool enabled(String rowId, String option) =>
+        row(rowId).options.singleWhere((o) => o.id == option).enabled;
+
+    check(enabled('stt-engine', 'serverOnly')).isFalse();
+    check(enabled('stt-engine', 'deviceOnly')).isTrue();
+    check(enabled('tts-engine', 'server')).isFalse();
+    // Device recognition is chosen and works: no warning under it.
+    final stt = sections.singleWhere(
+      (section) => section.items.any((item) => item.id == 'stt-engine'),
+    );
+    check(stt.footer).isNull();
+    final tts = sections.singleWhere(
+      (section) => section.items.any((item) => item.id == 'tts-engine'),
+    );
+    check(tts.footer).equals(l10n.ttsServerUnavailableWarning);
+  });
+
   test('native barge-in toggle is off by default', () {
     final parts = buildNativeAudioSheetParts(l10n, const AppSettings());
     final bargeIn = parts.mainSections
@@ -115,7 +182,16 @@ void main() {
               .singleWhere((item) => item.id == 'voice-barge-in');
 
           check(bargeIn.kind).equals(NativeSheetItemKind.toggle);
-          check(bargeIn.value).equals(enabled);
+          if (stt == SttPreference.serverOnly) {
+            check(bargeIn.disabled).isTrue();
+            check(bargeIn.value).equals(false);
+            check(bargeIn.subtitle)
+                .equals(l10n.voiceBargeInDeviceOnlyDescription);
+          } else {
+            check(bargeIn.disabled).isFalse();
+            check(bargeIn.value).equals(enabled);
+            check(bargeIn.subtitle).equals(l10n.voiceBargeInDescription);
+          }
         });
       }
     }
@@ -138,9 +214,8 @@ void main() {
         const AppSettings(),
         voiceProviderCandidates: [openAi],
       );
-      check(
-        items(none.voiceProviderDetail).map((item) => item.id),
-      ).deepEquals(['voice-provider-connection']);
+      check(items(none.voiceProviderDetail).map((item) => item.id))
+          .deepEquals(['voice-provider-connection']);
 
       final chosen = buildNativeAudioSheetParts(
         l10n,
@@ -164,9 +239,8 @@ void main() {
         'voice-provider-realtime-voice': 'marin',
         'voice-provider-realtime-instructions': '',
       });
-      check(
-        nativeVoiceProviderFieldIds.keys.toSet(),
-      ).deepEquals(fields.keys.toSet()..remove('voice-provider-connection'));
+      check(nativeVoiceProviderFieldIds.keys.toSet())
+          .deepEquals(fields.keys.toSet()..remove('voice-provider-connection'));
     });
 
     test('a removed connection reads as none', () {
@@ -182,9 +256,8 @@ void main() {
           .expand((section) => section.items)
           .singleWhere((item) => item.id == NativeSheetRoutes.voiceProvider);
       check(row.subtitle).equals(l10n.voiceProviderNone);
-      check(
-        items(parts.voiceProviderDetail).map((item) => item.id),
-      ).deepEquals(['voice-provider-connection']);
+      check(items(parts.voiceProviderDetail).map((item) => item.id))
+          .deepEquals(['voice-provider-connection']);
     });
 
     test('server voices are offered only where the backend lists them', () {
@@ -202,12 +275,66 @@ void main() {
     });
   });
 
-  test('native speech-rate slider shows its value only once', () {
-    final parts = buildNativeAudioSheetParts(l10n, const AppSettings());
-    final speechRate = parts.mainSections
-        .expand((section) => section.items)
-        .singleWhere((item) => item.id == 'tts-speech-rate');
+  test('cloud and device voices share one speed, offered in its steps', () {
+    for (final engine in TtsEngine.values) {
+      final parts = buildNativeAudioSheetParts(
+        l10n,
+        AppSettings(ttsEngine: engine, ttsSpeed: 1.25),
+      );
+      final speed = parts.mainSections
+          .expand((section) => section.items)
+          .singleWhere((item) => item.id == 'tts-speed');
 
-    check(speechRate.subtitle).isNull();
+      check(speed.value).equals('1.25');
+      check(speed.options.map((option) => option.label)).deepEquals([
+        '0.25×',
+        '0.5×',
+        '0.75×',
+        '1×',
+        '1.25×',
+        '1.5×',
+        '1.75×',
+        '2×',
+      ]);
+      check(speed.subtitle).isNull();
+    }
+  });
+
+  test('speech to text says what the chosen engine does', () {
+    for (final (preference, description) in [
+      (SttPreference.deviceOnly, l10n.sttEngineDeviceDescription),
+      (SttPreference.serverOnly, l10n.sttEngineServerDescription),
+    ]) {
+      final row = buildNativeAudioSheetParts(
+        l10n,
+        AppSettings(sttPreference: preference),
+      ).mainSections.expand((section) => section.items).singleWhere(
+        (item) => item.id == 'stt-engine',
+      );
+      check(row.value).equals(preference.name);
+      check(row.subtitle).equals(description);
+    }
+  });
+
+  test('the call mode is a one-line choice; its group\'s footer says what '
+      'the chosen mode does', () {
+    for (final (mode, description) in [
+      (VoiceCallMode.auto, l10n.voiceCallModeRealtimeDescription),
+      (VoiceCallMode.standard, l10n.voiceCallModeStandardDescription),
+    ]) {
+      final parts = buildNativeAudioSheetParts(
+        l10n,
+        AppSettings(voiceCallMode: mode),
+      );
+      final section = parts.mainSections.singleWhere(
+        (section) => section.items.any((item) => item.id == 'voice-call-mode'),
+      );
+      final row = section.items.single;
+
+      check(row.kind).equals(NativeSheetItemKind.segment);
+      check(row.value).equals(mode.name);
+      check(row.subtitle).isNull();
+      check(section.footer).equals(description);
+    }
   });
 }

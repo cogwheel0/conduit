@@ -224,6 +224,208 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.2.2",
+      "title": "What's new",
+      "intro": "Hi! Open WebUI 0.12.4 works, and you can share answers, mark chats unread, and tap to play videos in chat. Server dictation keeps every word, sharing to Conduit on iOS brings the real file, and back on Android goes to the chat list.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.12.4: the app works without a compatibility warning, and a sentence split by a pause in a realtime call is answered once. Folders stay open or closed as you left them, here and on the web. Mark a chat unread from the chat list, and chats marked unread on the web show unread here. Filters set to start enabled are on in new chats, images from MCP tools load, every model offers the Effort picker, and a function can ask to move the chat to another model.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chats: videos show a card and load when you tap Play. Share… in a response's ⋯ menu sends its text, and Copy and Share both take the version on screen. On iOS, long-pressing a long message keeps Edit, Copy and Delete in view, and a long channel message no longer pushes its thread replies off screen.",
+          "icon": "direct"
+        },
+        {
+          "text": "Sharing and dictation: on iOS, screenshots, Files documents and images from Safari arrive as the real file, and the chat shows even if Settings was open. Server dictation keeps everything you said, to the last word, even if you tap stop early or talk for longer than 90 seconds.",
+          "icon": "polish"
+        },
+        {
+          "text": "Android and accounts: back goes to the chat list, and the assistant opens on a ready new chat and keeps working after a reboot. An edited server or Hermes connection is named after its new address, and Direct providers stay in reach next to Hermes.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.0",
+      "title": "What's new",
+      "intro": "Hi! Open WebUI 0.13 and 0.12.5 work: MCP Apps open in chats, terminals update live and preview ports in the app, and notes can have pages. Listening to a response opens a player you can pause and skip, unsent drafts survive a restart, and there's a new sliding sidebar in Appearance settings.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.13: the app works without a compatibility warning, and temporary chats work and keep replying after a reconnect. An MCP tool's app opens right in the chat and asks you before each tool it runs. Chats waiting for a tool approval show a raised hand in the chat list. Switch workspace tools off and on, and knowledge base uploads follow the server's file limits and say why one was refused; a base's owner can set File limits of its own. Webhooks saved on 0.12 can be edited again.",
+          "icon": "direct"
+        },
+        {
+          "text": "Terminal: on Open WebUI 0.13, files and ports update as they change. A port opens in Conduit's own page with back, forward, reload and Open in browser, and links on it work. On iOS, previews also get through a sign-in proxy in front of Open WebUI.",
+          "icon": "direct"
+        },
+        {
+          "text": "Open WebUI 0.12.5: the app works without a compatibility warning. The model you pick in a chat is saved with it, and switching models keeps the tools and filters you turned on or off. Answers cut off by a server restart no longer show as still being written. Files a model shows and images it makes through the Responses API appear in the reply, and usage counts every step of a reply and says when its figures may be low. Moving a chat to a folder keeps its date, and in a shared chat Stop is offered only for your own reply.",
+          "icon": "direct"
+        },
+        {
+          "text": "Notes: on Open WebUI 0.12.5 a note can have several pages. Tap the page name under the title, or Pages in the menu, to switch; edits save to the page you're on. Attached files show as cards in the text, and a new recording goes in where the cursor is. Pages are added, renamed and moved on the web.",
+          "icon": "direct"
+        },
+        {
+          "text": "Sliding sidebar: turn it on in Appearance settings. The chat slides aside to show your history, with backend tabs at the bottom next to New Chat, and Notes, Terminal and Channels open in place of the chat with a back button. On iOS, menus, switches, alerts, banners, text selection and the magnifier are now the system's own.",
+          "icon": "polish"
+        },
+        {
+          "text": "Listening and drafts: Listen on a response opens a player to pause, stop and jump 15 seconds back or forward, with server and device voices alike, and the voice list filters by language. Unsent text and recordings stay with each chat after a restart, and a recovered recording can be transcribed, exported or discarded. On iOS, the Lock Screen shows a recording in progress with a Stop button.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chats and settings: Generate Title in an Open WebUI chat's menu names it from the conversation. Pick and order the actions under a response with Message actions in Chat settings. Appearance settings can hide the composer's Notes button and the background behind citations. A cloud icon shows when a chat's live updates disconnect, with details and Retry, and long drafts keep the composer's buttons in view.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.1",
+      "title": "What's new",
+      "intro": "Hi! LibreChat arrives as a beta: sign in, chat with its models and agents, and keep its history in the Chats tab. Hermes 0.23 works, with Rooms, pinned and hidden chats, and a Context & Usage sheet. Open WebUI 0.13.3 offers its terminals' coding agents as models, and Computer opens a terminal's desktop from the chat header.",
+      "bullets": [
+        {
+          "text": "LibreChat (Beta): sign in to a LibreChat server with email or LDAP, two-step verification or single sign-on, and switch between it and Open WebUI in Accounts. Its chats fill the Chats tab and stay readable offline. Pick its model specs, agents and models, attach files, turn on web search, code, file search and MCP servers, answer tool approvals, and insert its prompts with /. Replies keep running while you're in another chat. Share links, branching, Duplicate Chat, server voices and memories in Personalization work too.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes 0.23: Desktop Gateway and API server chats work, and you can connect to a gateway's own Webapp listener. Approvals and questions show up again, and all of a turn's questions come in one form. A chat started in another Hermes app offers Continue in a Copy, a run cut off by a restart picks up again, and the answer to a message Hermes saved while restarting appears once it's ready. Conduit asks before a connection sends credentials over plain HTTP, and before switching to a model Hermes wants you to confirm.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Hermes chats: pin, archive or hide a chat, branch from any reply, or undo the last turn. Editing or regenerating in a Desktop Gateway chat keeps going in the same session, with its context. Context & Usage shows how full the context window is and your plan's limits, and compacts the chat. A chip above the composer lists running subagents and processes to steer, stop or kill. A failed turn shows a card that says what broke and offers a fix, edited files show as a diff card, paid tools show their price, and the agent's plan stays above the composer.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Hermes rooms and jobs: Desktop Gateway connections get Rooms, group chats with two to six of your bots. Their scheduled jobs can be stopped mid-run, choose what happens to Missed Runs, and Deliver To messaging apps, Bot Chats and Group Chats. API server jobs can be edited, and the reasoning effort you pick now applies there. Catalog MCP servers ask for their keys when you add them, and with several connections you switch from the name at the top of the sidebar.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Open WebUI 0.13.2 and 0.13.3: the app works without a compatibility warning. Select a terminal in a saved chat and its coding agents, such as Codex and Claude Code, appear under Coding Agents in the model picker. Computer in the chat header opens the terminal's Desktop or Browser full screen: watch while a reply runs, or Take Control to type, click and browse. Turn it off under Settings > Chat. Memory recalls and skill lists the server hides no longer show up as tool blocks.",
+          "icon": "direct"
+        },
+        {
+          "text": "Direct: tool calls no longer stop after 8 rounds. A new Images per request setting (10 by default) and the document budget now apply per request, so older attachments are left out instead of every later turn failing. The context limit you pick for a local Ollama model is sent to Ollama. Reasoning and tool steps stay when you reopen a chat, context fill in usage is measured correctly, and servers that send empty fields no longer break the stream.",
+          "icon": "direct"
+        },
+        {
+          "text": "iOS: on iOS 26, menus, alerts, sheets and search fields are the system's own, and Settings is grouped like the Settings app. Voice and read-aloud float on glass islands: tap the track to seek, skip 15 seconds, and follow the highlighted word. Chats and notes are listed by date, a response's usage opens in a popover with context fill, the note editor has a bottom toolbar, and settings pages blur under the bar as you scroll.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chats: long chats scroll without the scrollbar jumping, the Android scrollbar can be dragged, and the chat stays put while you drag the sidebar open. Code blocks wrap long lines, table columns fit their content, follow-up suggestions show as full rows, and a reply says Thinking… with the time waited. One speed now sets both cloud and device voices, Hermes' dashboard sign-in no longer goes blank behind the keyboard, and tapping your profile twice no longer opens Settings twice.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.2",
+      "title": "What's new",
+      "intro": "Hi! Push notifications are here: finished replies, channel messages and Hermes jobs reach your phone while Conduit is closed, encrypted on your own server so nothing in between can read them. Single sign-on can use passkeys through the system browser, Open WebUI 0.13.4 works, and every Settings page now opens inside Settings.",
+      "bullets": [
+        {
+          "text": "Push notifications: turn them on in Settings > Notifications > Push Notifications. On Open WebUI 0.11 or later, an admin installs the open-source Conduit Push function once with Set Up, or you can Ask Your Admin. Get finished and failed replies, from Chats Started in Conduit or All My Chats, and channel messages. Each account shows its status, a one-tap fix and a test notification, and Android can use Google or UnifiedPush. A tap opens the right account, and Calendar Reminders bring your Open WebUI events' alerts even with the app closed.",
+          "icon": "direct"
+        },
+        {
+          "text": "Sign-in: Open WebUI single sign-on can run in the system browser, so passkeys and security keys work. Set it up under Advanced when you add a server, or from the server's page in Accounts. It needs Open WebUI 0.8 or later and a client your admin registers for Conduit, and the session renews on its own. Sign-in now says when the server can't be reached or took too long, and on Android a server whose certificate comes from an authority you installed is trusted.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: install the Conduit plugin from the Hermes dashboard in one tap, or copy its command, to get push notifications for your replies, and turn on Notify Me for a scheduled job to hear when it delivers. Signing in to a Desktop Gateway brings you back to Conduit and keeps renewing. Turn off Show Scheduled Runs in Hermes settings to keep job runs out of your chat list. Photos work in a new chat right away, and Undo Last Turn, Regenerate and Edit work after Keep Current Model.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Open WebUI 0.13.4: the app works without a compatibility warning, and chats no longer fail with strict providers. Models, tools and terminals your devices offer through Tether are labelled, and Personal Connections says what moved there. Coding agents show their real model names and ask their questions again, terminals made per chat or per model work, and generated videos stay as the server saved them. Pins and archives made elsewhere reach Conduit, and a message sent while another device's reply runs waits for it instead of getting an empty answer.",
+          "icon": "direct"
+        },
+        {
+          "text": "Server restarts and offline: if Open WebUI stops mid-reply, the reply settles with its text, Stop keeps it, and the server gets the finished answer once it's back. A message sent meanwhile shows as queued, Stop works for standard accounts while an answer waits for its connection, and a server that went away is checked every 30 seconds instead of every 2 minutes. Servers that allow only polling stream replies live. A just-sent message no longer vanishes, a chat deleted right after sending stays deleted, and bulk deletes on the web reach the app.",
+          "icon": "direct"
+        },
+        {
+          "text": "Settings: every page now opens inside Settings, including the Workspace, Hermes Agent, Direct Connections, Scheduled Tasks, memories, webhooks and push, and on iOS the calendar. Android's Settings has the same pages, rows and order as iOS. On iPad and Android tablets, Settings shows its list beside the page you opened, as the iPad Settings app does. Screens that still showed English in other languages, such as the Workspace, MCP servers and Hermes settings, are translated.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chats: pick Entire Knowledge Base under # to attach a whole base, and send an attachment without typing anything. On Android, pictures keep their quality instead of becoming blurry JPEGs. Show Model Name in Message Box, in Chat settings, puts the model's name in the empty message box. Tapped follow-ups keep the chat's tools, a saved chat with many pictures sends without a long wait, MCP Apps show inline at full height, and audio and video a tool links on your server play in the app. Direct OpenAI chats can use tools with a reasoning effort.",
+          "icon": "polish"
+        },
+        {
+          "text": "Voice and shortcuts: Android device voices play at the speed you pick, from 0.25× to 2×, without long stalls in read-aloud. On Android, a call on the loudspeaker no longer interrupts itself and the speaker button shows where the call really is. On iOS, call replies play at normal loudness, and Conduit is out of the contact card's call menu. Android gets Quick Settings tiles for a new chat and a voice call, and a keyboard on iPad or iPhone gets ⌘N, ⌘K, ⌘1 to ⌘5, ⌘, and Esc.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.3",
+      "title": "What's new",
+      "intro": "Hi! Open WebUI 0.13.5 is supported, the Chats list shows every backend's chats while they answer, and a chat you've read stays read on your other devices. Direct answers with code now stream steadily, and plenty of smaller fixes landed in sync, chats and Hermes.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.13.5: the app works without a compatibility warning, and terminals, coding agents, scheduled tasks and a model's default machine keep working. A chat in a folder tied to a machine runs on that machine, and the Terminal picker says so. Citations numbered across the whole conversation open the right source, even one from an earlier turn, and a message sent while a reply is still running waits for it instead of starting a second one.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chats list: chats answered by LibreChat, a Direct connection, an Apple model or Hermes inside Open WebUI show that they're answering, and a paused LibreChat chat shows that it's waiting for your approval. The chat on screen stays read here and on your other devices, marking a chat read or unread no longer flips back for a moment, renaming a LibreChat chat no longer marks it unread, and a channel's unread count keeps rising with notifications turned off.",
+          "icon": "direct"
+        },
+        {
+          "text": "Sync: changing your password no longer erases this device's drafts, unsynced notes and unsent changes. A note edit made just as your session ended is sent after you sign in again, instead of stopping that note's sync. Renaming a chat is no longer undone by a save already on its way, and live updates come back after a network outage without restarting the app. A message to a backend that's signed out or not set up says what to do and keeps your draft.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chats: New Chat no longer stops an answer still being written with a Direct connection, an Apple model or Hermes, so it finishes in its own chat. Under a Compare Models tab, Regenerate redoes that column on its own model. Chats saved by imports or other apps answer your messages and show them right away, a deleted first question stays deleted, and undoing a chat's last turn no longer leaves a blank screen. A Direct or Hermes model you picked stays picked when you switch Open WebUI accounts.",
+          "icon": "polish"
+        },
+        {
+          "text": "Direct connections: a long answer with code streams steadily instead of freezing until it doubles in length. Models that send structured thinking, such as Mistral Large 4, no longer fail, and a provider's validation error says which field it refused. In Direct, Apple and Hermes chats, what you send leaves the message box right away.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: chats show the title the gateway gives them and follow a rename, and a finished reply's notification uses that title, or the bot's name for a Bot Chat. Files for a Hermes model go only into its own chats, so they never end up on an Open WebUI server. On Hermes 0.23 and later, active Bot Chats are highlighted again, and opening one says why when it fails. On a Desktop Gateway, a prompt with a file keeps its words and file chip, and undoing a chat's only turn clears it.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Languages and voice: tool calls in answers and previews of embedded web content are worded in your language instead of English. Voice detection during dictation and voice calls does far less work per audio frame, so long calls use less memory.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.4",
+      "title": "What's new",
+      "intro": "Hi! Open WebUI 0.14.0 is supported. Deleting a folder now keeps the chats and notes inside it, and signing out of one account no longer signs out the others. Long Hermes chats open on their newest messages, voice calls get a Stop Speaking button, and the app starts faster.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.14.0: the app works without a compatibility warning. Replies, Stop, titles, tags and checklists work with the server's new routes, scheduled tasks can be created and edited again, and a model's reply in a channel grows as it's written. Reply notifications need the latest Conduit Push function, which push settings offer your admin as an update. Subscribed calendars are read-only, as the server rules.",
+          "icon": "direct"
+        },
+        {
+          "text": "Folders and sharing: deleting a folder from the sidebar now keeps the chats and notes inside it, where before it deleted them on the server too. A chat written in a folder that was deleted before it was sent reaches the server outside any folder. Opened from the sidebar, the share sheet shows a chat's existing link, so Copy Link no longer updates it without saying so. Open WebUI chats get Duplicate Chat in their menus.",
+          "icon": "direct"
+        },
+        {
+          "text": "Accounts and memory: signing out clears the account from this device first, so switching accounts or adding a server meanwhile no longer signs out your other accounts, and the account you left stays signed out. Memory follows the server's default until you choose for yourself, and the Memory page says when the server has memories turned off instead of loading forever. A LibreChat account keeps its Chats tab when Hermes is also set up.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: long chats open on their newest messages, with Show earlier for older ones, and a Bot Chat with a long last turn opens without a long wait. Search in the Hermes tab now finds chats, and says when only titles can be searched. A reply that finishes while its chat opens shows up instead of Thinking… with Stop, and a gateway that can't be reached is reported at once. A connection that signs in through the dashboard can Switch to Sign In with Hermes without being deleted.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Voice: calls get a Stop Speaking button while the assistant speaks, and on Android, calls with server speech recognition keep listening after the first turn. Barge In is off with server speech recognition and says it needs on-device recognition. Android marks each device voice On device or Requires network, and a call says when Power saving mode may be blocking speech recognition.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chats: the app starts faster, and long answers need less processing while they stream and when they finish. A prompt you share or send from Shortcuts goes into the new chat instead of replacing another chat's draft. Direct connections wait up to 30 minutes for a slow local model to start answering. Text in the reasoning sheet (Thought for …) can be selected and copied. On iPhone, the attach panel is as tall as the keyboard and its rows stay readable, and on some iPhones, such as the 13 mini, the sidebar no longer leaves a gap beside your avatar. On Android, the profile button keeps opening Settings.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

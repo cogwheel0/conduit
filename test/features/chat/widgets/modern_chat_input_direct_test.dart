@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:ui' show SemanticsAction;
 
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/tool.dart';
@@ -11,9 +13,15 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit/features/chat/services/voice_input_service.dart';
 import 'package:conduit/features/chat/widgets/composer_overflow_menu.dart';
 import 'package:conduit/features/chat/widgets/composer_overflow_items.dart';
+import 'package:conduit/features/chat/widgets/composer_prominent_button.dart';
+import 'package:conduit/features/chat/widgets/expanded_text_editor.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
+import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/web_search/services/direct_web_search_mode.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
@@ -30,6 +38,33 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'recording transcription appends without replacing a selected draft',
+    () {
+      const original = TextEditingValue(
+        text: 'Keep the whole draft.',
+        selection: TextSelection(baseOffset: 0, extentOffset: 20),
+      );
+      final appended = composerTextValueAfterTranscription(
+        original,
+        'Add a blue tile.',
+      );
+      expect(appended.text, 'Keep the whole draft. Add a blue tile.');
+      expect(
+        appended.selection,
+        TextSelection.collapsed(offset: appended.text.length),
+      );
+      expect(composerTextValueAfterTranscription(original, ''), original);
+      expect(
+        composerTextValueAfterTranscription(
+          const TextEditingValue(text: 'Keep this newline.\n'),
+          'Next line.',
+        ).text,
+        'Keep this newline.\nNext line.',
+      );
+    },
+  );
+
   test(
     'composer insertion replaces selection and preserves surrounding draft',
     () {
@@ -415,6 +450,200 @@ void main() {
     expect(api.userSettingsCalls, 0);
   });
 
+  testWidgets("a server that moved personal connections to Tether offers its "
+      "devices' tools and terminals, and no personal tool server", (
+    tester,
+  ) async {
+    const device = '3f1c9a52-7d4e-4b8a-9c21-5e6f7a8b9c0d';
+    final api = _CountingUserSettingsApi()
+      ..settings = <String, dynamic>{
+        'ui': <String, dynamic>{
+          'toolServers': <dynamic>[
+            <String, dynamic>{
+              'url': 'https://saved-tools.example',
+              'path': 'openapi.json',
+              'config': <String, dynamic>{'enable': true},
+              'info': <String, dynamic>{'name': 'Saved tide tools'},
+            },
+          ],
+        },
+      };
+    addTearDown(api.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          directModelRegistryProvider.overrideWithValue(DirectModelRegistry()),
+          selectedModelProvider.overrideWithValue(
+            const Model(id: 'server-model', name: 'Server model'),
+          ),
+          apiServiceProvider.overrideWithValue(api),
+          personalConnectionsAccessProvider.overrideWithValue(
+            const PersonalConnectionsAccess.blocked(
+              PersonalConnectionsBlock.movedToTether,
+            ),
+          ),
+          toolsListProvider.overrideWith(_DeviceTools.new),
+          terminalAvailableServersProvider.overrideWith(
+            (ref) async => [
+              TerminalServerInfo(
+                kind: TerminalServerKind.system,
+                selectionId: 'tether:$device',
+                systemServerId: 'tether:$device',
+                baseUrl: Uri.parse('https://owui.example/api/v1/terminals/d'),
+                name: 'Studio Mac',
+              ),
+            ],
+          ),
+          webSearchAvailableProvider.overrideWithValue(false),
+          imageGenerationAvailableProvider.overrideWithValue(false),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: ComposerAttachmentKeyboard()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final l10n = AppLocalizationsEn();
+    expect(find.text(l10n.composerYourDevices), findsOneWidget);
+    expect(find.text('Studio Mac · Garage tools'), findsOneWidget);
+    expect(find.text('Studio Mac'), findsOneWidget);
+    expect(find.textContaining('saved-tools.example'), findsNothing);
+  });
+
+  for (final (state, tools) in <(String, ToolsList Function())>[
+    ('fails', _FailingTools.new),
+    ('is still loading', _LoadingTools.new),
+  ]) {
+    testWidgets("a device's terminal stays offered, still selected, while the "
+        'tool list $state', (tester) async {
+      const device = '3f1c9a52-7d4e-4b8a-9c21-5e6f7a8b9c0d';
+      final api = _CountingUserSettingsApi();
+      addTearDown(api.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            directModelRegistryProvider.overrideWithValue(
+              DirectModelRegistry(),
+            ),
+            selectedModelProvider.overrideWithValue(
+              const Model(id: 'server-model', name: 'Server model'),
+            ),
+            apiServiceProvider.overrideWithValue(api),
+            personalConnectionsAccessProvider.overrideWithValue(
+              const PersonalConnectionsAccess.blocked(
+                PersonalConnectionsBlock.movedToTether,
+              ),
+            ),
+            toolsListProvider.overrideWith(tools),
+            terminalAvailableServersProvider.overrideWith(
+              (ref) async => [
+                TerminalServerInfo(
+                  kind: TerminalServerKind.system,
+                  selectionId: 'tether:$device',
+                  systemServerId: 'tether:$device',
+                  baseUrl: Uri.parse('https://owui.example/api/v1/terminals/d'),
+                  name: 'Studio Mac',
+                ),
+              ],
+            ),
+            selectedTerminalIdProvider.overrideWithValue('tether:$device'),
+            webSearchAvailableProvider.overrideWithValue(false),
+            imageGenerationAvailableProvider.overrideWithValue(false),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(body: ComposerAttachmentKeyboard()),
+          ),
+        ),
+      );
+      // The loading indicator never settles.
+      await tester.pump();
+      await tester.pump();
+
+      final l10n = AppLocalizationsEn();
+      expect(find.text(l10n.composerYourDevices), findsOneWidget);
+      check(
+        tester
+            .widget<ToggleTile>(find.widgetWithText(ToggleTile, 'Studio Mac'))
+            .selected,
+      ).isTrue();
+    });
+  }
+
+  testWidgets('saved tool servers stay offered while the server has not yet '
+      'said whether it takes them, and follow its answer', (tester) async {
+    final api = _CountingUserSettingsApi()
+      ..settings = <String, dynamic>{
+        'ui': <String, dynamic>{
+          'toolServers': <dynamic>[
+            <String, dynamic>{
+              'url': 'https://saved-tools.example',
+              'path': 'openapi.json',
+              'config': <String, dynamic>{'enable': true},
+              'info': <String, dynamic>{'name': 'Saved tide tools'},
+            },
+          ],
+        },
+      };
+    addTearDown(api.dispose);
+    // The saved servers are listed last, below the panel's usual height.
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final config = Completer<BackendConfig?>();
+    final container = ProviderContainer(
+      overrides: [
+        directModelRegistryProvider.overrideWithValue(DirectModelRegistry()),
+        selectedModelProvider.overrideWithValue(
+          const Model(id: 'server-model', name: 'Server model'),
+        ),
+        apiServiceProvider.overrideWithValue(api),
+        backendConfigProvider.overrideWith(() => _HeldConfig(config.future)),
+        personalConnectionsAccessProvider.overrideWith(
+          (ref) => ref.watch(_accessProvider),
+        ),
+        toolsListProvider.overrideWith(_DeviceTools.new),
+        terminalAvailableServersProvider.overrideWith(
+          (ref) async => const <TerminalServerInfo>[],
+        ),
+        webSearchAvailableProvider.overrideWithValue(false),
+        imageGenerationAvailableProvider.overrideWithValue(false),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: ComposerAttachmentKeyboard(height: 2400)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // The server's config is still on its way, so the refusal is not its.
+    expect(find.textContaining('saved-tools.example'), findsWidgets);
+
+    config.complete(const BackendConfig(serverId: 'test'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('saved-tools.example'), findsNothing);
+
+    container
+        .read(_accessProvider.notifier)
+        .set(const PersonalConnectionsAccess.allowed());
+    await tester.pumpAndSettle();
+    expect(find.textContaining('saved-tools.example'), findsWidgets);
+  });
+
   testWidgets('Apple direct overflow loads local MCP tools', (tester) async {
     final registry = DirectModelRegistry();
     final appleModel = registry.replaceProfileModels(
@@ -533,6 +762,54 @@ void main() {
       expect(find.byIcon(Icons.add), findsOneWidget);
     },
   );
+
+  testWidgets('the attach panel is as tall as the keyboard it stands in '
+      'for, however few its rows', (tester) async {
+    tester.view.physicalSize = const Size(400, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const serverModel = Model(id: 'server-model', name: 'Server model');
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          directModelRegistryProvider.overrideWithValue(DirectModelRegistry()),
+          directModelDiscoveryProvider.overrideWith(
+            _FixedDiscoveryController.new,
+          ),
+          selectedModelProvider.overrideWithValue(serverModel),
+          apiServiceProvider.overrideWithValue(null),
+          webSearchAvailableProvider.overrideWithValue(false),
+          imageGenerationAvailableProvider.overrideWithValue(false),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ModernChatInput(
+              onSendMessage: (_) {},
+              onFileAttachment: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+
+    // One tile and no rows: on main the panel shrank to them.
+    final panel = find.byKey(const ValueKey('composer-attachment-keyboard'));
+    final height = tester
+        .widget<ComposerAttachmentKeyboard>(
+          find.byType(ComposerAttachmentKeyboard),
+        )
+        .height;
+    expect(height, 320);
+    expect(tester.getSize(panel).height, height);
+  });
 
   testWidgets(
     'managed Android replacement keeps composer fixed while swapping panels',
@@ -679,11 +956,13 @@ void main() {
       expect(sheet.onWebAttachment, isNull);
       expect(sheet.onImageAttachment, isNotNull);
       expect(sheet.onCameraCapture, isNotNull);
-      expect(find.text('File'), findsOneWidget);
-      expect(find.text('Photo'), findsOneWidget);
+      expect(find.text('Files'), findsOneWidget);
+      expect(find.text('Photos'), findsOneWidget);
       expect(find.text('Camera'), findsOneWidget);
-      expect(find.text('Files'), findsNothing);
+      expect(find.text('Server Files'), findsNothing);
       expect(find.text('Web Page'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 1));
     },
   );
 
@@ -739,12 +1018,95 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(
-        find.byKey(const ValueKey('composer-attachment-action-strip')),
+        find.byKey(const ValueKey('composer-attachment-action-grid')),
         findsOneWidget,
       );
       expect(find.byType(BottomSheet), findsNothing);
     },
   );
+
+  testWidgets('the + button is named for attaching, then for the keyboard', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const serverModel = Model(id: 'server-model', name: 'Server model');
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          directModelRegistryProvider.overrideWithValue(DirectModelRegistry()),
+          directModelDiscoveryProvider.overrideWith(
+            _FixedDiscoveryController.new,
+          ),
+          selectedModelProvider.overrideWithValue(serverModel),
+          apiServiceProvider.overrideWithValue(null),
+          webSearchAvailableProvider.overrideWithValue(false),
+          imageGenerationAvailableProvider.overrideWithValue(false),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.4)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: ModernChatInput(
+              onSendMessage: (_) {},
+              onFileAttachment: () {},
+              onServerFileAttachment: () {},
+              onImageAttachment: () {},
+              onCameraCapture: () {},
+              onWebAttachment: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final handle = tester.ensureSemantics();
+    expect(find.bySemanticsLabel('Add Attachment'), findsOneWidget);
+    expect(find.bySemanticsLabel('More'), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+
+    // Every tile fits the 320 pt width at large text: none is cut off.
+    final grid = find.byKey(const ValueKey('composer-attachment-action-grid'));
+    expect(grid, findsOneWidget);
+    for (final label in [
+      'Files',
+      'Server Files',
+      'Photos',
+      'Camera',
+      'Web Page',
+    ]) {
+      final tile = find.descendant(of: grid, matching: find.text(label));
+      expect(tile, findsOneWidget, reason: label);
+      expect(tester.getRect(tile).right, lessThanOrEqualTo(320), reason: label);
+    }
+    // Opened without the keyboard, the panel's button just closes it.
+    expect(find.bySemanticsLabel('Close'), findsOneWidget);
+    expect(find.bySemanticsLabel('Show Keyboard'), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Add Attachment'), findsOneWidget);
+
+    // Opened from the keyboard, it brings the keyboard back.
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Show Keyboard'), findsOneWidget);
+    handle.dispose();
+  });
 
   testWidgets('text-only direct models expose files but hide image actions', (
     tester,
@@ -814,9 +1176,11 @@ void main() {
     expect(sheet.onServerFileAttachment, isNull);
     expect(sheet.onImageAttachment, isNull);
     expect(sheet.onCameraCapture, isNull);
-    expect(find.text('File'), findsOneWidget);
-    expect(find.text('Photo'), findsNothing);
+    expect(find.text('Files'), findsOneWidget);
+    expect(find.text('Photos'), findsNothing);
     expect(find.text('Camera'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
   });
 
   testWidgets(
@@ -877,12 +1241,20 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(ComposerAttachmentKeyboard), findsOneWidget);
-      expect(find.text('File'), findsOneWidget);
-      expect(find.text('Photo'), findsNothing);
+      expect(find.text('Files'), findsOneWidget);
+      expect(find.text('Photos'), findsNothing);
       expect(find.text('Camera'), findsNothing);
       expect(find.text('Web Search'), findsOneWidget);
-      // Toggle rows mark the enabled state with a trailing checkmark.
-      expect(find.byIcon(Icons.check_rounded), findsNothing);
+      // Toggle rows show their state with a trailing switch.
+      bool webSearchSwitchOn() => tester
+          .widget<AdaptiveSwitch>(
+            find.descendant(
+              of: find.widgetWithText(ToggleTile, 'Web Search'),
+              matching: find.byType(AdaptiveSwitch),
+            ),
+          )
+          .value;
+      expect(webSearchSwitchOn(), isFalse);
       expect(
         tester.widget<TextField>(find.byType(TextField)).focusNode?.hasFocus,
         isTrue,
@@ -890,7 +1262,7 @@ void main() {
 
       await tester.tap(find.text('Web Search'));
       await tester.pump();
-      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      expect(webSearchSwitchOn(), isTrue);
 
       await tester.tap(find.byIcon(Icons.close));
       await tester.pumpAndSettle();
@@ -900,6 +1272,8 @@ void main() {
         tester.widget<TextField>(find.byType(TextField)).focusNode?.hasFocus,
         isTrue,
       );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 1));
     },
   );
 
@@ -941,6 +1315,8 @@ void main() {
       expect(directModelAcceptsImageInput(directModel, registry), isTrue);
       expect(find.byIcon(Icons.add), findsNothing);
       expect(find.byType(ComposerAttachmentKeyboard), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 1));
     },
   );
 
@@ -1227,13 +1603,14 @@ void main() {
     );
   });
 
-  testWidgets('iOS 26 native primary control ignores unrelated rebuilds', (
+  testWidgets('iOS 26 Send is a monochrome Flutter disc, not tinted glass', (
     tester,
   ) async {
     PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
     PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
     PlatformUiCapabilities.debugNativeIOS26Override = true;
     addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+    final sent = <String>[];
 
     await tester.pumpWidget(
       ProviderScope(
@@ -1241,7 +1618,7 @@ void main() {
         child: MaterialApp(
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(body: ModernChatInput(onSendMessage: (_) {})),
+          home: Scaffold(body: ModernChatInput(onSendMessage: sent.add)),
         ),
       ),
     );
@@ -1249,16 +1626,28 @@ void main() {
     await tester.enterText(find.byType(TextField), '/');
     await tester.pump();
 
-    Finder nativePrimary() => find.descendant(
-      of: find.byKey(const ValueKey<String>('primary-btn-send')),
-      matching: find.byType(AdaptiveButton),
+    final send = find.byKey(const ValueKey<String>('primary-btn-send'));
+    Finder disc() => find.descendant(
+      of: send,
+      matching: find.byType(ComposerProminentButton),
     );
+    // UIKit's prominent glass highlight took the system accent; the disc is
+    // drawn in Flutter, in the theme's monochrome primary.
+    expect(
+      find.descendant(of: send, matching: find.byType(AdaptiveButton)),
+      findsNothing,
+    );
+    final state = tester.state(disc());
+    check(tester.getSize(send)).equals(const Size.square(TouchTarget.minimum));
 
-    final nativeButton = tester.widget<AdaptiveButton>(nativePrimary());
-    await tester.enterText(find.byType(TextField), '/a');
+    // Unrelated rebuilds keep the same control.
+    await tester.enterText(find.byType(TextField), 'Hello there');
     await tester.pump();
+    expect(tester.state(disc()), same(state));
 
-    expect(tester.widget<AdaptiveButton>(nativePrimary()), same(nativeButton));
+    await tester.tap(send);
+    await tester.pump();
+    check(sent).deepEquals(['Hello there']);
   });
 
   testWidgets('pre-iOS 26 composer uses 24pt Cupertino add and close glyphs', (
@@ -1368,6 +1757,116 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a new placeholder re-lays out an empty composer', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    // Wide enough for "Ask Conduit" in the test font, which draws every
+    // character a full em wide.
+    tester.view.physicalSize = const Size(480, 800);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    // With the setting on, the chat's placeholder names its model: turning
+    // the setting on or off, or switching models, swaps it while the field
+    // stays empty and its width stays the same. Null is the setting off.
+    Future<void> show(String? placeholder) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [apiServiceProvider.overrideWithValue(null)],
+          child: MaterialApp(
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: ModernChatInput(
+                onSendMessage: (_) {},
+                placeholder: placeholder,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+    }
+
+    final compact = find.byKey(const ValueKey('compact-composer-shell'));
+    final expanded = find.byKey(const ValueKey('expanded-composer-shell'));
+
+    await show(null);
+    expect(compact, findsOneWidget);
+
+    // Turned on, for a model whose name wraps.
+    await show('Ask Conduit about a detailed multilingual question');
+    expect(compact, findsNothing);
+    expect(expanded, findsOneWidget);
+
+    // Another model, whose name fits.
+    await show('Ask Fox');
+    expect(compact, findsOneWidget);
+
+    await show('Ask Conduit about a detailed multilingual question');
+    expect(expanded, findsOneWidget);
+
+    // Turned off again.
+    await show(null);
+    expect(compact, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final placeholder in <String?>[null, 'Ask GPT-5 mini']) {
+    testWidgets('the expanded editor rests on the composer\'s placeholder '
+        '(${placeholder ?? 'setting off'})', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 800);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [apiServiceProvider.overrideWithValue(null)],
+          child: MaterialApp(
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: ModernChatInput(
+                onSendMessage: (_) {},
+                placeholder: placeholder,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // A long draft shows the expand button; the Flutter sheet opens.
+      await tester.enterText(
+        find.byType(EditableText),
+        'First line\nSecond line\nThird line\nFourth line',
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byKey(const ValueKey('composer-expand-button')));
+      await tester.pumpAndSettle();
+      final sheet = find.byType(ExpandedTextEditorSheet);
+      expect(sheet, findsOneWidget);
+
+      // Emptied, the editor rests on the composer's placeholder: "Ask
+      // Conduit" with the setting off, the model's name with it on.
+      final hint = placeholder ?? 'Ask Conduit';
+      final field = find.descendant(
+        of: sheet,
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(field, '');
+      await tester.pump();
+      expect(tester.widget<TextField>(field).decoration?.hintText, hint);
+      expect(
+        find.descendant(of: sheet, matching: find.text(hint)),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  }
 
   testWidgets('a visually wrapped second line expands the composer', (
     tester,
@@ -1595,6 +2094,99 @@ void main() {
     );
   });
 
+  testWidgets('Save as Note lives in the + panel while there is a draft, '
+      'as the Chats setting allows', (tester) async {
+    Widget input(bool showNotes) => ProviderScope(
+      overrides: [
+        apiServiceProvider.overrideWithValue(null),
+        notesFeatureEnabledProvider.overrideWith(
+          _EnabledNotesFeatureNotifier.new,
+        ),
+        appSettingsProvider.overrideWithValue(
+          AppSettings(showComposerNotesButton: showNotes),
+        ),
+      ],
+      child: MaterialApp(
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ModernChatInput(onSendMessage: (_) {}, onFileAttachment: _noop),
+        ),
+      ),
+    );
+    final row = find.byKey(const ValueKey('composer-save-draft-as-note'));
+
+    await tester.pumpWidget(input(true));
+    await tester.enterText(find.byType(TextField), 'Paper\nlantern');
+    await tester.pump();
+    await tester.pump();
+    // Send keeps the trailing slot to itself: no glyph beside it.
+    expect(find.byKey(const ValueKey('create-draft-note-button')), findsNothing);
+    expect(find.byIcon(Icons.note_add_outlined), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    expect(row, findsOneWidget);
+    expect(
+      find.descendant(of: row, matching: find.text('Save as Note')),
+      findsOneWidget,
+    );
+
+    // The setting turns the command off and leaves the draft alone.
+    await tester.pumpWidget(input(false));
+    await tester.pump();
+    expect(row, findsNothing);
+    expect(find.text('Paper\nlantern'), findsOneWidget);
+    expect(find.byKey(const ValueKey('primary-btn-send')), findsOneWidget);
+
+    await tester.pumpWidget(input(true));
+    await tester.pump();
+    expect(row, findsOneWidget);
+  });
+
+  test('the native panel offers Save as Note on every backend, only with a '
+      'draft', () {
+    final l10n = AppLocalizationsEn();
+    List<String> ids({
+      required bool hermes,
+      required bool direct,
+      required bool draftNote,
+    }) => buildIosKeyboardAttachmentActions(
+      l10n: l10n,
+      attachmentAvailability: const ComposerOverflowAttachmentAvailability(
+        file: true,
+        photo: true,
+        camera: true,
+      ),
+      hermesMode: hermes,
+      directMode: direct,
+      webSearchAvailable: false,
+      webSearchEnabled: false,
+      imageGenerationAvailable: false,
+      imageGenerationEnabled: false,
+      availableTools: const [],
+      selectedToolIds: const [],
+      availableFilters: const [],
+      selectedFilterIds: const [],
+      draftNoteAvailable: draftNote,
+    ).map((action) => action.id).toList();
+
+    for (final (hermes, direct) in [
+      (false, false),
+      (true, false),
+      (false, true),
+    ]) {
+      expect(
+        ids(hermes: hermes, direct: direct, draftNote: true),
+        contains(ComposerOverflowActionIds.saveDraftAsNote),
+      );
+      expect(
+        ids(hermes: hermes, direct: direct, draftNote: false),
+        isNot(contains(ComposerOverflowActionIds.saveDraftAsNote)),
+      );
+    }
+  });
+
   testWidgets('secondary composer actions use plain icon buttons', (
     tester,
   ) async {
@@ -1635,26 +2227,17 @@ void main() {
     await tester.pump();
     await tester.pump();
 
+    // While drafting, Send stands alone at the trailing edge; Save as Note
+    // is in the + panel.
     expect(
-      actionButton(find.byKey(const ValueKey('create-draft-note-button')))
+      find.byKey(const ValueKey('create-draft-note-button')),
+      findsNothing,
+    );
+    expect(
+      actionButton(find.byKey(const ValueKey('composer-overflow-button')))
           .style,
       AdaptiveButtonStyle.plain,
     );
-    final noteVisualRect = tester.getRect(
-      find.descendant(
-        of: find.byKey(const ValueKey('create-draft-note-button')),
-        matching: find.byType(AdaptiveButton),
-      ),
-    );
-    final noteGlyphRect = tester.getRect(find.byIcon(Icons.note_add_outlined));
-    final sendVisualRect = tester.getRect(
-      find.descendant(
-        of: find.byKey(const ValueKey('primary-btn-send')),
-        matching: find.byType(AdaptiveButton),
-      ),
-    );
-    expect(noteVisualRect.size, const Size.square(32));
-    expect(sendVisualRect.left - noteGlyphRect.right, 12);
   });
 
   testWidgets('composer controls use the standard icon extent', (tester) async {
@@ -1902,11 +2485,12 @@ final class _CountingUserSettingsApi extends ApiService {
 
   final WorkerManager _workerManager;
   int userSettingsCalls = 0;
+  Map<String, dynamic> settings = const <String, dynamic>{};
 
   @override
   Future<Map<String, dynamic>> getUserSettings({Object? authSnapshot}) async {
     userSettingsCalls++;
-    return const <String, dynamic>{};
+    return settings;
   }
 
   @override
@@ -1914,4 +2498,52 @@ final class _CountingUserSettingsApi extends ApiService {
     super.dispose();
     _workerManager.dispose();
   }
+}
+
+/// The server's tools: one of the server's own and one a Tether device
+/// offers, as Open WebUI 0.13.4 names them.
+final class _DeviceTools extends ToolsList {
+  @override
+  Future<List<Tool>> build() async => const <Tool>[
+    Tool(id: 'tide_lookup', name: 'Tide lookup'),
+    Tool(
+      id: 'server:tether:3f1c9a52-7d4e-4b8a-9c21-5e6f7a8b9c0d:garage_tools',
+      name: 'Studio Mac · Garage tools',
+    ),
+  ];
+}
+
+final class _FailingTools extends ToolsList {
+  @override
+  Future<List<Tool>> build() async => throw StateError('tools unreachable');
+}
+
+final class _LoadingTools extends ToolsList {
+  @override
+  Future<List<Tool>> build() => Completer<List<Tool>>().future;
+}
+
+/// The server's config, answered only once [config] completes.
+final class _HeldConfig extends BackendConfigNotifier {
+  _HeldConfig(this.config);
+
+  final Future<BackendConfig?> config;
+
+  @override
+  Future<BackendConfig?> build() => config;
+}
+
+/// Whether the account may use personal connections, as a test sets it;
+/// refused as a server that has not switched them on until then.
+final _accessProvider = NotifierProvider<_Access, PersonalConnectionsAccess>(
+  _Access.new,
+);
+
+final class _Access extends Notifier<PersonalConnectionsAccess> {
+  @override
+  PersonalConnectionsAccess build() => const PersonalConnectionsAccess.blocked(
+    PersonalConnectionsBlock.serverDisabled,
+  );
+
+  void set(PersonalConnectionsAccess access) => state = access;
 }

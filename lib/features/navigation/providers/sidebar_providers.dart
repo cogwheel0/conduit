@@ -1,12 +1,7 @@
 import 'package:riverpod/riverpod.dart';
 
-import 'package:conduit_core/providers/app_providers.dart';
-
-import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
-
-import '../../terminal/providers/terminal_providers.dart';
-
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
+import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
 import 'package:conduit_core/features/navigation/providers/sidebar_active_tab_provider.dart';
 
 import '../widgets/sidebar_tab_registry.dart';
@@ -22,16 +17,7 @@ export 'package:conduit_core/features/navigation/providers/sidebar_tablet_width_
 final sidebarNavigationSnapshotProvider = Provider<SidebarNavigationSnapshot>((
   ref,
 ) {
-  final hermesOnly = ref.watch(hermesOnlyModeProvider);
-  final hasOpenWebUi = ref.watch(openWebUiAccountAvailableProvider);
-  final availability = SidebarTabAvailability(
-    hermesOnly: hermesOnly,
-    hasOpenWebUi: hasOpenWebUi,
-    hermesEnabled: ref.watch(hermesEnabledProvider),
-    notesEnabled: ref.watch(notesFeatureEnabledProvider),
-    terminalEnabled: ref.watch(terminalTabVisibleProvider),
-    channelsEnabled: ref.watch(channelsFeatureEnabledProvider),
-  );
+  final availability = ref.watch(sidebarTabAvailabilityProvider);
   final tabs = visibleSidebarTabIds(availability);
   final persistedTab = ref.watch(sidebarActiveTabProvider);
   final legacyIndex = ref
@@ -46,4 +32,39 @@ final sidebarNavigationSnapshotProvider = Provider<SidebarNavigationSnapshot>((
       visibleTabs: tabs,
     ),
   );
+});
+
+/// Asks an overlay sidebar to close, for code with no context under the
+/// drawer, such as the Android assistant opening a new chat.
+final sidebarOverlayDismissRequestProvider =
+    NotifierProvider<SidebarOverlayDismissRequest, int>(
+      SidebarOverlayDismissRequest.new,
+    );
+
+class SidebarOverlayDismissRequest extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void request() => state++;
+}
+
+/// The backend history shown by the opt-in sidebar and its New Chat action.
+final sidebarHistoryTabProvider =
+    NotifierProvider<SidebarHistoryTab, SidebarTabId>(SidebarHistoryTab.new);
+
+class SidebarHistoryTab extends Notifier<SidebarTabId> {
+  @override
+  SidebarTabId build() => SidebarTabId.chats;
+
+  void select(SidebarTabId tab) => state = tab;
+}
+
+final sidebarSelectedHistoryTabProvider = Provider<SidebarTabId>((ref) {
+  final tabs = ref.watch(sidebarNavigationSnapshotProvider).tabs;
+  final selected = ref.watch(sidebarHistoryTabProvider);
+  return tabs.contains(selected)
+      ? selected
+      : tabs.firstWhere(
+          (tab) => tab == SidebarTabId.chats || tab == SidebarTabId.hermes,
+        );
 });
