@@ -393,6 +393,12 @@ public final class TranscriptModel {
 
   private func end(_ id: String, _ update: (inout Live) -> Void) {
     var answer = live[id] ?? Live()
+    // Out of step and not reset since: what its frames gave is not the
+    // answer, and the end's own text stands until the stored copy is read.
+    if awaitingReset.contains(id) {
+      answer.blocks = nil
+      answer.text = nil
+    }
     update(&answer)
     let first = !answer.ended
     answer.ended = true
@@ -472,7 +478,7 @@ public final class TranscriptModel {
 
   static func parts(_ answer: Live) -> [TranscriptRow.Part] {
     if let blocks = answer.blocks { return parts(blocks) }
-    return answer.text.map { [.markdown($0)] } ?? []
+    return (answer.finalText ?? answer.text).map { [.markdown($0)] } ?? []
   }
 
   static func parts(_ blocks: [MessageBlockDto]) -> [TranscriptRow.Part] {

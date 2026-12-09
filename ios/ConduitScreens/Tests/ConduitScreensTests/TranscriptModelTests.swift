@@ -254,6 +254,22 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(model.live["a1"]?.text, "Tides rise")
   }
 
+  /// An answer whose frames were lost still has its end's own text, should
+  /// the stored copy not be read.
+  func testAnAnswerThatEndsOutOfStepShowsItsEndsText() async {
+    let model = await started("chat-tide", [])
+    started("chat-tide", "a1")
+    append("chat-tide", "a1", 0, "Tides")
+    append("chat-tide", "a1", 40, " lost")
+    host.fail(Methods.ChatsGet.self, .internal)
+    send(
+      .turnCompleted(TurnCompleted(chatId: "chat-tide", messageId: "a1", text: "Tides rise twice a day.")),
+      "turn.completed")
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["a1"])
+    XCTAssertEqual(model.rows.last?.parts, [.markdown("Tides rise twice a day.")])
+  }
+
   /// The host sends `turn.started` again on each subscribe of a session
   /// that asked for new-only frames: an answer heard starting twice is one
   /// row, and keeps what it had.
