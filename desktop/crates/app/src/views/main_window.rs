@@ -51,7 +51,7 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::connection::Status;
 use crate::stores::layout::LayoutStore;
-use crate::stores::navigation::AreaItem;
+use crate::stores::navigation::{AreaItem, Selection};
 use crate::stores::session::Route;
 use crate::stores::settings::SettingsStore;
 use crate::views::approvals::ApprovalsView;
@@ -104,8 +104,8 @@ pub struct MainWindow {
     #[cfg(target_os = "macos")]
     pub side_pane: Entity<crate::views::side_pane::SidePane>,
     focus: FocusHandle,
-    /// The page drawn last.
-    page: Option<Page>,
+    /// The page drawn last, and what it showed.
+    page: Option<(Page, Selection)>,
     /// ☰, off the Mac (`menus::primary_menu`); the Mac has its menu bar.
     main_menu: Option<Entity<MainMenu>>,
     #[cfg(target_os = "macos")]
@@ -812,10 +812,13 @@ impl Render for MainWindow {
             (Page::Status, card)
         };
         // A field of the page that went (the server form's address, after
-        // Connect) would keep focus out of sight, and Tab would find no way
-        // into the new page: once that page is drawn, focus comes back to
-        // the window unless it already went somewhere on it.
-        if self.page.is_some_and(|p| p != page) {
+        // Connect; the composer, for another area's pane) would keep focus
+        // out of sight. Keys and actions would then start at no element
+        // under this one, past the window's own handlers, and Tab would
+        // find no way into the new page: once that page is drawn, focus
+        // comes back to the window unless it already went somewhere on it.
+        let shown = (page, self.stores.navigation.read(cx).selection().clone());
+        if self.page.as_ref().is_some_and(|p| *p != shown) {
             let root = self.focus.clone();
             window.on_next_frame(move |window, cx| {
                 if !root.contains_focused(window, cx) {
@@ -823,7 +826,7 @@ impl Render for MainWindow {
                 }
             });
         }
-        self.page = Some(page);
+        self.page = Some(shown);
         let banner = match status {
             Status::Reconnecting { .. } if !blocked => Some(reconnect_banner(
                 cx.l10n().desktop_core_reconnecting().into(),
@@ -2821,5 +2824,376 @@ mod chat_menu_tests {
             pane.update(vcx, |p, cx| p.leave_on_quit(cx)).is_none(),
             "quitting read the chat of a closed window"
         );
+    }
+
+    /// The main windows open now: the test's, and any the app opened (in
+    /// its root view, as `open_main` opens them).
+    fn main_windows(vcx: &mut VisualTestContext) -> usize {
+        vcx.cx.update(|cx| {
+            cx.windows()
+                .iter()
+                .filter(|w| {
+                    w.downcast::<MainWindow>().is_some()
+                        || w.downcast::<gpui_kit::base::Root>().is_some()
+                })
+                .count()
+        })
+    }
+
+    fn selection(stores: &Stores, vcx: &mut VisualTestContext) -> Selection {
+        stores
+            .navigation
+            .read_with(&vcx.cx, |n, _| n.selection().clone())
+    }
+
+    /// The window draws what changed, then the frame after it.
+    fn redraw(vcx: &mut VisualTestContext) {
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.simulate_next_frame(cx));
+        vcx.run_until_parked();
+    }
+
+    /// The main window with the app's handlers and keys, as the app runs
+    /// it, on a chat whose composer has the keyboard, with Scheduled Tasks
+    /// offered.
+    fn bench_on_a_chat<'a>(
+        daemon: &FakeDaemon,
+        cx: &'a mut TestAppContext,
+    ) -> (Stores, Entity<MainWindow>, &'a mut VisualTestContext) {
+        use conduit_protocol::{Capabilities, methods};
+        daemon.returns::<methods::AutomationsList>(Default::default());
+        let (stores, settings, view, vcx) = bench_with_settings(daemon, cx);
+        crate::install_main_for_test(stores.clone(), settings, view.clone(), vcx);
+        vcx.update(|_, cx| {
+            crate::register_actions(cx);
+            cx.bind_keys([
+                gpui_kit::KeyBinding::new("ctrl-n", NewChat, None),
+                gpui_kit::KeyBinding::new("ctrl-shift-n", NewTemporaryChat, None),
+                gpui_kit::KeyBinding::new("ctrl-k", OpenPalette, None),
+            ]);
+        });
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(Capabilities {
+                automations: true,
+                scheduled_tasks: true,
+                ..Default::default()
+            });
+            cx.notify();
+        });
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+        view.update_in(vcx, |m, window, cx| m.take_over(window, cx));
+        redraw(vcx);
+        (stores, view, vcx)
+    }
+
+    /// The composer had the keyboard and the Scheduled Tasks row was
+    /// clicked (a row takes no focus).
+    fn to_scheduled_tasks(view: &Entity<MainWindow>, vcx: &mut VisualTestContext) {
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.activate_top(TopRow::ScheduledTasks, window, cx)
+        });
+        redraw(vcx);
+    }
+
+    /// How a command reached the window: as its row or menu item sends it,
+    /// or by its key.
+    #[derive(Clone, Copy, Debug)]
+    enum Sent {
+        Row,
+        Key,
+    }
+
+    /// New Chat, New Temporary Chat and the palette, sent as a row or a
+    /// menu item sends them (from the focus) and by their keys.
+    fn send(
+        command: &dyn Action,
+        sent: Sent,
+        view: &Entity<MainWindow>,
+        vcx: &mut VisualTestContext,
+    ) {
+        match sent {
+            Sent::Row if command.partial_eq(&NewChat) => {
+                let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+                sidebar.update_in(vcx, |s, window, cx| {
+                    s.activate_top(TopRow::NewChat, window, cx)
+                });
+            }
+            Sent::Row => {
+                let command = command.boxed_clone();
+                vcx.update(|window, cx| window.dispatch_action(command, cx));
+            }
+            Sent::Key if command.partial_eq(&NewChat) => vcx.simulate_keystrokes("ctrl-n"),
+            Sent::Key if command.partial_eq(&NewTemporaryChat) => {
+                vcx.simulate_keystrokes("ctrl-shift-n")
+            }
+            Sent::Key => vcx.simulate_keystrokes("ctrl-k"),
+        }
+        vcx.run_until_parked();
+    }
+
+    /// What the command did, read off the main window: the chat it shows,
+    /// and whether the palette is up.
+    fn acted(
+        command: &dyn Action,
+        stores: &Stores,
+        view: &Entity<MainWindow>,
+        vcx: &mut VisualTestContext,
+    ) -> bool {
+        if command.partial_eq(&OpenPalette) {
+            let palette = view.read_with(vcx, |v, _| v.palette.clone());
+            let open = palette.read_with(vcx, |p, cx| p.is_open(cx));
+            if open {
+                view.update_in(vcx, |m, window, cx| m.toggle_palette(window, cx));
+                vcx.run_until_parked();
+            }
+            return open;
+        }
+        let temporary = command.partial_eq(&NewTemporaryChat);
+        selection(stores, vcx) == Selection::New { temporary }
+    }
+
+    fn commands() -> [Box<dyn Action>; 3] {
+        [
+            Box::new(NewChat),
+            Box::new(NewTemporaryChat),
+            Box::new(OpenPalette),
+        ]
+    }
+
+    /// F1 of 0.2.1's release check: with Scheduled Tasks showing, New Chat
+    /// (its row, Ctrl+N) opened a second main window. The composer that had
+    /// the keyboard went with the chat, so the command started at no element
+    /// of the window and reached the app's handler, which took the window,
+    /// busy with that very command, for closed. Each command stays in the
+    /// one main window and does what it says there.
+    #[gpui_kit::test]
+    fn new_chat_on_the_scheduled_tasks_page_stays_in_the_main_window(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        for command in commands() {
+            for sent in [Sent::Row, Sent::Key] {
+                stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+                vcx.run_until_parked();
+                view.update_in(vcx, |m, window, cx| m.take_over(window, cx));
+                redraw(vcx);
+                to_scheduled_tasks(&view, vcx);
+                send(command.as_ref(), sent, &view, vcx);
+                let case = format!("{} by {sent:?}", command.name());
+                assert_eq!(main_windows(vcx), 1, "{case}: another main window opened");
+                assert!(
+                    acted(command.as_ref(), &stores, &view, vcx),
+                    "{case}: the main window did nothing"
+                );
+            }
+        }
+    }
+
+    /// The page that went took the keyboard with it: once the new page is
+    /// drawn, the window has it, so its own keys and commands answer.
+    #[gpui_kit::test]
+    fn the_keyboard_stays_in_the_window_when_its_page_goes(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (_, view, vcx) = bench_on_a_chat(&daemon, cx);
+        to_scheduled_tasks(&view, vcx);
+        assert!(
+            view.update_in(vcx, |m, window, cx| m.focus.contains_focused(window, cx)),
+            "the keyboard stayed with the chat's composer, no longer drawn"
+        );
+    }
+
+    /// Focus nowhere in the main window (on nothing it draws, as after a
+    /// native menu), the commands still reach it: from inside its own update
+    /// it is busy, not closed, and the command runs once that update ends.
+    #[gpui_kit::test]
+    fn commands_from_outside_the_windows_handlers_stay_in_the_main_window(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        for command in commands() {
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            let _outside = focus_outside(vcx);
+            send(command.as_ref(), Sent::Row, &view, vcx);
+            let case = command.name();
+            assert_eq!(main_windows(vcx), 1, "{case}: another main window opened");
+            assert!(
+                acted(command.as_ref(), &stores, &view, vcx),
+                "{case}: the main window did nothing"
+            );
+        }
+    }
+
+    /// Focus on an element the window doesn't draw: commands sent from it
+    /// start at none of the window's handlers.
+    fn focus_outside(vcx: &mut VisualTestContext) -> gpui_kit::FocusHandle {
+        vcx.update(|window, cx| {
+            let outside = cx.focus_handle();
+            window.focus(&outside, cx);
+            outside
+        })
+    }
+
+    /// The app's handlers for the menus' commands, when focus is outside
+    /// the main window's own: sent from inside the main window, they did
+    /// nothing at all. Each now acts.
+    #[gpui_kit::test]
+    fn the_menus_commands_from_outside_the_windows_handlers_act(cx: &mut TestAppContext) {
+        use crate::views::hermes_sessions::{HermesCommand, HermesMenu};
+        use crate::views::notes::{NoteCommand, NoteMenu};
+        use crate::views::sidebar::{
+            ActOnSelected, ChatCommand, FolderCommand, FolderMenu, MoveSelected,
+        };
+        use conduit_protocol::BulkChatAction;
+        let daemon = chats();
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        let layout = view.read_with(vcx, |v, _| v.layout.clone());
+        let choosing =
+            |vcx: &mut VisualTestContext| sidebar.read_with(vcx, |s, _| s.has_selection());
+        let select = |vcx: &mut VisualTestContext| {
+            sidebar.update_in(vcx, |s, window, cx| {
+                s.run("chat-a", ChatCommand::Select, window, cx)
+            });
+            vcx.run_until_parked();
+        };
+        let run = |action: Box<dyn Action>, vcx: &mut VisualTestContext| {
+            let _outside = focus_outside(vcx);
+            vcx.update(|window, cx| window.dispatch_action(action, cx));
+            vcx.run_until_parked();
+        };
+
+        run(
+            Box::new(ChatMenu {
+                chat_id: "chat-a".into(),
+                command: ChatCommand::Select,
+            }),
+            vcx,
+        );
+        assert!(choosing(vcx), "ChatMenu: Select chose nothing");
+
+        run(
+            Box::new(ActOnSelected {
+                action: BulkChatAction::Archive,
+            }),
+            vcx,
+        );
+        assert!(
+            !choosing(vcx),
+            "ActOnSelected: the chosen chats were left as they were"
+        );
+
+        select(vcx);
+        run(
+            Box::new(MoveSelected {
+                folder_id: Some("recipes".into()),
+            }),
+            vcx,
+        );
+        assert!(
+            !choosing(vcx),
+            "MoveSelected: the chosen chats were left as they were"
+        );
+
+        run(
+            Box::new(FolderMenu {
+                folder_id: "recipes".into(),
+                command: FolderCommand::NewChat,
+            }),
+            vcx,
+        );
+        assert_eq!(
+            selection(&stores, vcx),
+            Selection::New { temporary: false },
+            "FolderMenu: no new chat"
+        );
+
+        run(
+            Box::new(NoteMenu {
+                note_id: "note-1".into(),
+                command: NoteCommand::Open,
+            }),
+            vcx,
+        );
+        assert_eq!(
+            selection(&stores, vcx),
+            Selection::Area(AreaItem::Note("note-1".into())),
+            "NoteMenu: the note didn't open"
+        );
+
+        // Rename shows the sidebar first, to rename the row in.
+        layout.update(&mut vcx.cx, |l, cx| l.toggle_sidebar(cx));
+        run(
+            Box::new(HermesMenu {
+                session_id: "session-1".into(),
+                command: HermesCommand::Rename,
+            }),
+            vcx,
+        );
+        assert!(
+            layout.read_with(&vcx.cx, |l, _| l.state.sidebar_visible),
+            "HermesMenu: Rename left the sidebar hidden"
+        );
+        assert_eq!(main_windows(vcx), 1);
+    }
+
+    /// A window that answers none of these commands itself, as Settings.
+    struct Plain(gpui_kit::FocusHandle);
+
+    impl Render for Plain {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().track_focus(&self.0).size_full()
+        }
+    }
+
+    fn plain_window(vcx: &mut VisualTestContext) -> gpui_kit::WindowHandle<Plain> {
+        vcx.cx.update(|cx| {
+            cx.open_window(Default::default(), |window, cx| {
+                cx.new(|cx| {
+                    let focus = cx.focus_handle();
+                    window.focus(&focus, cx);
+                    Plain(focus)
+                })
+            })
+            .unwrap()
+        })
+    }
+
+    fn new_chat_from(plain: gpui_kit::WindowHandle<Plain>, vcx: &mut VisualTestContext) {
+        vcx.cx.update(|cx| {
+            plain
+                .update(cx, |_, window, cx| {
+                    window.dispatch_action(Box::new(NewChat), cx)
+                })
+                .unwrap()
+        });
+        vcx.run_until_parked();
+    }
+
+    /// New Chat from Settings: the main window starts it, and one is
+    /// opened only when there is none (closed, not to the menu bar).
+    #[gpui_kit::test]
+    fn new_chat_from_settings_uses_the_one_main_window(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, _view, vcx) = bench_on_a_chat(&daemon, cx);
+        let plain = plain_window(vcx);
+        new_chat_from(plain, vcx);
+        assert_eq!(main_windows(vcx), 1, "with the main window open");
+        assert_eq!(selection(&stores, vcx), Selection::New { temporary: false });
+
+        stores
+            .navigation
+            .update(&mut vcx.cx, |n, cx| n.open("chat-a", cx));
+        let main = vcx.window_handle();
+        vcx.cx.update(|cx| {
+            main.update(cx, |_, window, _| window.remove_window())
+                .unwrap()
+        });
+        vcx.cx.run_until_parked();
+        assert_eq!(main_windows(vcx), 0);
+        new_chat_from(plain, vcx);
+        assert_eq!(main_windows(vcx), 1, "with the main window closed");
+        assert_eq!(selection(&stores, vcx), Selection::New { temporary: false });
     }
 }
