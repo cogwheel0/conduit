@@ -1405,10 +1405,7 @@ impl RenderOnce for SidebarFrame {
                         div()
                             .id("account-switcher")
                             .role(Role::ComboBox)
-                            .aria_label(SharedString::from(format!(
-                                "{}, {}",
-                                account.name, account.server
-                            )))
+                            .aria_label(SharedString::from(account.accessible_name()))
                             .aria_description(role.clone())
                             .flex_1()
                             .min_w_0()
