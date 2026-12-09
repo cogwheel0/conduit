@@ -760,18 +760,24 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('stops reading the room while it is out of sight', (
-      tester,
-    ) async {
+    testWidgets('stops reading the room while it is out of sight, and is '
+        'not the room showing meanwhile', (tester) async {
       final inView = ValueNotifier(true);
       addTearDown(inView.dispose);
       await pumpRoom(tester, liveView(), inView: inView);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(HermesRoomPage)),
+      );
+      String? showing() => container.read(hermesOpenRoomProvider);
+      check(showing()).equals('standup');
       await tester.pump(kHermesRoomPollInterval);
       final seen = room.refreshes;
       check(seen).isGreaterThan(0);
 
       inView.value = false;
       await tester.pump();
+      await tester.pump();
+      check(showing()).isNull();
       final hidden = room.refreshes;
       await tester.pump(kHermesRoomPollInterval * 5);
       check(room.refreshes).equals(hidden);
@@ -780,6 +786,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       check(room.refreshes).isGreaterThan(hidden);
+      check(showing()).equals('standup');
 
       await unmount(tester);
     });

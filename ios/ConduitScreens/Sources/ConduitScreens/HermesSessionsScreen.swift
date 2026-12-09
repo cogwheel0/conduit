@@ -267,14 +267,14 @@
       return line
     }
 
-    /// Sessions and bots open, Scheduled Agents opens its sheet, and the
-    /// Bots and Archived headers open and close; the other rows take no tap
+    /// Sessions, bots and rooms open, Scheduled Agents opens its sheet, and
+    /// the Bots, Rooms and Archived headers open and close; the other rows take no tap
     /// (their buttons do). A row refused the highlight is never selected
     /// either.
     private func takesTap(_ indexPath: IndexPath) -> Bool {
       guard let id = dataSource.itemIdentifier(for: indexPath) else { return false }
       switch model.row(id) {
-      case .session?, .bot?, .scheduledAgents?, .header(_, _, _?)?: return true
+      case .session?, .bot?, .room?, .scheduledAgents?, .header(_, _, _?, _)?: return true
       default: return false
       }
     }
@@ -294,9 +294,11 @@
       switch model.row(id) {
       case .session(let line)?: Task { await model.open(line.session.id) }
       case .bot(let line)?: Task { await model.openBot(line.bot.name) }
+      case .room(let line)?: Task { await model.openRoom(line.room.id) }
       case .scheduledAgents?: Task { await model.openScheduledAgents() }
-      case .header(.bots, _, _?)?: model.toggleBots()
-      case .header(_, _, _?)?: model.toggleArchived()
+      case .header(.bots, _, _?, _)?: model.toggleBots()
+      case .header(.rooms, _, _?, _)?: model.toggleRooms()
+      case .header(_, _, _?, _)?: model.toggleArchived()
       default: break
       }
     }
@@ -344,12 +346,22 @@
     private let line = UIStackView()
     private let glyph = UIImageView(image: UIImage(systemName: "chevron.down"))
     private let face = HermesBotFaceView()
+    private let roomFaces = HermesRoomFacesView()
     private let title = UILabel()
+    /// A room's "N bots · time", under its name.
+    private let subtitle = UILabel()
+    private let texts = UIStackView()
     private let count = UILabel()
     private let pin = UIImageView(image: UIImage(systemName: "pin.fill"))
+    /// A room's unread mark, as the chat list draws it.
+    private let dot = UIView()
     private let spinner = UIActivityIndicatorView(style: .medium)
-    /// Show (scheduled runs) and Retry (archived sessions).
+    /// Show (scheduled runs) and Retry (archived sessions, the sessions).
     private let button = UIButton(configuration: .tinted())
+    /// The Rooms header's "+", laid over its trailing end as the chat list
+    /// lays New Folder, and the header's own element for VoiceOver beside it.
+    private let add = UIButton(configuration: .plain())
+    private lazy var headerElement = ActivatingElement(accessibilityContainer: self)
 
     private var lineLeading: NSLayoutConstraint!
     private var lineTrailing: NSLayoutConstraint!
@@ -371,6 +383,16 @@
       glyph.contentMode = .center
       title.adjustsFontForContentSizeCategory = true
       title.lineBreakMode = .byTruncatingTail
+      subtitle.adjustsFontForContentSizeCategory = true
+      subtitle.lineBreakMode = .byTruncatingTail
+      subtitle.font = Self.font(15, .regular, .subheadline)
+      texts.axis = .vertical
+      texts.spacing = 2
+      texts.addArrangedSubview(title)
+      texts.addArrangedSubview(subtitle)
+      texts.setContentHuggingPriority(.defaultLow, for: .horizontal)
+      texts.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      dot.layer.cornerRadius = SidebarMetrics.dot / 2
       count.adjustsFontForContentSizeCategory = true
       button.configuration?.buttonSize = .small
       for mark in [count, pin, spinner, button] as [UIView] {
@@ -383,13 +405,22 @@
           switch self.row {
           case .hiddenRuns?: Task { await model.showScheduledRuns() }
           case .archivedFailed?: model.retryArchived()
+          case .sessionsFailed?: model.retry()
           default: break
           }
         }, for: .primaryActionTriggered)
+      add.translatesAutoresizingMaskIntoConstraints = false
+      add.isHidden = true
+      add.addAction(
+        UIAction { [weak self] _ in
+          guard let model = self?.model else { return }
+          Task { await model.newRoom() }
+        }, for: .primaryActionTriggered)
+      contentView.addSubview(add)
       line.axis = .horizontal
       line.alignment = .center
       line.spacing = SidebarMetrics.gap
-      for view in [glyph, face, title, count, pin, spinner, button] as [UIView] {
+      for view in [glyph, face, roomFaces, texts, count, pin, dot, spinner, button] as [UIView] {
         line.addArrangedSubview(view)
       }
       lineLeading = line.leadingAnchor.constraint(equalTo: contentView.leadingAnchor)
@@ -411,7 +442,34 @@
         contentView.bottomAnchor.constraint(
           equalTo: highlight.bottomAnchor, constant: SidebarMetrics.rowGap),
         lineLeading, lineTrailing, lineTop, lineBottom, leastHeight, centred, glyphWidth,
+        contentView.trailingAnchor.constraint(
+          equalTo: add.trailingAnchor, constant: SidebarMetrics.contentInset),
+        add.widthAnchor.constraint(equalToConstant: SidebarMetrics.button),
+        add.topAnchor.constraint(equalTo: contentView.topAnchor),
+        add.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
       ])
+      // Below required, so the stack view can fold a hidden dot to nothing.
+      let dotSizes = [
+        dot.widthAnchor.constraint(equalToConstant: SidebarMetrics.dot),
+        dot.heightAnchor.constraint(equalToConstant: SidebarMetrics.dot),
+      ]
+      for size in dotSizes { size.priority = .init(999) }
+      NSLayoutConstraint.activate(dotSizes)
+    }
+
+    /// The header's element for VoiceOver covers it but for its "+".
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      guard !add.isHidden else { return }
+      let button = add.convert(add.bounds, to: self)
+      var frame = bounds
+      if effectiveUserInterfaceLayoutDirection == .rightToLeft {
+        frame.origin.x = button.maxX
+        frame.size.width = bounds.width - button.maxX
+      } else {
+        frame.size.width = button.minX
+      }
+      headerElement.accessibilityFrameInContainerSpace = frame
     }
 
     @available(*, unavailable)
@@ -487,10 +545,13 @@
     // swiftlint:disable:next function_body_length
     private func configure(first: Bool, turning previous: HermesListRow?) {
       guard let row, let colors else { return }
-      for view in [glyph, face, count, pin, spinner, button] as [UIView] { view.isHidden = true }
+      for view in [glyph, face, roomFaces, subtitle, count, pin, dot, spinner, button, add] as [UIView] {
+        view.isHidden = true
+      }
       spinner.stopAnimating()
       glyph.transform = .identity
       title.isHidden = false
+      texts.isHidden = false
       title.textAlignment = .natural
       title.numberOfLines = 1
       title.textColor = colors.foreground
@@ -539,7 +600,9 @@
         // while it opens. No menu: Flutter's row has none.
         selectedRow = botLine.selected
         face.isHidden = false
-        face.show(botLine, picture: model?.picture(botLine.bot.name))
+        face.show(
+          HermesFace(shape: botLine.face, color: botLine.color),
+          picture: model?.picture(botLine.bot.name))
         line.setCustomSpacing(HermesBotFaceView.gap, after: face)
         title.text = botLine.title
         title.font = Self.font(
@@ -553,7 +616,39 @@
         accessibilityLabel = botLine.title
         if selectedRow { accessibilityTraits.insert(.selected) }
 
-      case .header(let kind, let total, let open):
+      case .room(let roomLine):
+        // As Flutter's `HermesRoomTile`: the faces, its name over "N bots ·
+        // time"; and the Mac's marks at the trailing end, the spinner while
+        // its bots work, else the unread dot (the chat list's), with the
+        // name in the stronger weight. No menu: Flutter's row has none.
+        selectedRow = roomLine.selected
+        roomFaces.isHidden = false
+        roomFaces.show(roomLine.faces) { [weak model] in model?.picture($0) }
+        line.setCustomSpacing(HermesBotFaceView.gap, after: roomFaces)
+        title.text = roomLine.title
+        title.font = Self.font(
+          SidebarMetrics.titleSize, roomLine.selected || roomLine.unread ? .semibold : .regular, .body)
+        subtitle.isHidden = false
+        subtitle.text = Self.roomSubtitle(roomLine.room, strings: strings)
+        subtitle.textColor = colors.secondary
+        padding = SidebarMetrics.rowGap + 4
+        if roomLine.working {
+          spinner.isHidden = false
+          spinner.color = colors.primary
+          spinner.startAnimating()
+        } else if roomLine.unread {
+          dot.isHidden = false
+          dot.backgroundColor = colors.foreground
+        }
+        var spoken = [subtitle.text ?? ""]
+        if roomLine.unread { spoken.append(strings.chatUnreadState) }
+        if roomLine.needsYou { spoken.append(strings.hermesRoomNeedsYou) }
+        if roomLine.working { spoken.append(strings.hermesRoomWorking) }
+        accessibilityLabel = roomLine.title
+        accessibilityValue = spoken.joined(separator: ", ")
+        if selectedRow { accessibilityTraits.insert(.selected) }
+
+      case .header(let kind, let total, let open, let adds):
         isHeader = true
         highlight.isHidden = true
         leading = SidebarMetrics.headerInset
@@ -593,7 +688,7 @@
           let closed = CGAffineTransform(
             rotationAngle: effectiveUserInterfaceLayoutDirection == .rightToLeft ? .pi / 2 : -.pi / 2)
           let turned: CGAffineTransform = open ? .identity : closed
-          if case .header(kind, _, let wasOpen?)? = previous, wasOpen != open,
+          if case .header(kind, _, let wasOpen?, _)? = previous, wasOpen != open,
             !UIAccessibility.isReduceMotionEnabled
           {
             glyph.transform = open ? closed : .identity
@@ -610,6 +705,10 @@
             accessibilityValue = open ? strings.chatListSectionExpanded : strings.chatListSectionCollapsed
           }
         }
+        if adds {
+          trailing = SidebarMetrics.gap + SidebarMetrics.button + SidebarMetrics.contentInset
+          showAdd(colors: colors)
+        }
 
       case .hiddenRuns(let total):
         note(strings.hermesScheduledRunsHidden(count: total), color: colors.secondary)
@@ -618,6 +717,14 @@
         leading = SidebarMetrics.headerInset
         trailing = SidebarMetrics.headerInset
         withButton(strings.hermesShowScheduledRunsAction)
+
+      case .sessionsFailed:
+        note(strings.hermesConversationsLoadError, color: colors.secondary)
+        padding = 12
+        least = 0
+        leading = SidebarMetrics.headerInset
+        trailing = SidebarMetrics.headerInset
+        withButton(strings.retry)
 
       case .archivedFailed:
         note(strings.hermesArchivedLoadError, color: colors.destructive)
@@ -651,6 +758,7 @@
         highlight.isHidden = true
         if state == .searching {
           title.isHidden = true
+          texts.isHidden = true
           spinner.isHidden = false
           spinner.color = colors.primary
           spinner.startAnimating()
@@ -691,6 +799,51 @@
       accessibilityTraits = .staticText
     }
 
+    /// "+" at the Rooms header's trailing end, as the chat list draws New
+    /// Folder on the Folders header. The header is then two elements for
+    /// VoiceOver: itself, which opens and closes, and New Room.
+    private func showAdd(colors: ChatListColors) {
+      add.isHidden = false
+      var button = UIButton.Configuration.plain()
+      button.image = UIImage(systemName: "plus")
+      button.preferredSymbolConfigurationForImage = .init(pointSize: SidebarMetrics.newFolderSymbol)
+      button.baseForegroundColor = colors.secondary
+      button.contentInsets = NSDirectionalEdgeInsets(
+        top: lineTop.constant - SidebarMetrics.headerBottom, leading: 0, bottom: 0, trailing: 0)
+      add.configuration = button
+      add.accessibilityLabel = strings.hermesRoomNew
+      headerElement.accessibilityLabel = accessibilityLabel
+      headerElement.accessibilityTraits = accessibilityTraits
+      headerElement.accessibilityValue = accessibilityValue
+      if #available(iOS 18, *) {
+        headerElement.accessibilityExpandedStatus = accessibilityExpandedStatus
+      }
+      headerElement.onActivate = { [weak self] in self?.model?.toggleRooms() }
+      isAccessibilityElement = false
+      accessibilityElements = [headerElement, add]
+      setNeedsLayout()
+    }
+
+    /// A room's "N bots · time": when it was last active by the core's rule
+    /// (`hermesRoomActivity`), in the app's language.
+    static func roomSubtitle(_ room: HermesRoomDto, strings: ConduitStrings, now: Date = Date())
+      -> String
+    {
+      var parts = [strings.hermesRoomBotCount(count: room.members.count)]
+      if let ms = room.updatedAtMs {
+        let at = Date(timeIntervalSince1970: Double(ms) / 1000)
+        let locale = Locale(identifier: strings.localization)
+        let style: Date.FormatStyle =
+          switch hermesRoomActivity(at, now: now) {
+          case .time: Date.FormatStyle(date: .omitted, time: .shortened, locale: locale)
+          case .weekday: Date.FormatStyle(locale: locale).weekday(.abbreviated)
+          case .date: Date.FormatStyle(locale: locale).month(.abbreviated).day()
+          }
+        parts.append(at.formatted(style))
+      }
+      return parts.joined(separator: " · ")
+    }
+
     /// The note and its button, each its own element for VoiceOver.
     private func withButton(_ label: String) {
       button.isHidden = false
@@ -703,6 +856,7 @@
     private func sectionTitle(_ kind: HermesListSection.Kind) -> String {
       switch kind {
       case .bots: strings.hermesBotsTitle
+      case .rooms: strings.hermesRoomsTitle
       case .pinned: strings.pinned
       case .archived: strings.archived
       default: strings.hermesConversationsTitle
@@ -711,59 +865,64 @@
   }
 
   /// A bot's face, as Flutter's `HermesBotAvatar` draws it in a sidebar row:
-  /// 32 pt, whatever the text size, its picture with 6 pt corners when it
-  /// has one, else its shape in its colour with two eyes. Drawn for the eye
-  /// only: the row speaks for it.
+  /// `side` points, whatever the text size, its picture with 6 pt corners
+  /// when it has one, else its shape in its colour with two eyes. Drawn for
+  /// the eye only: the row speaks for it.
   final class HermesBotFaceView: UIView {
     static let side: CGFloat = 32
     /// Between the face and the title (`Spacing.md`).
     static let gap: CGFloat = 16
 
+    let side: CGFloat
     private let body = CAShapeLayer()
     private let eyes = CAShapeLayer()
     private let shines = CAShapeLayer()
     private let picture = UIImageView()
     private var drawn: (HermesBotFaceShape, UInt32)?
 
-    override init(frame: CGRect) {
-      super.init(frame: frame)
+    /// A face for a row's stack, sized by its constraints; `placed`, one
+    /// whose frame its container sets.
+    init(side: CGFloat = HermesBotFaceView.side, placed: Bool = false) {
+      self.side = side
+      super.init(frame: CGRect(x: 0, y: 0, width: side, height: side))
       for shape in [body, eyes, shines] { layer.addSublayer(shape) }
       picture.contentMode = .scaleAspectFill
       picture.clipsToBounds = true
       picture.layer.cornerRadius = 6
       picture.layer.cornerCurve = .continuous
-      picture.frame = CGRect(x: 0, y: 0, width: Self.side, height: Self.side)
+      picture.frame = CGRect(x: 0, y: 0, width: side, height: side)
       addSubview(picture)
       isAccessibilityElement = false
+      guard !placed else { return }
       setContentHuggingPriority(.required, for: .horizontal)
       setContentCompressionResistancePriority(.required, for: .horizontal)
       // Below required: hidden in a row's stack (a session's row, a
       // header), the stack holds its width at zero.
-      let width = widthAnchor.constraint(equalToConstant: Self.side)
+      let width = widthAnchor.constraint(equalToConstant: side)
       width.priority = .init(999)
       NSLayoutConstraint.activate([
         width,
-        heightAnchor.constraint(equalToConstant: Self.side),
+        heightAnchor.constraint(equalToConstant: side),
       ])
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func show(_ line: HermesBotLine, picture image: CGImage?) {
+    func show(_ face: HermesFace, picture image: CGImage?) {
       picture.isHidden = image == nil
       for shape in [body, eyes, shines] { shape.isHidden = image != nil }
       picture.image = image.map { UIImage(cgImage: $0) }
       guard image == nil else { return }
-      let face = (line.face, line.color)
-      guard drawn.map({ $0 != face }) ?? true else { return }
-      drawn = face
-      body.path = hermesBotFaceBody(line.face, size: Self.side)
-      let (eyePaths, shinePaths) = hermesBotFaceEyes(line.face, size: Self.side)
+      let drawing = (face.shape, face.color)
+      guard drawn.map({ $0 != drawing }) ?? true else { return }
+      drawn = drawing
+      body.path = hermesBotFaceBody(face.shape, size: side)
+      let (eyePaths, shinePaths) = hermesBotFaceEyes(face.shape, size: side)
       eyes.path = eyePaths
       shines.path = shinePaths
-      let dark = hermesBotFaceIsDark(line.color)
-      body.fillColor = Self.color(line.color, alpha: 1)
+      let dark = hermesBotFaceIsDark(face.color)
+      body.fillColor = Self.color(face.color, alpha: 1)
       eyes.fillColor = dark ? Self.color(0xe8dcc3, alpha: 1) : Self.color(0, alpha: 0xd9 / 255)
       shines.fillColor =
         dark ? Self.color(0, alpha: 0x99 / 255) : Self.color(0xffffff, alpha: 0xd9 / 255)
@@ -775,6 +934,52 @@
       CGColor(
         srgbRed: CGFloat((rgb >> 16) & 0xff) / 255, green: CGFloat((rgb >> 8) & 0xff) / 255,
         blue: CGFloat(rgb & 0xff) / 255, alpha: alpha)
+    }
+  }
+
+  /// A room's picture, as Flutter's `HermesRoomAvatarStack` draws it: up to
+  /// three of its bots' faces overlapping in a 32 pt square, whatever the
+  /// text size. Drawn for the eye only: the row speaks for it.
+  final class HermesRoomFacesView: UIView {
+    static let side = HermesBotFaceView.side
+    private var faces: [HermesBotFaceView] = []
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      isAccessibilityElement = false
+      setContentHuggingPriority(.required, for: .horizontal)
+      setContentCompressionResistancePriority(.required, for: .horizontal)
+      // Below required: hidden in a row's stack, the stack holds its width
+      // at zero.
+      let width = widthAnchor.constraint(equalToConstant: Self.side)
+      width.priority = .init(999)
+      NSLayoutConstraint.activate([width, heightAnchor.constraint(equalToConstant: Self.side)])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    func show(_ shown: [HermesFace], picture: (String) -> CGImage?) {
+      let whole = Self.side
+      // One fills the square; two take two thirds each, corner to corner;
+      // three a little over half, one above two.
+      let side = shown.count < 2 ? whole : whole * (shown.count == 2 ? 0.66 : 0.56)
+      if faces.count != shown.count || faces.first?.side != side {
+        faces.forEach { $0.removeFromSuperview() }
+        faces = shown.map { _ in HermesBotFaceView(side: side, placed: true) }
+        faces.forEach(addSubview)
+      }
+      let far = whole - side
+      let origins: [CGPoint] =
+        switch shown.count {
+        case 2: [.zero, CGPoint(x: far, y: far)]
+        case 3: [CGPoint(x: far / 2, y: 0), CGPoint(x: 0, y: far), CGPoint(x: far, y: far)]
+        default: [.zero]
+        }
+      for (index, face) in shown.enumerated() {
+        faces[index].frame = CGRect(origin: origins[index], size: CGSize(width: side, height: side))
+        faces[index].show(face, picture: face.picture.flatMap(picture))
+      }
     }
   }
 

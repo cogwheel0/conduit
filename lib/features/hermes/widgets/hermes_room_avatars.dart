@@ -1,22 +1,12 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:conduit_core/features/hermes/models/hermes_bot_face.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
 
 import 'hermes_bot_avatar.dart';
-
-/// Shape colors for a member that is not a Bot Mode bot of this
-/// connection, picked by its profile so it keeps one color.
-const _fallbackColors = [
-  '#8b5cf6',
-  '#0ea5e9',
-  '#f97316',
-  '#10b981',
-  '#ec4899',
-  '#eab308',
-];
 
 /// One room member's face: its Bot Mode avatar when the roster has it,
 /// else a shape face in a color of its own.
@@ -39,17 +29,12 @@ class HermesRoomMemberAvatar extends ConsumerWidget {
     final bots = ref.watch(hermesBotsProvider).asData?.value;
     final bot = hermesRoomMemberBot(bots, member.profile);
     if (bot == null) {
-      final color =
-          _fallbackColors[member.profile.codeUnits.fold<int>(
-                0,
-                (sum, unit) => sum + unit,
-              ) %
-              _fallbackColors.length];
+      final rgb = hermesRoomMemberFaceColor(member.profile);
       return HermesBotAvatar(
         size: size,
         label: member.name,
         shape: 'squircle',
-        color: color,
+        color: '#${rgb.toRadixString(16).padLeft(6, '0')}',
         active: active,
       );
     }
