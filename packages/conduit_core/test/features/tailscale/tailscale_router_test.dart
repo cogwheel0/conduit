@@ -210,6 +210,38 @@ void main() {
         ..not((it) => it.contains('*.tail1234.ts.net'));
     });
 
+    test('a device on the tailnet is named only by its MagicDNS name or '
+        'Tailscale address', () {
+      for (final url in const [
+        'https://homelab.tail1234.ts.net/photo.png',
+        'http://100.64.1.20:8080/photo.png',
+        'http://[fd7a:115c:a1e0:0::20]/photo.png',
+      ]) {
+        check(because: url, router.peerRoute(Uri.parse(url)))
+            .isA<TailscaleProxyRoute>();
+      }
+      for (final url in const [
+        // A short name may be looked up in ordinary DNS by the node.
+        'http://homelab/photo.png',
+        // On the tailnet's suffix, or in its range, but no device listed.
+        'https://nas.tail1234.ts.net/photo.png',
+        'http://100.64.9.9/photo.png',
+        'https://example.com/photo.png',
+      ]) {
+        check(because: url, router.peerRoute(Uri.parse(url))).isNull();
+      }
+
+      router.setServerOverrides([
+        (
+          url: 'https://homelab.tail1234.ts.net',
+          routing: ServerTailscaleRouting.never,
+        ),
+      ]);
+      check(
+        router.peerRoute(Uri.parse('https://homelab.tail1234.ts.net/a.png')),
+      ).isNull();
+    });
+
     test('Direct only keeps a shared host out of web view rules', () {
       router.setServerOverrides([
         (

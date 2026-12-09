@@ -49,6 +49,10 @@ final class TailscaleRouter {
   /// Lowercase peer hostnames, FQDNs, and Tailscale IPs for O(1) lookup.
   Set<String> _peerHosts = const <String>{};
 
+  /// Peer MagicDNS names and Tailscale IPs (canonical form): the hosts the
+  /// node resolves to a device itself.
+  Set<String> _peerAddresses = const <String>{};
+
   TailscaleConfig get config => _config;
   TailscaleStatus get status => _status;
 
@@ -59,17 +63,25 @@ final class TailscaleRouter {
     _config = config;
     _status = status;
     final hosts = <String>{};
+    final addresses = <String>{};
     for (final peer in status.peers) {
       final host = _normalizeHost(peer.hostName);
       if (host.isNotEmpty) hosts.add(host);
       final dns = _normalizeHost(peer.dnsName);
-      if (dns.isNotEmpty) hosts.add(dns);
+      if (dns.isNotEmpty) {
+        hosts.add(dns);
+        addresses.add(dns);
+      }
       for (final ip in peer.tailscaleIps) {
         final cleanIp = _normalizeHost(ip);
-        if (cleanIp.isNotEmpty) hosts.add(cleanIp);
+        if (cleanIp.isNotEmpty) {
+          hosts.add(cleanIp);
+          addresses.add(_canonicalHost(cleanIp));
+        }
       }
     }
     _peerHosts = Set.unmodifiable(hosts);
+    _peerAddresses = Set.unmodifiable(addresses);
   }
 
   /// Replaces the set of known per-server routing overrides.
@@ -103,6 +115,7 @@ final class TailscaleRouter {
     _originOverrides.clear();
     _hostOverrides.clear();
     _peerHosts = const <String>{};
+    _peerAddresses = const <String>{};
   }
 
   /// Decides whether [uri] should go direct or through the loopback `tsnet`
@@ -161,6 +174,18 @@ final class TailscaleRouter {
     }
 
     return const TailscaleDirectRoute();
+  }
+
+  /// The proxy route for [uri] when it names a device on the tailnet by its
+  /// MagicDNS name or a Tailscale address, which the node resolves to that
+  /// device itself; null otherwise. A short host name is left out: the node
+  /// may look it up in ordinary DNS, and so reach the local network.
+  TailscaleProxyRoute? peerRoute(Uri uri) {
+    if (!_peerAddresses.contains(_canonicalHost(_normalizeHost(uri.host)))) {
+      return null;
+    }
+    final route = decide(uri);
+    return route is TailscaleProxyRoute ? route : null;
   }
 
   /// Returns a `dart:io` `HttpClient.findProxy` string for [uri].
@@ -403,6 +428,13 @@ String _normalizeHost(String raw) {
     value = value.substring(0, value.length - 1);
   }
   return value;
+}
+
+/// [host] with an IP address in its canonical text form.
+String _canonicalHost(String host) {
+  final address = InternetAddress.tryParse(host);
+  if (address == null) return host;
+  return InternetAddress.fromRawAddress(address.rawAddress).address;
 }
 
 String _stripBrackets(String value) {
