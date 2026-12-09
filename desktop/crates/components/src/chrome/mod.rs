@@ -28,7 +28,9 @@ use gpui_kit::{AnyElement, App, Decorations, Entity, Global, div, px};
 use crate::window::TOOLBAR_HEIGHT;
 
 pub use activation::activate;
-pub use controls::{ClientFrame, ControlLabels, OnClose, WindowControls, header_drag};
+pub use controls::{
+    ClientFrame, ControlLabels, OnClose, WindowControls, content_insets, header_drag,
+};
 pub use layout::{ButtonLayout, Corners, Edge, Header, Placement, Rooms, Slot, WindowButton};
 pub use main_menu::{MainMenu, MainMenuButton, MenuItems};
 pub use menu::ChromeMenuItem;

@@ -330,6 +330,22 @@ pub fn frame_insets(tiling: Tiling) -> gpui_kit::Edges<f32> {
     }
 }
 
+/// The content's inset from the window's surface on each side: the
+/// shadow [`ClientFrame`] leaves around a floating GNOME window (none along
+/// a tiled edge or while maximized), else none.
+pub fn content_insets(
+    style: ChromeStyle,
+    decorations: Decorations,
+    maximized: bool,
+) -> gpui_kit::Edges<f32> {
+    match decorations {
+        Decorations::Client { tiling } if style == ChromeStyle::Gnome => {
+            frame_insets(if maximized { Tiling::tiled() } else { tiling })
+        }
+        _ => gpui_kit::Edges::default(),
+    }
+}
+
 /// The edge a press at `at` resizes from, on a `size` surface whose window
 /// sits `insets` in: within the band either side of the visible edge, a
 /// corner where two meet; none along a tiled edge.
@@ -414,7 +430,7 @@ impl RenderOnce for ClientFrame {
         } else {
             tiling
         };
-        let insets = frame_insets(tiling);
+        let insets = content_insets(self.style, self.decorations, self.maximized);
         // The platform keeps the full shadow as the surface's inset even
         // while tiled, or the first resize after tiling grows the window.
         window.set_client_inset(px(SHADOW));
@@ -601,6 +617,36 @@ mod tests {
         assert_eq!(
             resize_edge(point(990., 400.), size(), insets, half),
             Some(ResizeEdge::Right)
+        );
+        // The content inside: the shadow's width in from a floating
+        // window's sides, none from a tiled side or a maximized window's,
+        // and none where the app draws no frame.
+        let client = |tiling| Decorations::Client { tiling };
+        let across = |e: gpui_kit::Edges<f32>| (e.left, e.right);
+        let gnome = ChromeStyle::Gnome;
+        assert_eq!(
+            across(content_insets(gnome, client(Tiling::default()), false)),
+            (SHADOW, SHADOW)
+        );
+        assert_eq!(
+            across(content_insets(gnome, client(left), false)),
+            (0., SHADOW)
+        );
+        assert_eq!(
+            across(content_insets(gnome, client(Tiling::default()), true)),
+            (0., 0.)
+        );
+        assert_eq!(
+            across(content_insets(gnome, Decorations::Server, false)),
+            (0., 0.)
+        );
+        assert_eq!(
+            across(content_insets(
+                ChromeStyle::Windows,
+                client(Tiling::default()),
+                false
+            )),
+            (0., 0.)
         );
     }
 }

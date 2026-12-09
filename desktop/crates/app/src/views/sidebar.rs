@@ -279,7 +279,7 @@ impl Render for DraggedChat {
                         div()
                             // A sidebar row's width (the list's 10 pt
                             // margins taken off).
-                            .w(px(m.sidebar_width - 20.))
+                            .w(px(crate::views::main_window::SidebarWidth::of(cx) - 20.))
                             .h(px(m.row_height))
                             .px(px(ROW_CONTENT_INSET))
                             .flex()
@@ -6122,6 +6122,7 @@ impl Render for SidebarView {
         let top_rows = self.top_rows(&top, &t, cx);
         let switcher = self.history_switcher(cx);
         let frame = SidebarFrame::new(body, sync, account)
+            .width(crate::views::main_window::SidebarWidth::of(cx))
             .account_role(footer_role(&self.stores, cx).map(SharedString::from))
             .overflows(overflows)
             .bottom_bar(switcher)
