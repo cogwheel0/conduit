@@ -8089,7 +8089,10 @@ mod selection_tests {
         view.read_with(vcx, |s, cx| {
             assert_eq!(s.selecting, Some(BTreeSet::new()));
             assert!(s.checkboxes);
-            assert!(!s.area_collapsed(Area::Chats, cx), "the checkboxes' rows show");
+            assert!(
+                !s.area_collapsed(Area::Chats, cx),
+                "the checkboxes' rows show"
+            );
         });
     }
 
