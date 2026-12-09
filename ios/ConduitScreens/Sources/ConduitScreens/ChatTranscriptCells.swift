@@ -1,0 +1,699 @@
+#if os(iOS)
+  import ConduitProtocol
+  import ConduitStrings
+  import UIKit
+
+  /// One item of the chat page's transcript. A cell keeps one content view
+  /// per kind it has shown, so a recycled cell sets text rather than build
+  /// views; a chunk's text views let go of their text out of view.
+  final class PageItemCell: UICollectionViewListCell {
+    struct Actions {
+      var toggle: (String) -> Void
+      var stepAside: () -> Void
+      var copy: () -> Void
+      var share: (UIView?) -> Void
+      var selectText: () -> Void
+      var version: (Int) -> Void
+      var openSource: (URL) -> Void
+      var previewImage: (ChatFileDto) -> Void
+    }
+
+    private(set) var item: TranscriptItem?
+    private(set) var released = false
+    var rightToLeft = false
+    private var body: UIView?
+    private var views: [String: UIView] = [:]
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      backgroundConfiguration = .clear()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    private func view<V: UIView>(_ key: String, _ make: () -> V) -> V {
+      if let view = views[key] as? V { return view }
+      let view = make()
+      views[key] = view
+      return view
+    }
+
+    func show(
+      _ item: TranscriptItem, row: TranscriptRow?, renderer: ChunkRenderer, context: ChunkContext,
+      open: Bool, actions: Actions
+    ) {
+      released = false
+      self.item = item
+      let words = TranscriptWords(context.strings)
+      // T3 Code's gaps: 7 after a question, more before a new turn, little
+      // inside one.
+      var top: CGFloat = 2
+      var bottom: CGFloat = 2
+      switch item.content {
+      case .chunk(let text, let settled):
+        let chunk = view("chunk", ChunkView.init)
+        chunk.context = context
+        install(chunk)
+        chunk.show(renderer.segments(text, settled: settled))
+      case .question(let text):
+        top = 14
+        bottom = 5
+        let bubble = view("question", QuestionBubble.init)
+        bubble.show(text, rightToLeft: rightToLeft, actions: actions, strings: context.strings)
+        install(bubble)
+      case .questionFiles(let files):
+        top = 14
+        let strip = view("files", FileStrip.init)
+        strip.show(files, trailing: true, actions: actions, strings: context.strings)
+        install(strip)
+      case .held:
+        let label = view("held", CaptionLabel.init)
+        label.show(symbol: "clock", text: context.strings.chatHeldMessageWaiting, trailing: true)
+        install(label)
+      case .header(let name):
+        top = 10
+        let label = view("header", CaptionLabel.init)
+        label.show(symbol: nil, text: name, trailing: false)
+        label.accessibilityTraits = .header
+        install(label)
+      case .block(let block, let isOpen):
+        switch block.kind {
+        case .error:
+          let label = view("error", CaptionLabel.init)
+          label.showError(words.error(block), aside: block.hermesError == nil ? nil : context.strings.nativeChatPageStepAside, actions: actions)
+          install(label)
+        case .files:
+          let strip = view("files", FileStrip.init)
+          strip.show(block.files ?? [], trailing: false, actions: actions, strings: context.strings)
+          install(strip)
+        default:
+          let line = view("line", DisclosureLine.init)
+          line.show(
+            title: words.title(block), symbol: Self.symbol(block),
+            opens: TranscriptItems.opens(block), open: isOpen, pending: block.pending == true,
+            strings: context.strings
+          ) { actions.toggle(item.id) }
+          install(line)
+        }
+      case .blockBody(let block):
+        let box = view("body", CodeBox.init)
+        box.show(title: nil, text: words.body(block), copy: context.strings.copy)
+        install(box)
+      case .aside(let aside):
+        let line = view("aside", AsideLine.init)
+        line.show(words.aside(aside), strings: context.strings, tap: actions.stepAside)
+        install(line)
+      case .thinking:
+        let line = view("line", DisclosureLine.init)
+        line.show(
+          title: context.strings.thinking, symbol: "sparkles", opens: false, open: false, pending: true,
+          strings: context.strings, tap: {})
+        install(line)
+      case .bar:
+        top = 4
+        bottom = 12
+        let bar = view("bar", ActionBar.init)
+        bar.show(row: row, strings: context.strings, actions: actions)
+        install(bar)
+      case .followUps(let suggestions):
+        bottom = 12
+        let list = view("followUps", FollowUpList.init)
+        list.show(suggestions, strings: context.strings, tap: actions.stepAside)
+        install(list)
+      }
+      contentView.directionalLayoutMargins = NSDirectionalEdgeInsets(
+        top: top, leading: 16, bottom: bottom, trailing: 16)
+    }
+
+    func showOlder(title: String, loading: Bool, tap: @escaping () -> Void) {
+      released = false
+      item = nil
+      let button = view("older", UIButton.init)
+      var configuration = UIButton.Configuration.plain()
+      configuration.title = title
+      configuration.showsActivityIndicator = loading
+      button.configuration = configuration
+      // The same identifier replaces the action a reused cell had.
+      button.addAction(
+        UIAction(identifier: UIAction.Identifier("older")) { _ in tap() }, for: .primaryActionTriggered)
+      install(button)
+      contentView.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16)
+      speakControlsOnly()
+    }
+
+    /// What the cell says when it speaks for its message, worked out when
+    /// VoiceOver asks.
+    private var words: (() -> String)?
+    private var actions: (() -> [UIAccessibilityCustomAction])?
+
+    override var accessibilityLabel: String? {
+      get { words?() ?? super.accessibilityLabel }
+      set { super.accessibilityLabel = newValue }
+    }
+
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+      get { actions?() ?? super.accessibilityCustomActions }
+      set { super.accessibilityCustomActions = newValue }
+    }
+
+    /// The cell speaks for its whole message, as one element, its links as
+    /// its actions. A chunk's code and formula boxes stay their own: their
+    /// buttons are reachable.
+    func speak(
+      as words: @escaping () -> String, header: Bool,
+      actions: @escaping () -> [UIAccessibilityCustomAction]
+    ) {
+      self.words = words
+      self.actions = actions
+      accessibilityTraits = header ? .header : .staticText
+      hideWords()
+      // With a box inside, the cell is a container: the message's words
+      // and actions go on its first text, and the boxes follow.
+      isAccessibilityElement = !((body as? ChunkView)?.hasBoxes ?? false)
+      (body as? ChunkView)?.speak(isAccessibilityElement ? nil : (words, actions, header))
+    }
+
+    /// Only the cell's controls speak: its words, if it has any, were said
+    /// by its message's speaking item.
+    func speakControlsOnly() {
+      isAccessibilityElement = false
+      words = nil
+      actions = nil
+      accessibilityLabel = nil
+      accessibilityCustomActions = nil
+      (body as? ChunkView)?.speak(nil)
+      hideWords()
+    }
+
+    /// A message's words are said once, by its speaking item: here they are
+    /// hidden. A chunk hides only its prose, so its boxes' buttons stay.
+    private func hideWords() {
+      guard let item, Self.hasWords(item.content) else {
+        body?.accessibilityElementsHidden = false
+        return
+      }
+      if let chunk = body as? ChunkView {
+        chunk.accessibilityElementsHidden = false
+        chunk.hideProse()
+      } else {
+        body?.accessibilityElementsHidden = true
+      }
+    }
+
+    /// Items that hold a message's words rather than controls: one of them
+    /// speaks for the whole message.
+    static func hasWords(_ content: TranscriptItem.Content) -> Bool {
+      switch content {
+      case .chunk, .header, .question, .held, .thinking: true
+      default: false
+      }
+    }
+
+    func release() {
+      (body as? ChunkView)?.release()
+      released = true
+    }
+
+    private func install(_ view: UIView) {
+      guard body !== view else { return }
+      body?.removeFromSuperview()
+      body = view
+      view.translatesAutoresizingMaskIntoConstraints = false
+      contentView.addSubview(view)
+      let guide = contentView.layoutMarginsGuide
+      NSLayoutConstraint.activate([
+        view.topAnchor.constraint(equalTo: guide.topAnchor),
+        view.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
+        view.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+        view.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+      ])
+    }
+
+    static func symbol(_ block: MessageBlockDto) -> String {
+      switch block.kind {
+      case .reasoning: "brain"
+      case .toolCalls: "wrench.and.screwdriver"
+      case .codeInterpreter, .codeExecution: "chevron.left.forwardslash.chevron.right"
+      case .status: "magnifyingglass"
+      default: "text.alignleft"
+      }
+    }
+
+    static func label(_ style: UIFont.TextStyle, _ color: UIColor) -> UILabel {
+      let label = UILabel()
+      label.font = .preferredFont(forTextStyle: style)
+      label.adjustsFontForContentSizeCategory = true
+      label.textColor = color
+      label.numberOfLines = 0
+      return label
+    }
+  }
+
+  // MARK: Question
+
+  /// The user's words in a bubble on the trailing side, at most 85% of the
+  /// width (all of it at the largest text sizes), with Copy and the way to
+  /// the standard page on a long press.
+  private final class QuestionBubble: UIView, UIContextMenuInteractionDelegate {
+    private let bubble = UIView()
+    private let text = PageItemCell.label(.body, .label)
+    private var actions: PageItemCell.Actions?
+    private var strings: ConduitStrings?
+    private var narrow: NSLayoutConstraint!
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      bubble.backgroundColor = .secondarySystemBackground
+      bubble.layer.cornerRadius = 20
+      bubble.layer.cornerCurve = .continuous
+      for view in [bubble, text] { view.translatesAutoresizingMaskIntoConstraints = false }
+      addSubview(bubble)
+      bubble.addSubview(text)
+      narrow = bubble.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.85)
+      NSLayoutConstraint.activate([
+        bubble.topAnchor.constraint(equalTo: topAnchor),
+        bubble.bottomAnchor.constraint(equalTo: bottomAnchor),
+        bubble.trailingAnchor.constraint(equalTo: trailingAnchor),
+        bubble.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor),
+        narrow,
+        text.topAnchor.constraint(equalTo: bubble.topAnchor, constant: 9),
+        text.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -9),
+        text.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 12),
+        text.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -12),
+      ])
+      bubble.addInteraction(UIContextMenuInteraction(delegate: self))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    func show(_ words: String, rightToLeft: Bool, actions: PageItemCell.Actions, strings: ConduitStrings) {
+      text.text = words
+      self.actions = actions
+      self.strings = strings
+      narrow.isActive = !traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+    }
+
+    func contextMenuInteraction(
+      _ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint
+    ) -> UIContextMenuConfiguration? {
+      guard let actions, let strings else { return nil }
+      return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+        UIMenu(children: [
+          UIAction(title: strings.copy, image: UIImage(systemName: "doc.on.doc")) { _ in actions.copy() },
+          UIAction(title: strings.nativeChatPageStepAside, image: UIImage(systemName: "arrow.up.forward.app")) { _ in
+            actions.stepAside()
+          },
+        ])
+      }
+    }
+  }
+
+  // MARK: Files
+
+  /// Files in a row: an image the chat holds inline shows its picture and
+  /// opens in Quick Look; any other file is a card that opens the standard
+  /// page, which loads it.
+  private final class FileStrip: UIView {
+    private let scroll = UIScrollView()
+    private let stack = UIStackView()
+    private var trailing: NSLayoutConstraint!
+    private var leading: NSLayoutConstraint!
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      scroll.showsHorizontalScrollIndicator = false
+      scroll.scrollsToTop = false
+      stack.axis = .horizontal
+      stack.spacing = 8
+      for view in [scroll, stack] { view.translatesAutoresizingMaskIntoConstraints = false }
+      addSubview(scroll)
+      scroll.addSubview(stack)
+      leading = stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor)
+      NSLayoutConstraint.activate([
+        scroll.topAnchor.constraint(equalTo: topAnchor),
+        scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+        scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+        scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+        stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+        stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+        leading,
+        stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+        scroll.frameLayoutGuide.heightAnchor.constraint(equalTo: stack.heightAnchor),
+      ])
+      trailing = stack.widthAnchor.constraint(greaterThanOrEqualTo: scroll.frameLayoutGuide.widthAnchor)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    func show(_ files: [ChatFileDto], trailing alignTrailing: Bool, actions: PageItemCell.Actions, strings: ConduitStrings) {
+      stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+      // A question's files sit over its bubble, on the trailing side.
+      if alignTrailing { stack.insertArrangedSubview(UIView(), at: 0) }
+      trailing.isActive = alignTrailing
+      for file in files {
+        var configuration = UIButton.Configuration.gray()
+        configuration.cornerStyle = .medium
+        let data = file.image ? InlineImage.data(file.dataUrl) : nil
+        if let data, let picture = InlineImage.thumbnail(data, side: 96) {
+          configuration.background.image = picture
+          configuration.background.imageContentMode = .scaleAspectFill
+          let button = UIButton(configuration: configuration)
+          button.accessibilityLabel = file.name
+          button.addAction(UIAction { _ in actions.previewImage(file) }, for: .primaryActionTriggered)
+          button.widthAnchor.constraint(equalToConstant: 96).isActive = true
+          button.heightAnchor.constraint(equalToConstant: 96).isActive = true
+          button.clipsToBounds = true
+          stack.addArrangedSubview(button)
+        } else {
+          configuration.image = UIImage(systemName: file.image ? "photo" : "doc")
+          configuration.imagePadding = 6
+          configuration.title = file.name.isEmpty ? strings.file : file.name
+          configuration.titleLineBreakMode = .byTruncatingMiddle
+          let button = UIButton(configuration: configuration)
+          button.accessibilityHint = strings.nativeChatPageOpensStandardPage
+          button.addAction(UIAction { _ in actions.stepAside() }, for: .primaryActionTriggered)
+          button.widthAnchor.constraint(lessThanOrEqualToConstant: 220).isActive = true
+          stack.addArrangedSubview(button)
+        }
+      }
+    }
+  }
+
+  // MARK: Lines
+
+  /// A one-line caption: the held question's note, the model's name.
+  private final class CaptionLabel: UIStackView {
+    private let symbol = UIImageView()
+    private let text = PageItemCell.label(.footnote, .secondaryLabel)
+    private let asideButton = UIButton(type: .system)
+    private var actions: PageItemCell.Actions?
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      axis = .horizontal
+      spacing = 6
+      alignment = .firstBaseline
+      symbol.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .footnote)
+      symbol.tintColor = .secondaryLabel
+      symbol.setContentHuggingPriority(.required, for: .horizontal)
+      asideButton.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
+      asideButton.titleLabel?.adjustsFontForContentSizeCategory = true
+      asideButton.addAction(UIAction { [weak self] _ in self?.actions?.stepAside() }, for: .primaryActionTriggered)
+      for view in [symbol, text, asideButton] { addArrangedSubview(view) }
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func show(symbol name: String?, text words: String, trailing: Bool) {
+      symbol.image = name.flatMap { UIImage(systemName: $0) }
+      symbol.isHidden = name == nil
+      symbol.tintColor = .secondaryLabel
+      text.text = words
+      text.textColor = .secondaryLabel
+      text.textAlignment = trailing ? .right : .natural
+      asideButton.isHidden = true
+      accessibilityTraits = []
+    }
+
+    func showError(_ words: String, aside: String?, actions: PageItemCell.Actions) {
+      self.actions = actions
+      symbol.image = UIImage(systemName: "exclamationmark.triangle")
+      symbol.isHidden = false
+      symbol.tintColor = .systemRed
+      text.text = words
+      text.textColor = .systemRed
+      text.textAlignment = .natural
+      asideButton.setTitle(aside, for: .normal)
+      asideButton.isHidden = aside == nil
+    }
+  }
+
+  /// A row that acts on a tap. A plain `UIControl` sends no
+  /// `.primaryActionTriggered` (only buttons and the like do), and answers
+  /// no VoiceOver activation by itself: both are wired here.
+  private class TapRow: UIControl {
+    var tap: (() -> Void)?
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      addAction(UIAction { [weak self] _ in self?.tap?() }, for: .touchUpInside)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func accessibilityActivate() -> Bool {
+      guard isEnabled, let tap else { return false }
+      tap()
+      return true
+    }
+
+    /// Down and up show the tap.
+    override var isHighlighted: Bool {
+      didSet { alpha = isHighlighted ? 0.5 : 1 }
+    }
+  }
+
+  /// T3 Code's 28 pt one-line row: reasoning, tools, status, code runs; a
+  /// tap opens it in place. At the largest text sizes it wraps rather than
+  /// cut its words short.
+  private final class DisclosureLine: TapRow {
+    private let symbol = UIImageView()
+    private let text = PageItemCell.label(.subheadline, .secondaryLabel)
+    private let chevron = UIImageView()
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      for view in [symbol, chevron] {
+        view.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .footnote)
+        view.tintColor = .secondaryLabel
+        view.setContentHuggingPriority(.required, for: .horizontal)
+      }
+      text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      wrapForTextSize()
+      let stack = UIStackView(arrangedSubviews: [symbol, text, chevron])
+      stack.axis = .horizontal
+      stack.spacing = 6
+      stack.alignment = .center
+      stack.isUserInteractionEnabled = false
+      stack.translatesAutoresizingMaskIntoConstraints = false
+      addSubview(stack)
+      NSLayoutConstraint.activate([
+        heightAnchor.constraint(greaterThanOrEqualToConstant: 28),
+        stack.topAnchor.constraint(greaterThanOrEqualTo: topAnchor),
+        stack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
+        stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+        stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+        stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+      ])
+      isAccessibilityElement = true
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      wrapForTextSize()
+    }
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      wrapForTextSize()
+    }
+
+    private func wrapForTextSize() {
+      let large = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+      let lines = large ? 0 : 1
+      guard text.numberOfLines != lines else { return }
+      text.numberOfLines = lines
+      invalidateIntrinsicContentSize()
+    }
+
+    func show(
+      title: String, symbol name: String, opens: Bool, open: Bool, pending: Bool,
+      strings: ConduitStrings, tap: @escaping () -> Void
+    ) {
+      self.tap = tap
+      symbol.image = UIImage(systemName: name)
+      text.text = title
+      wrapForTextSize()
+      chevron.image = UIImage(systemName: open ? "chevron.down" : "chevron.forward")
+      chevron.isHidden = !opens
+      isEnabled = opens
+      accessibilityLabel = title
+      accessibilityTraits = opens ? .button : .staticText
+      if opens {
+        accessibilityValue = open ? strings.chatListSectionExpanded : strings.chatListSectionCollapsed
+      } else {
+        accessibilityValue = nil
+      }
+    }
+  }
+
+  /// Something the page does not draw, named, opening the standard page.
+  private final class AsideLine: TapRow {
+    private let text = PageItemCell.label(.subheadline, .secondaryLabel)
+    private let symbol = UIImageView(image: UIImage(systemName: "arrow.up.forward.app"))
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      symbol.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .footnote)
+      symbol.tintColor = .tintColor
+      symbol.setContentHuggingPriority(.required, for: .horizontal)
+      let stack = UIStackView(arrangedSubviews: [text, symbol])
+      stack.axis = .horizontal
+      stack.spacing = 8
+      stack.alignment = .center
+      stack.isUserInteractionEnabled = false
+      stack.isLayoutMarginsRelativeArrangement = true
+      stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+      stack.translatesAutoresizingMaskIntoConstraints = false
+      backgroundColor = .secondarySystemBackground
+      layer.cornerRadius = 8
+      layer.cornerCurve = .continuous
+      addSubview(stack)
+      NSLayoutConstraint.activate([
+        heightAnchor.constraint(greaterThanOrEqualToConstant: 36),
+        stack.topAnchor.constraint(equalTo: topAnchor),
+        stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+        stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+        stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+      ])
+      isAccessibilityElement = true
+      accessibilityTraits = .button
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    func show(_ name: String, strings: ConduitStrings, tap: @escaping () -> Void) {
+      self.tap = tap
+      text.text = "\(name) · \(strings.nativeChatPageStepAside)"
+      accessibilityLabel = name
+      accessibilityHint = strings.nativeChatPageOpensStandardPage
+    }
+  }
+
+  // MARK: Under an answer
+
+  /// The row under a finished answer: Copy, Share, its sources, its
+  /// versions, and More (Select Text; the standard page for everything
+  /// else).
+  private final class ActionBar: UIStackView {
+    private var actions: PageItemCell.Actions?
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      axis = .horizontal
+      spacing = 4
+      alignment = .center
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    private func icon(_ name: String, _ label: String, _ action: @escaping (UIButton) -> Void) -> UIButton {
+      var configuration = UIButton.Configuration.plain()
+      configuration.image = UIImage(systemName: name)
+      configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .footnote)
+      configuration.baseForegroundColor = .secondaryLabel
+      configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)
+      let button = UIButton(configuration: configuration)
+      button.accessibilityLabel = label
+      button.addAction(UIAction { [weak button] _ in if let button { action(button) } }, for: .primaryActionTriggered)
+      button.widthAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
+      button.heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
+      return button
+    }
+
+    func show(row: TranscriptRow?, strings: ConduitStrings, actions: PageItemCell.Actions) {
+      arrangedSubviews.forEach { $0.removeFromSuperview() }
+      self.actions = actions
+      let copy = icon("doc.on.doc", strings.copy) { button in
+        actions.copy()
+        button.configuration?.image = UIImage(systemName: "checkmark")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+          button.configuration?.image = UIImage(systemName: "doc.on.doc")
+        }
+      }
+      addArrangedSubview(copy)
+      addArrangedSubview(icon("square.and.arrow.up", strings.shareSystemSheet) { actions.share($0) })
+      if let sources = row?.sources, !sources.isEmpty {
+        var configuration = UIButton.Configuration.gray()
+        configuration.cornerStyle = .capsule
+        configuration.title = strings.nativeChatPageSources(count: sources.count)
+        configuration.buttonSize = .mini
+        let button = UIButton(configuration: configuration)
+        button.showsMenuAsPrimaryAction = true
+        button.menu = UIMenu(
+          children: sources.map { source in
+            let url = source.url.flatMap(URL.init(string:))
+            let action = UIAction(title: source.label, subtitle: url?.host) { _ in
+              if let url { actions.openSource(url) }
+            }
+            if url == nil { action.attributes.insert(.disabled) }
+            return action
+          })
+        addArrangedSubview(button)
+      }
+      if let pager = row?.pager {
+        let previous = icon("chevron.backward", strings.previousLabel) { _ in actions.version(-1) }
+        previous.isEnabled = pager.position > 0
+        let next = icon("chevron.forward", strings.nextLabel) { _ in actions.version(1) }
+        next.isEnabled = pager.position < pager.count - 1
+        let label = PageItemCell.label(.footnote, .secondaryLabel)
+        label.text = "\(pager.position + 1) / \(pager.count)"
+        label.isAccessibilityElement = false
+        addArrangedSubview(previous)
+        addArrangedSubview(label)
+        addArrangedSubview(next)
+      }
+      let more = icon("ellipsis", strings.more) { _ in }
+      more.showsMenuAsPrimaryAction = true
+      more.menu = UIMenu(children: [
+        UIAction(title: strings.nativeChatPageSelectText, image: UIImage(systemName: "selection.pin.in.out")) { _ in
+          actions.selectText()
+        },
+        UIAction(title: strings.nativeChatPageStepAside, image: UIImage(systemName: "arrow.up.forward.app")) { _ in
+          actions.stepAside()
+        },
+      ])
+      addArrangedSubview(more)
+      addArrangedSubview(UIView())
+    }
+  }
+
+  /// The last answer's suggestions: each opens the standard page, where it
+  /// is one tap from being sent (the native page sends nothing yet).
+  private final class FollowUpList: UIStackView {
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      axis = .vertical
+      alignment = .leading
+      spacing = 2
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func show(_ suggestions: [String], strings: ConduitStrings, tap: @escaping () -> Void) {
+      arrangedSubviews.forEach { $0.removeFromSuperview() }
+      for suggestion in suggestions {
+        var configuration = UIButton.Configuration.plain()
+        configuration.title = suggestion
+        configuration.image = UIImage(systemName: "arrow.turn.down.right")
+        configuration.imagePadding = 8
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .footnote)
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)
+        configuration.titleAlignment = .leading
+        let button = UIButton(configuration: configuration)
+        button.contentHorizontalAlignment = .leading
+        button.accessibilityHint = strings.nativeChatPageOpensStandardPage
+        button.addAction(UIAction { _ in tap() }, for: .primaryActionTriggered)
+        addArrangedSubview(button)
+      }
+    }
+  }
+#endif

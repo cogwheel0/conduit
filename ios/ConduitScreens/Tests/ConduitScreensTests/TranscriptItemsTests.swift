@@ -1,3 +1,4 @@
+import ConduitProtocol
 import XCTest
 
 @testable import ConduitScreens
@@ -15,22 +16,105 @@ final class TranscriptItemsTests: XCTestCase {
 
   func testARowBecomesItsPiecesInOrder() {
     let long = (0..<6).map(StreamMarkdownTests.paragraph).joined()
-    let items = TranscriptItems.items([
-      row("q1", .question, [.plain("When is high tide?"), .note("1 files (not drawn in M1)")]),
-      row(
-        "a1", .answer, [.note("reasoning (not drawn in M1)"), .markdown(long)], header: "tide-model",
-        bar: true),
-    ])
+    let reasoning = MessageBlockDto(kind: .reasoning, body: "First the moon.")
+    let tools = MessageBlockDto(kind: .toolCalls, calls: [ToolCallDto(name: "tide_table")])
+    var question = row("q1", .question, [.plain("When is high tide?")])
+    question.files = [ChatFileDto(id: "f1", name: "chart.png", image: true)]
+    question.held = true
+    var answer = row(
+      "a1", .answer, [.block(reasoning), .markdown(long), .block(tools), .aside(.embeds)],
+      header: "tide-model", bar: true)
+    answer.followUps = ["And low tide?"]
+    let items = TranscriptItems.items([question, answer], open: ["a1/p0", "a1/p2"])
     let chunks = TranscriptItems.chunks(long)
     XCTAssertGreaterThan(chunks.count, 1)
     XCTAssertEqual(
       items.map(\.id),
-      ["q1/p0", "q1/p1", "a1/h", "a1/p0"] + chunks.indices.map { "a1/p1/c\($0)" } + ["a1/bar"])
-    XCTAssertEqual(items[0].content, .question("When is high tide?"))
-    XCTAssertEqual(items[2].content, .header("tide-model"))
-    XCTAssertEqual(items[4].content, .chunk(chunks[0], settled: true))
-    XCTAssertEqual(items.last?.content, .bar)
+      ["q1/files", "q1/p0", "q1/held", "a1/h", "a1/p0", "a1/p0/b0"]
+        + chunks.indices.map { "a1/p1/c\($0)" } + ["a1/p2", "a1/p2/x", "a1/p3", "a1/bar", "a1/f"])
+    XCTAssertEqual(items[0].content, .questionFiles(question.files))
+    XCTAssertEqual(items[1].content, .question("When is high tide?"))
+    XCTAssertEqual(items[3].content, .header("tide-model"))
+    XCTAssertEqual(items[4].content, .block(reasoning, open: true))
+    XCTAssertEqual(items[5].content, .chunk("First the moon.", settled: true))
+    XCTAssertEqual(items[6].content, .chunk(chunks[0], settled: true))
+    XCTAssertEqual(items.first { $0.id == "a1/p2/x" }?.content, .blockBody(tools))
+    XCTAssertEqual(items.first { $0.id == "a1/p3" }?.content, .aside(.embeds))
+    XCTAssertEqual(items.first { $0.id == "a1/f" }?.content, .followUps(["And low tide?"]))
     XCTAssertEqual(Set(items.map(\.id)).count, items.count)
+  }
+
+  func testAClosedBlockShowsOneRowAndAnUnfinishedAnswerNoBar() {
+    let reasoning = MessageBlockDto(kind: .reasoning, body: "First the moon.")
+    var answer = row("a1", .answer, [.block(reasoning), .markdown("Soon.")], bar: true)
+    answer.finished = false
+    let items = TranscriptItems.items([answer])
+    XCTAssertEqual(items.map(\.id), ["a1/p0", "a1/p1/c0"])
+    XCTAssertEqual(items[0].content, .block(reasoning, open: false))
+    // A block with nothing to open stays closed whatever is asked.
+    let empty = MessageBlockDto(kind: .reasoning, body: " ")
+    XCTAssertEqual(
+      TranscriptItems.items([row("a2", .answer, [.block(empty)])], open: ["a2/p0"]).map(\.content),
+      [.block(empty, open: false)])
+  }
+
+  /// The display link runs until every pace has caught up. A regroup that
+  /// moves the paced text to another part (a merged Hermes status went)
+  /// leaves the pace pointing at the old part: it never catches up unless
+  /// it starts again, which the page does when `replaced(by:)` says so.
+  func testAPaceWhosePartMovedCatchesUpOnlyOnceStartedAgain() {
+    let status = MessageBlockDto(kind: .status, statuses: [])
+    let before = row("a1", .answer, [.block(status), .markdown("Low tide is at noon.")], live: true)
+    var pace = LivePace(row: before, now: 0)
+    let after = row("a1", .answer, [.markdown("Low tide is at noon.")], live: true)
+    XCTAssertTrue(pace.replaced(by: after))
+    var stale = pace
+    for tick in 1...600 { _ = stale.step(row: after, done: true, now: Double(tick) / 60) }
+    XCTAssertFalse(stale.caughtUp, "pointing at the old part, it never catches up")
+    pace.restart(row: after, now: 0)
+    for tick in 1...600 { _ = pace.step(row: after, done: true, now: Double(tick) / 60) }
+    XCTAssertTrue(pace.caughtUp)
+  }
+
+  /// An answer that pauses (here inside a long code block) once its shown
+  /// text has caught up asks for no frames until its text or its end
+  /// changes.
+  func testACaughtUpPausedAnswerAsksForNoFramesUntilItsTextChanges() {
+    let code = "```swift\n" + (0..<200).map { "let tide\($0) = \($0)\n" }.joined()
+    let live = row("a1", .answer, [.markdown(code)], live: true)
+    var pace = LivePace(row: live, now: 0)
+    var tick = 0
+    while pace.wantsFrames, tick < 2_000 {
+      tick += 1
+      _ = pace.step(row: live, done: false, now: Double(tick) / 60)
+    }
+    XCTAssertFalse(pace.wantsFrames, "caught up with a paused answer")
+    XCTAssertNil(pace.step(row: live, done: false, now: Double(tick + 1) / 60))
+    let grown = row("a1", .answer, [.markdown(code + "let ebb = 0\n")], live: true)
+    pace.wake()
+    XCTAssertTrue(pace.wantsFrames, "a new frame")
+    for more in 1...600 { _ = pace.step(row: grown, done: true, now: Double(tick + more) / 60) }
+    XCTAssertTrue(pace.caughtUp)
+    XCTAssertFalse(pace.wantsFrames)
+  }
+
+  func testAQueuedAnswerHasNoActionRow() {
+    var queued = row("a1", .answer, [.markdown("Noon."), .aside(.queued(QueuedCompletionDto(offline: true)))], bar: true)
+    queued.finished = true
+    XCTAssertFalse(TranscriptItems.items([queued]).contains { $0.id == "a1/bar" })
+  }
+
+  func testTheBarChangesWithThePagerAndTheSourcesItShows() {
+    var shown = row("a1", .answer, [.markdown("Third try.")], bar: true)
+    shown.pager = .init(position: 2, count: 3)
+    var earlier = shown
+    earlier.pager = .init(position: 1, count: 3)
+    var cited = shown
+    cited.sources = [ChatSourceDto(label: "Tide almanac", url: "https://tides.invalid/almanac")]
+    let bar = { (row: TranscriptRow) in TranscriptItems.items([row]).last }
+    XCTAssertEqual(bar(shown)?.id, "a1/bar")
+    XCTAssertNotEqual(bar(shown), bar(earlier), "another version: the bar is drawn again")
+    XCTAssertNotEqual(bar(shown), bar(cited), "other sources: the bar is drawn again")
   }
 
   /// Streams `text` into a live row at 16 bytes a frame, waiting at each

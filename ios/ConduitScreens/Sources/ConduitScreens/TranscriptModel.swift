@@ -1,7 +1,7 @@
 import ConduitProtocol
 import Foundation
 
-/// One row of the measuring transcript: a question, or an answer.
+/// One row of the transcript: a question, or an answer.
 public struct TranscriptRow: Equatable, Sendable, Identifiable {
   public enum Kind: Equatable, Sendable { case question, answer }
 
@@ -10,8 +10,32 @@ public struct TranscriptRow: Equatable, Sendable, Identifiable {
     case plain(String)
     /// Answer markdown, as the wire promises it.
     case markdown(String)
-    /// Something this stage does not draw, named in a plain line.
-    case note(String)
+    /// A block drawn as a row of its own: reasoning, tool calls, details,
+    /// code runs, the status timeline, an error, files.
+    case block(MessageBlockDto)
+    /// Something the page does not draw, named in a compact row that opens
+    /// the standard chat page.
+    case aside(Aside)
+    /// A running answer with nothing else on screen yet (the core's rule).
+    case thinking
+  }
+
+  /// What a step-aside row names.
+  public enum Aside: Equatable, Sendable {
+    case embeds
+    /// Compare Models: the shown answer is drawn, its columns are not.
+    case comparison
+    /// A Hermes reply's changed files, by count.
+    case changedFiles(Int)
+    case compaction
+    /// An answer waiting in the offline queue.
+    case queued(QueuedCompletionDto)
+  }
+
+  /// Where the shown answer stands among its versions (`n / m`).
+  public struct Pager: Equatable, Sendable {
+    public var position: Int
+    public var count: Int
   }
 
   public var id: String
@@ -24,6 +48,23 @@ public struct TranscriptRow: Equatable, Sendable, Identifiable {
   public var ownsBar: Bool
   /// An answer still streaming, or ended and not yet read back stored.
   public var live: Bool
+  /// A question's attachments.
+  public var files: [ChatFileDto] = []
+  /// A question the server holds until the reply running before it ends.
+  public var held = false
+  /// The answer on screen has finished: its action row may show.
+  public var finished = true
+  /// What the shown answer cites, in the order its `conduit-cite:` links
+  /// count them.
+  public var sources: [ChatSourceDto] = []
+  /// The follow-ups it offers (the core's rule): the last finished answer's.
+  public var followUps: [String] = []
+  public var pager: Pager?
+  /// The words Copy, Share and Select Text take: a question's as typed; an
+  /// answer's as stored, for the shown version.
+  public var text = ""
+  /// The rows the bar acts on, by id, when it owns one.
+  public var group: [String] = []
 }
 
 /// The app's open chat as the measuring transcript shows it: opened with
@@ -79,6 +120,8 @@ public final class TranscriptModel {
   public var onMilestone: ((Milestone) -> Void)?
 
   private let client: ScreenHostClient
+  private let namesModels: Bool
+  private let unnamedTool: String
   private let retryDelay: Duration
   private let foldDelay: Duration
   private let sleep: @Sendable (Duration) async -> Void
@@ -112,14 +155,52 @@ public final class TranscriptModel {
   /// Live answers in the order they started, for those not stored yet.
   private var liveOrder: [String] = []
   private var rowIndex: [String: Int] = [:]
+  /// The version each answer shows, by message id: an index into its
+  /// versions, or -1 (absent) for the message itself. Chosen here, as
+  /// Flutter's pager does, without asking the server.
+  private var activeVersions: [String: Int] = [:]
+  /// The chat is another's (shared) or another app's: no follow-up is
+  /// offered.
+  public private(set) var readOnly = false
+  /// A Hermes Bot Chat's bot, whose title every answer shows.
+  private var botTitle: String?
+  /// The account's models, for answers' names, and the chat they were
+  /// asked for.
+  private var models: ModelList?
+  private var modelsChat: String?
+  private var askingModels = false
+  /// The models changed, or the chat moved, while a lookup was out.
+  private var askModelsAgain = false
+  /// Older messages remain before the first row (Hermes).
+  public var olderRemain: Bool { hasOlder }
+  /// Numbers "Show earlier" requests: only the newest, for the chat still
+  /// followed, ends the loading.
+  private var olderRequest = 0
+  /// Reads applied, so a reset page an applied read has overtaken is
+  /// dropped.
+  private var readsApplied = 0
+  public private(set) var loadingOlder = false {
+    didSet { if loadingOlder != oldValue { onOlderLoading?(loadingOlder) } }
+  }
+  /// Told when a "Show earlier" request starts and when it ends, after any
+  /// rows it brought.
+  public var onOlderLoading: ((Bool) -> Void)?
   private static let tries = 3
 
+  /// `namesModels` asks the account's models for each chat, so an answer's
+  /// header names its model as the picker does (the chat page); without it
+  /// the header shows the name the answer kept, or its id.
+  /// `unnamedTool` is the word a Hermes tool without a name goes by.
   public init(
     client: ScreenHostClient,
+    namesModels: Bool = false,
+    unnamedTool: String = "tool",
     retryDelay: Duration = .milliseconds(500),
     foldDelay: Duration = .milliseconds(300),
     sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
   ) {
+    self.namesModels = namesModels
+    self.unnamedTool = unnamedTool
     self.client = client
     self.retryDelay = retryDelay
     self.foldDelay = foldDelay
@@ -153,6 +234,93 @@ public final class TranscriptModel {
       Methods.TurnsSend.self, SendTurn(chatId: chatId, text: text, openChat: true))
   }
 
+  /// Opens the chat again after its first read failed.
+  public func retry() async {
+    guard case .failed = status else { return }
+    status = .loading
+    onRows?()
+    await follow()
+  }
+
+  /// Shows the answer's previous (`step` -1) or next (+1) version along its
+  /// pager.
+  public func showVersion(of id: String, step: Int) {
+    guard let message = stored.first(where: { $0.id == id }) else { return }
+    let active = activeVersions[id] ?? -1
+    let indices = TranscriptRules.pagerIndices(
+      messageId: message.id, slot: message.slot,
+      versions: message.versions.map { ($0.id, $0.slot) }, active: active)
+    let position = TranscriptRules.pagerPosition(indices, active: active) + step
+    guard indices.indices.contains(position) else { return }
+    activeVersions[id] = indices[position] < 0 ? nil : indices[position]
+    rebuild()
+  }
+
+  /// Fetches the page of messages before the first (a Hermes chat's "Show
+  /// earlier"). Throws when it could not.
+  public func loadOlder() async throws {
+    guard hasOlder, !loadingOlder, let id = chatId else { return }
+    let asked = revision
+    let readAt = readsApplied
+    olderRequest += 1
+    let request = olderRequest
+    loadingOlder = true
+    defer { if request == olderRequest { loadingOlder = false } }
+    let page: ChatOlderResult
+    do {
+      page = try await client.call(Methods.ChatsLoadOlder.self, ChatRef(id: id))
+    } catch {
+      // Another chat's request: its failure is not this chat's.
+      guard asked == revision, !stopped, id == chatId else { return }
+      throw error
+    }
+    guard asked == revision, !stopped, id == chatId else { return }
+    let older = page.messages.filter(Self.drawn)
+    if page.reset {
+      // A newer read has the chat as it is now; this reset is older. The
+      // next read sets the paging again.
+      guard readsApplied == readAt else {
+        read(.changed)
+        return
+      }
+      stored = older
+    } else {
+      let have = Set(stored.map(\.id))
+      stored = older.filter { !have.contains($0.id) } + stored
+    }
+    hasOlder = page.hasOlder
+    rebuild()
+  }
+
+  /// Asks the account's models for the chat followed, to name its answers.
+  /// One lookup is out at a time; the chat counts as looked up only once
+  /// one has answered for it, so a failed or dropped one is asked again on
+  /// the next read.
+  private func askModels() {
+    guard let id = chatId else { return }
+    guard !askingModels else {
+      askModelsAgain = true
+      return
+    }
+    askingModels = true
+    let asked = revision
+    Task {
+      let list = try? await client.call(Methods.ModelsList.self, ModelListQuery(chatId: id))
+      askingModels = false
+      if let list, asked == revision, !stopped, id == chatId {
+        models = list
+        // A newer change is queued: the chat is looked up only once that
+        // one answers.
+        if !askModelsAgain { modelsChat = id }
+        rebuild()
+      }
+      if askModelsAgain {
+        askModelsAgain = false
+        if namesModels, !stopped, chatId != nil { askModels() }
+      }
+    }
+  }
+
   // MARK: Following
 
   private func follow() async {
@@ -174,7 +342,13 @@ public final class TranscriptModel {
           // if its read fails. The same chat keeps its rows meanwhile.
           forget()
           stored = []
+          activeVersions = [:]
+          models = nil
+          modelsChat = nil
+          botTitle = nil
           hasOlder = false
+          olderRequest += 1
+          loadingOlder = false
           self.chatId = chatId
           status = chatId == nil ? .newChat : .loading
           rebuild()
@@ -203,7 +377,13 @@ public final class TranscriptModel {
     remapsWhileAsking = nil
     forget()
     stored = []
+    activeVersions = [:]
+    models = nil
+    modelsChat = nil
+    botTitle = nil
     hasOlder = false
+    olderRequest += 1
+    loadingOlder = false
     self.chatId = chatId
     status = chatId == nil ? .newChat : .loading
     rebuild()
@@ -331,9 +511,19 @@ public final class TranscriptModel {
     }
   }
 
+  /// Messages the transcript keeps: the user's and the answers. One the
+  /// core hides stays known (frames may still name it) and draws no row.
+  static func drawn(_ message: ChatMessageDto) -> Bool {
+    message.role == "user" || message.role == "assistant"
+  }
+
   private func apply(_ detail: ChatDetail?) {
-    stored = detail?.messages.filter { $0.role == "user" || $0.role == "assistant" } ?? []
+    stored = detail?.messages.filter(Self.drawn) ?? []
+    readsApplied += 1
     hasOlder = detail?.hasOlder ?? false
+    readOnly = detail?.readOnly ?? false
+    botTitle = detail?.hermes?.bot?.title
+    if namesModels, let id = chatId, modelsChat != id { askModels() }
     // An ended answer the stored copy holds finished is drawn from it.
     for message in stored where !message.streaming && live[message.id]?.ended == true {
       live[message.id] = nil
@@ -424,6 +614,9 @@ public final class TranscriptModel {
       read(.changed)
     case .chatsOpenChanged(let open):
       move(to: open.chatId)
+    case .modelsChanged where namesModels && chatId != nil && status == .ready:
+      modelsChat = nil
+      askModels()
     // While `chats.open` is out its reply decides the chat followed: a
     // server id given meanwhile is kept for it.
     case .routeRemap(let remap) where remapsWhileAsking != nil:
@@ -487,8 +680,15 @@ public final class TranscriptModel {
       onLive?(id)
       return
     }
-    rows[index].parts = Self.parts(answer)
-    rows[index].live = true
+    let message = stored.first { $0.id == id }
+    let fresh = answerRow(
+      id, shown: message.map { Shown($0, version: activeVersions[id]) }, live: answer)
+    rows[index].parts = fresh.parts + (message.map(Self.asides) ?? [])
+    // Showing one of its stored versions, the row is not live.
+    rows[index].live = fresh.live
+    rows[index].finished = fresh.finished
+    rows[index].text = fresh.text
+    rows[index].sources = fresh.sources
     onLive?(id)
   }
 
@@ -499,49 +699,246 @@ public final class TranscriptModel {
     var names: [String?] = []
     var groupRows: [TranscriptGrouping.Row] = []
     var storedIds = Set<String>()
+    // A hidden answer draws no row but still counts in the core's rule
+    // (`row_layout.json`): skipped for grouping, a row below for follow-ups.
+    var hiddenIds = Set<String>()
+    var suggestions: [[String]] = []
     for message in stored {
       storedIds.insert(message.id)
-      let isUser = message.role == "user"
-      let answer = live[message.id]
-      built.append(
-        TranscriptRow(
-          id: message.id, kind: isUser ? .question : .answer,
-          parts: isUser ? Self.questionParts(message) : answer.map(Self.parts) ?? Self.parts(message),
-          header: nil, ownsBar: false, live: answer != nil))
-      let name = message.modelName ?? message.model
+      if TranscriptRules.hidden(message) {
+        guard message.role != "user" else { continue }
+        hiddenIds.insert(message.id)
+        built.append(
+          TranscriptRow(id: message.id, kind: .answer, parts: [], header: nil, ownsBar: false, live: false))
+        names.append(nil)
+        suggestions.append([])
+        groupRows.append(.init(isUser: false, isSkipped: true, displayModelName: nil))
+        continue
+      }
+      if message.role == "user" {
+        var row = TranscriptRow(
+          id: message.id, kind: .question, parts: [.plain(message.content)], header: nil,
+          ownsBar: false, live: false)
+        row.files = message.files
+        row.held = message.held
+        row.text = message.content
+        built.append(row)
+        names.append(nil)
+        suggestions.append([])
+        groupRows.append(.init(isUser: true, displayModelName: nil))
+        continue
+      }
+      let shown = Shown(message, version: activeVersions[message.id])
+      var row = answerRow(message.id, shown: shown, live: live[message.id])
+      row.parts += Self.asides(message)
+      if !message.versions.isEmpty {
+        let active = activeVersions[message.id] ?? -1
+        let indices = TranscriptRules.pagerIndices(
+          messageId: message.id, slot: message.slot,
+          versions: message.versions.map { ($0.id, $0.slot) }, active: active)
+        if indices.count > 1 {
+          row.pager = .init(
+            position: TranscriptRules.pagerPosition(indices, active: active), count: indices.count)
+        }
+      }
+      built.append(row)
+      suggestions.append(shown.followUps)
+      let name = name(shown.model, shown.modelName)
       names.append(name)
       groupRows.append(
-        .init(isUser: isUser, hasVersions: !isUser && !message.versions.isEmpty, displayModelName: name))
+        .init(isUser: false, hasVersions: !message.versions.isEmpty, displayModelName: name))
     }
     for id in liveOrder where !storedIds.contains(id) {
       guard let answer = live[id] else { continue }
-      built.append(
-        TranscriptRow(
-          id: id, kind: .answer, parts: Self.parts(answer), header: nil, ownsBar: false, live: true))
-      names.append(answer.model)
-      groupRows.append(.init(isUser: false, displayModelName: answer.model))
+      built.append(answerRow(id, shown: nil, live: answer))
+      suggestions.append([])
+      let name = name(answer.model, nil)
+      names.append(name)
+      groupRows.append(.init(isUser: false, displayModelName: name))
     }
     let placements = TranscriptGrouping.resolve(groupRows, followsUnloadedRows: hasOlder)
-    for index in built.indices {
-      built[index].ownsBar = placements[index].bar
-      if placements[index].header, built[index].kind == .answer {
-        built[index].header = names[index] ?? ""
-      }
+    for index in built.indices where built[index].kind == .answer && !hiddenIds.contains(built[index].id) {
+      let placement = placements[index]
+      built[index].ownsBar = placement.bar
+      if placement.header { built[index].header = names[index] ?? "" }
+      if placement.bar { built[index].group = placement.group.map { built[$0].id } }
+      // Only the last answer can offer them.
+      guard placement.followUps else { continue }
+      let finished = built[index].finished
+      built[index].followUps =
+        TranscriptRules.followUps(
+          rowShowsFollowUps: true,
+          footerShown: finished && !built[index].parts.contains { if case .aside(.queued) = $0 { true } else { false } },
+          responseCompleted: finished, readOnly: readOnly, followUps: suggestions[index]
+        ).offered
     }
+    for placement in placements where placement.bar && placement.group.count > 1 {
+      mergeHermesTools(&built, placements, placement.group)
+    }
+    if !hiddenIds.isEmpty { built.removeAll { hiddenIds.contains($0.id) } }
     rows = built
-    rowIndex = Dictionary(uniqueKeysWithValues: built.enumerated().map { ($1.id, $0) })
+    rowIndex = Dictionary(built.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
     onRows?()
   }
 
-  static func questionParts(_ message: ChatMessageDto) -> [TranscriptRow.Part] {
-    var parts: [TranscriptRow.Part] = [.plain(message.content)]
-    if !message.files.isEmpty { parts.append(.note("\(message.files.count) files (not drawn in M1)")) }
+  private func name(_ model: String?, _ modelName: String?) -> String? {
+    TranscriptRules.answerName(model: model, modelName: modelName, models: models, botTitle: botTitle)
+  }
+
+  /// One grouped response's Hermes tool lines on its first row that has
+  /// one, as Flutter's page shows them (`groupHermesToolStatuses`), and the
+  /// rows left with nothing drawn as nothing.
+  private func mergeHermesTools(
+    _ rows: inout [TranscriptRow], _ placements: [TranscriptGrouping.Placement], _ group: [Int]
+  ) {
+    func statusPart(_ row: TranscriptRow) -> Int? {
+      row.parts.firstIndex { if case .block(let b) = $0 { b.kind == .status } else { false } }
+    }
+    func statusBlock(_ row: TranscriptRow) -> MessageBlockDto? {
+      guard let index = statusPart(row), case .block(let block) = row.parts[index] else { return nil }
+      return block
+    }
+    let histories = group.map { statusBlock(rows[$0])?.statuses ?? [] }
+    guard
+      let grouped = TranscriptRules.groupHermesToolStatuses(histories, isTool: TranscriptRules.isHermesTool)
+    else { return }
+    let pending = group.contains { statusBlock(rows[$0])?.pending == true }
+    for (member, lines) in zip(group, grouped) {
+      guard let index = statusPart(rows[member]), case .block(var block) = rows[member].parts[index]
+      else { continue }
+      if lines.isEmpty {
+        rows[member].parts.remove(at: index)
+      } else {
+        let tools = lines.filter(TranscriptRules.isHermesTool)
+        block.statuses = lines
+        block.summary =
+          tools.count > 1 ? TranscriptRules.hermesToolSummary(tools, unnamedTool: unnamedTool) : nil
+        block.pending = pending
+        rows[member].parts[index] = .block(block)
+      }
+      let row = rows[member]
+      var content = ""
+      var counts = (statuses: 0, files: 0, error: false, code: 0, other: 0, embeds: 0)
+      for part in row.parts {
+        switch part {
+        case .markdown(let text), .plain(let text): content += text
+        case .block(let block):
+          switch block.kind {
+          case .status: counts.statuses += block.statuses?.count ?? 0
+          case .files: counts.files += block.files?.count ?? 0
+          case .error: counts.error = true
+          case .codeExecution: counts.code += 1
+          default: counts.other += 1
+          }
+        case .aside(.embeds): counts.embeds += 1
+        case .aside, .thinking: counts.other += 1
+        }
+      }
+      if TranscriptRules.collapsesGroupedRow(
+        header: placements[member].header, bar: placements[member].bar, content: content,
+        statuses: counts.statuses, files: counts.files, followUps: row.followUps.count,
+        error: counts.error, sources: row.sources.count, codeExecutions: counts.code,
+        other: counts.other, embeds: counts.embeds)
+      {
+        rows[member].parts = []
+      }
+    }
+  }
+
+  /// What an answer shows: the message, or the version chosen.
+  struct Shown {
+    var blocks: [MessageBlockDto]
+    var content: String
+    var model: String?
+    var modelName: String?
+    var sources: [ChatSourceDto]
+    var streaming: Bool
+    /// Waiting in the offline queue: its notice is its only status.
+    var queued = false
+    /// One of its versions is shown, not the message itself.
+    var isVersion = false
+
+    init(_ message: ChatMessageDto, version: Int?) {
+      if let version, message.versions.indices.contains(version) {
+        let shown = message.versions[version]
+        isVersion = true
+        blocks = shown.blocks
+        content = shown.content
+        model = shown.model
+        modelName = shown.modelName
+        sources = shown.sources
+        streaming = shown.streaming
+      } else {
+        blocks = message.blocks
+        content = message.content
+        model = message.model
+        modelName = message.modelName
+        sources = message.sources
+        streaming = message.streaming
+        queued = message.queued != nil
+      }
+      if blocks.isEmpty, !content.isEmpty { blocks = [MessageBlockDto(kind: .text, markdown: content)] }
+    }
+
+    var followUps: [String] {
+      blocks.first { $0.kind == .followUps }?.followUps ?? []
+    }
+  }
+
+  /// An answer's row from what is stored (`shown`) and what streams (`live`).
+  private func answerRow(_ id: String, shown: Shown?, live: Live?) -> TranscriptRow {
+    // What streams is the message itself: with another version chosen,
+    // that version is drawn, from what is stored.
+    let answer = shown?.isVersion == true ? nil : live
+    var parts: [TranscriptRow.Part]
+    var streamedText = ""
+    if let answer {
+      parts = Self.parts(answer)
+      streamedText = answer.text ?? ""
+    } else {
+      parts = Self.parts(shown?.blocks ?? [])
+    }
+    let running = answer.map { !$0.ended } ?? (shown?.streaming ?? false)
+    // The core's Thinking rule applies only while the footer shows: never
+    // for an answer waiting in the offline queue (`thinking_label.json`).
+    if running, !(shown?.queued ?? false) {
+      let blocks = answer?.blocks ?? shown?.blocks ?? []
+      if TranscriptRules.showsThinking(
+        content: answer == nil ? shown?.content ?? "" : "",
+        hasStreamedContent: !streamedText.isEmpty,
+        visibleStatuses: blocks.filter { $0.kind == .status }.reduce(0) { $0 + ($1.statuses?.count ?? 0) },
+        files: blocks.filter { $0.kind == .files }.reduce(0) { $0 + ($1.files?.count ?? 0) },
+        codeExecutions: blocks.filter { $0.kind == .codeExecution }.count)
+      {
+        parts.append(.thinking)
+      }
+    }
+    if let failure = answer?.failure, failure != ErrorCode.cancelled.rawValue,
+      !parts.contains(where: { if case .block(let b) = $0 { b.kind == .error } else { false } })
+    {
+      parts.append(.block(MessageBlockDto(kind: .error, error: "")))
+    }
+    var row = TranscriptRow(
+      id: id, kind: .answer, parts: parts, header: nil, ownsBar: false, live: answer != nil)
+    row.finished = !running && (answer?.ended ?? true)
+    // A live answer's citations open before it is stored: its frames
+    // already carry its sources.
+    row.sources =
+      answer?.blocks?.first { $0.kind == .sources }?.sources ?? shown?.sources ?? []
+    row.text = answer.flatMap { $0.finalText ?? $0.text } ?? shown?.content ?? ""
+    return row
+  }
+
+  /// What the page names but does not draw, from the message as a whole.
+  static func asides(_ message: ChatMessageDto) -> [TranscriptRow.Part] {
+    var parts: [TranscriptRow.Part] = []
+    if !message.comparison.isEmpty { parts.append(.aside(.comparison)) }
+    if let queued = message.queued { parts.append(.aside(.queued(queued))) }
     return parts
   }
 
   static func parts(_ message: ChatMessageDto) -> [TranscriptRow.Part] {
-    if message.blocks.isEmpty { return message.content.isEmpty ? [] : [.markdown(message.content)] }
-    return parts(message.blocks)
+    parts(Shown(message, version: nil).blocks)
   }
 
   static func parts(_ answer: Live) -> [TranscriptRow.Part] {
@@ -550,10 +947,18 @@ public final class TranscriptModel {
   }
 
   static func parts(_ blocks: [MessageBlockDto]) -> [TranscriptRow.Part] {
-    blocks.map { block in
+    blocks.compactMap { block in
       switch block.kind {
       case .text, .alert: .markdown(block.markdown ?? "")
-      default: .note("\(block.kind.rawValue) (not drawn in M1)")
+      case .reasoning, .toolCalls, .details, .codeInterpreter, .codeExecution, .status, .error:
+        .block(block)
+      case .files: (block.files ?? []).isEmpty ? nil : .block(block)
+      case .embeds: .aside(.embeds)
+      case .changedFiles: .aside(.changedFiles(block.changedFiles?.count ?? 0))
+      case .compaction: .aside(.compaction)
+      // In the row, not among its parts; a kind this build does not know
+      // is skipped, as the wire says.
+      case .sources, .followUps, .unknown: nil
       }
     }
   }

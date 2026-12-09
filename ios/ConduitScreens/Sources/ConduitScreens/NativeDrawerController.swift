@@ -446,7 +446,8 @@
       }
     }
 
-    private static func scrollingToTop(in view: UIView) -> [UIScrollView] {
+    /// Every scroller under `view` that answers a tap on the status bar.
+    static func scrollingToTop(in view: UIView) -> [UIScrollView] {
       var found = view.subviews.flatMap(scrollingToTop(in:))
       if let scrollView = view as? UIScrollView, scrollView.scrollsToTop { found.append(scrollView) }
       return found

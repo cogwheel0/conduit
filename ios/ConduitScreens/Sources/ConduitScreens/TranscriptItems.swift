@@ -1,15 +1,32 @@
-/// One item of the measuring transcript's list: the unit the list recycles.
-/// A row becomes several: its question, its model header, each stable chunk
-/// of each markdown part, each note, its bar. Ids are `<message id>/<piece>`
-/// and only grow at the end while an answer streams.
+import ConduitProtocol
+
+/// One item of the transcript's list: the unit the list recycles. A row
+/// becomes several: its question (with its files and held caption), its
+/// model header, each stable chunk of each markdown part, each block, its
+/// bar and its follow-ups. Ids are `<message id>/<piece>` and only grow at
+/// the end while an answer streams.
 public struct TranscriptItem: Equatable, Sendable, Identifiable {
   public enum Content: Equatable, Sendable {
     case question(String)
+    /// A question's attachments, above it.
+    case questionFiles([ChatFileDto])
+    /// Under a question the server holds until the reply before it ends.
+    case held
     case header(String)
     /// A stable chunk of markdown; settled once it can no longer change.
     case chunk(String, settled: Bool)
-    case note(String)
-    case bar
+    /// A block's one-line row (a disclosure, the error, the files), open
+    /// or not.
+    case block(MessageBlockDto, open: Bool)
+    /// An open block's body that is not markdown (tool calls, code runs,
+    /// the status timeline), in one item.
+    case blockBody(MessageBlockDto)
+    case aside(TranscriptRow.Aside)
+    case thinking
+    /// The action row, with what it shows of its row: drawn again when the
+    /// version shown or its sources change.
+    case bar(TranscriptRow.Pager?, sources: [ChatSourceDto])
+    case followUps([String])
   }
 
   public var id: String
@@ -20,9 +37,10 @@ public struct TranscriptItem: Equatable, Sendable, Identifiable {
 public enum TranscriptItems {
   /// The items of `rows`, in order. A live row's paced part shows the chunks
   /// `paced` gives for it (what the pace has released); every other
-  /// markdown part is chunked whole.
+  /// markdown part is chunked whole. A block whose item id is in `open`
+  /// shows its body under it.
   public static func items(
-    _ rows: [TranscriptRow], paced: [String: LivePace] = [:],
+    _ rows: [TranscriptRow], paced: [String: LivePace] = [:], open: Set<String> = [],
     chunker: (String) -> [String] = chunks
   ) -> [TranscriptItem] {
     var items: [TranscriptItem] = []
@@ -30,11 +48,25 @@ public enum TranscriptItems {
       func add(_ piece: String, _ content: TranscriptItem.Content) {
         items.append(TranscriptItem(id: "\(row.id)/\(piece)", row: row.id, content: content))
       }
+      if !row.files.isEmpty { add("files", .questionFiles(row.files)) }
       if let header = row.header { add("h", .header(header)) }
       for (index, part) in row.parts.enumerated() {
         switch part {
         case .plain(let text): add("p\(index)", .question(text))
-        case .note(let text): add("p\(index)", .note(text))
+        case .aside(let aside): add("p\(index)", .aside(aside))
+        case .thinking: add("p\(index)", .thinking)
+        case .block(let block):
+          let id = "\(row.id)/p\(index)"
+          let isOpen = open.contains(id) && Self.opens(block)
+          add("p\(index)", .block(block, open: isOpen))
+          guard isOpen else { continue }
+          if let body = Self.markdownBody(block) {
+            for (k, chunk) in chunker(body).enumerated() {
+              add("p\(index)/b\(k)", .chunk(chunk, settled: true))
+            }
+          } else {
+            add("p\(index)/x", .blockBody(block))
+          }
         case .markdown(let text):
           let chunks: [String]
           if row.live, let pace = paced[row.id], pace.part == index {
@@ -47,9 +79,33 @@ public enum TranscriptItems {
           }
         }
       }
-      if row.ownsBar { add("bar", .bar) }
+      if row.held { add("held", .held) }
+      // No action row while the answer waits in the offline queue, as
+      // Flutter's footer (and the follow-ups) have it.
+      let queued = row.parts.contains { if case .aside(.queued) = $0 { true } else { false } }
+      if row.ownsBar && row.finished && !queued { add("bar", .bar(row.pager, sources: row.sources)) }
+      if !row.followUps.isEmpty { add("f", .followUps(row.followUps)) }
     }
     return items
+  }
+
+  /// Whether a block's row opens to show more.
+  public static func opens(_ block: MessageBlockDto) -> Bool {
+    switch block.kind {
+    case .reasoning, .details: !(block.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    case .toolCalls: !(block.calls ?? []).isEmpty
+    case .status: (block.statuses?.count ?? 0) > 1
+    case .codeInterpreter, .codeExecution: true
+    default: false
+    }
+  }
+
+  /// An open block's body when it is markdown, chunked as an answer is.
+  static func markdownBody(_ block: MessageBlockDto) -> String? {
+    switch block.kind {
+    case .reasoning, .details: block.body
+    default: nil
+    }
   }
 
   public static func chunkId(_ row: String, part: Int, chunk: Int) -> String {
@@ -94,6 +150,24 @@ public struct LivePace: Equatable, Sendable {
     var count: Int
   }
 
+  /// The streaming cut, kept for the text and end it was found for: an
+  /// unchanged text is not scanned again each frame.
+  struct Cut: Equatable, Sendable {
+    var count: Int
+    var done: Bool
+    var target: Int
+  }
+  var cut: Cut?
+  /// Caught up with an answer that has paused: nothing to step until a new
+  /// frame or its end comes (`wake`).
+  var waiting = false
+
+  /// Whether the display link should step it.
+  var wantsFrames: Bool { !caughtUp && !waiting }
+
+  /// A new frame or its end came: step again.
+  mutating func wake() { waiting = false }
+
   init(row: TranscriptRow, now: Double) {
     pace = StreamPace([], target: 0, now: now)
     restart(row: row, now: now)
@@ -107,7 +181,9 @@ public struct LivePace: Equatable, Sendable {
   static func sameShape(_ a: TranscriptRow, _ b: TranscriptRow) -> Bool {
     zip(a.parts, b.parts).allSatisfy { pair in
       switch pair {
-      case (.markdown, .markdown), (.note, .note), (.plain, .plain): true
+      case (.markdown, .markdown), (.plain, .plain), (.block, .block), (.aside, .aside),
+        (.thinking, .thinking):
+        true
       default: false
       }
     }
@@ -147,6 +223,8 @@ public struct LivePace: Equatable, Sendable {
     allKept = false
     advanceChunks(final: false)
     caughtUp = false
+    cut = nil
+    waiting = false
   }
 
   /// Moves on to `now`; the change to draw, if anything moved.
@@ -159,10 +237,18 @@ public struct LivePace: Equatable, Sendable {
     if text != lastText {
       lastText = text
       bytes = Array(text.utf8)
+      cut = nil
     }
-    let target = pace.target(bytes, done: done)
+    let target: Int
+    if let cut, cut.count == bytes.count, cut.done == done {
+      target = cut.target
+    } else {
+      target = pace.target(bytes, done: done)
+      cut = Cut(count: bytes.count, done: done, target: target)
+    }
     let next = pace.step(bytes, target: target, done: done, now: now)
     caughtUp = done && next >= bytes.count
+    waiting = !done && next >= target
     guard next != shown || (caughtUp && !allKept) else { return nil }
     shown = next
     let before = chunkStarts.count

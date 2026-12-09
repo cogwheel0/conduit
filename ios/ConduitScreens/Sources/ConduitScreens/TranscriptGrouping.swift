@@ -5,10 +5,13 @@ import Foundation
 /// `packages/conduit_core/lib/features/chat/views/transcript_rows.dart`),
 /// mirrored for the measuring transcript and held to the core's cases
 /// (`test/fixtures/transcript/row_layout.json`): which answer rows name
-/// their model, and which own the action bar.
+/// their model, which own the action bar, and which may show follow-ups
+/// (`transcriptRowLayouts`).
 public enum TranscriptGrouping {
   public struct Row: Equatable, Sendable {
     public var isUser: Bool
+    /// A user or assistant row: only those count as a row below an answer.
+    public var isResponse: Bool
     /// Draws no response of its own (an archived variant, a restored
     /// decision card): neither breaks a group nor owns its bar.
     public var isSkipped: Bool
@@ -16,9 +19,11 @@ public enum TranscriptGrouping {
     public var displayModelName: String?
 
     public init(
-      isUser: Bool, isSkipped: Bool = false, hasVersions: Bool = false, displayModelName: String?
+      isUser: Bool, isResponse: Bool = true, isSkipped: Bool = false, hasVersions: Bool = false,
+      displayModelName: String?
     ) {
       self.isUser = isUser
+      self.isResponse = isResponse || isUser
       self.isSkipped = isSkipped
       self.hasVersions = hasVersions
       self.displayModelName = displayModelName
@@ -30,6 +35,15 @@ public enum TranscriptGrouping {
     public var bar: Bool
     /// The rows the bar acts on; empty for user and skipped rows.
     public var group: [Int]
+    /// Not the user's, with no user or assistant row below it.
+    public var followUps: Bool
+
+    public init(header: Bool, bar: Bool, group: [Int], followUps: Bool = false) {
+      self.header = header
+      self.bar = bar
+      self.group = group
+      self.followUps = followUps
+    }
   }
 
   /// A null or blank name never groups: unknown identity is no evidence of
@@ -76,6 +90,14 @@ public enum TranscriptGrouping {
       if row.hasVersions { close() }
     }
     close()
-    return rows.indices.map { Placement(header: header[$0], bar: bar[$0], group: groups[$0]) }
+    var responseBelow = false
+    var followUps = Array(repeating: false, count: rows.count)
+    for index in rows.indices.reversed() {
+      followUps[index] = !rows[index].isUser && !responseBelow
+      if rows[index].isResponse { responseBelow = true }
+    }
+    return rows.indices.map {
+      Placement(header: header[$0], bar: bar[$0], group: groups[$0], followUps: followUps[$0])
+    }
   }
 }

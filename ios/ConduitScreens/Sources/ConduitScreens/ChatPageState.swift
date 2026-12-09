@@ -76,8 +76,6 @@ public struct ChatPageContent: Equatable, Sendable {
   public var model: String?
   /// What VoiceOver says of the model button.
   public var modelAccessibilityLabel: String?
-  /// What the page says it is, naming the chat.
-  public var body: String
   /// The chat's state in words (temporary, read-only, Hermes, answering),
   /// or nil when none applies.
   public var status: String?
@@ -97,7 +95,6 @@ public struct ChatPageContent: Equatable, Sendable {
     }
     model = facts.showsModel && !facts.model.isEmpty ? facts.model : nil
     modelAccessibilityLabel = model.map { "\(strings.chooseModel): \($0)" }
-    body = strings.nativeChatPageBody(title: self.title)
     let states = [
       facts.temporary ? strings.temporaryChat : nil,
       facts.readOnly ? strings.readOnly : nil,
@@ -119,6 +116,46 @@ public struct ChatPageContent: Equatable, Sendable {
       return value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
     }
     return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+  }
+}
+
+/// What the native chat page shows over its transcript, by the model's
+/// status, whether it has rows, and whether the list has landed at its end
+/// and shows.
+public enum TranscriptOverlay: Equatable, Sendable {
+  case none
+  case loading
+  /// A new chat, or a chat with nothing in it: write in the standard page.
+  case newChat
+  /// The chat could not be read: Retry, or the standard page.
+  case failed
+
+  public static func choose(
+    status: TranscriptModel.Status, hasRows: Bool, landed: Bool, olderRemain: Bool = false
+  ) -> Self {
+    // Whether the transcript shows decides it, not whether rows exist: live
+    // rows can arrive before the first read, which may then fail.
+    switch status {
+    case .starting, .loading: landed ? .none : .loading
+    case .newChat: .newChat
+    case .failed: landed ? .none : .failed
+    case .ready: hasRows || olderRemain ? .none : .newChat
+    }
+  }
+}
+
+/// Whether the native chat page shows its jump-to-latest button, by how
+/// far the list is from its end: shown past 48 points, hidden under 12, and
+/// as it was between (Flutter's page's numbers), so it does not flicker at
+/// one edge.
+public enum JumpToLatest {
+  public static let showPast = 48.0
+  public static let hideUnder = 12.0
+
+  public static func shows(distanceFromEnd distance: Double, showing: Bool) -> Bool {
+    if distance > showPast { return true }
+    if distance < hideUnder { return false }
+    return showing
   }
 }
 

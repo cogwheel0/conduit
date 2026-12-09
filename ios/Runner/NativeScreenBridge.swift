@@ -405,7 +405,11 @@ extension NativeScreenBridge: NativeChatPageHostApi {
       }
       guard let root = host?.presentingViewController, let scene = root.viewIfLoaded?.window?.windowScene
       else { return false }
-      let page = NativeChatPageController(facts: facts)
+      // The page reads the app's open chat through the app's client of the
+      // host, which starts with the first native screen.
+      let connection = ProtocolProbeBridge.shared.connection
+      connection?.start()
+      let page = NativeChatPageController(facts: facts, client: connection)
       page.onHandOff = { [weak self] in self?.chatPageHandOff($0) }
       page.onPan = { [weak self] in self?.chatPagePan($0) }
       page.onGone = { [weak self, weak page] in
@@ -494,6 +498,8 @@ extension NativeScreenBridge: NativeChatPageHostApi {
     /// its view, its keys and VoiceOver back.
     private func finishChatPage(_ page: NativeChatPageController) {
       guard chatPage === page else { return }
+      // Gone with its window, the page hears no disappearance: it stops here.
+      page.stop()
       chatPage = nil
       chatPageLeaving = false
       pageDrag = nil
