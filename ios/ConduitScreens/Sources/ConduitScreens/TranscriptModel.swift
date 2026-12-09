@@ -310,12 +310,20 @@ public final class TranscriptModel {
       }
       return accepted
     } catch {
-      if sent?.id == id {
-        switch NotSent(error) {
-        // Another chat's, the standard page takes it, or stopped before it
-        // went: not a row of this chat.
-        case .chatClosed, .composerHolds, .stopped: sent = nil
-        case let reason: sent?.refused = reason
+      if let held = sent, held.id == id {
+        if !held.opened.isEmpty, opensAnothers(held) {
+          // Refused with a chat opened meanwhile that it did not make: the
+          // question was never that chat's, nor is its text.
+          sent = nil
+          sentQuestionId = nil
+          conversation += 1
+        } else {
+          switch NotSent(error) {
+          // Another chat's, the standard page takes it, or stopped before
+          // it went: not a row of this chat.
+          case .chatClosed, .composerHolds, .stopped: sent = nil
+          case let reason: sent?.refused = reason
+          }
         }
         rebuild()
       }
@@ -503,6 +511,18 @@ public final class TranscriptModel {
     readAfterSubscribing = .open
     let want = wantSubscription()
     Task { await self.subscribe(upTo: want) }
+  }
+
+  /// Whether the chat that opened while `question`'s send waited is one the
+  /// send did not make, when the send was refused and so never named its
+  /// chat: a chat it made holds nothing but that question; any other holds
+  /// its own messages, or is still being read.
+  private func opensAnothers(_ question: Sent) -> Bool {
+    guard status == .ready else { return true }
+    let words = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return stored.contains {
+      $0.role != "user" || $0.content.trimmingCharacters(in: .whitespacesAndNewlines) != words
+    }
   }
 
   /// The question sent from here belongs to the chat it was sent in: gone

@@ -95,7 +95,9 @@
         view.translatesAutoresizingMaskIntoConstraints = false
       }
       addSubview(pill)
-      for view in [plus, field, placeholder, microphone, disc, primary] as [UIView] {
+      // Send's 44-point target reaches 7 points over the microphone's: the
+      // microphone is on top there, so a touch on it never sends or stops.
+      for view in [plus, field, placeholder, disc, primary, microphone] as [UIView] {
         pill.contentView.addSubview(view)
       }
       let content = pill.contentView

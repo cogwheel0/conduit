@@ -1236,6 +1236,44 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertNotEqual(model.conversation, first, "another conversation: it lands at its end")
   }
 
+  func testAFirstSendRefusedAfterAnotherChatOpenedLeavesNothingInThatChat() async {
+    let model = await started(nil)
+    let first = model.conversation
+    host.fail(Methods.TurnsSend.self, .daemonUnavailable)
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-reef", [Self.question("r1", "Reef?")]))
+    host.hold(Methods.TurnsSend.self)
+    let sending = Task { try await model.send("First words") }
+    _ = await host.untilHeld(Methods.TurnsSend.self)
+    // The person opens an existing chat from the sidebar, then the send fails.
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-reef")), "chats.openChanged")
+    await settle()
+    host.release(Methods.TurnsSend.self)
+    _ = try? await sending.value
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["r1"], "the refused question was never this chat's")
+    XCTAssertNil(model.sentQuestionId)
+    XCTAssertNotEqual(model.conversation, first, "another conversation: no text goes back into it")
+  }
+
+  func testAFirstSendRefusedInTheChatItMadeIsShownNotSentThere() async {
+    let model = await started(nil)
+    let first = model.conversation
+    host.fail(Methods.TurnsSend.self, .daemonUnavailable)
+    host.answer(Methods.ChatsGet.self, Self.chat("local:tide", []))
+    host.hold(Methods.TurnsSend.self)
+    let sending = Task { try await model.send("First words") }
+    _ = await host.untilHeld(Methods.TurnsSend.self)
+    // The send made its chat, which opened, and was refused after that.
+    send(.chatsOpenChanged(OpenChat(chatId: "local:tide")), "chats.openChanged")
+    await settle()
+    host.release(Methods.TurnsSend.self)
+    _ = try? await sending.value
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["sent/1"])
+    XCTAssertEqual(model.rows.first?.notSent, .failed)
+    XCTAssertEqual(model.conversation, first, "the same conversation: its text goes back")
+  }
+
   func testTheChatAFirstSendMadeKeepsItsQuestionWhicheverComesFirst() async throws {
     let model = await started(nil)
     let first = model.conversation
