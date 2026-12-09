@@ -50,6 +50,8 @@ import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
         serverWrittenRows,
         serverWrittenRowsOf;
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
+import 'package:conduit_core/features/chat/views/transcript_rows.dart'
+    show transcriptRowIsSkipped;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directContextLengthOverridesProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
@@ -3182,6 +3184,7 @@ final class ChatsService {
       errorCode: message.error == null ? null : ConduitErrorCodes.serverError,
       contextSummary: message.contextSummary,
       serverRows: serverRowDtos(serverWrittenRows(message)),
+      hidden: transcriptRowIsSkipped(message),
       versions: <ChatMessageVersionDto>[
         for (final (index, version) in message.versions.indexed)
           ChatMessageVersionDto(

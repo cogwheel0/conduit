@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.133.0"
+public let protocolVersion = "1.134.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -13239,6 +13239,16 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// is this one), or where the bubble was while it has none. Hosts offer
   /// no action on such a message. Empty for every other message.
   public var serverRows: [ServerWrittenRowDto]
+  /// The transcript draws no row of its own for this message, as the
+  /// core's row rule decides: an answer a Regenerate is replacing, and a
+  /// restored Hermes decision, whose card shows over the composer. It
+  /// neither breaks a grouped response nor carries that response's header
+  /// or action bar. It is still sent, so frames that name it stay known.
+  /// A replaced answer is hidden until the new one is stored, which keeps
+  /// it among the new one's versions, and shows again if the Regenerate
+  /// gives up; on a Direct connection the new answer takes over its id as
+  /// it starts. False for the user's messages.
+  public var hidden: Bool
 
   public init(
     id: String,
@@ -13266,7 +13276,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     queued: QueuedCompletionDto? = nil,
     held: Bool = false,
     contextSummary: String? = nil,
-    serverRows: [ServerWrittenRowDto] = []
+    serverRows: [ServerWrittenRowDto] = [],
+    hidden: Bool = false
   ) {
     self.id = id
     self.role = role
@@ -13294,6 +13305,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.held = held
     self.contextSummary = contextSummary
     self.serverRows = serverRows
+    self.hidden = hidden
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -13323,6 +13335,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case held
     case contextSummary
     case serverRows
+    case hidden
   }
 
   public init(from decoder: Decoder) throws {
@@ -13353,6 +13366,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.held = try container.decodeIfPresent(Bool.self, forKey: .held) ?? false
     self.contextSummary = try container.decodeIfPresent(String.self, forKey: .contextSummary)
     self.serverRows = try container.decodeIfPresent([ServerWrittenRowDto].self, forKey: .serverRows) ?? []
+    self.hidden = try container.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -13383,6 +13397,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encode(self.held, forKey: .held)
     try container.encodeIfPresent(self.contextSummary, forKey: .contextSummary)
     try container.encode(self.serverRows, forKey: .serverRows)
+    try container.encode(self.hidden, forKey: .hidden)
   }
 }
 
