@@ -2426,9 +2426,10 @@ impl SidebarView {
         // The conversations' heading carries the list's commands, as
         // Hermes Desktop's Sessions heading does: New Chat, then the
         // filter menu.
+        let new_chat_offered = self.hermes_new_chat_offered(cx);
         let conversations = (group == HermesGroup::Conversations && can_create).then(|| {
             let this = cx.entity().downgrade();
-            let new_chat = {
+            let new_chat = new_chat_offered.then(|| {
                 let this = this.clone();
                 IconButton::new("hermes-new-chat", IconName::Plus, l.new_chat())
                     .size(20., 13.)
@@ -2437,7 +2438,7 @@ impl SidebarView {
                         cx.stop_propagation();
                         this.update(cx, |s, cx| s.new_hermes_chat(window, cx)).ok();
                     }))
-            };
+            });
             let filter = IconButton::new(
                 "hermes-filter",
                 IconName::Funnel,
@@ -2454,7 +2455,7 @@ impl SidebarView {
                 .flex()
                 .items_center()
                 .gap(px(2.))
-                .child(new_chat)
+                .children(new_chat)
                 .child(filter)
                 .into_any_element()
         });
@@ -2941,9 +2942,22 @@ impl SidebarView {
         });
     }
 
+    /// Whether Hermes's New Chat ("+") is offered: once the picker's list
+    /// names the connection's agent, or with Hermes alone, where New Chat
+    /// is a Hermes chat whatever it starts with. Beside an account with no
+    /// agent known, a "+" could only start one of the account's chats.
+    pub(crate) fn hermes_new_chat_offered(&self, cx: &App) -> bool {
+        self.stores.chat_list.read(cx).hermes_agent.is_some()
+            || !self.areas(cx).contains(&Area::Chats)
+    }
+
     /// Hermes's New Chat ("+"): a new chat with the connection's agent, as
-    /// the picker offers it; before the picker's list is read, New Chat.
+    /// the picker offers it; with Hermes alone and the picker's list not
+    /// read yet, New Chat. Nothing while it is not offered.
     pub(crate) fn new_hermes_chat(&self, window: &mut Window, cx: &mut App) {
+        if !self.hermes_new_chat_offered(cx) {
+            return;
+        }
         match self.stores.chat_list.read(cx).hermes_agent.clone() {
             Some(model_id) => {
                 window.dispatch_action(Box::new(crate::actions::NewChatWithModel { model_id }), cx)
@@ -7894,6 +7908,51 @@ mod selection_tests {
             );
         });
         assert!(sessions_drawn(&view, vcx).contains(&"a1".to_string()));
+    }
+
+    /// Hermes's New Chat ("+") beside an account is offered only once the
+    /// picker's list names the connection's agent. Before that list is
+    /// read, or when it names none, a "+" could only start one of the
+    /// account's chats: it is not drawn and starts nothing.
+    #[gpui_kit::test]
+    fn hermes_new_chat_waits_for_the_agent_beside_an_account(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = hermes_body(daemon.clone(), cx);
+        let started = Rc::new(std::cell::Cell::new(0));
+        vcx.update(|window, cx| {
+            window.activate_window();
+            let plain = started.clone();
+            cx.on_action(move |_: &NewChat, _| plain.set(plain.get() + 1));
+            let with_model = started.clone();
+            cx.on_action(move |_: &crate::actions::NewChatWithModel, _| {
+                with_model.set(with_model.get() + 1)
+            });
+        });
+        view.read_with(vcx, |s, cx| {
+            assert_eq!(s.stores.chat_list.read(cx).hermes_agent, None);
+            assert!(!s.hermes_new_chat_offered(cx), "no agent known yet");
+        });
+        view.update_in(vcx, |s, window, cx| s.new_hermes_chat(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(started.get(), 0, "one of the account's chats was started");
+        // The picker's list arrives with the agent: offered, and it starts
+        // a chat with that agent.
+        daemon.returns::<methods::ModelsList>(
+            serde_json::from_value(serde_json::json!({"models": [
+                {"id": "kestrel", "name": "Kestrel"},
+                {"id": "hermes:agent:default", "name": "Hermes"},
+            ]}))
+            .unwrap(),
+        );
+        stores
+            .chat_list
+            .update(vcx, |c, cx| c.refresh_pinned_models(cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |s, cx| assert!(s.hermes_new_chat_offered(cx)));
+        view.update_in(vcx, |s, window, cx| s.new_hermes_chat(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(started.get(), 1);
     }
 
     /// The top rows are shared: opening one's page (every note) from
