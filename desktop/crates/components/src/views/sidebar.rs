@@ -579,10 +579,26 @@ pub fn section_header(
     expanded: Option<bool>,
     t: &ConduitTheme,
 ) -> Stateful<Div> {
+    keyed_section_header(id, label, trailing, expanded, None, t)
+}
+
+/// A [`section_header`] the list's keyboard stops on (`state`: Hermes's
+/// Conversations, Archived, Bots and Rooms), drawn as the keyboard's
+/// selection while it stands there, as [`area_header`] is.
+pub fn keyed_section_header(
+    id: &str,
+    label: &SharedString,
+    trailing: Option<AnyElement>,
+    expanded: Option<bool>,
+    state: Option<RowState>,
+    t: &ConduitTheme,
+) -> Stateful<Div> {
     let r = t.roles;
+    let selected = state.is_some_and(|s| s.selected);
+    let key = state.is_some_and(|s| s.selected && s.keyboard);
     // The secondary tone at full strength in both modes: it is already as
     // light as AA allows.
-    let tone = r.sidebar_text_subtle;
+    let tone = on_selection(r.sidebar_text_subtle, t, key);
     div()
         .id(ElementId::Name(format!("section-{id}").into()))
         // Every section title is a heading; one that opens and closes says
@@ -590,6 +606,10 @@ pub fn section_header(
         .role(Role::Heading)
         .aria_level(2)
         .aria_label(label.clone())
+        .when_some(state, |d, s| {
+            d.aria_selected(spoken_selection(s.selected, s.keyboard))
+        })
+        .when(selected, |d| d.bg(selection_fill(t, key)))
         .when_some(expanded, |d, e| d.aria_expanded(e).cursor_pointer())
         .h(px(SECTION_HEADER_HEIGHT))
         .pl(px(ROW_CONTENT_INSET))
