@@ -219,7 +219,10 @@ that.
 - **Custom headers during setup** for environments that require `X-API-Key`,
   `Authorization`, or organization routing headers.
 - **Credentials in Keychain or Keystore**, never plain-text local storage.
-- **Tracks upstream**: Conduit supports Open WebUI 0.11.
+- **Tracks upstream**: Conduit follows each Open WebUI release, 0.14.0 at the
+  time of writing. A server newer than the app was tested with gets a notice
+  and still connects. Older servers work too; a few features need a minimum
+  version and are hidden below it.
 
 ## Getting started
 
@@ -291,18 +294,29 @@ signing key each time it starts, so every restart signs Conduit out.
 
 </details>
 
-## Conduit Desktop for Mac
+## Conduit Desktop
 
-A native macOS app for Apple Silicon Macs (macOS 14 Sonoma or later), built on
-the same core as the mobile app: Open WebUI, direct connections and Hermes,
-several accounts, `conduit://` links, Open with Conduit, Quick Ask (⌘⇧Space) and
-a menu-bar item.
+A native desktop app for macOS, Windows and Linux, built on the same core as
+the mobile app: Open WebUI, LibreChat, direct connections and Hermes, several
+accounts, `conduit://` links, Open with Conduit, and on the Mac Quick Ask
+(⌘⇧Space) and a menu-bar item.
 
-- Releases are tagged `desktop-v<version>` on
-  [GitHub Releases](https://github.com/cogwheel0/conduit/releases): download
+Releases are tagged `desktop-v<version>` on
+[GitHub Releases](https://github.com/cogwheel0/conduit/releases).
+
+- **macOS** (Apple Silicon, macOS 14 Sonoma or later): download
   `Conduit-<version>.dmg`, open it and drag Conduit to Applications. Builds are
-  signed with a Developer ID and notarized by Apple.
-- It updates itself (Sparkle) from one stable channel.
+  signed with a Developer ID and notarized by Apple, and installed copies
+  update themselves.
+- **Windows** (x64, Windows 10 or later): download
+  `Conduit-<version>-windows-x64-setup.exe` and run it. It installs for your
+  account only, without administrator rights, and installed copies update
+  themselves. The installer is not code-signed yet, so SmartScreen asks you to
+  confirm it and Smart App Control blocks it; check the download against
+  `SHA256SUMS-windows.txt` first.
+- **Linux** (x86_64): a `.deb` for Debian 12 or later and Ubuntu 22.04 or
+  later, and an `.rpm` for Fedora and other RPM distributions. The app says
+  when a newer version is out; your package manager installs it.
 - Build it yourself with [docs/BUILDING-DESKTOP.md](docs/BUILDING-DESKTOP.md);
   development notes are in [desktop/README.md](desktop/README.md), and how a
   release is made is in [docs/RELEASING-DESKTOP.md](docs/RELEASING-DESKTOP.md).
