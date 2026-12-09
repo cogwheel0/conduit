@@ -10007,18 +10007,24 @@
   "labsChatList": "Natywna lista czatów",
   "labsChatListFooter": "Ta lista czatów jest nowa.",
   "labsChatPage": "Natywna strona czatu",
-  "labsChatPageFooter": "Pierwsze spojrzenie na natywną stronę czatu: pokazuje nazwę otwartego czatu, jego model i pasek boczny, a do czytania i wysyłania otwiera czat na zwykłej stronie czatu. Wymaga natywnej listy czatów.",
-  "nativeChatPageBody": "To jest natywna strona czatu „{title}”. Wiadomości i pola do pisania jeszcze tu nie ma.",
-  "@nativeChatPageBody": {
-    "description": "Text in the middle of the early native iPhone chat page, which shows no messages yet: what the page is, the open chat's title (or 'New Chat' for a chat not started), and that its messages and message field come later.",
+  "labsChatPageFooter": "Pierwsze spojrzenie na natywną stronę czatu: pokazuje wiadomości otwartego czatu, a do wysyłania i wszystkiego, czego jeszcze nie pokazuje, otwiera zwykłą stronę czatu. Wymaga natywnej listy czatów.",
+  "nativeChatPageStepAside": "Otwórz na zwykłej stronie czatu",
+  "nativeChatPageSelectText": "Zaznacz tekst",
+  "nativeChatPageFormula": "Wzór",
+  "nativeChatPageDiagram": "Diagram",
+  "nativeChatPageChangedFiles": "Zmienione pliki",
+  "nativeChatPageSources": "{count, plural, one{{count} źródło} few{{count} źródła} many{{count} źródeł} other{{count} źródła}}",
+  "@nativeChatPageSources": {
+    "description": "Button under an answer on the native iPhone chat page that lists the web pages and documents the answer cites. {count} is how many.",
     "placeholders": {
-      "title": {
-        "type": "String",
-        "example": "Tide tables"
+      "count": {
+        "type": "int"
       }
     }
   },
-  "nativeChatPageStepAside": "Otwórz na zwykłej stronie czatu",
+  "nativeChatPageNewChatBody": "Aby napisać wiadomość, otwórz zwykłą stronę czatu.",
+  "nativeChatPageLoadFailed": "Nie udało się wczytać tego czatu.",
+  "nativeChatPageOpensStandardPage": "Otwiera zwykłą stronę czatu.",
   "chatListSectionExpanded": "Rozwinięte",
   "chatListSectionCollapsed": "Zwinięte",
   "archivedChatsEmpty": "Brak zarchiwizowanych czatów",

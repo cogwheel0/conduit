@@ -23,14 +23,17 @@ final class ConduitStringsTests: XCTestCase {
     // fill in.
     let withArguments: Set = [
       "hermesScheduledRunsHidden", "hermesSchedulesSummary", "hermesRoomBotCount",
-      "nativeChatPageBody",
+      "nativeChatPageSources", "thoughtForDuration", "toolCallUsed", "toolCallRunning",
+      "markdownDetailsGroupPendingTitle", "markdownDetailsGroupCompleteTitle",
+      "thinkingElapsedMinutes", "thinkingElapsedSeconds",
     ]
     XCTAssertEqual(
       ConduitStrings.textAccessors.map(\.key),
       try listedKeys().filter { !withArguments.contains($0) })
-    XCTAssertEqual(
-      strings.nativeChatPageBody(title: "Tide tables"),
-      "This is the native chat page, showing “Tide tables”. Its messages and composer are not here yet.")
+    XCTAssertEqual(strings.nativeChatPageSources(count: 1), "1 Source")
+    XCTAssertEqual(strings.nativeChatPageSources(count: 4), "4 Sources")
+    XCTAssertEqual(ConduitStrings(languageTag: "pl").nativeChatPageSources(count: 5), "5 źródeł")
+    XCTAssertEqual(strings.toolCallUsed(name: "tide_table"), "Used tide_table")
     XCTAssertEqual(strings.hermesScheduledRunsHidden(count: 1), "1 scheduled run hidden")
     XCTAssertEqual(strings.hermesScheduledRunsHidden(count: 3), "3 scheduled runs hidden")
     XCTAssertEqual(

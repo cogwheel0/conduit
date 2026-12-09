@@ -394,6 +394,10 @@ What Flutter draws over its page (a snack bar, a dialog, the composer's
 prompts and tray) is hidden under the native page, so a More item runs only
 once the page has stepped aside, and a prompt or files in Flutter's composer
 step it aside by themselves.
+The page reads its transcript through the app's one client, and a session
+holds one event subscription (the host keeps the last `events.subscribe`), so
+the page's transcript owns it while the page is up: another screen that
+subscribes then takes the page's live answers away.
 The drawer is presented from the page while it is up, and pushes the page
 aside as it pushes Flutter's view. The page's own drag, which UIKit gives a
 scroller inside the page first while that scroller can still scroll that

@@ -96,4 +96,33 @@ final class ChatPagePanGateTests: XCTestCase {
     XCTAssertTrue(opens(-400, rightToLeft: true, scrollers: [atItsEnd]))
     XCTAssertFalse(opens(-400, rightToLeft: true, scrollers: [midway]))
   }
+
+  func testTheJumpButtonShowsPastFortyEightAndHidesUnderTwelve() {
+    XCTAssertFalse(JumpToLatest.shows(distanceFromEnd: 0, showing: false))
+    XCTAssertFalse(JumpToLatest.shows(distanceFromEnd: 30, showing: false), "not yet")
+    XCTAssertTrue(JumpToLatest.shows(distanceFromEnd: 49, showing: false))
+    XCTAssertTrue(JumpToLatest.shows(distanceFromEnd: 30, showing: true), "stays between")
+    XCTAssertTrue(JumpToLatest.shows(distanceFromEnd: 12, showing: true))
+    XCTAssertFalse(JumpToLatest.shows(distanceFromEnd: 11, showing: true))
+  }
+
+  func testAFailureBeforeTheTranscriptShowsSaysSoAndOneAfterStaysSilent() {
+    func overlay(_ status: TranscriptModel.Status, rows: Bool, landed: Bool) -> TranscriptOverlay {
+      TranscriptOverlay.choose(status: status, hasRows: rows, landed: landed)
+    }
+    // Live rows came, then the first read failed: the list never showed.
+    XCTAssertEqual(overlay(.failed(.internal), rows: true, landed: false), .failed)
+    XCTAssertEqual(overlay(.failed(.internal), rows: false, landed: false), .failed)
+    XCTAssertEqual(overlay(.failed(.internal), rows: true, landed: true), .none, "a refresh of what shows")
+    XCTAssertEqual(overlay(.loading, rows: true, landed: false), .loading, "rows not shown yet")
+    XCTAssertEqual(overlay(.loading, rows: true, landed: true), .none)
+    XCTAssertEqual(overlay(.loading, rows: false, landed: false), .loading)
+    XCTAssertEqual(overlay(.ready, rows: false, landed: false), .newChat)
+    XCTAssertEqual(overlay(.ready, rows: true, landed: false), .none)
+    XCTAssertEqual(overlay(.newChat, rows: false, landed: false), .newChat)
+    // Its newest page holds nothing drawn, older pages remain: "Show
+    // earlier" is the content.
+    XCTAssertEqual(
+      TranscriptOverlay.choose(status: .ready, hasRows: false, landed: false, olderRemain: true), .none)
+  }
 }
