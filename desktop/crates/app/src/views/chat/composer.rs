@@ -625,6 +625,12 @@ impl ChatComposer {
         self.input.update(cx, |s, cx| s.focus(window, cx));
     }
 
+    /// The message box, or a control of its area, has the keyboard.
+    pub fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+            || gpui_kit::Focusable::focus_handle(self.input.read(cx), cx).is_focused(window)
+    }
+
     /// Enter sends, as the field was last told (Settings › Chat).
     pub fn sends_on_enter(&self) -> bool {
         self.send_on_enter
