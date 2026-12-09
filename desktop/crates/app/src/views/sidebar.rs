@@ -3517,7 +3517,7 @@ impl SidebarView {
         // heading stood), drawn as its selection while the keyboard is on
         // one.
         let stop =
-            crate::views::sidebar_keys::chats_section(&section).then(|| KeyRow::Section(section));
+            crate::views::sidebar_keys::chats_section(&section).then_some(KeyRow::Section(section));
         let state = stop.as_ref().map(|row| self.row_state(row, ""));
         let header = heading_row(&id, &label, expanded, turn, None, state, t)
             .when(stop.as_ref().is_some_and(|row| self.is_cursor(row)), |d| {
