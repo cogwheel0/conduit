@@ -456,6 +456,7 @@ mod tests {
                         ..Default::default()
                     },
                     false,
+                    &crate::views::sidebar_model::list_now(),
                 )
             });
             let ids: Vec<&AreaItemRef> = rows.iter().filter_map(SidebarItem::area_item).collect();

@@ -1894,6 +1894,7 @@
   "desktopHermesNewRoomMenu": "Nová místnost…",
   "desktopHermesListFilter": "Filtr",
   "desktopHermesShowArchived": "Zobrazit archivované",
+  "desktopMenuHermesShowArchived": "Zobrazit archivované chaty Hermes",
   "desktopHermesRoomInfoMenu": "Informace o místnosti…",
   "desktopHermesDisbandRoomMenu": "Rozpustit místnost…",
   "desktopHermesOpenBotChat": "Otevřít chat s botem",

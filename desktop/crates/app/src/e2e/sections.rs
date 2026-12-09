@@ -662,7 +662,11 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
                 laid.iter().position(|r| r.area_item().is_some_and(want))
             };
             let jobs = at(&|i| *i == AreaItem::HermesJobs);
-            let first_chat = at(&|i| matches!(i, AreaItem::HermesSession(_)));
+            // The first conversation: a pinned one sits above the heading.
+            let first_chat = laid.iter().position(|r| {
+                matches!(r, SidebarItem::AreaRow(row)
+                    if matches!(row.item, AreaItem::HermesSession(_)) && !row.pinned)
+            });
             pass &= ok(
                 &format!("Scheduled Agents sits above the chats ({jobs:?} before {first_chat:?})"),
                 match (jobs, first_chat) {

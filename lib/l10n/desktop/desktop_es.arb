@@ -1894,6 +1894,7 @@
   "desktopHermesNewRoomMenu": "Nueva sala…",
   "desktopHermesListFilter": "Filtrar",
   "desktopHermesShowArchived": "Mostrar archivados",
+  "desktopMenuHermesShowArchived": "Mostrar chats de Hermes archivados",
   "desktopHermesRoomInfoMenu": "Información de la sala…",
   "desktopHermesDisbandRoomMenu": "Disolver sala…",
   "desktopHermesOpenBotChat": "Abrir el chat del bot",

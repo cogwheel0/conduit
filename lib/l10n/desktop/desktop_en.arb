@@ -5573,6 +5573,10 @@
   "@desktopHermesShowArchived": {
     "description": "Checkmark item in the Hermes sidebar list's filter menu: lists the archived Hermes sessions in their own section after the conversations."
   },
+  "desktopMenuHermesShowArchived": "Show Archived Hermes Chats",
+  "@desktopMenuHermesShowArchived": {
+    "description": "Checkmark item in the View menu (and its counterpart off the Mac), shown while Hermes is set up: lists the archived Hermes sessions in their own section of the sidebar. The menu bar's way to the Hermes list's Show Archived filter."
+  },
   "desktopHermesRoomInfoMenu": "Room Info…",
   "@desktopHermesRoomInfoMenu": {
     "description": "Menu item and toolbar button that opens a Hermes Group Chat's Room Info sheet (purpose, notes, who answers, its bots)."

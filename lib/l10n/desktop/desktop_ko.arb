@@ -1894,6 +1894,7 @@
   "desktopHermesNewRoomMenu": "새 룸…",
   "desktopHermesListFilter": "필터",
   "desktopHermesShowArchived": "보관된 항목 보기",
+  "desktopMenuHermesShowArchived": "보관된 Hermes 채팅 보기",
   "desktopHermesRoomInfoMenu": "룸 정보…",
   "desktopHermesDisbandRoomMenu": "룸 해산…",
   "desktopHermesOpenBotChat": "봇 채팅 열기",

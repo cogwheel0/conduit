@@ -69,8 +69,8 @@ use conduit_components::views::palette::{find_words, match_highlight};
 use conduit_components::views::sidebar::{
     AREA_GAP, FOLDER_GLYPH, FOLDER_GLYPH_GAP, FaceLine, FolderLine, ItemLine, ROW_ACTION_SLOT,
     ROW_CONTENT_INSET, ROW_STATUS_GUTTER, RowAction, RowState, SECTION_HEADER_HEIGHT, SidebarFrame,
-    area_header, chat_row, face_row, folder_row, item_row, more_row, quiet_section_header,
-    section_header, spoken_selection,
+    area_header, chat_row, face_row, folder_row, item_row, keyed_section_header, more_row,
+    quiet_section_header, section_header, spoken_selection,
 };
 use conduit_protocol::{
     BulkChatAction, ChatSearchHit, ChatSummary, FolderSummary, HermesBotDto, HermesRoomDto,
@@ -95,8 +95,8 @@ use super::sidebar_model::{
     AreaHint, AreaLists, AreaRow, ChatParts, DateBucket, HermesGroup, Hint, History, ListGroup,
     Section, SidebarItem, TerminalRow, TopRow, area_rows, beside_new_folder, build_sidebar,
     collapse, compose, flatten, folder_path_to, folder_rows, hermes_dated, histories,
-    history_areas, list_areas, model_rows, parse_snippet, section_of, shown_history, terminal_row,
-    top_rows, with_new_folder, workspace_target,
+    history_areas, list_areas, list_now, model_rows, parse_snippet, section_of, shown_history,
+    terminal_row, top_rows, with_new_folder, workspace_target,
 };
 use crate::actions::{DeleteChat, FocusComposer, NewChat, OpenSettings, ToggleSidebar};
 
@@ -682,6 +682,9 @@ pub struct SidebarView {
     areas_shown: bool,
     /// An area item to scroll to once the rows hold it.
     pending_reveal_item: Option<AreaItem>,
+    /// It is a Hermes session opened before the list held it: its section
+    /// opens once, when it arrives.
+    pending_reveal_section: bool,
     /// A note opened before the notes were listed (a link), and the account
     /// it was opened in: revealed once the list says it is pinned.
     pending_note_reveal: Option<PendingNote>,
@@ -861,6 +864,7 @@ impl SidebarView {
                 // Only the newest selection is revealed once its list loads.
                 this.pending_reveal = None;
                 this.pending_reveal_item = None;
+                this.pending_reveal_section = false;
                 match selection {
                     Selection::Chat(id) => this.reveal(id.clone(), cx),
                     Selection::Area(item) => {
@@ -935,6 +939,7 @@ impl SidebarView {
             context_target: None,
             areas_shown: false,
             pending_reveal_item: None,
+            pending_reveal_section: false,
             pending_note_reveal: None,
             renaming: None,
             selecting: None,
@@ -1114,7 +1119,7 @@ impl SidebarView {
             self.stores.areas.read(cx).notes.as_deref(),
         );
         let store = self.stores.chat_list.read(cx);
-        let now = Local::now();
+        let now = list_now();
         let new_folder = match self.renaming.as_ref().map(|r| &r.target) {
             Some(NameTarget::NewFolder { parent }) => Some(parent.clone()),
             _ => None,
@@ -1173,7 +1178,6 @@ impl SidebarView {
                 collapsed: sections.collapsed_keys(),
                 hermes_archived: self.hermes_archived(cx),
                 hermes_links: self.areas(cx).contains(&Area::Chats),
-                now: Some(now.fixed_offset()),
             };
             let parts = ChatParts {
                 models: model_rows(&store.pinned_models),
@@ -1183,7 +1187,7 @@ impl SidebarView {
             compose(
                 &areas,
                 parts,
-                |area| area_rows(area, &area_lists, sections.shows_all(area.id())),
+                |area| area_rows(area, &area_lists, sections.shows_all(area.id()), &now),
                 |key| sections.is_collapsed(key),
             )
         };
@@ -1233,6 +1237,21 @@ impl SidebarView {
         {
             self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
             self.pending_reveal_item = None;
+            self.pending_reveal_section = false;
+        }
+        // The Hermes session opened before the list held it has arrived,
+        // its section closed: opened, once (a section closed after it stays
+        // closed). Out of the frame being drawn.
+        if self.pending_reveal_section
+            && let Some(AreaItem::HermesSession(id)) = &self.pending_reveal_item
+            && let Some(session) = self.stores.areas.read(cx).hermes_session(id).cloned()
+        {
+            self.pending_reveal_section = false;
+            let this = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                this.update(cx, |s, cx| s.open_hermes_section_of(&session, cx))
+                    .ok();
+            });
         }
         if let Some(id) = self.pending_reveal.clone()
             && let Some(ix) = self.rows.iter().position(|r| r.chat_id() == Some(&id))
@@ -1293,11 +1312,13 @@ impl SidebarView {
         self.stores
             .sections
             .update(cx, |s, cx| s.set_collapsed(area.id(), false, cx));
-        // A Hermes session shows under its own section, open.
-        if let AreaItem::HermesSession(id) = &item
-            && let Some(session) = self.stores.areas.read(cx).hermes_session(id).cloned()
-        {
-            self.open_hermes_section_of(&session, cx);
+        // A Hermes session shows under its own section, open; one not
+        // listed yet opens it when it arrives.
+        if let AreaItem::HermesSession(id) = &item {
+            match self.stores.areas.read(cx).hermes_session(id).cloned() {
+                Some(session) => self.open_hermes_section_of(&session, cx),
+                None => self.pending_reveal_section = true,
+            }
         }
         match self.rows.iter().position(|r| r.area_item() == Some(&item)) {
             Some(ix) => self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest),
@@ -2384,7 +2405,7 @@ impl SidebarView {
 
     /// A heading of Hermes's list: each opens and closes; Bots, Rooms and
     /// Archived show their counts, as the phone's; Rooms carries New Room
-    /// ("+"); Conversations carries New Chat ("+") and the filter menu.
+    /// ("+"); Conversations carries the filter menu.
     fn hermes_group(
         &mut self,
         group: HermesGroup,
@@ -2423,23 +2444,11 @@ impl SidebarView {
                 }))
                 .into_any_element()
         });
-        // The conversations' heading carries the list's commands, as
-        // Hermes Desktop's Sessions heading does: New Chat, then the
-        // filter menu.
-        let new_chat_offered = self.hermes_new_chat_offered(cx);
+        // The conversations' heading carries the list's filter menu, as
+        // Hermes Desktop's Sessions heading does.
         let conversations = (group == HermesGroup::Conversations && can_create).then(|| {
             let this = cx.entity().downgrade();
-            let new_chat = new_chat_offered.then(|| {
-                let this = this.clone();
-                IconButton::new("hermes-new-chat", IconName::Plus, l.new_chat())
-                    .size(20., 13.)
-                    .on_click(Rc::new(move |_, window, cx| {
-                        // The heading under it would close the section.
-                        cx.stop_propagation();
-                        this.update(cx, |s, cx| s.new_hermes_chat(window, cx)).ok();
-                    }))
-            });
-            let filter = IconButton::new(
+            IconButton::new(
                 "hermes-filter",
                 IconName::Funnel,
                 l.desktop_hermes_list_filter(),
@@ -2450,14 +2459,8 @@ impl SidebarView {
                 let position = e.position();
                 this.update(cx, |s, cx| s.hermes_filter_menu(position, window, cx))
                     .ok();
-            }));
-            div()
-                .flex()
-                .items_center()
-                .gap(px(2.))
-                .children(new_chat)
-                .child(filter)
-                .into_any_element()
+            }))
+            .into_any_element()
         });
         let id = format!("hermes-{}", group.key().trim_start_matches("hermes."));
         let trailing = match (counted, add, conversations) {
@@ -2473,16 +2476,23 @@ impl SidebarView {
                     .into_any_element(),
             ),
         };
-        let header =
-            section_header(&id, &label, trailing, Some(expanded), t).when(self.areas_shown, |d| {
-                d.pl(px(ROW_CONTENT_INSET + ROW_STATUS_GUTTER))
-                    .aria_level(3)
-            });
-        let key = group.key();
+        let row = KeyRow::HermesGroup(group);
+        let header = keyed_section_header(
+            &id,
+            &label,
+            trailing,
+            Some(expanded),
+            Some(self.row_state(&row, "")),
+            t,
+        )
+        .when(self.is_cursor(&row), |d| d.aria_active_descendant())
+        .when(self.areas_shown, |d| {
+            d.pl(px(ROW_CONTENT_INSET + ROW_STATUS_GUTTER))
+                .aria_level(3)
+        });
         let header = header.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            this.stores
-                .sections
-                .update(cx, |s, cx| s.toggle_collapsed(key, cx));
+            this.cursor = Some(KeyRow::HermesGroup(group));
+            this.toggle_hermes_group(group, cx);
         }));
         if group == HermesGroup::Rooms && can_create {
             let menu_stores = self.stores.clone();
@@ -2850,6 +2860,13 @@ impl SidebarView {
         );
     }
 
+    /// Opens or closes a heading of Hermes's list.
+    pub fn toggle_hermes_group(&mut self, group: HermesGroup, cx: &mut Context<Self>) {
+        self.stores
+            .sections
+            .update(cx, |s, cx| s.toggle_collapsed(group.key(), cx));
+    }
+
     /// The Hermes connection in use, by id: Show Archived is kept per
     /// connection.
     fn hermes_connection_id(&self, cx: &App) -> Option<String> {
@@ -2866,19 +2883,23 @@ impl SidebarView {
             .is_some_and(|id| self.stores.sections.read(cx).shows_hermes_archived(&id))
     }
 
-    /// What Hermes's filter menu ticks, in its order.
-    pub fn hermes_filters(&self, cx: &App) -> [(HermesFilter, bool); 2] {
-        [
-            (HermesFilter::Archived, self.hermes_archived(cx)),
-            (
-                HermesFilter::ScheduledRuns,
-                self.stores
-                    .app_settings
-                    .read(cx)
-                    .settings()
-                    .hermes_show_scheduled_sessions,
-            ),
-        ]
+    /// What Hermes's filter menu offers and ticks, in its order. Show
+    /// Archived is kept per connection: offered once the one in use is
+    /// known.
+    pub fn hermes_filters(&self, cx: &App) -> Vec<(HermesFilter, bool)> {
+        let archived = self
+            .hermes_connection_id(cx)
+            .is_some()
+            .then(|| (HermesFilter::Archived, self.hermes_archived(cx)));
+        let runs = (
+            HermesFilter::ScheduledRuns,
+            self.stores
+                .app_settings
+                .read(cx)
+                .settings()
+                .hermes_show_scheduled_sessions,
+        );
+        archived.into_iter().chain([runs]).collect()
     }
 
     /// A filter menu item: Show Archived for this connection's list; Show
@@ -2921,7 +2942,7 @@ impl SidebarView {
         } else if session.pinned {
             vec![Section::HermesPinned.key()]
         } else {
-            let now = Local::now();
+            let now = list_now();
             let date = self.stores.areas.read(cx).hermes.as_ref().and_then(|h| {
                 let recent: Vec<&HermesSessionDto> =
                     h.sessions.iter().filter(|s| !s.pinned).collect();
@@ -2940,30 +2961,6 @@ impl SidebarView {
                 s.set_collapsed(key, false, cx);
             }
         });
-    }
-
-    /// Whether Hermes's New Chat ("+") is offered: once the picker's list
-    /// names the connection's agent, or with Hermes alone, where New Chat
-    /// is a Hermes chat whatever it starts with. Beside an account with no
-    /// agent known, a "+" could only start one of the account's chats.
-    pub(crate) fn hermes_new_chat_offered(&self, cx: &App) -> bool {
-        self.stores.chat_list.read(cx).hermes_agent.is_some()
-            || !self.areas(cx).contains(&Area::Chats)
-    }
-
-    /// Hermes's New Chat ("+"): a new chat with the connection's agent, as
-    /// the picker offers it; with Hermes alone and the picker's list not
-    /// read yet, New Chat. Nothing while it is not offered.
-    pub(crate) fn new_hermes_chat(&self, window: &mut Window, cx: &mut App) {
-        if !self.hermes_new_chat_offered(cx) {
-            return;
-        }
-        match self.stores.chat_list.read(cx).hermes_agent.clone() {
-            Some(model_id) => {
-                window.dispatch_action(Box::new(crate::actions::NewChatWithModel { model_id }), cx)
-            }
-            None => window.dispatch_action(Box::new(NewChat), cx),
-        }
     }
 
     /// Lists all of `area`, or its first few again.
@@ -3911,6 +3908,7 @@ impl SidebarView {
             }
             ListMove::ToggleArea(area) => self.toggle_area(area, cx),
             ListMove::ToggleGroup(group) => self.toggle_group(group, cx),
+            ListMove::ToggleHermesGroup(group) => self.toggle_hermes_group(group, cx),
             ListMove::Stay => {}
         }
         cx.notify();
@@ -3991,6 +3989,7 @@ impl SidebarView {
             }
             Some(KeyRow::Area(area)) => self.toggle_area(area, cx),
             Some(KeyRow::Group(group)) => self.toggle_group(group, cx),
+            Some(KeyRow::HermesGroup(group)) => self.toggle_hermes_group(group, cx),
             Some(KeyRow::Model(model_id)) => {
                 window.dispatch_action(Box::new(crate::actions::NewChatWithModel { model_id }), cx)
             }
@@ -7743,24 +7742,32 @@ mod selection_tests {
         cx: &mut TestAppContext,
     ) -> (Stores, Entity<SidebarView>, &mut VisualTestContext) {
         let (stores, view, vcx) = two_histories_on(daemon, cx);
-        let now = Local::now().timestamp_millis();
-        let day = 24 * 60 * 60 * 1000;
+        // Noon on a calendar day `back` days ago, in the list's zone: a day
+        // is not always 24 hours.
+        let noon = |back: u64| {
+            (list_now().date_naive() - chrono::Days::new(back))
+                .and_hms_opt(12, 0, 0)
+                .and_then(|t| t.and_local_timezone(Local).earliest())
+                .map(|t| t.timestamp_millis())
+                .unwrap()
+        };
+        let now = noon(0);
         stores.areas.update(vcx, |a, cx| {
             a.adopt_hermes(
                 serde_json::from_value(serde_json::json!({
                     "sessions": [
                         {"id": "p1", "chatId": "local:hermes_p1", "title": "Pinned plan",
-                         "pinned": true, "updatedAtMs": now - 40 * day},
+                         "pinned": true, "updatedAtMs": noon(40)},
                         {"id": "t1", "chatId": "local:hermes_t1", "title": "Ferry times",
                          "updatedAtMs": now},
                         {"id": "t2", "chatId": "local:hermes_t2", "title": "Tide pools",
                          "updatedAtMs": now - 1},
                         {"id": "y1", "chatId": "local:hermes_y1", "title": "Harbour lights",
-                         "updatedAtMs": now - day},
+                         "updatedAtMs": noon(1)},
                     ],
                     "archived": [
                         {"id": "a1", "chatId": "local:hermes_a1", "title": "Old crossing",
-                         "archived": true, "updatedAtMs": now - 90 * day},
+                         "archived": true, "updatedAtMs": noon(90)},
                     ],
                 }))
                 .unwrap(),
@@ -7814,6 +7821,69 @@ mod selection_tests {
             s.toggle_collapsed(&Section::HermesPinned.key(), cx)
         });
         assert_eq!(sessions_drawn(&view, vcx), ["p1", "y1"]);
+    }
+
+    /// A Hermes session opened before the list holds it (a search hit past
+    /// the gateway's page), its date section closed: when it arrives the
+    /// section opens and its row shows. Once: closed again, it stays so.
+    #[gpui_kit::test]
+    fn a_hermes_session_opened_before_it_is_listed_opens_its_section(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = hermes_body(FakeDaemon::new(), cx);
+        let today = Section::HermesDate(DateBucket::Today).key();
+        stores
+            .sections
+            .update(vcx, |s, cx| s.set_collapsed(&today, true, cx));
+        stores.navigation.update(vcx, |n, cx| {
+            n.open_item(AreaItem::HermesSession("n1".into()), cx)
+        });
+        vcx.run_until_parked();
+        assert!(!sessions_drawn(&view, vcx).contains(&"n1".to_string()));
+        let mut listed = stores
+            .areas
+            .read_with(vcx, |a, _| a.hermes.clone())
+            .unwrap();
+        listed.sessions.insert(
+            1,
+            serde_json::from_value(serde_json::json!({
+                "id": "n1", "chatId": "local:hermes_n1", "title": "Night ferry",
+                "updatedAtMs": list_now().timestamp_millis(),
+            }))
+            .unwrap(),
+        );
+        stores
+            .areas
+            .update(vcx, |a, cx| a.adopt_hermes(listed.clone(), cx));
+        drawn(&view, vcx);
+        assert!(sessions_drawn(&view, vcx).contains(&"n1".to_string()));
+        stores
+            .sections
+            .update(vcx, |s, cx| s.set_collapsed(&today, true, cx));
+        stores.areas.update(vcx, |a, cx| a.adopt_hermes(listed, cx));
+        drawn(&view, vcx);
+        assert!(
+            !sessions_drawn(&view, vcx).contains(&"n1".to_string()),
+            "its section opened again"
+        );
+    }
+
+    /// Show Archived is kept per connection: until the one in use is known
+    /// the menu offers only Show Scheduled Runs, so no tick is dropped.
+    #[gpui_kit::test]
+    fn show_archived_waits_for_the_connection_in_use(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = two_histories(cx);
+        view.read_with(vcx, |s, cx| {
+            assert_eq!(s.hermes_filters(cx), [(HermesFilter::ScheduledRuns, true)])
+        });
+        hermes_connection(&stores, vcx);
+        view.read_with(vcx, |s, cx| {
+            assert_eq!(
+                s.hermes_filters(cx),
+                [
+                    (HermesFilter::Archived, false),
+                    (HermesFilter::ScheduledRuns, true)
+                ]
+            )
+        });
     }
 
     /// The filter menu: Show Archived adds the Archived section and takes
@@ -7908,51 +7978,6 @@ mod selection_tests {
             );
         });
         assert!(sessions_drawn(&view, vcx).contains(&"a1".to_string()));
-    }
-
-    /// Hermes's New Chat ("+") beside an account is offered only once the
-    /// picker's list names the connection's agent. Before that list is
-    /// read, or when it names none, a "+" could only start one of the
-    /// account's chats: it is not drawn and starts nothing.
-    #[gpui_kit::test]
-    fn hermes_new_chat_waits_for_the_agent_beside_an_account(cx: &mut TestAppContext) {
-        use conduit_protocol::methods;
-        let daemon = FakeDaemon::new();
-        let (stores, view, vcx) = hermes_body(daemon.clone(), cx);
-        let started = Rc::new(std::cell::Cell::new(0));
-        vcx.update(|window, cx| {
-            window.activate_window();
-            let plain = started.clone();
-            cx.on_action(move |_: &NewChat, _| plain.set(plain.get() + 1));
-            let with_model = started.clone();
-            cx.on_action(move |_: &crate::actions::NewChatWithModel, _| {
-                with_model.set(with_model.get() + 1)
-            });
-        });
-        view.read_with(vcx, |s, cx| {
-            assert_eq!(s.stores.chat_list.read(cx).hermes_agent, None);
-            assert!(!s.hermes_new_chat_offered(cx), "no agent known yet");
-        });
-        view.update_in(vcx, |s, window, cx| s.new_hermes_chat(window, cx));
-        vcx.run_until_parked();
-        assert_eq!(started.get(), 0, "one of the account's chats was started");
-        // The picker's list arrives with the agent: offered, and it starts
-        // a chat with that agent.
-        daemon.returns::<methods::ModelsList>(
-            serde_json::from_value(serde_json::json!({"models": [
-                {"id": "kestrel", "name": "Kestrel"},
-                {"id": "hermes:agent:default", "name": "Hermes"},
-            ]}))
-            .unwrap(),
-        );
-        stores
-            .chat_list
-            .update(vcx, |c, cx| c.refresh_pinned_models(cx));
-        vcx.run_until_parked();
-        view.read_with(vcx, |s, cx| assert!(s.hermes_new_chat_offered(cx)));
-        view.update_in(vcx, |s, window, cx| s.new_hermes_chat(window, cx));
-        vcx.run_until_parked();
-        assert_eq!(started.get(), 1);
     }
 
     /// The top rows are shared: opening one's page (every note) from

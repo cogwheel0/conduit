@@ -1894,6 +1894,7 @@
   "desktopHermesNewRoomMenu": "新しいルーム…",
   "desktopHermesListFilter": "フィルタ",
   "desktopHermesShowArchived": "アーカイブを表示",
+  "desktopMenuHermesShowArchived": "アーカイブ済みのHermesチャットを表示",
   "desktopHermesRoomInfoMenu": "ルーム情報…",
   "desktopHermesDisbandRoomMenu": "ルームを解散…",
   "desktopHermesOpenBotChat": "ボットチャットを開く",

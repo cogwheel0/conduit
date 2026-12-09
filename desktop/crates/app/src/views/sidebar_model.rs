@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, TimeZone, Weekday};
+use chrono::{DateTime, Datelike, Local, NaiveDate, TimeZone, Weekday};
 use conduit_protocol::{
     ChannelKind, ChannelSummary, ChatList, ChatSearchHit, ChatSummary, FolderSummary, HermesBotDto,
     HermesRoomDto, HermesRooms, HermesSessionDto, HermesSessions, ModelSummary, NoteSummary,
@@ -98,6 +98,13 @@ fn day_of<Tz: TimeZone>(ms: i64, now: &DateTime<Tz>) -> NaiveDate {
         .earliest()
         .map(|t| t.date_naive())
         .unwrap_or_else(|| now.date_naive())
+}
+
+/// Now, in the zone the list dates its rows in: every date section (the
+/// chats', Hermes's) and whatever finds one is measured from it, so they
+/// never disagree across a change of the clocks.
+pub fn list_now() -> DateTime<Local> {
+    Local::now()
 }
 
 /// Which date section a timestamp belongs to, measured in calendar days in
@@ -745,8 +752,6 @@ pub struct AreaLists<'a> {
     /// Scheduled Agents and Hidden Chats lead Hermes's list (beside an
     /// account; with Hermes alone they are top rows).
     pub hermes_links: bool,
-    /// Now, for the date sections (none: the clock's).
-    pub now: Option<DateTime<FixedOffset>>,
 }
 
 impl AreaLists<'_> {
@@ -761,8 +766,8 @@ impl AreaLists<'_> {
 pub enum HermesGroup {
     Bots,
     Rooms,
-    /// The sessions under their dates; its heading carries New Chat ("+")
-    /// and the list's filter menu.
+    /// The sessions under their dates; its heading carries the list's
+    /// filter menu.
     Conversations,
     /// The archived sessions, while Show Archived is ticked.
     Archived,
@@ -938,8 +943,14 @@ impl SidebarItem {
 /// An area's list as rows: its first [`AREA_FIRST`] items and a Show All
 /// row when there are more (all of them, and Show Less, with `all`); a
 /// hint while it loads or holds nothing. Hermes's is its own list
-/// ([`hermes_rows`]). Chats are not here: their rows are [`flatten`]'s.
-pub fn area_rows(area: Area, lists: &AreaLists, all: bool) -> Vec<SidebarItem> {
+/// ([`hermes_rows`]), dated from `now` in its zone. Chats are not here:
+/// their rows are [`flatten`]'s.
+pub fn area_rows<Tz: TimeZone>(
+    area: Area,
+    lists: &AreaLists,
+    all: bool,
+    now: &DateTime<Tz>,
+) -> Vec<SidebarItem> {
     let missing = |area: Area| {
         if lists.failed.contains(&area) {
             AreaHint::Failed
@@ -1048,7 +1059,7 @@ pub fn area_rows(area: Area, lists: &AreaLists, all: bool) -> Vec<SidebarItem> {
             }
             out
         }
-        Area::Hermes => hermes_rows(lists, missing(area), session),
+        Area::Hermes => hermes_rows(lists, missing(area), session, now),
         // Top rows, not sections of the list ([`list_areas`]).
         Area::Workspace | Area::Calendar | Area::Automations | Area::Terminal => vec![],
     }
@@ -1056,15 +1067,16 @@ pub fn area_rows(area: Area, lists: &AreaLists, all: bool) -> Vec<SidebarItem> {
 
 /// Hermes's list, shaped as Hermes Desktop's sidebar: the connection in use
 /// (its switcher); beside an account, Scheduled Agents and Hidden Chats;
-/// Pinned; Conversations (New Chat and the filter menu on its heading),
+/// Pinned; Conversations (the filter menu on its heading),
 /// every session under the dates the chats use; Archived, while Show
 /// Archived is ticked; then Bots and Rooms. Each heading closes, its rows
 /// left out. A session pinned shows once, under Pinned. `missing` is the
 /// conversations' hint while their list is not held.
-fn hermes_rows(
+fn hermes_rows<Tz: TimeZone>(
     lists: &AreaLists,
     missing: AreaHint,
     session: impl Fn(&HermesSessionDto) -> AreaRow,
+    now: &DateTime<Tz>,
 ) -> Vec<SidebarItem> {
     let area = Area::Hermes;
     let mut out: Vec<SidebarItem> = lists
@@ -1111,10 +1123,7 @@ fn hermes_rows(
                     hermes.sessions.iter().filter(|s| !s.pinned).collect();
                 let hidden_runs = hermes.hidden_scheduled_runs.max(0) as usize;
                 if !recent.is_empty() {
-                    let now = lists
-                        .now
-                        .unwrap_or_else(|| chrono::Utc::now().fixed_offset());
-                    for (bucket, sessions) in hermes_dated(&recent, &now) {
+                    for (bucket, sessions) in hermes_dated(&recent, now) {
                         let section = Section::HermesDate(bucket);
                         let shown = !lists.closed(&section.key());
                         out.push(SidebarItem::Header(section));
@@ -1137,8 +1146,9 @@ fn hermes_rows(
     }
     if let Some(hermes) = lists.hermes.filter(|_| lists.hermes_archived) {
         let archived = &hermes.archived;
-        // Ticked with nothing archived: no section; one that could not be
-        // read says so, with Try Again, as a failed area does.
+        // Ticked with nothing archived: no section. A read that failed says
+        // so, with Try Again, as a failed area does, under the archived
+        // sessions the daemon still knows.
         if hermes.archived_failed || !archived.is_empty() {
             let open = !lists.closed(HermesGroup::Archived.key());
             out.push(SidebarItem::HermesGroup {
@@ -1148,13 +1158,12 @@ fn hermes_rows(
                 can_create: false,
             });
             if open {
+                out.extend(archived.iter().map(|s| SidebarItem::AreaRow(session(s))));
                 if hermes.archived_failed {
                     out.push(SidebarItem::AreaHint {
                         area,
                         hint: AreaHint::ArchivedFailed,
                     });
-                } else {
-                    out.extend(archived.iter().map(|s| SidebarItem::AreaRow(session(s))));
                 }
             }
         }
@@ -2164,7 +2173,7 @@ mod tests {
             notes: Some(&notes),
             ..Default::default()
         };
-        let first = area_rows(Area::Notes, &lists, false);
+        let first = area_rows(Area::Notes, &lists, false, &chrono::Utc::now());
         // The first few, Show All.
         assert_eq!(first.len(), AREA_FIRST + 1);
         assert_eq!(
@@ -2174,18 +2183,31 @@ mod tests {
                 all: false
             })
         );
-        let all = area_rows(Area::Notes, &lists, true);
+        let all = area_rows(Area::Notes, &lists, true, &chrono::Utc::now());
         assert_eq!(all.len(), 7 + 1, "every note, then Show Less");
         // Nothing listed yet, or nothing at all: a hint.
         assert_eq!(
-            labels(&area_rows(Area::Channels, &AreaLists::default(), false)),
+            labels(&area_rows(
+                Area::Channels,
+                &AreaLists::default(),
+                false,
+                &chrono::Utc::now()
+            )),
             ["Loading"]
         );
         let none = AreaLists {
             channels: Some(&[]),
             ..Default::default()
         };
-        assert_eq!(labels(&area_rows(Area::Channels, &none, false)), ["Empty"]);
+        assert_eq!(
+            labels(&area_rows(
+                Area::Channels,
+                &none,
+                false,
+                &chrono::Utc::now()
+            )),
+            ["Empty"]
+        );
         // Channels list every one, no Show All, as Open WebUI's: channels,
         // then group conversations, then direct messages, whatever order
         // the server gave, a hairline between groups that hold any.
@@ -2208,7 +2230,12 @@ mod tests {
             channels: Some(&mixed),
             ..Default::default()
         };
-        let rows = labels(&area_rows(Area::Channels, &lists, false));
+        let rows = labels(&area_rows(
+            Area::Channels,
+            &lists,
+            false,
+            &chrono::Utc::now(),
+        ));
         assert_eq!(
             rows,
             [
@@ -2230,7 +2257,12 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            labels(&area_rows(Area::Channels, &lists, false)),
+            labels(&area_rows(
+                Area::Channels,
+                &lists,
+                false,
+                &chrono::Utc::now()
+            )),
             [r#"Channel("c1")"#, "Hairline", r#"Channel("dm1")"#]
         );
     }
@@ -2248,7 +2280,7 @@ mod tests {
         };
         // All notes are the Notes row's: the section holds the pinned ones.
         assert_eq!(
-            labels(&area_rows(Area::Notes, &lists, false)),
+            labels(&area_rows(Area::Notes, &lists, false, &chrono::Utc::now())),
             [r#"Note("p1")"#, r#"Note("p2")"#]
         );
     }
@@ -2260,7 +2292,12 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            labels(&area_rows(Area::Channels, &failed, false)),
+            labels(&area_rows(
+                Area::Channels,
+                &failed,
+                false,
+                &chrono::Utc::now()
+            )),
             ["Failed"]
         );
         // A list still held shows, whatever the last read did.
@@ -2269,7 +2306,15 @@ mod tests {
             failed: &[Area::Channels],
             ..Default::default()
         };
-        assert_eq!(labels(&area_rows(Area::Channels, &held, false)), ["Empty"]);
+        assert_eq!(
+            labels(&area_rows(
+                Area::Channels,
+                &held,
+                false,
+                &chrono::Utc::now()
+            )),
+            ["Empty"]
+        );
     }
 
     #[test]
@@ -2411,7 +2456,6 @@ mod tests {
             hermes: Some(&full),
             hermes_connection: Some(("Shed", 2)),
             hermes_jobs: true,
-            now: Some(now),
             ..Default::default()
         };
         let dated = [
@@ -2495,7 +2539,7 @@ mod tests {
         ];
         for (case, lists, want) in cases {
             assert_eq!(
-                hermes_labels(&area_rows(Area::Hermes, &lists, false)),
+                hermes_labels(&area_rows(Area::Hermes, &lists, false, &now)),
                 want,
                 "{case}"
             );
@@ -2520,7 +2564,8 @@ mod tests {
                     hermes_archived: true,
                     ..base
                 },
-                false
+                false,
+                &now
             )),
             [
                 "switcher",
@@ -2544,9 +2589,95 @@ mod tests {
                     collapsed: Some(&conversations),
                     ..base
                 },
-                false
+                false,
+                &now
             )),
             ["switcher", "<Pinned>", "pin", "[Conversations closed]"]
+        );
+    }
+
+    fn archive_failed_base() -> HermesSessions {
+        HermesSessions {
+            sessions: vec![hermes_session("s1", Some(0), false, false)],
+            archived_failed: true,
+            ..Default::default()
+        }
+    }
+
+    /// A zone whose clocks go forward an hour at 01:00 UTC on 8 March 2026
+    /// (UTC before, an hour ahead after), for the dates across a change.
+    #[derive(Clone, Copy, Debug)]
+    struct Spring;
+
+    impl Spring {
+        fn offset_at(utc: i64) -> chrono::FixedOffset {
+            let change = chrono::Utc
+                .with_ymd_and_hms(2026, 3, 8, 1, 0, 0)
+                .unwrap()
+                .timestamp();
+            chrono::FixedOffset::east_opt(if utc >= change { 3600 } else { 0 }).unwrap()
+        }
+    }
+
+    impl TimeZone for Spring {
+        type Offset = chrono::FixedOffset;
+
+        fn from_offset(_: &chrono::FixedOffset) -> Self {
+            Spring
+        }
+
+        fn offset_from_local_date(
+            &self,
+            local: &NaiveDate,
+        ) -> chrono::LocalResult<chrono::FixedOffset> {
+            self.offset_from_local_datetime(&local.and_hms_opt(12, 0, 0).unwrap())
+        }
+
+        fn offset_from_local_datetime(
+            &self,
+            local: &chrono::NaiveDateTime,
+        ) -> chrono::LocalResult<chrono::FixedOffset> {
+            // Read as UTC: before the change local time is UTC, after it the
+            // hour ahead still lands past the change.
+            chrono::LocalResult::Single(Self::offset_at(local.and_utc().timestamp()))
+        }
+
+        fn offset_from_utc_date(&self, utc: &NaiveDate) -> chrono::FixedOffset {
+            Self::offset_at(utc.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp())
+        }
+
+        fn offset_from_utc_datetime(&self, utc: &chrono::NaiveDateTime) -> chrono::FixedOffset {
+            Self::offset_at(utc.and_utc().timestamp())
+        }
+    }
+
+    /// Hermes's dates are read in the list's zone, change of the clocks
+    /// and all: at noon on the day the clocks went forward, a session from
+    /// 23:30 the night before is Yesterday's. Today's offset alone would
+    /// put it at 00:30 today.
+    #[test]
+    fn hermes_dates_follow_the_zone_across_a_change_of_the_clocks() {
+        let now = Spring.with_ymd_and_hms(2026, 3, 8, 12, 0, 0).unwrap();
+        let late = Spring
+            .with_ymd_and_hms(2026, 3, 7, 23, 30, 0)
+            .unwrap()
+            .timestamp_millis();
+        let hermes = HermesSessions {
+            sessions: vec![hermes_session("late", Some(late), false, false)],
+            ..Default::default()
+        };
+        let lists = AreaLists {
+            hermes: Some(&hermes),
+            ..Default::default()
+        };
+        assert_eq!(
+            hermes_labels(&area_rows(Area::Hermes, &lists, false, &now)),
+            ["[Conversations]", "<Yesterday>", "late"]
+        );
+        assert_eq!(
+            hermes_labels(&area_rows(Area::Hermes, &lists, false, &now.fixed_offset())),
+            ["[Conversations]", "<Today>", "late"],
+            "a fixed offset misplaces it"
         );
     }
 
@@ -2566,6 +2697,7 @@ mod tests {
                     ..Default::default()
                 },
                 false,
+                &chrono::Utc::now(),
             ))
         };
         assert_eq!(rows(None, &[], false), ["[Conversations]", "Loading"]);
@@ -2604,13 +2736,18 @@ mod tests {
             rows(Some(&all_pinned), &[], false),
             ["<Pinned>", "p1", "[Conversations]"]
         );
-        // Show Archived: a read that failed says so; nothing archived, no
-        // section.
-        let archive_failed = HermesSessions {
-            sessions: vec![session("s1", false)],
-            archived_failed: true,
-            ..Default::default()
+        // Show Archived: a read that failed says so, under the archived
+        // sessions still known; nothing archived, no section.
+        let failed_with_rows = HermesSessions {
+            archived: vec![hermes_session("a1", Some(0), false, true)],
+            ..archive_failed_base()
         };
+        let shown = rows(Some(&failed_with_rows), &[], true);
+        assert_eq!(
+            shown[shown.len() - 3..],
+            ["[Archived]", "a1", "ArchivedFailed"]
+        );
+        let archive_failed = archive_failed_base();
         let shown = rows(Some(&archive_failed), &[], true);
         assert_eq!(shown[shown.len() - 2..], ["[Archived]", "ArchivedFailed"]);
         assert_eq!(
@@ -2767,7 +2904,12 @@ mod tests {
                 notes: Some(notes),
                 ..lists
             };
-            let rows = compose(&areas, parts, |a| area_rows(a, &lists, false), |_| false);
+            let rows = compose(
+                &areas,
+                parts,
+                |a| area_rows(a, &lists, false, &chrono::Utc::now()),
+                |_| false,
+            );
             assert_eq!(labels(&rows), want, "{setup}");
         }
         // A closed section keeps its heading, by its key: Folders' is the
@@ -2780,7 +2922,7 @@ mod tests {
         let rows = compose(
             &areas,
             parts(true, true, true),
-            |a| area_rows(a, &lists, false),
+            |a| area_rows(a, &lists, false, &chrono::Utc::now()),
             |key| key == "chats.folders" || key == "models",
         );
         assert_eq!(
@@ -2865,7 +3007,7 @@ mod tests {
                     folders: vec![],
                     chats: vec![SidebarItem::Header(Section::Pinned), chat_item("c1")],
                 },
-                |a| area_rows(a, &lists, false),
+                |a| area_rows(a, &lists, false, &chrono::Utc::now()),
                 |_| false,
             ))
         };

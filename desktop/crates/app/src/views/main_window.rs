@@ -2250,50 +2250,6 @@ mod chat_menu_tests {
         });
     }
 
-    /// Hermes's New Chat ("+", on its Conversations heading): a new chat
-    /// with the agent the picker offers a new chat, whatever the last new
-    /// chat's model was.
-    #[gpui_kit::test]
-    fn hermes_new_chat_starts_one_with_the_agent(cx: &mut TestAppContext) {
-        use conduit_protocol::methods;
-        let daemon = chats();
-        daemon.returns::<methods::ModelsList>(
-            serde_json::from_value(serde_json::json!({
-                "models": [
-                    {"id": "kestrel", "name": "Kestrel"},
-                    {"id": "hermes:agent:default", "name": "Hermes"},
-                ],
-                "selectedId": "kestrel", "defaultId": "kestrel",
-            }))
-            .unwrap(),
-        );
-        let (stores, view, vcx) = bench(&daemon, cx);
-        stores
-            .chat_list
-            .update(vcx, |c, cx| c.refresh_pinned_models(cx));
-        vcx.run_until_parked();
-        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
-        sidebar.update_in(vcx, |s, window, cx| s.new_hermes_chat(window, cx));
-        vcx.run_until_parked();
-        stores.navigation.read_with(vcx, |n, _| {
-            assert!(
-                matches!(
-                    n.selection(),
-                    crate::stores::navigation::Selection::New { temporary: false }
-                ),
-                "{:?}",
-                n.selection()
-            )
-        });
-        assert_eq!(
-            daemon
-                .calls::<methods::ModelsSelect>()
-                .last()
-                .map(|p| p["id"].clone()),
-            Some(serde_json::json!("hermes:agent:default"))
-        );
-    }
-
     fn composer_focused(main: &Entity<MainWindow>, vcx: &mut VisualTestContext) -> bool {
         main.update_in(vcx, |m, window, cx| {
             let input = m.chat_pane.read(cx).composer.read(cx).input.clone();

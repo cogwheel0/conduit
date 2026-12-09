@@ -16,7 +16,7 @@
 
 use std::collections::BTreeSet;
 
-use super::sidebar_model::{ListGroup, SidebarItem, TopRow};
+use super::sidebar_model::{HermesGroup, ListGroup, SidebarItem, TopRow};
 use crate::stores::navigation::{Area, AreaItem, Selection};
 
 /// A row the keyboard can stand on.
@@ -34,6 +34,8 @@ pub enum KeyRow {
     Area(Area),
     /// The Models or Folders heading.
     Group(ListGroup),
+    /// A heading of Hermes's list (Conversations, Archived, Bots, Rooms).
+    HermesGroup(HermesGroup),
     /// A pinned model (Return starts a chat with it), by id.
     Model(String),
     /// An item of an area other than Chats.
@@ -59,6 +61,7 @@ impl KeyRow {
             SidebarItem::Archived { .. } => Some(Self::Archived),
             SidebarItem::AreaHeader { area, .. } => Some(Self::Area(*area)),
             SidebarItem::GroupHeader { group, .. } => Some(Self::Group(*group)),
+            SidebarItem::HermesGroup { group, .. } => Some(Self::HermesGroup(*group)),
             SidebarItem::Model(model) => Some(Self::Model(model.id.clone())),
             SidebarItem::AreaRow(row) => Some(Self::Item(row.item.clone())),
             SidebarItem::ShowAll { area, .. } => Some(Self::ShowAll(*area)),
@@ -66,7 +69,6 @@ impl KeyRow {
             SidebarItem::HermesScheduledHidden { .. } => Some(Self::HermesScheduledHidden),
             SidebarItem::Header(_)
             | SidebarItem::Hairline
-            | SidebarItem::HermesGroup { .. }
             | SidebarItem::Hint(_)
             | SidebarItem::AreaHint { .. }
             | SidebarItem::NewFolder { .. } => None,
@@ -100,6 +102,7 @@ impl KeyRow {
             (Self::Archived, SidebarItem::Archived { .. }) => true,
             (Self::Area(a), SidebarItem::AreaHeader { area, .. }) => a == area,
             (Self::Group(g), SidebarItem::GroupHeader { group, .. }) => g == group,
+            (Self::HermesGroup(g), SidebarItem::HermesGroup { group, .. }) => g == group,
             (Self::Model(id), SidebarItem::Model(model)) => model.id == *id,
             (Self::Item(i), SidebarItem::AreaRow(row)) => *i == row.item,
             (Self::ShowAll(a), SidebarItem::ShowAll { area, .. }) => a == area,
@@ -171,6 +174,8 @@ pub enum ListMove {
     /// The Models or Folders section opens or closes, the cursor staying
     /// on its heading.
     ToggleGroup(ListGroup),
+    /// A heading of Hermes's list opens or closes, the cursor staying on it.
+    ToggleHermesGroup(HermesGroup),
     /// The cursor goes to a top row.
     Top(TopRow),
     /// Nothing to do (the edge of the list).
@@ -203,7 +208,7 @@ pub fn go_landing(rows: &[SidebarItem], area: Area) -> Option<usize> {
     {
         return Some(ix);
     }
-    if rows.iter().any(is_heading) {
+    if rows.iter().any(heads_a_section) {
         return None;
     }
     rows.iter().position(|r| KeyRow::of(r).is_some())
@@ -222,6 +227,7 @@ pub fn initial_cursor(rows: &[SidebarItem], open: Option<&KeyRow>) -> Option<Key
                         | KeyRow::Folder(_)
                         | KeyRow::Area(_)
                         | KeyRow::Group(_)
+                        | KeyRow::HermesGroup(_)
                         | KeyRow::Item(_)
                         | KeyRow::Model(_)
                 )
@@ -244,12 +250,20 @@ pub fn selection_row(
     open.cloned()
 }
 
-/// Whether `item` heads a section of the list (an area, Models, Folders).
-fn is_heading(item: &SidebarItem) -> bool {
+/// Whether `item` heads a section of the list (an area, Models, Folders),
+/// not one inside an area's own rows.
+fn heads_a_section(item: &SidebarItem) -> bool {
     matches!(
         item,
         SidebarItem::AreaHeader { .. } | SidebarItem::GroupHeader { .. }
     )
+}
+
+/// Whether `item` is a heading the keyboard stops on and opens or closes:
+/// a section's, or one of Hermes's list (Conversations, Archived, Bots,
+/// Rooms). Pinned and the dates are not stops, on either side.
+fn is_heading(item: &SidebarItem) -> bool {
+    heads_a_section(item) || matches!(item, SidebarItem::HermesGroup { .. })
 }
 
 /// What opening or closing the section headed by `item` does, if it is a
@@ -258,6 +272,7 @@ fn toggle_of(item: &SidebarItem) -> Option<ListMove> {
     match item {
         SidebarItem::AreaHeader { area, .. } => Some(ListMove::ToggleArea(*area)),
         SidebarItem::GroupHeader { group, .. } => Some(ListMove::ToggleGroup(*group)),
+        SidebarItem::HermesGroup { group, .. } => Some(ListMove::ToggleHermesGroup(*group)),
         _ => None,
     }
 }
@@ -267,6 +282,7 @@ fn heading_open(item: &SidebarItem) -> bool {
         item,
         SidebarItem::AreaHeader { expanded: true, .. }
             | SidebarItem::GroupHeader { expanded: true, .. }
+            | SidebarItem::HermesGroup { expanded: true, .. }
     )
 }
 
@@ -621,6 +637,47 @@ mod tests {
         assert_eq!(navigate(&r, None, ListKey::Down), ListMove::Cursor(0));
         assert_eq!(navigate(&r, Some(1), ListKey::Up), ListMove::Cursor(0));
         assert_eq!(KeyRow::of(&r[0]), Some(KeyRow::HermesScheduledHidden));
+    }
+
+    /// Hermes's Conversations, Archived, Bots and Rooms headings are stops,
+    /// as Models' and Folders' are: a closed one is reached and → opens
+    /// it; → on an open one steps in; ← from a row under one goes up to it
+    /// and ← on it closes it.
+    #[test]
+    fn hermes_headings_are_stops_that_open_and_close() {
+        let heading = |group: HermesGroup, expanded: bool| SidebarItem::HermesGroup {
+            group,
+            count: 1,
+            expanded,
+            can_create: false,
+        };
+        let r = vec![
+            SidebarItem::HermesConnection {
+                name: "Shed".into(),
+                count: 1,
+            },
+            heading(HermesGroup::Conversations, false),
+            heading(HermesGroup::Bots, true),
+            SidebarItem::HermesScheduledHidden { count: 2 },
+        ];
+        assert_eq!(navigate(&r, Some(0), ListKey::Down), ListMove::Cursor(1));
+        assert_eq!(
+            KeyRow::of(&r[1]),
+            Some(KeyRow::HermesGroup(HermesGroup::Conversations))
+        );
+        assert_eq!(
+            navigate(&r, Some(1), ListKey::Right),
+            ListMove::ToggleHermesGroup(HermesGroup::Conversations)
+        );
+        assert_eq!(navigate(&r, Some(1), ListKey::Left), ListMove::Stay);
+        assert_eq!(navigate(&r, Some(2), ListKey::Right), ListMove::Cursor(3));
+        assert_eq!(navigate(&r, Some(3), ListKey::Left), ListMove::Cursor(2));
+        assert_eq!(
+            navigate(&r, Some(2), ListKey::Left),
+            ListMove::ToggleHermesGroup(HermesGroup::Bots)
+        );
+        // Go › Hermes on its bare list still lands on its first row.
+        assert_eq!(go_landing(&r, Area::Hermes), Some(0));
     }
 
     #[test]

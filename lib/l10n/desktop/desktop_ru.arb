@@ -1894,6 +1894,7 @@
   "desktopHermesNewRoomMenu": "Новая комната…",
   "desktopHermesListFilter": "Фильтр",
   "desktopHermesShowArchived": "Показать архив",
+  "desktopMenuHermesShowArchived": "Показать архивные чаты Hermes",
   "desktopHermesRoomInfoMenu": "Сведения о комнате…",
   "desktopHermesDisbandRoomMenu": "Расформировать комнату…",
   "desktopHermesOpenBotChat": "Открыть чат с ботом",

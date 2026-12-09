@@ -617,6 +617,10 @@ pub struct MenuState {
     pub hermes_gateway: bool,
     /// The composer is dictating: Chat › Stop Dictation.
     pub dictating: bool,
+    /// Hermes's list filters, ticked or not, while Hermes is set up: View's
+    /// checkmark items, the keyboard's way to them (the funnel on the
+    /// Conversations heading is a Tab stop only with Full Keyboard Access).
+    pub hermes_filters: Vec<(crate::views::sidebar::HermesFilter, bool)>,
     /// The main window shows a chat whose composer takes Chat › Ask
     /// Conduit's selection: a temporary or Hermes chat too, not a read-only
     /// one (`ChatPane::can_ask_conduit`).
@@ -639,6 +643,7 @@ pub struct MenuState {
 impl Default for MenuState {
     fn default() -> Self {
         Self {
+            hermes_filters: vec![],
             areas: vec![],
             can_go_back: false,
             can_go_forward: false,
@@ -774,7 +779,14 @@ pub fn menu_state(cx: &App) -> MenuState {
         .as_ref()
         .filter(|_| main)
         .is_some_and(|v| v.read(cx).sidebar.read(cx).has_selection());
+    let hermes_filters = state
+        .main_view
+        .as_ref()
+        .filter(|_| areas.contains(&Area::Hermes))
+        .map(|v| v.read(cx).sidebar.read(cx).hermes_filters(cx))
+        .unwrap_or_default();
     MenuState {
+        hermes_filters,
         areas,
         can_go_back,
         can_go_forward,
@@ -1065,6 +1077,7 @@ fn view_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
             ToggleSidePane,
         )
     }))
+    .chain(hermes_filter_items(l10n, &state.hermes_filters))
     .chain([
         MenuItem::separator(),
         MenuItem::action(l10n.desktop_menu_search_chats_and_commands(), OpenPalette),
@@ -1083,6 +1096,27 @@ fn view_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
         ),
     ])
     .collect()
+}
+
+/// View's Hermes list filters, after the sidebar's own command: as the
+/// funnel's menu, a checkmark each.
+fn hermes_filter_items(
+    l10n: &L10n,
+    filters: &[(crate::views::sidebar::HermesFilter, bool)],
+) -> Vec<MenuItem> {
+    use crate::views::sidebar::{HermesFilter, HermesListFilter};
+    if filters.is_empty() {
+        return vec![];
+    }
+    std::iter::once(MenuItem::separator())
+        .chain(filters.iter().map(|&(filter, on)| {
+            let label = match filter {
+                HermesFilter::Archived => l10n.desktop_menu_hermes_show_archived(),
+                HermesFilter::ScheduledRuns => l10n.hermes_show_scheduled_runs(),
+            };
+            MenuItem::action(label, HermesListFilter { filter, on: !on }).checked(on)
+        }))
+        .collect()
 }
 
 fn help_menu_items(l10n: &L10n) -> Vec<MenuItem> {
@@ -1646,6 +1680,39 @@ mod tests {
                 _ => None,
             })
             .unwrap_or_else(|| panic!("no {name}"))
+    }
+
+    /// View holds Hermes's list filters, ticked as they are, while Hermes
+    /// is set up; nothing of them otherwise.
+    #[test]
+    fn view_offers_hermes_list_filters_while_hermes_is_set_up() {
+        use crate::views::sidebar::HermesFilter;
+        let l = L10n::new("en");
+        let plain = build_menus(&l, &MenuState::default());
+        assert!(
+            !titles(menu(&plain, "View"))
+                .iter()
+                .any(|t| t.contains("Scheduled Runs"))
+        );
+        let hermes = build_menus(
+            &l,
+            &MenuState {
+                hermes_filters: vec![
+                    (HermesFilter::Archived, true),
+                    (HermesFilter::ScheduledRuns, false),
+                ],
+                ..MenuState::default()
+            },
+        );
+        let view = menu(&hermes, "View");
+        let at = |name: &str| {
+            view.items
+                .iter()
+                .find(|i| matches!(i, MenuItem::Action { name: n, .. } if n.as_ref() == name))
+                .unwrap_or_else(|| panic!("no {name}: {:?}", titles(view)))
+        };
+        assert!(at("Show Archived Hermes Chats").is_checked());
+        assert!(!at("Show Scheduled Runs").is_checked());
     }
 
     fn open_chat(folder: Option<&str>) -> MenuState {
