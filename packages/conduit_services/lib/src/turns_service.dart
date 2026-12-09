@@ -1521,8 +1521,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
               answer: target.assistantMessage,
               picked: pick?.chatId == session.chatId ? pick : null,
             );
+      // The app's open chat runs on the app composer's selection, which
+      // the core's regeneration reads: checked against that, not a model a
+      // window would have chosen for the chat.
       final model = await _resolveModel(
-        request.model ?? column ?? await selectedNow?.call(),
+        request.model ??
+            column ??
+            (session.root ? null : await selectedNow?.call()),
       );
       if (!modelCanRegenerateIn(
         _actOn(session).read(activeConversationProvider),

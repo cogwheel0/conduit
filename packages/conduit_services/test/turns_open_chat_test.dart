@@ -44,6 +44,8 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart'
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
+import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -175,6 +177,15 @@ void main() {
         event(ConduitEvents.turnDelta, text: 'Words from the app'),
       );
       final messageId = '${delta.payload['messageId']}';
+      // A page's send while it runs is refused, saying a reply runs.
+      await expectLater(
+        turns.send(SendTurn(chatId: chatId, text: 'Next', openChat: true)),
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+              .having((e) => e.args['reason'], 'reason', 'generating'),
+        ),
+      );
       provider.release('app');
       await running;
       final completed = TurnCompleted.fromJson(
@@ -549,25 +560,6 @@ void main() {
             .map((a) => a.displayName),
         <String>['Tide notes'],
       );
-    });
-
-    test('a send in the app\'s open chat while the app\'s own answer runs '
-        'there is refused as a reply still running', () async {
-      final chatId = await chatOpenInApp('first');
-      show(<String>[chatId]);
-      final running = sendInApp('hold:app Still writing');
-      await hears(event(ConduitEvents.turnDelta, text: 'Still writing'));
-
-      await expectLater(
-        turns.send(SendTurn(chatId: chatId, text: 'Next', openChat: true)),
-        throwsA(
-          isA<RpcError>()
-              .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
-              .having((e) => e.args['reason'], 'reason', 'generating'),
-        ),
-      );
-      provider.release('app');
-      await running;
     });
 
     test('a send in the app\'s open chat is refused while the app\'s '
@@ -993,6 +985,104 @@ void main() {
       expect(app.read(selectedToolIdsProvider), <String>['tool-kiln']);
       expect(app.read(isManualModelSelectionProvider), isFalse);
       expect(app.read(selectedModelProvider)?.id, 'harbor-model');
+    });
+
+    test('a send from a native page through the RPC handler runs on the '
+        'app\'s selection and leaves it unpicked, whatever the chat was saved '
+        'with', () async {
+      final chatId = await glazeChatOpenInApp();
+      final app = runtime.container;
+      // The person chose another model in the app's composer since.
+      final models = await readSettled(app, modelsProvider.future);
+      app
+          .read(selectedModelProvider.notifier)
+          .set(models.firstWhere((m) => m.id == 'kiln-model'));
+      app.read(isManualModelSelectionProvider.notifier).set(false);
+      final modelsService = ModelsService(app, events: events);
+      final pipe = StreamChannelController<String>(sync: true);
+      final session = RpcSession(
+        sessionId: 'page',
+        channel: pipe.local,
+        system: SystemService(
+          paths: testDaemonPaths,
+          platform: 'ios',
+          daemonVersion: '0.0.0-test',
+          requestStop: (_) => fail('nothing here stops the host'),
+        ),
+        events: events,
+        services: () => CoreServices(turns: turns, models: modelsService),
+      );
+      unawaited(session.listen());
+      final client = json_rpc.Peer(pipe.foreign);
+      unawaited(client.listen());
+      addTearDown(() async {
+        await client.close();
+        await session.close();
+      });
+      await client.sendRequest(
+        ConduitMethods.systemHandshake,
+        const HandshakeRequest(
+          protocolVersion: kConduitProtocolVersion,
+          clientName: 'test',
+          clientVersion: '0.0.0',
+          windowKind: WindowKind.headless,
+          locale: 'en',
+        ).toJson(),
+      );
+
+      final accepted = SendTurnAccepted.fromJson(
+        (await client.sendRequest(
+          ConduitMethods.turnsSend,
+          const SendTurn(
+            chatId: 'chat-glaze',
+            text: 'And then?',
+            openChat: true,
+          ).toJson(),
+        ) as Map).cast<String, dynamic>(),
+      );
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+      await appIdle(chatId);
+
+      expect(owui.chats.completions.last['model'], 'kiln-model');
+      expect(app.read(selectedModelProvider)?.id, 'kiln-model');
+      expect(app.read(isManualModelSelectionProvider), isFalse);
+    });
+
+    test('a Regenerate in the app\'s open chat runs on, and is checked '
+        'against, the app\'s selection, not a model a window would have '
+        'chosen', () async {
+      final chatId = await glazeChatOpenInApp();
+      final app = runtime.container;
+      final models = await readSettled(app, modelsProvider.future);
+      app
+          .read(selectedModelProvider.notifier)
+          .set(models.firstWhere((m) => m.id == 'kiln-model'));
+
+      final accepted = await turns.regenerate(
+        RegenerateTurn(chatId: chatId, messageId: 'glaze-a'),
+        // A window's resolution the app's chat does not use: once its
+        // check refused the turn the app would run.
+        selectedNow: () async => 'hermes:agent:gone',
+      );
+      final started = await hears(
+        (e) =>
+            e.event == ConduitEvents.turnStarted &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+      await appIdle(chatId);
+
+      expect(started.payload['model'], 'kiln-model');
+      expect(owui.chats.completions.last['model'], 'kiln-model');
+      expect(app.read(selectedModelProvider)?.id, 'kiln-model');
     });
 
     test('the same answer written again in the app\'s chat is followed '
