@@ -88,6 +88,9 @@ actions!(conduit, [FindInChat, FindNext, FindPrevious]);
 
 // File › New Temporary Chat (⇧⌘N, as Safari's New Private Window).
 actions!(conduit, [NewTemporaryChat]);
+// The chat header's More › Temporary Chat in a new chat: this new chat's
+// temporary switch (the composer's clock), never another chat.
+actions!(conduit, [ToggleTemporaryChat]);
 
 // Tab and Shift-Tab in the chat pane: the messages' order, rows off screen
 // included (`Transcript::tab`); elsewhere the window's own.

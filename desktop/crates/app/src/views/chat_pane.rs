@@ -860,6 +860,17 @@ impl ChatPane {
     }
 
     /// A temporary chat with messages is open: Save Chat applies.
+    /// This new chat's temporary switch, as the composer's clock flips it:
+    /// the choice is recorded (it outlasts "temporary by default") and the
+    /// same new chat stays, in its folder, with its settings.
+    pub fn toggle_temporary(&mut self, cx: &mut Context<Self>) {
+        self.composer.update(cx, |c, cx| {
+            c.temporary = !c.temporary;
+            cx.emit(ChatComposerEvent::Temporary(c.temporary));
+            cx.notify();
+        });
+    }
+
     pub fn can_save_temporary(&self, cx: &App) -> bool {
         self.chat.as_ref().is_some_and(|c| {
             let s = c.store.read(cx);
@@ -4383,6 +4394,9 @@ pub fn register_actions(cx: &mut App) {
         }
     });
     cx.on_action(|_: &CopyLastResponse, cx| with_pane(cx, |p, _, cx| p.copy_last_response(cx)));
+    cx.on_action(|_: &crate::actions::ToggleTemporaryChat, cx| {
+        with_pane(cx, |p, _, cx| p.toggle_temporary(cx))
+    });
     cx.on_action(|_: &CopyLastCodeBlock, cx| with_pane(cx, |p, _, cx| p.copy_last_code_block(cx)));
     cx.on_action(|_: &crate::actions::CopySelection, cx| {
         with_pane(cx, |p, _, cx| p.copy_selection(cx))
@@ -4713,13 +4727,12 @@ impl Render for ChatPane {
                         PairItem::new("chat-more", more_glyph, l10n.more())
                             .opens_menu()
                             .on_click(Rc::new(move |e, window, cx| {
-                                let action: Box<dyn gpui_kit::Action> = if temporary {
-                                    Box::new(crate::actions::NewChat)
-                                } else {
-                                    Box::new(crate::actions::NewTemporaryChat)
-                                };
                                 gpui_kit::component::native_menu::NativeMenu::new()
-                                    .menu_with_check(label.clone(), temporary, action)
+                                    .menu_with_check(
+                                        label.clone(),
+                                        temporary,
+                                        Box::new(crate::actions::ToggleTemporaryChat),
+                                    )
                                     .show(e.position(), window, cx);
                             })),
                     ))
@@ -7534,9 +7547,7 @@ mod tests {
         /// "temporary by default" says, and keeps the chat, its folder and
         /// its draft; it never opens another chat.
         #[gpui_kit::test]
-        fn more_temporary_chat_toggles_this_new_chat_with_either_default(
-            cx: &mut TestAppContext,
-        ) {
+        fn more_temporary_chat_toggles_this_new_chat_with_either_default(cx: &mut TestAppContext) {
             for default in [false, true] {
                 let mut cx = cx.clone();
                 let (daemon, stores, pane, vcx) = bench(&mut cx);
