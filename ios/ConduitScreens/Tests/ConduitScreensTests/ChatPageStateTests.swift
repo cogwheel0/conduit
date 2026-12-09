@@ -151,10 +151,42 @@ final class ChatComposerRulesTests: XCTestCase {
   }
 
   func testReturnSendsByTheSettingCommandReturnAlwaysShiftReturnNever() {
-    XCTAssertTrue(ComposerRules.sends(.command, sendOnEnter: false))
-    XCTAssertFalse(ComposerRules.sends(.plain, sendOnEnter: false))
-    XCTAssertTrue(ComposerRules.sends(.plain, sendOnEnter: true))
-    XCTAssertFalse(ComposerRules.sends(.shift, sendOnEnter: true))
+    XCTAssertTrue(ComposerRules.sends(.command, sendOnEnter: false, composing: false))
+    XCTAssertFalse(ComposerRules.sends(.plain, sendOnEnter: false, composing: false))
+    XCTAssertTrue(ComposerRules.sends(.plain, sendOnEnter: true, composing: false))
+    XCTAssertFalse(ComposerRules.sends(.shift, sendOnEnter: true, composing: false))
+  }
+
+  func testReturnConfirmsMarkedTextAndNeverSendsWhileComposing() {
+    for key in [ComposerRules.Key.plain, .shift, .command] {
+      XCTAssertFalse(ComposerRules.sends(key, sendOnEnter: true, composing: true))
+    }
+    XCTAssertFalse(ComposerRules.takesReturn(sendOnEnter: true, composing: true), "the input method has it")
+    XCTAssertTrue(ComposerRules.takesReturn(sendOnEnter: true, composing: false))
+    XCTAssertFalse(ComposerRules.takesReturn(sendOnEnter: false, composing: false))
+  }
+
+  func testThePinCorrectsUntilTheQuestionIsMeasuredAtTheTop() {
+    // Laid out from estimates: go where it is thought to be, and look again.
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 900, measured: false, offset: 0, listTop: 100, maxOffset: 2_000),
+      .init(offset: 800, done: false))
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 900, measured: false, offset: 800, listTop: 100, maxOffset: 2_000),
+      .init(offset: nil, done: false), "there by estimate, not yet measured")
+    // Measured somewhere else once the rows above it were drawn.
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 1_140, measured: true, offset: 800, listTop: 100, maxOffset: 2_000),
+      .init(offset: 1_040, done: false))
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 1_140, measured: true, offset: 1_040, listTop: 100, maxOffset: 2_000),
+      .init(offset: nil, done: true))
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 1_140, measured: true, offset: 300, listTop: 100, maxOffset: 500),
+      .init(offset: 500, done: false), "no further than the end can go")
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 1_140, measured: true, offset: 500, listTop: 100, maxOffset: 500),
+      .init(offset: nil, done: true), "at the end, as far as it goes")
   }
 
   func testARefusalSaysWhy() {
@@ -163,7 +195,12 @@ final class ChatComposerRulesTests: XCTestCase {
     }
     XCTAssertEqual(reason(.conflict, ["reason": "composerHolds"]), .composerHolds)
     XCTAssertEqual(reason(.conflict, ["reason": "closed"]), .chatClosed)
-    XCTAssertEqual(reason(.conflict), .replyRunning)
+    XCTAssertEqual(reason(.conflict, ["reason": "generating"]), .replyRunning)
+    XCTAssertEqual(reason(.conflict, ["reason": "stopped"]), .stopped)
+    XCTAssertEqual(
+      reason(.conflict), .failed, "a conflict that does not say a reply runs never claims one does")
+    XCTAssertEqual(reason(.conflict, ["reason": "saving"]), .failed)
+    XCTAssertEqual(reason(.conflict, ["reason": "deleting"]), .failed)
     XCTAssertEqual(reason(.unsupported), .noModels)
     XCTAssertEqual(reason(.unauthenticated), .notReady)
     XCTAssertEqual(reason(.notFound), .notReady)
@@ -231,5 +268,21 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertFalse(RegenerateOffer.isTerminalAgentModelId("tide-model"))
     XCTAssertFalse(RegenerateOffer.allows(chatRegenerates: false, answerModel: "tide-model"))
     XCTAssertTrue(RegenerateOffer.allows(chatRegenerates: true, answerModel: nil))
+  }
+
+  func testTheReadingPlaceIsTheFirstMessageWhoseTopShowsOrTheEnd() {
+    let rows = [
+      ReadingPlace.Row(id: "a1", top: -300, bottom: 40),
+      ReadingPlace.Row(id: "q2", top: 40, bottom: 90),
+      ReadingPlace.Row(id: "a2", top: 90, bottom: 900),
+    ]
+    XCTAssertEqual(ReadingPlace.choose(rows: rows, listTop: 0, listBottom: 700, atEnd: true), .end)
+    XCTAssertEqual(
+      ReadingPlace.choose(rows: rows, listTop: 0, listBottom: 700, atEnd: false),
+      .message(id: "q2", offset: 40), "not the long answer above it, cut at the top")
+    XCTAssertEqual(
+      ReadingPlace.choose(rows: [ReadingPlace.Row(id: "a2", top: -800, bottom: 1_600)], listTop: 0, listBottom: 700, atEnd: false),
+      .message(id: "a2", offset: -800), "inside one long answer")
+    XCTAssertNil(ReadingPlace.choose(rows: [], listTop: 0, listBottom: 700, atEnd: false))
   }
 }

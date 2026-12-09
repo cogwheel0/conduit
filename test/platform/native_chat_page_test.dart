@@ -58,7 +58,7 @@ void main() {
         openAttachments: () => did.add('attach'),
         startDictation: () => did.add('dictate'),
         keepReadingPosition: (messageId, offset) =>
-            did.add('read at $messageId $offset'),
+            did.add('read at ${messageId ?? 'latest'} $offset'),
       );
 
   /// The page as Flutter's chat page has it once it has drawn: chosen,
@@ -517,7 +517,7 @@ void main() {
     });
 
     test('a step aside carries where the person was reading to Flutter\'s '
-        'page; one at the end carries nothing', () {
+        'page, the latest message included', () {
       fakeAsync((async) {
         shownOn(page, _state(chatId: 'chat-ebb'));
         async.flushMicrotasks();
@@ -536,10 +536,18 @@ void main() {
         page.gone();
         did.clear();
         page
-          ..handOff(PlatformNativeChatPageHandOff(kind: _Kind.stepAside))
+          ..handOff(
+            PlatformNativeChatPageHandOff(
+              kind: _Kind.stepAside,
+              anchorAtEnd: true,
+            ),
+          )
           ..show(_state(chatId: 'chat-ebb'));
         async.flushMicrotasks();
-        check(did).isEmpty();
+        check(
+          because: 'at the end both pages open at the latest message',
+          did,
+        ).deepEquals(['read at latest 0.0']);
       });
     });
   });

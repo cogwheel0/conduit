@@ -20,6 +20,9 @@
       var followUp: (String) -> Void
     }
 
+    /// The gap above a question's bubble within its item.
+    static let questionGap: CGFloat = 14
+
     private(set) var item: TranscriptItem?
     private(set) var released = false
     var rightToLeft = false
@@ -59,7 +62,7 @@
         install(chunk)
         chunk.show(renderer.segments(text, settled: settled))
       case .question(let text):
-        top = 14
+        top = Self.questionGap
         bottom = 5
         let bubble = view("question", QuestionBubble.init)
         bubble.show(text, rightToLeft: rightToLeft, actions: actions, strings: context.strings)
@@ -708,10 +711,14 @@
         configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .footnote)
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)
         configuration.titleAlignment = .leading
+        configuration.titleLineBreakMode = .byWordWrapping
         let button = UIButton(configuration: configuration)
         button.contentHorizontalAlignment = .leading
+        button.titleLabel?.numberOfLines = 0
         button.addAction(UIAction { _ in tap(suggestion) }, for: .primaryActionTriggered)
         addArrangedSubview(button)
+        // Wraps within the list at the largest text sizes, never past it.
+        button.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor).isActive = true
       }
     }
   }

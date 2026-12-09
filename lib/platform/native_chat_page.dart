@@ -86,8 +86,9 @@ class NativeChatPageHandOffs {
   final void Function() startDictation;
 
   /// Opens Flutter's transcript at [messageId], whose top stands [offset]
-  /// points below the list's top, once it shows again.
-  final void Function(String messageId, double offset) keepReadingPosition;
+  /// points below the list's top, once it shows again; at the latest
+  /// message when [messageId] is null.
+  final void Function(String? messageId, double offset) keepReadingPosition;
 }
 
 /// The native chat page over the live Flutter view
@@ -406,7 +407,9 @@ class NativeChatPage implements NativeChatPageFlutterApi {
       return false;
     }
     try {
-      if (request.anchorMessageId case final messageId?) {
+      if (request.anchorAtEnd ?? false) {
+        handOffs.keepReadingPosition(null, 0);
+      } else if (request.anchorMessageId case final messageId?) {
         handOffs.keepReadingPosition(messageId, request.anchorOffset ?? 0);
       }
       switch (request.kind) {

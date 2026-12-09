@@ -1,6 +1,8 @@
 #if os(iOS)
+  import ConduitProtocol
   import ConduitStrings
   import UIKit
+  import os
 
   /// The native chat page: a page that owns the screen over the live Flutter
   /// view, presented over full screen so Flutter keeps drawing under it (a
@@ -85,10 +87,9 @@
       onHandOff?(request)
     }
 
-    /// Where the person is reading, for the standard page to open there; nil
-    /// at the end of the chat.
-    public func readingAnchor() -> (messageId: String, offset: Double)? {
-      page.readingAnchor()
+    /// Where the person is reading, for the standard page to open there.
+    public func readingPlace() -> ReadingPlace? {
+      page.readingPlace()
     }
 
     @available(*, unavailable)
@@ -302,6 +303,26 @@
     }
   }
 
+  /// The page's colour fading in from clear, under the floating stack.
+  private final class StackFade: UIView {
+    override class var layerClass: AnyClass { CAGradientLayer.self }
+    var color: UIColor = .systemBackground {
+      didSet { update() }
+    }
+
+    private func update() {
+      let gradient = layer as! CAGradientLayer
+      let resolved = color.resolvedColor(with: traitCollection)
+      gradient.colors = [resolved.withAlphaComponent(0).cgColor, resolved.cgColor]
+      gradient.locations = [0, 0.45]
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      update()
+    }
+  }
+
   /// The page's content under its bar: the transcript, and under it one
   /// floating stack of the chat's state (a capsule) and the composer, which
   /// rides the keyboard. The transcript's end follows the stack.
@@ -320,6 +341,16 @@
     private var facts = ChatPageFacts()
     private var strings: ConduitStrings
     private var draft = SharedDraft()
+    private var ink: UIColor = .label
+    private var paper: UIColor = .systemBackground
+    /// Under 26, the page's colour under the stack, so text that scrolls
+    /// under it does not show between the pill and the screen's edge.
+    private let fade = StackFade()
+    /// The services refused a send because a reply runs, while neither the
+    /// app nor the page knew of one: the button is Stop until they agree
+    /// again, so the person can end whatever the services see running.
+    private var refusedAsRunning = false
+    private static let log = Logger(subsystem: "app.cogwheel.conduit", category: "native-chat-page")
 
     init(model: TranscriptModel?, strings: ConduitStrings) {
       self.model = model
@@ -375,7 +406,25 @@
       stack.addArrangedSubview(noticeBar)
       stack.addArrangedSubview(composer)
       stack.translatesAutoresizingMaskIntoConstraints = false
+      fade.translatesAutoresizingMaskIntoConstraints = false
+      fade.isUserInteractionEnabled = false
+      if #available(iOS 26, *), let list = transcript?.scrollView {
+        // The system's scroll edge effect under the stack, as the bar has at
+        // the top.
+        let edge = UIScrollEdgeElementContainerInteraction()
+        edge.scrollView = list
+        edge.edge = .bottom
+        stack.addInteraction(edge)
+        fade.isHidden = true
+      }
+      view.addSubview(fade)
       view.addSubview(stack)
+      NSLayoutConstraint.activate([
+        fade.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+        fade.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        fade.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        fade.topAnchor.constraint(equalTo: stack.topAnchor, constant: -16),
+      ])
       NSLayoutConstraint.activate([
         stack.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
         stack.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
@@ -391,7 +440,7 @@
 
     func stop() { transcript?.stop() }
 
-    func readingAnchor() -> (messageId: String, offset: Double)? { transcript?.readingAnchor() }
+    func readingPlace() -> ReadingPlace? { transcript?.readingPlace() }
 
     /// The transcript's safe area ends above the stack, so its last row, its
     /// pinned turn and its jump button clear the capsule and the composer at
@@ -411,6 +460,9 @@
       self.facts = facts
       strings = Self.strings(facts)
       view.backgroundColor = page
+      ink = text
+      paper = page
+      fade.color = page
       notice.textColor = text.withAlphaComponent(0.7)
       notice.text = content.status
       noticeBar.isHidden = content.status == nil
@@ -427,6 +479,10 @@
 
     /// What Flutter's composer holds, once it has every edit made here.
     func showDraft(_ facts: ChatPageFacts) {
+      if facts.answering != self.facts.answering || facts.chatId != self.facts.chatId {
+        refusedAsRunning = false
+        if !facts.answering { model?.appIsIdle() }
+      }
       self.facts = facts
       if draft.show(chat: facts.chatId) { composer.text = "" }
       if let shown = draft.told(
@@ -437,10 +493,16 @@
       showButton()
     }
 
+    /// A reply runs: the app says so (its own transcript, by the core's
+    /// rule), or the services refused a send for one the app does not show.
+    private var answering: Bool {
+      facts.answering || refusedAsRunning
+    }
+
     private func showButton() {
       composer.show(
-        button: ComposerRules.button(text: composer.text, answering: facts.answering),
-        strings: strings)
+        button: ComposerRules.button(text: composer.text, answering: answering),
+        strings: strings, ink: ink, paper: paper)
     }
 
     /// The person typed: Flutter's composer, which keeps the draft, has it.
@@ -451,11 +513,15 @@
     }
 
     private func primary() {
-      switch ComposerRules.tap(text: composer.text, answering: facts.answering) {
+      switch ComposerRules.tap(text: composer.text, answering: answering) {
       case .none:
         break
       case .stop:
-        Task { [model] in try? await model?.stopAnswering() }
+        Task { [weak self, model] in
+          try? await model?.stopAnswering()
+          self?.refusedAsRunning = false
+          self?.showButton()
+        }
       case .stepAside:
         // Queue, send next or steer: the standard page's, with the text.
         handOff?(.stepAside)
@@ -481,6 +547,16 @@
         } catch {
           guard let self else { return }
           let reason = NotSent(error)
+          // What the services said, never the words: for the next time a
+          // refusal and the page disagree.
+          let refusal = error as? RpcError
+          Self.log.notice(
+            "send-refused code=\(refusal.map { String(describing: $0.code) } ?? "none", privacy: .public) reason=\(refusal?.args["reason"] ?? "none", privacy: .public) detail=\(refusal?.debugMessage ?? String(describing: type(of: error)), privacy: .public) page-answering=\(self.answering, privacy: .public)"
+          )
+          if reason == .replyRunning, !self.answering {
+            self.refusedAsRunning = true
+            self.showButton()
+          }
           // Another chat opened meanwhile: the words were that chat's.
           guard reason != .chatClosed else { return }
           if let typed, self.composer.text.isEmpty {

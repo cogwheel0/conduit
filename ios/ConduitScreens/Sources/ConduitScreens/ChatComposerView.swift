@@ -21,14 +21,31 @@
     private let microphone = UIButton(type: .system)
     private let primary = UIButton(type: .system)
     private var fieldHeight: NSLayoutConstraint!
+    private var targets: [NSLayoutConstraint] = []
     private var button: ComposerRules.Button = .send(enabled: false)
     private var strings: ConduitStrings?
+    /// The page's text and page colours: Send is a disc of the one with an
+    /// arrow of the other, whatever the appearance.
+    private var ink: UIColor = .label
+    private var paper: UIColor = .systemBackground
+    private var shown: (button: ComposerRules.Button, strings: String?, ink: UIColor, paper: UIColor)?
 
     /// T3 Code's numbers.
     static let radius: CGFloat = 27
     static let buttonSide: CGFloat = 30
     static let target: CGFloat = 44
     static let maxLines: CGFloat = 5
+    /// What the pill holds beside the field, across: plus and its gaps, the
+    /// microphone, Send and the end gap (the constraints below).
+    static let besideField: CGFloat = 5 + target + 2 + 2 + target + buttonSide + 12
+    /// The plus and microphone glyphs grow with the text up to this.
+    static let largestGlyph: CGFloat = 28
+
+    /// The field's width in a composer `width` wide, known before the field
+    /// itself is laid out.
+    static func fieldWidth(composer width: CGFloat) -> CGFloat {
+      max(0, width - besideField)
+    }
 
     override init(frame: CGRect) {
       if #available(iOS 26, *) {
@@ -65,8 +82,6 @@
       microphone.addAction(UIAction { [weak self] _ in self?.onDictate?() }, for: .primaryActionTriggered)
       for control in [plus, microphone] {
         control.tintColor = .secondaryLabel
-        control.setPreferredSymbolConfiguration(
-          UIImage.SymbolConfiguration(textStyle: .body, scale: .medium), forImageIn: .normal)
       }
       primary.layer.cornerRadius = Self.buttonSide / 2
       primary.clipsToBounds = true
@@ -90,8 +105,6 @@
 
         plus.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 5),
         plus.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -5),
-        plus.widthAnchor.constraint(equalToConstant: Self.target),
-        plus.heightAnchor.constraint(equalToConstant: Self.target),
 
         field.leadingAnchor.constraint(equalTo: plus.trailingAnchor, constant: 2),
         field.topAnchor.constraint(equalTo: content.topAnchor, constant: 7),
@@ -104,8 +117,6 @@
 
         microphone.leadingAnchor.constraint(equalTo: field.trailingAnchor, constant: 2),
         microphone.bottomAnchor.constraint(equalTo: plus.bottomAnchor),
-        microphone.widthAnchor.constraint(equalToConstant: Self.target),
-        microphone.heightAnchor.constraint(equalToConstant: Self.target),
 
         primary.leadingAnchor.constraint(equalTo: microphone.trailingAnchor, constant: 0),
         primary.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
@@ -113,7 +124,28 @@
         primary.widthAnchor.constraint(equalToConstant: Self.buttonSide),
         primary.heightAnchor.constraint(equalToConstant: Self.buttonSide),
       ])
+      targets = [plus, microphone].flatMap { control in
+        [
+          control.widthAnchor.constraint(equalToConstant: Self.target),
+          control.heightAnchor.constraint(equalToConstant: Self.target),
+        ]
+      }
+      NSLayoutConstraint.activate(targets)
+      sizeGlyphs()
       showButton()
+    }
+
+    /// Plus and the microphone follow the text size, as the answer bar's
+    /// icons do, up to `largestGlyph`; their targets grow with them.
+    private func sizeGlyphs() {
+      let size = min(
+        UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: traitCollection),
+        Self.largestGlyph)
+      let symbol = UIImage.SymbolConfiguration(pointSize: size, weight: .regular)
+      plus.setPreferredSymbolConfiguration(symbol, forImageIn: .normal)
+      microphone.setPreferredSymbolConfiguration(symbol, forImageIn: .normal)
+      let side = max(Self.target, ceil(size * 1.6))
+      for constraint in targets where constraint.constant != side { constraint.constant = side }
     }
 
     @available(*, unavailable)
@@ -125,7 +157,10 @@
       set {
         guard newValue != field.text else { return }
         field.text = newValue
+        // Before the composer is laid out it has no width to fit to: it
+        // fits again once it has.
         fit()
+        setNeedsLayout()
       }
     }
 
@@ -139,45 +174,60 @@
 
     func endEditing() { field.resignFirstResponder() }
 
-    func show(button: ComposerRules.Button, strings: ConduitStrings) {
+    func show(button: ComposerRules.Button, strings: ConduitStrings, ink: UIColor, paper: UIColor) {
+      // Labels, words and colours are set only when one of them changed: a
+      // button with an image always has a label (UIKit's, from the symbol).
+      if let shown, shown.button == button, shown.strings == strings.localization,
+        shown.ink == ink, shown.paper == paper
+      {
+        return
+      }
+      shown = (button, strings.localization, ink, paper)
       self.strings = strings
+      self.button = button
+      self.ink = ink
+      self.paper = paper
       placeholder.text = strings.messageHintText
       plus.accessibilityLabel = strings.attachments
       microphone.accessibilityLabel = strings.dictation
       field.accessibilityLabel = strings.messageHintText
-      guard button != self.button || primary.accessibilityLabel == nil else { return }
-      self.button = button
       showButton()
     }
 
     private func showButton() {
       let symbol: String
       let fill: UIColor
+      let glyph: UIColor
       switch button {
       case .stop:
         symbol = "stop.fill"
         fill = .systemRed
+        glyph = .white
         primary.isEnabled = true
         primary.accessibilityLabel = strings?.stopGenerating
       case .send(let enabled):
         symbol = "arrow.up"
-        fill = enabled ? .label : .tertiaryLabel
+        fill = enabled ? ink : ink.withAlphaComponent(0.25)
+        glyph = paper
         primary.isEnabled = enabled
         primary.accessibilityLabel = strings?.send
       }
-      primary.setImage(
-        UIImage(
-          systemName: symbol,
-          withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .bold)),
-        for: .normal)
+      // Drawn in its own colour, so neither the disabled tint nor the
+      // appearance changes it.
+      let image = UIImage(
+        systemName: symbol,
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .bold))?
+        .withTintColor(glyph, renderingMode: .alwaysOriginal)
+      primary.setImage(image, for: .normal)
+      primary.setImage(image, for: .disabled)
       primary.backgroundColor = fill
-      primary.tintColor = .systemBackground
     }
 
-    /// The field's height: its text, up to `maxLines`, then it scrolls.
+    /// The field's height: its text, up to `maxLines`, then it scrolls. Its
+    /// width comes from the composer's, which is known first.
     private func fit() {
       placeholder.isHidden = !(field.text ?? "").isEmpty
-      let width = field.bounds.width
+      let width = Self.fieldWidth(composer: bounds.width)
       guard width > 0 else { return }
       let lineHeight = field.font?.lineHeight ?? 20
       let insets = field.textContainerInset.top + field.textContainerInset.bottom
@@ -202,6 +252,7 @@
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
       super.traitCollectionDidChange(previous)
       updateShadow()
+      sizeGlyphs()
       setNeedsLayout()
     }
 
@@ -215,7 +266,8 @@
     }
 
     private func key(_ key: ComposerRules.Key) -> Bool {
-      guard ComposerRules.sends(key, sendOnEnter: sendOnEnter) else { return false }
+      guard ComposerRules.sends(key, sendOnEnter: sendOnEnter, composing: field.markedTextRange != nil)
+      else { return false }
       onPrimary?()
       return true
     }
@@ -229,10 +281,14 @@
     var onKey: ((ComposerRules.Key) -> Bool)?
 
     override var keyCommands: [UIKeyCommand]? {
+      // While an input method composes, Return confirms its text: no
+      // command takes it from the system.
+      let composing = markedTextRange != nil
+      if composing { return [] }
       var commands = [
         UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(commandReturn))
       ]
-      if sendOnEnter {
+      if ComposerRules.takesReturn(sendOnEnter: sendOnEnter, composing: composing) {
         commands.append(UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(plainReturn)))
         commands.append(UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(shiftReturn)))
       }

@@ -5362,6 +5362,7 @@ class PlatformNativeChatPageHandOff {
     this.chatId,
     this.anchorMessageId,
     this.anchorOffset,
+    this.anchorAtEnd,
   });
 
   PlatformNativeChatPageHandOffKind kind;
@@ -5381,6 +5382,10 @@ class PlatformNativeChatPageHandOff {
 
   double? anchorOffset;
 
+  /// The person was at the latest message: Flutter's page opens there too,
+  /// wherever its own list was left.
+  bool? anchorAtEnd;
+
   List<Object?> _toList() {
     return <Object?>[
       kind,
@@ -5390,6 +5395,7 @@ class PlatformNativeChatPageHandOff {
       chatId,
       anchorMessageId,
       anchorOffset,
+      anchorAtEnd,
     ];
   }
 
@@ -5407,6 +5413,7 @@ class PlatformNativeChatPageHandOff {
       chatId: result[4] as String?,
       anchorMessageId: result[5] as String?,
       anchorOffset: result[6] as double?,
+      anchorAtEnd: result[7] as bool?,
     );
   }
 
@@ -5426,7 +5433,8 @@ class PlatformNativeChatPageHandOff {
         _deepEquals(text, other.text) &&
         _deepEquals(chatId, other.chatId) &&
         _deepEquals(anchorMessageId, other.anchorMessageId) &&
-        _deepEquals(anchorOffset, other.anchorOffset);
+        _deepEquals(anchorOffset, other.anchorOffset) &&
+        _deepEquals(anchorAtEnd, other.anchorAtEnd);
   }
 
   @override
@@ -5435,7 +5443,7 @@ class PlatformNativeChatPageHandOff {
 
   @override
   String toString() {
-    return 'PlatformNativeChatPageHandOff(kind: $kind, index: $index, revision: $revision, text: $text, chatId: $chatId, anchorMessageId: $anchorMessageId, anchorOffset: $anchorOffset)';
+    return 'PlatformNativeChatPageHandOff(kind: $kind, index: $index, revision: $revision, text: $text, chatId: $chatId, anchorMessageId: $anchorMessageId, anchorOffset: $anchorOffset, anchorAtEnd: $anchorAtEnd)';
   }
 }
 

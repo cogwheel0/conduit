@@ -68,7 +68,7 @@ public struct TranscriptWords {
       case .noModels: strings.noModelsAvailable
       case .replyRunning: strings.chatDataControlsResponseRunning
       case .notReady, .composerHolds, .chatClosed: strings.nativeChatPageStepAside
-      case .failed: strings.errorMessage
+      case .failed, .stopped: strings.errorMessage
       }
     return "\(strings.nativeChatPageNotSent) · \(why)"
   }

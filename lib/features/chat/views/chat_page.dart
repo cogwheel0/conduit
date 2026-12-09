@@ -5161,10 +5161,18 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
 
   /// The native page steps aside while the person reads [messageId]: the
-  /// transcript, built again as the page goes, opens there rather than at
-  /// the latest message.
-  void _keepNativeReadingPosition(String messageId, double offset) {
+  /// transcript, built again as the page goes, opens there. With no
+  /// [messageId] the person was at the latest message, and it opens there,
+  /// wherever this page's own list was left.
+  void _keepNativeReadingPosition(String? messageId, double offset) {
     if (!mounted) return;
+    if (messageId == null) {
+      _bottomAnchorController.resetForDetachedScroll();
+      _timelineScrollMode = _ChatTimelineScrollMode.followingLatest;
+      _initialScrollAnchor = null;
+      if (_lastConversationId case final id?) _savedScrollAnchors.remove(id);
+      return;
+    }
     final anchor = ChatScrollAnchor(
       messageId: messageId,
       offsetWithinMessage: offset,

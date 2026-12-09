@@ -1128,6 +1128,90 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(liveTold, ["a1", "a2"])
   }
 
+  // MARK: Simulator pass 1 (T1b)
+
+  func testANewChatGettingItsIdAndThenItsServerIdIsTheSameConversation() async throws {
+    let model = await started(nil)
+    let first = model.conversation
+    host.answer(
+      Methods.TurnsSend.self,
+      SendTurnAccepted(chatId: "local:tide", userMessageId: "q1", assistantMessageId: "a1"))
+    host.answer(Methods.ChatsGet.self, Self.chat("local:tide", []))
+    try await model.send("First words")
+    send(.chatsOpenChanged(OpenChat(chatId: "local:tide")), "chats.openChanged")
+    await settle()
+    send(.routeRemap(RouteRemap(fromId: "local:tide", toId: "chat-tide")), "route.remap")
+    await settle()
+    XCTAssertEqual(model.chatId, "chat-tide")
+    XCTAssertEqual(model.conversation, first, "the page pins, it does not land again")
+
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-reef")), "chats.openChanged")
+    await settle()
+    XCTAssertNotEqual(model.conversation, first, "another chat")
+  }
+
+  func testOnlyTheLastRepliesStreamingHoldRegenerateAsTheCoreRuleSays() async {
+    let model = await started(
+      "chat-tide",
+      [
+        Self.question("q1", "Low?"), Self.answer("a1", "Noon", streaming: true),
+        Self.question("q2", "High?"), Self.answer("a2", "Six."),
+      ])
+    XCTAssertFalse(model.answering, "a stray streaming flag above the last question")
+    XCTAssertEqual(model.rows[3].regenerate, .offered(enabled: true, retry: false))
+  }
+
+  func testALiveAnswerTheStoredCopyHoldsFinishedEndsWithoutItsEndEvent() async {
+    let model = await started("chat-tide", [Self.question("q1", "Low?")])
+    var told: [Bool] = []
+    model.onAnswering = { told.append($0) }
+    host.answer(
+      Methods.ChatsGet.self,
+      Self.chat("chat-tide", [Self.question("q1", "Low?"), Self.answer("a1", "", streaming: true)]),
+      Self.chat(
+        "chat-tide",
+        [
+          Self.question("q1", "Low?"), Self.answer("a1", "Noon."),
+          Self.question("q2", "High?"), Self.answer("a2", "", streaming: true),
+        ]),
+      Self.chat(
+        "chat-tide",
+        [
+          Self.question("q1", "Low?"), Self.answer("a1", "Noon."),
+          Self.question("q2", "High?"), Self.answer("a2", "Six."),
+        ]))
+    started("chat-tide", "a1")
+    await settle()
+    XCTAssertTrue(model.answering)
+    // Stopped before it showed anything: no end reached the page. The next
+    // turn's read finds the app's transcript done with it.
+    started("chat-tide", "a2")
+    await settle()
+    XCTAssertNil(model.live["a1"], "the chat says it is done")
+    send(.turnCompleted(TurnCompleted(chatId: "chat-tide", messageId: "a2", text: "Six.")), "turn.completed")
+    await settle()
+    XCTAssertFalse(model.answering)
+    XCTAssertEqual(model.rows[1].regenerate, .offered(enabled: true, retry: false))
+    XCTAssertEqual(told, [true, false])
+  }
+
+  func testWhenTheAppSaysNothingRunsAStuckAnswerIsReadAgain() async {
+    let model = await started("chat-tide", [Self.question("q1", "Low?")])
+    host.answer(
+      Methods.ChatsGet.self,
+      Self.chat("chat-tide", [Self.question("q1", "Low?"), Self.answer("a1", "", streaming: true)]),
+      Self.chat("chat-tide", [Self.question("q1", "Low?"), Self.answer("a1", "Noon.")]))
+    started("chat-tide", "a1")
+    await settle()
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    await settle()
+    XCTAssertTrue(model.answering, "a change while it runs waits for its end")
+    model.appIsIdle()
+    await settle()
+    XCTAssertFalse(model.answering)
+    XCTAssertNil(model.live["a1"])
+  }
+
   // MARK: Lifetime across stops, sessions, switches and new ids
 
   func testStoppingReturnsOnceNothingIsSubscribed() async {

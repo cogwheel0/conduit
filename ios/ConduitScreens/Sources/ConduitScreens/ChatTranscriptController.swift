@@ -39,7 +39,10 @@
     /// The list has laid out at its end since the chat opened.
     private var landed = false
     private var landingFallback: DispatchWorkItem?
-    private var shownChat: String??
+    /// The conversation the list shows (`TranscriptModel.conversation`):
+    /// another one opens at its end. A new chat getting its id is not
+    /// another.
+    private var shownConversation: Int?
     private var displayLink: CADisplayLink?
     /// Each answer's links, for VoiceOver's actions, by row id and the text
     /// they were read from.
@@ -50,6 +53,10 @@
     /// The question sent from the page is to sit at the list's top: done
     /// once it is laid out.
     private var pinning = false
+    /// Layout passes spent taking the question to the top: a bound, not a
+    /// wait, should a layout never settle.
+    private var pinPasses = 0
+    static let maxPinPasses = 60
     /// While the last question sent from here is the list's last, the list
     /// keeps room under its end for that question to sit at its top.
     private var pinned = false
@@ -157,14 +164,9 @@
     @objc private func tappedList() { onTapList?() }
 
     private func rowsChanged() {
-      // A new chat's first question, sent from here, made the chat: the
-      // same page of the same conversation, not another chat to land in.
-      if shownChat == .some(nil), model.chatId != nil, model.sentQuestionId != nil {
-        shownChat = model.chatId
-      }
-      if shownChat == nil || shownChat! != model.chatId {
+      if shownConversation != model.conversation {
         // Another chat: it opens at its end, hidden until it lands there.
-        shownChat = model.chatId
+        shownConversation = model.conversation
         pinning = false
         pinned = false
         landingFallback?.cancel()
@@ -330,9 +332,13 @@
         landingFallback = fallback
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: fallback)
       }
-      collectionView.layoutIfNeeded()
-      collectionView.contentOffset.y = collectionView.bottomOffset
-      collectionView.layoutIfNeeded()
+      // A question sent from here (a new chat's first) is taken to the top
+      // by the pin, not to the end.
+      if !pinned {
+        collectionView.layoutIfNeeded()
+        collectionView.contentOffset.y = collectionView.bottomOffset
+        collectionView.layoutIfNeeded()
+      }
       reveal()
     }
 
@@ -362,6 +368,7 @@
     /// follow the end meanwhile (the core's rule for a pinned turn).
     func pinSent() {
       pinning = true
+      pinPasses = 0
       pinned = true
       following = false
     }
@@ -389,11 +396,22 @@
           visibleHeight: Double(visible), questionTop: Double(frame.minY),
           contentEnd: Double(collectionView.contentSize.height))))
       guard pinning else { return }
-      pinning = false
-      // Its top at the list's top: the bar's edge and T3 Code's 12 points.
-      let top = frame.minY - collectionView.adjustedContentInset.top
-      collectionView.contentOffset.y = min(
-        max(top, -collectionView.adjustedContentInset.top), collectionView.bottomOffset)
+      // The bubble's top 12 points under the bar: the item starts its top
+      // gap above it. Rows above the question that never showed have
+      // estimated heights, so this corrects on every pass until the
+      // question's own row is drawn there.
+      let correction = PinnedTurn.correction(
+        questionTop: Double(frame.minY + PageItemCell.questionGap),
+        measured: collectionView.cellForItem(at: path) != nil,
+        offset: Double(collectionView.contentOffset.y),
+        listTop: Double(collectionView.adjustedContentInset.top),
+        maxOffset: Double(collectionView.bottomOffset))
+      pinPasses += 1
+      if correction.done || pinPasses >= Self.maxPinPasses { pinning = false }
+      if let offset = correction.offset {
+        collectionView.contentOffset.y = max(CGFloat(offset), -collectionView.adjustedContentInset.top)
+        collectionView.setNeedsLayout()
+      }
       updateJump()
     }
 
@@ -403,27 +421,34 @@
       collectionView.contentInset.bottom = Self.bottomGap + space
     }
 
-    /// Where the person is reading, for the standard page to open there: the
-    /// top message on screen and how far its top stands below the list's
-    /// top. Nil at the end, where both pages open anyway.
-    func readingAnchor() -> (messageId: String, offset: Double)? {
-      guard isViewLoaded, landed, !following else { return nil }
+    /// Where the person is reading, for the standard page to open there: at
+    /// the end, or a message on screen (`ReadingPlace.choose`).
+    func readingPlace() -> ReadingPlace? {
+      guard isViewLoaded, landed else { return nil }
       let distance = collectionView.bottomOffset - collectionView.contentOffset.y
-      guard distance > CGFloat(JumpToLatest.hideUnder) else { return nil }
+      let atEnd = following || distance <= CGFloat(JumpToLatest.hideUnder)
       let top = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
-      let visible = collectionView.indexPathsForVisibleItems.sorted()
-      for path in visible {
+      let bottom =
+        collectionView.contentOffset.y + collectionView.bounds.height
+        - collectionView.adjustedContentInset.bottom
+      var rows: [ReadingPlace.Row] = []
+      var seen = Set<String>()
+      for path in collectionView.indexPathsForVisibleItems.sorted() {
         guard let id = dataSource.itemIdentifier(for: path), let item = items[id],
-          id != Self.olderItem, !item.row.hasPrefix("sent/"),
-          let attributes = collectionView.layoutAttributesForItem(at: path),
-          attributes.frame.maxY > top,
-          let first = rowItems[item.row]?.first, let firstPath = dataSource.indexPath(for: first),
-          let rowTop = collectionView.layoutAttributesForItem(at: firstPath)?.frame.minY
+          id != Self.olderItem, !item.row.hasPrefix("sent/"), seen.insert(item.row).inserted,
+          let first = rowItems[item.row]?.first, let last = rowItems[item.row]?.last,
+          let firstPath = dataSource.indexPath(for: first), let lastPath = dataSource.indexPath(for: last),
+          let rowTop = collectionView.layoutAttributesForItem(at: firstPath)?.frame.minY,
+          let rowBottom = collectionView.layoutAttributesForItem(at: lastPath)?.frame.maxY
         else { continue }
-        return (item.row, Double(rowTop - top))
+        rows.append(.init(id: item.row, top: Double(rowTop), bottom: Double(rowBottom)))
       }
-      return nil
+      return ReadingPlace.choose(
+        rows: rows, listTop: Double(top), listBottom: Double(bottom), atEnd: atEnd)
     }
+
+    /// The list, for the page's floating stack to blend its edge into.
+    var scrollView: UIScrollView { collectionView }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
       if !decelerate { settle() }

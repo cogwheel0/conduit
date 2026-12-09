@@ -567,9 +567,14 @@ extension NativeScreenBridge: NativeChatPageHostApi {
       // Whatever shows Flutter's page shows it where the person was reading.
       switch request {
       case .stepAside, .attach, .dictate, .moreItem:
-        if let anchor = chatPage?.readingAnchor() {
-          platform.anchorMessageId = anchor.messageId
-          platform.anchorOffset = anchor.offset
+        switch chatPage?.readingPlace() {
+        case .end:
+          platform.anchorAtEnd = true
+        case .message(let id, let offset):
+          platform.anchorMessageId = id
+          platform.anchorOffset = offset
+        case nil:
+          break
         }
       default:
         break

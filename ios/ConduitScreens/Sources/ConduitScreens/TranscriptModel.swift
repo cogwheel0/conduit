@@ -199,6 +199,16 @@ public final class TranscriptModel {
   /// The id of the question sent from this page while it is drawn, its own
   /// once the stored copy has it.
   public private(set) var sentQuestionId: String?
+  /// Changes when the model shows another conversation; not when the one
+  /// shown gets an id (a new chat's first send, a server id, a Hermes
+  /// session moving).
+  public private(set) var conversation = 0
+  /// A reply runs in the chat, by the core's rule (`isChatStreamingProvider`:
+  /// the replies after the last question), or an answer streams here.
+  public private(set) var answering = false {
+    didSet { if answering != oldValue { onAnswering?(answering) } }
+  }
+  public var onAnswering: ((Bool) -> Void)?
   /// Each grouped response's members by row id, and where the grouping
   /// placed each: a live frame of one member merges the group again.
   private var groups: [String: [String]] = [:]
@@ -252,6 +262,7 @@ public final class TranscriptModel {
     forget()
     sent = nil
     sentQuestionId = nil
+    conversation += 1
     stored = []
     rows = []
     rowIndex = [:]
@@ -281,14 +292,23 @@ public final class TranscriptModel {
     } catch {
       if sent?.id == id {
         switch NotSent(error) {
-        // Another chat's, or the standard page takes it: not this chat's row.
-        case .chatClosed, .composerHolds: sent = nil
+        // Another chat's, the standard page takes it, or stopped before it
+        // went: not a row of this chat.
+        case .chatClosed, .composerHolds, .stopped: sent = nil
         case let reason: sent?.refused = reason
         }
         rebuild()
       }
       throw error
     }
+  }
+
+  /// The app says nothing runs in the chat: an answer still drawn as
+  /// running here (one stopped before it showed anything sends no end) is
+  /// read again from the stored copy, which says how it ended.
+  public func appIsIdle() {
+    guard live.values.contains(where: { !$0.ended }) else { return }
+    read(.turnEnd)
   }
 
   /// Stops what the chat is answering, as the app's Stop does.
@@ -471,6 +491,7 @@ public final class TranscriptModel {
     if let sent, self.chatId == nil, next != nil, sent.refused == nil { return }
     sent = nil
     sentQuestionId = nil
+    conversation += 1
   }
 
   /// A subscribe for what the model follows now has not completed yet.
@@ -605,8 +626,11 @@ public final class TranscriptModel {
     readOnly = detail?.readOnly ?? false
     botTitle = detail?.hermes?.bot?.title
     if namesModels, let id = chatId, modelsChat != id { askModels() }
-    // An ended answer the stored copy holds finished is drawn from it.
-    for message in stored where !message.streaming && live[message.id]?.ended == true {
+    // An answer the stored copy holds finished is drawn from it: ended, or
+    // not (a turn stopped before it showed anything sends the page no end;
+    // the app's own transcript, which this copy is, says it is done).
+    for message in stored where !message.streaming && live[message.id] != nil {
+      if live[message.id]?.ended == false { frames.forget([message.id]) }
       live[message.id] = nil
     }
     status = .ready
@@ -747,6 +771,7 @@ public final class TranscriptModel {
     live[id] = answer
     frames.forget([id])
     awaitingReset.remove(id)
+    answering = Self.answering(stored, live: live)
     if first { onMilestone?(.ended(id)) }
     changed(id)
     read(.turnEnd)
@@ -890,8 +915,8 @@ public final class TranscriptModel {
       groupRows.append(.init(isUser: false, displayModelName: name))
     }
     let placements = TranscriptGrouping.resolve(groupRows, followsUnloadedRows: hasOlder)
-    let chatStreaming =
-      live.values.contains { !$0.ended } || stored.contains { $0.role == "assistant" && $0.streaming }
+    answering = Self.answering(stored, live: live)
+    let chatStreaming = answering
     groups = [:]
     placementsById = [:]
     for index in built.indices where built[index].kind == .answer && !hiddenIds.contains(built[index].id) {
@@ -928,6 +953,17 @@ public final class TranscriptModel {
     rows = built
     rowIndex = Dictionary(built.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
     onRows?()
+  }
+
+  /// The core's `isChatStreamingProvider`: one of the replies after the
+  /// last question still streams; or an answer streams here.
+  static func answering(_ stored: [ChatMessageDto], live: [String: Live]) -> Bool {
+    if live.values.contains(where: { !$0.ended }) { return true }
+    for message in stored.reversed() {
+      guard message.role == "assistant" else { return false }
+      if message.streaming { return true }
+    }
+    return false
   }
 
   private func name(_ model: String?, _ modelName: String?) -> String? {

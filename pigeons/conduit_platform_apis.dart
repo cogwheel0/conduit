@@ -1720,6 +1720,7 @@ class PlatformNativeChatPageHandOff {
     this.chatId,
     this.anchorMessageId,
     this.anchorOffset,
+    this.anchorAtEnd,
   });
 
   PlatformNativeChatPageHandOffKind kind;
@@ -1733,6 +1734,10 @@ class PlatformNativeChatPageHandOff {
   /// top stands below the list's top (negative: above). Null at the end.
   String? anchorMessageId;
   double? anchorOffset;
+
+  /// The person was at the latest message: Flutter's page opens there too,
+  /// wherever its own list was left.
+  bool? anchorAtEnd;
 }
 
 /// The native chat page, iOS only: a page that owns the screen over the live

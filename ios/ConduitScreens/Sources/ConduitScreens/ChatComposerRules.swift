@@ -44,12 +44,21 @@ public enum ComposerRules {
 
   /// Whether a Return sends: ⌘↩ always, ↩ with the app's Send on Enter,
   /// ⇧↩ never (a new line). The on-screen Return is always a new line.
-  public static func sends(_ key: Key, sendOnEnter: Bool) -> Bool {
-    switch key {
+  /// While an input method holds marked text (`composing`), Return is its
+  /// own: it confirms the text, and nothing is sent.
+  public static func sends(_ key: Key, sendOnEnter: Bool, composing: Bool) -> Bool {
+    if composing { return false }
+    return switch key {
     case .command: true
     case .plain: sendOnEnter
     case .shift: false
     }
+  }
+
+  /// Whether the field takes ↩ and ⇧↩ from the system: with Send on Enter,
+  /// and never while an input method composes.
+  public static func takesReturn(sendOnEnter: Bool, composing: Bool) -> Bool {
+    sendOnEnter && !composing
   }
 
   static func trimmed(_ text: String) -> String {
@@ -70,6 +79,9 @@ public enum NotSent: Equatable, Sendable {
   case composerHolds
   /// The app opened another chat while it was on its way.
   case chatClosed
+  /// Stopped before it went out: the text goes back, no row says so.
+  case stopped
+  /// Anything else, a conflict that does not say a reply runs included.
   case failed
 
   public init(_ error: Error) {
@@ -82,7 +94,11 @@ public enum NotSent: Equatable, Sendable {
       switch error.args["reason"] {
       case "composerHolds": self = .composerHolds
       case "closed": self = .chatClosed
-      default: self = .replyRunning
+      case "generating": self = .replyRunning
+      case "stopped": self = .stopped
+      // Saving, deleting, merging, a branch, or one this build does not
+      // know: never a reply said to run.
+      default: self = .failed
       }
     case .unsupported: self = .noModels
     case .unauthenticated, .notFound, .sessionExpired: self = .notReady
@@ -175,5 +191,71 @@ public enum RegenerateOffer: Equatable, Sendable {
 public enum PinnedTurn {
   public static func endSpace(visibleHeight: Double, questionTop: Double, contentEnd: Double) -> Double {
     max(0, visibleHeight - (contentEnd - questionTop))
+  }
+
+  /// One layout pass of taking the sent question to the list's top.
+  public struct Correction: Equatable, Sendable {
+    /// Where the list scrolls now; nil to stay.
+    public var offset: Double?
+    /// The question is measured where it belongs: the pin holds no more.
+    public var done: Bool
+
+    public init(offset: Double?, done: Bool) {
+      self.offset = offset
+      self.done = done
+    }
+  }
+
+  /// The question's top as laid out now (`questionTop`, in the list's
+  /// coordinates), which is an estimate until its own row is `measured`:
+  /// rows above it that never showed have estimated heights, and drawing
+  /// them moves it. So the list goes where the question is thought to be,
+  /// and corrects on every pass until the question is measured at the top
+  /// (or the list can go no further).
+  public static func correction(
+    questionTop: Double, measured: Bool, offset: Double, listTop: Double, maxOffset: Double
+  ) -> Correction {
+    let target = min(questionTop - listTop, maxOffset)
+    let there = abs(offset - target) <= 0.5
+    return Correction(offset: there ? nil : target, done: measured && there)
+  }
+}
+
+/// Where the person is reading, for the standard page to open the chat
+/// there when the page steps aside.
+public enum ReadingPlace: Equatable, Sendable {
+  /// At the latest message: both pages open there.
+  case end
+  /// The message `id`, its top `offset` points below the list's top
+  /// (negative: above it).
+  case message(id: String, offset: Double)
+
+  /// A message on screen, top to bottom: where its row starts and ends.
+  public struct Row: Equatable, Sendable {
+    public var id: String
+    public var top: Double
+    public var bottom: Double
+
+    public init(id: String, top: Double, bottom: Double) {
+      self.id = id
+      self.top = top
+      self.bottom = bottom
+    }
+  }
+
+  /// The first message whose top is on screen, whose place lands the same
+  /// in another rendering; failing that (inside one long message), the one
+  /// the list's top is in. `listTop` and `listBottom` bound what shows.
+  public static func choose(
+    rows: [Row], listTop: Double, listBottom: Double, atEnd: Bool
+  ) -> ReadingPlace? {
+    if atEnd { return .end }
+    if let shown = rows.first(where: { $0.top >= listTop && $0.top < listBottom }) {
+      return .message(id: shown.id, offset: shown.top - listTop)
+    }
+    guard let holding = rows.first(where: { $0.top < listTop && $0.bottom > listTop }) else {
+      return nil
+    }
+    return .message(id: holding.id, offset: holding.top - listTop)
   }
 }
