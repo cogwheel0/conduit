@@ -28,6 +28,7 @@
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::chrome::{
     ActiveChrome, ButtonLayout, Chrome, ChromeStyle, ClientFrame, ControlLabels, MainMenu,
+    content_insets,
 };
 use conduit_components::motion::{self, Reduced, specs};
 #[cfg(target_os = "macos")]
@@ -95,6 +96,23 @@ impl SidebarWidth {
     pub fn of(cx: &App) -> f32 {
         cx.try_global::<Self>()
             .map_or(cx.conduit().metrics.sidebar_width, |w| w.0)
+    }
+}
+
+/// The width of the window's content this frame, set by the main window
+/// before its content draws: the window less the shadow GNOME's frame
+/// leaves around a floating window ([`content_insets`]). The sidebar's and
+/// the side pane's widest are measured against it.
+#[derive(Clone, Copy, Debug)]
+pub struct ContentWidth(pub f32);
+
+impl Global for ContentWidth {}
+
+impl ContentWidth {
+    /// This frame's width, or the window's when nothing set one.
+    pub fn of(window: &Window, cx: &App) -> f32 {
+        cx.try_global::<Self>()
+            .map_or(f32::from(window.viewport_size().width), |w| w.0)
     }
 }
 
@@ -679,7 +697,7 @@ impl MainWindow {
     fn sidebar_edge(&self, window: &Window, cx: &App) -> AnyElement {
         use conduit_components::views::split_edge::{Sizes, SplitEdge};
         let width = SidebarWidth::of(cx);
-        let max = crate::prefs::sidebar_max_width(f32::from(window.viewport_size().width));
+        let max = crate::prefs::sidebar_max_width(ContentWidth::of(window, cx));
         let (resize, reset) = (self.layout.clone(), self.layout.clone());
         div()
             .absolute()
@@ -690,7 +708,6 @@ impl MainWindow {
                 "sidebar-edge",
                 cx.l10n().desktop_resize_sidebar(),
                 Sizes::Before,
-                0.,
                 width,
                 (crate::prefs::SIDEBAR_MIN_WIDTH, max),
                 crate::prefs::SIDEBAR_WIDTH_STEP,
@@ -735,7 +752,7 @@ impl MainWindow {
     fn side_pane_width(&self, reveal: f32, window: &Window, cx: &App) -> Option<f32> {
         let wanted = self.layout.read(cx).state.side_pane_width;
         let sidebar = SidebarWidth::of(cx) * reveal;
-        let available = f32::from(window.viewport_size().width) - sidebar;
+        let available = ContentWidth::of(window, cx) - sidebar;
         crate::views::side_pane::fitted_width(available, wanted)
     }
 
@@ -804,10 +821,16 @@ impl Render for MainWindow {
             cx,
         );
         cx.set_global(SidebarReveal(reveal));
+        let insets = chrome
+            .as_ref()
+            .map(|c| content_insets(c.style, c.decorations, c.maximized))
+            .unwrap_or_default();
+        let content_width = f32::from(window.viewport_size().width) - insets.left - insets.right;
+        cx.set_global(ContentWidth(content_width));
         let sidebar_width = crate::prefs::sidebar_width(
             self.layout.read(cx).state.sidebar_width,
             t.metrics.sidebar_width,
-            f32::from(window.viewport_size().width),
+            content_width,
         );
         cx.set_global(SidebarWidth(sidebar_width));
         let shows_sidebar = shows_main && reveal > 0.;

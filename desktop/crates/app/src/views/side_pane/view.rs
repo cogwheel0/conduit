@@ -636,13 +636,13 @@ impl SidePane {
         // is down, so the moves reach GPUI.
         let edge = {
             use conduit_components::views::split_edge::{Sizes, SplitEdge};
-            let viewport = f32::from(window.viewport_size().width);
+            let content = crate::views::main_window::ContentWidth::of(window, cx);
             let sidebar = crate::views::main_window::SidebarWidth::of(cx)
                 * crate::views::main_window::SidebarReveal::of(
                     self.layout.read(cx).state.sidebar_visible,
                     cx,
                 );
-            let max = viewport - sidebar - super::CHAT_MIN_WIDTH;
+            let max = content - sidebar - super::CHAT_MIN_WIDTH;
             let (resize, reset) = (self.layout.clone(), self.layout.clone());
             let pane = cx.entity().downgrade();
             div().absolute().top_0().bottom_0().left(px(-3.)).child(
@@ -650,7 +650,6 @@ impl SidePane {
                     "side-pane-edge",
                     l10n.desktop_resize_side_pane(),
                     Sizes::After,
-                    viewport,
                     width,
                     (crate::prefs::SIDE_PANE_MIN_WIDTH, max),
                     crate::prefs::SIDEBAR_WIDTH_STEP,
