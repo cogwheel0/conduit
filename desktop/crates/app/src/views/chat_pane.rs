@@ -7529,6 +7529,58 @@ mod tests {
             assert_eq!(sent[0]["model"], "trip-model", "not the folder's model");
         }
 
+        /// The header's More › Temporary Chat in a new chat (it replaced the
+        /// toolbar's clock): it flips this chat's temporary state whatever
+        /// "temporary by default" says, and keeps the chat, its folder and
+        /// its draft; it never opens another chat.
+        #[gpui_kit::test]
+        fn more_temporary_chat_toggles_this_new_chat_with_either_default(
+            cx: &mut TestAppContext,
+        ) {
+            for default in [false, true] {
+                let mut cx = cx.clone();
+                let (daemon, stores, pane, vcx) = bench(&mut cx);
+                daemon.returns::<methods::TurnsSend>(
+                    serde_json::from_value(serde_json::json!({
+                        "chatId": "c1", "userMessageId": "m1", "assistantMessageId": "a1"
+                    }))
+                    .unwrap(),
+                );
+                pane.update(vcx, |p, cx| {
+                    p.composer_store.update(cx, |c, cx| {
+                        c.prefs.temporary_by_default = default;
+                        c.refresh_models(cx);
+                    })
+                });
+                stores
+                    .navigation
+                    .update(vcx, |n, cx| n.new_chat_in_folder("f1".into(), cx));
+                vcx.run_until_parked();
+                assert_eq!(
+                    pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary),
+                    default
+                );
+                pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+                vcx.run_until_parked();
+                assert_eq!(
+                    pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary),
+                    !default,
+                    "default {default}: the item did not flip this chat"
+                );
+                pane.update_in(vcx, |p, window, cx| {
+                    p.send_text("Plan the trip".into(), vec![], window, cx)
+                });
+                vcx.run_until_parked();
+                let sent = daemon.calls::<methods::TurnsSend>();
+                assert_eq!(sent.len(), 1, "default {default}");
+                assert_eq!(sent[0]["temporary"], !default, "default {default}");
+                assert_eq!(
+                    sent[0]["folderId"], "f1",
+                    "default {default}: the item left the folder's new chat"
+                );
+            }
+        }
+
         /// The composer's Temporary switch on a folder's new chat keeps the
         /// folder and the Chat Settings saved on it.
         #[gpui_kit::test]
