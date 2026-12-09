@@ -1228,7 +1228,9 @@ final class TranscriptModelTests: XCTestCase {
     // The person opens an existing chat from the sidebar meanwhile.
     send(.chatsOpenChanged(OpenChat(chatId: "chat-reef")), "chats.openChanged")
     _ = await host.untilHeld(Methods.ChatsGet.self)
-    XCTAssertEqual(model.rows.map(\.id), [], "not drawn in a chat still being read")
+    // Not told yet from the chat the send makes, which keeps its question
+    // from the first frame.
+    XCTAssertEqual(model.rows.map(\.id), ["sent/1"])
     XCTAssertEqual(model.conversation, first, "not decided before the chat is read")
     host.release(Methods.ChatsGet.self)
     await settle()
@@ -1244,6 +1246,38 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(model.rows.map(\.id), ["r1"], "not the new chat's question")
     XCTAssertNil(model.sentQuestionId)
     XCTAssertEqual(model.conversation, decided)
+  }
+
+  func testTheChatAFirstSendMadeShowsItsQuestionAtEveryStep() async throws {
+    let model = await started(nil)
+    let first = model.conversation
+    host.answer(
+      Methods.TurnsSend.self,
+      SendTurnAccepted(chatId: "chat-new", userMessageId: "q1", assistantMessageId: "a1"))
+    host.answer(
+      Methods.ChatsGet.self, Self.chat("chat-new", []),
+      Self.chat("chat-new", [Self.question("q1", "First words"), Self.answer("a1", "", streaming: true)]))
+    host.hold(Methods.TurnsSend.self)
+    host.hold(Methods.ChatsGet.self)
+    let sending = Task { try await model.send("First words") }
+    _ = await host.untilHeld(Methods.TurnsSend.self)
+    XCTAssertEqual(model.rows.map(\.id), ["sent/1"], "before its chat opens")
+    // The services open the chat the send made before they accept it.
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-new")), "chats.openChanged")
+    _ = await host.untilHeld(Methods.ChatsGet.self)
+    XCTAssertEqual(model.rows.map(\.id), ["sent/1"], "while its chat is read")
+    XCTAssertEqual(model.sentQuestionId, "sent/1", "the pin holds")
+    host.release(Methods.ChatsGet.self)
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["sent/1"], "once its chat is read")
+    host.release(Methods.TurnsSend.self)
+    _ = try await sending.value
+    XCTAssertEqual(model.rows.map(\.id), ["sent/1"], "once the send is accepted")
+    send(.chatsChanged(ChatsChanged(chatId: "chat-new")), "chats.changed")
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1"], "the stored copy takes it")
+    XCTAssertEqual(model.sentQuestionId, "q1")
+    XCTAssertEqual(model.conversation, first)
   }
 
   func testTheChatAFirstSendMadeIsItsOwnWhenItsReadHoldsTheQuestionAndItsAnswer() async throws {
@@ -1371,6 +1405,7 @@ final class TranscriptModelTests: XCTestCase {
     send(.chatsOpenChanged(OpenChat(chatId: "local:tide")), "chats.openChanged")
     await settle()
     XCTAssertEqual(model.status, .failed(.daemonUnavailable))
+    XCTAssertEqual(model.rows.map(\.id), [], "not drawn in a chat whose read failed")
     host.release(Methods.TurnsSend.self)
     do {
       try await sending.value

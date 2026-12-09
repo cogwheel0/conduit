@@ -201,8 +201,9 @@ public final class TranscriptModel {
     var chats: Set<String> = []
     /// A new chat opened while the send was out, before it was accepted:
     /// its question is kept there only if the send turns out to have made
-    /// it (`chats`, or the chat's first read: `owner(of:)`), and not drawn
-    /// there until one says so.
+    /// it (`chats`, or the chat's first read: `owner(of:)`). Drawn there
+    /// meanwhile, as the chat the send made would show it, unless its read
+    /// failed.
     var opened: Set<String> = []
     var refused: NotSent?
     /// The questions stored before it went: a new one with its words is
@@ -762,7 +763,8 @@ public final class TranscriptModel {
         } catch {
           guard asked == revision, !stopped, id == chatId, stored.isEmpty else { continue }
           status = .failed((error as? RpcError)?.code ?? .internal)
-          onRows?()
+          // A question on trial leaves a chat that could not be read.
+          rebuild()
         }
       } while readAgain && !stopped
       reading = false
@@ -1045,9 +1047,10 @@ public final class TranscriptModel {
       groupRows.append(
         .init(isUser: false, hasVersions: !message.versions.isEmpty, displayModelName: name))
     }
-    // A question waiting for the chat to say whose it is is not drawn in
-    // it until the chat says it is the send's.
-    if let question = sent, onTrial(question), owner(of: question) != .send {
+    // A question waiting for the chat to say whose it is shows there, as in
+    // the chat the send made, until a read says otherwise; not in a chat
+    // that could not be read, which may be another's.
+    if let question = sent, onTrial(question), case .failed = status {
       sentQuestionId = nil
     } else if let question = sent {
       let stored = stored.contains { message in
