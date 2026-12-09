@@ -4,10 +4,10 @@
 
   /// The native chat page: a page that owns the screen over the live Flutter
   /// view, presented over full screen so Flutter keeps drawing under it (a
-  /// plain page meanwhile), and showing the app's open chat. For now its
-  /// content stands in for the transcript and composer: a bar with the
-  /// sidebar, the chat's title and model, New Chat and More; a body naming
-  /// the chat; and a way to the standard chat page.
+  /// plain page meanwhile), and showing the app's open chat: a bar with the
+  /// sidebar, the chat's title and model, New Chat and More; the chat's
+  /// transcript, for reading (`ChatTranscriptController`); and a way to the
+  /// standard chat page, where everything else, sending first, happens.
   ///
   /// The page asks the app for everything through `onHandOff`. Its own
   /// sideways drag, from anywhere a scroller does not keep it
@@ -41,11 +41,18 @@
     public var onGone: (() -> Void)?
 
     public private(set) var facts: ChatPageFacts
-    private let page = ChatPageContentController()
+    private let page: ChatPageContentController
+    /// The app's open chat, from the page's first view until it has gone.
+    private let model: TranscriptModel?
     private var dragging = false
 
-    public init(facts: ChatPageFacts) {
+    /// `client` is the app's client of the in-app host; without one the
+    /// page shows no transcript.
+    public init(facts: ChatPageFacts, client: ScreenHostClient?) {
       self.facts = facts
+      model = client.map { TranscriptModel(client: $0) }
+      page = ChatPageContentController(
+        model: model, strings: ChatPageContentController.strings(facts))
       super.init(nibName: nil, bundle: nil)
       viewControllers = [page]
       modalPresentationStyle = .overFullScreen
@@ -68,6 +75,7 @@
       pan.delegate = self
       view.addGestureRecognizer(pan)
       apply()
+      if let model { Task { await model.start() } }
     }
 
     public override func viewDidAppear(_ animated: Bool) {
@@ -82,6 +90,8 @@
       // A cover presented over it takes it out of the window for a while; it
       // is gone only once dismissed, or with no presenter left.
       guard isBeingDismissed || presentingViewController == nil else { return }
+      page.stop()
+      if let model { Task { await model.stop() } }
       let onGone = self.onGone
       self.onGone = nil
       onGone?()
@@ -235,17 +245,26 @@
     }
   }
 
-  /// The page's content under its bar: the body, and the toolbar's way to
-  /// the standard chat page.
+  /// The page's content under its bar: the transcript, the chat's state in
+  /// a line over the toolbar, and the toolbar's way to the standard chat
+  /// page.
   private final class ChatPageContentController: UIViewController {
-    var handOff: ((NativeChatPageController.HandOff) -> Void)?
+    var handOff: ((NativeChatPageController.HandOff) -> Void)? {
+      didSet { transcript?.handOff = handOff }
+    }
 
-    private let symbol = UIImageView(
-      image: UIImage(systemName: "bubble.left.and.text.bubble.right"))
-    private let body = UILabel()
-    private let status = UILabel()
+    private let transcript: ChatTranscriptController?
+    private let notice = UILabel()
+    private let noticeBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
     private let titleButton = UIButton(type: .system)
-    private var revision = 0
+
+    init(model: TranscriptModel?, strings: ConduitStrings) {
+      transcript = model.map { ChatTranscriptController(model: $0, strings: strings) }
+      super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
 
     static func strings(_ facts: ChatPageFacts) -> ConduitStrings {
       ConduitStrings(languageTag: facts.languageTag)
@@ -253,28 +272,33 @@
 
     override func viewDidLoad() {
       super.viewDidLoad()
-      symbol.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .largeTitle)
-      symbol.isAccessibilityElement = false
-      for label in [body, status] {
-        label.numberOfLines = 0
-        label.textAlignment = .center
-        label.adjustsFontForContentSizeCategory = true
+      if let transcript {
+        addChild(transcript)
+        transcript.view.frame = view.bounds
+        transcript.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(transcript.view)
+        transcript.didMove(toParent: self)
       }
-      body.font = .preferredFont(forTextStyle: .body)
-      status.font = .preferredFont(forTextStyle: .footnote)
-      let stack = UIStackView(arrangedSubviews: [symbol, body, status])
-      stack.axis = .vertical
-      stack.alignment = .center
-      stack.spacing = 12
-      stack.translatesAutoresizingMaskIntoConstraints = false
-      view.addSubview(stack)
-      let margins = view.layoutMarginsGuide
+      notice.numberOfLines = 0
+      notice.textAlignment = .center
+      notice.font = .preferredFont(forTextStyle: .footnote)
+      notice.adjustsFontForContentSizeCategory = true
+      noticeBar.layer.cornerRadius = 14
+      noticeBar.layer.cornerCurve = .continuous
+      noticeBar.clipsToBounds = true
+      noticeBar.translatesAutoresizingMaskIntoConstraints = false
+      notice.translatesAutoresizingMaskIntoConstraints = false
+      noticeBar.contentView.addSubview(notice)
+      view.addSubview(noticeBar)
       NSLayoutConstraint.activate([
-        stack.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
-        stack.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
-        stack.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
-        stack.topAnchor.constraint(
-          greaterThanOrEqualTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
+        noticeBar.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+        noticeBar.leadingAnchor.constraint(greaterThanOrEqualTo: view.layoutMarginsGuide.leadingAnchor),
+        noticeBar.trailingAnchor.constraint(lessThanOrEqualTo: view.layoutMarginsGuide.trailingAnchor),
+        noticeBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+        notice.topAnchor.constraint(equalTo: noticeBar.contentView.topAnchor, constant: 6),
+        notice.bottomAnchor.constraint(equalTo: noticeBar.contentView.bottomAnchor, constant: -6),
+        notice.leadingAnchor.constraint(equalTo: noticeBar.contentView.leadingAnchor, constant: 12),
+        notice.trailingAnchor.constraint(equalTo: noticeBar.contentView.trailingAnchor, constant: -12),
       ])
       titleButton.titleLabel?.adjustsFontForContentSizeCategory = true
       titleButton.addAction(
@@ -282,18 +306,17 @@
       navigationItem.titleView = titleButton
     }
 
+    func stop() { transcript?.stop() }
+
     func show(_ facts: ChatPageFacts, content: ChatPageContent, page: UIColor, text: UIColor) {
       loadViewIfNeeded()
       view.backgroundColor = page
-      symbol.tintColor = text.withAlphaComponent(0.6)
-      body.textColor = text
-      status.textColor = text.withAlphaComponent(0.6)
-      body.text = content.body
-      status.text = content.status
-      status.isHidden = content.status == nil
+      notice.textColor = text.withAlphaComponent(0.7)
+      notice.text = content.status
+      noticeBar.isHidden = content.status == nil
+      transcript?.show(strings: Self.strings(facts))
       showBar(content, strings: Self.strings(facts), text: text)
     }
-
     private func showBar(_ content: ChatPageContent, strings: ConduitStrings, text: UIColor) {
       // The title, and under it the model, which picks another.
       var configuration = UIButton.Configuration.plain()

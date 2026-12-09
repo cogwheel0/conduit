@@ -5,7 +5,8 @@ import XCTest
 /// The core's grouped-response rule, mirrored for the measuring transcript,
 /// held to the core's own cases
 /// (`packages/conduit_core/test/fixtures/transcript/row_layout.json`): the
-/// header, the action bar and the rows it acts on.
+/// header, the action bar, the rows it acts on, and where follow-ups may
+/// show.
 final class TranscriptGroupingTests: XCTestCase {
   static let fixture = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()
@@ -24,6 +25,7 @@ final class TranscriptGroupingTests: XCTestCase {
       let rows = (testCase["messages"] as! [[String: Any]]).map { message in
         TranscriptGrouping.Row(
           isUser: message["role"] as? String == "user",
+          isResponse: ["user", "assistant"].contains(message["role"] as? String),
           isSkipped: message["role"] as? String != "user"
             && (message["archivedVariant"] as? Bool == true
               || message["restoredDecision"] as? Bool == true),
@@ -33,7 +35,8 @@ final class TranscriptGroupingTests: XCTestCase {
       }
       let expected = (testCase["expected"] as! [[String: Any]]).map {
         TranscriptGrouping.Placement(
-          header: $0["header"] as! Bool, bar: $0["bar"] as! Bool, group: $0["group"] as! [Int])
+          header: $0["header"] as! Bool, bar: $0["bar"] as! Bool, group: $0["group"] as! [Int],
+          followUps: $0["followUps"] as! Bool)
       }
       let placements = TranscriptGrouping.resolve(
         rows, followsUnloadedRows: testCase["followsUnloadedRows"] as? Bool ?? false)

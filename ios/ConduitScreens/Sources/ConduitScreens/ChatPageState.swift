@@ -76,8 +76,6 @@ public struct ChatPageContent: Equatable, Sendable {
   public var model: String?
   /// What VoiceOver says of the model button.
   public var modelAccessibilityLabel: String?
-  /// What the page says it is, naming the chat.
-  public var body: String
   /// The chat's state in words (temporary, read-only, Hermes, answering),
   /// or nil when none applies.
   public var status: String?
@@ -97,7 +95,6 @@ public struct ChatPageContent: Equatable, Sendable {
     }
     model = facts.showsModel && !facts.model.isEmpty ? facts.model : nil
     modelAccessibilityLabel = model.map { "\(strings.chooseModel): \($0)" }
-    body = strings.nativeChatPageBody(title: self.title)
     let states = [
       facts.temporary ? strings.temporaryChat : nil,
       facts.readOnly ? strings.readOnly : nil,
@@ -119,6 +116,21 @@ public struct ChatPageContent: Equatable, Sendable {
       return value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
     }
     return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+  }
+}
+
+/// Whether the native chat page shows its jump-to-latest button, by how
+/// far the list is from its end: shown past 48 points, hidden under 12, and
+/// as it was between (Flutter's page's numbers), so it does not flicker at
+/// one edge.
+public enum JumpToLatest {
+  public static let showPast = 48.0
+  public static let hideUnder = 12.0
+
+  public static func shows(distanceFromEnd distance: Double, showing: Bool) -> Bool {
+    if distance > showPast { return true }
+    if distance < hideUnder { return false }
+    return showing
   }
 }
 

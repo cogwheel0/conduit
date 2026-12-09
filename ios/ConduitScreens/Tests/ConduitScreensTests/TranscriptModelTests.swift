@@ -111,21 +111,214 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(slept, [], "the open read waits no window")
   }
 
-  func testBlocksTheRowsDoNotDrawYetArePlainLinesSayingWhatTheyAre() async {
+  func testBlocksBecomePartsAndSourcesAndFollowUpsGoOnTheRow() async {
+    let reasoning = MessageBlockDto(kind: .reasoning, body: "thinking")
+    let source = ChatSourceDto(label: "Tide almanac", url: "https://tides.invalid/almanac")
     let model = await started(
       "chat-tide",
       [
-        Self.answer(
-          "a1", "",
+        Self.question("q1", "And low tide?"),
+        ChatMessageDto(
+          id: "a1", role: "assistant", content: "Low tide is at noon.", timestampMs: 0,
+          model: "tide-model", sources: [source],
           blocks: [
-            MessageBlockDto(kind: .reasoning, body: "thinking"),
+            reasoning,
             MessageBlockDto(kind: .text, markdown: "Low tide is at noon."),
-            MessageBlockDto(kind: .sources),
-          ])
+            MessageBlockDto(kind: .embeds),
+            MessageBlockDto(kind: .sources, sources: [source]),
+            MessageBlockDto(kind: .followUps, followUps: [" Why noon? ", "", "And tomorrow?"]),
+            MessageBlockDto(kind: .unknown("hologram")),
+          ]),
       ])
+    let answer = model.rows[1]
+    XCTAssertEqual(answer.parts, [.block(reasoning), .markdown("Low tide is at noon."), .aside(.embeds)])
+    XCTAssertEqual(answer.sources, [source])
+    // The core's rule: the last finished answer offers them, trimmed.
+    XCTAssertEqual(answer.followUps, ["Why noon?", "And tomorrow?"])
+    XCTAssertEqual(answer.group, ["a1"])
+    XCTAssertTrue(answer.finished)
+    XCTAssertEqual(answer.text, "Low tide is at noon.")
+  }
+
+  func testOnlyTheLastAnswerOffersFollowUpsAndAReadOnlyChatNone() async {
+    func answer(_ id: String) -> ChatMessageDto {
+      ChatMessageDto(
+        id: id, role: "assistant", content: "Noon.", timestampMs: 0, model: "tide-model",
+        blocks: [
+          MessageBlockDto(kind: .text, markdown: "Noon."),
+          MessageBlockDto(kind: .followUps, followUps: ["Why?"]),
+        ])
+    }
+    let messages = [Self.question("q1", "Low?"), answer("a1"), Self.question("q2", "High?"), answer("a2")]
+    let model = await started("chat-tide", messages)
+    XCTAssertEqual(model.rows.map(\.followUps), [[], [], [], ["Why?"]])
+
+    host.answer(
+      Methods.ChatsGet.self,
+      ChatResult(
+        chat: ChatDetail(
+          summary: ChatSummary(id: "chat-tide", title: "Tide tables", updatedAtMs: 0),
+          messages: messages, readOnly: true)))
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    await settle()
+    XCTAssertTrue(model.readOnly)
+    XCTAssertEqual(model.rows.map(\.followUps), [[], [], [], []])
+  }
+
+  func testAQuestionCarriesItsFilesAndHeldState() async {
+    var question = Self.question("q1", "What does this chart say?")
+    question.files = [ChatFileDto(id: "f1", name: "chart.png", image: true)]
+    question.held = true
+    let model = await started("chat-tide", [question])
+    XCTAssertEqual(model.rows[0].parts, [.plain("What does this chart say?")])
+    XCTAssertEqual(model.rows[0].files, question.files)
+    XCTAssertTrue(model.rows[0].held)
+    XCTAssertEqual(model.rows[0].text, "What does this chart say?")
+  }
+
+  func testComparisonAndQueuedAnswersAreNamedForTheStandardPage() async {
+    var answer = Self.answer("a1", "Noon.")
+    answer.comparison = [ComparisonSlotDto(index: 0, answerIds: ["a1"]), ComparisonSlotDto(index: 1)]
+    answer.queued = QueuedCompletionDto(offline: true)
+    let model = await started("chat-tide", [Self.question("q1", "Low?"), answer])
     XCTAssertEqual(
-      model.rows.first?.parts,
-      [.note("reasoning (not drawn in M1)"), .markdown("Low tide is at noon."), .note("sources (not drawn in M1)")])
+      model.rows[1].parts,
+      [.markdown("Noon."), .aside(.comparison), .aside(.queued(QueuedCompletionDto(offline: true)))])
+    XCTAssertEqual(model.rows[1].followUps, [], "a queued answer shows no footer")
+  }
+
+  // MARK: Versions
+
+  static func versioned() -> ChatMessageDto {
+    var answer = answer("a1", "Third try.")
+    answer.versions = [
+      ChatMessageVersionDto(
+        id: "v1", content: "First try.", timestampMs: 0, model: "old-model",
+        blocks: [MessageBlockDto(kind: .text, markdown: "First try.")]),
+      ChatMessageVersionDto(
+        id: "v2", content: "Second try.", timestampMs: 0, model: "tide-model",
+        blocks: [MessageBlockDto(kind: .text, markdown: "Second try.")]),
+    ]
+    return answer
+  }
+
+  func testAnAnswerWithVersionsShowsItselfLastAndStepsThroughThemHere() async {
+    let model = await started("chat-tide", [Self.question("q1", "Low?"), Self.versioned()])
+    XCTAssertEqual(model.rows[1].pager, .init(position: 2, count: 3))
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Third try.")])
+
+    model.showVersion(of: "a1", step: -1)
+    XCTAssertEqual(model.rows[1].pager, .init(position: 1, count: 3))
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Second try.")])
+    XCTAssertEqual(model.rows[1].text, "Second try.")
+
+    model.showVersion(of: "a1", step: -1)
+    XCTAssertEqual(model.rows[1].parts, [.markdown("First try.")])
+    XCTAssertEqual(model.rows[1].header, "old-model", "the shown version's model")
+    model.showVersion(of: "a1", step: -1)
+    XCTAssertEqual(model.rows[1].pager, .init(position: 0, count: 3), "no step past the first")
+
+    model.showVersion(of: "a1", step: 1)
+    model.showVersion(of: "a1", step: 1)
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Third try.")])
+    XCTAssertEqual(host.calls.map(\.method), ["chats.open", "events.subscribe", "chats.get"], "no server call")
+  }
+
+  func testTheChosenVersionStaysAcrossReadsAndGoesWithAnotherChat() async {
+    let model = await started("chat-tide", [Self.question("q1", "Low?"), Self.versioned()])
+    model.showVersion(of: "a1", step: -1)
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 2)
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Second try.")])
+
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-moon", [Self.question("q1", "Low?"), Self.versioned()]))
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-moon")), "chats.openChanged")
+    await settle()
+    XCTAssertEqual(model.chatId, "chat-moon")
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Third try.")])
+  }
+
+  // MARK: Running answers
+
+  func testAnAnswerRunningWhenTheChatIsReadSaysThinkingUntilItsFramesArrive() async {
+    let model = await started(
+      "chat-tide",
+      [Self.question("q1", "Low?"), Self.answer("a1", "", streaming: true, blocks: [])])
+    XCTAssertEqual(model.rows[1].parts, [.thinking])
+    XCTAssertFalse(model.rows[1].finished)
+    XCTAssertEqual(TranscriptItems.items(model.rows).map(\.id), ["q1/p0", "a1/h", "a1/p0"], "no bar yet")
+
+    // The subscribe replays the answer so far.
+    started("chat-tide", "a1")
+    append("chat-tide", "a1", 0, "Noon")
+    await settle()
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Noon")])
+    XCTAssertTrue(model.rows[1].live)
+
+    send(
+      .turnCompleted(TurnCompleted(chatId: "chat-tide", messageId: "a1", text: "Noon.")),
+      "turn.completed")
+    await settle()
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Noon.")], "the end's text, not the last frame")
+  }
+
+  func testAFailedLiveAnswerShowsAnErrorRowButAStoppedOneDoesNot() async {
+    let model = await started("chat-tide", [Self.question("q1", "Low?")])
+    started("chat-tide", "a1")
+    append("chat-tide", "a1", 0, "No")
+    send(
+      .turnFailed(TurnFailed(chatId: "chat-tide", messageId: "a1", code: "provider.failed", partialText: "No")),
+      "turn.failed")
+    await settle()
+    XCTAssertEqual(
+      model.rows.last?.parts, [.markdown("No"), .block(MessageBlockDto(kind: .error, error: ""))])
+
+    started("chat-tide", "a2")
+    send(
+      .turnFailed(
+        TurnFailed(chatId: "chat-tide", messageId: "a2", code: ErrorCode.cancelled.rawValue, partialText: "Hal")),
+      "turn.failed")
+    await settle()
+    XCTAssertEqual(model.rows.last?.parts, [.markdown("Hal")])
+  }
+
+  // MARK: Failing and older messages
+
+  func testAFailedFirstReadIsRetriedOnAsk() async {
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "chat-tide"))
+    host.fail(Methods.ChatsGet.self, .internal)
+    let model = model()
+    await model.start()
+    await settle()
+    XCTAssertEqual(model.status, .failed(.internal))
+
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-tide", [Self.question("q1", "Low?")]))
+    await model.retry()
+    await settle()
+    XCTAssertEqual(model.status, .ready)
+    XCTAssertEqual(model.rows.map(\.id), ["q1"])
+  }
+
+  func testShowEarlierPrependsTheOlderPage() async {
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "chat-tide"))
+    host.answer(
+      Methods.ChatsGet.self,
+      Self.chat("chat-tide", [Self.question("q2", "High?"), Self.answer("a2", "Six.")], hasOlder: true))
+    let model = model()
+    await model.start()
+    await settle()
+    XCTAssertTrue(model.olderRemain)
+
+    host.answer(
+      Methods.ChatsLoadOlder.self,
+      ChatOlderResult(messages: [Self.question("q1", "Low?"), Self.answer("a1", "Noon.")], hasOlder: false))
+    try? await model.loadOlder()
+    XCTAssertEqual(host.params(Methods.ChatsLoadOlder.self).map(\.id), ["chat-tide"])
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1", "q2", "a2"])
+    XCTAssertFalse(model.olderRemain)
+    // The same model answered both: only the first names it now.
+    XCTAssertEqual(model.rows.map(\.header), [nil, "tide-model", nil, nil])
   }
 
   func testANewChatHasNoRowsAndSubscribesToNothing() async {

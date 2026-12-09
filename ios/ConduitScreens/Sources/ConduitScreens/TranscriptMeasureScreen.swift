@@ -1,5 +1,6 @@
 #if os(iOS)
   import ConduitProtocol
+  import ConduitStrings
   import UIKit
   import os
 
@@ -601,10 +602,12 @@
       case .header(let name):
         top = 12
         install(Self.label(name.isEmpty ? "Unknown model" : name, .footnote, .secondaryLabel))
-      case .note(let text):
-        install(Self.label("[\(text)]", .caption1, .tertiaryLabel))
       case .bar:
         install(Self.label("[Copy · Regenerate · versions: not in M1]", .caption1, .tertiaryLabel))
+      case .block(let block, _), .blockBody(let block):
+        install(Self.label("[\(block.kind.rawValue) (not drawn in M1)]", .caption1, .tertiaryLabel))
+      case .questionFiles, .held, .aside, .thinking, .followUps:
+        install(Self.label("[not drawn in M1]", .caption1, .tertiaryLabel))
       }
       contentView.directionalLayoutMargins = NSDirectionalEdgeInsets(
         top: top, leading: 16, bottom: 2, trailing: 16)
@@ -679,12 +682,24 @@
     }
   }
 
+  /// What a chunk shown on the chat page needs beyond its text: its words,
+  /// where a tapped link goes, and the way to the standard page. The
+  /// measuring transcript shows chunks without one.
+  @MainActor
+  struct ChunkContext {
+    var strings: ConduitStrings
+    /// A link tapped in the text; true when it was handled.
+    var openLink: (URL) -> Bool
+    var stepAside: () -> Void
+  }
+
   /// One chunk: its text segments in TextKit 2 text views, its code and
   /// tables in boxes that scroll sideways. A chunk shown again with the same
   /// kinds of segments keeps its views and only sets their text.
-  final class ChunkView: UIStackView {
+  final class ChunkView: UIStackView, UITextViewDelegate {
     private var kinds: [Int] = []
     private var released = false
+    var context: ChunkContext?
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -699,7 +714,15 @@
       let next = segments.map(Self.kind)
       if next != kinds {
         arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for kind in next { addArrangedSubview(kind == 0 ? Self.textView() : CodeBox()) }
+        for kind in next {
+          if kind == 0 {
+            let textView = Self.textView()
+            textView.delegate = self
+            addArrangedSubview(textView)
+          } else {
+            addArrangedSubview(CodeBox())
+          }
+        }
         kinds = next
       }
       released = false
@@ -710,9 +733,30 @@
             textView.attributedText = text
           }
         case .code(let language, let code):
-          (view as? CodeBox)?.show(title: language ?? "code", text: code)
+          guard let box = view as? CodeBox else { continue }
+          guard let context else {
+            box.show(title: language ?? "code", text: code)
+            continue
+          }
+          let diagram = language?.lowercased() == "mermaid"
+          box.show(
+            title: diagram ? context.strings.nativeChatPageDiagram : language ?? context.strings.code,
+            text: code, copy: context.strings.copy,
+            aside: diagram ? context.strings.nativeChatPageStepAside : nil,
+            onAside: context.stepAside)
         case .table(let rows):
-          (view as? CodeBox)?.show(title: "table (grid not in M1)", text: Self.grid(rows))
+          guard let box = view as? CodeBox else { continue }
+          if context == nil {
+            box.show(title: "table (grid not in M1)", text: Self.grid(rows))
+          } else {
+            box.show(title: nil, text: Self.grid(rows))
+          }
+        case .math(let formula):
+          guard let box = view as? CodeBox else { continue }
+          let strings = context?.strings
+          box.show(
+            title: strings?.nativeChatPageFormula ?? "formula", text: formula, copy: strings?.copy,
+            aside: strings?.nativeChatPageStepAside, onAside: context?.stepAside)
         }
       }
     }
@@ -728,6 +772,28 @@
       }
     }
 
+    /// Every text of the chunk, for VoiceOver and the whole-answer sheet.
+    static func plainText(_ segments: [TranscriptMarkdown.Segment]) -> String {
+      segments.map { segment in
+        switch segment {
+        case .text(let text): text.string
+        case .code(_, let code): code
+        case .table(let rows): grid(rows)
+        case .math(let formula): formula
+        }
+      }.joined(separator: "\n\n")
+    }
+
+    // A tapped link goes to the page, which opens only what the app's rule
+    // allows; without a page nothing opens.
+    func textView(
+      _ textView: UITextView, shouldInteractWith url: URL, in range: NSRange,
+      interaction: UITextItemInteraction
+    ) -> Bool {
+      if interaction == .invokeDefaultAction { _ = context?.openLink(url) }
+      return false
+    }
+
     static func kind(_ segment: TranscriptMarkdown.Segment) -> Int {
       if case .text = segment { return 0 }
       return 1
@@ -737,9 +803,11 @@
       let view = UITextView(usingTextLayoutManager: true)
       view.isEditable = false
       view.isScrollEnabled = false
+      view.scrollsToTop = false
       view.backgroundColor = .clear
       view.textContainerInset = .zero
       view.textContainer.lineFragmentPadding = 0
+      view.adjustsFontForContentSizeCategory = false
       view.setContentCompressionResistancePriority(.required, for: .vertical)
       TextViewCensus.all.add(view)
       return view
@@ -758,37 +826,65 @@
   }
 
   /// Code or a table: a monospace block that scrolls sideways, under a
-  /// one-line title.
+  /// one-line header: its title on the leading side and, when given, a way
+  /// to the standard page and Copy on the trailing side.
   final class CodeBox: UIView {
     private let title = TranscriptItemCell.label("", .caption2, .secondaryLabel)
+    private let asideButton = UIButton(type: .system)
+    private let copyButton = UIButton(type: .system)
+    private let header = UIStackView()
     private let scroll = UIScrollView()
     private let body = UILabel()
+    private var onAside: (() -> Void)?
+    private var copied = false
 
     override init(frame: CGRect) {
       super.init(frame: frame)
       backgroundColor = .secondarySystemBackground
-      layer.cornerRadius = 10
-      body.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+      layer.cornerRadius = 8
+      layer.cornerCurve = .continuous
+      layer.borderWidth = 1 / UIScreen.main.scale
+      layer.borderColor = UIColor.separator.cgColor
+      body.font = UIFontMetrics(forTextStyle: .body).scaledFont(
+        for: .monospacedSystemFont(ofSize: 13, weight: .regular))
+      body.adjustsFontForContentSizeCategory = true
       body.numberOfLines = 0
       body.lineBreakMode = .byClipping
       scroll.showsHorizontalScrollIndicator = true
       scroll.alwaysBounceVertical = false
-      for view in [title, scroll, body] { view.translatesAutoresizingMaskIntoConstraints = false }
-      addSubview(title)
+      // The transcript alone answers a tap on the status bar.
+      scroll.scrollsToTop = false
+      title.alpha = 0.6
+      for button in [asideButton, copyButton] {
+        button.titleLabel?.font = .preferredFont(forTextStyle: .caption1)
+        button.titleLabel?.adjustsFontForContentSizeCategory = true
+        button.isHidden = true
+      }
+      asideButton.addAction(UIAction { [weak self] _ in self?.onAside?() }, for: .primaryActionTriggered)
+      copyButton.addAction(UIAction { [weak self] _ in self?.copy() }, for: .primaryActionTriggered)
+      header.axis = .horizontal
+      header.spacing = 12
+      header.alignment = .center
+      title.setContentHuggingPriority(.defaultLow, for: .horizontal)
+      title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      for view in [title, asideButton, copyButton] { header.addArrangedSubview(view) }
+      for view in [header, scroll, body] { view.translatesAutoresizingMaskIntoConstraints = false }
+      addSubview(header)
       addSubview(scroll)
       scroll.addSubview(body)
       NSLayoutConstraint.activate([
-        title.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-        title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-        title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-        scroll.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 4),
+        header.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+        header.heightAnchor.constraint(greaterThanOrEqualToConstant: 28),
+        header.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+        header.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+        scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 2),
         scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
         scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-        scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
+        scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
         body.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
         body.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-        body.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 10),
-        body.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -10),
+        body.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 12),
+        body.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -12),
         scroll.frameLayoutGuide.heightAnchor.constraint(equalTo: body.heightAnchor),
       ])
     }
@@ -796,9 +892,35 @@
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    func show(title: String, text: String) {
+    /// `title` nil leaves the header empty; `copy` and `aside` name its
+    /// buttons, which show only when named.
+    func show(
+      title: String?, text: String, copy: String? = nil, aside: String? = nil,
+      onAside: (() -> Void)? = nil
+    ) {
       if self.title.text != title { self.title.text = title }
       if body.text != text { body.text = text }
+      self.onAside = onAside
+      asideButton.isHidden = aside == nil
+      asideButton.setTitle(aside, for: .normal)
+      copyButton.isHidden = copy == nil
+      copied = false
+      copyButton.setTitle(nil, for: .normal)
+      copyButton.setImage(UIImage(systemName: "doc.on.doc"), for: .normal)
+      copyButton.accessibilityLabel = copy
+      body.accessibilityLabel = [title, text].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private func copy() {
+      UIPasteboard.general.string = body.text
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      copyButton.setImage(UIImage(systemName: "checkmark"), for: .normal)
+      copied = true
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+        guard let self, self.copied else { return }
+        self.copied = false
+        self.copyButton.setImage(UIImage(systemName: "doc.on.doc"), for: .normal)
+      }
     }
   }
 #endif

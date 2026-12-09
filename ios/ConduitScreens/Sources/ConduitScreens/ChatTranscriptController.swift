@@ -1,0 +1,726 @@
+#if os(iOS)
+  import ConduitProtocol
+  import ConduitStrings
+  import QuickLook
+  import SafariServices
+  import UIKit
+
+  /// The native chat page's transcript: the app's open chat read through a
+  /// `TranscriptModel`, drawn as M1's candidate 1 (a list whose item is one
+  /// stable chunk of an answer, or one piece of a row), with the look the
+  /// design note sets out (`t1a/design.md`): the question in a bubble on the
+  /// trailing side, the answer as plain full-width text, one-line rows for
+  /// reasoning, tools and status that open in place, and the action row
+  /// under a finished answer. What it does not draw is named in a row that
+  /// steps aside to the standard chat page.
+  @MainActor
+  final class ChatTranscriptController: UIViewController, UICollectionViewDelegate {
+    var handOff: ((NativeChatPageController.HandOff) -> Void)?
+
+    private let model: TranscriptModel
+    private var strings: ConduitStrings
+    private var collectionView: TranscriptCollectionView!
+    private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
+    private var renderer = ChunkRenderer()
+    private var rows: [String: TranscriptRow] = [:]
+    private var items: [String: TranscriptItem] = [:]
+    private var rowItems: [String: [String]] = [:]
+    /// The item that speaks for each whole message: its first with words.
+    private var firstItems: Set<String> = []
+    private var chunkCache: [String: [String]] = [:]
+    private var paces: [String: LivePace] = [:]
+    /// Open blocks, by item id.
+    private var open: Set<String> = []
+    private var following = true
+    /// The list has laid out at its end since the chat opened.
+    private var landed = false
+    private var landingFallback: DispatchWorkItem?
+    private var shownChat: String??
+    private var displayLink: CADisplayLink?
+    /// Messages' text for VoiceOver, by row id and the text it came from.
+    private var spoken: [String: (text: String, words: String)] = [:]
+    private var olderFailed = false
+
+    private let status = UIStackView()
+    private let statusSpinner = UIActivityIndicatorView(style: .medium)
+    private let statusText = UILabel()
+    private let statusRetry = UIButton(configuration: .gray())
+    private let statusAside = UIButton(configuration: .borderedProminent())
+    private let jump = UIButton(type: .system)
+    private var jumpShowing = false
+
+    static let olderItem = "older"
+
+    init(model: TranscriptModel, strings: ConduitStrings) {
+      self.model = model
+      self.strings = strings
+      super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+      super.viewDidLoad()
+      view.backgroundColor = .clear
+      setUpList()
+      setUpStatus()
+      setUpJump()
+      model.onRows = { [weak self] in self?.rowsChanged() }
+      model.onLive = { [weak self] in self?.liveChanged($0) }
+      rowsChanged()
+    }
+
+    func show(strings: ConduitStrings) {
+      guard strings.localization != self.strings.localization else { return }
+      self.strings = strings
+      guard isViewLoaded else { return }
+      reconfigureAll()
+      showStatus()
+    }
+
+    /// The page has gone: no frame runs for it.
+    func stop() {
+      displayLink?.invalidate()
+      displayLink = nil
+      landingFallback?.cancel()
+    }
+
+    // MARK: List
+
+    private func setUpList() {
+      var configuration = UICollectionLayoutListConfiguration(appearance: .plain)
+      configuration.showsSeparators = false
+      configuration.backgroundColor = .clear
+      let layout = TranscriptLayout { _, environment in
+        NSCollectionLayoutSection.list(using: configuration, layoutEnvironment: environment)
+      }
+      collectionView = TranscriptCollectionView(frame: view.bounds, collectionViewLayout: layout)
+      layout.keepsBottom = { [weak self] in self?.following ?? false }
+      collectionView.keepsBottom = { [weak self] in self?.following ?? false }
+      collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      collectionView.backgroundColor = .clear
+      collectionView.selfSizingInvalidation = .enabledIncludingConstraints
+      collectionView.delegate = self
+      collectionView.alpha = 0
+      // The list scrolls under the bar and the toolbar; T3 Code's 12 points
+      // under the bar.
+      collectionView.contentInset = UIEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
+      collectionView.keyboardDismissMode = .interactive
+      view.addSubview(collectionView)
+      let registration = UICollectionView.CellRegistration<PageItemCell, String> {
+        [weak self] cell, _, id in
+        self?.configure(cell, id)
+      }
+      dataSource = UICollectionViewDiffableDataSource(collectionView: collectionView) {
+        collectionView, indexPath, id in
+        collectionView.dequeueConfiguredReusableCell(using: registration, for: indexPath, item: id)
+      }
+    }
+
+    private func chunked(_ text: String) -> [String] {
+      if let cached = chunkCache[text] { return cached }
+      if chunkCache.count > 8_000 { chunkCache = [:] }
+      let chunks = TranscriptItems.chunks(text)
+      chunkCache[text] = chunks
+      return chunks
+    }
+
+    private func rowsChanged() {
+      if shownChat == nil || shownChat! != model.chatId {
+        // Another chat: it opens at its end, hidden until it lands there.
+        shownChat = model.chatId
+        landingFallback?.cancel()
+        landingFallback = nil
+        landed = false
+        following = true
+        open = []
+        spoken = [:]
+        olderFailed = false
+        collectionView.alpha = 0
+      }
+      var next: [String: TranscriptRow] = [:]
+      for row in model.rows {
+        next[row.id] = row
+        if row.live, paces[row.id] == nil {
+          paces[row.id] = LivePace(row: row, now: CACurrentMediaTime())
+        }
+      }
+      for id in paces.keys where next[id]?.live != true { paces[id] = nil }
+      rows = next
+      runFrames()
+      applyItems { [weak self] in self?.land() }
+      showStatus()
+    }
+
+    private func applyItems(completion: (() -> Void)? = nil) {
+      var built = TranscriptItems.items(model.rows, paced: paces, open: open, chunker: chunked)
+      if model.olderRemain {
+        built.insert(TranscriptItem(id: Self.olderItem, row: "", content: .thinking), at: 0)
+      }
+      var next: [String: TranscriptItem] = [:]
+      var byRow: [String: [String]] = [:]
+      var speakers: [String: String] = [:]
+      var changed: [String] = []
+      for item in built {
+        next[item.id] = item
+        if item.id != Self.olderItem {
+          if speakers[item.row] == nil, PageItemCell.hasWords(item.content) { speakers[item.row] = item.id }
+          byRow[item.row, default: []].append(item.id)
+        }
+      }
+      let first = Set(speakers.values)
+      for item in built {
+        if let old = items[item.id], old != item || firstItems.contains(item.id) != first.contains(item.id) {
+          changed.append(item.id)
+        }
+      }
+      items = next
+      rowItems = byRow
+      firstItems = first
+      var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
+      snapshot.appendSections([0])
+      snapshot.appendItems(built.map(\.id))
+      snapshot.reconfigureItems(changed.filter { snapshot.indexOfItem($0) != nil })
+      dataSource.apply(snapshot, animatingDifferences: false, completion: completion)
+    }
+
+    private func reconfigureAll() {
+      var snapshot = dataSource.snapshot()
+      snapshot.reconfigureItems(snapshot.itemIdentifiers)
+      dataSource.apply(snapshot, animatingDifferences: false)
+    }
+
+    private func liveChanged(_ id: String) {
+      guard let row = model.rows.first(where: { $0.id == id }) else { return }
+      let old = rows[id]
+      rows[id] = row
+      if paces[id] == nil { paces[id] = LivePace(row: row, now: CACurrentMediaTime()) }
+      if LivePace.needsRebuild(old: old, new: row, pace: paces[id]) {
+        paces[id]?.restart(row: row, now: CACurrentMediaTime())
+        applyItems()
+      }
+      runFrames()
+    }
+
+    /// The display link runs only while a live answer's text has more to
+    /// show.
+    private func runFrames() {
+      let needed = paces.contains { id, pace in !pace.caughtUp || model.live[id]?.ended == false }
+      if needed, displayLink == nil {
+        let link = CADisplayLink(target: FrameTarget { [weak self] in self?.tick($0) }, selector: #selector(FrameTarget.frame(_:)))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+      } else if !needed, let link = displayLink {
+        link.invalidate()
+        displayLink = nil
+      }
+    }
+
+    private func tick(_ now: Double) {
+      for (id, var pace) in paces {
+        let done = model.live[id]?.ended ?? true
+        let change = pace.step(row: rows[id], done: done, now: now)
+        paces[id] = pace
+        guard let change, let row = rows[id] else { continue }
+        updateLive(row, change)
+      }
+      runFrames()
+    }
+
+    /// M1's rule: the chunk that grew is drawn again in place, new ones are
+    /// inserted after it, nothing else is touched.
+    private func updateLive(_ row: TranscriptRow, _ change: LivePace.Change) {
+      var added: [String] = []
+      for (offset, text) in change.chunks.enumerated() {
+        let k = change.from + offset
+        let item = TranscriptItem(
+          id: TranscriptItems.chunkId(row.id, part: change.part, chunk: k), row: row.id,
+          content: .chunk(text, settled: k < change.count - 1))
+        guard let previous = items[item.id] else {
+          added.append(item.id)
+          items[item.id] = item
+          continue
+        }
+        guard previous != item else { continue }
+        items[item.id] = item
+        if let path = dataSource.indexPath(for: item.id),
+          let cell = collectionView.cellForItem(at: path) as? PageItemCell
+        {
+          configure(cell, item.id)
+        }
+      }
+      guard !added.isEmpty else { return }
+      let old = rowItems[row.id] ?? []
+      let prefix = "\(row.id)/p\(change.part)/c"
+      var snapshot = dataSource.snapshot()
+      guard let after = old.last(where: { $0.hasPrefix(prefix) && snapshot.indexOfItem($0) != nil })
+      else {
+        applyItems()
+        return
+      }
+      rowItems[row.id] = old + added
+      snapshot.insertItems(added, afterItem: after)
+      dataSource.apply(snapshot, animatingDifferences: false)
+    }
+
+    // MARK: Landing and following
+
+    /// Once the chat's rows are in, the list goes to its end in the same
+    /// pass and shows; a second later it shows wherever it is.
+    private func land() {
+      guard !landed, model.status == .ready, !model.rows.isEmpty else { return }
+      if landingFallback == nil {
+        let fallback = DispatchWorkItem { [weak self] in self?.reveal() }
+        landingFallback = fallback
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: fallback)
+      }
+      collectionView.layoutIfNeeded()
+      collectionView.contentOffset.y = collectionView.bottomOffset
+      collectionView.layoutIfNeeded()
+      reveal()
+    }
+
+    private func reveal() {
+      landingFallback?.cancel()
+      landingFallback = nil
+      guard !landed else { return }
+      landed = true
+      if UIAccessibility.isReduceMotionEnabled {
+        collectionView.alpha = 1
+      } else {
+        UIView.animate(withDuration: 0.2) { self.collectionView.alpha = 1 }
+      }
+      updateJump()
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { following = false }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+      if !decelerate { settle() }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { settle() }
+
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { settle() }
+
+    func scrollViewDidScrollToTop(_ scrollView: UIScrollView) { settle() }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { updateJump() }
+
+    private func settle() {
+      following = collectionView.contentOffset.y >= collectionView.bottomOffset - 40
+    }
+
+    private func updateJump() {
+      let distance = Double(collectionView.bottomOffset - collectionView.contentOffset.y)
+      let shows = landed && JumpToLatest.shows(distanceFromEnd: distance, showing: jumpShowing)
+      guard shows != jumpShowing else { return }
+      jumpShowing = shows
+      let change = { self.jump.alpha = shows ? 1 : 0 }
+      if UIAccessibility.isReduceMotionEnabled { change() } else { UIView.animate(withDuration: 0.2, animations: change) }
+      jump.isAccessibilityElement = shows
+      jump.isUserInteractionEnabled = shows
+    }
+
+    private func jumpToLatest() {
+      following = true
+      UISelectionFeedbackGenerator().selectionChanged()
+      let end = CGPoint(x: collectionView.contentOffset.x, y: collectionView.bottomOffset)
+      collectionView.setContentOffset(end, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    private func setUpJump() {
+      var configuration = UIButton.Configuration.filled()
+      configuration.image = UIImage(systemName: "chevron.down")
+      configuration.cornerStyle = .capsule
+      configuration.baseBackgroundColor = .secondarySystemBackground
+      configuration.baseForegroundColor = .label
+      jump.configuration = configuration
+      jump.layer.shadowColor = UIColor.black.cgColor
+      jump.layer.shadowOpacity = 0.15
+      jump.layer.shadowRadius = 8
+      jump.layer.shadowOffset = CGSize(width: 0, height: 3)
+      jump.alpha = 0
+      jump.isAccessibilityElement = false
+      jump.isUserInteractionEnabled = false
+      jump.addAction(UIAction { [weak self] _ in self?.jumpToLatest() }, for: .primaryActionTriggered)
+      jump.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(jump)
+      NSLayoutConstraint.activate([
+        jump.widthAnchor.constraint(equalToConstant: 44),
+        jump.heightAnchor.constraint(equalToConstant: 44),
+        jump.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
+        jump.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
+      ])
+    }
+
+    // MARK: Loading, failed, new chat
+
+    private func setUpStatus() {
+      status.axis = .vertical
+      status.alignment = .center
+      status.spacing = 12
+      statusText.numberOfLines = 0
+      statusText.textAlignment = .center
+      statusText.font = .preferredFont(forTextStyle: .body)
+      statusText.adjustsFontForContentSizeCategory = true
+      statusText.textColor = .secondaryLabel
+      statusRetry.addAction(
+        UIAction { [weak self] _ in Task { await self?.model.retry() } }, for: .primaryActionTriggered)
+      statusAside.addAction(
+        UIAction { [weak self] _ in self?.handOff?(.stepAside) }, for: .primaryActionTriggered)
+      for view in [statusSpinner, statusText, statusRetry, statusAside] as [UIView] {
+        status.addArrangedSubview(view)
+      }
+      status.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(status)
+      let margins = view.layoutMarginsGuide
+      NSLayoutConstraint.activate([
+        status.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
+        status.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
+        status.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
+      ])
+    }
+
+    private func showStatus() {
+      statusRetry.configuration?.title = strings.retry
+      statusAside.configuration?.title = strings.nativeChatPageStepAside
+      var spinning = false
+      var text: String?
+      var retry = false
+      var aside = false
+      switch model.status {
+      case .starting, .loading:
+        spinning = model.rows.isEmpty
+      case .newChat:
+        text = strings.nativeChatPageNewChatBody
+        aside = true
+      case .failed:
+        text = model.rows.isEmpty ? strings.nativeChatPageLoadFailed : nil
+        retry = text != nil
+        aside = text != nil
+      case .ready:
+        break
+      }
+      status.isHidden = !spinning && text == nil
+      spinning ? statusSpinner.startAnimating() : statusSpinner.stopAnimating()
+      statusSpinner.isHidden = !spinning
+      statusText.text = text
+      statusText.isHidden = text == nil
+      statusRetry.isHidden = !retry
+      statusAside.isHidden = !aside
+    }
+
+    // MARK: Cells
+
+    private func configure(_ cell: PageItemCell, _ id: String) {
+      guard let item = items[id] else { return }
+      let row = rows[item.row]
+      cell.rightToLeft = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+      if id == Self.olderItem {
+        cell.showOlder(
+          title: olderFailed ? strings.chatShowEarlierFailed : strings.chatShowEarlier,
+          loading: model.loadingOlder
+        ) { [weak self] in self?.loadOlder() }
+        return
+      }
+      let context = ChunkContext(
+        strings: strings,
+        openLink: { [weak self] url in self?.openLink(url, row: item.row) ?? false },
+        stepAside: { [weak self] in self?.handOff?(.stepAside) })
+      cell.show(
+        item, row: row, renderer: renderer, context: context, open: open.contains(id),
+        actions: actions(for: item.row))
+      // One element per message: its first item speaks for all of it, the
+      // rest of its words are hidden; its controls stay their own.
+      if firstItems.contains(id), let row {
+        // Read only when VoiceOver asks: the whole message's text.
+        cell.speak(
+          as: { [weak self] in self?.rows[row.id].map { self?.spokenWords($0) ?? "" } ?? "" },
+          header: row.header != nil, actions: accessibilityActions(row))
+      } else {
+        cell.speakControlsOnly()
+      }
+    }
+
+    func collectionView(
+      _ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell,
+      forItemAt indexPath: IndexPath
+    ) {
+      guard let cell = cell as? PageItemCell, let id = dataSource.itemIdentifier(for: indexPath),
+        let item = items[id], cell.item != item || cell.released
+      else { return }
+      configure(cell, id)
+    }
+
+    func collectionView(
+      _ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell,
+      forItemAt indexPath: IndexPath
+    ) {
+      (cell as? PageItemCell)?.release()
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
+        || previous?.userInterfaceStyle != traitCollection.userInterfaceStyle
+      else { return }
+      // Settled chunks keep their attributed strings by text: made again in
+      // the new size or colours.
+      renderer = ChunkRenderer()
+      reconfigureAll()
+    }
+
+    // MARK: Acting
+
+    private func actions(for rowId: String) -> PageItemCell.Actions {
+      PageItemCell.Actions(
+        toggle: { [weak self] id in self?.toggle(id) },
+        stepAside: { [weak self] in self?.handOff?(.stepAside) },
+        copy: { [weak self] in self?.copy(rowId) },
+        share: { [weak self] view in self?.share(rowId, from: view) },
+        selectText: { [weak self] in self?.selectText(rowId) },
+        version: { [weak self] step in self?.model.showVersion(of: rowId, step: step) },
+        openSource: { [weak self] url in _ = self?.openAllowed(url) },
+        previewImage: { [weak self] file in self?.preview(file) })
+    }
+
+    private func toggle(_ id: String) {
+      if open.contains(id) { open.remove(id) } else { open.insert(id) }
+      following = false
+      applyItems()
+    }
+
+    /// The words Copy, Share and Select Text take: a question's as typed, an
+    /// answer's as drawn (its markdown read into text), for the whole
+    /// response its bar acts on.
+    private func words(_ rowId: String) -> String {
+      guard let row = rows[rowId] else { return "" }
+      if row.kind == .question { return row.text }
+      let members = row.group.isEmpty ? [rowId] : row.group
+      return members.compactMap { rows[$0] }.map(drawnText).filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    private func drawnText(_ row: TranscriptRow) -> String {
+      row.parts.compactMap { part -> String? in
+        guard case .markdown(let text) = part else { return nil }
+        return ChunkView.plainText(TranscriptMarkdown.segments(text, style: renderer.style))
+      }.joined(separator: "\n\n")
+    }
+
+    private func copy(_ rowId: String) {
+      UIPasteboard.general.string = words(rowId)
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    private func share(_ rowId: String, from view: UIView?) {
+      let sheet = UIActivityViewController(activityItems: [words(rowId)], applicationActivities: nil)
+      sheet.popoverPresentationController?.sourceView = view ?? self.view
+      present(sheet, animated: true)
+    }
+
+    private func selectText(_ rowId: String) {
+      let text = NSMutableAttributedString()
+      let members = rows[rowId].map { $0.group.isEmpty ? [rowId] : $0.group } ?? []
+      for row in members.compactMap({ rows[$0] }) {
+        for part in row.parts {
+          guard case .markdown(let markdown) = part else { continue }
+          for segment in TranscriptMarkdown.segments(markdown, style: renderer.style) {
+            if text.length > 0 { text.append(NSAttributedString(string: "\n\n")) }
+            switch segment {
+            case .text(let attributed): text.append(attributed)
+            case .code(_, let code), .math(let code):
+              text.append(NSAttributedString(string: code, attributes: [.font: renderer.style.code, .foregroundColor: UIColor.label]))
+            case .table(let cells):
+              text.append(NSAttributedString(string: ChunkView.grid(cells), attributes: [.font: renderer.style.code, .foregroundColor: UIColor.label]))
+            }
+          }
+        }
+      }
+      let sheet = SelectTextController(text: text, done: strings.done, title: strings.nativeChatPageSelectText)
+      let navigation = UINavigationController(rootViewController: sheet)
+      navigation.overrideUserInterfaceStyle = overrideUserInterfaceStyle
+      present(navigation, animated: true)
+    }
+
+    private func loadOlder() {
+      olderFailed = false
+      following = false
+      reconfigure([Self.olderItem])
+      Task {
+        do {
+          try await model.loadOlder()
+        } catch {
+          olderFailed = true
+          reconfigure([Self.olderItem])
+        }
+      }
+    }
+
+    private func reconfigure(_ ids: [String]) {
+      var snapshot = dataSource.snapshot()
+      let present = ids.filter { snapshot.indexOfItem($0) != nil }
+      guard !present.isEmpty else { return }
+      snapshot.reconfigureItems(present)
+      dataSource.apply(snapshot, animatingDifferences: false)
+    }
+
+    /// A link from the answer: a citation opens its source, anything else
+    /// opens only by the app's rule (`kAllowedExternalLinkSchemes`).
+    private func openLink(_ url: URL, row: String) -> Bool {
+      if url.scheme == "conduit-cite" {
+        let number = Int(url.absoluteString.dropFirst("conduit-cite:".count)) ?? 0
+        guard let sources = rows[row]?.sources, sources.indices.contains(number - 1),
+          let address = sources[number - 1].url, let target = URL(string: address)
+        else { return false }
+        return openAllowed(target)
+      }
+      return openAllowed(url)
+    }
+
+    @discardableResult
+    private func openAllowed(_ url: URL) -> Bool {
+      switch url.scheme?.lowercased() {
+      case "http", "https":
+        let safari = SFSafariViewController(url: url)
+        safari.modalPresentationStyle = .overFullScreen
+        present(safari, animated: true)
+        return true
+      case "mailto":
+        UIApplication.shared.open(url)
+        return true
+      default:
+        return false
+      }
+    }
+
+    private var previewSource: PreviewSource?
+
+    /// An image stored inline in the chat, in Quick Look.
+    private func preview(_ file: ChatFileDto) {
+      guard let data = InlineImage.data(file.dataUrl) else {
+        handOff?(.stepAside)
+        return
+      }
+      let name = file.name.isEmpty ? "image" : (file.name as NSString).lastPathComponent
+      let url = FileManager.default.temporaryDirectory.appendingPathComponent("conduit-preview-\(UUID().uuidString)-\(name)")
+      do { try data.write(to: url, options: .completeFileProtection) } catch { return }
+      let source = PreviewSource(url: url)
+      previewSource = source
+      let preview = QLPreviewController()
+      preview.dataSource = source
+      present(preview, animated: true)
+    }
+
+    // MARK: VoiceOver
+
+    private func spokenWords(_ row: TranscriptRow) -> String {
+      if let cached = spoken[row.id], cached.text == row.text { return cached.words }
+      var body = row.kind == .question ? row.text : drawnText(row)
+      if body.isEmpty, row.parts.contains(.thinking) { body = strings.thinking }
+      let words: String
+      if row.kind == .question {
+        words = [strings.you, body, row.held ? strings.chatHeldMessageWaiting : ""]
+          .filter { !$0.isEmpty }.joined(separator: ", ")
+      } else {
+        words = [row.header, body].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+      }
+      spoken[row.id] = (row.text, words)
+      return words
+    }
+
+    private func accessibilityActions(_ row: TranscriptRow) -> [UIAccessibilityCustomAction] {
+      let copy = UIAccessibilityCustomAction(name: strings.copy) { [weak self] _ in
+        self?.copy(row.id)
+        return true
+      }
+      let aside = UIAccessibilityCustomAction(name: strings.nativeChatPageStepAside) { [weak self] _ in
+        self?.handOff?(.stepAside)
+        return true
+      }
+      guard row.kind == .answer else { return [copy, aside] }
+      let select = UIAccessibilityCustomAction(name: strings.nativeChatPageSelectText) { [weak self] _ in
+        self?.selectText(row.id)
+        return true
+      }
+      let share = UIAccessibilityCustomAction(name: strings.shareSystemSheet) { [weak self] _ in
+        self?.share(row.id, from: nil)
+        return true
+      }
+      return [copy, select, share, aside]
+    }
+  }
+
+  /// A display link holds its target strongly: this breaks the cycle.
+  private final class FrameTarget {
+    let onFrame: (Double) -> Void
+    init(_ onFrame: @escaping (Double) -> Void) { self.onFrame = onFrame }
+    @objc func frame(_ link: CADisplayLink) { onFrame(link.timestamp) }
+  }
+
+  private final class PreviewSource: NSObject, QLPreviewControllerDataSource {
+    let url: URL
+    init(url: URL) { self.url = url }
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+      url as NSURL
+    }
+  }
+
+  /// An image stored in the chat itself, as a `data:` address.
+  enum InlineImage {
+    static func data(_ dataUrl: String?) -> Data? {
+      guard let dataUrl, dataUrl.hasPrefix("data:"), let comma = dataUrl.firstIndex(of: ",") else {
+        return nil
+      }
+      let header = dataUrl[..<comma]
+      guard header.hasSuffix(";base64") else { return nil }
+      return Data(base64Encoded: String(dataUrl[dataUrl.index(after: comma)...]), options: .ignoreUnknownCharacters)
+    }
+
+    /// A small picture of it, decoded at the size it is drawn.
+    static func thumbnail(_ data: Data, side: CGFloat) -> UIImage? {
+      guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceThumbnailMaxPixelSize: side * UIScreen.main.scale,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+      ]
+      guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+        return nil
+      }
+      return UIImage(cgImage: image)
+    }
+  }
+
+  /// A whole answer in one text view, to select any part of it.
+  private final class SelectTextController: UIViewController {
+    private let text: NSAttributedString
+    private let done: String
+
+    init(text: NSAttributedString, done: String, title: String) {
+      self.text = text
+      self.done = done
+      super.init(nibName: nil, bundle: nil)
+      navigationItem.title = title
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+      super.viewDidLoad()
+      view.backgroundColor = .systemBackground
+      let textView = UITextView(usingTextLayoutManager: true)
+      textView.isEditable = false
+      textView.attributedText = text
+      textView.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
+      textView.frame = view.bounds
+      textView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      view.addSubview(textView)
+      navigationItem.rightBarButtonItem = UIBarButtonItem(
+        title: done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+    }
+  }
+#endif

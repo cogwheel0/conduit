@@ -1,3 +1,4 @@
+import ConduitProtocol
 import XCTest
 
 @testable import ConduitScreens
@@ -15,22 +16,46 @@ final class TranscriptItemsTests: XCTestCase {
 
   func testARowBecomesItsPiecesInOrder() {
     let long = (0..<6).map(StreamMarkdownTests.paragraph).joined()
-    let items = TranscriptItems.items([
-      row("q1", .question, [.plain("When is high tide?"), .note("1 files (not drawn in M1)")]),
-      row(
-        "a1", .answer, [.note("reasoning (not drawn in M1)"), .markdown(long)], header: "tide-model",
-        bar: true),
-    ])
+    let reasoning = MessageBlockDto(kind: .reasoning, body: "First the moon.")
+    let tools = MessageBlockDto(kind: .toolCalls, calls: [ToolCallDto(name: "tide_table")])
+    var question = row("q1", .question, [.plain("When is high tide?")])
+    question.files = [ChatFileDto(id: "f1", name: "chart.png", image: true)]
+    question.held = true
+    var answer = row(
+      "a1", .answer, [.block(reasoning), .markdown(long), .block(tools), .aside(.embeds)],
+      header: "tide-model", bar: true)
+    answer.followUps = ["And low tide?"]
+    let items = TranscriptItems.items([question, answer], open: ["a1/p0", "a1/p2"])
     let chunks = TranscriptItems.chunks(long)
     XCTAssertGreaterThan(chunks.count, 1)
     XCTAssertEqual(
       items.map(\.id),
-      ["q1/p0", "q1/p1", "a1/h", "a1/p0"] + chunks.indices.map { "a1/p1/c\($0)" } + ["a1/bar"])
-    XCTAssertEqual(items[0].content, .question("When is high tide?"))
-    XCTAssertEqual(items[2].content, .header("tide-model"))
-    XCTAssertEqual(items[4].content, .chunk(chunks[0], settled: true))
-    XCTAssertEqual(items.last?.content, .bar)
+      ["q1/files", "q1/p0", "q1/held", "a1/h", "a1/p0", "a1/p0/b0"]
+        + chunks.indices.map { "a1/p1/c\($0)" } + ["a1/p2", "a1/p2/x", "a1/p3", "a1/bar", "a1/f"])
+    XCTAssertEqual(items[0].content, .questionFiles(question.files))
+    XCTAssertEqual(items[1].content, .question("When is high tide?"))
+    XCTAssertEqual(items[3].content, .header("tide-model"))
+    XCTAssertEqual(items[4].content, .block(reasoning, open: true))
+    XCTAssertEqual(items[5].content, .chunk("First the moon.", settled: true))
+    XCTAssertEqual(items[6].content, .chunk(chunks[0], settled: true))
+    XCTAssertEqual(items.first { $0.id == "a1/p2/x" }?.content, .blockBody(tools))
+    XCTAssertEqual(items.first { $0.id == "a1/p3" }?.content, .aside(.embeds))
+    XCTAssertEqual(items.first { $0.id == "a1/f" }?.content, .followUps(["And low tide?"]))
     XCTAssertEqual(Set(items.map(\.id)).count, items.count)
+  }
+
+  func testAClosedBlockShowsOneRowAndAnUnfinishedAnswerNoBar() {
+    let reasoning = MessageBlockDto(kind: .reasoning, body: "First the moon.")
+    var answer = row("a1", .answer, [.block(reasoning), .markdown("Soon.")], bar: true)
+    answer.finished = false
+    let items = TranscriptItems.items([answer])
+    XCTAssertEqual(items.map(\.id), ["a1/p0", "a1/p1/c0"])
+    XCTAssertEqual(items[0].content, .block(reasoning, open: false))
+    // A block with nothing to open stays closed whatever is asked.
+    let empty = MessageBlockDto(kind: .reasoning, body: " ")
+    XCTAssertEqual(
+      TranscriptItems.items([row("a2", .answer, [.block(empty)])], open: ["a2/p0"]).map(\.content),
+      [.block(empty, open: false)])
   }
 
   /// Streams `text` into a live row at 16 bytes a frame, waiting at each

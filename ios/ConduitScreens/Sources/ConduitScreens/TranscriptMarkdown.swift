@@ -24,6 +24,8 @@ public enum TranscriptMarkdown {
     case code(language: String?, code: String)
     /// A table's cells, the header row first.
     case table([[String]])
+    /// A display formula (a `$$` block), as written between its fences.
+    case math(String)
   }
 
   public struct Style {
@@ -33,16 +35,19 @@ public enum TranscriptMarkdown {
     public var secondary: MarkdownColor
     /// Each heading level's font, 1 to 6; the last serves deeper ones.
     public var headings: [MarkdownFont]
+    /// The gap after each paragraph inside a chunk.
+    public var paragraphSpacing: CGFloat
 
     public init(
       body: MarkdownFont, code: MarkdownFont, text: MarkdownColor, secondary: MarkdownColor,
-      headings: [MarkdownFont]
+      headings: [MarkdownFont], paragraphSpacing: CGFloat = 8
     ) {
       self.body = body
       self.code = code
       self.text = text
       self.secondary = secondary
       self.headings = headings
+      self.paragraphSpacing = paragraphSpacing
     }
 
     /// The system's text styles.
@@ -74,6 +79,79 @@ public enum TranscriptMarkdown {
   /// `markdown` in pieces. Never fails: what Foundation cannot read is shown
   /// as plain text.
   public static func segments(_ markdown: String, style: Style) -> [Segment] {
+    let pieces = splitMath(markdown)
+    guard pieces.count > 1 || pieces.first?.math == true else { return parse(markdown, style: style) }
+    return pieces.flatMap { piece in
+      piece.math ? [.math(piece.text)] : parse(piece.text, style: style)
+    }
+  }
+
+  /// `markdown` cut around its display formulas: a line that starts with
+  /// `$$` outside a code fence opens one, which runs to the line that ends
+  /// with `$$` (the same line for a one-line formula). The wire writes maths
+  /// only so (`MessageBlockDto`). An unclosed one is left as text.
+  static func splitMath(_ markdown: String) -> [(math: Bool, text: String)] {
+    guard markdown.contains("$$") else { return [(false, markdown)] }
+    var pieces: [(math: Bool, text: String)] = []
+    var prose: [Substring] = []
+    var formula: [Substring]?
+    var fence: Substring?
+    let lines = markdown.split(separator: "\n", omittingEmptySubsequences: false)
+    func flushProse() {
+      guard !prose.isEmpty else { return }
+      let text = prose.joined(separator: "\n")
+      if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { pieces.append((false, text)) }
+      prose = []
+    }
+    for line in lines {
+      let trimmed = line.drop { $0 == " " }
+      if var open = formula {
+        open.append(line)
+        formula = open
+        if trimmed.trimmingCharacters(in: .whitespaces).hasSuffix("$$") {
+          flushProse()
+          pieces.append((true, Self.formulaBody(open.joined(separator: "\n"))))
+          formula = nil
+        }
+        continue
+      }
+      if let marker = fence {
+        if trimmed.hasPrefix(marker) { fence = nil }
+        prose.append(line)
+        continue
+      }
+      if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+        fence = trimmed.prefix(3)
+        prose.append(line)
+        continue
+      }
+      if trimmed.hasPrefix("$$") {
+        let rest = trimmed.dropFirst(2).trimmingCharacters(in: .whitespaces)
+        if rest.hasSuffix("$$") && rest.count >= 2 {
+          flushProse()
+          pieces.append((true, Self.formulaBody(String(trimmed))))
+        } else {
+          formula = [line]
+        }
+        continue
+      }
+      prose.append(line)
+    }
+    // An unclosed formula stays text, as written.
+    if let open = formula { prose += open }
+    flushProse()
+    return pieces.isEmpty ? [(false, markdown)] : pieces
+  }
+
+  /// A formula's TeX without its `$$` fences.
+  static func formulaBody(_ block: String) -> String {
+    var text = block.trimmingCharacters(in: .whitespacesAndNewlines)
+    if text.hasPrefix("$$") { text.removeFirst(2) }
+    if text.hasSuffix("$$") { text.removeLast(2) }
+    return text.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  static func parse(_ markdown: String, style: Style) -> [Segment] {
     guard
       let parsed = try? AttributedString(
         markdown: markdown,
@@ -182,13 +260,14 @@ public enum TranscriptMarkdown {
         attributes[.font] = style.headings[min(heading, style.headings.count) - 1]
       }
       if quoted { attributes[.foregroundColor] = style.secondary }
+      let paragraph = NSMutableParagraphStyle()
+      paragraph.paragraphSpacing = style.paragraphSpacing
       if depth > 0 || quoted {
-        let paragraph = NSMutableParagraphStyle()
         let indent = CGFloat(depth + (quoted ? 1 : 0)) * 18
         paragraph.firstLineHeadIndent = indent - (depth > 0 ? 14 : 0)
         paragraph.headIndent = indent
-        attributes[.paragraphStyle] = paragraph
       }
+      attributes[.paragraphStyle] = paragraph
       if let inline = run.inlinePresentationIntent {
         attributes[.font] = font(attributes[.font] as? MarkdownFont ?? style.body, inline)
         if inline.contains(.strikethrough) {

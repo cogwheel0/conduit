@@ -124,8 +124,55 @@ extension ConduitStrings {
         "more": .text("Více"),
         "readOnly": .text("Jen pro čtení"),
         "temporaryChat": .text("Dočasný chat"),
-        "nativeChatPageBody": .format("Toto je nativní stránka chatu „%1$@“. Zprávy a pole pro psaní tu zatím nejsou."),
         "nativeChatPageStepAside": .text("Otevřít na běžné stránce chatu"),
+        "nativeChatPageSelectText": .text("Vybrat text"),
+        "nativeChatPageFormula": .text("Vzorec"),
+        "nativeChatPageDiagram": .text("Diagram"),
+        "nativeChatPageChangedFiles": .text("Změněné soubory"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld zdroj", .few: "%1$ld zdroje", .many: "%1$ld zdroje", .other: "%1$ld zdrojů"])]),
+        "nativeChatPageNewChatBody": .text("Chcete-li napsat zprávu, otevřete běžnou stránku chatu."),
+        "nativeChatPageLoadFailed": .text("Tento chat se nepodařilo načíst."),
+        "nativeChatPageOpensStandardPage": .text("Otevře běžnou stránku chatu."),
+        "done": .text("Hotovo"),
+        "markdownDetailsGroupUnnamedTool": .text("nástroj"),
+        "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
+        "thinkingElapsedSeconds": .format("%1$ld s"),
+        "copy": .text("Kopírovat"),
+        "copied": .text("Zkopírováno"),
+        "shareSystemSheet": .text("Sdílet…"),
+        "thinking": .text("Přemýšlím…"),
+        "thoughtForDuration": .format("Přemýšlení trvalo %1$@"),
+        "thoughts": .text("Myšlenky"),
+        "toolCallUsed": .format("Použito: %1$@"),
+        "toolCallRunning": .format("Spouští se %1$@…"),
+        "codeInterpreter": .text("Interpret kódu"),
+        "codeExecutionTitle": .text("Spuštění kódu"),
+        "output": .text("Výstup"),
+        "toolCallInput": .text("Vstup"),
+        "scrollToBottom": .text("Posunout dolů"),
+        "chatShowEarlier": .text("Zobrazit starší"),
+        "chatShowEarlierFailed": .text("Starší zprávy se nepodařilo načíst. Zkuste to znovu."),
+        "embedPreviewTitle": .text("Vložený náhled"),
+        "chatComparisonTabsLabel": .text("Odpovědi modelů"),
+        "hermesContextCompactSection": .text("Zhuštění"),
+        "chatQueuedOfflineTitle": .text("Zařazeno offline"),
+        "chatQueuedPendingTitle": .text("Zařazeno k odeslání"),
+        "chatQueuedFailedTitle": .text("Odeslání se nezdařilo"),
+        "chatHeldMessageWaiting": .text("Čeká na dokončení aktuální odpovědi"),
+        "directModelToolsUnsupported": .text("Tento model neumí používat nástroje, a proto nemůže vyhledávat na webu. Vypněte vyhledávání na webu a všechny nástroje a zkuste to znovu."),
+        "heldReplyStillRunning": .text("Server na této odpovědi stále pracuje. Otevřete tento chat později znovu, abyste ji viděli."),
+        "tetherRelayInterrupted": .text("Spojení s vaším zařízením bylo přerušeno. Operace mohla přesto proběhnout, proto ji před opakováním zkontrolujte."),
+        "tetherRelayUnavailable": .text("Vaše zařízení teď není přes Tether dostupné. Zkontrolujte, že v něm Tether běží."),
+        "tetherRelayBusy": .text("Vaše zařízení přes Tether zpracovává jiné požadavky. Zkuste to znovu, až skončí."),
+        "markdownDetailsGroupPendingTitle": .format("Zkoumám %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Prozkoumáno %1$@"),
+        "markdownDetailsUntitled": .text("Podrobnosti"),
+        "code": .text("Kód"),
+        "nextLabel": .text("Další"),
+        "previousLabel": .text("Předchozí"),
+        "file": .text("Soubor"),
+        "unableToLoadImage": .text("Obrázek nelze načíst"),
+        "you": .text("Vy"),
       ])
     case "de":
       return (.oneOther, [
@@ -240,8 +287,55 @@ extension ConduitStrings {
         "more": .text("Mehr"),
         "readOnly": .text("Schreibgeschützt"),
         "temporaryChat": .text("Temporärer Chat"),
-        "nativeChatPageBody": .format("Dies ist die native Chatseite für „%1$@“. Nachrichten und Eingabefeld fehlen hier noch."),
         "nativeChatPageStepAside": .text("In der normalen Chatseite öffnen"),
+        "nativeChatPageSelectText": .text("Text auswählen"),
+        "nativeChatPageFormula": .text("Formel"),
+        "nativeChatPageDiagram": .text("Diagramm"),
+        "nativeChatPageChangedFiles": .text("Geänderte Dateien"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld Quelle", .other: "%1$ld Quellen"])]),
+        "nativeChatPageNewChatBody": .text("Öffne die normale Chatseite, um eine Nachricht zu schreiben."),
+        "nativeChatPageLoadFailed": .text("Dieser Chat konnte nicht geladen werden."),
+        "nativeChatPageOpensStandardPage": .text("Öffnet die normale Chatseite."),
+        "done": .text("Fertig"),
+        "markdownDetailsGroupUnnamedTool": .text("Tool"),
+        "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
+        "thinkingElapsedSeconds": .format("%1$ld s"),
+        "copy": .text("Kopieren"),
+        "copied": .text("Kopiert"),
+        "shareSystemSheet": .text("Teilen…"),
+        "thinking": .text("Denkt…"),
+        "thoughtForDuration": .format("Gedacht für %1$@"),
+        "thoughts": .text("Gedanken"),
+        "toolCallUsed": .format("%1$@ verwendet"),
+        "toolCallRunning": .format("%1$@ läuft…"),
+        "codeInterpreter": .text("Code-Interpreter"),
+        "codeExecutionTitle": .text("Codeausführung"),
+        "output": .text("Ausgabe"),
+        "toolCallInput": .text("Eingabe"),
+        "scrollToBottom": .text("Zum Ende scrollen"),
+        "chatShowEarlier": .text("Frühere anzeigen"),
+        "chatShowEarlierFailed": .text("Ältere Nachrichten konnten nicht geladen werden. Versuche es erneut."),
+        "embedPreviewTitle": .text("Eingebettete Vorschau"),
+        "chatComparisonTabsLabel": .text("Modellantworten"),
+        "hermesContextCompactSection": .text("Komprimierung"),
+        "chatQueuedOfflineTitle": .text("Offline eingereiht"),
+        "chatQueuedPendingTitle": .text("Zum Senden eingereiht"),
+        "chatQueuedFailedTitle": .text("Senden fehlgeschlagen"),
+        "chatHeldMessageWaiting": .text("Wartet, bis die aktuelle Antwort fertig ist"),
+        "directModelToolsUnsupported": .text("Dieses Modell kann keine Werkzeuge verwenden und deshalb nicht im Web suchen. Schalte die Websuche und alle Werkzeuge aus und versuche es erneut."),
+        "heldReplyStillRunning": .text("Der Server arbeitet noch an dieser Antwort. Öffne diesen Chat später erneut, um sie zu sehen."),
+        "tetherRelayInterrupted": .text("Die Verbindung zu deinem Gerät wurde unterbrochen. Der Vorgang könnte trotzdem abgeschlossen sein, prüfe das also, bevor du es erneut versuchst."),
+        "tetherRelayUnavailable": .text("Dein Gerät ist über Tether gerade nicht erreichbar. Prüfe, ob Tether darauf läuft."),
+        "tetherRelayBusy": .text("Dein Gerät bearbeitet über Tether gerade andere Anfragen. Versuche es erneut, wenn sie abgeschlossen sind."),
+        "markdownDetailsGroupPendingTitle": .format("Erkunde %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Erkundet %1$@"),
+        "markdownDetailsUntitled": .text("Details"),
+        "code": .text("Code"),
+        "nextLabel": .text("Weiter"),
+        "previousLabel": .text("Zurück"),
+        "file": .text("Datei"),
+        "unableToLoadImage": .text("Bild kann nicht geladen werden"),
+        "you": .text("Du"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -356,8 +450,55 @@ extension ConduitStrings {
         "more": .text("Más"),
         "readOnly": .text("Solo lectura"),
         "temporaryChat": .text("Chat temporal"),
-        "nativeChatPageBody": .format("Esta es la página de chat nativa, que muestra «%1$@». Sus mensajes y el campo de redacción aún no están aquí."),
         "nativeChatPageStepAside": .text("Abrir en la página de chat estándar"),
+        "nativeChatPageSelectText": .text("Seleccionar texto"),
+        "nativeChatPageFormula": .text("Fórmula"),
+        "nativeChatPageDiagram": .text("Diagrama"),
+        "nativeChatPageChangedFiles": .text("Archivos modificados"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld fuente", .other: "%1$ld fuentes"])]),
+        "nativeChatPageNewChatBody": .text("Para escribir un mensaje, abre la página de chat estándar."),
+        "nativeChatPageLoadFailed": .text("No se pudo cargar este chat."),
+        "nativeChatPageOpensStandardPage": .text("Abre la página de chat estándar."),
+        "done": .text("Listo"),
+        "markdownDetailsGroupUnnamedTool": .text("herramienta"),
+        "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
+        "thinkingElapsedSeconds": .format("%1$ld s"),
+        "copy": .text("Copiar"),
+        "copied": .text("Copiado"),
+        "shareSystemSheet": .text("Compartir…"),
+        "thinking": .text("Pensando..."),
+        "thoughtForDuration": .format("Pensó durante %1$@"),
+        "thoughts": .text("Pensamientos"),
+        "toolCallUsed": .format("Se usó %1$@"),
+        "toolCallRunning": .format("Ejecutando %1$@…"),
+        "codeInterpreter": .text("Intérprete de código"),
+        "codeExecutionTitle": .text("Ejecución de código"),
+        "output": .text("Salida"),
+        "toolCallInput": .text("Entrada"),
+        "scrollToBottom": .text("Desplazarse al final"),
+        "chatShowEarlier": .text("Mostrar anteriores"),
+        "chatShowEarlierFailed": .text("No se pudieron cargar los mensajes anteriores. Inténtalo de nuevo."),
+        "embedPreviewTitle": .text("Vista previa incrustada"),
+        "chatComparisonTabsLabel": .text("Respuestas de los modelos"),
+        "hermesContextCompactSection": .text("Compactación"),
+        "chatQueuedOfflineTitle": .text("En cola sin conexión"),
+        "chatQueuedPendingTitle": .text("En cola para enviar"),
+        "chatQueuedFailedTitle": .text("Error al enviar"),
+        "chatHeldMessageWaiting": .text("Esperando a que termine la respuesta actual"),
+        "directModelToolsUnsupported": .text("Este modelo no puede usar herramientas, así que no puede buscar en la web. Desactiva la búsqueda web y cualquier herramienta y vuelve a intentarlo."),
+        "heldReplyStillRunning": .text("El servidor aún está trabajando en esta respuesta. Vuelve a abrir esta conversación más tarde para verla."),
+        "tetherRelayInterrupted": .text("Se interrumpió la conexión con tu dispositivo. Puede que la operación haya terminado igualmente, así que compruébalo antes de volver a intentarlo."),
+        "tetherRelayUnavailable": .text("Tu dispositivo no está disponible a través de Tether en este momento. Comprueba que Tether se esté ejecutando en él."),
+        "tetherRelayBusy": .text("Tu dispositivo está ocupado con otras solicitudes a través de Tether. Vuelve a intentarlo cuando terminen."),
+        "markdownDetailsGroupPendingTitle": .format("Explorando %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Explorado %1$@"),
+        "markdownDetailsUntitled": .text("Detalles"),
+        "code": .text("Código"),
+        "nextLabel": .text("Siguiente"),
+        "previousLabel": .text("Anterior"),
+        "file": .text("Archivo"),
+        "unableToLoadImage": .text("No se puede cargar la imagen"),
+        "you": .text("Tú"),
       ])
     case "fr":
       return (.french, [
@@ -472,8 +613,55 @@ extension ConduitStrings {
         "more": .text("Plus"),
         "readOnly": .text("Lecture seule"),
         "temporaryChat": .text("Chat temporaire"),
-        "nativeChatPageBody": .format("Ceci est la page de discussion native, qui affiche « %1$@ ». Ses messages et sa zone de saisie ne sont pas encore là."),
         "nativeChatPageStepAside": .text("Ouvrir dans la page de discussion standard"),
+        "nativeChatPageSelectText": .text("Sélectionner le texte"),
+        "nativeChatPageFormula": .text("Formule"),
+        "nativeChatPageDiagram": .text("Diagramme"),
+        "nativeChatPageChangedFiles": .text("Fichiers modifiés"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld source", .other: "%1$ld sources"])]),
+        "nativeChatPageNewChatBody": .text("Pour écrire un message, ouvrez la page de discussion standard."),
+        "nativeChatPageLoadFailed": .text("Impossible de charger cette discussion."),
+        "nativeChatPageOpensStandardPage": .text("Ouvre la page de discussion standard."),
+        "done": .text("Terminé"),
+        "markdownDetailsGroupUnnamedTool": .text("outil"),
+        "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
+        "thinkingElapsedSeconds": .format("%1$ld s"),
+        "copy": .text("Copier"),
+        "copied": .text("Copié"),
+        "shareSystemSheet": .text("Partager…"),
+        "thinking": .text("Réflexion…"),
+        "thoughtForDuration": .format("A réfléchi pendant %1$@"),
+        "thoughts": .text("Réflexions"),
+        "toolCallUsed": .format("%1$@ utilisé"),
+        "toolCallRunning": .format("Exécution de %1$@…"),
+        "codeInterpreter": .text("Interpréteur de code"),
+        "codeExecutionTitle": .text("Exécution de code"),
+        "output": .text("Sortie"),
+        "toolCallInput": .text("Entrée"),
+        "scrollToBottom": .text("Aller en bas"),
+        "chatShowEarlier": .text("Afficher les précédents"),
+        "chatShowEarlierFailed": .text("Impossible de charger les messages précédents. Réessayez."),
+        "embedPreviewTitle": .text("Aperçu intégré"),
+        "chatComparisonTabsLabel": .text("Réponses des modèles"),
+        "hermesContextCompactSection": .text("Compactage"),
+        "chatQueuedOfflineTitle": .text("En file d'attente hors ligne"),
+        "chatQueuedPendingTitle": .text("En file d'attente pour l'envoi"),
+        "chatQueuedFailedTitle": .text("Échec de l'envoi"),
+        "chatHeldMessageWaiting": .text("En attente de la fin de la réponse en cours"),
+        "directModelToolsUnsupported": .text("Ce modèle ne peut pas utiliser d'outils et ne peut donc pas effectuer de recherche sur le Web. Désactivez la recherche Web et tous les outils, puis réessayez."),
+        "heldReplyStillRunning": .text("Le serveur travaille encore sur cette réponse. Rouvrez ce chat plus tard pour la voir."),
+        "tetherRelayInterrupted": .text("La connexion à votre appareil a été interrompue. L'opération a peut-être abouti malgré tout ; vérifiez avant de réessayer."),
+        "tetherRelayUnavailable": .text("Votre appareil n'est pas joignable via Tether pour le moment. Vérifiez que Tether y est en cours d'exécution."),
+        "tetherRelayBusy": .text("Votre appareil traite d'autres requêtes via Tether. Réessayez lorsqu'elles seront terminées."),
+        "markdownDetailsGroupPendingTitle": .format("Analyse de %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Analyse terminée : %1$@"),
+        "markdownDetailsUntitled": .text("Détails"),
+        "code": .text("Code"),
+        "nextLabel": .text("Suivant"),
+        "previousLabel": .text("Précédent"),
+        "file": .text("Fichier"),
+        "unableToLoadImage": .text("Impossible de charger l'image"),
+        "you": .text("Vous"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -588,8 +776,55 @@ extension ConduitStrings {
         "more": .text("Altro"),
         "readOnly": .text("Sola lettura"),
         "temporaryChat": .text("Chat temporanea"),
-        "nativeChatPageBody": .format("Questa è la pagina chat nativa, che mostra «%1$@». Messaggi e campo di scrittura non ci sono ancora."),
         "nativeChatPageStepAside": .text("Apri nella pagina chat standard"),
+        "nativeChatPageSelectText": .text("Seleziona testo"),
+        "nativeChatPageFormula": .text("Formula"),
+        "nativeChatPageDiagram": .text("Diagramma"),
+        "nativeChatPageChangedFiles": .text("File modificati"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld fonte", .other: "%1$ld fonti"])]),
+        "nativeChatPageNewChatBody": .text("Per scrivere un messaggio, apri la pagina chat standard."),
+        "nativeChatPageLoadFailed": .text("Impossibile caricare questa chat."),
+        "nativeChatPageOpensStandardPage": .text("Apre la pagina chat standard."),
+        "done": .text("Fatto"),
+        "markdownDetailsGroupUnnamedTool": .text("strumento"),
+        "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
+        "thinkingElapsedSeconds": .format("%1$ld s"),
+        "copy": .text("Copia"),
+        "copied": .text("Copiato"),
+        "shareSystemSheet": .text("Condividi…"),
+        "thinking": .text("Sta pensando…"),
+        "thoughtForDuration": .format("Ha pensato per %1$@"),
+        "thoughts": .text("Pensieri"),
+        "toolCallUsed": .format("Usato %1$@"),
+        "toolCallRunning": .format("Esecuzione di %1$@…"),
+        "codeInterpreter": .text("Interprete di codice"),
+        "codeExecutionTitle": .text("Esecuzione del codice"),
+        "output": .text("Output"),
+        "toolCallInput": .text("Input"),
+        "scrollToBottom": .text("Scorri in fondo"),
+        "chatShowEarlier": .text("Mostra precedenti"),
+        "chatShowEarlierFailed": .text("Impossibile caricare i messaggi precedenti. Riprova."),
+        "embedPreviewTitle": .text("Anteprima incorporata"),
+        "chatComparisonTabsLabel": .text("Risposte dei modelli"),
+        "hermesContextCompactSection": .text("Compattazione"),
+        "chatQueuedOfflineTitle": .text("In coda offline"),
+        "chatQueuedPendingTitle": .text("In coda per l'invio"),
+        "chatQueuedFailedTitle": .text("Invio non riuscito"),
+        "chatHeldMessageWaiting": .text("In attesa che finisca la risposta in corso"),
+        "directModelToolsUnsupported": .text("Questo modello non può usare strumenti, quindi non può cercare sul web. Disattiva la ricerca web e gli strumenti, poi riprova."),
+        "heldReplyStillRunning": .text("Il server sta ancora lavorando a questa risposta. Riapri questa chat più tardi per vederla."),
+        "tetherRelayInterrupted": .text("La connessione al tuo dispositivo si è interrotta. L'operazione potrebbe essere comunque riuscita, quindi controlla prima di riprovare."),
+        "tetherRelayUnavailable": .text("Il tuo dispositivo non è raggiungibile tramite Tether al momento. Controlla che Tether sia in esecuzione."),
+        "tetherRelayBusy": .text("Il tuo dispositivo è occupato con altre richieste tramite Tether. Riprova quando saranno terminate."),
+        "markdownDetailsGroupPendingTitle": .format("Esplorazione di %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Esplorato %1$@"),
+        "markdownDetailsUntitled": .text("Dettagli"),
+        "code": .text("Codice"),
+        "nextLabel": .text("Successivo"),
+        "previousLabel": .text("Precedente"),
+        "file": .text("File"),
+        "unableToLoadImage": .text("Impossibile caricare l'immagine"),
+        "you": .text("Tu"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -704,8 +939,55 @@ extension ConduitStrings {
         "more": .text("その他"),
         "readOnly": .text("読み取り専用"),
         "temporaryChat": .text("一時チャット"),
-        "nativeChatPageBody": .format("これは「%1$@」のネイティブのチャットページです。メッセージと入力欄はまだありません。"),
         "nativeChatPageStepAside": .text("通常のチャットページで開く"),
+        "nativeChatPageSelectText": .text("テキストを選択"),
+        "nativeChatPageFormula": .text("数式"),
+        "nativeChatPageDiagram": .text("図"),
+        "nativeChatPageChangedFiles": .text("変更されたファイル"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 件のソース"])]),
+        "nativeChatPageNewChatBody": .text("メッセージを書くには、通常のチャットページを開いてください。"),
+        "nativeChatPageLoadFailed": .text("このチャットを読み込めませんでした。"),
+        "nativeChatPageOpensStandardPage": .text("通常のチャットページを開きます。"),
+        "done": .text("完了"),
+        "markdownDetailsGroupUnnamedTool": .text("ツール"),
+        "thinkingElapsedMinutes": .format("%1$ld分%2$@秒"),
+        "thinkingElapsedSeconds": .format("%1$ld秒"),
+        "copy": .text("コピー"),
+        "copied": .text("コピーしました"),
+        "shareSystemSheet": .text("共有…"),
+        "thinking": .text("考え中…"),
+        "thoughtForDuration": .format("%1$@ 考えました"),
+        "thoughts": .text("思考"),
+        "toolCallUsed": .format("%1$@ を使用しました"),
+        "toolCallRunning": .format("%1$@ を実行中…"),
+        "codeInterpreter": .text("コードインタープリター"),
+        "codeExecutionTitle": .text("コード実行"),
+        "output": .text("出力"),
+        "toolCallInput": .text("入力"),
+        "scrollToBottom": .text("一番下へスクロール"),
+        "chatShowEarlier": .text("以前のメッセージを表示"),
+        "chatShowEarlierFailed": .text("以前のメッセージを読み込めませんでした。もう一度お試しください。"),
+        "embedPreviewTitle": .text("埋め込みプレビュー"),
+        "chatComparisonTabsLabel": .text("モデルの応答"),
+        "hermesContextCompactSection": .text("圧縮"),
+        "chatQueuedOfflineTitle": .text("オフラインでキュー済み"),
+        "chatQueuedPendingTitle": .text("送信用にキュー済み"),
+        "chatQueuedFailedTitle": .text("送信に失敗しました"),
+        "chatHeldMessageWaiting": .text("現在の回答が終わるのを待っています"),
+        "directModelToolsUnsupported": .text("このモデルはツールを使用できないため、Web 検索を実行できません。Web 検索とツールをすべてオフにしてから、もう一度お試しください。"),
+        "heldReplyStillRunning": .text("サーバーはまだこの回答を作成しています。後でこのチャットをもう一度開いて確認してください。"),
+        "tetherRelayInterrupted": .text("デバイスとの接続が中断されました。処理は完了している可能性があるため、もう一度実行する前に確認してください。"),
+        "tetherRelayUnavailable": .text("現在、Tether 経由でデバイスに接続できません。デバイスで Tether が実行されていることを確認してください。"),
+        "tetherRelayBusy": .text("デバイスは Tether 経由でほかのリクエストを処理中です。完了してからもう一度お試しください。"),
+        "markdownDetailsGroupPendingTitle": .format("%1$@ を探索中"),
+        "markdownDetailsGroupCompleteTitle": .format("%1$@ を探索済み"),
+        "markdownDetailsUntitled": .text("詳細"),
+        "code": .text("コード"),
+        "nextLabel": .text("次へ"),
+        "previousLabel": .text("前へ"),
+        "file": .text("ファイル"),
+        "unableToLoadImage": .text("画像を読み込めません"),
+        "you": .text("あなた"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -820,8 +1102,55 @@ extension ConduitStrings {
         "more": .text("더보기"),
         "readOnly": .text("읽기 전용"),
         "temporaryChat": .text("임시 채팅"),
-        "nativeChatPageBody": .format("‘%1$@’의 네이티브 채팅 페이지입니다. 메시지와 입력란은 아직 없습니다."),
         "nativeChatPageStepAside": .text("일반 채팅 페이지에서 열기"),
+        "nativeChatPageSelectText": .text("텍스트 선택"),
+        "nativeChatPageFormula": .text("수식"),
+        "nativeChatPageDiagram": .text("다이어그램"),
+        "nativeChatPageChangedFiles": .text("변경된 파일"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "출처 %1$ld개"])]),
+        "nativeChatPageNewChatBody": .text("메시지를 작성하려면 일반 채팅 페이지를 여세요."),
+        "nativeChatPageLoadFailed": .text("이 채팅을 불러오지 못했습니다."),
+        "nativeChatPageOpensStandardPage": .text("일반 채팅 페이지를 엽니다."),
+        "done": .text("완료"),
+        "markdownDetailsGroupUnnamedTool": .text("도구"),
+        "thinkingElapsedMinutes": .format("%1$ld분 %2$@초"),
+        "thinkingElapsedSeconds": .format("%1$ld초"),
+        "copy": .text("복사"),
+        "copied": .text("복사됨"),
+        "shareSystemSheet": .text("공유…"),
+        "thinking": .text("생각 중…"),
+        "thoughtForDuration": .format("%1$@ 동안 생각함"),
+        "thoughts": .text("생각"),
+        "toolCallUsed": .format("%1$@ 사용함"),
+        "toolCallRunning": .format("%1$@ 실행 중…"),
+        "codeInterpreter": .text("코드 인터프리터"),
+        "codeExecutionTitle": .text("코드 실행"),
+        "output": .text("출력"),
+        "toolCallInput": .text("입력"),
+        "scrollToBottom": .text("맨 아래로 스크롤"),
+        "chatShowEarlier": .text("이전 메시지 보기"),
+        "chatShowEarlierFailed": .text("이전 메시지를 불러오지 못했습니다. 다시 시도하세요."),
+        "embedPreviewTitle": .text("임베드 미리보기"),
+        "chatComparisonTabsLabel": .text("모델 응답"),
+        "hermesContextCompactSection": .text("압축"),
+        "chatQueuedOfflineTitle": .text("오프라인으로 대기열에 추가됨"),
+        "chatQueuedPendingTitle": .text("전송 대기 중"),
+        "chatQueuedFailedTitle": .text("전송 실패"),
+        "chatHeldMessageWaiting": .text("현재 답변이 끝나기를 기다리는 중"),
+        "directModelToolsUnsupported": .text("이 모델은 도구를 사용할 수 없어 웹을 검색할 수 없습니다. 웹 검색과 모든 도구를 끈 후 다시 시도하세요."),
+        "heldReplyStillRunning": .text("서버가 아직 이 답변을 작성하고 있습니다. 나중에 이 채팅을 다시 열어 확인하세요."),
+        "tetherRelayInterrupted": .text("기기와의 연결이 끊겼습니다. 작업이 이미 완료되었을 수 있으니 다시 시도하기 전에 확인하세요."),
+        "tetherRelayUnavailable": .text("지금은 Tether를 통해 기기에 연결할 수 없습니다. 기기에서 Tether가 실행 중인지 확인하세요."),
+        "tetherRelayBusy": .text("기기가 Tether를 통해 다른 요청을 처리하고 있습니다. 완료된 후 다시 시도하세요."),
+        "markdownDetailsGroupPendingTitle": .format("%1$@ 탐색 중"),
+        "markdownDetailsGroupCompleteTitle": .format("%1$@ 탐색 완료"),
+        "markdownDetailsUntitled": .text("세부 정보"),
+        "code": .text("코드"),
+        "nextLabel": .text("다음"),
+        "previousLabel": .text("이전"),
+        "file": .text("파일"),
+        "unableToLoadImage": .text("이미지를 불러올 수 없습니다"),
+        "you": .text("프로필"),
       ])
     case "nl":
       return (.oneOther, [
@@ -936,8 +1265,55 @@ extension ConduitStrings {
         "more": .text("Meer"),
         "readOnly": .text("Alleen-lezen"),
         "temporaryChat": .text("Tijdelijke chat"),
-        "nativeChatPageBody": .format("Dit is de native chatpagina voor ‘%1$@’. Berichten en het invoerveld staan hier nog niet."),
         "nativeChatPageStepAside": .text("Openen in de standaard chatpagina"),
+        "nativeChatPageSelectText": .text("Tekst selecteren"),
+        "nativeChatPageFormula": .text("Formule"),
+        "nativeChatPageDiagram": .text("Diagram"),
+        "nativeChatPageChangedFiles": .text("Gewijzigde bestanden"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bron", .other: "%1$ld bronnen"])]),
+        "nativeChatPageNewChatBody": .text("Open de standaard chatpagina om een bericht te schrijven."),
+        "nativeChatPageLoadFailed": .text("Deze chat kon niet worden geladen."),
+        "nativeChatPageOpensStandardPage": .text("Opent de standaard chatpagina."),
+        "done": .text("Gereed"),
+        "markdownDetailsGroupUnnamedTool": .text("tool"),
+        "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
+        "thinkingElapsedSeconds": .format("%1$ld s"),
+        "copy": .text("Kopiëren"),
+        "copied": .text("Gekopieerd"),
+        "shareSystemSheet": .text("Delen…"),
+        "thinking": .text("Denken..."),
+        "thoughtForDuration": .format("Dacht %1$@"),
+        "thoughts": .text("Gedachten"),
+        "toolCallUsed": .format("%1$@ gebruikt"),
+        "toolCallRunning": .format("%1$@ wordt uitgevoerd…"),
+        "codeInterpreter": .text("Code-interpreter"),
+        "codeExecutionTitle": .text("Code-uitvoering"),
+        "output": .text("Uitvoer"),
+        "toolCallInput": .text("Invoer"),
+        "scrollToBottom": .text("Naar beneden scrollen"),
+        "chatShowEarlier": .text("Eerdere tonen"),
+        "chatShowEarlierFailed": .text("Eerdere berichten konden niet worden geladen. Probeer het opnieuw."),
+        "embedPreviewTitle": .text("Ingesloten voorvertoning"),
+        "chatComparisonTabsLabel": .text("Modelreacties"),
+        "hermesContextCompactSection": .text("Compactie"),
+        "chatQueuedOfflineTitle": .text("Offline in wachtrij"),
+        "chatQueuedPendingTitle": .text("In wachtrij voor verzending"),
+        "chatQueuedFailedTitle": .text("Verzenden mislukt"),
+        "chatHeldMessageWaiting": .text("Wacht tot het huidige antwoord klaar is"),
+        "directModelToolsUnsupported": .text("Dit model kan geen hulpmiddelen gebruiken en kan dus niet op het web zoeken. Zet webzoeken en alle hulpmiddelen uit en probeer het opnieuw."),
+        "heldReplyStillRunning": .text("De server werkt nog aan dit antwoord. Open deze chat later opnieuw om het te zien."),
+        "tetherRelayInterrupted": .text("De verbinding met je apparaat is onderbroken. De bewerking kan toch zijn voltooid, dus controleer dat voordat je het opnieuw probeert."),
+        "tetherRelayUnavailable": .text("Je apparaat is nu niet bereikbaar via Tether. Controleer of Tether erop draait."),
+        "tetherRelayBusy": .text("Je apparaat is via Tether bezig met andere verzoeken. Probeer het opnieuw als die klaar zijn."),
+        "markdownDetailsGroupPendingTitle": .format("Verkennen %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Verkend %1$@"),
+        "markdownDetailsUntitled": .text("Details"),
+        "code": .text("Code"),
+        "nextLabel": .text("Volgende"),
+        "previousLabel": .text("Vorige"),
+        "file": .text("Bestand"),
+        "unableToLoadImage": .text("Kan afbeelding niet laden"),
+        "you": .text("Jij"),
       ])
     case "pl":
       return (.polish, [
@@ -1052,8 +1428,55 @@ extension ConduitStrings {
         "more": .text("Więcej"),
         "readOnly": .text("Tylko do odczytu"),
         "temporaryChat": .text("Czat tymczasowy"),
-        "nativeChatPageBody": .format("To jest natywna strona czatu „%1$@”. Wiadomości i pola do pisania jeszcze tu nie ma."),
         "nativeChatPageStepAside": .text("Otwórz na zwykłej stronie czatu"),
+        "nativeChatPageSelectText": .text("Zaznacz tekst"),
+        "nativeChatPageFormula": .text("Wzór"),
+        "nativeChatPageDiagram": .text("Diagram"),
+        "nativeChatPageChangedFiles": .text("Zmienione pliki"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld źródło", .few: "%1$ld źródła", .many: "%1$ld źródeł", .other: "%1$ld źródła"])]),
+        "nativeChatPageNewChatBody": .text("Aby napisać wiadomość, otwórz zwykłą stronę czatu."),
+        "nativeChatPageLoadFailed": .text("Nie udało się wczytać tego czatu."),
+        "nativeChatPageOpensStandardPage": .text("Otwiera zwykłą stronę czatu."),
+        "done": .text("Gotowe"),
+        "markdownDetailsGroupUnnamedTool": .text("narzędzie"),
+        "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
+        "thinkingElapsedSeconds": .format("%1$ld s"),
+        "copy": .text("Kopiuj"),
+        "copied": .text("Skopiowano"),
+        "shareSystemSheet": .text("Udostępnij…"),
+        "thinking": .text("Myślenie…"),
+        "thoughtForDuration": .format("Myślał przez %1$@"),
+        "thoughts": .text("Przemyślenia"),
+        "toolCallUsed": .format("Użyto: %1$@"),
+        "toolCallRunning": .format("Uruchamianie: %1$@…"),
+        "codeInterpreter": .text("Interpreter kodu"),
+        "codeExecutionTitle": .text("Wykonanie kodu"),
+        "output": .text("Wyjście"),
+        "toolCallInput": .text("Wejście"),
+        "scrollToBottom": .text("Przewiń na dół"),
+        "chatShowEarlier": .text("Pokaż starsze"),
+        "chatShowEarlierFailed": .text("Nie udało się wczytać wcześniejszych wiadomości. Spróbuj ponownie."),
+        "embedPreviewTitle": .text("Osadzony podgląd"),
+        "chatComparisonTabsLabel": .text("Odpowiedzi modeli"),
+        "hermesContextCompactSection": .text("Kompaktowanie"),
+        "chatQueuedOfflineTitle": .text("W kolejce offline"),
+        "chatQueuedPendingTitle": .text("Czeka na wysłanie"),
+        "chatQueuedFailedTitle": .text("Wysyłanie nie powiodło się"),
+        "chatHeldMessageWaiting": .text("Czeka na zakończenie bieżącej odpowiedzi"),
+        "directModelToolsUnsupported": .text("Ten model nie może używać narzędzi, więc nie może przeszukiwać sieci. Wyłącz wyszukiwanie w sieci i wszystkie narzędzia, a następnie spróbuj ponownie."),
+        "heldReplyStillRunning": .text("Serwer wciąż pracuje nad tą odpowiedzią. Otwórz ten czat ponownie później, aby ją zobaczyć."),
+        "tetherRelayInterrupted": .text("Połączenie z Twoim urządzeniem zostało przerwane. Operacja mogła się mimo to zakończyć, więc sprawdź to przed ponowną próbą."),
+        "tetherRelayUnavailable": .text("Twoje urządzenie jest teraz niedostępne przez Tether. Sprawdź, czy działa na nim Tether."),
+        "tetherRelayBusy": .text("Twoje urządzenie obsługuje przez Tether inne żądania. Spróbuj ponownie, gdy się zakończą."),
+        "markdownDetailsGroupPendingTitle": .format("Odkrywanie %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Odkryto %1$@"),
+        "markdownDetailsUntitled": .text("Szczegóły"),
+        "code": .text("Kod"),
+        "nextLabel": .text("Dalej"),
+        "previousLabel": .text("Poprzednia"),
+        "file": .text("Plik"),
+        "unableToLoadImage": .text("Nie można wczytać obrazu"),
+        "you": .text("Ty"),
       ])
     case "ru":
       return (.russian, [
@@ -1168,8 +1591,55 @@ extension ConduitStrings {
         "more": .text("Еще"),
         "readOnly": .text("Только чтение"),
         "temporaryChat": .text("Временный чат"),
-        "nativeChatPageBody": .format("Это нативная страница чата «%1$@». Сообщений и поля ввода здесь пока нет."),
         "nativeChatPageStepAside": .text("Открыть на обычной странице чата"),
+        "nativeChatPageSelectText": .text("Выбрать текст"),
+        "nativeChatPageFormula": .text("Формула"),
+        "nativeChatPageDiagram": .text("Диаграмма"),
+        "nativeChatPageChangedFiles": .text("Изменённые файлы"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld источник", .few: "%1$ld источника", .many: "%1$ld источников", .other: "%1$ld источника"])]),
+        "nativeChatPageNewChatBody": .text("Чтобы написать сообщение, откройте обычную страницу чата."),
+        "nativeChatPageLoadFailed": .text("Не удалось загрузить этот чат."),
+        "nativeChatPageOpensStandardPage": .text("Открывает обычную страницу чата."),
+        "done": .text("Готово"),
+        "markdownDetailsGroupUnnamedTool": .text("инструмент"),
+        "thinkingElapsedMinutes": .format("%1$ld мин %2$@ с"),
+        "thinkingElapsedSeconds": .format("%1$ld с"),
+        "copy": .text("Копировать"),
+        "copied": .text("Скопировано"),
+        "shareSystemSheet": .text("Поделиться…"),
+        "thinking": .text("Думаю..."),
+        "thoughtForDuration": .format("Думал %1$@"),
+        "thoughts": .text("Мысли"),
+        "toolCallUsed": .format("Использовано: %1$@"),
+        "toolCallRunning": .format("Выполняется %1$@…"),
+        "codeInterpreter": .text("Интерпретатор кода"),
+        "codeExecutionTitle": .text("Выполнение кода"),
+        "output": .text("Вывод"),
+        "toolCallInput": .text("Ввод"),
+        "scrollToBottom": .text("Прокрутить вниз"),
+        "chatShowEarlier": .text("Показать ранние"),
+        "chatShowEarlierFailed": .text("Не удалось загрузить предыдущие сообщения. Повторите попытку."),
+        "embedPreviewTitle": .text("Встроенный предпросмотр"),
+        "chatComparisonTabsLabel": .text("Ответы моделей"),
+        "hermesContextCompactSection": .text("Сжатие"),
+        "chatQueuedOfflineTitle": .text("В очереди офлайн"),
+        "chatQueuedPendingTitle": .text("В очереди на отправку"),
+        "chatQueuedFailedTitle": .text("Отправка не удалась"),
+        "chatHeldMessageWaiting": .text("Ожидает завершения текущего ответа"),
+        "directModelToolsUnsupported": .text("Эта модель не умеет использовать инструменты, поэтому не может искать в интернете. Отключите веб-поиск и все инструменты, затем повторите попытку."),
+        "heldReplyStillRunning": .text("Сервер ещё работает над этим ответом. Откройте этот чат позже, чтобы увидеть его."),
+        "tetherRelayInterrupted": .text("Соединение с вашим устройством прервалось. Операция могла всё же завершиться, поэтому проверьте это, прежде чем повторять."),
+        "tetherRelayUnavailable": .text("Ваше устройство сейчас недоступно через Tether. Убедитесь, что на нём запущен Tether."),
+        "tetherRelayBusy": .text("Ваше устройство обрабатывает через Tether другие запросы. Повторите попытку, когда они завершатся."),
+        "markdownDetailsGroupPendingTitle": .format("Изучение: %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Изучено: %1$@"),
+        "markdownDetailsUntitled": .text("Подробности"),
+        "code": .text("Код"),
+        "nextLabel": .text("Далее"),
+        "previousLabel": .text("Назад"),
+        "file": .text("Файл"),
+        "unableToLoadImage": .text("Не удалось загрузить изображение"),
+        "you": .text("Вы"),
       ])
     case "sk":
       return (.czech, [
@@ -1284,8 +1754,55 @@ extension ConduitStrings {
         "more": .text("Viac"),
         "readOnly": .text("Iba na čítanie"),
         "temporaryChat": .text("Dočasný chat"),
-        "nativeChatPageBody": .format("Toto je natívna stránka chatu „%1$@“. Správy a pole na písanie tu zatiaľ nie sú."),
         "nativeChatPageStepAside": .text("Otvoriť na bežnej stránke chatu"),
+        "nativeChatPageSelectText": .text("Vybrať text"),
+        "nativeChatPageFormula": .text("Vzorec"),
+        "nativeChatPageDiagram": .text("Diagram"),
+        "nativeChatPageChangedFiles": .text("Zmenené súbory"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld zdroj", .few: "%1$ld zdroje", .many: "%1$ld zdroja", .other: "%1$ld zdrojov"])]),
+        "nativeChatPageNewChatBody": .text("Ak chcete napísať správu, otvorte bežnú stránku chatu."),
+        "nativeChatPageLoadFailed": .text("Tento chat sa nepodarilo načítať."),
+        "nativeChatPageOpensStandardPage": .text("Otvorí bežnú stránku chatu."),
+        "done": .text("Hotovo"),
+        "markdownDetailsGroupUnnamedTool": .text("nástroj"),
+        "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
+        "thinkingElapsedSeconds": .format("%1$ld s"),
+        "copy": .text("Kopírovať"),
+        "copied": .text("Skopírované"),
+        "shareSystemSheet": .text("Zdieľať…"),
+        "thinking": .text("Premýšľam…"),
+        "thoughtForDuration": .format("Premýšľanie trvalo %1$@"),
+        "thoughts": .text("Myšlienky"),
+        "toolCallUsed": .format("Použité: %1$@"),
+        "toolCallRunning": .format("Spúšťa sa %1$@…"),
+        "codeInterpreter": .text("Interpret kódu"),
+        "codeExecutionTitle": .text("Spustenie kódu"),
+        "output": .text("Výstup"),
+        "toolCallInput": .text("Vstup"),
+        "scrollToBottom": .text("Posunúť nadol"),
+        "chatShowEarlier": .text("Zobraziť staršie"),
+        "chatShowEarlierFailed": .text("Staršie správy sa nepodarilo načítať. Skúste to znova."),
+        "embedPreviewTitle": .text("Vložená ukážka"),
+        "chatComparisonTabsLabel": .text("Odpovede modelov"),
+        "hermesContextCompactSection": .text("Zhustenie"),
+        "chatQueuedOfflineTitle": .text("Zaradené offline"),
+        "chatQueuedPendingTitle": .text("Zaradené na odoslanie"),
+        "chatQueuedFailedTitle": .text("Odoslanie zlyhalo"),
+        "chatHeldMessageWaiting": .text("Čaká na dokončenie aktuálnej odpovede"),
+        "directModelToolsUnsupported": .text("Tento model nevie používať nástroje, a preto nemôže vyhľadávať na webe. Vypnite vyhľadávanie na webe a všetky nástroje a skúste to znova."),
+        "heldReplyStillRunning": .text("Server na tejto odpovedi stále pracuje. Otvorte tento chat neskôr znova, aby ste ju videli."),
+        "tetherRelayInterrupted": .text("Spojenie s vaším zariadením sa prerušilo. Operácia mohla aj tak prebehnúť, preto ju pred opakovaním skontrolujte."),
+        "tetherRelayUnavailable": .text("Vaše zariadenie teraz nie je cez Tether dostupné. Skontrolujte, či je na ňom spustený Tether."),
+        "tetherRelayBusy": .text("Vaše zariadenie cez Tether spracúva iné požiadavky. Skúste to znova, keď sa dokončia."),
+        "markdownDetailsGroupPendingTitle": .format("Skúmam %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Preskúmané %1$@"),
+        "markdownDetailsUntitled": .text("Podrobnosti"),
+        "code": .text("Kód"),
+        "nextLabel": .text("Ďalej"),
+        "previousLabel": .text("Predchádzajúce"),
+        "file": .text("Súbor"),
+        "unableToLoadImage": .text("Obrázok sa nedá načítať"),
+        "you": .text("Vy"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -1400,8 +1917,55 @@ extension ConduitStrings {
         "more": .text("更多"),
         "readOnly": .text("只读"),
         "temporaryChat": .text("临时聊天"),
-        "nativeChatPageBody": .format("这是“%1$@”的原生聊天页面。消息和输入框暂未提供。"),
         "nativeChatPageStepAside": .text("在标准聊天页面中打开"),
+        "nativeChatPageSelectText": .text("选择文本"),
+        "nativeChatPageFormula": .text("公式"),
+        "nativeChatPageDiagram": .text("图表"),
+        "nativeChatPageChangedFiles": .text("已更改的文件"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 个来源"])]),
+        "nativeChatPageNewChatBody": .text("要撰写消息，请打开标准聊天页面。"),
+        "nativeChatPageLoadFailed": .text("无法加载此聊天。"),
+        "nativeChatPageOpensStandardPage": .text("打开标准聊天页面。"),
+        "done": .text("完成"),
+        "markdownDetailsGroupUnnamedTool": .text("工具"),
+        "thinkingElapsedMinutes": .format("%1$ld 分 %2$@ 秒"),
+        "thinkingElapsedSeconds": .format("%1$ld 秒"),
+        "copy": .text("复制"),
+        "copied": .text("已复制"),
+        "shareSystemSheet": .text("分享…"),
+        "thinking": .text("思考中..."),
+        "thoughtForDuration": .format("思考了 %1$@"),
+        "thoughts": .text("思路"),
+        "toolCallUsed": .format("已使用 %1$@"),
+        "toolCallRunning": .format("正在运行 %1$@…"),
+        "codeInterpreter": .text("代码解释器"),
+        "codeExecutionTitle": .text("代码执行"),
+        "output": .text("输出"),
+        "toolCallInput": .text("输入"),
+        "scrollToBottom": .text("滚动到底部"),
+        "chatShowEarlier": .text("显示更早消息"),
+        "chatShowEarlierFailed": .text("无法加载较早的消息。请重试。"),
+        "embedPreviewTitle": .text("嵌入预览"),
+        "chatComparisonTabsLabel": .text("模型回复"),
+        "hermesContextCompactSection": .text("压缩"),
+        "chatQueuedOfflineTitle": .text("离线排队中"),
+        "chatQueuedPendingTitle": .text("已排队等待发送"),
+        "chatQueuedFailedTitle": .text("发送失败"),
+        "chatHeldMessageWaiting": .text("正在等待当前回复完成"),
+        "directModelToolsUnsupported": .text("此模型无法使用工具，因此无法搜索网页。请关闭网页搜索和所有工具后重试。"),
+        "heldReplyStillRunning": .text("服务器仍在处理此回复。请稍后重新打开此对话查看。"),
+        "tetherRelayInterrupted": .text("与您设备的连接已中断。操作可能已经完成，请在重试前先确认。"),
+        "tetherRelayUnavailable": .text("目前无法通过 Tether 连接到您的设备。请确认设备上的 Tether 正在运行。"),
+        "tetherRelayBusy": .text("您的设备正在通过 Tether 处理其他请求。请在完成后重试。"),
+        "markdownDetailsGroupPendingTitle": .format("正在探索 %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("已探索 %1$@"),
+        "markdownDetailsUntitled": .text("详情"),
+        "code": .text("代码"),
+        "nextLabel": .text("下一步"),
+        "previousLabel": .text("上一步"),
+        "file": .text("文件"),
+        "unableToLoadImage": .text("无法加载图像"),
+        "you": .text("你"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -1516,8 +2080,55 @@ extension ConduitStrings {
         "more": .text("更多"),
         "readOnly": .text("唯讀"),
         "temporaryChat": .text("暫時聊天"),
-        "nativeChatPageBody": .format("這是「%1$@」的原生聊天頁面。訊息和輸入框尚未提供。"),
         "nativeChatPageStepAside": .text("在標準聊天頁面中開啟"),
+        "nativeChatPageSelectText": .text("選取文字"),
+        "nativeChatPageFormula": .text("公式"),
+        "nativeChatPageDiagram": .text("圖表"),
+        "nativeChatPageChangedFiles": .text("已變更的檔案"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 個來源"])]),
+        "nativeChatPageNewChatBody": .text("若要撰寫訊息，請開啟標準聊天頁面。"),
+        "nativeChatPageLoadFailed": .text("無法載入此聊天。"),
+        "nativeChatPageOpensStandardPage": .text("開啟標準聊天頁面。"),
+        "done": .text("完成"),
+        "markdownDetailsGroupUnnamedTool": .text("工具"),
+        "thinkingElapsedMinutes": .format("%1$ld 分 %2$@ 秒"),
+        "thinkingElapsedSeconds": .format("%1$ld 秒"),
+        "copy": .text("複製"),
+        "copied": .text("已複製"),
+        "shareSystemSheet": .text("分享…"),
+        "thinking": .text("思考中..."),
+        "thoughtForDuration": .format("思考了 %1$@"),
+        "thoughts": .text("思路"),
+        "toolCallUsed": .format("已使用 %1$@"),
+        "toolCallRunning": .format("正在執行 %1$@…"),
+        "codeInterpreter": .text("程式碼解譯器"),
+        "codeExecutionTitle": .text("程式碼執行"),
+        "output": .text("輸出"),
+        "toolCallInput": .text("輸入"),
+        "scrollToBottom": .text("捲動到底部"),
+        "chatShowEarlier": .text("顯示較早訊息"),
+        "chatShowEarlierFailed": .text("無法載入較早的訊息。請再試一次。"),
+        "embedPreviewTitle": .text("嵌入預覽"),
+        "chatComparisonTabsLabel": .text("模型回覆"),
+        "hermesContextCompactSection": .text("壓縮"),
+        "chatQueuedOfflineTitle": .text("離線排隊中"),
+        "chatQueuedPendingTitle": .text("已排入傳送佇列"),
+        "chatQueuedFailedTitle": .text("傳送失敗"),
+        "chatHeldMessageWaiting": .text("正在等待目前的回覆完成"),
+        "directModelToolsUnsupported": .text("此模型無法使用工具，因此無法搜索網頁。請關閉網頁搜索和所有工具後重試。"),
+        "heldReplyStillRunning": .text("伺服器仍在處理此回覆。請稍後重新開啟此對話查看。"),
+        "tetherRelayInterrupted": .text("與您裝置的連線已中斷。操作可能已經完成，請在重試前先確認。"),
+        "tetherRelayUnavailable": .text("目前無法透過 Tether 連線到您的裝置。請確認裝置上的 Tether 正在執行。"),
+        "tetherRelayBusy": .text("您的裝置正在透過 Tether 處理其他要求。請在完成後再試一次。"),
+        "markdownDetailsGroupPendingTitle": .format("正在探索 %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("已探索 %1$@"),
+        "markdownDetailsUntitled": .text("詳細資訊"),
+        "code": .text("程式碼"),
+        "nextLabel": .text("下一步"),
+        "previousLabel": .text("上一步"),
+        "file": .text("文件"),
+        "unableToLoadImage": .text("無法加載圖像"),
+        "you": .text("你"),
       ])
     default:
       return (.oneOther, [
@@ -1632,8 +2243,55 @@ extension ConduitStrings {
         "more": .text("More"),
         "readOnly": .text("Read-only"),
         "temporaryChat": .text("Temporary Chat"),
-        "nativeChatPageBody": .format("This is the native chat page, showing “%1$@”. Its messages and composer are not here yet."),
         "nativeChatPageStepAside": .text("Open in the standard chat page"),
+        "nativeChatPageSelectText": .text("Select Text"),
+        "nativeChatPageFormula": .text("Formula"),
+        "nativeChatPageDiagram": .text("Diagram"),
+        "nativeChatPageChangedFiles": .text("Changed Files"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld Source", .other: "%1$ld Sources"])]),
+        "nativeChatPageNewChatBody": .text("To write a message, open the standard chat page."),
+        "nativeChatPageLoadFailed": .text("This chat could not be loaded."),
+        "nativeChatPageOpensStandardPage": .text("Opens the standard chat page."),
+        "done": .text("Done"),
+        "markdownDetailsGroupUnnamedTool": .text("tool"),
+        "thinkingElapsedMinutes": .format("%1$ldm %2$@s"),
+        "thinkingElapsedSeconds": .format("%1$lds"),
+        "copy": .text("Copy"),
+        "copied": .text("Copied"),
+        "shareSystemSheet": .text("Share…"),
+        "thinking": .text("Thinking…"),
+        "thoughtForDuration": .format("Thought for %1$@"),
+        "thoughts": .text("Thoughts"),
+        "toolCallUsed": .format("Used %1$@"),
+        "toolCallRunning": .format("Running %1$@…"),
+        "codeInterpreter": .text("Code Interpreter"),
+        "codeExecutionTitle": .text("Code Execution"),
+        "output": .text("Output"),
+        "toolCallInput": .text("Input"),
+        "scrollToBottom": .text("Scroll to Bottom"),
+        "chatShowEarlier": .text("Show earlier"),
+        "chatShowEarlierFailed": .text("Could not load earlier messages. Try again."),
+        "embedPreviewTitle": .text("Embedded Preview"),
+        "chatComparisonTabsLabel": .text("Model responses"),
+        "hermesContextCompactSection": .text("Compaction"),
+        "chatQueuedOfflineTitle": .text("Queued Offline"),
+        "chatQueuedPendingTitle": .text("Queued for Sending"),
+        "chatQueuedFailedTitle": .text("Send Failed"),
+        "chatHeldMessageWaiting": .text("Waiting for the current reply to finish"),
+        "directModelToolsUnsupported": .text("This model can't use tools, so it can't search the web. Turn off web search and any tools, then try again."),
+        "heldReplyStillRunning": .text("The server is still working on this reply. Open this chat again later to see it."),
+        "tetherRelayInterrupted": .text("The connection to your device was interrupted. It may have finished anyway, so check before you try again."),
+        "tetherRelayUnavailable": .text("Your device isn't available through Tether right now. Check that Tether is running on it."),
+        "tetherRelayBusy": .text("Your device is busy with other requests through Tether. Try again when they finish."),
+        "markdownDetailsGroupPendingTitle": .format("Exploring %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Explored %1$@"),
+        "markdownDetailsUntitled": .text("Details"),
+        "code": .text("Code"),
+        "nextLabel": .text("Next"),
+        "previousLabel": .text("Prev"),
+        "file": .text("File"),
+        "unableToLoadImage": .text("Unable to load image"),
+        "you": .text("You"),
       ])
     }
   }
@@ -1749,6 +2407,46 @@ extension ConduitStrings {
     ("readOnly", \.readOnly),
     ("temporaryChat", \.temporaryChat),
     ("nativeChatPageStepAside", \.nativeChatPageStepAside),
+    ("nativeChatPageSelectText", \.nativeChatPageSelectText),
+    ("nativeChatPageFormula", \.nativeChatPageFormula),
+    ("nativeChatPageDiagram", \.nativeChatPageDiagram),
+    ("nativeChatPageChangedFiles", \.nativeChatPageChangedFiles),
+    ("nativeChatPageNewChatBody", \.nativeChatPageNewChatBody),
+    ("nativeChatPageLoadFailed", \.nativeChatPageLoadFailed),
+    ("nativeChatPageOpensStandardPage", \.nativeChatPageOpensStandardPage),
+    ("done", \.done),
+    ("markdownDetailsGroupUnnamedTool", \.markdownDetailsGroupUnnamedTool),
+    ("copy", \.copy),
+    ("copied", \.copied),
+    ("shareSystemSheet", \.shareSystemSheet),
+    ("thinking", \.thinking),
+    ("thoughts", \.thoughts),
+    ("codeInterpreter", \.codeInterpreter),
+    ("codeExecutionTitle", \.codeExecutionTitle),
+    ("output", \.output),
+    ("toolCallInput", \.toolCallInput),
+    ("scrollToBottom", \.scrollToBottom),
+    ("chatShowEarlier", \.chatShowEarlier),
+    ("chatShowEarlierFailed", \.chatShowEarlierFailed),
+    ("embedPreviewTitle", \.embedPreviewTitle),
+    ("chatComparisonTabsLabel", \.chatComparisonTabsLabel),
+    ("hermesContextCompactSection", \.hermesContextCompactSection),
+    ("chatQueuedOfflineTitle", \.chatQueuedOfflineTitle),
+    ("chatQueuedPendingTitle", \.chatQueuedPendingTitle),
+    ("chatQueuedFailedTitle", \.chatQueuedFailedTitle),
+    ("chatHeldMessageWaiting", \.chatHeldMessageWaiting),
+    ("directModelToolsUnsupported", \.directModelToolsUnsupported),
+    ("heldReplyStillRunning", \.heldReplyStillRunning),
+    ("tetherRelayInterrupted", \.tetherRelayInterrupted),
+    ("tetherRelayUnavailable", \.tetherRelayUnavailable),
+    ("tetherRelayBusy", \.tetherRelayBusy),
+    ("markdownDetailsUntitled", \.markdownDetailsUntitled),
+    ("code", \.code),
+    ("nextLabel", \.nextLabel),
+    ("previousLabel", \.previousLabel),
+    ("file", \.file),
+    ("unableToLoadImage", \.unableToLoadImage),
+    ("you", \.you),
   ]
 
   /// Archived
@@ -2312,15 +3010,264 @@ extension ConduitStrings {
   /// Label for the temporary chat toggle.
   public var temporaryChat: String { self.table.text("temporaryChat") }
 
-  /// This is the native chat page, showing “{title}”. Its messages and composer are not here yet.
-  ///
-  /// Text in the middle of the early native iPhone chat page, which shows no messages yet: what the page is, the open chat's title (or 'New Chat' for a chat not started), and that its messages and message field come later.
-  public func nativeChatPageBody(title a1: String) -> String {
-    self.table.format("nativeChatPageBody", [a1 as NSString])
-  }
-
   /// Open in the standard chat page
   ///
   /// Button at the bottom of the native iPhone chat page that shows the same chat in the app's usual chat page, where everything the native page lacks works.
   public var nativeChatPageStepAside: String { self.table.text("nativeChatPageStepAside") }
+
+  /// Select Text
+  ///
+  /// Item in the menu under an answer on the native iPhone chat page: opens the whole answer in a sheet where any part of it can be selected and copied.
+  public var nativeChatPageSelectText: String { self.table.text("nativeChatPageSelectText") }
+
+  /// Formula
+  ///
+  /// Label of a box on the native iPhone chat page that shows a maths formula's source (as the model wrote it, in TeX) because the page cannot draw formulas yet; a button beside it opens the app's usual chat page, which draws it.
+  public var nativeChatPageFormula: String { self.table.text("nativeChatPageFormula") }
+
+  /// Diagram
+  ///
+  /// Label of a box on the native iPhone chat page that shows a diagram's source (Mermaid text the model wrote) because the page cannot draw diagrams yet; a button beside it opens the app's usual chat page, which draws it.
+  public var nativeChatPageDiagram: String { self.table.text("nativeChatPageDiagram") }
+
+  /// Changed Files
+  ///
+  /// Label of a row under a Hermes agent's reply on the native iPhone chat page: the reply changed files on the agent's computer, which the app's usual chat page lists; tapping the row opens that page.
+  public var nativeChatPageChangedFiles: String { self.table.text("nativeChatPageChangedFiles") }
+
+  /// {count, plural, one{{count} Source} other{{count} Sources}}
+  ///
+  /// Button under an answer on the native iPhone chat page that lists the web pages and documents the answer cites. {count} is how many.
+  public func nativeChatPageSources(count a1: Int) -> String {
+    self.table.format("nativeChatPageSources", [a1])
+  }
+
+  /// To write a message, open the standard chat page.
+  ///
+  /// Text in the middle of the native iPhone chat page when a new chat is open: the page has no message field yet, so writing happens in the app's usual chat page, which the button under this text opens.
+  public var nativeChatPageNewChatBody: String { self.table.text("nativeChatPageNewChatBody") }
+
+  /// This chat could not be loaded.
+  ///
+  /// Text in the middle of the native iPhone chat page when the open chat's messages could not be read; Retry and a button that opens the app's usual chat page are under it.
+  public var nativeChatPageLoadFailed: String { self.table.text("nativeChatPageLoadFailed") }
+
+  /// Opens the standard chat page.
+  ///
+  /// Spoken by VoiceOver after a control on the native iPhone chat page that leaves it for the app's usual chat page (for content the native page cannot show yet). A short sentence.
+  public var nativeChatPageOpensStandardPage: String { self.table.text("nativeChatPageOpensStandardPage") }
+
+  /// Done
+  ///
+  /// Ends editing, such as typing in a note, and hides the keyboard.
+  public var done: String { self.table.text("done") }
+
+  /// tool
+  ///
+  /// Fallback label used when a grouped tool call has no tool name.
+  public var markdownDetailsGroupUnnamedTool: String { self.table.text("markdownDetailsGroupUnnamedTool") }
+
+  /// {minutes}m {seconds}s
+  ///
+  /// Time a reply has been thinking so far, from one minute on, shown beside "Thinking…". The seconds are always two digits (05).
+  public func thinkingElapsedMinutes(minutes a1: Int, seconds a2: String) -> String {
+    self.table.format("thinkingElapsedMinutes", [a1, a2 as NSString])
+  }
+
+  /// {seconds}s
+  ///
+  /// Time a reply has been thinking so far, under a minute, shown beside "Thinking…" in tabular figures. Keep it short.
+  public func thinkingElapsedSeconds(seconds a1: Int) -> String {
+    self.table.format("thinkingElapsedSeconds", [a1])
+  }
+
+  /// Copy
+  ///
+  /// Action to copy text to clipboard.
+  public var copy: String { self.table.text("copy") }
+
+  /// Copied
+  ///
+  /// Brief confirmation on a Copy button after its text was copied; also read by VoiceOver.
+  public var copied: String { self.table.text("copied") }
+
+  /// Share…
+  ///
+  /// Button label to open the platform share sheet.
+  public var shareSystemSheet: String { self.table.text("shareSystemSheet") }
+
+  /// Thinking…
+  ///
+  /// Label shown while the assistant is reasoning.
+  public var thinking: String { self.table.text("thinking") }
+
+  /// Thought for {duration}
+  ///
+  /// Shows how long the assistant thought before replying.
+  public func thoughtForDuration(duration a1: String) -> String {
+    self.table.format("thoughtForDuration", [a1 as NSString])
+  }
+
+  /// Thoughts
+  ///
+  /// Section title for showing reasoning content.
+  public var thoughts: String { self.table.text("thoughts") }
+
+  /// Used {name}
+  ///
+  /// Title of the sheet for a tool call that finished; {name} is the tool's name.
+  public func toolCallUsed(name a1: String) -> String {
+    self.table.format("toolCallUsed", [a1 as NSString])
+  }
+
+  /// Running {name}…
+  ///
+  /// Title of the sheet for a tool call that is still running; {name} is the tool's name.
+  public func toolCallRunning(name a1: String) -> String {
+    self.table.format("toolCallRunning", [a1 as NSString])
+  }
+
+  /// Code Interpreter
+  ///
+  /// Label for the composer action that lets the server run code to answer the next messages.
+  public var codeInterpreter: String { self.table.text("codeInterpreter") }
+
+  /// Code Execution
+  ///
+  /// Fallback title for a code execution details sheet.
+  public var codeExecutionTitle: String { self.table.text("codeExecutionTitle") }
+
+  /// Output
+  ///
+  /// Label for execution output.
+  public var output: String { self.table.text("output") }
+
+  /// Input
+  ///
+  /// Heading over the arguments a tool was called with, in the tool call's sheet.
+  public var toolCallInput: String { self.table.text("toolCallInput") }
+
+  /// Scroll to Bottom
+  ///
+  /// Tooltip for the button that scrolls a chat to the newest message.
+  public var scrollToBottom: String { self.table.text("scrollToBottom") }
+
+  /// Show earlier
+  ///
+  /// Button at the top of a chat transcript that loads an older page of messages.
+  public var chatShowEarlier: String { self.table.text("chatShowEarlier") }
+
+  /// Could not load earlier messages. Try again.
+  ///
+  /// Notice when loading an older page of a chat's messages failed, shown in place of the loaded page.
+  public var chatShowEarlierFailed: String { self.table.text("chatShowEarlierFailed") }
+
+  /// Embedded Preview
+  ///
+  /// Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it.
+  public var embedPreviewTitle: String { self.table.text("embedPreviewTitle") }
+
+  /// Model responses
+  ///
+  /// Accessibility label of the row of tabs that switch between the responses different models gave to the same message.
+  public var chatComparisonTabsLabel: String { self.table.text("chatComparisonTabsLabel") }
+
+  /// Compaction
+  ///
+  /// Section heading for compacting the Hermes chat.
+  public var hermesContextCompactSection: String { self.table.text("hermesContextCompactSection") }
+
+  /// Queued Offline
+  ///
+  /// Title shown on an assistant placeholder when a chat request is queued because the server is unreachable.
+  public var chatQueuedOfflineTitle: String { self.table.text("chatQueuedOfflineTitle") }
+
+  /// Queued for Sending
+  ///
+  /// Title shown when a queued assistant response is waiting for sync/backoff.
+  public var chatQueuedPendingTitle: String { self.table.text("chatQueuedPendingTitle") }
+
+  /// Send Failed
+  ///
+  /// Title shown when a queued assistant response has failed and needs user action.
+  public var chatQueuedFailedTitle: String { self.table.text("chatQueuedFailedTitle") }
+
+  /// Waiting for the current reply to finish
+  ///
+  /// Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes.
+  public var chatHeldMessageWaiting: String { self.table.text("chatHeldMessageWaiting") }
+
+  /// This model can't use tools, so it can't search the web. Turn off web search and any tools, then try again.
+  ///
+  /// Error shown when a Direct model rejects tool definitions, which web search needs.
+  public var directModelToolsUnsupported: String { self.table.text("directModelToolsUnsupported") }
+
+  /// The server is still working on this reply. Open this chat again later to see it.
+  ///
+  /// Error shown on a reply when Conduit stopped waiting for the server to finish it, without a live connection; the server may still be writing it.
+  public var heldReplyStillRunning: String { self.table.text("heldReplyStillRunning") }
+
+  /// The connection to your device was interrupted. It may have finished anyway, so check before you try again.
+  ///
+  /// Shown for a reply or request Open WebUI relayed to one of the user's own devices through Tether when the relay broke: the operation may still have completed, so the user should check its result rather than repeat it.
+  public var tetherRelayInterrupted: String { self.table.text("tetherRelayInterrupted") }
+
+  /// Your device isn't available through Tether right now. Check that Tether is running on it.
+  ///
+  /// Shown when Open WebUI could not reach the user's own device through Tether: the device is offline or no longer offers the connection. Keep 'Tether' untranslated.
+  public var tetherRelayUnavailable: String { self.table.text("tetherRelayUnavailable") }
+
+  /// Your device is busy with other requests through Tether. Try again when they finish.
+  ///
+  /// Shown when Open WebUI turned a request away because the user's device already runs as many Tether operations as it allows. Keep 'Tether' untranslated.
+  public var tetherRelayBusy: String { self.table.text("tetherRelayBusy") }
+
+  /// Exploring {summary}
+  ///
+  /// Title shown for a pending grouped tool-call details block.
+  public func markdownDetailsGroupPendingTitle(summary a1: String) -> String {
+    self.table.format("markdownDetailsGroupPendingTitle", [a1 as NSString])
+  }
+
+  /// Explored {summary}
+  ///
+  /// Title shown for a completed grouped tool-call details block.
+  public func markdownDetailsGroupCompleteTitle(summary a1: String) -> String {
+    self.table.format("markdownDetailsGroupCompleteTitle", [a1 as NSString])
+  }
+
+  /// Details
+  ///
+  /// Title of a collapsible details block in an answer that has no summary of its own.
+  public var markdownDetailsUntitled: String { self.table.text("markdownDetailsUntitled") }
+
+  /// Code
+  ///
+  /// Label for source code content.
+  public var code: String { self.table.text("code") }
+
+  /// Next
+  ///
+  /// Label for navigating to the next item.
+  public var nextLabel: String { self.table.text("nextLabel") }
+
+  /// Prev
+  ///
+  /// Label for navigating to the previous item.
+  public var previousLabel: String { self.table.text("previousLabel") }
+
+  /// File
+  ///
+  /// A file item or attachment type label.
+  public var file: String { self.table.text("file") }
+
+  /// Unable to load image
+  ///
+  /// General failure to load an image.
+  public var unableToLoadImage: String { self.table.text("unableToLoadImage") }
+
+  /// You
+  ///
+  /// Profile tab title.
+  public var you: String { self.table.text("you") }
 }

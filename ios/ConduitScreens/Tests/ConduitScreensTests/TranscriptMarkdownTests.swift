@@ -1,0 +1,32 @@
+import XCTest
+
+@testable import ConduitScreens
+
+/// Display formulas the native chat page names for the standard page: the
+/// wire writes maths as `$…$` or a `$$` block (`MessageBlockDto`).
+final class TranscriptMarkdownTests: XCTestCase {
+  private func split(_ markdown: String) -> [String] {
+    TranscriptMarkdown.splitMath(markdown).map { ($0.math ? "math: " : "text: ") + $0.text }
+  }
+
+  func testABlockFormulaIsCutOutOfItsProse() {
+    XCTAssertEqual(
+      split("The tide rises.\n\n$$\nh = a \\sin(t)\n$$\n\nThen it falls."),
+      ["text: The tide rises.\n", "math: h = a \\sin(t)", "text: \nThen it falls."])
+    XCTAssertEqual(split("$$ h = 2 $$"), ["math: h = 2"])
+  }
+
+  func testInlineMathAFencedBlockAndAnUnclosedFormulaStayText() {
+    let inline = "The ratio $a/b$ is $$ inside $$ a line."
+    XCTAssertEqual(split(inline), ["text: " + inline])
+    let fenced = "```tex\n$$\nh = 2\n$$\n```"
+    XCTAssertEqual(split(fenced), ["text: " + fenced])
+    let unclosed = "Before\n$$\nh = 2"
+    XCTAssertEqual(split(unclosed), ["text: " + unclosed])
+  }
+
+  func testSegmentsCarryTheFormula() {
+    let segments = TranscriptMarkdown.segments("$$\nh = 2\n$$", style: .standard)
+    XCTAssertEqual(segments, [.math("h = 2")])
+  }
+}
