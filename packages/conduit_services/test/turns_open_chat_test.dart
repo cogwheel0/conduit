@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart'
@@ -542,6 +543,49 @@ void main() {
       );
     });
 
+    test('chats.get marks the messages the transcript draws no row for, as '
+        'the core\'s row cases skip them', () async {
+      final chatId = await chatOpenInApp('first');
+      final chats = ChatsService(runtime.container, events: events)
+        ..turns = turns;
+      addTearDown(chats.dispose);
+      final fixture = jsonDecode(
+        File('../conduit_core/test/fixtures/transcript/row_layout.json')
+            .readAsStringSync(),
+      ) as Map<String, dynamic>;
+
+      for (final testCase
+          in (fixture['cases'] as List<dynamic>).cast<Map<String, dynamic>>()) {
+        final raw = (testCase['messages'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+        final rows = (testCase['expected'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+        runtime.container.read(chatMessagesProvider.notifier).setMessages([
+          for (final (index, message) in raw.indexed)
+            ChatMessage(
+              id: 'row-$index',
+              role: message['role'] as String,
+              content: 'Row $index',
+              timestamp: DateTime.utc(2026, 12, 9, 10, index),
+              metadata: <String, dynamic>{
+                if (message['archivedVariant'] == true) 'archivedVariant': true,
+                if (message['restoredDecision'] == true)
+                  'restoredDesktopDecision': true,
+              },
+            ),
+        ]);
+
+        final detail = await chats.get(chatId);
+
+        // A row the rule skips is in no response group, and only such a
+        // row that is not the user's.
+        expect(detail!.messages.map((m) => m.hidden).toList(), <bool>[
+          for (final (index, row) in rows.indexed)
+            raw[index]['role'] != 'user' && (row['group'] as List).isEmpty,
+        ], reason: testCase['name'] as String);
+      }
+    });
+
     test('the app\'s open chat is not held for its agent cards: the app shows '
         'them itself', () async {
       final chatId = await chatOpenInApp('first');
@@ -902,6 +946,54 @@ void main() {
             .length,
         2,
       );
+    });
+
+    test('a window\'s Regenerate marks the answer it replaces as drawing no '
+        'row while the new one runs', () async {
+      final chatId = await glazeChatOpenInApp();
+      final chats = ChatsService(runtime.container, events: events)
+        ..turns = turns;
+      addTearDown(chats.dispose);
+      final stream = owui.chats.holdStream = Completer<void>();
+      addTearDown(() {
+        if (!stream.isCompleted) stream.complete();
+      });
+
+      final accepted = await turns.regenerate(
+        RegenerateTurn(
+          chatId: chatId,
+          messageId: 'glaze-a',
+          model: 'harbor-model',
+        ),
+      );
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnStarted &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+      final running = (await chats.get(chatId))!.messages;
+
+      expect(
+        <String, bool>{for (final m in running) m.id: m.hidden},
+        <String, bool>{
+          'glaze-q': false,
+          'glaze-a': true,
+          accepted.assistantMessageId: false,
+        },
+      );
+
+      stream.complete();
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+      await appIdle(chatId);
+
+      // Once stored, the replaced answer is a version of the new one.
+      final ended = (await chats.get(chatId))!.messages;
+      expect(ended.where((m) => m.hidden), isEmpty);
+      expect(ended.last.siblingIds, contains('glaze-a'));
     });
 
     test('a comparison the app starts streams every answer to a window that '

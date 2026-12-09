@@ -33,7 +33,7 @@ use crate::smoke::current_route;
 use crate::stores::navigation::{Area, AreaItem, Selection, WorkspaceSection};
 use crate::stores::session::Route;
 use crate::views::sidebar_keys::{KeyRow, ListKey};
-use crate::views::sidebar_model::{AREA_FIRST, History, SidebarItem, TopRow};
+use crate::views::sidebar_model::{AREA_FIRST, HermesGroup, History, SidebarItem, TopRow};
 
 /// The sidebar's rows, as drawn last.
 fn rows(cx: &mut App) -> Vec<SidebarItem> {
@@ -633,10 +633,11 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
                     && cx.update(shown) == Some(History::Chats)
                     && !cx.update(headings).iter().any(|(a, _)| *a == Area::Hermes),
             );
-            // Go › Hermes: its list, bare, as the phone's tab has it: the
+            // Go › Hermes: its list, bare, shaped as Hermes Desktop's: the
             // connection in use atop (which comes with the connection list
-            // a moment after), Scheduled Agents above the chats when the
-            // connection runs them, Hidden Chats last.
+            // a moment after); beside the account, Scheduled Agents (when
+            // the connection runs them) and Hidden Chats lead it; then the
+            // conversations under their heading.
             in_main(cx, |mw, window, cx| {
                 mw.sidebar
                     .update(cx, |s, cx| s.go_to_area(Area::Hermes, window, cx))
@@ -661,7 +662,11 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
                 laid.iter().position(|r| r.area_item().is_some_and(want))
             };
             let jobs = at(&|i| *i == AreaItem::HermesJobs);
-            let first_chat = at(&|i| matches!(i, AreaItem::HermesSession(_)));
+            // The first conversation: a pinned one sits above the heading.
+            let first_chat = laid.iter().position(|r| {
+                matches!(r, SidebarItem::AreaRow(row)
+                    if matches!(row.item, AreaItem::HermesSession(_)) && !row.pinned)
+            });
             pass &= ok(
                 &format!("Scheduled Agents sits above the chats ({jobs:?} before {first_chat:?})"),
                 match (jobs, first_chat) {
@@ -669,9 +674,26 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
                     _ => true,
                 },
             );
+            let hidden = at(&|i| *i == AreaItem::HermesHidden);
+            let conversations = laid.iter().position(|r| {
+                matches!(
+                    r,
+                    SidebarItem::HermesGroup {
+                        group: HermesGroup::Conversations,
+                        ..
+                    }
+                )
+            });
             pass &= ok(
-                "Hidden Chats closes the list",
-                laid.last().and_then(SidebarItem::area_item) == Some(&AreaItem::HermesHidden),
+                &format!(
+                    "Hidden Chats leads the list, above Conversations \
+                     ({hidden:?} before {conversations:?})"
+                ),
+                matches!((hidden, conversations), (Some(h), Some(c)) if h < c),
+            );
+            pass &= ok(
+                "every conversation comes after the Conversations heading",
+                first_chat.is_none_or(|c| conversations.is_some_and(|v| v < c)),
             );
             shoot_main(dir, "sections-hermes", cx).await;
             pass &= ok(

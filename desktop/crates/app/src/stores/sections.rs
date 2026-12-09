@@ -8,8 +8,10 @@
 //! terminal server the top rows last opened, and the history the list
 //! showed last (with Hermes beside the account). Each account
 //! (an Open WebUI account by id; the Direct, Hermes and demo setups by
-//! kind) keeps its own, as the phone keeps each account's tab. Saved a
-//! moment after a change, so a run of clicks writes once.
+//! kind) keeps its own, as the phone keeps each account's tab. Apart from
+//! the accounts, each Hermes connection keeps whether its list shows the
+//! archived sessions. Saved a moment after a change, so a run of clicks
+//! writes once.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -40,11 +42,22 @@ pub struct SectionState {
     pub history: Option<String>,
 }
 
-/// The file: each account's sections, by scope.
+/// A Hermes connection's list, whichever account it is beside.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HermesListState {
+    /// Show Archived is ticked in the list's filter menu.
+    pub show_archived: bool,
+}
+
+/// The file: each account's sections, by scope; each Hermes connection's
+/// list, by its id (none: an older file, nothing ticked).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SectionsFile {
     pub accounts: BTreeMap<String, SectionState>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub hermes: BTreeMap<String, HermesListState>,
 }
 
 pub struct SectionsStore {
@@ -92,6 +105,11 @@ impl SectionsStore {
 
     fn state(&self) -> Option<&SectionState> {
         self.file.accounts.get(&self.scope)
+    }
+
+    /// The closed sections, by key.
+    pub fn collapsed_keys(&self) -> Option<&BTreeSet<String>> {
+        self.state().map(|s| &s.collapsed)
     }
 
     pub fn is_collapsed(&self, key: &str) -> bool {
@@ -178,6 +196,27 @@ impl SectionsStore {
         }
         let state = self.file.accounts.entry(self.scope.clone()).or_default();
         state.terminal = Some(id.to_string());
+        self.changed(cx);
+    }
+
+    /// Whether Hermes connection `connection`'s list shows its archived
+    /// sessions.
+    pub fn shows_hermes_archived(&self, connection: &str) -> bool {
+        self.file
+            .hermes
+            .get(connection)
+            .is_some_and(|h| h.show_archived)
+    }
+
+    pub fn set_hermes_archived(&mut self, connection: &str, on: bool, cx: &mut Context<Self>) {
+        if self.shows_hermes_archived(connection) == on {
+            return;
+        }
+        self.file
+            .hermes
+            .entry(connection.to_string())
+            .or_default()
+            .show_archived = on;
         self.changed(cx);
     }
 
@@ -276,11 +315,22 @@ mod tests {
             assert!(s.shows_all("channels"));
             assert_eq!(s.last_workspace(), None);
             assert_eq!(s.last_history(), None, "an older file: the chats");
+            assert!(
+                !s.shows_hermes_archived("shed"),
+                "an older file: nothing ticked"
+            );
+            s.set_hermes_archived("shed", true, cx);
+            s.set_collapsed("hermes.date.today", true, cx);
             s.set_last_history("hermes", cx);
             s.set_last_workspace("prompts", cx);
             s.set_last_terminal("box", cx);
             s.set_scope("direct".into(), cx);
             assert_eq!(s.last_workspace(), None, "another account's");
+            assert!(
+                s.shows_hermes_archived("shed"),
+                "the connection's, beside any account"
+            );
+            assert!(!s.shows_hermes_archived("lab"), "another connection's");
             s.save_now();
         });
         let again = SectionsStore::load(Some(path.clone()));
@@ -288,13 +338,21 @@ mod tests {
         let keys = |set: &BTreeSet<String>| set.iter().cloned().collect::<Vec<_>>();
         assert_eq!(
             keys(&a.collapsed),
-            ["calendar", "chats.pinned", "notes", "terminal", "workspace"]
+            [
+                "calendar",
+                "chats.pinned",
+                "hermes.date.today",
+                "notes",
+                "terminal",
+                "workspace"
+            ]
         );
         assert_eq!(keys(&a.show_all), ["automations", "channels", "notes"]);
         assert_eq!(a.workspace.as_deref(), Some("prompts"));
         assert_eq!(a.terminal.as_deref(), Some("box"));
         assert_eq!(a.history.as_deref(), Some("hermes"));
         assert_eq!(again.file.accounts["direct"].history, None);
+        assert!(again.shows_hermes_archived("shed"));
         assert!(
             again.file.accounts["direct"]
                 .collapsed
@@ -305,10 +363,12 @@ mod tests {
     /// The list's sections read a file as 0.2.0 wrote it and as 0.2.1
     /// writes it the same way: Folders, now a section beside Chats, is
     /// closed by the key it was closed by inside Chats; Chats and Notes
-    /// keep theirs; Models, new, starts open.
+    /// keep theirs; Models, new, starts open. Hermes's list, whose keys
+    /// are new, has every section open and nothing filtered.
     #[gpui_kit::test]
     fn the_sections_read_older_files_as_they_meant(cx: &mut TestAppContext) {
         use crate::stores::navigation::Area;
+        use crate::stores::navigation::AreaItem as AreaItemRef;
         use crate::views::sidebar_model::{ChatParts, ListGroup, SidebarItem, compose};
         let folder: conduit_protocol::FolderSummary =
             serde_json::from_value(serde_json::json!({"id": "garden", "name": "Garden"})).unwrap();
@@ -320,15 +380,16 @@ mod tests {
             serde_json::from_value(serde_json::json!({"id": "kestrel", "name": "Kestrel"}))
                 .unwrap();
         // 0.2.0 kept the Folders sub-section's state under `chats.folders`
-        // and had areas still listed (Terminal) as sections; main's file
-        // (0.2.1) adds the workspace section opened last.
+        // and had areas still listed (Terminal) as sections; 0.2.1's file
+        // (main's until this change) adds the workspace section opened
+        // last and the history shown last.
         let files = [
             r#"{"accounts": {"account:a": {
                 "collapsed": ["chats.folders", "notes", "terminal"],
                 "showAll": ["channels"]}}}"#,
             r#"{"accounts": {"account:a": {
                 "collapsed": ["chats.folders", "notes"],
-                "showAll": [], "workspace": "prompts"}}}"#,
+                "showAll": [], "workspace": "prompts", "history": "hermes"}}}"#,
         ];
         for old in files {
             let temp = crate::temp_dir_for_test();
@@ -370,6 +431,40 @@ mod tests {
                     ("notes", false),
                     (ListGroup::Folders.id(), false),
                     ("chats", true),
+                ],
+                "{old}"
+            );
+            // Hermes's list: every section open, nothing filtered.
+            let session = |id: &str, pinned: bool| -> conduit_protocol::HermesSessionDto {
+                serde_json::from_value(serde_json::json!({
+                    "id": id, "chatId": format!("local:hermes_{id}"), "pinned": pinned,
+                }))
+                .unwrap()
+            };
+            let hermes = conduit_protocol::HermesSessions {
+                sessions: vec![session("p1", true), session("s1", false)],
+                archived: vec![session("a1", false)],
+                ..Default::default()
+            };
+            let rows = store.read_with(cx, |s, _| {
+                crate::views::sidebar_model::area_rows(
+                    Area::Hermes,
+                    &crate::views::sidebar_model::AreaLists {
+                        hermes: Some(&hermes),
+                        collapsed: s.collapsed_keys(),
+                        hermes_archived: s.shows_hermes_archived("shed"),
+                        ..Default::default()
+                    },
+                    false,
+                    &crate::views::sidebar_model::list_now(),
+                )
+            });
+            let ids: Vec<&AreaItemRef> = rows.iter().filter_map(SidebarItem::area_item).collect();
+            assert_eq!(
+                ids,
+                [
+                    &AreaItemRef::HermesSession("p1".into()),
+                    &AreaItemRef::HermesSession("s1".into()),
                 ],
                 "{old}"
             );
