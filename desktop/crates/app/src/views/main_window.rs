@@ -358,7 +358,7 @@ impl MainWindow {
     /// chat that draws a notice in its place (another user's), there is no
     /// composer on screen, so the window keeps its own focus.
     pub fn take_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.shows_chat(cx) && self.chat_pane.read(cx).has_composer(cx) {
+        if self.shows_chat(cx) && self.chat_pane.read(cx).composer_drawn(cx) {
             self.chat_pane
                 .update(cx, |p, cx| p.focus_composer(window, cx));
         } else {
@@ -831,7 +831,7 @@ impl Render for MainWindow {
                 }
                 match chat
                     .and_then(|pane| pane.upgrade())
-                    .filter(|pane| pane.read(cx).has_composer(cx))
+                    .filter(|pane| pane.read(cx).composer_drawn(cx))
                 {
                     Some(pane) => pane.update(cx, |p, cx| p.focus_composer(window, cx)),
                     None => window.focus(&root, cx),
@@ -3322,5 +3322,44 @@ mod chat_menu_tests {
         }
         assert!(selection(&stores, vcx).is_chat(), "arrowing opened no chat");
         assert!(focused(vcx) == list, "the list lost the keyboard");
+    }
+
+    /// A chat with its voice call open shows the call's strip where the
+    /// message box goes: back to it from a page, the keyboard stays on the
+    /// window (not on the message box, which isn't drawn, where keys and
+    /// commands would start past the window's handlers), and New Chat sent
+    /// then stays in the one main window.
+    #[gpui_kit::test]
+    fn back_to_a_chat_with_its_call_open_leaves_the_keyboard_on_the_window(
+        cx: &mut TestAppContext,
+    ) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, view, vcx) = chat_then_notes(&daemon, cx);
+        daemon.returns::<methods::CallsStart>(
+            serde_json::from_value(serde_json::json!({
+                "phase": "starting", "call": 1, "chatId": "chat-a"
+            }))
+            .unwrap(),
+        );
+        stores.call.update(vcx, |c, cx| {
+            c.start(Some("chat-a".into()), None, None, false, cx)
+        });
+        vcx.run_until_parked();
+        assert!(stores.call.read_with(vcx, |c, _| c.is_shown()));
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update(vcx, |s, cx| s.pick_chat("chat-a", Pick::Only, cx));
+        redraw(vcx);
+        assert_eq!(selection(&stores, vcx), Selection::Chat("chat-a".into()));
+        assert!(
+            !composer_focused(&view, vcx),
+            "the message box, not drawn, took the keyboard"
+        );
+        assert!(
+            view.update_in(vcx, |m, window, _| m.focus.is_focused(window)),
+            "the window lost the keyboard"
+        );
+        send(&NewChat, Sent::Row, &view, vcx);
+        assert_eq!(main_windows(vcx), 1, "New Chat opened another main window");
     }
 }

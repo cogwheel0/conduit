@@ -2755,6 +2755,33 @@ impl ChatPane {
                 .is_some()
     }
 
+    /// What the pane draws where the message box goes. `render` draws by
+    /// it, and focus goes into the message box only when it is drawn.
+    fn composer_place(&self, cx: &App) -> ComposerPlace {
+        if let Some(chat) = &self.chat {
+            let s = chat.store.read(cx);
+            if s.hermes_read_only() {
+                return ComposerPlace::HermesNotice;
+            }
+            if s.shared_link().is_some() {
+                return ComposerPlace::SharedLinkNotice;
+            }
+            if s.read_only() {
+                return ComposerPlace::ReadOnlyNotice;
+            }
+        }
+        if self.call_here(cx) && !self.stores.call.read(cx).collapsed {
+            return ComposerPlace::CallStrip;
+        }
+        ComposerPlace::Composer
+    }
+
+    /// The message box is drawn now (not a notice or the open call's strip
+    /// in its place): focus put in it reaches what the window draws.
+    pub fn composer_drawn(&self, cx: &App) -> bool {
+        self.composer_place(cx) == ComposerPlace::Composer
+    }
+
     /// The pane shows a composer: a new chat, or a chat that takes
     /// messages (a temporary or Hermes chat too). Another user's chat, or a
     /// Hermes session another Hermes app owns, shows a notice instead.
@@ -3034,8 +3061,13 @@ impl ChatPane {
 
     // ── Shortcuts ───────────────────────────────────────────────────────
 
+    /// The message box takes the keyboard, if it is drawn: focus on an
+    /// input that isn't drawn would send keys and actions past the
+    /// window's handlers.
     pub fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.update(cx, |c, cx| c.focus_input(window, cx));
+        if self.composer_drawn(cx) {
+            self.composer.update(cx, |c, cx| c.focus_input(window, cx));
+        }
     }
 
     /// What is handed to the new chat just selected (a share's words and
@@ -4339,6 +4371,20 @@ pub fn register_actions(cx: &mut App) {
     });
 }
 
+/// What a chat pane draws where the message box goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ComposerPlace {
+    Composer,
+    /// The open voice call's strip, in this chat.
+    CallStrip,
+    /// A Hermes session another Hermes app owns.
+    HermesNotice,
+    /// A chat opened from a shared link.
+    SharedLinkNotice,
+    /// Another user's chat.
+    ReadOnlyNotice,
+}
+
 impl Render for ChatPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_computer(cx);
@@ -4656,7 +4702,8 @@ impl Render for ChatPane {
         let toasts = crate::views::toasts::toast_dock(&self.stores.toasts, window, cx)
             .map(IntoElement::into_any_element);
         // The voice call in this chat, open: its strip where the composer is.
-        let mut call_strip = (self.call_here(cx) && !self.stores.call.read(cx).collapsed)
+        let place = self.composer_place(cx);
+        let mut call_strip = (place == ComposerPlace::CallStrip)
             .then(|| crate::views::chat::call::strip(&self.stores.call, cx));
         let body: AnyElement = match &self.chat {
             // The phone's new chat: the greeting in the middle of the page,
@@ -4728,11 +4775,13 @@ impl Render for ChatPane {
                 .child(div().track_focus(&self.dock_focus).child(composer_dock(
                     toasts,
                     docked,
-                    if let Some(hermes) = hermes.as_ref().filter(|h| h.read_only) {
+                    if let (ComposerPlace::HermesNotice, Some(hermes)) = (place, hermes.as_ref()) {
                         self.hermes_read_only_notice(hermes, &t, cx)
-                    } else if let Some(shared) = shared_link.as_ref() {
+                    } else if let (ComposerPlace::SharedLinkNotice, Some(shared)) =
+                        (place, shared_link.as_ref())
+                    {
                         self.shared_link_notice(shared, &t, cx)
-                    } else if read_only {
+                    } else if place == ComposerPlace::ReadOnlyNotice {
                         div()
                             .id("read-only-notice")
                             .role(Role::Status)
