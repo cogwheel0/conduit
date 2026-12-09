@@ -1185,7 +1185,7 @@
   "desktopSidebarTranslucent": "半透明",
   "desktopSidebarSolid": "不透明",
   "desktopDensity": "密度",
-  "desktopDensityCompact": "緊湊",
+  "desktopDensityStandard": "標準",
   "desktopDensityComfortable": "寬鬆",
   "desktopLanguageSystem": "系統（{language}）",
   "desktopShortcutOpenSettings": "開啟設定",

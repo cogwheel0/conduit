@@ -1185,7 +1185,7 @@
   "desktopSidebarTranslucent": "Translúcida",
   "desktopSidebarSolid": "Sólida",
   "desktopDensity": "Densidad",
-  "desktopDensityCompact": "Compacta",
+  "desktopDensityStandard": "Estándar",
   "desktopDensityComfortable": "Cómoda",
   "desktopLanguageSystem": "Sistema ({language})",
   "desktopShortcutOpenSettings": "Abrir ajustes",

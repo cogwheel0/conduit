@@ -290,8 +290,9 @@ fn selection_is_well_apart_from_hover() {
         for dark in [false, true] {
             let t = ConduitTheme::new(&p.id, dark, DesignPrefs::default(), accent());
             let r = t.roles;
+            // The component sheet: hover 4% / 5%, selection 8% / 13%.
             assert!(
-                r.selected.a >= 2.5 * r.hover.a,
+                r.selected.a >= 2. * r.hover.a,
                 "{} {dark}: selected {} vs hover {}",
                 p.id,
                 r.selected.a,
@@ -343,10 +344,35 @@ fn sidebar_style_controls_the_sidebar_fill() {
 
 #[test]
 fn density_sets_row_and_body_sizes() {
-    let compact = Metrics::for_density(Density::Compact);
-    assert_eq!((compact.row_height, compact.body), (28., 14.));
+    // The redesign's default: body 15 / 1.5, rows 32, row titles 14,
+    // controls 13, captions 12, micro 11, code 13.
+    let standard = Metrics::for_density(Density::default());
+    assert_eq!(
+        (
+            standard.row_height,
+            standard.body,
+            standard.leading,
+            standard.row_title,
+            standard.control,
+            standard.small,
+            standard.caption,
+            standard.code,
+            standard.section,
+        ),
+        (32., 15., 1.5, 14., 13., 12., 11., 13., 12.)
+    );
+    // Comfortable: the phone's sizes (body and row titles 17, rows 44,
+    // section headings 15).
     let comfortable = Metrics::for_density(Density::Comfortable);
-    assert_eq!((comfortable.row_height, comfortable.body), (32., 15.));
+    assert_eq!(
+        (
+            comfortable.row_height,
+            comfortable.body,
+            comfortable.row_title,
+            comfortable.section,
+        ),
+        (44., 17., 17., 15.)
+    );
 }
 
 #[test]
@@ -602,4 +628,96 @@ fn fonts_come_from_what_is_installed() {
     // Until resolved (the Mac), the system aliases.
     assert_eq!(mono_font(), MONO_FONT);
     assert_eq!(ui_font(), UI_FONT);
+}
+
+/// Selection and press are washes of the text colour, as the phone draws
+/// them (component sheet: selected 8% / 13%, pressed 13% / 19%), and a
+/// list with keyboard focus keeps the wash (a ring marks the focus,
+/// DECISIONS.md): never the old inverted row.
+#[test]
+fn selection_and_press_are_washes_of_the_text_colour() {
+    use crate::views::focus::{on_selection, pressed_fill, selection_fill, selection_ink};
+    for dark in [false, true] {
+        let t = ConduitTheme::new("conduit", dark, DesignPrefs::default(), accent());
+        let r = t.roles;
+        let (selected, pressed) = if dark { (0.13, 0.19) } else { (0.08, 0.13) };
+        assert_eq!(r.selected, with_alpha(r.text, selected), "dark {dark}");
+        let press = pressed_fill(r.hover, &t);
+        assert!(
+            (press.a - pressed).abs() < 0.005,
+            "dark {dark}: pressed {}",
+            press.a
+        );
+        assert_eq!(selection_fill(&t, true), r.selected, "dark {dark}");
+        assert_eq!(on_selection(r.text, &t, true), r.text);
+        assert_eq!(selection_ink(&t), r.text);
+    }
+}
+
+/// Switches, checkboxes and radios take the system accent on the Mac
+/// (the maintainer's answer 1); everything else stays monochrome, and off
+/// the Mac the controls keep the palette until their platform's own land.
+#[test]
+fn native_controls_take_the_system_accent_on_the_mac_only() {
+    let blue = accent();
+    let white: Hsla = rgb(0xffffff).into();
+    for dark in [false, true] {
+        let mac = ConduitTheme::new_on("conduit", dark, DesignPrefs::default(), blue, true);
+        let on = crate::views::kit::switch_track(true, &mac);
+        assert_eq!(on, legible_fill(blue, white, 3.0), "dark {dark}");
+        assert_eq!(mac.roles.control_accent_foreground, white);
+        // The rest of the Mac app is untouched by the accent.
+        let elsewhere = ConduitTheme::new_on("conduit", dark, DesignPrefs::default(), blue, false);
+        assert_eq!(mac.roles.selected, elsewhere.roles.selected);
+        assert_eq!(mac.roles.focus, elsewhere.roles.focus);
+        assert_eq!(mac.roles.primary, elsewhere.roles.primary);
+        assert_eq!(mac.roles.link, elsewhere.roles.link);
+        assert_eq!(mac.roles.checked, elsewhere.roles.checked);
+        // Off the Mac a switch is the palette's checked colour.
+        assert_eq!(
+            crate::views::kit::switch_track(true, &elsewhere),
+            elsewhere.roles.checked
+        );
+    }
+}
+
+/// The radii are the component sheet's, named.
+#[test]
+fn radii_follow_the_component_sheet() {
+    let t = ConduitTheme::new("conduit", false, DesignPrefs::default(), accent());
+    let r = t.radii();
+    assert_eq!(
+        (
+            r.control, r.row, r.code, r.card, r.overlay, r.bubble, r.composer
+        ),
+        (6., 10., 10., 12., 12., 18., 22.)
+    );
+    assert_eq!(HAIRLINE, 0.5);
+}
+
+/// The glass recipe: on the Mac the page tone with the glass shadow and a
+/// half-point line (GPUI cannot blur a region, so the 78% tint is drawn
+/// opaque, which is how it reads over the page); on Windows and Linux the
+/// opaque grey the maintainer chose, with the same line.
+#[test]
+fn glass_is_the_page_on_the_mac_and_an_opaque_grey_elsewhere() {
+    for dark in [false, true] {
+        let mac = ConduitTheme::new_on("conduit", dark, DesignPrefs::default(), accent(), true);
+        let g = mac.glass();
+        assert_eq!(g.kind, GlassKind::Page, "dark {dark}");
+        assert_eq!(g.fill, mac.surfaces.panel);
+        assert_eq!(g.fill.a, 1.);
+        assert_eq!(g.shadow.len(), 2);
+        let other = ConduitTheme::new_on("conduit", dark, DesignPrefs::default(), accent(), false);
+        let o = other.glass();
+        assert_eq!(o.kind, GlassKind::Opaque, "dark {dark}");
+        let grey: Hsla = rgb(if dark { 0x141414 } else { 0xF4F4F4 }).into();
+        assert_eq!(o.fill, grey);
+        assert!(o.shadow.is_empty());
+        for glass in [&g, &o] {
+            assert_eq!(glass.border.a > 0., true);
+        }
+        // Where a backdrop blur exists, the tint is the page at 78%.
+        assert_eq!(GLASS_TINT, 0.78);
+    }
 }

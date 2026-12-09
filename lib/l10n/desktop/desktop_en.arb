@@ -3490,13 +3490,13 @@
   "@desktopDensity": {
     "description": "Row title: how tightly rows and text are packed."
   },
-  "desktopDensityCompact": "Compact",
-  "@desktopDensityCompact": {
-    "description": "Density option: smaller rows and text."
+  "desktopDensityStandard": "Standard",
+  "@desktopDensityStandard": {
+    "description": "Density option: the default rows and text, sized for a pointer (15 pt text, 32 pt rows)."
   },
   "desktopDensityComfortable": "Comfortable",
   "@desktopDensityComfortable": {
-    "description": "Density option: larger rows and text."
+    "description": "Density option: the phone's larger rows and text (17 pt text, 44 pt rows)."
   },
   "desktopLanguageSystem": "System ({language})",
   "@desktopLanguageSystem": {

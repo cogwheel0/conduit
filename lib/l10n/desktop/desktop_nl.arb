@@ -1185,7 +1185,7 @@
   "desktopSidebarTranslucent": "Doorschijnend",
   "desktopSidebarSolid": "Effen",
   "desktopDensity": "Dichtheid",
-  "desktopDensityCompact": "Compact",
+  "desktopDensityStandard": "Standaard",
   "desktopDensityComfortable": "Ruim",
   "desktopLanguageSystem": "Systeem ({language})",
   "desktopShortcutOpenSettings": "Instellingen openen",

@@ -1185,7 +1185,7 @@
   "desktopSidebarTranslucent": "Полупрозрачная",
   "desktopSidebarSolid": "Сплошная",
   "desktopDensity": "Плотность",
-  "desktopDensityCompact": "Компактная",
+  "desktopDensityStandard": "Обычная",
   "desktopDensityComfortable": "Свободная",
   "desktopLanguageSystem": "Системный ({language})",
   "desktopShortcutOpenSettings": "Открыть настройки",
