@@ -815,14 +815,26 @@ impl Render for MainWindow {
         // Connect; the composer, for another area's pane) would keep focus
         // out of sight. Keys and actions would then start at no element
         // under this one, past the window's own handlers, and Tab would
-        // find no way into the new page: once that page is drawn, focus
-        // comes back to the window unless it already went somewhere on it.
+        // find no way into the new page. Once that page is drawn, focus
+        // left on the window itself, or on nothing drawn, goes to the
+        // chat's message box when the page is a chat that has one, else to
+        // the window. Focus somewhere on the page (the sidebar's list or
+        // search field, a name field, the find bar) stays where it is.
         let shown = (page, self.stores.navigation.read(cx).selection().clone());
         if self.page.as_ref().is_some_and(|p| *p != shown) {
             let root = self.focus.clone();
+            let chat =
+                (shown.0 == Page::Main && shown.1.is_chat()).then(|| self.chat_pane.downgrade());
             window.on_next_frame(move |window, cx| {
-                if !root.contains_focused(window, cx) {
-                    window.focus(&root, cx);
+                if root.contains_focused(window, cx) && !root.is_focused(window) {
+                    return;
+                }
+                match chat
+                    .and_then(|pane| pane.upgrade())
+                    .filter(|pane| pane.read(cx).has_composer(cx))
+                {
+                    Some(pane) => pane.update(cx, |p, cx| p.focus_composer(window, cx)),
+                    None => window.focus(&root, cx),
                 }
             });
         }
@@ -3195,5 +3207,120 @@ mod chat_menu_tests {
         new_chat_from(plain, vcx);
         assert_eq!(main_windows(vcx), 1, "with the main window closed");
         assert_eq!(selection(&stores, vcx), Selection::New { temporary: false });
+    }
+
+    /// Composer focused on chat A, then the Notes page (the window takes
+    /// the keyboard back from the composer, which isn't drawn there).
+    fn chat_then_notes<'a>(
+        daemon: &FakeDaemon,
+        cx: &'a mut TestAppContext,
+    ) -> (Stores, Entity<MainWindow>, &'a mut VisualTestContext) {
+        let (stores, view, vcx) = bench_on_a_chat(daemon, cx);
+        stores.session.update(vcx, |s, cx| {
+            let mut caps = s.system_capabilities.clone().unwrap_or_default();
+            caps.notes = true;
+            s.system_capabilities = Some(caps);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.activate_top(TopRow::Notes, window, cx)
+        });
+        redraw(vcx);
+        (stores, view, vcx)
+    }
+
+    fn focused(vcx: &mut VisualTestContext) -> Option<gpui_kit::FocusHandle> {
+        vcx.update(|window, cx| window.focused(cx))
+    }
+
+    /// N1 of 0.2.2's release check: after a page, back to the same chat by
+    /// its row or by Back, typing was dropped until the message box was
+    /// clicked. The message box has the keyboard, and what is typed lands
+    /// in it.
+    #[gpui_kit::test]
+    fn back_to_a_chat_from_a_page_puts_the_keyboard_in_its_message_box(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = chat_then_notes(&daemon, cx);
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        let pane = view.read_with(vcx, |v, _| v.chat_pane.clone());
+        sidebar.update(vcx, |s, cx| s.pick_chat("chat-a", Pick::Only, cx));
+        redraw(vcx);
+        assert_eq!(selection(&stores, vcx), Selection::Chat("chat-a".into()));
+        assert!(
+            composer_focused(&view, vcx),
+            "by its row: the keyboard stayed on the window"
+        );
+        vcx.simulate_input("q");
+        assert!(
+            composer_text(&pane, vcx).ends_with('q'),
+            "by its row: the typed key was dropped"
+        );
+
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.activate_top(TopRow::Notes, window, cx)
+        });
+        redraw(vcx);
+        view.update(vcx, |m, cx| m.go(true, cx));
+        redraw(vcx);
+        assert_eq!(selection(&stores, vcx), Selection::Chat("chat-a".into()));
+        assert!(
+            composer_focused(&view, vcx),
+            "by Back: the keyboard stayed on the window"
+        );
+    }
+
+    /// The search field keeps the keyboard when a hit is clicked, from a
+    /// page, as it does from a chat.
+    #[gpui_kit::test]
+    fn the_search_field_keeps_the_keyboard_when_a_chat_opens(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = chat_then_notes(&daemon, cx);
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| s.focus_search(window, cx));
+        vcx.run_until_parked();
+        let search = focused(vcx);
+        sidebar.update(vcx, |s, cx| s.pick_chat("chat-a", Pick::Only, cx));
+        redraw(vcx);
+        assert_eq!(selection(&stores, vcx), Selection::Chat("chat-a".into()));
+        assert!(focused(vcx) == search, "the search field lost the keyboard");
+    }
+
+    /// A name field keeps the keyboard when Back opens a chat.
+    #[gpui_kit::test]
+    fn a_name_field_keeps_the_keyboard_when_a_chat_opens(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = chat_then_notes(&daemon, cx);
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| s.start_rename("chat-b", window, cx));
+        vcx.run_until_parked();
+        let name = focused(vcx);
+        view.update(vcx, |m, cx| m.go(true, cx));
+        redraw(vcx);
+        assert_eq!(selection(&stores, vcx), Selection::Chat("chat-a".into()));
+        assert!(focused(vcx) == name, "the name field lost the keyboard");
+    }
+
+    /// Arrowing through the list opens each chat it reaches and keeps the
+    /// keyboard in the list.
+    #[gpui_kit::test]
+    fn arrowing_through_the_list_keeps_the_keyboard_in_it(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = chat_then_notes(&daemon, cx);
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| s.focus_list(window, cx));
+        vcx.run_until_parked();
+        let list = focused(vcx);
+        for _ in 0..12 {
+            if selection(&stores, vcx).is_chat() {
+                break;
+            }
+            vcx.simulate_keystrokes("down");
+            redraw(vcx);
+        }
+        assert!(selection(&stores, vcx).is_chat(), "arrowing opened no chat");
+        assert!(focused(vcx) == list, "the list lost the keyboard");
     }
 }
