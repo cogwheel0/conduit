@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.135.0",
+  "protocolVersion": "1.134.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeRequestFeatures': r'''
 {
-  "protocolVersion": "1.135.0",
+  "protocolVersion": "1.134.0",
   "clientName": "protocol-probe",
   "clientVersion": "1",
   "windowKind": "main",
@@ -30,7 +30,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponseFeatures': r'''
 {
-  "protocolVersion": "1.135.0",
+  "protocolVersion": "1.134.0",
   "daemonVersion": "0.0.0",
   "sessionId": "phone-1",
   "capabilities": {
@@ -87,7 +87,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.135.0",
+  "protocolVersion": "1.134.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -3397,38 +3397,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hiddenScheduledRuns": 0
 }''',
 
-  'hermesSessionsRead': r'''
-{
-  "sessions": {
-    "sessions": [
-      {
-        "id": "s2",
-        "chatId": "local:hermes_s2",
-        "title": "",
-        "pinned": false,
-        "archived": false,
-        "hidden": false,
-        "running": false,
-        "unread": false
-      },
-      {
-        "id": "s6",
-        "chatId": "local:hermes_s6",
-        "title": "",
-        "pinned": false,
-        "archived": false,
-        "hidden": false,
-        "running": false,
-        "unread": true
-      }
-    ],
-    "archived": [],
-    "archivedFailed": false,
-    "hiddenScheduledRuns": 0
-  },
-  "notMarked": 1
-}''',
-
   'hermesHiddenSession': r'''
 {
   "id": "s5",
@@ -6578,7 +6546,6 @@ const Map<String, String> protocolGoldens = <String, String>{
     "archivedCount": 0,
     "archivedVisible": false,
     "folders": [],
-    "markAllRead": false,
     "foldersEnabled": true
   },
   "failed": [
@@ -6697,7 +6664,6 @@ const Map<String, String> protocolGoldens = <String, String>{
         "canWrite": true
       }
     ],
-    "markAllRead": false,
     "foldersEnabled": true
   }
 }''',
@@ -6732,7 +6698,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   "archivedCount": 0,
   "archivedVisible": false,
   "folders": [],
-  "markAllRead": false,
   "foldersEnabled": false
 }''',
 
@@ -6949,7 +6914,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   "archivedCount": 12,
   "archivedVisible": false,
   "folders": [],
-  "markAllRead": true,
   "foldersEnabled": true
 }''',
 

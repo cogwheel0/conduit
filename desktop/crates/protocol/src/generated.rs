@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.135.0";
+pub const PROTOCOL_VERSION: &str = "1.134.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -5650,13 +5650,6 @@ pub struct ChatList {
     pub archived_visible: bool,
     #[serde(default)]
     pub folders: Vec<FolderSummary>,
-    /// Whether `chats.markAllRead` can be done: the account in charge keeps
-    /// its chats' read state where it can be set (a LibreChat account's and
-    /// on-device chats here; an Open WebUI server from 0.11.0). Wider than
-    /// `ChatMenuAbilities.markUnread`, which an unread mark needs a server
-    /// to keep.
-    #[serde(default)]
-    pub mark_all_read: bool,
     /// Whether folders can be made here: an Open WebUI account whose
     /// server has the folders feature on. Without one, `folders.create`
     /// is refused, so the sidebar does not offer New Folder.
@@ -5672,7 +5665,6 @@ impl Default for ChatList {
             archived_count: Default::default(),
             archived_visible: Default::default(),
             folders: Default::default(),
-            mark_all_read: Default::default(),
             folders_enabled: default_chat_list_folders_enabled(),
         }
     }
@@ -8816,18 +8808,6 @@ pub struct HermesSessions {
     /// with Show.
     #[serde(default)]
     pub hidden_scheduled_runs: i64,
-}
-
-/// Reply to `hermes.sessions.markAllRead`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HermesSessionsRead {
-    /// The sessions as they are after it.
-    pub sessions: HermesSessions,
-    /// How many sessions with news the gateway would not mark read: they
-    /// keep their mark.
-    #[serde(default)]
-    pub not_marked: i64,
 }
 
 /// Params naming a Hermes session, job, or anything else by id.
@@ -20735,23 +20715,6 @@ pub mod methods {
         type Result = super::ChatList;
     }
 
-    /// Mark All as Read: every chat of the account in charge read, as Open
-    /// WebUI's chat list menu does: its server's own first, then every chat
-    /// this device holds for it (archived and filed ones too, listed or not);
-    /// a LibreChat account's and on-device chats here alone. Refused with
-    /// nothing marked when the server refuses. Offered while
-    /// `ChatList.markAllRead`. Returns the whole list again.
-    ///
-    /// `chats.markAllRead`: no params -> ChatList.
-    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-    pub struct ChatsMarkAllRead;
-
-    impl RpcMethod for ChatsMarkAllRead {
-        const NAME: &'static str = "chats.markAllRead";
-        type Params = NoParams;
-        type Result = super::ChatList;
-    }
-
     /// Pulls the chats now and removes those deleted elsewhere, as the phone's
     /// pull to refresh does, then lists them. Unlike `chats.list` it is never
     /// skipped for a pull that ran moments before. It pulls for the account in
@@ -24201,22 +24164,6 @@ pub mod methods {
         type Result = super::HermesSessions;
     }
 
-    /// Mark All as Read on the Hermes list: each listed session that has news
-    /// (`HermesSessionDto.unread`) marked read on the gateway, one by one, as
-    /// Hermes Desktop does; one the gateway refuses is left and counted, and
-    /// the rest go on. Only the sessions listed (the gateway's one page).
-    /// Answers with the sessions as they are after it.
-    ///
-    /// `hermes.sessions.markAllRead`: no params -> HermesSessionsRead.
-    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-    pub struct HermesSessionsMarkAllRead;
-
-    impl RpcMethod for HermesSessionsMarkAllRead {
-        const NAME: &'static str = "hermes.sessions.markAllRead";
-        type Params = NoParams;
-        type Result = super::HermesSessionsRead;
-    }
-
     /// Continues a read-only session's chat in a session this app owns:
     /// Hermes's fork (Continue Here) or a copy; answers with the session to
     /// open.
@@ -26212,11 +26159,6 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ChatList"),
     },
     MethodSpec {
-        name: "chats.markAllRead",
-        params: None,
-        result: Some("ChatList"),
-    },
-    MethodSpec {
         name: "chats.refresh",
         params: None,
         result: Some("ChatList"),
@@ -27625,11 +27567,6 @@ pub const METHODS: &[MethodSpec] = &[
         name: "hermes.sessions.update",
         params: Some("HermesSessionUpdate"),
         result: Some("HermesSessions"),
-    },
-    MethodSpec {
-        name: "hermes.sessions.markAllRead",
-        params: None,
-        result: Some("HermesSessionsRead"),
     },
     MethodSpec {
         name: "hermes.sessions.continue",
@@ -29628,7 +29565,6 @@ pub mod conformance {
         "HermesSessionSearchResults",
         "HermesSessionUpdate",
         "HermesSessions",
-        "HermesSessionsRead",
         "HermesSettingChange",
         "HermesSettingDto",
         "HermesSettingSet",
@@ -30458,7 +30394,6 @@ pub mod conformance {
             "HermesSessionSearchResults" => roundtrip::<super::HermesSessionSearchResults>(json),
             "HermesSessionUpdate" => roundtrip::<super::HermesSessionUpdate>(json),
             "HermesSessions" => roundtrip::<super::HermesSessions>(json),
-            "HermesSessionsRead" => roundtrip::<super::HermesSessionsRead>(json),
             "HermesSettingChange" => roundtrip::<super::HermesSettingChange>(json),
             "HermesSettingDto" => roundtrip::<super::HermesSettingDto>(json),
             "HermesSettingSet" => roundtrip::<super::HermesSettingSet>(json),

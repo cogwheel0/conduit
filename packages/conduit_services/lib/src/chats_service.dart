@@ -24,8 +24,6 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         editableChatAnswerText,
         addChatMessagePair,
         isReasoningEffortRejection,
-        markAllConversationsRead,
-        markAllConversationsReadOffered,
         markConversationUnread,
         openWebUiChatActionAllowedProvider,
         selectChatBranch,
@@ -2537,22 +2535,6 @@ final class ChatsService {
     return list();
   }
 
-  /// Mark All as Read: every chat of the account in charge read
-  /// ([markAllConversationsRead]): an Open WebUI server's own first, so a
-  /// refused one marks nothing here.
-  Future<ChatList> markAllRead() async {
-    try {
-      await markAllConversationsRead(_container);
-    } on Object catch (error) {
-      throw RpcError(
-        code: ConduitErrorCodes.serverError,
-        debugMessage: 'the chats could not be marked read: $error',
-      );
-    }
-    _announceChange(const ChatsChanged());
-    return list();
-  }
-
   /// The chat [ShownChat.view] of window [window] shows on screen now, or
   /// none: the core reads each change of its stored copy while it shows
   /// ([ShownChats]).
@@ -3033,17 +3015,7 @@ final class ChatsService {
     archivedVisible: _conversations.archivedChatsVisible(),
     folders: folders,
     foldersEnabled: _foldersAvailable(),
-    markAllRead: _markAllReadOffered(),
   );
-
-  /// The core's own answer; a container that cannot say offers nothing.
-  bool _markAllReadOffered() {
-    try {
-      return markAllConversationsReadOffered(_container);
-    } on Object {
-      return false;
-    }
-  }
 
   /// The core's own answer (an Open WebUI account, with the feature on);
   /// a container that cannot say leaves the sidebar offering folders.

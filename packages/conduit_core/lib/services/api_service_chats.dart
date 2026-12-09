@@ -280,13 +280,6 @@ mixin _ChatsApi on _ApiServiceBase {
     await _dio.post('/api/v1/chats/$id/unread');
   }
 
-  /// POST `/api/v1/chats/read` (Open WebUI 0.11+): every chat of the user
-  /// read.
-  Future<void> markAllConversationsRead() async {
-    _traceApi('Marking every conversation read');
-    await _dio.post('/api/v1/chats/read');
-  }
-
   // Archive/Unarchive conversation
   Future<void> archiveConversation(String id, bool archived) async {
     _traceApi('${archived ? 'Archiving' : 'Unarchiving'} conversation: $id');

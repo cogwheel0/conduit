@@ -115,7 +115,6 @@ pub fn synthetic(n: usize) -> ChatList {
         has_more: false,
         archived_count: archived,
         archived_visible: false,
-        mark_all_read: false,
         folders,
         folders_enabled: true,
     }

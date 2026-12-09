@@ -194,14 +194,6 @@ abstract final class ConduitMethods {
   /// and never counted as archived.
   static const String chatsLoadMoreArchived = 'chats.loadMoreArchived';
 
-  /// Mark All as Read: every chat of the account in charge read, as Open
-  /// WebUI's chat list menu does: its server's own first, then every chat
-  /// this device holds for it (archived and filed ones too, listed or not);
-  /// a LibreChat account's and on-device chats here alone. Refused with
-  /// nothing marked when the server refuses. Offered while
-  /// `ChatList.markAllRead`. Returns the whole list again.
-  static const String chatsMarkAllRead = 'chats.markAllRead';
-
   /// Pulls the chats now and removes those deleted elsewhere, as the phone's
   /// pull to refresh does, then lists them. Unlike `chats.list` it is never
   /// skipped for a pull that ran moments before. It pulls for the account in
@@ -1492,13 +1484,6 @@ abstract final class ConduitMethods {
   /// Pins, archives or hides a session, or undoes it; answers with the
   /// sessions.
   static const String hermesSessionsUpdate = 'hermes.sessions.update';
-
-  /// Mark All as Read on the Hermes list: each listed session that has news
-  /// (`HermesSessionDto.unread`) marked read on the gateway, one by one, as
-  /// Hermes Desktop does; one the gateway refuses is left and counted, and
-  /// the rest go on. Only the sessions listed (the gateway's one page).
-  /// Answers with the sessions as they are after it.
-  static const String hermesSessionsMarkAllRead = 'hermes.sessions.markAllRead';
 
   /// Continues a read-only session's chat in a session this app owns:
   /// Hermes's fork (Continue Here) or a copy; answers with the session to

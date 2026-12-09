@@ -386,11 +386,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
 
   bool _readStateChangedSince(String chatId, int since) =>
       _unreadMarksInFlight.containsKey(chatId) ||
-      _allReadAt > since ||
       (_readStateTouchedAt[chatId] ?? 0) > since;
-
-  /// [_readStateClock] at the last [markAllRead]: a read of every chat.
-  int _allReadAt = 0;
 
   /// Whether a mark of unread of chat [chatId] is under way ([markUnread]
   /// until its [finishUnread]).
@@ -3669,29 +3665,6 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         updateKind: UpdateKind.update,
       );
     }
-    _readStateStored();
-  }
-
-  /// Every chat of [ownerId]'s here read, as Open WebUI's Mark All as Read
-  /// leaves them on the server (archived ones and those in folders
-  /// included, paged into a list or not), and as the user's own Mark as
-  /// Read leaves one ([setLastReadAt] `explicit`): read through its own
-  /// date too, so a clock behind the server's still reads it. Another
-  /// person's chat (a shared folder's) is left, as the server leaves it;
-  /// without [ownerId] (a store of one person's chats) none is.
-  Future<void> markAllRead({required int epochSeconds, String? ownerId}) async {
-    _allReadAt = ++_readStateClock;
-    await customUpdate(
-      'UPDATE chats SET last_read_at = max(coalesce(last_read_at, 0), ?1, '
-      'updated_at, coalesce(held_text_at, 0)), held_unread = 0 '
-      'WHERE deleted = 0 AND (?2 IS NULL OR user_id IS NULL OR user_id = ?2)',
-      variables: [
-        Variable.withInt(epochSeconds),
-        Variable<String>(ownerId),
-      ],
-      updates: {chats},
-      updateKind: UpdateKind.update,
-    );
     _readStateStored();
   }
 

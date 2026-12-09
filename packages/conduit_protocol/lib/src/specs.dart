@@ -680,10 +680,6 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.chatsLoadMoreArchived,
     result: ChatList.fromJson,
   );
-  static const chatsMarkAllRead = ConduitMethodSpec<void, ChatList>(
-    ConduitMethods.chatsMarkAllRead,
-    result: ChatList.fromJson,
-  );
   static const chatsRefresh = ConduitMethodSpec<void, ChatList>(
     ConduitMethods.chatsRefresh,
     result: ChatList.fromJson,
@@ -2261,11 +2257,6 @@ abstract final class ConduitMethodSpecs {
         params: HermesSessionUpdate.fromJson,
         result: HermesSessions.fromJson,
       );
-  static const hermesSessionsMarkAllRead =
-      ConduitMethodSpec<void, HermesSessionsRead>(
-        ConduitMethods.hermesSessionsMarkAllRead,
-        result: HermesSessionsRead.fromJson,
-      );
   static const hermesSessionsContinue =
       ConduitMethodSpec<HermesContinue, HermesSessionDto>(
         ConduitMethods.hermesSessionsContinue,
@@ -3104,7 +3095,6 @@ abstract final class ConduitMethodSpecs {
         chatsList,
         chatsLoadMore,
         chatsLoadMoreArchived,
-        chatsMarkAllRead,
         chatsRefresh,
         chatsGet,
         chatsLoadOlder,
@@ -3387,7 +3377,6 @@ abstract final class ConduitMethodSpecs {
         hermesDeleteSession,
         hermesForkSession,
         hermesSessionsUpdate,
-        hermesSessionsMarkAllRead,
         hermesSessionsContinue,
         hermesHiddenList,
         hermesHistoryBranch,

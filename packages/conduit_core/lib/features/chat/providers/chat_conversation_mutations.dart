@@ -950,59 +950,6 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
   }
 }
 
-/// Whether Mark All as Read can be done for the account in charge: a
-/// LibreChat account's or on-device chats keep their read state here; an
-/// Open WebUI server keeps it from 0.11.0, as for Mark as Unread
-/// ([chatMarkUnreadSupportedProvider]).
-bool markAllConversationsReadOffered(dynamic ref) {
-  if (_libreChatInCharge(ref)) return true;
-  if (_readProvider(ref, apiServiceProvider) == null) return true;
-  return _readProvider(ref, chatMarkUnreadSupportedProvider);
-}
-
-bool _libreChatInCharge(dynamic ref) =>
-    _readProvider(ref, primaryAccountKindProvider) ==
-    PrimaryAccountKind.libreChat;
-
-/// Every chat of the account in charge read, as Open WebUI's Mark All as
-/// Read leaves them: the server's own first (`POST /api/v1/chats/read`),
-/// then every chat this device holds for the account, so a refused one
-/// marks nothing here. A LibreChat account's chats and on-device chats keep
-/// their read state only here. A list asked before it never brings a mark
-/// back ([ChatsDao.markAllRead]).
-Future<void> markAllConversationsRead(dynamic ref) async {
-  final readAt = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-  if (_libreChatInCharge(ref)) {
-    final db = _readProvider(ref, libreChatDatabaseProvider);
-    if (db == null) throw StateError('No chat database for this account.');
-    await db.chatsDao.markAllRead(epochSeconds: readAt);
-    return;
-  }
-  final api = _readProvider(ref, apiServiceProvider);
-  if (api == null) {
-    await _readProvider(
-      ref,
-      directLocalDatabaseProvider,
-    ).chatsDao.markAllRead(epochSeconds: readAt);
-    return;
-  }
-  // Held for the whole request, as for a mark of unread: a late answer
-  // settles the account it was asked for.
-  final db = _readProvider(ref, appDatabaseProvider);
-  if (db == null) throw StateError('No chat database for this account.');
-  final ownerId = _readProvider(ref, currentUserProvider2)?.id;
-  final lease = _readProvider(
-    ref,
-    databaseManagerProvider,
-  ).tryAcquireLease(db);
-  try {
-    await api.markAllConversationsRead();
-    await db.chatsDao.markAllRead(epochSeconds: readAt, ownerId: ownerId);
-  } finally {
-    await lease?.release();
-  }
-}
-
 /// Archives (or unarchives) the Open WebUI chat [conversationId] by [send],
 /// the server's write, and leaves the chat on screen once the server has
 /// taken an archive: the open chat stays until then, so a refused one is left
