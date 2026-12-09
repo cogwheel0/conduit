@@ -16,7 +16,7 @@
 
 use std::collections::BTreeSet;
 
-use super::sidebar_model::{HermesGroup, ListGroup, SidebarItem, TopRow};
+use super::sidebar_model::{HermesGroup, ListGroup, Section, SidebarItem, TopRow};
 use crate::stores::navigation::{Area, AreaItem, Selection};
 
 /// A row the keyboard can stand on.
@@ -44,8 +44,16 @@ pub enum KeyRow {
     HermesConnection,
     /// "N scheduled runs hidden": Return shows them, as its Show does.
     HermesScheduledHidden,
-    /// A fixed row above the search field.
+    /// A destination row at the list's top.
     Top(TopRow),
+    /// One of the chats' own headings (Pinned, a date, Archived): they
+    /// stand where the Chats heading did.
+    Section(Section),
+}
+
+/// Whether `section` heads a group of the account's chats (a keyboard stop).
+pub fn chats_section(section: &Section) -> bool {
+    matches!(section, Section::Pinned | Section::Date(_) | Section::Archived)
 }
 
 impl KeyRow {
@@ -65,6 +73,7 @@ impl KeyRow {
             SidebarItem::HermesConnection { .. } => Some(Self::HermesConnection),
             SidebarItem::HermesScheduledHidden { .. } => Some(Self::HermesScheduledHidden),
             // Drawn in the list, stepped as the top rows ([`navigate_all`]).
+            SidebarItem::Header(s) if chats_section(s) => Some(Self::Section(*s)),
             SidebarItem::Top { .. }
             | SidebarItem::Header(_)
             | SidebarItem::Hairline
@@ -107,6 +116,7 @@ impl KeyRow {
             (Self::HermesConnection, SidebarItem::HermesConnection { .. }) => true,
             (Self::HermesScheduledHidden, SidebarItem::HermesScheduledHidden { .. }) => true,
             (Self::Top(t), SidebarItem::Top { row, .. }) => t == row,
+            (Self::Section(a), SidebarItem::Header(b)) => a == b,
             _ => false,
         }
     }
@@ -175,6 +185,8 @@ pub enum ListMove {
     ToggleGroup(ListGroup),
     /// A heading of Hermes's list opens or closes, the cursor staying on it.
     ToggleHermesGroup(HermesGroup),
+    /// One of the chats' own headings opens or closes.
+    ToggleSection(Section),
     /// The cursor goes to a top row.
     Top(TopRow),
     /// Nothing to do (the edge of the list).
@@ -281,9 +293,12 @@ fn heads_a_section(item: &SidebarItem) -> bool {
 
 /// Whether `item` is a heading the keyboard stops on and opens or closes:
 /// a section's, or one of Hermes's list (Conversations, Archived, Bots,
-/// Rooms). Pinned and the dates are not stops, on either side.
+/// Rooms), or one of the chats' own (Pinned, a date, Archived). Hermes's
+/// Pinned and dates are not stops.
 fn is_heading(item: &SidebarItem) -> bool {
-    heads_a_section(item) || matches!(item, SidebarItem::HermesGroup { .. })
+    heads_a_section(item)
+        || matches!(item, SidebarItem::HermesGroup { .. })
+        || matches!(item, SidebarItem::Header(s) if chats_section(s))
 }
 
 /// What opening or closing the section headed by `item` does, if it is a
@@ -293,17 +308,26 @@ fn toggle_of(item: &SidebarItem) -> Option<ListMove> {
         SidebarItem::AreaHeader { area, .. } => Some(ListMove::ToggleArea(*area)),
         SidebarItem::GroupHeader { group, .. } => Some(ListMove::ToggleGroup(*group)),
         SidebarItem::HermesGroup { group, .. } => Some(ListMove::ToggleHermesGroup(*group)),
+        SidebarItem::Header(s) if chats_section(s) => Some(ListMove::ToggleSection(*s)),
         _ => None,
     }
 }
 
-fn heading_open(item: &SidebarItem) -> bool {
-    matches!(
-        item,
-        SidebarItem::AreaHeader { expanded: true, .. }
-            | SidebarItem::GroupHeader { expanded: true, .. }
-            | SidebarItem::HermesGroup { expanded: true, .. }
-    )
+/// Whether the heading at `at` is open. A chats' heading carries no flag:
+/// an open one always has its chats under it, a closed one none.
+fn heading_open(rows: &[SidebarItem], at: usize) -> bool {
+    match &rows[at] {
+        SidebarItem::Header(_) => matches!(
+            rows.get(at + 1),
+            Some(SidebarItem::Chat { .. } | SidebarItem::LoadMore | SidebarItem::LoadMoreArchived)
+        ),
+        item => matches!(
+            item,
+            SidebarItem::AreaHeader { expanded: true, .. }
+                | SidebarItem::GroupHeader { expanded: true, .. }
+                | SidebarItem::HermesGroup { expanded: true, .. }
+        ),
+    }
 }
 
 /// The heading of the section row `at` is in, when sections have headings.
@@ -347,12 +371,16 @@ pub fn navigate(rows: &[SidebarItem], at: Option<usize>, key: ListKey) -> ListMo
             SidebarItem::Folder { depth: d, .. } => next
                 .filter(|&n| depth(&rows[n]) > *d)
                 .map_or(ListMove::Stay, ListMove::Cursor),
-            row if is_heading(row) && !heading_open(row) => {
+            row if is_heading(row) && !heading_open(rows, at) => {
                 toggle_of(row).unwrap_or(ListMove::Stay)
             }
-            // Into an open section: its first row.
+            // Into an open section: its first row (a chats' group heading
+            // under the Chats heading counts; another section's does not).
             row if is_heading(row) => next
-                .filter(|&n| !is_heading(&rows[n]))
+                .filter(|&n| {
+                    !heads_a_section(&rows[n])
+                        && !matches!(rows[n], SidebarItem::HermesGroup { .. })
+                })
                 .map_or(ListMove::Stay, ListMove::Cursor),
             _ => ListMove::Stay,
         },
@@ -362,7 +390,7 @@ pub fn navigate(rows: &[SidebarItem], at: Option<usize>, key: ListKey) -> ListMo
                 expanded: true,
                 ..
             } => ListMove::Toggle(folder.id.clone()),
-            row if is_heading(row) && heading_open(row) => toggle_of(row).unwrap_or(ListMove::Stay),
+            row if is_heading(row) && heading_open(rows, at) => toggle_of(row).unwrap_or(ListMove::Stay),
             row if is_heading(row) => ListMove::Stay,
             row if depth(row) > 0 => {
                 let want = depth(row) - 1;
@@ -667,11 +695,12 @@ mod tests {
     #[test]
     fn arrows_skip_headers_and_stop_at_the_ends() {
         let r = rows();
-        // The sections' headings are stops; Chats' own headers are not.
+        // The sections' headings are stops, and so are the chats' own
+        // (Pinned, the dates), which stand where the Chats heading did.
         assert_eq!(navigate(&r, Some(3), ListKey::Down), ListMove::Cursor(4));
-        assert_eq!(navigate(&r, Some(4), ListKey::Down), ListMove::Cursor(6));
-        assert_eq!(navigate(&r, Some(6), ListKey::Down), ListMove::Cursor(8));
-        assert_eq!(navigate(&r, Some(8), ListKey::Up), ListMove::Cursor(6));
+        assert_eq!(navigate(&r, Some(4), ListKey::Down), ListMove::Cursor(5));
+        assert_eq!(navigate(&r, Some(6), ListKey::Down), ListMove::Cursor(7));
+        assert_eq!(navigate(&r, Some(8), ListKey::Up), ListMove::Cursor(7));
         assert_eq!(navigate(&r, Some(9), ListKey::Down), ListMove::Stay);
         assert_eq!(navigate(&r, Some(0), ListKey::Up), ListMove::Stay);
         assert_eq!(navigate(&r, Some(3), ListKey::Home), ListMove::Cursor(0));
@@ -760,8 +789,9 @@ mod tests {
         assert_eq!(navigate(&r, Some(2), ListKey::Left), ListMove::Cursor(1));
         // → on an open folder steps into it.
         assert_eq!(navigate(&r, Some(1), ListKey::Right), ListMove::Cursor(2));
-        // A top-level chat goes up to its section's heading; → does nothing.
-        assert_eq!(navigate(&r, Some(6), ListKey::Left), ListMove::Cursor(4));
+        // A top-level chat goes up to its group's heading (Pinned); →
+        // does nothing.
+        assert_eq!(navigate(&r, Some(6), ListKey::Left), ListMove::Cursor(5));
         assert_eq!(navigate(&r, Some(6), ListKey::Right), ListMove::Stay);
         // The Folders heading closes and steps in as an area's does.
         assert_eq!(
@@ -1127,13 +1157,13 @@ mod tests {
         assert_eq!(navigate(&r, Some(2), ListKey::Down), ListMove::Cursor(3));
         assert_eq!(navigate(&r, Some(3), ListKey::Down), ListMove::Cursor(4));
         assert_eq!(navigate(&r, Some(5), ListKey::Down), ListMove::Cursor(6));
-        // ↑ from the first chat: the Chats heading (the date header is not
-        // a stop).
-        assert_eq!(navigate(&r, Some(2), ListKey::Up), ListMove::Cursor(0));
+        // ↑ from the first chat: its date's heading, a stop, then Chats.
+        assert_eq!(navigate(&r, Some(2), ListKey::Up), ListMove::Cursor(1));
+        assert_eq!(navigate(&r, Some(1), ListKey::Up), ListMove::Cursor(0));
         // ← on an item goes up to its heading; ← there closes it; → on a
         // closed one opens it, and on an open one steps in.
         assert_eq!(navigate(&r, Some(4), ListKey::Left), ListMove::Cursor(3));
-        assert_eq!(navigate(&r, Some(2), ListKey::Left), ListMove::Cursor(0));
+        assert_eq!(navigate(&r, Some(2), ListKey::Left), ListMove::Cursor(1));
         assert_eq!(
             navigate(&r, Some(3), ListKey::Left),
             ListMove::ToggleArea(Area::Notes)
@@ -1144,7 +1174,7 @@ mod tests {
         );
         assert_eq!(navigate(&r, Some(6), ListKey::Left), ListMove::Stay);
         assert_eq!(navigate(&r, Some(3), ListKey::Right), ListMove::Cursor(4));
-        assert_eq!(navigate(&r, Some(0), ListKey::Right), ListMove::Cursor(2));
+        assert_eq!(navigate(&r, Some(0), ListKey::Right), ListMove::Cursor(1));
     }
 
     #[test]
@@ -1163,7 +1193,7 @@ mod tests {
         assert_eq!(down(KeyRow::Top(Calendar)), ListMove::Cursor(0));
         // Inside the list the arrows are the list's own.
         assert_eq!(down(KeyRow::Chat("c1".into())), ListMove::Cursor(3));
-        assert_eq!(at(KeyRow::Chat("c1".into())), ListMove::Cursor(0));
+        assert_eq!(at(KeyRow::Chat("c1".into())), ListMove::Cursor(1));
         // Home is the first top row; End the list's last row.
         let c1 = KeyRow::Chat("c1".into());
         assert_eq!(
@@ -1264,6 +1294,7 @@ mod tests {
             KeyRow::Group(ListGroup::Folders),
             KeyRow::Folder("garden".into()),
             KeyRow::Area(Area::Chats),
+            KeyRow::Section(Section::Pinned),
             KeyRow::Chat("p1".into()),
         ];
         let land = |m: ListMove| match m {
@@ -1277,6 +1308,49 @@ mod tests {
             let up = navigate_all(&top, &full, Some(&pair[1]), ListKey::Up);
             assert_eq!(land(up).as_ref(), Some(&pair[0]), "↑ from {:?}", pair[1]);
         }
+    }
+
+    /// The chats' own headings (Pinned, the dates, Archived) are stops
+    /// where the Chats heading was: ← from an unfiled chat goes to its
+    /// group's heading (not to Folders), ← there closes it, → opens a
+    /// closed one or steps in, and ↑ ↓ pass through them.
+    #[test]
+    fn the_chats_own_headings_are_stops() {
+        let header = |s: Section| SidebarItem::Header(s);
+        let today = Section::Date(DateBucket::Today);
+        let yesterday = Section::Date(DateBucket::Yesterday);
+        let week = Section::Date(DateBucket::Previous7Days);
+        let r = vec![
+            SidebarItem::GroupHeader {
+                group: ListGroup::Folders,
+                expanded: true,
+            },
+            folder("f", 0, false),
+            header(today),
+            chat("c1", 0),
+            chat("c2", 0),
+            header(yesterday),
+            header(week),
+            chat("c3", 0),
+            SidebarItem::Header(Section::Results),
+        ];
+        assert_eq!(KeyRow::of(&r[2]), Some(KeyRow::Section(today)));
+        assert_eq!(KeyRow::of(&r[8]), None, "search results are no stop");
+        assert_eq!(navigate(&r, Some(4), ListKey::Left), ListMove::Cursor(2));
+        assert_eq!(navigate(&r, Some(7), ListKey::Left), ListMove::Cursor(6));
+        assert_eq!(
+            navigate(&r, Some(2), ListKey::Left),
+            ListMove::ToggleSection(today)
+        );
+        assert_eq!(navigate(&r, Some(2), ListKey::Right), ListMove::Cursor(3));
+        assert_eq!(
+            navigate(&r, Some(5), ListKey::Right),
+            ListMove::ToggleSection(yesterday)
+        );
+        assert_eq!(navigate(&r, Some(5), ListKey::Left), ListMove::Stay);
+        assert_eq!(navigate(&r, Some(1), ListKey::Down), ListMove::Cursor(2));
+        assert_eq!(navigate(&r, Some(3), ListKey::Up), ListMove::Cursor(2));
+        assert_eq!(navigate(&r, Some(4), ListKey::Down), ListMove::Cursor(5));
     }
 
     /// Channels opens and closes as a folder does: → opens it or steps

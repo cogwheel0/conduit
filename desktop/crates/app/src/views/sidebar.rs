@@ -3513,7 +3513,16 @@ impl SidebarView {
             window,
             cx,
         );
-        let header = heading_row(&id, &label, expanded, turn, None, None, t);
+        // The chats' own headings are the list's stops (where the Chats
+        // heading stood), drawn as its selection while the keyboard is on
+        // one.
+        let stop = crate::views::sidebar_keys::chats_section(&section)
+            .then(|| KeyRow::Section(section));
+        let state = stop.as_ref().map(|row| self.row_state(row, ""));
+        let header = heading_row(&id, &label, expanded, turn, None, state, t)
+            .when(stop.as_ref().is_some_and(|row| self.is_cursor(row)), |d| {
+                d.aria_active_descendant()
+            });
         // The chats' own headings carry the Chats menu ("…" on hover, and a
         // right-click) while there is no Chats heading to carry it.
         let chats_side = matches!(
@@ -3557,6 +3566,9 @@ impl SidebarView {
         };
         let header = if expanded.is_some() {
             header.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                if crate::views::sidebar_keys::chats_section(&section) {
+                    this.cursor = Some(KeyRow::Section(section));
+                }
                 this.stores
                     .sections
                     .update(cx, |s, cx| s.toggle_collapsed(&key, cx));
@@ -4237,7 +4249,15 @@ impl SidebarView {
     pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let field = gpui_kit::Focusable::focus_handle(self.search.read(cx), cx);
         if !field.is_focused(window) {
-            self.search_restore = window.focused(cx);
+            // Not a name field: it saves and goes as the search takes the
+            // keyboard, so it is nowhere to come back to.
+            let name_field = self
+                .renaming
+                .as_ref()
+                .map(|r| gpui_kit::Focusable::focus_handle(r.input.read(cx), cx));
+            self.search_restore = window
+                .focused(cx)
+                .filter(|h| name_field.as_ref() != Some(h));
         }
         self.search_open = true;
         self.search.update(cx, |s, cx| {
@@ -4402,6 +4422,12 @@ impl SidebarView {
             ListMove::ToggleArea(area) => self.toggle_area(area, cx),
             ListMove::ToggleGroup(group) => self.toggle_group(group, cx),
             ListMove::ToggleHermesGroup(group) => self.toggle_hermes_group(group, cx),
+            ListMove::ToggleSection(section) => {
+                let key = section.key();
+                self.stores
+                    .sections
+                    .update(cx, |s, cx| s.toggle_collapsed(&key, cx));
+            }
             ListMove::Stay => {}
         }
         cx.notify();
@@ -4470,6 +4496,12 @@ impl SidebarView {
             Some(KeyRow::Area(area)) => self.toggle_area(area, cx),
             Some(KeyRow::Group(group)) => self.toggle_group(group, cx),
             Some(KeyRow::HermesGroup(group)) => self.toggle_hermes_group(group, cx),
+            Some(KeyRow::Section(section)) => {
+                let key = section.key();
+                self.stores
+                    .sections
+                    .update(cx, |s, cx| s.toggle_collapsed(&key, cx));
+            }
             Some(KeyRow::Model(model_id)) => {
                 window.dispatch_action(Box::new(crate::actions::NewChatWithModel { model_id }), cx)
             }
@@ -7031,6 +7063,31 @@ mod selection_tests {
         vcx.run_until_parked();
         assert_eq!(state(vcx), (false, false, true));
         assert!(!stores.chat_list.read_with(vcx, |c, _| c.is_searching()));
+    }
+
+    /// Find opened from a chat's name field: the name field goes (its name
+    /// saved), so Esc in the empty search field gives the keyboard to the
+    /// message field, not to the field that is gone.
+    #[gpui_kit::test]
+    fn esc_after_find_from_a_rename_goes_to_the_composer(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        let left = Rc::new(std::cell::Cell::new(false));
+        vcx.update(|_, cx| {
+            let left = left.clone();
+            cx.on_action(move |_: &FocusComposer, _| left.set(true));
+        });
+        view.update_in(vcx, |s, window, cx| {
+            s.run("chat-a", ChatCommand::Rename, window, cx)
+        });
+        vcx.run_until_parked();
+        assert!(view.read_with(vcx, |s, _| s.is_renaming(Some("chat-a"))));
+        view.update_in(vcx, |s, window, cx| s.focus_search(window, cx));
+        vcx.run_until_parked();
+        view.update_in(vcx, |s, window, cx| s.escape_search(window, cx));
+        vcx.run_until_parked();
+        assert!(left.get(), "Esc gave the keyboard to the name field that is gone");
     }
 
     /// Esc in a name field opened from the search field (File › New Folder
