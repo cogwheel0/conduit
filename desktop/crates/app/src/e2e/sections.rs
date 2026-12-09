@@ -648,8 +648,15 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
                 mw.sidebar
                     .update(cx, |s, cx| s.go_to_area(Area::Hermes, window, cx))
             });
+            // The first row after the destination rows, which lead the
+            // list on either side.
             let switcher = wait_until(cx, Duration::from_secs(30), |cx| {
-                matches!(rows(cx).first(), Some(SidebarItem::HermesConnection { .. }))
+                matches!(
+                    rows(cx)
+                        .iter()
+                        .find(|r| !matches!(r, SidebarItem::Top { .. })),
+                    Some(SidebarItem::HermesConnection { .. })
+                )
             })
             .await;
             pass &= ok(
