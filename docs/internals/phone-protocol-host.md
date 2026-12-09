@@ -394,6 +394,10 @@ What Flutter draws over its page (a snack bar, a dialog, the composer's
 prompts and tray) is hidden under the native page, so a More item runs only
 once the page has stepped aside, and a prompt or files in Flutter's composer
 step it aside by themselves.
+Read aloud on the page is the app's own speech, asked over Pigeon with the
+answer's ids (the phone's host offers no `speech` namespace): Flutter reads
+the text from its own transcript as its footer does, and tells the page which
+answer reads, so a reading started on either page shows on both.
 The page reads its transcript through the app's one client, and a session
 holds one event subscription (the host keeps the last `events.subscribe`), so
 the page's transcript owns it while the page is up: another screen that
