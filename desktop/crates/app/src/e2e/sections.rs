@@ -639,6 +639,20 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
                     && cx.update(shown) == Some(History::Chats)
                     && !cx.update(headings).iter().any(|(a, _)| *a == Area::Hermes),
             );
+            // The backend switcher: each backend a labelled radio button
+            // (the dump lists controls, not their group).
+            settle(cx, 400).await;
+            let switcher_ax = ax(main, "sections-switcher", dir, cx).await;
+            pass &= ok(
+                "the backend switcher's backends are labelled radio buttons",
+                switcher_ax
+                    .iter()
+                    .filter(|c| c.starts_with("RadioButton:"))
+                    .count()
+                    == 2
+                    && has(&switcher_ax, "RadioButton", "Open WebUI")
+                    && has(&switcher_ax, "RadioButton", "Hermes"),
+            );
             // Go › Hermes: its list, bare, shaped as Hermes Desktop's: the
             // connection in use atop (which comes with the connection list
             // a moment after); beside the account, Scheduled Agents (when
