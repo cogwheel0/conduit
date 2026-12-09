@@ -10,6 +10,7 @@
       "desktopAuthKind": "legacyToken",
       "desktopProfile": "default",
       "allowSelfSignedCertificates": false,
+      "tailscaleRouting": "auto",
       "active": false,
       "plainHttp": false,
       "hasApiKey": false,

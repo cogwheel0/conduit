@@ -38,6 +38,7 @@ import 'package:conduit_core/utils/user_avatar_utils.dart';
 
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
@@ -5680,6 +5681,10 @@ class AuthStateManager extends _$AuthStateManager {
     var completeLocalCleanup = false;
     var finalizationYieldedOwnership = false;
     Object? terminalFailure;
+    // Tailscale writes node keys from its own thread: it is stopped before
+    // the wipe, and started again if the wipe does not happen.
+    var tailscaleStoppedForWipe = false;
+    var tailscaleWiped = false;
 
     Future<bool> clearAuthDataForCurrentOwnership() async {
       final storage = ref.read(optimizedStorageServiceProvider);
@@ -5720,6 +5725,9 @@ class AuthStateManager extends _$AuthStateManager {
         _setIncompleteLogoutFenceInMemory(true);
 
         if (!fullAppDataClearPrepared) {
+          // Set first: a stop that fails still holds starts until resumed.
+          tailscaleStoppedForWipe = true;
+          await ref.read(tailscaleControllerProvider.notifier).stopForWipe();
           await beforeFullAppDataClear!.call();
           fullAppDataClearPrepared = true;
           await _waitForNewerAuthAttemptToSettle(
@@ -5742,13 +5750,23 @@ class AuthStateManager extends _$AuthStateManager {
             ? _authAttemptRevision
             : null;
         fullAppDataClearAttempted = true;
-        final cleared = await storage.clearAllIf(
-          canClear: () => !_newerCommittedSessionOwnsAuthData(
-            attemptRevision,
-            remotelyRevokedToken: revokedToken,
-          ),
-          preserveServerDetails: keepServerDetails,
-        );
+        var cleared = true;
+        try {
+          cleared = await storage.clearAllIf(
+            canClear: () => !_newerCommittedSessionOwnsAuthData(
+              attemptRevision,
+              remotelyRevokedToken: revokedToken,
+            ),
+            preserveServerDetails: keepServerDetails,
+          );
+        } finally {
+          // A wipe that failed partway may have removed the node's keys:
+          // Tailscale starts over off rather than on its cached copy.
+          if (cleared) {
+            tailscaleWiped = true;
+            ref.read(tailscaleControllerProvider.notifier).resetAfterWipe();
+          }
+        }
         if (!cleared) return false;
 
         await _waitForNewerAuthAttemptToSettle(
@@ -5845,6 +5863,13 @@ class AuthStateManager extends _$AuthStateManager {
         }
       }
     } finally {
+      if (tailscaleStoppedForWipe && !tailscaleWiped) {
+        unawaited(
+          ref
+              .read(tailscaleControllerProvider.notifier)
+              .resumeAfterSkippedWipe(),
+        );
+      }
       // A host with no browser surface has nothing to clear, so it is
       // trivially clean; only a real surface can fail to purge.
       var webViewDataCleared = !cookieJar.isSupported;

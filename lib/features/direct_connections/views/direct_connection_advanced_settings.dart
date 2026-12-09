@@ -166,6 +166,17 @@ final class _NativeAdvancedSettingsContent extends StatelessWidget {
         ],
         _NativeCustomHeadersGroup(form: form),
         const SizedBox(height: Spacing.md),
+        // Open WebUI keeps only its own fields for the connections it stores.
+        if (!form.mode.isOpenWebUi) ...[
+          InsetGroupedSection(
+            useNativeSurface: true,
+            child: TailscaleServerRoutingSelector(
+              value: form.tailscaleRouting,
+              onChanged: form.setTailscaleRouting,
+            ),
+          ),
+          const SizedBox(height: Spacing.md),
+        ],
         InsetGroupedList(
           useNativeSurface: true,
           footer:
@@ -332,6 +343,15 @@ final class _AdvancedSettingsContent extends StatelessWidget {
         if (!form.isOllama) ...[
           _AdvancedApiBehavior(form: form),
           const SizedBox(height: Spacing.xl),
+          Divider(height: BorderWidth.thin, color: theme.dividerColor),
+          const SizedBox(height: Spacing.lg),
+        ],
+        if (!form.mode.isOpenWebUi) ...[
+          TailscaleServerRoutingSelector(
+            value: form.tailscaleRouting,
+            onChanged: form.setTailscaleRouting,
+          ),
+          const SizedBox(height: Spacing.lg),
           Divider(height: BorderWidth.thin, color: theme.dividerColor),
           const SizedBox(height: Spacing.lg),
         ],

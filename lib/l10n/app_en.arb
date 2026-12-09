@@ -12261,5 +12261,189 @@
   "voiceCallPowerSaveBlocked": "Power saving mode may be blocking on-device speech recognition. Turn off Power saving or switch Speech to text to Server.",
   "@voiceCallPowerSaveBlocked": {
     "description": "Error shown when an Android voice call fails with on-device speech recognition while Power saving mode is active."
+  },
+  "tailscaleTitle": "Tailscale",
+  "@tailscaleTitle": {
+    "description": "Title for Conduit's inbuilt Tailscale settings and picker."
+  },
+  "tailscaleSubtitle": "Connect to private servers over your tailnet",
+  "@tailscaleSubtitle": {
+    "description": "Short description of inbuilt Tailscale."
+  },
+  "tailscaleEnableLabel": "Inbuilt Tailscale",
+  "@tailscaleEnableLabel": {
+    "description": "Toggle label to enable or disable inbuilt Tailscale."
+  },
+  "tailscaleEnableDescription": "Connect inside Conduit without the system Tailscale VPN app.",
+  "@tailscaleEnableDescription": {
+    "description": "Helper text explaining userspace embedded Tailscale."
+  },
+  "tailscaleStatusConnected": "Connected",
+  "@tailscaleStatusConnected": {
+    "description": "Tailscale status label when connected to a tailnet."
+  },
+  "tailscaleStatusConnecting": "Connecting...",
+  "@tailscaleStatusConnecting": {
+    "description": "Tailscale status label while starting or connecting."
+  },
+  "tailscaleStatusNeedsLogin": "Sign-in required",
+  "@tailscaleStatusNeedsLogin": {
+    "description": "Tailscale status label when interactive browser authentication is needed."
+  },
+  "tailscaleStatusDisabled": "Off",
+  "@tailscaleStatusDisabled": {
+    "description": "Tailscale status label when disabled."
+  },
+  "tailscaleStatusError": "Connection error",
+  "@tailscaleStatusError": {
+    "description": "Tailscale status label when an error occurred."
+  },
+  "tailscaleStatusUnavailable": "Unavailable in this build",
+  "@tailscaleStatusUnavailable": {
+    "description": "Tailscale status label when native tsnet library is not bundled."
+  },
+  "tailscaleUnavailableDescription": "The embedded Tailscale library is not included in this build.",
+  "@tailscaleUnavailableDescription": {
+    "description": "Explanation when native Tailscale runtime is unavailable."
+  },
+  "tailscaleSignInButton": "Sign in to Tailscale",
+  "@tailscaleSignInButton": {
+    "description": "Button label to open the Tailscale authentication URL in the browser."
+  },
+  "tailscaleCopySignInUrl": "Copy sign-in link",
+  "@tailscaleCopySignInUrl": {
+    "description": "Button label to copy the Tailscale login URL."
+  },
+  "tailscaleSignInUrlCopied": "Sign-in link copied",
+  "@tailscaleSignInUrlCopied": {
+    "description": "Toast message when the Tailscale login URL is copied."
+  },
+  "tailscaleSignOutButton": "Sign out & reset node",
+  "@tailscaleSignOutButton": {
+    "description": "Destructive button label to log out of Tailscale and wipe local node keys."
+  },
+  "tailscaleSignOutConfirmTitle": "Sign out of Tailscale?",
+  "@tailscaleSignOutConfirmTitle": {
+    "description": "Confirmation dialog title before signing out of Tailscale."
+  },
+  "tailscaleSignOutConfirmMessage": "This disconnects this device from your tailnet and removes its saved Tailscale keys.",
+  "@tailscaleSignOutConfirmMessage": {
+    "description": "Confirmation dialog body before signing out of Tailscale."
+  },
+  "tailscaleRoutingDescription": "Automatically routes *.ts.net, 100.64.0.0/10, and tailnet devices through Tailscale.",
+  "@tailscaleRoutingDescription": {
+    "description": "Explains which addresses inbuilt Tailscale carries; everything else connects directly."
+  },
+  "tailscaleAuthSectionTitle": "Node & Authentication",
+  "@tailscaleAuthSectionTitle": {
+    "description": "Section header for Tailscale auth key, hostname, and control server."
+  },
+  "tailscaleAuthKeyLabel": "Auth key (optional)",
+  "@tailscaleAuthKeyLabel": {
+    "description": "Label for optional Tailscale auth key input."
+  },
+  "tailscaleAuthKeyHint": "tskey-auth-...",
+  "@tailscaleAuthKeyHint": {
+    "description": "Placeholder hint for Tailscale auth key input."
+  },
+  "tailscaleAuthKeySaved": "Auth key saved in secure storage",
+  "@tailscaleAuthKeySaved": {
+    "description": "Indicator that a Tailscale auth key is stored securely."
+  },
+  "tailscaleClearAuthKey": "Clear auth key",
+  "@tailscaleClearAuthKey": {
+    "description": "Action label to remove a saved Tailscale auth key."
+  },
+  "tailscaleControlUrlLabel": "Control server URL (optional)",
+  "@tailscaleControlUrlLabel": {
+    "description": "Label for custom Headscale or coordination server URL."
+  },
+  "tailscaleControlUrlHint": "https://controlplane.tailscale.com",
+  "@tailscaleControlUrlHint": {
+    "description": "Placeholder hint for Tailscale control server URL."
+  },
+  "tailscaleControlUrlHelper": "Leave blank for Tailscale, or enter your Headscale server URL.",
+  "@tailscaleControlUrlHelper": {
+    "description": "Helper text for custom control server URL."
+  },
+  "tailscaleHostnameLabel": "Device name",
+  "@tailscaleHostnameLabel": {
+    "description": "Label for custom Tailscale device hostname."
+  },
+  "tailscaleHostnameHint": "conduit",
+  "@tailscaleHostnameHint": {
+    "description": "Placeholder hint for Tailscale device hostname."
+  },
+  "tailscaleSaveSettings": "Save settings",
+  "@tailscaleSaveSettings": {
+    "description": "Button label to persist Tailscale configuration changes."
+  },
+  "tailscaleSettingsSaved": "Tailscale settings saved",
+  "@tailscaleSettingsSaved": {
+    "description": "Confirmation message when Tailscale settings are saved."
+  },
+  "tailscaleDevicesSectionTitle": "Tailnet devices",
+  "@tailscaleDevicesSectionTitle": {
+    "description": "Section header for discovered devices on the user's tailnet."
+  },
+  "tailscaleDevicesEmpty": "No other devices found on your tailnet yet.",
+  "@tailscaleDevicesEmpty": {
+    "description": "Empty state message when no Tailscale peers are discovered."
+  },
+  "tailscaleDeviceOnline": "Online",
+  "@tailscaleDeviceOnline": {
+    "description": "Badge label indicating a Tailscale peer is online."
+  },
+  "tailscaleDeviceOffline": "Offline",
+  "@tailscaleDeviceOffline": {
+    "description": "Badge label indicating a Tailscale peer is offline."
+  },
+  "tailscalePickDevice": "Pick from Tailscale",
+  "@tailscalePickDevice": {
+    "description": "Button label to choose a Tailscale device as a server address."
+  },
+  "tailscalePickDeviceTitle": "Select Tailscale device",
+  "@tailscalePickDeviceTitle": {
+    "description": "Sheet or dialog title for picking a Tailscale peer."
+  },
+  "tailscaleNotConnectedPrompt": "Connect inbuilt Tailscale to browse devices on your tailnet.",
+  "@tailscaleNotConnectedPrompt": {
+    "description": "Message shown in the device picker when Tailscale is not connected."
+  },
+  "tailscaleConfigureButton": "Configure Tailscale",
+  "@tailscaleConfigureButton": {
+    "description": "Button label to open Tailscale settings."
+  },
+  "tailscaleServerRoutingLabel": "Tailscale routing",
+  "@tailscaleServerRoutingLabel": {
+    "description": "Per-server setting label for inbuilt Tailscale routing override."
+  },
+  "tailscaleServerRoutingAuto": "Automatic",
+  "@tailscaleServerRoutingAuto": {
+    "description": "Per-server Tailscale routing option: follow global routing mode."
+  },
+  "tailscaleServerRoutingAlways": "Always",
+  "@tailscaleServerRoutingAlways": {
+    "description": "Per-server Tailscale routing option: always route through Tailscale."
+  },
+  "tailscaleServerRoutingNever": "Direct only",
+  "@tailscaleServerRoutingNever": {
+    "description": "Per-server Tailscale routing option: never route through Tailscale."
+  },
+  "tailscaleTailnetLabel": "Tailnet",
+  "@tailscaleTailnetLabel": {
+    "description": "Label for the connected tailnet name."
+  },
+  "tailscaleIpLabel": "Tailscale IP",
+  "@tailscaleIpLabel": {
+    "description": "Label for the device's assigned Tailscale IP address."
+  },
+  "tailscaleAddressCopied": "Address copied",
+  "@tailscaleAddressCopied": {
+    "description": "Confirmation message when a peer address is copied."
+  },
+  "tailscalePrivacyNote": "When enabled, Conduit connects to Tailscale's control plane and DERP relays (or your custom Headscale server). Tailscale telemetry logging is disabled, and node keys stay in your device's secure storage.",
+  "@tailscalePrivacyNote": {
+    "description": "Opt-in privacy footer shown on the Tailscale settings screen explaining control plane / DERP relay connections, disabled telemetry, and secure key storage"
   }
 }

@@ -86,6 +86,7 @@ abstract class HermesConnectionDto with _$HermesConnectionDto {
     @Default('legacyToken') String desktopAuthKind,
     @Default('default') String desktopProfile,
     @Default(false) bool allowSelfSignedCertificates,
+    @Default('auto') String tailscaleRouting,
 
     /// The one Hermes is used through now.
     @Default(false) bool active,
@@ -161,6 +162,7 @@ abstract class HermesConnectionEdit with _$HermesConnectionEdit {
     String? apiKey,
     String? legacyToken,
     @Default(false) bool allowSelfSignedCertificates,
+    @Default('auto') String tailscaleRouting,
 
     /// The user agreed to send this connection's credentials unencrypted
     /// (asked when the daemon refuses with `hermes.plainHttpConsent`).

@@ -115,6 +115,7 @@ class NativeSheetRoutes {
   static const chats = 'chats';
   static const voice = 'voice';
   static const voiceProvider = 'voice-provider';
+  static const tailscale = 'tailscale';
   static const aiMemory = 'ai-memory';
   static const dataConnection = 'data-connection';
   static const hermes = 'hermes';

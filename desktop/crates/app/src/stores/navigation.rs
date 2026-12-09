@@ -201,6 +201,17 @@ pub enum NavigationEvent {
     Changed(Selection),
 }
 
+/// A chat or item was asked to open, whether or not it already shows (the
+/// palette, a link or a row choosing the chat on screen): the sidebar
+/// shows its history's list for it. Not a step of navigation; that is
+/// [`NavigationEvent::Changed`], which follows when it was not open.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenRequested {
+    pub selection: Selection,
+    /// It already showed: no [`NavigationEvent::Changed`] follows.
+    pub already_open: bool,
+}
+
 /// How many steps Back remembers.
 pub const HISTORY_LIMIT: usize = 64;
 
@@ -227,6 +238,7 @@ impl Default for NavigationStore {
 }
 
 impl EventEmitter<NavigationEvent> for NavigationStore {}
+impl EventEmitter<OpenRequested> for NavigationStore {}
 
 impl NavigationStore {
     pub fn new() -> Self {
@@ -391,6 +403,10 @@ impl NavigationStore {
     }
 
     fn set(&mut self, selection: Selection, cx: &mut Context<Self>) {
+        cx.emit(OpenRequested {
+            selection: selection.clone(),
+            already_open: self.selection == selection,
+        });
         if self.selection == selection {
             return;
         }

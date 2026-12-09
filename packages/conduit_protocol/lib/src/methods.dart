@@ -625,6 +625,31 @@ abstract final class ConduitMethods {
   static const String webSearchSet = 'webSearch.set';
 
   // ---------------------------------------------------------------------
+  // tailscale.* -- Conduit's embedded userspace Tailscale (`tsnet`) node.
+  // ---------------------------------------------------------------------
+
+  /// Current Tailscale configuration, status, and discovered peers.
+  static const String tailscaleGet = 'tailscale.get';
+
+  /// Updates persisted settings and restarts the node when needed.
+  static const String tailscaleConfigure = 'tailscale.configure';
+
+  /// Enables and starts the embedded Tailscale node.
+  static const String tailscaleConnect = 'tailscale.connect';
+
+  /// Stops and disables the embedded Tailscale node.
+  static const String tailscaleDisconnect = 'tailscale.disconnect';
+
+  /// Signs out of the tailnet and clears stored node identity/keys.
+  static const String tailscaleLogout = 'tailscale.logout';
+
+  /// Requests an immediate status and peer refresh from `tsnet`.
+  static const String tailscaleRefresh = 'tailscale.refresh';
+
+  /// Returns loopback proxy settings for an in-app WebView targeting a server.
+  static const String tailscaleWebviewProxy = 'tailscale.webviewProxy';
+
+  // ---------------------------------------------------------------------
   // turns.* -- sending and stopping generation.
   // ---------------------------------------------------------------------
 
@@ -1431,6 +1456,7 @@ abstract final class ConduitMethods {
   static const String directPrefix = 'direct.';
   static const String mcpPrefix = 'mcp.';
   static const String webSearchPrefix = 'webSearch.';
+  static const String tailscalePrefix = 'tailscale.';
   static const String hermesPrefix = 'hermes.';
 
   // hermes.*: the Hermes Agent connection, its sessions -- chats with

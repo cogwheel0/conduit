@@ -8,6 +8,7 @@
   "apiKey": "sk-demo",
   "legacyToken": "demo-token",
   "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "auto",
   "allowPlainHttp": true,
   "accessHeaders": [
     {

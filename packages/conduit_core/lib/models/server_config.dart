@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import '../features/tailscale/models/tailscale_models.dart';
 import 'backend_config.dart';
 import 'browser_sign_in_config.dart';
 
@@ -55,6 +56,10 @@ sealed class ServerConfig with _$ServerConfig {
 
     /// Optional passphrase for the selected mTLS private key.
     String? mtlsPrivateKeyPassword,
+
+    /// Per-server routing override for Conduit's inbuilt Tailscale.
+    @Default(ServerTailscaleRouting.auto)
+    ServerTailscaleRouting tailscaleRouting,
   }) = _ServerConfig;
 
   factory ServerConfig.fromJson(Map<String, dynamic> json) =>
@@ -72,9 +77,15 @@ extension ServerConfigTls on ServerConfig {
         privateKey.isNotEmpty;
   }
 
-  /// Whether the configuration requires a custom `dart:io` TLS client.
+  /// Whether this server overrides the global inbuilt Tailscale routing rule.
+  bool get hasTailscaleRoutingOverride =>
+      tailscaleRouting != ServerTailscaleRouting.auto;
+
+  /// Whether the configuration requires a custom `dart:io` TLS/transport client.
   bool get needsCustomTlsClient =>
-      allowSelfSignedCertificates || hasMutualTlsCredentials;
+      allowSelfSignedCertificates ||
+      hasMutualTlsCredentials ||
+      hasTailscaleRoutingOverride;
 
   /// Whether [other] reaches its server the same way: everything but the
   /// name and the bookkeeping of which account is active and when it last

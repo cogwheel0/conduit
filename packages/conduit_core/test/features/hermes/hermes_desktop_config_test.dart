@@ -54,6 +54,18 @@ void main() {
         'auth_flows': ['cookie', 'native_pkce'],
       }, hasAccessHeaders: false),
     ).equals(HermesDesktopAuthKind.nativePkce);
+    // Reached only through inbuilt Tailscale, which the system browser does
+    // not use: the dashboard's in-app window signs in instead.
+    check(
+      hermesRecommendedDesktopAuth(
+        const {
+          'auth_required': true,
+          'auth_flows': ['native_pkce'],
+        },
+        hasAccessHeaders: false,
+        systemBrowserUnreachable: true,
+      ),
+    ).equals(HermesDesktopAuthKind.dashboardCookie);
   });
 
   test('native token rotation preserves transport-bearing credentials', () {

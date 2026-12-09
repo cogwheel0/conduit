@@ -64,17 +64,7 @@ fn merged_search(
     hermes: &Option<Result<HermesSessionSearchResults, RpcError>>,
 ) -> Option<Result<ChatSearchResults, RpcError>> {
     let hits: Vec<ChatSearchHit> = match hermes {
-        Some(Ok(found)) if found.offered => found
-            .hits
-            .iter()
-            .map(|hit| ChatSearchHit {
-                chat_id: hit.chat_id.clone(),
-                title: hit.title.clone(),
-                snippet: hit.snippet.clone(),
-                updated_at_ms: hit.updated_at_ms.unwrap_or(0),
-                summary: None,
-            })
-            .collect(),
+        Some(Ok(found)) if found.offered => hermes_hits(found),
         _ => vec![],
     };
     match account.as_ref()? {
@@ -90,6 +80,38 @@ fn merged_search(
         Err(_) if hermes.is_none() => None,
         Err(e) => Some(Err(e.clone())),
     }
+}
+
+/// The Hermes sessions found, as chats to open (`local:hermes_<session>`).
+fn hermes_hits(found: &HermesSessionSearchResults) -> Vec<ChatSearchHit> {
+    found
+        .hits
+        .iter()
+        .map(|hit| ChatSearchHit {
+            chat_id: hit.chat_id.clone(),
+            title: hit.title.clone(),
+            snippet: hit.snippet.clone(),
+            updated_at_ms: hit.updated_at_ms.unwrap_or(0),
+            summary: None,
+        })
+        .collect()
+}
+
+/// One history's own part of a search, with Hermes beside the account
+/// ([`ChatListStore::side_search`]): each side says what is true of its
+/// own search, whatever the other's did.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SideSearch {
+    /// Its part has not answered yet.
+    Waiting,
+    /// Its part failed (for Hermes: also no search offered).
+    Failed,
+    /// Its hits; `complete` is false while the account's index is still
+    /// being built (Hermes's answer is whole).
+    Found {
+        hits: Vec<ChatSearchHit>,
+        complete: bool,
+    },
 }
 
 /// A chat's read as the app quits ([`ChatListStore::mark_left_on_quit`]).
@@ -665,6 +687,61 @@ impl ChatListStore {
         self.list
             .as_ref()
             .map(|l| with_folder_contents(l, &self.folder_contents))
+    }
+
+    /// The search's part for one history (`hermes`: Hermes's sessions,
+    /// else the account's chats), as that part answered.
+    pub fn side_search(&self, hermes: bool) -> SideSearch {
+        if hermes {
+            match &self.search_hermes {
+                None => SideSearch::Waiting,
+                Some(Ok(found)) if found.offered => SideSearch::Found {
+                    hits: hermes_hits(found),
+                    complete: true,
+                },
+                Some(_) => SideSearch::Failed,
+            }
+        } else {
+            match &self.search_account {
+                None => SideSearch::Waiting,
+                Some(Ok(results)) => SideSearch::Found {
+                    hits: results.hits.clone(),
+                    complete: results.complete,
+                },
+                Some(Err(_)) => SideSearch::Failed,
+            }
+        }
+    }
+
+    /// Every chat the list's rows are drawn from, as [`Self::merged`] puts
+    /// them together (the page, what open folders hold beyond it; archived
+    /// chats while they show), without copying the list: what the rows
+    /// mark, read where nothing is drawn (the history switcher's dot).
+    pub fn row_chats(&self) -> impl Iterator<Item = &ChatSummary> {
+        let list = self.list.as_ref();
+        let archived = list.is_some_and(|l| l.archived_visible);
+        // The page's copy of a chat wins over an open folder's, as in
+        // [`with_folder_contents`]: the folder adds the chats past the page.
+        let on_page: std::collections::HashSet<&str> = list
+            .iter()
+            .flat_map(|l| l.chats.iter().map(|c| c.id.as_str()))
+            .collect();
+        list.into_iter()
+            .flat_map(|l| l.chats.iter())
+            .chain(
+                self.folder_contents
+                    .iter()
+                    .flat_map(move |(folder, chats)| {
+                        let on_page = on_page.clone();
+                        chats.iter().filter(move |c| {
+                            !c.archived
+                                && !c.pinned
+                                && c.folder_id.as_deref() == Some(folder.as_str())
+                                && !on_page.contains(c.id.as_str())
+                        })
+                    }),
+            )
+            .filter(move |c| archived || !c.archived)
     }
 
     /// The list sorted into sections, as of `now`.

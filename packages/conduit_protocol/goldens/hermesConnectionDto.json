@@ -6,6 +6,7 @@
   "desktopAuthKind": "nativePkce",
   "desktopProfile": "writer",
   "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "auto",
   "active": true,
   "plainHttp": true,
   "hasApiKey": true,
