@@ -3649,6 +3649,16 @@ impl SidebarView {
         }
     }
 
+    /// Esc while the search field has focus: [`Self::escape_search`], and
+    /// the key goes no further (the app's Esc is Stop Generating, which
+    /// would otherwise take it first and stop a reply).
+    fn escape_search_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if gpui_kit::Focusable::focus_handle(self.search.read(cx), cx).is_focused(window) {
+            self.escape_search(window, cx);
+            cx.stop_propagation();
+        }
+    }
+
     /// Searches for `query`, as if typed in the search field.
     pub fn search_for(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.search
@@ -5959,32 +5969,20 @@ impl Render for SidebarView {
             ))
             .h_full()
             .flex_none()
-            // Esc in the search field (the field passes it on): clears it,
-            // then leaves it.
-            .on_action(
-                cx.listener(|this, _: &gpui_kit::component::input::Escape, window, cx| {
-                    // Only the search field's (a name field's Esc is the
-                    // capture handlers' below).
-                    if gpui_kit::Focusable::focus_handle(this.search.read(cx), cx)
-                        .is_focused(window)
-                    {
-                        this.escape_search(window, cx)
-                    } else {
-                        cx.propagate();
-                    }
-                }),
-            )
-            // Esc in a name field leaves it without saving. The app's Esc
-            // (Stop Generating) and the field would take the key first; the
-            // capture phase reaches the sidebar before either.
+            // Esc in a name field leaves it without saving; in the search
+            // field it clears the query, then leaves the field. The app's
+            // Esc (Stop Generating) and the field would take the key first;
+            // the capture phase reaches the sidebar before either.
             .capture_action(cx.listener(
                 |this, _: &gpui_kit::component::input::Escape, window, cx| {
-                    this.leave_name_field(window, cx)
+                    this.leave_name_field(window, cx);
+                    this.escape_search_field(window, cx)
                 },
             ))
             .capture_action(
                 cx.listener(|this, _: &crate::actions::StopGenerating, window, cx| {
-                    this.leave_name_field(window, cx)
+                    this.leave_name_field(window, cx);
+                    this.escape_search_field(window, cx)
                 }),
             )
             // Esc leaves a rename without saving, then selection mode.
@@ -6251,6 +6249,46 @@ mod selection_tests {
         });
         assert!(!stopped.get(), "Esc in the name field stopped a reply");
         assert!(daemon.calls::<methods::ChatsRename>().is_empty());
+    }
+
+    /// Esc in the search field clears the query, and in the empty field
+    /// leaves it for the message field. The window's own Esc, Stop
+    /// Generating, does not get the key first (and stop a reply).
+    #[gpui_kit::test]
+    fn esc_in_the_search_field_clears_it_and_stops_no_reply(cx: &mut TestAppContext) {
+        use crate::actions::StopGenerating;
+        let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        // Esc as the default keymap binds it, taken on the app as the chat
+        // pane takes it.
+        let stopped = Rc::new(std::cell::Cell::new(false));
+        let left = Rc::new(std::cell::Cell::new(false));
+        vcx.update(|_, cx| {
+            cx.bind_keys([gpui_kit::KeyBinding::new("escape", StopGenerating, None)]);
+            let stopped = stopped.clone();
+            cx.on_action(move |_: &StopGenerating, _| stopped.set(true));
+            let left = left.clone();
+            cx.on_action(move |_: &FocusComposer, _| left.set(true));
+        });
+        view.update_in(vcx, |s, window, cx| {
+            s.search_for("tide", window, cx);
+            s.focus_search(window, cx);
+        });
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("escape");
+        view.read_with(vcx, |s, cx| {
+            assert_eq!(s.search.read(cx).value().as_ref(), "", "the query stayed");
+        });
+        assert!(!stores.chat_list.read_with(vcx, |c, _| c.is_searching()));
+        assert!(!stopped.get(), "Esc in the search field stopped a reply");
+        assert!(!left.get(), "the first Esc left the field");
+        vcx.simulate_keystrokes("escape");
+        assert!(left.get(), "Esc in the empty field stayed in it");
+        assert!(
+            !stopped.get(),
+            "Esc in the empty search field stopped a reply"
+        );
     }
 
     /// The pinned models are the list's first section, Models, under its
