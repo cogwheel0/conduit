@@ -1245,6 +1245,9 @@ impl SidebarView {
         if self.pending_reveal_section
             && let Some(AreaItem::HermesSession(id)) = &self.pending_reveal_item
             && let Some(session) = self.stores.areas.read(cx).hermes_session(id).cloned()
+            // An archived one: once Show Archived can be ticked for its
+            // connection.
+            && (!session.archived || self.hermes_connection_id(cx).is_some())
         {
             self.pending_reveal_section = false;
             let this = cx.entity().downgrade();
@@ -1313,12 +1316,12 @@ impl SidebarView {
             .sections
             .update(cx, |s, cx| s.set_collapsed(area.id(), false, cx));
         // A Hermes session shows under its own section, open; one not
-        // listed yet opens it when it arrives.
+        // listed yet opens it when it arrives, and an archived one whose
+        // connection is not known yet, when that is.
         if let AreaItem::HermesSession(id) = &item {
-            match self.stores.areas.read(cx).hermes_session(id).cloned() {
-                Some(session) => self.open_hermes_section_of(&session, cx),
-                None => self.pending_reveal_section = true,
-            }
+            let session = self.stores.areas.read(cx).hermes_session(id).cloned();
+            self.pending_reveal_section =
+                !session.is_some_and(|session| self.open_hermes_section_of(&session, cx));
         }
         match self.rows.iter().position(|r| r.area_item() == Some(&item)) {
             Some(ix) => self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest),
@@ -2935,7 +2938,16 @@ impl SidebarView {
 
     /// Opens what holds Hermes session `session`'s row: Pinned, or its
     /// date under Conversations; Archived, ticked, for an archived one.
-    fn open_hermes_section_of(&mut self, session: &HermesSessionDto, cx: &mut Context<Self>) {
+    /// `false` when it cannot yet: Show Archived is kept per connection,
+    /// so an archived session waits for the connection in use to be known.
+    fn open_hermes_section_of(
+        &mut self,
+        session: &HermesSessionDto,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if session.archived && self.hermes_connection_id(cx).is_none() {
+            return false;
+        }
         let keys: Vec<String> = if session.archived {
             self.set_hermes_filter(HermesFilter::Archived, true, cx);
             vec![HermesGroup::Archived.key().into()]
@@ -2961,6 +2973,7 @@ impl SidebarView {
                 s.set_collapsed(key, false, cx);
             }
         });
+        true
     }
 
     /// Lists all of `area`, or its first few again.
@@ -7864,6 +7877,51 @@ mod selection_tests {
             !sessions_drawn(&view, vcx).contains(&"n1".to_string()),
             "its section opened again"
         );
+    }
+
+    /// An archived Hermes session opened before the connection in use is
+    /// known (Show Archived is kept per connection) waits: once the
+    /// connection is known, Show Archived is ticked for it and the row is
+    /// there.
+    #[gpui_kit::test]
+    fn an_archived_session_opened_before_its_connection_is_known_shows_once_it_is(
+        cx: &mut TestAppContext,
+    ) {
+        let (stores, view, vcx) = two_histories(cx);
+        stores.areas.update(vcx, |a, cx| {
+            a.adopt_hermes(
+                serde_json::from_value(serde_json::json!({
+                    "sessions": [
+                        {"id": "s1", "chatId": "local:hermes_s1", "title": "Ferry times"},
+                    ],
+                    "archived": [
+                        {"id": "a1", "chatId": "local:hermes_a1", "title": "Old crossing",
+                         "archived": true},
+                    ],
+                }))
+                .unwrap(),
+                cx,
+            )
+        });
+        stores.navigation.update(vcx, |n, cx| {
+            n.open_item(AreaItem::HermesSession("a1".into()), cx)
+        });
+        vcx.run_until_parked();
+        assert!(!sessions_drawn(&view, vcx).contains(&"a1".to_string()));
+        // The connections list answers, as it does after a launch.
+        stores.hermes_admin.update(vcx, |a, cx| {
+            a.adopt_connections(
+                serde_json::from_value(serde_json::json!({
+                    "enabled": true, "activeId": "shed",
+                    "connections": [{"id": "shed", "name": "Shed"}],
+                }))
+                .unwrap(),
+                cx,
+            )
+        });
+        drawn(&view, vcx);
+        view.read_with(vcx, |s, cx| assert!(s.hermes_archived(cx)));
+        assert!(sessions_drawn(&view, vcx).contains(&"a1".to_string()));
     }
 
     /// Show Archived is kept per connection: until the one in use is known
