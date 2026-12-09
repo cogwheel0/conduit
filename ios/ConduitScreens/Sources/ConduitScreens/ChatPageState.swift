@@ -130,14 +130,16 @@ public enum TranscriptOverlay: Equatable, Sendable {
   /// The chat could not be read: Retry, or the standard page.
   case failed
 
-  public static func choose(status: TranscriptModel.Status, hasRows: Bool, landed: Bool) -> Self {
+  public static func choose(
+    status: TranscriptModel.Status, hasRows: Bool, landed: Bool, olderRemain: Bool = false
+  ) -> Self {
     // Whether the transcript shows decides it, not whether rows exist: live
     // rows can arrive before the first read, which may then fail.
     switch status {
     case .starting, .loading: landed ? .none : .loading
     case .newChat: .newChat
     case .failed: landed ? .none : .failed
-    case .ready: hasRows ? .none : .newChat
+    case .ready: hasRows || olderRemain ? .none : .newChat
     }
   }
 }

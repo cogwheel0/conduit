@@ -85,7 +85,11 @@
     }
 
     /// The page has gone: no frame runs for it.
+    /// Set once the page stops: a late reply asks for no frames.
+    private var stopped = false
+
     func stop() {
+      stopped = true
       displayLink?.invalidate()
       displayLink = nil
       landingFallback?.cancel()
@@ -202,6 +206,13 @@
       guard let row = model.rows.first(where: { $0.id == id }) else { return }
       let old = rows[id]
       rows[id] = row
+      // A row showing a stored version is not live: it is not paced.
+      guard row.live else {
+        paces[id] = nil
+        if old != row { applyItems() }
+        runFrames()
+        return
+      }
       if paces[id] == nil { paces[id] = LivePace(row: row, now: CACurrentMediaTime()) }
       paces[id]?.wake()
       if LivePace.needsRebuild(old: old, new: row, pace: paces[id]) {
@@ -219,7 +230,7 @@
     private func runFrames() {
       // A paused answer whose shown text has caught up asks for none until
       // its next frame or its end wakes it.
-      let needed = paces.values.contains { $0.wantsFrames }
+      let needed = !stopped && paces.values.contains { $0.wantsFrames }
       if needed, displayLink == nil {
         let link = CADisplayLink(target: FrameTarget { [weak self] in self?.tick($0) }, selector: #selector(FrameTarget.frame(_:)))
         link.add(to: .main, forMode: .common)
@@ -282,7 +293,7 @@
     /// Once the chat's rows are in, the list goes to its end in the same
     /// pass and shows; a second later it shows wherever it is.
     private func land() {
-      guard !landed, model.status == .ready, !model.rows.isEmpty else { return }
+      guard !landed, model.status == .ready, !model.rows.isEmpty || model.olderRemain else { return }
       if landingFallback == nil {
         let fallback = DispatchWorkItem { [weak self] in self?.reveal() }
         landingFallback = fallback
@@ -420,7 +431,9 @@
       var text: String?
       var retry = false
       var aside = false
-      switch TranscriptOverlay.choose(status: model.status, hasRows: !model.rows.isEmpty, landed: landed) {
+      switch TranscriptOverlay.choose(
+        status: model.status, hasRows: !model.rows.isEmpty, landed: landed, olderRemain: model.olderRemain)
+      {
       case .loading:
         spinning = true
       case .newChat:
@@ -623,11 +636,24 @@
     /// opens only by the app's rule (`kAllowedExternalLinkSchemes`).
     private func openLink(_ url: URL, row: String) -> Bool {
       if url.scheme == "conduit-cite" {
-        guard let sources = rows[row]?.sources,
-          let index = TranscriptRules.citedSource(url, sources: sources.count),
-          let address = sources[index].url, let target = URL(string: address)
-        else { return false }
-        return openAllowed(target)
+        // A grouped citation names several: one opens, several are offered.
+        guard let sources = rows[row]?.sources else { return false }
+        let cited = TranscriptRules.citedSources(url, sources: sources.count).compactMap {
+          index -> (label: String, url: URL)? in
+          sources[index].url.flatMap(URL.init(string:)).map { (sources[index].label, $0) }
+        }
+        if cited.count == 1 { return openAllowed(cited[0].url) }
+        guard cited.count > 1, presentedViewController == nil else { return false }
+        let menu = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
+        for source in cited {
+          menu.addAction(UIAlertAction(title: source.label, style: .default) { [weak self] _ in
+            self?.openAllowed(source.url)
+          })
+        }
+        menu.addAction(UIAlertAction(title: strings.cancel, style: .cancel))
+        menu.popoverPresentationController?.sourceView = view
+        present(menu, animated: true)
+        return true
       }
       return openAllowed(url)
     }

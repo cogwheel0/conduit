@@ -120,5 +120,9 @@ final class ChatPagePanGateTests: XCTestCase {
     XCTAssertEqual(overlay(.ready, rows: false, landed: false), .newChat)
     XCTAssertEqual(overlay(.ready, rows: true, landed: false), .none)
     XCTAssertEqual(overlay(.newChat, rows: false, landed: false), .newChat)
+    // Its newest page holds nothing drawn, older pages remain: "Show
+    // earlier" is the content.
+    XCTAssertEqual(
+      TranscriptOverlay.choose(status: .ready, hasRows: false, landed: false, olderRemain: true), .none)
   }
 }

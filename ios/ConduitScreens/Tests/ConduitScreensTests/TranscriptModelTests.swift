@@ -412,6 +412,22 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertFalse(model.loadingOlder)
   }
 
+  // MARK: Review round 7
+
+  func testAFrameForAnAnswerShowingAnOlderVersionLeavesItsRowStill() async {
+    var answer = Self.versioned()
+    answer.streaming = true
+    let model = await started("chat-tide", [Self.question("q1", "Low?"), answer])
+    started("chat-tide", "a1")
+    append("chat-tide", "a1", 0, "Third")
+    await settle()
+    model.showVersion(of: "a1", step: -1)
+    append("chat-tide", "a1", 5, " live try.")
+    await settle()
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Second try.")])
+    XCTAssertFalse(model.rows[1].live, "a stored version is not drawn as it grows")
+  }
+
   // MARK: Review round 5
 
   func testShowEarlierLoadingInOneChatIsNotAnothersAndDoesNotEndIt() async {
@@ -465,6 +481,9 @@ final class TranscriptModelTests: XCTestCase {
     host.release(Methods.ChatsLoadOlder.self)
     _ = await older.result
     XCTAssertEqual(model.rows.map(\.id), ["q2", "a2"], "the newer read stands")
+    // And the chat is read again, for the window the reset meant.
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 3)
   }
 
   func testAModelsChangeDuringALookupLeavesTheChatToBeAskedAgain() async {

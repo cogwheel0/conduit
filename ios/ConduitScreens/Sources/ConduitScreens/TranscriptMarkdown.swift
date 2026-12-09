@@ -135,13 +135,13 @@ public enum TranscriptMarkdown {
     }
     for line in lines {
       let trimmed = line.drop { $0 == " " || $0 == "\t" }
-      if var open = formula {
-        open.lines.append(line)
-        formula = open
-        let fence = String(repeating: "$", count: open.dollars)
-        if trimmed.trimmingCharacters(in: .whitespaces).hasSuffix(fence) {
+      if formula != nil {
+        // In place: a copy would copy every line so far, each line.
+        formula!.lines.append(line)
+        let dollars = formula!.dollars
+        if trimmed.trimmingCharacters(in: .whitespaces).hasSuffix(String(repeating: "$", count: dollars)) {
           flushProse()
-          pieces.append((true, Self.formulaBody(open.lines.joined(separator: "\n"), dollars: open.dollars)))
+          pieces.append((true, Self.formulaBody(formula!.lines.joined(separator: "\n"), dollars: dollars)))
           formula = nil
         }
         continue

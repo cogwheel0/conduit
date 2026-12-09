@@ -165,4 +165,15 @@ final class TranscriptRulesTests: XCTestCase {
     XCTAssertNil(cited("conduit-cite:-9223372036854775808"), "model text: no arithmetic before the check")
     XCTAssertNil(cited("https://tides.invalid/1"))
   }
+
+  func testAGroupedCitationNamesEachOfItsSources() {
+    func cited(_ link: String, _ count: Int = 3) -> [Int] {
+      TranscriptRules.citedSources(URL(string: link)!, sources: count)
+    }
+    XCTAssertEqual(cited("conduit-cite:1,2"), [0, 1])
+    XCTAssertEqual(cited("conduit-cite:3"), [2])
+    XCTAssertEqual(cited("conduit-cite:2,2,1"), [1, 0], "once each")
+    XCTAssertEqual(cited("conduit-cite:1,-9223372036854775808,9"), [0], "out of range: left out")
+    XCTAssertEqual(cited("conduit-cite:,"), [])
+  }
 }

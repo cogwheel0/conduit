@@ -80,7 +80,10 @@ public enum TranscriptItems {
         }
       }
       if row.held { add("held", .held) }
-      if row.ownsBar && row.finished { add("bar", .bar(row.pager, sources: row.sources)) }
+      // No action row while the answer waits in the offline queue, as
+      // Flutter's footer (and the follow-ups) have it.
+      let queued = row.parts.contains { if case .aside(.queued) = $0 { true } else { false } }
+      if row.ownsBar && row.finished && !queued { add("bar", .bar(row.pager, sources: row.sources)) }
       if !row.followUps.isEmpty { add("f", .followUps(row.followUps)) }
     }
     return items

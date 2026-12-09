@@ -279,7 +279,10 @@ public final class TranscriptModel {
     if page.reset {
       // A newer read has the chat as it is now; this reset is older. The
       // next read sets the paging again.
-      guard readsApplied == readAt else { return }
+      guard readsApplied == readAt else {
+        read(.changed)
+        return
+      }
       stored = older
     } else {
       let have = Set(stored.map(\.id))
@@ -681,7 +684,8 @@ public final class TranscriptModel {
     let fresh = answerRow(
       id, shown: message.map { Shown($0, version: activeVersions[id]) }, live: answer)
     rows[index].parts = fresh.parts + (message.map(Self.asides) ?? [])
-    rows[index].live = true
+    // Showing one of its stored versions, the row is not live.
+    rows[index].live = fresh.live
     rows[index].finished = fresh.finished
     rows[index].text = fresh.text
     rows[index].sources = fresh.sources

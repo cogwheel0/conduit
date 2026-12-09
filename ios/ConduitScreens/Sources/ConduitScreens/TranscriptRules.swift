@@ -26,6 +26,22 @@ public enum TranscriptRules {
     return number - 1
   }
 
+  /// Every source a `conduit-cite:` link names, in order and once each: the
+  /// wire groups citations as `conduit-cite:1,2`.
+  public static func citedSources(_ url: URL, sources count: Int) -> [Int] {
+    guard url.scheme == "conduit-cite" else { return [] }
+    var seen = Set<Int>()
+    var indices: [Int] = []
+    for piece in url.absoluteString.dropFirst("conduit-cite:".count).split(separator: ",") {
+      // In range before any arithmetic: the numbers are model text.
+      guard let number = Int(piece.trimmingCharacters(in: .whitespaces)), number >= 1, number <= count,
+        seen.insert(number).inserted
+      else { continue }
+      indices.append(number - 1)
+    }
+    return indices
+  }
+
   // MARK: Model names
 
   /// The name an answer's header shows for `model`: in a Hermes bot chat
