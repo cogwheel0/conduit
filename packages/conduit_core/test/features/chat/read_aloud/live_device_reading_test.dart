@@ -425,6 +425,26 @@ void main() {
     check(readAloudTextOfMessages(messages, ['a1'], version: 0))
         .equals('Roughly three metres.');
     check(readAloudTextOfMessages(messages, ['a1'], version: 3)).equals('');
+    // The placeholders older streams left at an answer's start are not
+    // said, as the answer's footer reads its shown text.
+    final placeholders = [
+      ChatMessage(
+        id: 'a4',
+        role: 'assistant',
+        content: '[TYPING_INDICATOR]Calm water.',
+        timestamp: at,
+        versions: [
+          ChatMessageVersion(
+            id: 'v4',
+            content: '🔍 Searching the web...Rough water.',
+            timestamp: at,
+          ),
+        ],
+      ),
+    ];
+    check(readAloudTextOfMessages(placeholders, ['a4'])).equals('Calm water.');
+    check(readAloudTextOfMessages(placeholders, ['a4'], version: 0))
+        .equals('Rough water.');
     check(readAloudTextOfMessages(messages, ['gone'])).equals('');
     check(readAloudTextOfMessages(messages, const [])).equals('');
   });

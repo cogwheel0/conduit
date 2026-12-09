@@ -85,6 +85,94 @@ public enum ComposerRules {
   }
 }
 
+/// The question edited in the composer, one session at a time: each begin
+/// is a session of its own, so the answer to an edit sent from a session
+/// cancelled since leaves the next one alone.
+public struct ComposerEditing: Equatable, Sendable {
+  public struct Edit: Equatable, Sendable {
+    public var messageId: String
+    /// Its words when the edit began.
+    public var original: String
+    /// The model's conversation it began in.
+    public var conversation: Int
+    public var session: Int
+    public var sending = false
+  }
+
+  /// What became of an edit that was sent.
+  public enum Outcome: Equatable, Sendable {
+    /// Its session ended or another began: nothing on the page changes.
+    case stale
+    /// Accepted: the edit ends.
+    case accepted
+    /// Refused: the edit stays open with its words.
+    case refused
+  }
+
+  public private(set) var current: Edit?
+  private var sessions = 0
+
+  public init() {}
+
+  public var state: ComposerRules.EditState? {
+    current.map { $0.sending ? .sending : .typing }
+  }
+
+  public mutating func begin(_ messageId: String, original: String, conversation: Int) {
+    sessions += 1
+    current = Edit(messageId: messageId, original: original, conversation: conversation, session: sessions)
+  }
+
+  public mutating func end() { current = nil }
+
+  /// Marks the edit sent: the session its answer is matched by; nil when no
+  /// edit is open or one is already on its way.
+  public mutating func send() -> Int? {
+    guard let edit = current, !edit.sending else { return nil }
+    current?.sending = true
+    return edit.session
+  }
+
+  public mutating func answered(_ session: Int, accepted: Bool) -> Outcome {
+    guard let edit = current, edit.session == session, edit.sending else { return .stale }
+    if accepted {
+      current = nil
+      return .accepted
+    }
+    current?.sending = false
+    return .refused
+  }
+}
+
+/// What the page logs of a refused action: only fixed text, so nothing a
+/// server or a model wrote reaches the device's log. The action is the
+/// page's own word; the code is one of the protocol's error codes (one this
+/// build does not know is `other`); the reason is one of the services' own
+/// words (any other is `other`); a refusal that is not the services' is
+/// named by its Swift type. The services' `debugMessage` can carry a
+/// backend's own text and is never logged.
+public enum RefusalLog {
+  /// The `reason` words the services refuse turns and messages with.
+  static let reasons: Set<String> = [
+    "account", "accountChanged", "appChat", "busy", "changed", "closed", "composerHolds", "deleting",
+    "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "saving", "stopped",
+    "superseded", "unavailable", "unsupported",
+  ]
+
+  public static func line(_ action: String, _ error: Error, answering: Bool, heldAside: Bool = false) -> String {
+    var words = ["\(action)-refused"]
+    if let refusal = error as? RpcError {
+      if case .other = refusal.code { words.append("code=other") } else { words.append("code=\(refusal.code)") }
+      let reason = refusal.args["reason"].map { reasons.contains($0) ? $0 : "other" } ?? "none"
+      words.append("reason=\(reason)")
+    } else {
+      words.append("code=none reason=none error=\(type(of: error))")
+    }
+    words.append("page-answering=\(answering) held-aside=\(heldAside)")
+    return words.joined(separator: " ")
+  }
+}
+
 /// Why a message sent from the page did not go.
 public enum NotSent: Equatable, Sendable {
   /// No model to send with.

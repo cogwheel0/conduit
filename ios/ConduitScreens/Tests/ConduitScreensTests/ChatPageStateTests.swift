@@ -393,6 +393,52 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertFalse(ComposerRules.takesTyping(editing: nil, composerHolds: false), "the draft is still being read")
   }
 
+  func testAnEditsAnswerEndsOnlyItsOwnSession() {
+    var edits = ComposerEditing()
+    edits.begin("q1", original: "Low?", conversation: 1)
+    let first = edits.send()!
+    XCTAssertNil(edits.send(), "one send at a time")
+    XCTAssertEqual(edits.state, .sending)
+    edits.end()
+    edits.begin("q1", original: "Low?", conversation: 1)
+    XCTAssertEqual(edits.answered(first, accepted: true), .stale, "a cancelled edit's answer leaves the new one")
+    XCTAssertEqual(edits.answered(first, accepted: false), .stale)
+    XCTAssertEqual(edits.state, .typing)
+    let second = edits.send()!
+    XCTAssertEqual(edits.answered(second, accepted: false), .refused)
+    XCTAssertEqual(edits.current?.messageId, "q1", "a refused edit stays open with its words")
+    XCTAssertEqual(edits.state, .typing)
+    let third = edits.send()!
+    XCTAssertEqual(edits.answered(third, accepted: true), .accepted)
+    XCTAssertNil(edits.current)
+  }
+
+  func testARefusedEditIsSaidWithoutLeavingForTheStandardPage() {
+    let english = ConduitStrings(languageTag: "en", preferredLanguages: [])
+    let words = TranscriptWords(english)
+    XCTAssertEqual(words.editRefusal(.composerHolds), english.nativeChatPageNotSent, "said, and the edit stays")
+    XCTAssertEqual(words.editRefusal(.notReady), english.nativeChatPageNotSent)
+    XCTAssertEqual(words.editRefusal(.replyRunning), english.chatDataControlsResponseRunning)
+    XCTAssertNil(words.editRefusal(.chatClosed))
+    XCTAssertNil(words.editRefusal(.stopped))
+  }
+
+  func testARefusalIsLoggedByItsFixedWordsOnly() {
+    let gateway = RpcError(
+      code: .conflict, args: ["reason": "generating", "detail": "gull.example said no"],
+      debugMessage: "Hermes gateway at gull.example: the tide run is busy")
+    XCTAssertEqual(
+      RefusalLog.line("edit", gateway, answering: true),
+      "edit-refused code=resource.conflict reason=generating page-answering=true held-aside=false")
+    XCTAssertEqual(
+      RefusalLog.line("send", RpcError(code: .other("gull.custom"), args: ["reason": "Ask the tide desk"]), answering: false),
+      "send-refused code=other reason=other page-answering=false held-aside=false",
+      "a code or a reason this build does not know is not repeated")
+    XCTAssertEqual(
+      RefusalLog.line("delete", DeleteTargetChanged(), answering: false, heldAside: true),
+      "delete-refused code=none reason=none error=DeleteTargetChanged page-answering=false held-aside=true")
+  }
+
   func testWhatPlaysAlwaysHasAStopOverTheComposer() {
     XCTAssertTrue(ReadingStop.showsOverComposer(.speaking), "the answer's own Stop may be gone or scrolled away")
     XCTAssertTrue(ReadingStop.showsOverComposer(.preparing))

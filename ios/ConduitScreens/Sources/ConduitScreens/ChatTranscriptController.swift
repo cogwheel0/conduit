@@ -769,13 +769,15 @@
     }
 
     /// Delete, once the person confirms what goes: a question with its
-    /// answers, a response whole.
+    /// answers, a response whole. What is deleted is what was counted; if
+    /// that changed while the confirmation was up, the page asks again.
     private func delete(_ rowId: String) {
       let conversation = model.conversation
       Task { [weak self] in
         guard let self else { return }
         do {
-          let count = try await self.model.deleteCount(of: rowId)
+          let target = try self.model.deleteTarget(of: rowId)
+          let count = try await self.model.deleteCount(target)
           guard self.model.conversation == conversation, count > 0, self.presentedViewController == nil
           else { return }
           let alert = UIAlertController(
@@ -783,7 +785,7 @@
             preferredStyle: .alert)
           alert.addAction(
             UIAlertAction(title: self.strings.delete, style: .destructive) { [weak self] _ in
-              self?.confirmedDelete(rowId, conversation: conversation)
+              self?.confirmedDelete(target, of: rowId, conversation: conversation)
             })
           alert.addAction(UIAlertAction(title: self.strings.cancel, style: .cancel))
           self.present(alert, animated: true)
@@ -793,10 +795,13 @@
       }
     }
 
-    private func confirmedDelete(_ rowId: String, conversation: Int) {
+    private func confirmedDelete(_ target: DeleteMessages, of rowId: String, conversation: Int) {
       Task { [weak self] in
         do {
-          try await self?.model.delete(rowId)
+          try await self?.model.delete(target, of: rowId)
+        } catch is DeleteTargetChanged {
+          guard let self, self.model.conversation == conversation else { return }
+          self.delete(rowId)
         } catch {
           self?.refused("delete", error, conversation: conversation)
         }
@@ -1122,15 +1127,14 @@
     }
   }
 
-  /// What the page logs of a refusal: codes and reasons, never the words.
+  /// Where the page logs a refusal (`RefusalLog`: fixed words only).
   enum PageLog {
     static let log = Logger(subsystem: "app.cogwheel.conduit", category: "native-chat-page")
 
     static func refused(_ action: String, _ error: Error, answering: Bool, heldAside: Bool = false) {
-      let refusal = (error as? RpcError) ?? (error as? RefusalHeldAside)?.refusal as? RpcError
-      log.notice(
-        "\(action, privacy: .public)-refused code=\(refusal.map { String(describing: $0.code) } ?? "none", privacy: .public) reason=\(refusal?.args["reason"] ?? "none", privacy: .public) detail=\(refusal?.debugMessage ?? String(describing: type(of: error)), privacy: .public) page-answering=\(answering, privacy: .public) held-aside=\(heldAside, privacy: .public)"
-      )
+      let unwrapped = (error as? RefusalHeldAside)?.refusal ?? error
+      // Fixed words only (`RefusalLog`): public.
+      log.notice("\(RefusalLog.line(action, unwrapped, answering: answering, heldAside: heldAside), privacy: .public)")
     }
   }
 

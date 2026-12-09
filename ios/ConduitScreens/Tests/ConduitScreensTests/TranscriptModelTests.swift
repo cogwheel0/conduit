@@ -1105,10 +1105,11 @@ final class TranscriptModelTests: XCTestCase {
       ], "a grouped response in order; the version shown by its index")
     XCTAssertEqual(model.messageRef(of: "a3")?.messageIds, ["a3"])
 
-    let count = try await model.deleteCount(of: "a2")
+    let response = try model.deleteTarget(of: "a2")
+    let count = try await model.deleteCount(response)
     XCTAssertEqual(count, 2)
-    try await model.delete("a2")
-    try await model.delete("q2")
+    try await model.delete(response, of: "a2")
+    try await model.delete(model.deleteTarget(of: "q2"), of: "q2")
     XCTAssertEqual(
       host.params(Methods.MessagesDelete.self),
       [
@@ -1121,6 +1122,38 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(
       host.params(Methods.TurnsEdit.self), [EditTurn(chatId: "chat-tide", messageId: "q2", text: "Higher?")],
       "no model and no switches: the app's stand")
+  }
+
+  func testADeleteTakesWhatWasConfirmedOrAsksAgain() async throws {
+    let model = await started("chat-tide", [Self.question("q1", "Low?"), Self.answer("a2", "Dusk.")])
+    let confirmed = try model.deleteTarget(of: "a2")
+    XCTAssertEqual(confirmed.messageIds, ["a2"])
+    // An earlier answer of the same response arrives while the person reads
+    // the confirmation: the response is two messages now.
+    host.answer(
+      Methods.ChatsGet.self,
+      Self.chat("chat-tide", [Self.question("q1", "Low?"), Self.answer("a1", "Noon."), Self.answer("a2", "Dusk.")]))
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    await settle()
+    XCTAssertEqual(model.rows.last?.group, ["a1", "a2"])
+    do {
+      try await model.delete(confirmed, of: "a2")
+      XCTFail("deleted more than was confirmed")
+    } catch is DeleteTargetChanged {}
+    XCTAssertEqual(host.params(Methods.MessagesDelete.self), [], "nothing deleted: the page asks again")
+  }
+
+  func testReadAloudIsOfferedForAResponseWhoseTextIsOnAnEarlierRow() async {
+    let model = await started(
+      "chat-tide",
+      [
+        Self.question("q1", "Low?"), Self.answer("a1", "Noon."),
+        Self.answer("a2", "", blocks: [MessageBlockDto(kind: .reasoning, body: "Read the tide chart.")]),
+      ])
+    XCTAssertEqual(model.rows.last?.group, ["a1", "a2"])
+    XCTAssertTrue(
+      (model.rows.last!.bar.inline + model.rows.last!.bar.more).contains { $0.action == .tts },
+      "the response reads as one, as Copy takes it")
   }
 
   func testTheBarAndTheMenuFollowTheCoresRulesForTheChat() async {

@@ -1,6 +1,10 @@
 import ConduitProtocol
 import Foundation
 
+/// What Delete on a row takes changed between its confirmation and the
+/// delete: nothing was deleted.
+public struct DeleteTargetChanged: Error, Equatable {}
+
 /// One row of the transcript: a question, or an answer.
 public struct TranscriptRow: Equatable, Sendable, Identifiable {
   public enum Kind: Equatable, Sendable { case question, answer }
@@ -432,24 +436,31 @@ public final class TranscriptModel {
   /// A question sent from this page before the app's transcript names it.
   static func isSent(_ rowId: String) -> Bool { rowId.hasPrefix("sent/") }
 
-  /// What Delete on the row `rowId` takes: a question with its answers, a
-  /// response whole, whichever version shows.
-  private func deleteRef(_ rowId: String, dryRun: Bool) throws -> DeleteMessages {
+  /// What Delete on the row `rowId` takes now: a question with its
+  /// answers, a response whole, whichever version shows.
+  public func deleteTarget(of rowId: String) throws -> DeleteMessages {
     guard let chatId, let row = rows.first(where: { $0.id == rowId }), !Self.isSent(rowId)
     else { throw RpcError(code: .notFound, debugMessage: "no message under that id") }
     let ids = row.kind == .answer && !row.group.isEmpty ? row.group : [rowId]
-    return DeleteMessages(chatId: chatId, messageIds: ids, dryRun: dryRun)
+    return DeleteMessages(chatId: chatId, messageIds: ids)
   }
 
-  /// How many messages Delete on `rowId` removes, for its confirmation.
-  public func deleteCount(of rowId: String) async throws -> Int {
-    try await client.call(Methods.MessagesDelete.self, deleteRef(rowId, dryRun: true)).count
+  /// How many messages deleting `target` removes, for its confirmation.
+  public func deleteCount(_ target: DeleteMessages) async throws -> Int {
+    var dryRun = target
+    dryRun.dryRun = true
+    return try await client.call(Methods.MessagesDelete.self, dryRun).count
   }
 
-  /// Deletes what Delete on `rowId` takes. The chat changes on the host,
-  /// which says so, and the rows follow.
-  public func delete(_ rowId: String) async throws {
-    _ = try await client.call(Methods.MessagesDelete.self, deleteRef(rowId, dryRun: false))
+  /// Deletes `target`, the one confirmed for the row `rowId`. When what
+  /// Delete on that row takes has changed since (an earlier answer joined
+  /// its response), nothing is deleted: `DeleteTargetChanged`, and the page
+  /// asks again. The chat changes on the host, which says so.
+  public func delete(_ target: DeleteMessages, of rowId: String) async throws {
+    var confirmed = target
+    confirmed.dryRun = false
+    guard (try? deleteTarget(of: rowId)) == confirmed else { throw DeleteTargetChanged() }
+    _ = try await client.call(Methods.MessagesDelete.self, confirmed)
   }
 
   /// Sends the question `messageId` again as `text`, as the app's own edit
@@ -1199,7 +1210,9 @@ public final class TranscriptModel {
             allowsRegenerate: RegenerateOffer.allows(chatRegenerates: regenerates, answerModel: model),
             deleteAvailable: messageFacts.deletes,
             hasError: row.parts.contains { if case .block(let b) = $0 { b.kind == .error } else { false } },
-            hasText: !row.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            // The response reads as one, as Copy takes it: its text may be
+            // on an earlier row than the one with the bar.
+            hasText: !shared.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             textLooksLikeError: TranscriptRules.contentLooksLikeError(row.text),
             ttsAvailable: messageFacts.readAloudUsable, ttsActiveHere: reading,
             ttsPlaying: reading && [.preparing, .speaking].contains(messageFacts.readAloud),

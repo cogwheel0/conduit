@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:riverpod/riverpod.dart';
 import 'package:clock/clock.dart';
 
+import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
+    show stripAssistantContentPlaceholders;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart'
     show joinGroupedResponseText;
 import 'package:conduit_core/models/backend_config.dart';
@@ -43,9 +45,10 @@ String readAloudTextOf(String raw) {
 
 /// What reading the answer [messageIds] names in [messages] aloud says, as
 /// an answer's footer reads it: the [version] shown in its place (an index
-/// into its versions), else one message's text or a grouped response's rows
-/// joined, through [readAloudTextOf]. Empty when a message or the version is
-/// not there.
+/// into its versions) or one message's text, without the placeholders older
+/// streams left at its start, else a grouped response's rows joined as they
+/// are stored, through [readAloudTextOf]. Empty when a message or the
+/// version is not there.
 String readAloudTextOfMessages(
   List<ChatMessage> messages,
   List<String> messageIds, {
@@ -59,11 +62,13 @@ String readAloudTextOfMessages(
     if (versions == null || version < 0 || version >= versions.length) {
       return '';
     }
-    return readAloudTextOf(versions[version].content);
+    return readAloudTextOf(
+      stripAssistantContentPlaceholders(versions[version].content),
+    );
   }
   return readAloudTextOf(
     named.length == 1
-        ? named.single!.content
+        ? stripAssistantContentPlaceholders(named.single!.content)
         : joinGroupedResponseText([
             for (final message in named) message!.content,
           ]),

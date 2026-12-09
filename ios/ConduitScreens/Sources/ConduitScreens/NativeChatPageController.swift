@@ -359,7 +359,8 @@
     /// The question edited in the composer, and its words when the edit
     /// began. The field is the edit's own meanwhile: nothing typed goes to
     /// Flutter's composer, whose draft comes back when the edit ends.
-    private var editingQuestion: (messageId: String, original: String, conversation: Int, sending: Bool)?
+    private var edits = ComposerEditing()
+    private var editingQuestion: ComposerEditing.Edit? { edits.current }
     private let composer = ChatComposerView()
     private let stack = UIStackView()
     private let titleButton = UIButton(type: .system)
@@ -622,7 +623,7 @@
         handOff?(.stepAside)
         return
       }
-      editingQuestion = (messageId, text, model.conversation, false)
+      edits.begin(messageId, original: text, conversation: model.conversation)
       composer.text = text
       showTyping()
       editingBar.isHidden = false
@@ -636,7 +637,12 @@
     /// Ends an edit without sending it: the draft comes back.
     func cancelEdit() {
       guard editingQuestion != nil else { return }
-      editingQuestion = nil
+      edits.end()
+      closeEdit()
+    }
+
+    /// The edit has ended (cancelled, or accepted): the draft comes back.
+    private func closeEdit() {
       editingBar.isHidden = true
       composer.text = draft.text
       showTyping()
@@ -651,7 +657,7 @@
     /// draft comes back.
     private func showTyping() {
       composer.takesTyping = ComposerRules.takesTyping(
-        editing: editingQuestion.map { $0.sending ? .sending : .typing }, composerHolds: draft.composerHolds)
+        editing: edits.state, composerHolds: draft.composerHolds)
     }
 
     /// Whether Send sends the edit: words that are not the question's own.
@@ -661,25 +667,24 @@
       return !words.isEmpty && words != ComposerRules.trimmed(editingQuestion.original)
     }
 
-    /// Sends the edited question again through the app's own edit. Refused,
-    /// the edit stays, and the refusal says why in a send's words.
+    /// Sends the edited question again through the app's own edit. Its
+    /// answer acts only on the session that sent it (`ComposerEditing`).
+    /// Refused, the edit stays open with its words, and the refusal says why.
     private func sendEdit() {
-      guard let model, let current = editingQuestion, editSendable else { return }
+      guard let model, let current = editingQuestion, editSendable, let session = edits.send() else { return }
       let words = ComposerRules.trimmed(composer.text)
-      editingQuestion?.sending = true
       showTyping()
       showButton()
       Task { [weak self] in
         do {
           try await model.edit(current.messageId, text: words)
-          guard let self, self.editingQuestion?.messageId == current.messageId else { return }
-          self.cancelEdit()
+          guard let self, self.edits.answered(session, accepted: true) == .accepted else { return }
+          self.closeEdit()
           self.transcript?.followEnd()
         } catch {
           guard let self else { return }
           PageLog.refused("edit", error, answering: self.answering)
-          guard self.editingQuestion?.messageId == current.messageId else { return }
-          self.editingQuestion?.sending = false
+          guard self.edits.answered(session, accepted: false) == .refused else { return }
           self.showTyping()
           self.showButton()
           self.editRefused(NotSent(error))
@@ -687,18 +692,13 @@
       }
     }
 
+    /// Says why an edit did not go; it stays open with its words, which the
+    /// standard page would not get (`TranscriptWords.editRefusal`).
     private func editRefused(_ reason: NotSent) {
-      guard reason != .chatClosed, reason != .stopped, presentedViewController == nil else { return }
-      let alert = UIAlertController(
-        title: nil, message: TranscriptWords(strings).refusal(reason), preferredStyle: .alert)
-      if reason == .notReady || reason == .composerHolds {
-        alert.message = strings.nativeChatPageNotSent
-        alert.addAction(
-          UIAlertAction(title: strings.nativeChatPageStepAside, style: .default) { [weak self] _ in
-            self?.cancelEdit()
-            self?.handOff?(.stepAside)
-          })
+      guard let message = TranscriptWords(strings).editRefusal(reason), presentedViewController == nil else {
+        return
       }
+      let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
       alert.addAction(UIAlertAction(title: strings.ok, style: .cancel))
       present(alert, animated: true)
     }
