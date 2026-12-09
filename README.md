@@ -88,8 +88,8 @@
 
 <p align="center">
   <img
-    src="https://github.com/user-attachments/assets/8531f859-a2c4-4e61-877e-9885d1413f4e"
-    alt="Conduit demo"
+    src="docs/screenshots/conduit-demo.gif"
+    alt="Conduit demo: a streamed answer about a photo, code and math in a reply, and the accounts list"
     width="360"
   />
 </p>
@@ -172,9 +172,13 @@ Each has a setup guide:
 
 ## Screenshots
 
-| Chat | Connect | Chats | Voice |
+| Ask about a photo | Replies | Connect | Chats |
 | --- | --- | --- | --- |
-| <img src="docs/screenshots/1.png" alt="Multimodal chat with an image attachment and streaming response" width="200" /> | <img src="docs/screenshots/2.png" alt="Choose a Conduit chat backend" width="200" /> | <img src="docs/screenshots/3.png" alt="Chat with rich replies and Ask Conduit input" width="200" /> | <img src="docs/screenshots/4.png" alt="Voice call mode listening with call controls" width="200" /> |
+| <img src="docs/screenshots/ask-photo.webp" alt="A photo of a desk in the prompt and a streamed answer about it" width="200" /> | <img src="docs/screenshots/chat-reply.webp" alt="A reply with headings and lists, streaming in" width="200" /> | <img src="docs/screenshots/connect.webp" alt="The welcome screen listing Open WebUI, LibreChat, Hermes Agent and Apple's models" width="200" /> | <img src="docs/screenshots/chat-list.webp" alt="The chat list with pinned chats, folders and recent chats" width="200" /> |
+
+| Notes | Voice | Hermes | Scheduled agents |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/notes.webp" alt="A note with headings and lists" width="200" /> | <img src="docs/screenshots/voice-settings.webp" alt="Voice settings: calls, speech to text and text to speech" width="200" /> | <img src="docs/screenshots/hermes-tab.webp" alt="The Hermes tab with bots, rooms and conversations" width="200" /> | <img src="docs/screenshots/hermes-schedules.webp" alt="Two scheduled Hermes agents with their next run times" width="200" /> |
 
 ## What you get
 
@@ -333,6 +337,14 @@ A native desktop app for macOS, Windows and Linux, built on the same core as
 the mobile app: Open WebUI, LibreChat, direct connections and Hermes, several
 accounts, `conduit://` links, Open with Conduit, and on the Mac Quick Ask
 (⌘⇧Space) and a menu-bar item.
+
+<p align="center">
+  <img
+    src="docs/screenshots/desktop.webp"
+    alt="Conduit Desktop's first screen: Open WebUI, LibreChat, Hermes Agent or a direct connection"
+    width="480"
+  />
+</p>
 
 Releases are tagged `desktop-v<version>` on
 [GitHub Releases](https://github.com/cogwheel0/conduit/releases).
