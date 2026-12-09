@@ -183,13 +183,20 @@ Future<PreferredBackend> _signOutOfLastAccount(
   _LastAccountStorage? storage,
   bool hermesUsable = false,
   PreferredBackend? preferred,
+  FutureOr<void> Function(ProviderContainer container)? duringSignOut,
 }) async {
   final accountStorage = storage ?? _LastAccountStorage();
-  final container = ProviderContainer(
+  late final ProviderContainer container;
+  container = ProviderContainer(
     overrides: [
       optimizedStorageServiceProvider.overrideWithValue(accountStorage),
       authStateManagerProvider.overrideWith(
-        () => _LastAccountAuth(accountStorage),
+        () => _LastAccountAuth(
+          accountStorage,
+          duringSignOut: duringSignOut == null
+              ? null
+              : () => duringSignOut(container),
+        ),
       ),
       hermesConfigProvider.overrideWith(
         hermesUsable ? _UsableHermes.new : _EmptyHermes.new,
@@ -591,7 +598,8 @@ void main() {
       ).equals(PreferredBackend.direct);
     });
 
-    test('Hermes takes over when no Direct profile is usable', () async {
+    test('Hermes takes over when no Direct profile is usable, before the '
+        'account goes', () async {
       final disabled = DirectConnectionProfile(
         id: 'profile',
         name: 'Provider',
@@ -599,10 +607,45 @@ void main() {
         baseUrl: 'https://provider.example/v1',
         enabled: false,
       );
+      // Routing reads again as soon as auth publishes the sign-out; Open
+      // WebUI still in charge then opens a sign-in for the account left.
+      PreferredBackend? whileSigningOut;
 
       check(
-        await _signOutOfLastAccount(() async => [disabled], hermesUsable: true),
+        await _signOutOfLastAccount(
+          () async => [disabled],
+          hermesUsable: true,
+          preferred: PreferredBackend.owui,
+          duringSignOut: (container) =>
+              whileSigningOut = container.read(preferredBackendProvider),
+        ),
       ).equals(PreferredBackend.hermes);
+      check(whileSigningOut).equals(PreferredBackend.hermes);
+    });
+
+    test('Open WebUI stays in charge when the account is not left', () async {
+      final storage = _LastAccountStorage();
+      final failed = _signOutOfLastAccount(
+        () async => const [],
+        hermesUsable: true,
+        preferred: PreferredBackend.owui,
+        duringSignOut: (_) => throw StateError('storage'),
+      );
+      await check(failed).throws<StateError>();
+      check(
+        PreferencesStore.getString(PreferenceKeys.preferredBackend),
+      ).equals(PreferredBackend.owui.name);
+
+      // A sign-in makes another account active while the server is asked.
+      check(
+        await _signOutOfLastAccount(
+          () async => const [],
+          storage: storage,
+          hermesUsable: true,
+          preferred: PreferredBackend.owui,
+          duringSignOut: (_) => storage.active = 'c',
+        ),
+      ).equals(PreferredBackend.owui);
     });
 
     test('with LibreChat in use, Open WebUI was parked, not left', () async {
