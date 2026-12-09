@@ -1892,6 +1892,8 @@
   "desktopHermesLiveOutput": "Živý výstup",
   "desktopHermesContextUsageMenu": "Kontext a využitie…",
   "desktopHermesNewRoomMenu": "Nová miestnosť…",
+  "desktopHermesListFilter": "Filter",
+  "desktopHermesShowArchived": "Zobraziť archivované",
   "desktopHermesRoomInfoMenu": "Informácie o miestnosti…",
   "desktopHermesDisbandRoomMenu": "Rozpustiť miestnosť…",
   "desktopHermesOpenBotChat": "Otvoriť chat s botom",

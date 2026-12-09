@@ -269,6 +269,9 @@ pub struct ChatListStore {
     folder_fetches: HashMap<String, Task<()>>,
     /// The models pinned in the picker, in its order.
     pub pinned_models: Vec<ModelSummary>,
+    /// The first Hermes agent the picker offers a new chat, from the same
+    /// list: Hermes's New Chat ("+") starts one with it.
+    pub hermes_agent: Option<String>,
     _pinned_models: Option<Task<()>>,
     /// The last pinned-models read failed (what shows is kept): it is read
     /// again when the network comes back.
@@ -314,6 +317,7 @@ impl ChatListStore {
             _search: None,
             folder_fetches: HashMap::new(),
             pinned_models: vec![],
+            hermes_agent: None,
             _pinned_models: None,
             pinned_failed: false,
             list_out: None,
@@ -350,6 +354,14 @@ impl ChatListStore {
                     }
                     match result {
                         Ok(list) => {
+                            // The core's prefix for its agents
+                            // (`kHermesModelIdPrefix`).
+                            s.hermes_agent = list
+                                .models
+                                .iter()
+                                .chain(&list.agents)
+                                .find(|m| m.id.starts_with("hermes:agent:"))
+                                .map(|m| m.id.clone());
                             let pinned = pinned_in_picker_order(list);
                             if pinned != s.pinned_models {
                                 s.pinned_models = pinned;
@@ -405,6 +417,7 @@ impl ChatListStore {
         self._fetch = None;
         self._search = None;
         self.pinned_models.clear();
+        self.hermes_agent = None;
         self._pinned_models = None;
         self.pinned_failed = false;
         self.list_out = None;
@@ -1876,9 +1889,11 @@ mod tests {
         let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
         let model =
             |id: &str, pinned: bool| serde_json::json!({"id": id, "name": id, "pinned": pinned});
-        // The picker lists heron's pin first; an agent is pinned too.
+        // The picker lists heron's pin first; an agent is pinned too, and
+        // a Hermes agent (unpinned) is offered.
         let list = serde_json::json!({"models": [
             model("kestrel", true), model("wren", false), model("heron", true),
+            model("hermes:agent:default", false),
         ], "agents": [model("agent:scout", true)],
            "featuredIds": ["heron", "agent:scout", "kestrel"]});
         daemon.on::<methods::ModelsList>(move |_| Ok(list.clone()));
@@ -1887,6 +1902,7 @@ mod tests {
         store.read_with(cx, |s, _| {
             let ids: Vec<&str> = s.pinned_models.iter().map(|m| m.id.as_str()).collect();
             assert_eq!(ids, ["heron", "agent:scout", "kestrel"]);
+            assert_eq!(s.hermes_agent.as_deref(), Some("hermes:agent:default"));
         });
         let held = daemon.hold::<methods::ModelsList>();
         store.update(cx, |s, cx| s.refresh_pinned_models(cx));
@@ -1894,7 +1910,10 @@ mod tests {
         store.update(cx, |s, cx| s.reset(cx));
         held.release();
         cx.run_until_parked();
-        store.read_with(cx, |s, _| assert!(s.pinned_models.is_empty()));
+        store.read_with(cx, |s, _| {
+            assert!(s.pinned_models.is_empty());
+            assert_eq!(s.hermes_agent, None, "another account's agent");
+        });
     }
 
     #[gpui_kit::test]

@@ -1892,6 +1892,8 @@
   "desktopHermesLiveOutput": "Live-uitvoer",
   "desktopHermesContextUsageMenu": "Context en gebruik…",
   "desktopHermesNewRoomMenu": "Nieuwe ruimte…",
+  "desktopHermesListFilter": "Filter",
+  "desktopHermesShowArchived": "Gearchiveerde tonen",
   "desktopHermesRoomInfoMenu": "Ruimte-info…",
   "desktopHermesDisbandRoomMenu": "Ruimte opheffen…",
   "desktopHermesOpenBotChat": "Botchat openen",

@@ -1892,6 +1892,8 @@
   "desktopHermesLiveOutput": "Output in tempo reale",
   "desktopHermesContextUsageMenu": "Contesto e utilizzo…",
   "desktopHermesNewRoomMenu": "Nuova stanza…",
+  "desktopHermesListFilter": "Filtra",
+  "desktopHermesShowArchived": "Mostra archiviate",
   "desktopHermesRoomInfoMenu": "Info stanza…",
   "desktopHermesDisbandRoomMenu": "Sciogli stanza…",
   "desktopHermesOpenBotChat": "Apri la chat del bot",

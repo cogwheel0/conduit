@@ -40,8 +40,6 @@ pub enum KeyRow {
     Item(AreaItem),
     /// An area's Show All (or Show Less) row.
     ShowAll(Area),
-    /// Hermes's Archived toggle.
-    HermesArchived,
     /// Hermes's connection switcher.
     HermesConnection,
     /// "N scheduled runs hidden": Return shows them, as its Show does.
@@ -64,7 +62,6 @@ impl KeyRow {
             SidebarItem::Model(model) => Some(Self::Model(model.id.clone())),
             SidebarItem::AreaRow(row) => Some(Self::Item(row.item.clone())),
             SidebarItem::ShowAll { area, .. } => Some(Self::ShowAll(*area)),
-            SidebarItem::HermesArchived { .. } => Some(Self::HermesArchived),
             SidebarItem::HermesConnection { .. } => Some(Self::HermesConnection),
             SidebarItem::HermesScheduledHidden { .. } => Some(Self::HermesScheduledHidden),
             SidebarItem::Header(_)
@@ -106,7 +103,6 @@ impl KeyRow {
             (Self::Model(id), SidebarItem::Model(model)) => model.id == *id,
             (Self::Item(i), SidebarItem::AreaRow(row)) => *i == row.item,
             (Self::ShowAll(a), SidebarItem::ShowAll { area, .. }) => a == area,
-            (Self::HermesArchived, SidebarItem::HermesArchived { .. }) => true,
             (Self::HermesConnection, SidebarItem::HermesConnection { .. }) => true,
             (Self::HermesScheduledHidden, SidebarItem::HermesScheduledHidden { .. }) => true,
             _ => false,
@@ -617,9 +613,9 @@ mod tests {
     fn the_arrows_stop_on_the_hidden_scheduled_runs_row() {
         let r = vec![
             SidebarItem::HermesScheduledHidden { count: 2 },
-            SidebarItem::HermesArchived {
+            SidebarItem::HermesConnection {
+                name: "Shed".into(),
                 count: 1,
-                visible: false,
             },
         ];
         assert_eq!(navigate(&r, None, ListKey::Down), ListMove::Cursor(0));
