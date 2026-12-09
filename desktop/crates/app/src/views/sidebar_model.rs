@@ -749,8 +749,9 @@ pub struct AreaLists<'a> {
     pub collapsed: Option<&'a BTreeSet<String>>,
     /// Show Archived is ticked in Hermes's filter menu.
     pub hermes_archived: bool,
-    /// Scheduled Agents and Hidden Chats lead Hermes's list (beside an
-    /// account; with Hermes alone they are top rows).
+    /// Hermes is beside an account: the connection row, Scheduled Agents
+    /// and Hidden Chats lead its list (with Hermes alone the footer's row
+    /// is the switcher and the two are top rows).
     pub hermes_links: bool,
 }
 
@@ -1065,8 +1066,10 @@ pub fn area_rows<Tz: TimeZone>(
     }
 }
 
-/// Hermes's list, shaped as Hermes Desktop's sidebar: the connection in use
-/// (its switcher); beside an account, Scheduled Agents and Hidden Chats;
+/// Hermes's list, shaped as Hermes Desktop's sidebar: beside an account,
+/// the connection in use (its switcher), Scheduled Agents and Hidden Chats
+/// (with Hermes alone the footer's row is the switcher and the two are top
+/// rows);
 /// Pinned; Conversations (the filter menu on its heading),
 /// every session under the dates the chats use; Archived, while Show
 /// Archived is ticked; then Bots and Rooms. Each heading closes, its rows
@@ -1079,8 +1082,10 @@ fn hermes_rows<Tz: TimeZone>(
     now: &DateTime<Tz>,
 ) -> Vec<SidebarItem> {
     let area = Area::Hermes;
+    // With Hermes alone the footer's row is the connection switcher.
     let mut out: Vec<SidebarItem> = lists
         .hermes_connection
+        .filter(|_| lists.hermes_links)
         .map(|(name, count)| SidebarItem::HermesConnection {
             name: name.to_string(),
             count,
@@ -2411,9 +2416,9 @@ mod tests {
             .collect()
     }
 
-    /// Hermes's list, shaped as Hermes Desktop's: the switcher; beside an
-    /// account, Scheduled Agents and Hidden Chats (with Hermes alone they
-    /// are top rows); Pinned; Conversations, every session under the
+    /// Hermes's list, shaped as Hermes Desktop's: beside an account, the
+    /// switcher, Scheduled Agents and Hidden Chats (with Hermes alone the
+    /// footer's row is the switcher and the two are top rows); Pinned; Conversations, every session under the
     /// chats' dates (no cap, no Show All); Archived while Show Archived is
     /// ticked; then Bots and Rooms.
     #[test]
@@ -2479,9 +2484,9 @@ mod tests {
         };
         let cases: Vec<(&str, AreaLists, Vec<String>)> = vec![
             (
-                "Hermes alone: the links are top rows",
+                "Hermes alone: the switcher is the footer's row, the links top rows",
                 base,
-                with(&["switcher", "<Pinned>", "pin"], &[]),
+                with(&["<Pinned>", "pin"], &[]),
             ),
             (
                 "beside an account: the links lead the list",
@@ -2509,7 +2514,7 @@ mod tests {
                     hermes: Some(&unpinned),
                     ..base
                 },
-                with(&["switcher"], &[]),
+                with(&[], &[]),
             ),
             (
                 "Show Archived: its own section after the conversations",
@@ -2517,7 +2522,7 @@ mod tests {
                     hermes_archived: true,
                     ..base
                 },
-                with(&["switcher", "<Pinned>", "pin"], &["[Archived]", "old"]),
+                with(&["<Pinned>", "pin"], &["[Archived]", "old"]),
             ),
             (
                 "bots and rooms after the conversations",
@@ -2527,7 +2532,7 @@ mod tests {
                     ..base
                 },
                 with(
-                    &["switcher", "<Pinned>", "pin"],
+                    &["<Pinned>", "pin"],
                     &[
                         "[Bots]",
                         "HermesBot(\"fern\")",
@@ -2568,7 +2573,6 @@ mod tests {
                 &now
             )),
             [
-                "switcher",
                 "<Pinned>",
                 "[Conversations]",
                 "<Today>",
@@ -2592,7 +2596,7 @@ mod tests {
                 false,
                 &now
             )),
-            ["switcher", "<Pinned>", "pin", "[Conversations closed]"]
+            ["<Pinned>", "pin", "[Conversations closed]"]
         );
     }
 

@@ -616,15 +616,25 @@ pub fn footer_account(stores: &Stores, cx: &App) -> Account {
                     .unwrap_or_default(),
             )
         }
-        Some(session::Backend::Hermes) => (
-            l10n.desktop_hermes_agent(),
-            Backend::Hermes,
-            session
-                .hermes
-                .as_ref()
-                .map(|h| privacy::host(&host_of(&h.base_url), cx))
-                .unwrap_or_default(),
-        ),
+        // Hermes alone: the row is the connection switcher, named for the
+        // connection in use (before the saved connections are read, as
+        // before: Hermes Agent over the host).
+        Some(session::Backend::Hermes) => match stores.hermes_admin.read(cx).active() {
+            Some(active) => (
+                active.name.clone(),
+                Backend::Hermes,
+                privacy::host(&host_of(&active.base_url), cx),
+            ),
+            None => (
+                l10n.desktop_hermes_agent(),
+                Backend::Hermes,
+                session
+                    .hermes
+                    .as_ref()
+                    .map(|h| privacy::host(&host_of(&h.base_url), cx))
+                    .unwrap_or_default(),
+            ),
+        },
         Some(session::Backend::Demo) => {
             (l10n.demo_mode_active(), Backend::OpenWebUi, String::new())
         }
@@ -8036,6 +8046,114 @@ mod selection_tests {
             );
         });
         assert!(sessions_drawn(&view, vcx).contains(&"a1".to_string()));
+    }
+
+    /// With Hermes alone the footer's row is the connection switcher: it
+    /// names the connection in use over its host and follows a switch; its
+    /// menu leads with the saved connections (the one in use ticked) and
+    /// Hermes Settings…, then the app's items; the list has no connection
+    /// row of its own.
+    #[gpui_kit::test]
+    fn with_hermes_alone_the_footers_row_is_the_connection_switcher(cx: &mut TestAppContext) {
+        use crate::views::account_menu::{self, HermesChoice};
+        let (stores, view, vcx) = bench(cx);
+        // No account: Hermes alone.
+        stores
+            .accounts
+            .update(vcx, |a, cx| a.adopt(list(vec![]), cx));
+        stores.session.update(vcx, |s, cx| {
+            s.hermes = Some(
+                serde_json::from_value(serde_json::json!({
+                    "enabled": true, "baseUrl": "http://shed.example.org:8470", "usable": true,
+                }))
+                .unwrap(),
+            );
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                hermes: true,
+                hermes_only: true,
+                ..Default::default()
+            });
+            s.preview_route(Some(crate::stores::session::Route::Main), cx)
+        });
+        stores.areas.update(vcx, |a, cx| {
+            a.adopt_hermes(
+                serde_json::from_value(serde_json::json!({"sessions": [
+                    {"id": "s1", "chatId": "local:hermes_s1", "title": "Ferry times"},
+                ]}))
+                .unwrap(),
+                cx,
+            )
+        });
+        let connections = |active: &str| {
+            serde_json::from_value::<conduit_protocol::HermesConnections>(serde_json::json!({
+                "enabled": true, "activeId": active,
+                "connections": [
+                    {"id": "shed", "name": "Shed gateway", "baseUrl": "http://shed.example.org:8470",
+                     "active": active == "shed"},
+                    {"id": "lab", "name": "Lab agent", "baseUrl": "https://lab.example.net",
+                     "active": active == "lab"},
+                ],
+            }))
+            .unwrap()
+        };
+        stores.hermes_admin.update(vcx, |a, cx| {
+            a.connections = Some(connections("shed"));
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let footer = vcx.update(|_, cx| footer_account(&stores, cx));
+        assert_eq!(footer.name.as_ref(), "Shed gateway");
+        assert!(
+            footer.server.contains("shed.example.org"),
+            "{}",
+            footer.server
+        );
+        let facts = vcx.update(|_, cx| account_menu::facts(&stores, cx));
+        assert_eq!(
+            facts.hermes_connections,
+            [
+                HermesChoice {
+                    id: "shed".into(),
+                    name: "Shed gateway".into(),
+                    active: true
+                },
+                HermesChoice {
+                    id: "lab".into(),
+                    name: "Lab agent".into(),
+                    active: false
+                },
+            ]
+        );
+        let rows = drawn(&view, vcx);
+        assert!(
+            !rows.iter().any(|r| r.starts_with("HermesConnection")),
+            "{rows:?}"
+        );
+        // Go › Hermes and ↓ into the list land on its first stop now: the
+        // Conversations heading (nothing is pinned).
+        view.read_with(vcx, |s, _| {
+            let first = crate::views::sidebar_keys::go_landing(&s.rows, Area::Hermes)
+                .and_then(|ix| KeyRow::of(&s.rows[ix]));
+            assert_eq!(first, Some(KeyRow::HermesGroup(HermesGroup::Conversations)));
+            assert_eq!(
+                crate::views::sidebar_keys::navigate(&s.rows, None, ListKey::Down),
+                crate::views::sidebar_keys::ListMove::Cursor(
+                    s.rows.iter().position(|r| KeyRow::of(r).is_some()).unwrap()
+                )
+            );
+        });
+        // Another connection in use: the row follows.
+        stores.hermes_admin.update(vcx, |a, cx| {
+            a.connections = Some(connections("lab"));
+            cx.notify();
+        });
+        let footer = vcx.update(|_, cx| footer_account(&stores, cx));
+        assert_eq!(footer.name.as_ref(), "Lab agent");
+        assert!(
+            footer.server.contains("lab.example.net"),
+            "{}",
+            footer.server
+        );
     }
 
     /// The top rows are shared: opening one's page (every note) from

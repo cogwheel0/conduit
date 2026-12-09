@@ -1,5 +1,6 @@
 //! The sidebar footer's account menu: Set Status…, the accounts on this
-//! device, Settings…, Admin Panel…, Keyboard Shortcuts and Sign Out…. Each
+//! device, Settings…, Admin Panel…, Keyboard Shortcuts and Sign Out…; with
+//! Hermes alone, the saved connections and Hermes Settings… first. Each
 //! item is the action the app menu or Settings already offers, under the
 //! same rule: the menu only gathers them in one place. It never shows or
 //! changes the status itself; Set Status… opens Settings › Profile.
@@ -24,8 +25,8 @@ pub enum MenuSetup {
     OpenWebUi,
     LibreChat,
     Direct,
-    /// Hermes alone. The connection switcher joins this menu's head in a
-    /// later change; today the menu holds what every setup has.
+    /// Hermes alone: the footer's row is the connection switcher, so the
+    /// saved connections and Hermes Settings… lead this menu.
     Hermes,
     /// No account (demo mode, or nothing set up yet).
     Other,
@@ -49,6 +50,18 @@ pub struct MenuFacts {
     pub admin_panel: bool,
     /// The account Sign Out… signs out of: the one in charge.
     pub sign_out: Option<String>,
+    /// Hermes alone: the saved connections, in Settings' order (none while
+    /// they are not read yet).
+    pub hermes_connections: Vec<HermesChoice>,
+}
+
+/// A saved Hermes connection as the menu lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HermesChoice {
+    pub id: String,
+    pub name: String,
+    /// The one in use.
+    pub active: bool,
 }
 
 /// A pick that acts on an account.
@@ -73,6 +86,10 @@ pub enum Command {
     Settings,
     AdminPanel,
     KeyboardShortcuts,
+    /// Hermes alone: another saved connection into use (the one in use
+    /// only carries the check, as the list's switcher has it).
+    HermesSwitch(String),
+    HermesSettings,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -85,6 +102,7 @@ pub enum Label {
     AdminPanel,
     KeyboardShortcuts,
     SignOut,
+    HermesSettings,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -116,6 +134,20 @@ pub fn entries(facts: &MenuFacts) -> Vec<Entry> {
             Label::SetStatus,
             Command::Pick(Pick::EditStatus),
         )]);
+    }
+    if facts.setup == MenuSetup::Hermes {
+        let mut group: Vec<Entry> = facts
+            .hermes_connections
+            .iter()
+            .map(|c| Entry::Item {
+                label: Label::Text(c.name.clone()),
+                command: Command::HermesSwitch(c.id.clone()),
+                checked: c.active,
+                disabled: false,
+            })
+            .collect();
+        group.push(item(Label::HermesSettings, Command::HermesSettings));
+        groups.push(group);
     }
     if accounts {
         let names = account_names(&facts.accounts);
@@ -219,6 +251,10 @@ pub fn action_for(command: &Command, drawn_for: &Option<String>) -> Box<dyn Acti
         Command::Settings => Box::new(OpenSettings),
         Command::AdminPanel => Box::new(OpenAdminPanel),
         Command::KeyboardShortcuts => Box::new(ShowShortcuts),
+        Command::HermesSwitch(id) => Box::new(crate::actions::HermesSwitchConnection {
+            connection_id: id.clone(),
+        }),
+        Command::HermesSettings => Box::new(crate::actions::OpenHermesSettings),
     }
 }
 
@@ -237,6 +273,7 @@ fn label_text(label: &Label, l: &L10n) -> SharedString {
         Label::AdminPanel => l.desktop_admin_panel_menu().into(),
         Label::KeyboardShortcuts => l.desktop_menu_keyboard_shortcuts().into(),
         Label::SignOut => l.desktop_sign_out_ellipsis().into(),
+        Label::HermesSettings => l.desktop_hermes_settings_ellipsis().into(),
     }
 }
 
@@ -359,6 +396,22 @@ pub fn facts(stores: &Stores, cx: &App) -> MenuFacts {
         busy: accounts.busy.is_some(),
         admin_panel: crate::menus::admin_panel_offered(stores, cx),
         sign_out,
+        hermes_connections: stores
+            .hermes_admin
+            .read(cx)
+            .connections
+            .as_ref()
+            .map(|list| {
+                list.connections
+                    .iter()
+                    .map(|c| HermesChoice {
+                        id: c.id.clone(),
+                        name: c.name.clone(),
+                        active: c.active,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }
 
@@ -443,6 +496,7 @@ mod tests {
             busy: false,
             admin_panel: false,
             sign_out: Some("a".into()),
+            hermes_connections: vec![],
         }
     }
 
@@ -539,9 +593,50 @@ mod tests {
             ]
         );
         // No account to show or leave.
-        for setup in [MenuSetup::Direct, MenuSetup::Hermes, MenuSetup::Other] {
+        for setup in [MenuSetup::Direct, MenuSetup::Other] {
             assert_eq!(shape(&facts_for(setup)), app, "{setup:?}");
         }
+        // Hermes alone: the footer's row is the connection switcher. Its
+        // saved connections (the one in use ticked) and Hermes Settings…
+        // lead the menu, then the app's items; one saved connection is
+        // listed too, so the app's items keep their place.
+        let connection = |id: &str, active: bool| HermesChoice {
+            id: id.into(),
+            name: id.to_uppercase(),
+            active,
+        };
+        let mut hermes = facts_for(MenuSetup::Hermes);
+        hermes.hermes_connections = vec![
+            connection("shed", true),
+            connection("lab", false),
+            connection("box", false),
+        ];
+        assert_eq!(
+            shape(&hermes),
+            [
+                "✓HermesSwitch(\"shed\")",
+                "HermesSwitch(\"lab\")",
+                "HermesSwitch(\"box\")",
+                "HermesSettings",
+                "—",
+                app[0],
+                app[1]
+            ]
+        );
+        hermes.hermes_connections.truncate(1);
+        assert_eq!(
+            shape(&hermes),
+            [
+                "✓HermesSwitch(\"shed\")",
+                "HermesSettings",
+                "—",
+                app[0],
+                app[1]
+            ]
+        );
+        // The connections not read yet: Hermes Settings… still leads.
+        hermes.hermes_connections.clear();
+        assert_eq!(shape(&hermes), ["HermesSettings", "—", app[0], app[1]]);
     }
 
     /// Accounts that share a name read with the detail Settings shows
