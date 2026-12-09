@@ -1085,8 +1085,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   }
 
   /// The plus, pressed for the native page once Flutter's page shows.
-  void _openAttachmentsForNativePage() =>
-      _afterUncovered(_openAttachmentsNow);
+  void _openAttachmentsForNativePage() => _afterUncovered(_openAttachmentsNow);
 
   void _openAttachmentsNow() {
     if (!mounted || _isDeactivated || !widget.enabled) return;

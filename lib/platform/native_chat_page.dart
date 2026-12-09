@@ -375,6 +375,8 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     _phase = _Phase.idle;
     _told = null;
     _sending = null;
+    // The next page shown counts its edits from the start.
+    _draftRevision = 0;
     covering.value = false;
     final more = _pendingMore;
     _pendingMore = null;

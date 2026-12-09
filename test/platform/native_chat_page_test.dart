@@ -25,6 +25,10 @@ void main() {
   late NativeChatPage page;
   late List<String> did;
 
+  /// The chat Flutter's composer holds a draft for: an edit for another is
+  /// not taken.
+  late String? composerChat;
+
   setUp(() {
     api = _MockPageApi();
     when(() => api.show(any())).thenAnswer((_) async => true);
@@ -32,11 +36,8 @@ void main() {
     when(() => api.dismiss(any())).thenAnswer((_) async {});
     page = NativeChatPage(api: api);
     did = [];
+    composerChat = 'chat-ebb';
   });
-
-  /// The chat Flutter's composer holds a draft for: an edit for another is
-  /// not taken.
-  String? composerChat = 'chat-ebb';
 
   NativeChatPageHandOffs handOffs({bool drags = true}) =>
       NativeChatPageHandOffs(
@@ -459,6 +460,33 @@ void main() {
               draftChatId: 'chat-flood',
               draftRevision: 4,
             ),
+          ),
+        ).called(1);
+      });
+    });
+
+    test('a page shown again counts its edits from the start', () {
+      fakeAsync((async) {
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        page.handOff(
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.draft,
+            chatId: 'chat-ebb',
+            text: 'Ebb',
+            revision: 7,
+          ),
+        );
+        async.flushMicrotasks();
+        page.choose(false);
+        async.flushMicrotasks();
+        page.gone();
+
+        page.choose(true);
+        async.flushMicrotasks();
+        verify(
+          () => api.show(
+            _state(chatId: 'chat-ebb', draft: 'Ebb', draftChatId: 'chat-ebb'),
           ),
         ).called(1);
       });

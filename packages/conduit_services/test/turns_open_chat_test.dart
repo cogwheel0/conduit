@@ -566,7 +566,7 @@ void main() {
         throwsA(
           isA<RpcError>()
               .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
-              .having((e) => e.args?['reason'], 'reason', 'composerHolds'),
+              .having((e) => e.args['reason'], 'reason', 'composerHolds'),
         ),
       );
 
