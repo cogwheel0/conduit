@@ -19,6 +19,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui_kit::AnimationExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, BoxShadow, ClickEvent, Div, ElementId, Entity, FontWeight, Hsla, MouseButton,
@@ -127,6 +128,11 @@ struct Round {
     /// Drawn in its own colours when unavailable (the empty send disc),
     /// not dimmed.
     keep_colours: bool,
+    /// Shrinks while held. A button that opens a menu does not: it shows
+    /// the pressed fill only, as AppKit's pull-downs.
+    scales: bool,
+    /// The face's debug name (tests).
+    face_selector: &'static str,
     on_click: Option<ClickHandler>,
 }
 
@@ -137,7 +143,12 @@ fn round(c: Round, window: &mut Window, cx: &mut App) -> Stateful<Div> {
     let t = cx.conduit().clone();
     let disabled = c.disabled || c.demo == Demo::Disabled;
     let (p, held) = press_progress(&c.id, c.demo, window, cx);
-    let s = press_scale(if disabled { 0. } else { p });
+    // Becoming disabled releases a press: its release listeners go with
+    // it, so a held flag kept now would draw it pressed once enabled.
+    if disabled && *held.read(cx) {
+        held.update(cx, |h, _| *h = false);
+    }
+    let s = press_scale(if disabled || !c.scales { 0. } else { p });
     let down = !disabled && (*held.read(cx) || c.demo == Demo::Pressed);
     let fill = if down {
         c.face.pressed
@@ -148,7 +159,7 @@ fn round(c: Round, window: &mut Window, cx: &mut App) -> Stateful<Div> {
     };
     let hover = c.face.hover;
     let face = div()
-        .debug_selector(|| "press-face".into())
+        .debug_selector(move || c.face_selector.into())
         .size(px(c.size * s))
         .flex_none()
         .rounded_full()
@@ -302,6 +313,8 @@ impl RenderOnce for GlassButton {
                 demo: self.demo,
                 disabled: self.disabled,
                 keep_colours: false,
+                scales: true,
+                face_selector: "press-face",
                 on_click: self.on_click,
             },
             window,
@@ -317,6 +330,9 @@ pub struct PairItem {
     pub label: SharedString,
     pub shortcut: Option<SharedString>,
     pub on_click: Option<ClickHandler>,
+    /// It opens a menu (the header's More): pressed, it shows the pressed
+    /// fill without shrinking.
+    pub opens_menu: bool,
 }
 
 impl PairItem {
@@ -327,6 +343,7 @@ impl PairItem {
             label: label.into(),
             shortcut: None,
             on_click: None,
+            opens_menu: false,
         }
     }
     pub fn shortcut(mut self, keys: Option<SharedString>) -> Self {
@@ -335,6 +352,11 @@ impl PairItem {
     }
     pub fn on_click(mut self, handler: ClickHandler) -> Self {
         self.on_click = Some(handler);
+        self
+    }
+    /// The button opens a menu.
+    pub fn opens_menu(mut self) -> Self {
+        self.opens_menu = true;
         self
     }
 }
@@ -395,6 +417,12 @@ impl RenderOnce for GlassPair {
                     demo: if i == 0 { self.demo } else { Demo::Live },
                     disabled: false,
                     keep_colours: false,
+                    scales: !item.opens_menu,
+                    face_selector: if item.opens_menu {
+                        "press-face-menu"
+                    } else {
+                        "press-face"
+                    },
                     on_click: item.on_click,
                 },
                 window,
@@ -510,6 +538,8 @@ impl RenderOnce for SendDisc {
                 demo: self.demo,
                 disabled: self.state == DiscState::Empty,
                 keep_colours: true,
+                scales: true,
+                face_selector: "press-face",
                 on_click: self.on_click,
             },
             window,
@@ -823,7 +853,7 @@ impl RenderOnce for CardRow {
         let main = div()
             .flex_1()
             .min_w_0()
-            .h_full()
+            .py(px(7.))
             .pr(px(12.))
             .flex()
             .items_center()
@@ -858,17 +888,18 @@ impl RenderOnce for CardRow {
             .when_some(self.sublabel.filter(|_| pressable), |d, s| {
                 d.aria_description(s)
             })
+            .debug_selector(|| "card-row".into())
             .relative()
             .w_full()
-            .h(px(height))
+            // SPEC's 40 (54 with a sub-label) is the least: a long
+            // explanation or translation wraps and the row grows with it.
+            .min_h(px(height))
             .flex()
-            .items_center()
             .when_some(forced, |d, bg| d.bg(bg))
             .when(disabled, |d| d.opacity(0.4))
             .child(
                 div()
                     .w(px(40.))
-                    .h_full()
                     .flex_none()
                     .flex()
                     .items_center()
@@ -951,6 +982,7 @@ pub fn status_dot(ok: bool, t: &ConduitTheme) -> Div {
 /// A connection's state (SPEC "Connection Row" status): the dot or a
 /// spinner, then the label at 12 (red when failed).
 pub fn status_line(status: Status, label: impl Into<SharedString>, cx: &App) -> Div {
+    let label: SharedString = label.into();
     let t = cx.conduit();
     let r = t.roles;
     div()
@@ -967,9 +999,38 @@ pub fn status_line(status: Status, label: impl Into<SharedString>, cx: &App) -> 
         .child(match status {
             Status::Connected => status_dot(true, t).into_any_element(),
             Status::Failed => status_dot(false, t).into_any_element(),
-            Status::Working => icon(IconName::LoaderCircle, 12., r.text_subtle).into_any_element(),
+            Status::Working => spinner(
+                SharedString::from(format!("status-spinner-{label}")),
+                12.,
+                r.text_subtle,
+                cx,
+            ),
         })
-        .child(label.into())
+        .child(label)
+}
+
+/// A spinner: the loader glyph turning once every 900 ms, as the chat's
+/// own; still under Reduce Motion.
+pub fn spinner(id: impl Into<ElementId>, size: f32, color: Hsla, cx: &App) -> AnyElement {
+    let glyph = icon(IconName::LoaderCircle, size, color);
+    if cx.reduce_motion() {
+        return div()
+            .debug_selector(|| "spinner-still".into())
+            .flex_none()
+            .child(glyph)
+            .into_any_element();
+    }
+    div()
+        .debug_selector(|| "spinner-turning".into())
+        .flex_none()
+        .child(glyph.with_animation(
+            id,
+            gpui_kit::Animation::new(std::time::Duration::from_millis(900)).repeat(),
+            |svg, delta| {
+                svg.with_transformation(Transformation::rotate(gpui_kit::percentage(delta)))
+            },
+        ))
+        .into_any_element()
 }
 
 /// A trailing action on a [`SectionHeading`] (new folder).
@@ -1118,7 +1179,17 @@ impl RenderOnce for SectionHeading {
                 d.child(
                     IconButton::new(a.id, a.icon, a.label)
                         .size(22., 15.)
-                        .on_click(a.on_click.unwrap_or_else(|| Rc::new(|_, _, _| {}))),
+                        // The action is its own: the heading under it does
+                        // not open or close as well.
+                        .on_click({
+                            let action = a.on_click;
+                            Rc::new(move |ev, window, cx| {
+                                cx.stop_propagation();
+                                if let Some(h) = &action {
+                                    h(ev, window, cx)
+                                }
+                            })
+                        }),
                 )
             })
             .when(self.demo == Demo::Focused, |d| {
