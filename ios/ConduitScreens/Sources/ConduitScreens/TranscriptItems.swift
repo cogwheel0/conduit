@@ -147,6 +147,24 @@ public struct LivePace: Equatable, Sendable {
     var count: Int
   }
 
+  /// The streaming cut, kept for the text and end it was found for: an
+  /// unchanged text is not scanned again each frame.
+  struct Cut: Equatable, Sendable {
+    var count: Int
+    var done: Bool
+    var target: Int
+  }
+  var cut: Cut?
+  /// Caught up with an answer that has paused: nothing to step until a new
+  /// frame or its end comes (`wake`).
+  var waiting = false
+
+  /// Whether the display link should step it.
+  var wantsFrames: Bool { !caughtUp && !waiting }
+
+  /// A new frame or its end came: step again.
+  mutating func wake() { waiting = false }
+
   init(row: TranscriptRow, now: Double) {
     pace = StreamPace([], target: 0, now: now)
     restart(row: row, now: now)
@@ -202,6 +220,8 @@ public struct LivePace: Equatable, Sendable {
     allKept = false
     advanceChunks(final: false)
     caughtUp = false
+    cut = nil
+    waiting = false
   }
 
   /// Moves on to `now`; the change to draw, if anything moved.
@@ -214,10 +234,18 @@ public struct LivePace: Equatable, Sendable {
     if text != lastText {
       lastText = text
       bytes = Array(text.utf8)
+      cut = nil
     }
-    let target = pace.target(bytes, done: done)
+    let target: Int
+    if let cut, cut.count == bytes.count, cut.done == done {
+      target = cut.target
+    } else {
+      target = pace.target(bytes, done: done)
+      cut = Cut(count: bytes.count, done: done, target: target)
+    }
     let next = pace.step(bytes, target: target, done: done, now: now)
     caughtUp = done && next >= bytes.count
+    waiting = !done && next >= target
     guard next != shown || (caughtUp && !allKept) else { return nil }
     shown = next
     let before = chunkStarts.count

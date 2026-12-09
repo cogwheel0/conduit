@@ -76,6 +76,28 @@ final class TranscriptItemsTests: XCTestCase {
     XCTAssertTrue(pace.caughtUp)
   }
 
+  /// An answer that pauses (here inside a long code block) once its shown
+  /// text has caught up asks for no frames until its text or its end
+  /// changes.
+  func testACaughtUpPausedAnswerAsksForNoFramesUntilItsTextChanges() {
+    let code = "```swift\n" + (0..<200).map { "let tide\($0) = \($0)\n" }.joined()
+    let live = row("a1", .answer, [.markdown(code)], live: true)
+    var pace = LivePace(row: live, now: 0)
+    var tick = 0
+    while pace.wantsFrames, tick < 2_000 {
+      tick += 1
+      _ = pace.step(row: live, done: false, now: Double(tick) / 60)
+    }
+    XCTAssertFalse(pace.wantsFrames, "caught up with a paused answer")
+    XCTAssertNil(pace.step(row: live, done: false, now: Double(tick + 1) / 60))
+    let grown = row("a1", .answer, [.markdown(code + "let ebb = 0\n")], live: true)
+    pace.wake()
+    XCTAssertTrue(pace.wantsFrames, "a new frame")
+    for more in 1...600 { _ = pace.step(row: grown, done: true, now: Double(tick + more) / 60) }
+    XCTAssertTrue(pace.caughtUp)
+    XCTAssertFalse(pace.wantsFrames)
+  }
+
   func testTheBarChangesWithThePagerAndTheSourcesItShows() {
     var shown = row("a1", .answer, [.markdown("Third try.")], bar: true)
     shown.pager = .init(position: 2, count: 3)

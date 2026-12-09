@@ -148,13 +148,16 @@ public enum TranscriptMarkdown {
       }
       let bytes = Array(line.utf8)
       let body = StreamMarkdown.trim(bytes, 0..<bytes.count)
+      // A fence marker indented four columns is code, opening or closing
+      // nothing (CommonMark).
+      let marker = Self.indentation(line) < 4
       if let (c, run) = fence {
         let n = StreamMarkdown.leading(bytes, body, c)
-        if n >= run && n == body.count { fence = nil }
+        if marker && n >= run && n == body.count { fence = nil }
         prose.append(line)
         continue
       }
-      if let first = body.first.map({ bytes[$0] }), first == UInt8(ascii: "`") || first == UInt8(ascii: "~"),
+      if marker, let first = body.first.map({ bytes[$0] }), first == UInt8(ascii: "`") || first == UInt8(ascii: "~"),
         case let run = StreamMarkdown.leading(bytes, body, first), run >= 3
       {
         fence = (first, run)

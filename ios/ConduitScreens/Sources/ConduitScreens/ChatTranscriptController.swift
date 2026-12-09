@@ -155,6 +155,7 @@
           // the pace never catches up and the display link never stops.
           paces[row.id]?.restart(row: row, now: CACurrentMediaTime())
         }
+        if row.live { paces[row.id]?.wake() }
       }
       for id in paces.keys where next[id]?.live != true { paces[id] = nil }
       rows = next
@@ -202,6 +203,7 @@
       let old = rows[id]
       rows[id] = row
       if paces[id] == nil { paces[id] = LivePace(row: row, now: CACurrentMediaTime()) }
+      paces[id]?.wake()
       if LivePace.needsRebuild(old: old, new: row, pace: paces[id]) {
         paces[id]?.restart(row: row, now: CACurrentMediaTime())
         applyItems()
@@ -215,7 +217,9 @@
     /// The display link runs only while a live answer's text has more to
     /// show.
     private func runFrames() {
-      let needed = paces.contains { id, pace in !pace.caughtUp || model.live[id]?.ended == false }
+      // A paused answer whose shown text has caught up asks for none until
+      // its next frame or its end wakes it.
+      let needed = paces.values.contains { $0.wantsFrames }
       if needed, displayLink == nil {
         let link = CADisplayLink(target: FrameTarget { [weak self] in self?.tick($0) }, selector: #selector(FrameTarget.frame(_:)))
         link.add(to: .main, forMode: .common)
@@ -514,15 +518,28 @@
         copy: { [weak self] in self?.copy(rowId) },
         share: { [weak self] view in self?.share(rowId, from: view) },
         selectText: { [weak self] in self?.selectText(rowId) },
-        version: { [weak self] step in self?.model.showVersion(of: rowId, step: step) },
+        version: { [weak self] step in
+          // Another version's blocks share the row's ids: none starts open.
+          self?.open = self?.open.filter { !$0.hasPrefix(rowId + "/") } ?? []
+          self?.model.showVersion(of: rowId, step: step)
+        },
         openSource: { [weak self] url in _ = self?.openAllowed(url) },
         previewImage: { [weak self] file in self?.preview(file) })
     }
 
     private func toggle(_ id: String) {
       if open.contains(id) { open.remove(id) } else { open.insert(id) }
+      // Opening a row moves what follows; a reader still at the end after
+      // it goes on following.
+      let wasFollowing = following
       following = false
-      applyItems()
+      applyItems { [weak self] in
+        guard let self, wasFollowing else { return }
+        self.collectionView.layoutIfNeeded()
+        if self.collectionView.contentOffset.y >= self.collectionView.bottomOffset - 40 {
+          self.following = true
+        }
+      }
     }
 
     /// The words Copy, Share and Select Text take: a question's as typed, an

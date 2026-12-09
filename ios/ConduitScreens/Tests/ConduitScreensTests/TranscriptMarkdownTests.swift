@@ -51,4 +51,13 @@ final class TranscriptMarkdownTests: XCTestCase {
     XCTAssertEqual(split("$$$ a $$ b $$$"), ["math: a $$ b"])
     XCTAssertEqual(split("$$\nh = 2\n$$"), ["math: h = 2"])
   }
+
+  func testAnIndentedFenceMarkerNeitherOpensNorClosesAFence() {
+    // Four columns of indentation make code: no fence opens there.
+    XCTAssertEqual(
+      split("    ```\n$$\nh = 2\n$$"), ["text:     ```", "math: h = 2"])
+    // Nor does one close an open fence.
+    let open = "```\n    ```\n$$\nh = 2\n$$\n```"
+    XCTAssertEqual(split(open), ["text: " + open])
+  }
 }

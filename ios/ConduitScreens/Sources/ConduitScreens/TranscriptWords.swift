@@ -132,6 +132,7 @@ public struct TranscriptWords {
     switch block.type {
     case "directToolsUnsupported": return strings.directModelToolsUnsupported
     case "heldReplyStillRunning": return strings.heldReplyStillRunning
+    case "messageNotSent": return strings.channelSendError
     case "tetherInterrupted": return strings.tetherRelayInterrupted
     case "tetherUnavailable": return strings.tetherRelayUnavailable
     case "tetherBusy": return strings.tetherRelayBusy

@@ -173,6 +173,12 @@ public final class TranscriptModel {
   private var askModelsAgain = false
   /// Older messages remain before the first row (Hermes).
   public var olderRemain: Bool { hasOlder }
+  /// Numbers "Show earlier" requests: only the newest, for the chat still
+  /// followed, ends the loading.
+  private var olderRequest = 0
+  /// Reads applied, so a reset page an applied read has overtaken is
+  /// dropped.
+  private var readsApplied = 0
   public private(set) var loadingOlder = false {
     didSet { if loadingOlder != oldValue { onOlderLoading?(loadingOlder) } }
   }
@@ -255,8 +261,11 @@ public final class TranscriptModel {
   public func loadOlder() async throws {
     guard hasOlder, !loadingOlder, let id = chatId else { return }
     let asked = revision
+    let readAt = readsApplied
+    olderRequest += 1
+    let request = olderRequest
     loadingOlder = true
-    defer { loadingOlder = false }
+    defer { if request == olderRequest { loadingOlder = false } }
     let page: ChatOlderResult
     do {
       page = try await client.call(Methods.ChatsLoadOlder.self, ChatRef(id: id))
@@ -268,6 +277,9 @@ public final class TranscriptModel {
     guard asked == revision, !stopped, id == chatId else { return }
     let older = page.messages.filter(Self.drawn)
     if page.reset {
+      // A newer read has the chat as it is now; this reset is older. The
+      // next read sets the paging again.
+      guard readsApplied == readAt else { return }
       stored = older
     } else {
       let have = Set(stored.map(\.id))
@@ -294,7 +306,9 @@ public final class TranscriptModel {
       askingModels = false
       if let list, asked == revision, !stopped, id == chatId {
         models = list
-        modelsChat = id
+        // A newer change is queued: the chat is looked up only once that
+        // one answers.
+        if !askModelsAgain { modelsChat = id }
         rebuild()
       }
       if askModelsAgain {
@@ -330,6 +344,8 @@ public final class TranscriptModel {
           modelsChat = nil
           botTitle = nil
           hasOlder = false
+          olderRequest += 1
+          loadingOlder = false
           self.chatId = chatId
           status = chatId == nil ? .newChat : .loading
           rebuild()
@@ -363,6 +379,8 @@ public final class TranscriptModel {
     modelsChat = nil
     botTitle = nil
     hasOlder = false
+    olderRequest += 1
+    loadingOlder = false
     self.chatId = chatId
     status = chatId == nil ? .newChat : .loading
     rebuild()
@@ -498,6 +516,7 @@ public final class TranscriptModel {
 
   private func apply(_ detail: ChatDetail?) {
     stored = detail?.messages.filter(Self.drawn) ?? []
+    readsApplied += 1
     hasOlder = detail?.hasOlder ?? false
     readOnly = detail?.readOnly ?? false
     botTitle = detail?.hermes?.bot?.title

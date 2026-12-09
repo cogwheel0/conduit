@@ -200,6 +200,7 @@ chatQueuedFailedTitle
 chatHeldMessageWaiting
 directModelToolsUnsupported
 heldReplyStillRunning
+channelSendError
 tetherRelayInterrupted
 tetherRelayUnavailable
 tetherRelayBusy

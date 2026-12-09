@@ -45,6 +45,7 @@
     /// The app's open chat, from the page's first view until it has gone.
     private let model: TranscriptModel?
     private var dragging = false
+    private var stopped = false
     /// Flutter's scrollers that answer the status bar (its hidden one): off
     /// while the page is up, so the transcript is the only one and UIKit
     /// gives it the tap (with two it gives neither).
@@ -105,13 +106,23 @@
       // A cover presented over it takes it out of the window for a while; it
       // is gone only once dismissed, or with no presenter left.
       guard isBeingDismissed || presentingViewController == nil else { return }
+      stop()
+      let onGone = self.onGone
+      self.onGone = nil
+      onGone?()
+    }
+
+    /// Lets go of the chat: no frame runs and nothing is followed for the
+    /// page any more, and Flutter's scrollers answer the status bar again.
+    /// Once; the bridge calls it too when the page goes with its window,
+    /// where no disappearance comes.
+    public func stop() {
+      guard !stopped else { return }
+      stopped = true
       page.stop()
       for scrollView in underScrollers { scrollView.scrollsToTop = true }
       underScrollers = []
       if let model { Task { await model.stop() } }
-      let onGone = self.onGone
-      self.onGone = nil
-      onGone?()
     }
 
     public override var canBecomeFirstResponder: Bool { true }

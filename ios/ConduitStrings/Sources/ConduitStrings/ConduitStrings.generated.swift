@@ -161,6 +161,7 @@ extension ConduitStrings {
         "chatHeldMessageWaiting": .text("Čeká na dokončení aktuální odpovědi"),
         "directModelToolsUnsupported": .text("Tento model neumí používat nástroje, a proto nemůže vyhledávat na webu. Vypněte vyhledávání na webu a všechny nástroje a zkuste to znovu."),
         "heldReplyStillRunning": .text("Server na této odpovědi stále pracuje. Otevřete tento chat později znovu, abyste ji viděli."),
+        "channelSendError": .text("Zprávu se nepodařilo odeslat"),
         "tetherRelayInterrupted": .text("Spojení s vaším zařízením bylo přerušeno. Operace mohla přesto proběhnout, proto ji před opakováním zkontrolujte."),
         "tetherRelayUnavailable": .text("Vaše zařízení teď není přes Tether dostupné. Zkontrolujte, že v něm Tether běží."),
         "tetherRelayBusy": .text("Vaše zařízení přes Tether zpracovává jiné požadavky. Zkuste to znovu, až skončí."),
@@ -324,6 +325,7 @@ extension ConduitStrings {
         "chatHeldMessageWaiting": .text("Wartet, bis die aktuelle Antwort fertig ist"),
         "directModelToolsUnsupported": .text("Dieses Modell kann keine Werkzeuge verwenden und deshalb nicht im Web suchen. Schalte die Websuche und alle Werkzeuge aus und versuche es erneut."),
         "heldReplyStillRunning": .text("Der Server arbeitet noch an dieser Antwort. Öffne diesen Chat später erneut, um sie zu sehen."),
+        "channelSendError": .text("Nachricht konnte nicht gesendet werden"),
         "tetherRelayInterrupted": .text("Die Verbindung zu deinem Gerät wurde unterbrochen. Der Vorgang könnte trotzdem abgeschlossen sein, prüfe das also, bevor du es erneut versuchst."),
         "tetherRelayUnavailable": .text("Dein Gerät ist über Tether gerade nicht erreichbar. Prüfe, ob Tether darauf läuft."),
         "tetherRelayBusy": .text("Dein Gerät bearbeitet über Tether gerade andere Anfragen. Versuche es erneut, wenn sie abgeschlossen sind."),
@@ -487,6 +489,7 @@ extension ConduitStrings {
         "chatHeldMessageWaiting": .text("Esperando a que termine la respuesta actual"),
         "directModelToolsUnsupported": .text("Este modelo no puede usar herramientas, así que no puede buscar en la web. Desactiva la búsqueda web y cualquier herramienta y vuelve a intentarlo."),
         "heldReplyStillRunning": .text("El servidor aún está trabajando en esta respuesta. Vuelve a abrir esta conversación más tarde para verla."),
+        "channelSendError": .text("No se pudo enviar el mensaje"),
         "tetherRelayInterrupted": .text("Se interrumpió la conexión con tu dispositivo. Puede que la operación haya terminado igualmente, así que compruébalo antes de volver a intentarlo."),
         "tetherRelayUnavailable": .text("Tu dispositivo no está disponible a través de Tether en este momento. Comprueba que Tether se esté ejecutando en él."),
         "tetherRelayBusy": .text("Tu dispositivo está ocupado con otras solicitudes a través de Tether. Vuelve a intentarlo cuando terminen."),
@@ -650,6 +653,7 @@ extension ConduitStrings {
         "chatHeldMessageWaiting": .text("En attente de la fin de la réponse en cours"),
         "directModelToolsUnsupported": .text("Ce modèle ne peut pas utiliser d'outils et ne peut donc pas effectuer de recherche sur le Web. Désactivez la recherche Web et tous les outils, puis réessayez."),
         "heldReplyStillRunning": .text("Le serveur travaille encore sur cette réponse. Rouvrez ce chat plus tard pour la voir."),
+        "channelSendError": .text("Impossible d'envoyer le message"),
         "tetherRelayInterrupted": .text("La connexion à votre appareil a été interrompue. L'opération a peut-être abouti malgré tout ; vérifiez avant de réessayer."),
         "tetherRelayUnavailable": .text("Votre appareil n'est pas joignable via Tether pour le moment. Vérifiez que Tether y est en cours d'exécution."),
         "tetherRelayBusy": .text("Votre appareil traite d'autres requêtes via Tether. Réessayez lorsqu'elles seront terminées."),
@@ -813,6 +817,7 @@ extension ConduitStrings {
         "chatHeldMessageWaiting": .text("In attesa che finisca la risposta in corso"),
         "directModelToolsUnsupported": .text("Questo modello non può usare strumenti, quindi non può cercare sul web. Disattiva la ricerca web e gli strumenti, poi riprova."),
         "heldReplyStillRunning": .text("Il server sta ancora lavorando a questa risposta. Riapri questa chat più tardi per vederla."),
+        "channelSendError": .text("Impossibile inviare il messaggio"),
         "tetherRelayInterrupted": .text("La connessione al tuo dispositivo si è interrotta. L'operazione potrebbe essere comunque riuscita, quindi controlla prima di riprovare."),
         "tetherRelayUnavailable": .text("Il tuo dispositivo non è raggiungibile tramite Tether al momento. Controlla che Tether sia in esecuzione."),
         "tetherRelayBusy": .text("Il tuo dispositivo è occupato con altre richieste tramite Tether. Riprova quando saranno terminate."),
@@ -976,6 +981,7 @@ extension ConduitStrings {
         "chatHeldMessageWaiting": .text("現在の回答が終わるのを待っています"),
         "directModelToolsUnsupported": .text("このモデルはツールを使用できないため、Web 検索を実行できません。Web 検索とツールをすべてオフにしてから、もう一度お試しください。"),
         "heldReplyStillRunning": .text("サーバーはまだこの回答を作成しています。後でこのチャットをもう一度開いて確認してください。"),
+        "channelSendError": .text("メッセージの送信に失敗しました"),
         "tetherRelayInterrupted": .text("デバイスとの接続が中断されました。処理は完了している可能性があるため、もう一度実行する前に確認してください。"),
         "tetherRelayUnavailable": .text("現在、Tether 経由でデバイスに接続できません。デバイスで Tether が実行されていることを確認してください。"),
         "tetherRelayBusy": .text("デバイスは Tether 経由でほかのリクエストを処理中です。完了してからもう一度お試しください。"),
@@ -1139,6 +1145,7 @@ extension ConduitStrings {
         "chatHeldMessageWaiting": .text("현재 답변이 끝나기를 기다리는 중"),
         "directModelToolsUnsupported": .text("이 모델은 도구를 사용할 수 없어 웹을 검색할 수 없습니다. 웹 검색과 모든 도구를 끈 후 다시 시도하세요."),
         "heldReplyStillRunning": .text("서버가 아직 이 답변을 작성하고 있습니다. 나중에 이 채팅을 다시 열어 확인하세요."),
+        "channelSendError": .text("메시지를 보내지 못했습니다"),
         "tetherRelayInterrupted": .text("기기와의 연결이 끊겼습니다. 작업이 이미 완료되었을 수 있으니 다시 시도하기 전에 확인하세요."),
         "tetherRelayUnavailable": .text("지금은 Tether를 통해 기기에 연결할 수 없습니다. 기기에서 Tether가 실행 중인지 확인하세요."),
         "tetherRelayBusy": .text("기기가 Tether를 통해 다른 요청을 처리하고 있습니다. 완료된 후 다시 시도하세요."),
@@ -1302,6 +1309,7 @@ extension ConduitStrings {
         "chatHeldMessageWaiting": .text("Wacht tot het huidige antwoord klaar is"),
         "directModelToolsUnsupported": .text("Dit model kan geen hulpmiddelen gebruiken en kan dus niet op het web zoeken. Zet webzoeken en alle hulpmiddelen uit en probeer het opnieuw."),
         "heldReplyStillRunning": .text("De server werkt nog aan dit antwoord. Open deze chat later opnieuw om het te zien."),
+        "channelSendError": .text("Bericht kon niet worden verzonden"),
         "tetherRelayInterrupted": .text("De verbinding met je apparaat is onderbroken. De bewerking kan toch zijn voltooid, dus controleer dat voordat je het opnieuw probeert."),
         "tetherRelayUnavailable": .text("Je apparaat is nu niet bereikbaar via Tether. Controleer of Tether erop draait."),
         "tetherRelayBusy": .text("Je apparaat is via Tether bezig met andere verzoeken. Probeer het opnieuw als die klaar zijn."),
@@ -1465,6 +1473,7 @@ extension ConduitStrings {
         "chatHeldMessageWaiting": .text("Czeka na zakończenie bieżącej odpowiedzi"),
         "directModelToolsUnsupported": .text("Ten model nie może używać narzędzi, więc nie może przeszukiwać sieci. Wyłącz wyszukiwanie w sieci i wszystkie narzędzia, a następnie spróbuj ponownie."),
         "heldReplyStillRunning": .text("Serwer wciąż pracuje nad tą odpowiedzią. Otwórz ten czat ponownie później, aby ją zobaczyć."),
+        "channelSendError": .text("Nie udało się wysłać wiadomości"),
         "tetherRelayInterrupted": .text("Połączenie z Twoim urządzeniem zostało przerwane. Operacja mogła się mimo to zakończyć, więc sprawdź to przed ponowną próbą."),
         "tetherRelayUnavailable": .text("Twoje urządzenie jest teraz niedostępne przez Tether. Sprawdź, czy działa na nim Tether."),
         "tetherRelayBusy": .text("Twoje urządzenie obsługuje przez Tether inne żądania. Spróbuj ponownie, gdy się zakończą."),
@@ -1628,6 +1637,7 @@ extension ConduitStrings {
         "chatHeldMessageWaiting": .text("Ожидает завершения текущего ответа"),
         "directModelToolsUnsupported": .text("Эта модель не умеет использовать инструменты, поэтому не может искать в интернете. Отключите веб-поиск и все инструменты, затем повторите попытку."),
         "heldReplyStillRunning": .text("Сервер ещё работает над этим ответом. Откройте этот чат позже, чтобы увидеть его."),
+        "channelSendError": .text("Не удалось отправить сообщение"),
         "tetherRelayInterrupted": .text("Соединение с вашим устройством прервалось. Операция могла всё же завершиться, поэтому проверьте это, прежде чем повторять."),
         "tetherRelayUnavailable": .text("Ваше устройство сейчас недоступно через Tether. Убедитесь, что на нём запущен Tether."),
         "tetherRelayBusy": .text("Ваше устройство обрабатывает через Tether другие запросы. Повторите попытку, когда они завершатся."),
@@ -1791,6 +1801,7 @@ extension ConduitStrings {
         "chatHeldMessageWaiting": .text("Čaká na dokončenie aktuálnej odpovede"),
         "directModelToolsUnsupported": .text("Tento model nevie používať nástroje, a preto nemôže vyhľadávať na webe. Vypnite vyhľadávanie na webe a všetky nástroje a skúste to znova."),
         "heldReplyStillRunning": .text("Server na tejto odpovedi stále pracuje. Otvorte tento chat neskôr znova, aby ste ju videli."),
+        "channelSendError": .text("Správu sa nepodarilo odoslať"),
         "tetherRelayInterrupted": .text("Spojenie s vaším zariadením sa prerušilo. Operácia mohla aj tak prebehnúť, preto ju pred opakovaním skontrolujte."),
         "tetherRelayUnavailable": .text("Vaše zariadenie teraz nie je cez Tether dostupné. Skontrolujte, či je na ňom spustený Tether."),
         "tetherRelayBusy": .text("Vaše zariadenie cez Tether spracúva iné požiadavky. Skúste to znova, keď sa dokončia."),
@@ -1954,6 +1965,7 @@ extension ConduitStrings {
         "chatHeldMessageWaiting": .text("正在等待当前回复完成"),
         "directModelToolsUnsupported": .text("此模型无法使用工具，因此无法搜索网页。请关闭网页搜索和所有工具后重试。"),
         "heldReplyStillRunning": .text("服务器仍在处理此回复。请稍后重新打开此对话查看。"),
+        "channelSendError": .text("无法发送消息"),
         "tetherRelayInterrupted": .text("与您设备的连接已中断。操作可能已经完成，请在重试前先确认。"),
         "tetherRelayUnavailable": .text("目前无法通过 Tether 连接到您的设备。请确认设备上的 Tether 正在运行。"),
         "tetherRelayBusy": .text("您的设备正在通过 Tether 处理其他请求。请在完成后重试。"),
@@ -2117,6 +2129,7 @@ extension ConduitStrings {
         "chatHeldMessageWaiting": .text("正在等待目前的回覆完成"),
         "directModelToolsUnsupported": .text("此模型無法使用工具，因此無法搜索網頁。請關閉網頁搜索和所有工具後重試。"),
         "heldReplyStillRunning": .text("伺服器仍在處理此回覆。請稍後重新開啟此對話查看。"),
+        "channelSendError": .text("無法傳送訊息"),
         "tetherRelayInterrupted": .text("與您裝置的連線已中斷。操作可能已經完成，請在重試前先確認。"),
         "tetherRelayUnavailable": .text("目前無法透過 Tether 連線到您的裝置。請確認裝置上的 Tether 正在執行。"),
         "tetherRelayBusy": .text("您的裝置正在透過 Tether 處理其他要求。請在完成後再試一次。"),
@@ -2280,6 +2293,7 @@ extension ConduitStrings {
         "chatHeldMessageWaiting": .text("Waiting for the current reply to finish"),
         "directModelToolsUnsupported": .text("This model can't use tools, so it can't search the web. Turn off web search and any tools, then try again."),
         "heldReplyStillRunning": .text("The server is still working on this reply. Open this chat again later to see it."),
+        "channelSendError": .text("Failed to send message"),
         "tetherRelayInterrupted": .text("The connection to your device was interrupted. It may have finished anyway, so check before you try again."),
         "tetherRelayUnavailable": .text("Your device isn't available through Tether right now. Check that Tether is running on it."),
         "tetherRelayBusy": .text("Your device is busy with other requests through Tether. Try again when they finish."),
@@ -2437,6 +2451,7 @@ extension ConduitStrings {
     ("chatHeldMessageWaiting", \.chatHeldMessageWaiting),
     ("directModelToolsUnsupported", \.directModelToolsUnsupported),
     ("heldReplyStillRunning", \.heldReplyStillRunning),
+    ("channelSendError", \.channelSendError),
     ("tetherRelayInterrupted", \.tetherRelayInterrupted),
     ("tetherRelayUnavailable", \.tetherRelayUnavailable),
     ("tetherRelayBusy", \.tetherRelayBusy),
@@ -3206,6 +3221,11 @@ extension ConduitStrings {
   ///
   /// Error shown on a reply when Conduit stopped waiting for the server to finish it, without a live connection; the server may still be writing it.
   public var heldReplyStillRunning: String { self.table.text("heldReplyStillRunning") }
+
+  /// Failed to send message
+  ///
+  /// Error message when a channel message fails to send
+  public var channelSendError: String { self.table.text("channelSendError") }
 
   /// The connection to your device was interrupted. It may have finished anyway, so check before you try again.
   ///

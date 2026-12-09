@@ -498,6 +498,8 @@ extension NativeScreenBridge: NativeChatPageHostApi {
     /// its view, its keys and VoiceOver back.
     private func finishChatPage(_ page: NativeChatPageController) {
       guard chatPage === page else { return }
+      // Gone with its window, the page hears no disappearance: it stops here.
+      page.stop()
       chatPage = nil
       chatPageLeaving = false
       pageDrag = nil
