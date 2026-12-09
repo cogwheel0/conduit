@@ -1008,6 +1008,8 @@ pub fn run() {
                 );
                 layout.read(cx).save_now();
                 settings.read(cx).save();
+                // A section closed or a filter ticked a moment ago.
+                state.stores.sections.read(cx).save_now();
                 let stopped = connection.update(cx, |c, _| c.shutdown());
                 #[cfg(not(target_os = "macos"))]
                 if let Some(report) = &smoke_on_quit {
@@ -1134,6 +1136,11 @@ fn install_menu_observers(cx: &mut App) {
         state.stores.session.clone(),
         state.stores.speech.clone(),
     );
+    let (sections, app_settings, hermes_admin) = (
+        state.stores.sections.clone(),
+        state.stores.app_settings.clone(),
+        state.stores.hermes_admin.clone(),
+    );
     cx.observe(&settings, |_, cx| menus::refresh_menus(cx))
         .detach();
     cx.observe(&accounts, |_, cx| menus::refresh_menus(cx))
@@ -1146,6 +1153,13 @@ fn install_menu_observers(cx: &mut App) {
         .detach();
     // The Go menu's sections follow the account's capabilities and route.
     cx.observe(&session, |_, cx| menus::refresh_menus(cx))
+        .detach();
+    // View's Hermes list filters follow what they tick.
+    cx.observe(&sections, |_, cx| menus::refresh_menus(cx))
+        .detach();
+    cx.observe(&app_settings, |_, cx| menus::refresh_menus(cx))
+        .detach();
+    cx.observe(&hermes_admin, |_, cx| menus::refresh_menus(cx))
         .detach();
     // Chat › Stop Speaking follows whether anything is read: not every word.
     let mut reading = false;

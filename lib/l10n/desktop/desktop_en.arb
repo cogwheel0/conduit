@@ -5565,6 +5565,18 @@
   "@desktopHermesNewRoomMenu": {
     "description": "Menu item (the Rooms heading's and a room's context menu) that opens the sheet making a new Hermes Group Chat."
   },
+  "desktopHermesListFilter": "Filter",
+  "@desktopHermesListFilter": {
+    "description": "Accessible name of the filter button on the Conversations heading of the Hermes sidebar list; it opens the menu with Show Archived and Show Scheduled Runs."
+  },
+  "desktopHermesShowArchived": "Show Archived",
+  "@desktopHermesShowArchived": {
+    "description": "Checkmark item in the Hermes sidebar list's filter menu: lists the archived Hermes sessions in their own section after the conversations."
+  },
+  "desktopMenuHermesShowArchived": "Show Archived Hermes Chats",
+  "@desktopMenuHermesShowArchived": {
+    "description": "Checkmark item in the View menu (and its counterpart off the Mac), shown while Hermes is set up: lists the archived Hermes sessions in their own section of the sidebar. The menu bar's way to the Hermes list's Show Archived filter."
+  },
   "desktopHermesRoomInfoMenu": "Room Info…",
   "@desktopHermesRoomInfoMenu": {
     "description": "Menu item and toolbar button that opens a Hermes Group Chat's Room Info sheet (purpose, notes, who answers, its bots)."
