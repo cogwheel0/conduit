@@ -879,6 +879,47 @@ final class HermesSessionsModelTests: XCTestCase {
     XCTAssertEqual(host.count(Methods.HermesRoomsUnlist.self), 2)
   }
 
+  /// Each opening of the drawer makes its own model, on the one host
+  /// session: the order holds across them.
+  func testAClosedDrawersUnlistDoesNotStopTheNextDrawersFollowing() async {
+    host.answer(Methods.HermesRoomsList.self, roomList(room("r1")))
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("s")]))
+    func roomCalls() -> [String] {
+      host.calls.map(\.method).filter { $0.hasPrefix("hermes.rooms") }
+    }
+
+    // The first drawer closes while its list is still out; the next opens.
+    host.hold(Methods.HermesRoomsList.self)
+    let first = made()
+    first.onScreen = true
+    await settle()
+    first.onScreen = false
+    await settle()
+    let second = made()
+    second.onScreen = true
+    await settle()
+    XCTAssertEqual(roomCalls(), ["hermes.rooms.list"], "the next list waits its turn")
+    // Whatever is held goes on, however many there are.
+    for _ in 0..<3 {
+      host.release(Methods.HermesRoomsList.self)
+      await settle()
+    }
+    XCTAssertEqual(roomCalls(), ["hermes.rooms.list", "hermes.rooms.unlist", "hermes.rooms.list"])
+
+    // A drawer that goes only after the next one has listed stops nothing:
+    // the host follows for whichever listed last.
+    let third = made()
+    third.onScreen = true
+    await settle()
+    second.onScreen = false
+    await settle()
+    XCTAssertEqual(roomCalls().filter { $0 == "hermes.rooms.unlist" }.count, 1)
+
+    third.onScreen = false
+    await settle()
+    XCTAssertEqual(roomCalls().filter { $0 == "hermes.rooms.unlist" }.count, 2)
+  }
+
   /// A read waiting for the section's state when the history leaves the
   /// screen is not sent, and nothing needs undoing.
   func testARoomsReadNotYetSentIsNotSentOnceOffScreen() async {

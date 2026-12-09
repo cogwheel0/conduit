@@ -194,6 +194,28 @@ public struct HermesListSection: Equatable, Identifiable, Sendable {
   public var id: Kind { kind }
 }
 
+/// The rooms calls of one host session, in the order they were asked. The
+/// host follows the rooms per session, and each opening of the drawer makes
+/// its own model on that one session, so the order and who follows are
+/// kept here, not in a model: a list waits for a closed drawer's unlist,
+/// and a drawer that goes after a later one has listed stops nothing.
+@MainActor
+final class HermesRoomsCalls {
+  private static let bySession = NSMapTable<AnyObject, HermesRoomsCalls>.weakToStrongObjects()
+
+  static func of(_ client: ScreenHostClient) -> HermesRoomsCalls {
+    if let calls = bySession.object(forKey: client) { return calls }
+    let calls = HermesRoomsCalls()
+    bySession.setObject(calls, forKey: client)
+    return calls
+  }
+
+  /// The last list or unlist sent: the next goes out after it has answered.
+  var last: Task<Void, Never>?
+  /// The model that listed last, for which the host follows.
+  var follower: ObjectIdentifier?
+}
+
 /// The sidebar's Hermes history as the native drawer shows it, as the
 /// Flutter sidebar's Hermes tab does (`hermes_sessions_tab.dart`): Bots,
 /// Rooms, Scheduled Agents, Pinned, Conversations, the scheduled runs left
@@ -342,9 +364,9 @@ public final class HermesSessionsModel: ObservableObject {
   private var followingRooms = false
   private var rooming: Task<Void, Never>?
   private var readRoomsAgain = false
-  /// The last list or unlist sent: each goes out after the one before has
-  /// answered, so the host takes them in the order they were asked.
-  private var roomsCall: Task<Void, Never>?
+  /// The rooms calls of this model's host session, shared with every other
+  /// model on it: each opening of the drawer makes its own model.
+  private var roomsCalls: HermesRoomsCalls? { client.map(HermesRoomsCalls.of) }
 
   public init(
     client: ScreenHostClient?,
@@ -471,7 +493,7 @@ public final class HermesSessionsModel: ObservableObject {
     }
     while let rostering { await rostering.value }
     while let rooming { await rooming.value }
-    await roomsCall?.value
+    await roomsCalls?.last?.value
     while let picturing { await picturing.value }
   }
 
@@ -699,16 +721,18 @@ public final class HermesSessionsModel: ObservableObject {
   private func readRoomsOnce() async {
     let asked = readsOf
     await preferencesFirst()
-    // An unlist on its way first.
-    await roomsCall?.value
-    guard let client, asked == readsOf, onScreen else { return }
+    guard let client, let calls = roomsCalls else { return }
+    // An unlist on its way first, this model's or an earlier drawer's.
+    await calls.last?.value
+    guard asked == readsOf, onScreen else { return }
     followingRooms = true
-    let before = roomsCall
+    calls.follower = ObjectIdentifier(self)
+    let before = calls.last
     let call = Task {
       await before?.value
       return try? await client.call(Methods.HermesRoomsList.self)
     }
-    roomsCall = Task { _ = await call.value }
+    calls.last = Task { _ = await call.value }
     guard let answer = await call.value, asked == readsOf else { return }
     showRooms(answer)
   }
@@ -726,10 +750,13 @@ public final class HermesSessionsModel: ObservableObject {
   /// sent is not sent.
   private func unfollowRooms() {
     readRoomsAgain = false
-    guard followingRooms, let client else { return }
+    guard followingRooms, let client, let calls = roomsCalls else { return }
     followingRooms = false
-    let before = roomsCall
-    roomsCall = Task {
+    // A later drawer has listed since: the host follows for that one.
+    guard calls.follower == ObjectIdentifier(self) else { return }
+    calls.follower = nil
+    let before = calls.last
+    calls.last = Task {
       await before?.value
       _ = try? await client.call(Methods.HermesRoomsUnlist.self)
     }
