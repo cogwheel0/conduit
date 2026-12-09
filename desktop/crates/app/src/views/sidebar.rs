@@ -587,6 +587,14 @@ pub fn sync_state(store: &ChatListStore, l: &L10n) -> SyncState {
     }
 }
 
+/// What the footer's row is, for its tooltip and VoiceOver's description,
+/// where it is not the account's: with Hermes alone, the connection
+/// switcher. `None`: the account's (the frame's own word).
+pub fn footer_role(stores: &Stores, cx: &App) -> Option<String> {
+    (crate::views::account_menu::setup(stores, cx) == crate::views::account_menu::MenuSetup::Hermes)
+        .then(|| cx.l10n().hermes_connections_section_title())
+}
+
 /// The account in the sidebar footer.
 pub fn footer_account(stores: &Stores, cx: &App) -> Account {
     let l10n = cx.l10n().clone();
@@ -6114,6 +6122,7 @@ impl Render for SidebarView {
         let top_rows = self.top_rows(&top, &t, cx);
         let switcher = self.history_switcher(cx);
         let frame = SidebarFrame::new(body, sync, account)
+            .account_role(footer_role(&self.stores, cx).map(SharedString::from))
             .overflows(overflows)
             .bottom_bar(switcher)
             .top_rows(top_rows)
@@ -8057,6 +8066,8 @@ mod selection_tests {
     fn with_hermes_alone_the_footers_row_is_the_connection_switcher(cx: &mut TestAppContext) {
         use crate::views::account_menu::{self, HermesChoice};
         let (stores, view, vcx) = bench(cx);
+        // Beside an account the row is the account's, and says so.
+        assert_eq!(vcx.update(|_, cx| footer_role(&stores, cx)), None);
         // No account: Hermes alone.
         stores
             .accounts
@@ -8103,6 +8114,11 @@ mod selection_tests {
         vcx.run_until_parked();
         let footer = vcx.update(|_, cx| footer_account(&stores, cx));
         assert_eq!(footer.name.as_ref(), "Shed gateway");
+        // Its tooltip and VoiceOver's description say what it is now.
+        assert_eq!(
+            vcx.update(|_, cx| footer_role(&stores, cx)).as_deref(),
+            Some("Connections")
+        );
         assert!(
             footer.server.contains("shed.example.org"),
             "{}",
