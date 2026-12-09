@@ -486,7 +486,16 @@ enum class PlatformNativeChatPageHandOffKind(val raw: Int) {
    */
   MORE_ITEM(5),
   /** Show Flutter's chat page for the same chat until the next chat opens. */
-  STEP_ASIDE(6);
+  STEP_ASIDE(6),
+  /**
+   * The page's composer now holds `text` for the chat `chatId` (null: a
+   * new chat); `revision` counts the page's edits.
+   */
+  DRAFT(7),
+  /** Step aside, then open the composer's attach menu, as its plus does. */
+  ATTACH(8),
+  /** Step aside, then start dictation, as the composer's microphone does. */
+  DICTATE(9);
 
   companion object {
     fun ofRaw(raw: Int): PlatformNativeChatPageHandOffKind? {
@@ -4422,7 +4431,23 @@ data class PlatformNativeChatPageState (
   val languageTag: String? = null,
   /** The page's and its text's colours (ARGB). */
   val pageColor: Long,
-  val pageTextColor: Long
+  val pageTextColor: Long,
+  /**
+   * What Flutter's composer holds for [draftChatId] (null: a new chat), the
+   * draft both composers share; Flutter's composer keeps it.
+   */
+  val draft: String,
+  val draftChatId: String? = null,
+  /**
+   * The last of the page's own draft edits ([PlatformNativeChatPageHandOff]
+   * `draft`, by its `revision`) Flutter has taken: the page shows [draft]
+   * only once Flutter has every edit it made.
+   */
+  val draftRevision: Long,
+  /** Return on a hardware keyboard sends (the app's setting). */
+  val sendOnEnter: Boolean,
+  /** Answers in this chat can be regenerated: not a coding agent's chat. */
+  val regenerates: Boolean
 )
  {
   companion object {
@@ -4441,7 +4466,12 @@ data class PlatformNativeChatPageState (
       val languageTag = pigeonVar_list[11] as String?
       val pageColor = pigeonVar_list[12] as Long
       val pageTextColor = pigeonVar_list[13] as Long
-      return PlatformNativeChatPageState(chatId, title, model, showsModel, readOnly, temporary, hermes, answering, moreItems, moreRevision, rightToLeft, languageTag, pageColor, pageTextColor)
+      val draft = pigeonVar_list[14] as String
+      val draftChatId = pigeonVar_list[15] as String?
+      val draftRevision = pigeonVar_list[16] as Long
+      val sendOnEnter = pigeonVar_list[17] as Boolean
+      val regenerates = pigeonVar_list[18] as Boolean
+      return PlatformNativeChatPageState(chatId, title, model, showsModel, readOnly, temporary, hermes, answering, moreItems, moreRevision, rightToLeft, languageTag, pageColor, pageTextColor, draft, draftChatId, draftRevision, sendOnEnter, regenerates)
     }
   }
   fun toList(): List<Any?> {
@@ -4460,6 +4490,11 @@ data class PlatformNativeChatPageState (
       languageTag,
       pageColor,
       pageTextColor,
+      draft,
+      draftChatId,
+      draftRevision,
+      sendOnEnter,
+      regenerates,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -4470,7 +4505,7 @@ data class PlatformNativeChatPageState (
       return true
     }
     val other = other as PlatformNativeChatPageState
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.model, other.model) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsModel, other.showsModel) && ConduitPlatformApisPigeonUtils.deepEquals(this.readOnly, other.readOnly) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporary, other.temporary) && ConduitPlatformApisPigeonUtils.deepEquals(this.hermes, other.hermes) && ConduitPlatformApisPigeonUtils.deepEquals(this.answering, other.answering) && ConduitPlatformApisPigeonUtils.deepEquals(this.moreItems, other.moreItems) && ConduitPlatformApisPigeonUtils.deepEquals(this.moreRevision, other.moreRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.rightToLeft, other.rightToLeft) && ConduitPlatformApisPigeonUtils.deepEquals(this.languageTag, other.languageTag) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.model, other.model) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsModel, other.showsModel) && ConduitPlatformApisPigeonUtils.deepEquals(this.readOnly, other.readOnly) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporary, other.temporary) && ConduitPlatformApisPigeonUtils.deepEquals(this.hermes, other.hermes) && ConduitPlatformApisPigeonUtils.deepEquals(this.answering, other.answering) && ConduitPlatformApisPigeonUtils.deepEquals(this.moreItems, other.moreItems) && ConduitPlatformApisPigeonUtils.deepEquals(this.moreRevision, other.moreRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.rightToLeft, other.rightToLeft) && ConduitPlatformApisPigeonUtils.deepEquals(this.languageTag, other.languageTag) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.draft, other.draft) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftChatId, other.draftChatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRevision, other.draftRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.sendOnEnter, other.sendOnEnter) && ConduitPlatformApisPigeonUtils.deepEquals(this.regenerates, other.regenerates)
   }
 
   override fun hashCode(): Int {
@@ -4489,10 +4524,15 @@ data class PlatformNativeChatPageState (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.languageTag)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageColor)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageTextColor)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.draft)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.draftChatId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.draftRevision)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.sendOnEnter)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.regenerates)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeChatPageState(chatId=$chatId, title=$title, model=$model, showsModel=$showsModel, readOnly=$readOnly, temporary=$temporary, hermes=$hermes, answering=$answering, moreItems=$moreItems, moreRevision=$moreRevision, rightToLeft=$rightToLeft, languageTag=$languageTag, pageColor=$pageColor, pageTextColor=$pageTextColor)"
+    return "PlatformNativeChatPageState(chatId=$chatId, title=$title, model=$model, showsModel=$showsModel, readOnly=$readOnly, temporary=$temporary, hermes=$hermes, answering=$answering, moreItems=$moreItems, moreRevision=$moreRevision, rightToLeft=$rightToLeft, languageTag=$languageTag, pageColor=$pageColor, pageTextColor=$pageTextColor, draft=$draft, draftChatId=$draftChatId, draftRevision=$draftRevision, sendOnEnter=$sendOnEnter, regenerates=$regenerates)"
   }
 }
 
@@ -4500,7 +4540,21 @@ data class PlatformNativeChatPageState (
 data class PlatformNativeChatPageHandOff (
   val kind: PlatformNativeChatPageHandOffKind,
   val index: Long? = null,
-  val revision: Long? = null
+  val revision: Long? = null,
+  val text: String? = null,
+  val chatId: String? = null,
+  /**
+   * Where the person was reading when the page stepped aside, for Flutter's
+   * page to open the chat there: the top message on screen and how far its
+   * top stands below the list's top (negative: above). Null at the end.
+   */
+  val anchorMessageId: String? = null,
+  val anchorOffset: Double? = null,
+  /**
+   * The person was at the latest message: Flutter's page opens there too,
+   * wherever its own list was left.
+   */
+  val anchorAtEnd: Boolean? = null
 )
  {
   companion object {
@@ -4508,7 +4562,12 @@ data class PlatformNativeChatPageHandOff (
       val kind = pigeonVar_list[0] as PlatformNativeChatPageHandOffKind
       val index = pigeonVar_list[1] as Long?
       val revision = pigeonVar_list[2] as Long?
-      return PlatformNativeChatPageHandOff(kind, index, revision)
+      val text = pigeonVar_list[3] as String?
+      val chatId = pigeonVar_list[4] as String?
+      val anchorMessageId = pigeonVar_list[5] as String?
+      val anchorOffset = pigeonVar_list[6] as Double?
+      val anchorAtEnd = pigeonVar_list[7] as Boolean?
+      return PlatformNativeChatPageHandOff(kind, index, revision, text, chatId, anchorMessageId, anchorOffset, anchorAtEnd)
     }
   }
   fun toList(): List<Any?> {
@@ -4516,6 +4575,11 @@ data class PlatformNativeChatPageHandOff (
       kind,
       index,
       revision,
+      text,
+      chatId,
+      anchorMessageId,
+      anchorOffset,
+      anchorAtEnd,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -4526,7 +4590,7 @@ data class PlatformNativeChatPageHandOff (
       return true
     }
     val other = other as PlatformNativeChatPageHandOff
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.kind, other.kind) && ConduitPlatformApisPigeonUtils.deepEquals(this.index, other.index) && ConduitPlatformApisPigeonUtils.deepEquals(this.revision, other.revision)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.kind, other.kind) && ConduitPlatformApisPigeonUtils.deepEquals(this.index, other.index) && ConduitPlatformApisPigeonUtils.deepEquals(this.revision, other.revision) && ConduitPlatformApisPigeonUtils.deepEquals(this.text, other.text) && ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorMessageId, other.anchorMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorOffset, other.anchorOffset) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorAtEnd, other.anchorAtEnd)
   }
 
   override fun hashCode(): Int {
@@ -4534,10 +4598,15 @@ data class PlatformNativeChatPageHandOff (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.kind)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.index)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.revision)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.text)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.chatId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.anchorMessageId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.anchorOffset)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.anchorAtEnd)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeChatPageHandOff(kind=$kind, index=$index, revision=$revision)"
+    return "PlatformNativeChatPageHandOff(kind=$kind, index=$index, revision=$revision, text=$text, chatId=$chatId, anchorMessageId=$anchorMessageId, anchorOffset=$anchorOffset, anchorAtEnd=$anchorAtEnd)"
   }
 }
 
@@ -6681,8 +6750,9 @@ class NativeScreenFlutterApi(private val binaryMessenger: BinaryMessenger, priva
  * view in the window and keeps drawing; it recognises the opening drag
  * (it alone knows which of its own views own a sideways drag) and streams
  * it here, and the drawer finishes or cancels the movement on release.
- * Builds without native screens and Android answer `false` to `open` and
- * `dragStarted` and ignore the rest.
+ * Builds without native screens answer `false` to `open` and `dragStarted`
+ * and ignore the rest. Android registers no handler: every call fails with
+ * a channel error, which Flutter takes as `false`.
  *
  * Generated interface from Pigeon that represents a handler of messages from Flutter.
  */
@@ -6928,8 +6998,9 @@ class NativeDrawerFlutterApi(private val binaryMessenger: BinaryMessenger, priva
  * The native chat page, iOS only: a page that owns the screen over the live
  * Flutter view and shows the app's open chat. Flutter keeps its view in the
  * window and keeps drawing (a plain page while this one is up). Builds
- * without native screens and Android answer `false` to `show` and ignore
- * the rest.
+ * without native screens answer `false` to `show` and ignore the rest.
+ * Android registers no handler: every call fails with a channel error,
+ * which Flutter takes as `false`.
  *
  * Generated interface from Pigeon that represents a handler of messages from Flutter.
  */

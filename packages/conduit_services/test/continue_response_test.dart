@@ -318,7 +318,7 @@ void main() {
     await check(turns.continueAnswer(ref)).throws<RpcError>(
       (it) => it
         ..has((e) => e.code, 'code').equals(ConduitErrorCodes.conflict)
-        ..has((e) => e.args['reason'], 'reason').isNull(),
+        ..has((e) => e.args['reason'], 'reason').equals('generating'),
     );
     check(hold.isCompleted).isFalse();
 

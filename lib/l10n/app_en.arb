@@ -12267,13 +12267,13 @@
       }
     }
   },
-  "nativeChatPageNewChatBody": "To write a message, open the standard chat page.",
-  "@nativeChatPageNewChatBody": {
-    "description": "Text in the middle of the native iPhone chat page when a new chat is open: the page has no message field yet, so writing happens in the app's usual chat page, which the button under this text opens."
-  },
   "nativeChatPageLoadFailed": "This chat could not be loaded.",
   "@nativeChatPageLoadFailed": {
     "description": "Text in the middle of the native iPhone chat page when the open chat's messages could not be read; Retry and a button that opens the app's usual chat page are under it."
+  },
+  "nativeChatPageNotSent": "Not sent",
+  "@nativeChatPageNotSent": {
+    "description": "Caption under a question sent from the native iPhone chat page that did not go out; the reason follows after a middle dot."
   },
   "nativeChatPageOpensStandardPage": "Opens the standard chat page.",
   "@nativeChatPageOpensStandardPage": {

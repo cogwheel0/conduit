@@ -1267,6 +1267,25 @@ void main() {
     await clock.during(turns.merge(merge));
     expect(turns.mergeRunning(chatId), isTrue);
 
+    // Nothing else starts meanwhile, and the refusal says a merge runs, not
+    // a reply.
+    await expectLater(
+      clock.during(
+        turns.send(
+          const SendTurn(
+            chatId: chatId,
+            model: 'kettle-model',
+            text: 'Meanwhile?',
+          ),
+        ),
+      ),
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+            .having((e) => e.args['reason'], 'reason', 'merging'),
+      ),
+    );
+
     await clock.during(turns.merge(merge.copyWith(stop: true)));
     // Let go, so a merge the stop missed ends with every word.
     words.complete();

@@ -176,4 +176,17 @@ final class TranscriptRulesTests: XCTestCase {
     XCTAssertEqual(cited("conduit-cite:1,-9223372036854775808,9"), [0], "out of range: left out")
     XCTAssertEqual(cited("conduit-cite:,"), [])
   }
+
+  func testContentLooksLikeError() throws {
+    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent()
+      .appendingPathComponent("error_wording.json")
+    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+    let cases = file["looksLikeError"] as! [[String: Any]]
+    XCTAssertEqual(cases.count, 8)
+    for testCase in cases {
+      XCTAssertEqual(
+        TranscriptRules.contentLooksLikeError(testCase["content"] as! String),
+        testCase["expected"] as! Bool, testCase["name"] as! String)
+    }
+  }
 }

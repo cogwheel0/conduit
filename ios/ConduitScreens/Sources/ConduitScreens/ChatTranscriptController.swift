@@ -16,6 +16,10 @@
   @MainActor
   final class ChatTranscriptController: UIViewController, UICollectionViewDelegate {
     var handOff: ((NativeChatPageController.HandOff) -> Void)?
+    /// A follow-up tapped: sent as the page's composer sends.
+    var onFollowUp: ((String) -> Void)?
+    /// A tap on the list: the composer lets go of the keyboard.
+    var onTapList: (() -> Void)?
 
     private let model: TranscriptModel
     private var strings: ConduitStrings
@@ -35,7 +39,10 @@
     /// The list has laid out at its end since the chat opened.
     private var landed = false
     private var landingFallback: DispatchWorkItem?
-    private var shownChat: String??
+    /// The conversation the list shows (`TranscriptModel.conversation`):
+    /// another one opens at its end. A new chat getting its id is not
+    /// another.
+    private var shownConversation: Int?
     private var displayLink: CADisplayLink?
     /// Each answer's links, for VoiceOver's actions, by row id and the text
     /// they were read from.
@@ -43,6 +50,20 @@
     /// text that already changed).
     private var linksCache: [String: (parts: [TranscriptRow.Part], links: [(name: String, url: URL)])] = [:]
     private var olderFailed = false
+    /// The question sent from the page is held at the list's top, until the
+    /// person scrolls.
+    private var pinning = false
+    /// Layout passes in a row that moved the list to hold it there: a bound,
+    /// not a wait, should a layout never settle.
+    private var pinPasses = 0
+    static let maxPinPasses = 60
+    /// While the last question sent from here is the list's last, the list
+    /// keeps room under its end for that question to sit at its top.
+    private var pinned = false
+    private var endSpace: CGFloat = 0
+    /// T3 Code's list top, and the room under the last row.
+    static let topGap: CGFloat = 12
+    static let bottomGap: CGFloat = 12
 
     private let status = UIStackView()
     private let statusSpinner = UIActivityIndicatorView(style: .medium)
@@ -114,8 +135,13 @@
       collectionView.alpha = 0
       // The list scrolls under the bar and the toolbar; T3 Code's 12 points
       // under the bar.
-      collectionView.contentInset = UIEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
+      collectionView.contentInset = UIEdgeInsets(
+        top: Self.topGap, left: 0, bottom: Self.bottomGap, right: 0)
       collectionView.keyboardDismissMode = .interactive
+      collectionView.onLayout = { [weak self] in self?.laidOut() }
+      let tap = UITapGestureRecognizer(target: self, action: #selector(tappedList))
+      tap.cancelsTouchesInView = false
+      collectionView.addGestureRecognizer(tap)
       view.addSubview(collectionView)
       let registration = UICollectionView.CellRegistration<PageItemCell, String> {
         [weak self] cell, _, id in
@@ -135,10 +161,14 @@
       return chunks
     }
 
+    @objc private func tappedList() { onTapList?() }
+
     private func rowsChanged() {
-      if shownChat == nil || shownChat! != model.chatId {
+      if shownConversation != model.conversation {
         // Another chat: it opens at its end, hidden until it lands there.
-        shownChat = model.chatId
+        shownConversation = model.conversation
+        pinning = false
+        pinned = false
         landingFallback?.cancel()
         landingFallback = nil
         landed = false
@@ -293,15 +323,22 @@
     /// Once the chat's rows are in, the list goes to its end in the same
     /// pass and shows; a second later it shows wherever it is.
     private func land() {
-      guard !landed, model.status == .ready, !model.rows.isEmpty || model.olderRemain else { return }
+      // A new chat lands once its first question, sent from here, shows.
+      guard !landed, model.status == .ready || model.status == .newChat,
+        !model.rows.isEmpty || model.olderRemain
+      else { return }
       if landingFallback == nil {
         let fallback = DispatchWorkItem { [weak self] in self?.reveal() }
         landingFallback = fallback
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: fallback)
       }
-      collectionView.layoutIfNeeded()
-      collectionView.contentOffset.y = collectionView.bottomOffset
-      collectionView.layoutIfNeeded()
+      // A question sent from here (a new chat's first) is taken to the top
+      // by the pin, not to the end.
+      if !pinned {
+        collectionView.layoutIfNeeded()
+        collectionView.contentOffset.y = collectionView.bottomOffset
+        collectionView.layoutIfNeeded()
+      }
       reveal()
     }
 
@@ -319,7 +356,128 @@
       updateJump()
     }
 
-    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { following = false }
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+      following = false
+      endPin()
+    }
+
+    /// The person, or a scroll made for them, moved the list: the pin holds
+    /// no more.
+    private func endPin() { pinning = false }
+
+    // MARK: A turn started here
+
+    /// The page sent a question: once it is laid out it sits at the list's
+    /// top, under the bar, and the answer grows below it. The list does not
+    /// follow the end meanwhile (the core's rule for a pinned turn).
+    func pinSent() {
+      pinning = true
+      pinPasses = 0
+      pinned = true
+      following = false
+    }
+
+    /// The sent question's first item, while it is drawn.
+    private var sentItem: String? {
+      guard pinned, let id = model.sentQuestionId else { return nil }
+      return rowItems[id]?.first
+    }
+
+    /// Each layout of the list: the room under the end that lets the sent
+    /// question sit at the top, then, once, the question taken there.
+    private func laidOut() {
+      guard pinned else {
+        setEndSpace(0)
+        return
+      }
+      guard let id = sentItem, let path = dataSource.indexPath(for: id),
+        let frame = collectionView.layoutAttributesForItem(at: path)?.frame
+      else { return }
+      let inset = collectionView.adjustedContentInset
+      let visible = collectionView.bounds.height - inset.top - (inset.bottom - endSpace)
+      setEndSpace(
+        CGFloat(PinnedTurn.endSpace(
+          visibleHeight: Double(visible),
+          // From where the pin puts it: the bubble, under the item's top gap.
+          questionTop: Double(frame.minY + PageItemCell.questionGap),
+          contentEnd: Double(collectionView.contentSize.height))))
+      guard pinning else { return }
+      // The bubble's top 12 points under the bar: the item starts its top
+      // gap above it. Rows above the question that never showed have
+      // estimated heights, so this corrects on every pass until the
+      // question's own row is drawn there.
+      let correction = PinnedTurn.correction(
+        questionTop: Double(frame.minY + PageItemCell.questionGap),
+        measured: collectionView.cellForItem(at: path) != nil,
+        offset: Double(collectionView.contentOffset.y),
+        listTop: Double(collectionView.adjustedContentInset.top),
+        maxOffset: Double(collectionView.bottomOffset))
+      if let offset = correction.offset {
+        // A bound on passes that move the list, should a layout never settle.
+        pinPasses += 1
+        guard pinPasses < Self.maxPinPasses else { return endPin() }
+        collectionView.contentOffset.y = max(CGFloat(offset), -collectionView.adjustedContentInset.top)
+        collectionView.setNeedsLayout()
+      } else {
+        pinPasses = 0
+        // There, the pin goes on holding until the person scrolls: the
+        // list's end moves under it (the pending question gives way to the
+        // stored one, the first words replace the thinking row, the keyboard
+        // goes) and UIKit pulls the list back to its end each time. A screen
+        // reader's own scrolls are not drags, so it is not held for one.
+        if correction.done, UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning {
+          pinning = false
+        }
+      }
+      updateJump()
+    }
+
+    /// The room the page's floating stack takes at the list's end. While a
+    /// sent question is pinned, less of it (the keyboard goes, the state
+    /// capsule goes) is given back as room under the end first: UIKit,
+    /// seeing the inset shrink, would pull the list back before the next
+    /// layout pass restored the room, and the question would dip and return.
+    func clear(bottom clearance: CGFloat) {
+      guard abs(additionalSafeAreaInsets.bottom - clearance) > 0.5 else { return }
+      let less = additionalSafeAreaInsets.bottom - clearance
+      if pinned, less > 0 { setEndSpace(endSpace + less) }
+      additionalSafeAreaInsets.bottom = clearance
+    }
+
+    private func setEndSpace(_ space: CGFloat) {
+      guard abs(space - endSpace) > 0.5 else { return }
+      endSpace = space
+      collectionView.contentInset.bottom = Self.bottomGap + space
+    }
+
+    /// Where the person is reading, for the standard page to open there: at
+    /// the end, or a message on screen (`ReadingPlace.choose`).
+    func readingPlace() -> ReadingPlace? {
+      guard isViewLoaded, landed else { return nil }
+      let distance = collectionView.bottomOffset - collectionView.contentOffset.y
+      let atEnd = following || distance <= CGFloat(JumpToLatest.hideUnder)
+      let top = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
+      let bottom =
+        collectionView.contentOffset.y + collectionView.bounds.height
+        - collectionView.adjustedContentInset.bottom
+      var rows: [ReadingPlace.Row] = []
+      var seen = Set<String>()
+      for path in collectionView.indexPathsForVisibleItems.sorted() {
+        guard let id = dataSource.itemIdentifier(for: path), let item = items[id],
+          id != Self.olderItem, !item.row.hasPrefix("sent/"), seen.insert(item.row).inserted,
+          let first = rowItems[item.row]?.first, let last = rowItems[item.row]?.last,
+          let firstPath = dataSource.indexPath(for: first), let lastPath = dataSource.indexPath(for: last),
+          let rowTop = collectionView.layoutAttributesForItem(at: firstPath)?.frame.minY,
+          let rowBottom = collectionView.layoutAttributesForItem(at: lastPath)?.frame.maxY
+        else { continue }
+        rows.append(.init(id: item.row, top: Double(rowTop), bottom: Double(rowBottom)))
+      }
+      return ReadingPlace.choose(
+        rows: rows, listTop: Double(top), listBottom: Double(bottom), atEnd: atEnd)
+    }
+
+    /// The list, for the page's floating stack to blend its edge into.
+    var scrollView: UIScrollView { collectionView }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
       if !decelerate { settle() }
@@ -327,12 +485,17 @@
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { settle() }
 
-    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { settle() }
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+      // The jump button's scroll, or VoiceOver's.
+      endPin()
+      settle()
+    }
 
     /// A status-bar tap begins no drag: the list stops following here, or
     /// its layout would hold it at the end.
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
       following = false
+      endPin()
       return true
     }
 
@@ -365,6 +528,7 @@
 
     private func jumpToLatest() {
       following = true
+      endPin()
       UISelectionFeedbackGenerator().selectionChanged()
       let end = CGPoint(x: collectionView.contentOffset.x, y: collectionView.bottomOffset)
       collectionView.setContentOffset(end, animated: !UIAccessibility.isReduceMotionEnabled)
@@ -437,8 +601,7 @@
       case .loading:
         spinning = true
       case .newChat:
-        text = strings.nativeChatPageNewChatBody
-        aside = true
+        text = strings.finishDirectSetup
       case .failed:
         text = strings.nativeChatPageLoadFailed
         retry = true
@@ -485,7 +648,8 @@
           as: { [weak self] in
             guard let self, let row = self.rows[item.row], let item = self.items[id] else { return "" }
             return TranscriptWords(self.strings).spoken(
-              item, header: row.header, leads: leads, held: row.held, style: self.renderer.style) ?? ""
+              item, header: row.header, leads: leads, held: row.held, notSent: row.notSent,
+              style: self.renderer.style) ?? ""
           },
           header: leads && row.header != nil,
           actions: { [weak self] in self?.rows[row.id].map { self?.accessibilityActions($0) ?? [] } ?? [] })
@@ -537,7 +701,42 @@
           self?.model.showVersion(of: rowId, step: step)
         },
         openSource: { [weak self] url in _ = self?.openAllowed(url) },
-        previewImage: { [weak self] file in self?.preview(file) })
+        previewImage: { [weak self] file in self?.preview(file) },
+        regenerate: { [weak self] in self?.regenerate(rowId) },
+        followUp: { [weak self] text in self?.onFollowUp?(text) })
+    }
+
+    /// Regenerate on a response's bar: the whole response from its first
+    /// row, as Flutter's does.
+    private func regenerate(_ rowId: String) {
+      guard let row = rows[rowId] else { return }
+      let first = row.group.first ?? rowId
+      let conversation = model.conversation
+      Task { [weak self] in
+        do {
+          try await self?.model.regenerate(first)
+        } catch {
+          // The answer stays as it was; the refusal says why, in the words
+          // a refused send uses, while the same chat still shows.
+          guard let self, self.model.conversation == conversation else { return }
+          self.regenerateRefused(NotSent(error))
+        }
+      }
+    }
+
+    private func regenerateRefused(_ reason: NotSent) {
+      guard reason != .chatClosed, reason != .stopped, presentedViewController == nil else { return }
+      let alert = UIAlertController(
+        title: nil, message: TranscriptWords(strings).refusal(reason), preferredStyle: .alert)
+      if reason == .notReady || reason == .composerHolds {
+        alert.message = strings.nativeChatPageNotSent
+        alert.addAction(
+          UIAlertAction(title: strings.nativeChatPageStepAside, style: .default) { [weak self] _ in
+            self?.handOff?(.stepAside)
+          })
+      }
+      alert.addAction(UIAlertAction(title: strings.ok, style: .cancel))
+      present(alert, animated: true)
     }
 
     private func toggle(_ id: String) {

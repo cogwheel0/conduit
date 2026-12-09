@@ -285,6 +285,16 @@ enum PlatformNativeChatPageHandOffKind {
 
   /// Show Flutter's chat page for the same chat until the next chat opens.
   stepAside,
+
+  /// The page's composer now holds `text` for the chat `chatId` (null: a
+  /// new chat); `revision` counts the page's edits.
+  draft,
+
+  /// Step aside, then open the composer's attach menu, as its plus does.
+  attach,
+
+  /// Step aside, then start dictation, as the composer's microphone does.
+  dictate,
 }
 
 /// How a system-browser sign-in ended.
@@ -5183,6 +5193,11 @@ class PlatformNativeChatPageState {
     this.languageTag,
     required this.pageColor,
     required this.pageTextColor,
+    required this.draft,
+    this.draftChatId,
+    required this.draftRevision,
+    required this.sendOnEnter,
+    required this.regenerates,
   });
 
   /// The app's open chat, as the protocol's `chats.list` names it; null on
@@ -5226,6 +5241,23 @@ class PlatformNativeChatPageState {
 
   int pageTextColor;
 
+  /// What Flutter's composer holds for [draftChatId] (null: a new chat), the
+  /// draft both composers share; Flutter's composer keeps it.
+  String draft;
+
+  String? draftChatId;
+
+  /// The last of the page's own draft edits ([PlatformNativeChatPageHandOff]
+  /// `draft`, by its `revision`) Flutter has taken: the page shows [draft]
+  /// only once Flutter has every edit it made.
+  int draftRevision;
+
+  /// Return on a hardware keyboard sends (the app's setting).
+  bool sendOnEnter;
+
+  /// Answers in this chat can be regenerated: not a coding agent's chat.
+  bool regenerates;
+
   List<Object?> _toList() {
     return <Object?>[
       chatId,
@@ -5242,6 +5274,11 @@ class PlatformNativeChatPageState {
       languageTag,
       pageColor,
       pageTextColor,
+      draft,
+      draftChatId,
+      draftRevision,
+      sendOnEnter,
+      regenerates,
     ];
   }
 
@@ -5267,6 +5304,11 @@ class PlatformNativeChatPageState {
       languageTag: result[11] as String?,
       pageColor: result[12]! as int,
       pageTextColor: result[13]! as int,
+      draft: result[14]! as String,
+      draftChatId: result[15] as String?,
+      draftRevision: result[16]! as int,
+      sendOnEnter: result[17]! as bool,
+      regenerates: result[18]! as bool,
     );
   }
 
@@ -5293,7 +5335,12 @@ class PlatformNativeChatPageState {
         _deepEquals(rightToLeft, other.rightToLeft) &&
         _deepEquals(languageTag, other.languageTag) &&
         _deepEquals(pageColor, other.pageColor) &&
-        _deepEquals(pageTextColor, other.pageTextColor);
+        _deepEquals(pageTextColor, other.pageTextColor) &&
+        _deepEquals(draft, other.draft) &&
+        _deepEquals(draftChatId, other.draftChatId) &&
+        _deepEquals(draftRevision, other.draftRevision) &&
+        _deepEquals(sendOnEnter, other.sendOnEnter) &&
+        _deepEquals(regenerates, other.regenerates);
   }
 
   @override
@@ -5302,7 +5349,7 @@ class PlatformNativeChatPageState {
 
   @override
   String toString() {
-    return 'PlatformNativeChatPageState(chatId: $chatId, title: $title, model: $model, showsModel: $showsModel, readOnly: $readOnly, temporary: $temporary, hermes: $hermes, answering: $answering, moreItems: $moreItems, moreRevision: $moreRevision, rightToLeft: $rightToLeft, languageTag: $languageTag, pageColor: $pageColor, pageTextColor: $pageTextColor)';
+    return 'PlatformNativeChatPageState(chatId: $chatId, title: $title, model: $model, showsModel: $showsModel, readOnly: $readOnly, temporary: $temporary, hermes: $hermes, answering: $answering, moreItems: $moreItems, moreRevision: $moreRevision, rightToLeft: $rightToLeft, languageTag: $languageTag, pageColor: $pageColor, pageTextColor: $pageTextColor, draft: $draft, draftChatId: $draftChatId, draftRevision: $draftRevision, sendOnEnter: $sendOnEnter, regenerates: $regenerates)';
   }
 }
 
@@ -5311,6 +5358,11 @@ class PlatformNativeChatPageHandOff {
     required this.kind,
     this.index,
     this.revision,
+    this.text,
+    this.chatId,
+    this.anchorMessageId,
+    this.anchorOffset,
+    this.anchorAtEnd,
   });
 
   PlatformNativeChatPageHandOffKind kind;
@@ -5319,8 +5371,32 @@ class PlatformNativeChatPageHandOff {
 
   int? revision;
 
+  String? text;
+
+  String? chatId;
+
+  /// Where the person was reading when the page stepped aside, for Flutter's
+  /// page to open the chat there: the top message on screen and how far its
+  /// top stands below the list's top (negative: above). Null at the end.
+  String? anchorMessageId;
+
+  double? anchorOffset;
+
+  /// The person was at the latest message: Flutter's page opens there too,
+  /// wherever its own list was left.
+  bool? anchorAtEnd;
+
   List<Object?> _toList() {
-    return <Object?>[kind, index, revision];
+    return <Object?>[
+      kind,
+      index,
+      revision,
+      text,
+      chatId,
+      anchorMessageId,
+      anchorOffset,
+      anchorAtEnd,
+    ];
   }
 
   Object encode() {
@@ -5333,6 +5409,11 @@ class PlatformNativeChatPageHandOff {
       kind: result[0]! as PlatformNativeChatPageHandOffKind,
       index: result[1] as int?,
       revision: result[2] as int?,
+      text: result[3] as String?,
+      chatId: result[4] as String?,
+      anchorMessageId: result[5] as String?,
+      anchorOffset: result[6] as double?,
+      anchorAtEnd: result[7] as bool?,
     );
   }
 
@@ -5348,7 +5429,12 @@ class PlatformNativeChatPageHandOff {
     }
     return _deepEquals(kind, other.kind) &&
         _deepEquals(index, other.index) &&
-        _deepEquals(revision, other.revision);
+        _deepEquals(revision, other.revision) &&
+        _deepEquals(text, other.text) &&
+        _deepEquals(chatId, other.chatId) &&
+        _deepEquals(anchorMessageId, other.anchorMessageId) &&
+        _deepEquals(anchorOffset, other.anchorOffset) &&
+        _deepEquals(anchorAtEnd, other.anchorAtEnd);
   }
 
   @override
@@ -5357,7 +5443,7 @@ class PlatformNativeChatPageHandOff {
 
   @override
   String toString() {
-    return 'PlatformNativeChatPageHandOff(kind: $kind, index: $index, revision: $revision)';
+    return 'PlatformNativeChatPageHandOff(kind: $kind, index: $index, revision: $revision, text: $text, chatId: $chatId, anchorMessageId: $anchorMessageId, anchorOffset: $anchorOffset, anchorAtEnd: $anchorAtEnd)';
   }
 }
 
@@ -7508,8 +7594,9 @@ abstract class NativeScreenFlutterApi {
 /// view in the window and keeps drawing; it recognises the opening drag
 /// (it alone knows which of its own views own a sideways drag) and streams
 /// it here, and the drawer finishes or cancels the movement on release.
-/// Builds without native screens and Android answer `false` to `open` and
-/// `dragStarted` and ignore the rest.
+/// Builds without native screens answer `false` to `open` and `dragStarted`
+/// and ignore the rest. Android registers no handler: every call fails with
+/// a channel error, which Flutter takes as `false`.
 class NativeDrawerHostApi {
   /// Constructor for [NativeDrawerHostApi]. The [binaryMessenger] named argument is
   /// available for dependency injection. If it is left null, the default
@@ -7795,8 +7882,9 @@ abstract class NativeDrawerFlutterApi {
 /// The native chat page, iOS only: a page that owns the screen over the live
 /// Flutter view and shows the app's open chat. Flutter keeps its view in the
 /// window and keeps drawing (a plain page while this one is up). Builds
-/// without native screens and Android answer `false` to `show` and ignore
-/// the rest.
+/// without native screens answer `false` to `show` and ignore the rest.
+/// Android registers no handler: every call fails with a channel error,
+/// which Flutter takes as `false`.
 class NativeChatPageHostApi {
   /// Constructor for [NativeChatPageHostApi]. The [binaryMessenger] named argument is
   /// available for dependency injection. If it is left null, the default

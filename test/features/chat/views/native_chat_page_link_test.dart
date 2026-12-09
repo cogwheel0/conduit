@@ -22,6 +22,20 @@ class _Waiting extends Notifier<bool> {
   void arrive() => state = true;
 }
 
+class _Composer implements NativeComposerPort {
+  @override
+  bool holdsMentions = false;
+
+  @override
+  bool applyDraft(String? chatId, String text) => true;
+
+  @override
+  void openAttachments() {}
+
+  @override
+  void startDictation() {}
+}
+
 void main() {
   setUpAll(
     () => registerFallbackValue(
@@ -37,6 +51,10 @@ void main() {
         rightToLeft: false,
         pageColor: 0,
         pageTextColor: 0,
+        draft: '',
+        draftRevision: 0,
+        sendOnEnter: false,
+        regenerates: false,
       ),
     ),
   );
@@ -64,6 +82,10 @@ void main() {
       newChat: () {},
       openSettings: () {},
       runMoreItem: link.runMoreItem,
+      applyDraft: (_, _) => false,
+      openAttachments: () {},
+      startDictation: () {},
+      keepReadingPosition: (_, _) {},
     ),
   );
 
@@ -87,6 +109,8 @@ void main() {
     languageTag: 'en',
     pageColor: 0xFFFFFFFF,
     pageTextColor: 0xFF000000,
+    sendOnEnter: false,
+    regenerates: true,
   );
 
   PlatformNativeChatPageState told() =>
@@ -211,6 +235,26 @@ void main() {
       verify(() => api.show(any())).called(1);
       check(later.covered).isTrue();
       check(earlier.covered).isFalse();
+    });
+  });
+
+  test('a draft with a picked model or skill in it is the standard '
+      'composer\'s: the page steps aside as it arrives', () {
+    fakeAsync((async) {
+      final linked = link()..pageVisible(true);
+      linked.update(chosen: true, facts: facts);
+      async.flushMicrotasks();
+      final composer = _Composer();
+      linked.composer = composer;
+
+      linked.composerDraft('chat-ebb', 'Ask about tides');
+      async.flushMicrotasks();
+      verifyNever(() => api.dismiss(any()));
+
+      composer.holdsMentions = true;
+      linked.composerDraft('chat-ebb', 'Ask @Gull 4 about tides');
+      async.flushMicrotasks();
+      verify(() => api.dismiss(true)).called(1);
     });
   });
 
