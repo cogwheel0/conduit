@@ -272,7 +272,8 @@ enum PlatformKeyboardAttachmentActionKind: Int, CaseIterable {
 
 /// A native screen Flutter can open: one value per screen moved to native.
 enum PlatformNativeScreen: Int, CaseIterable {
-  /// Debug builds only: proves the way in and out.
+  /// Debug and profile builds only: proves the way in and out, and opens the
+  /// measuring transcript.
   case placeholder = 0
   /// The sidebar's archived chats, as a screen of their own.
   case archivedChats = 1

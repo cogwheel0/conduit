@@ -75,6 +75,15 @@
       await follow()
     }
 
+    /// Stops following: another screen has taken the session's one
+    /// subscription (the measuring transcript). Nothing more is recorded
+    /// until `start()` again.
+    public func stopFollowing() {
+      following = false
+      revision += 1
+      onChange?()
+    }
+
     public func clear() {
       rows = []
       onChange?()
@@ -141,6 +150,7 @@
     }
 
     private func take(_ event: HostConnectionEvent) {
+      guard following else { return }
       switch event {
       // A new session holds no subscription, and has sent no frame.
       case .connected:

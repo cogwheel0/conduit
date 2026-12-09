@@ -149,19 +149,22 @@ public final class HostConnection {
   private var inbound: [(message: String, reply: @MainActor (String?) -> Void)] = []
   private var draining = false
   private let signposter: OSSignposter
+  private let meter: WireMeter?
 
-  /// `signposter` takes each session's reply intervals (`RpcClient`), for
-  /// measuring.
+  /// `signposter` takes each session's reply intervals (`RpcClient`), and
+  /// `meter` counts what each session receives, for measuring.
   public init(
     control: any HostMessageChannel<JSONValue>,
     rpc: any HostMessageChannel<String>,
     identity: Identity,
-    signposter: OSSignposter = .disabled
+    signposter: OSSignposter = .disabled,
+    meter: WireMeter? = nil
   ) {
     self.control = control
     self.rpc = rpc
     self.identity = identity
     self.signposter = signposter
+    self.meter = meter
   }
 
   /// Whether calls go through now.
@@ -283,7 +286,7 @@ public final class HostConnection {
   private func open() {
     guard started, live == nil, hostStart != nil, hostVersion == protocolVersion else { return }
     let session = Session(
-      id: "phone-\(UUID().uuidString)", connection: self, signposter: signposter)
+      id: "phone-\(UUID().uuidString)", connection: self, signposter: signposter, meter: meter)
     live = session
     emit(.opening)
     // The owner may have stopped in that event. Its close reached a host
@@ -443,14 +446,15 @@ private final class Session {
   let client: RpcClient
   var ready = false
 
-  init(id: String, connection: HostConnection, signposter: OSSignposter) {
+  init(id: String, connection: HostConnection, signposter: OSSignposter, meter: WireMeter?) {
     self.id = id
     let inbox = EventInbox()
     self.inbox = inbox
     client = RpcClient(
       transport: SessionTransport(session: id, connection: connection),
       onEvent: { inbox.append($0, $1) },
-      signposter: signposter
+      signposter: signposter,
+      meter: meter
     )
   }
 }

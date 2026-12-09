@@ -108,7 +108,7 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
     ) -> ((@escaping (PlatformNativeScreenExit, String) -> Void) -> UIViewController)? {
       switch screen {
       case .placeholder:
-        #if DEBUG
+        #if DEBUG || CONDUIT_PROFILE
           return { handBack in
             NativePlaceholderScreen.make(openChat: { handBack(.openChat, $0) })
           }
