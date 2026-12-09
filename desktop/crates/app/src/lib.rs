@@ -1313,7 +1313,8 @@ fn register_actions(cx: &mut App) {
     cx.on_action(|_: &OpenSettings, cx| open_settings(None, cx));
     cx.on_action(|_: &actions::OpenAdminPanel, cx| open_admin(cx));
     cx.on_action(|_: &ShowShortcuts, cx| open_settings(Some(Tab::Keyboard), cx));
-    // New Chat and ⌘K from another window (Settings): the main window's.
+    // New Chat and ⌘K from another window (Settings), or from the main
+    // window with focus on nothing it draws: the main window's.
     cx.on_action(|_: &NewChat, cx| {
         open_main_window(cx);
         with_main_view(cx, |view, window, cx| view.new_chat(false, window, cx));
@@ -1330,14 +1331,14 @@ fn register_actions(cx: &mut App) {
     // focus (the path from the root then misses its handlers).
     cx.on_action(|a: &views::sidebar::ChatMenu, cx| {
         let (id, command) = (a.chat_id.clone(), a.command.clone());
-        with_main_view(cx, |view, window, cx| {
+        with_main_view(cx, move |view, window, cx| {
             view.sidebar
                 .update(cx, |s, cx| s.run(&id, command, window, cx))
         });
     });
     cx.on_action(|a: &views::hermes_sessions::HermesMenu, cx| {
         let (id, command) = (a.session_id.clone(), a.command);
-        with_main_view(cx, |view, window, cx| {
+        with_main_view(cx, move |view, window, cx| {
             view.run_hermes(&id, command, window, cx)
         });
     });
@@ -1345,7 +1346,7 @@ fn register_actions(cx: &mut App) {
     // menus, wherever the focus is.
     cx.on_action(|a: &views::notes::NoteMenu, cx| {
         let (id, command) = (a.note_id.clone(), a.command);
-        with_main_view(cx, |view, window, cx| {
+        with_main_view(cx, move |view, window, cx| {
             let stores = view.stores.clone();
             views::notes::run(&stores, &id, command, window, cx)
         });
@@ -1361,7 +1362,7 @@ fn register_actions(cx: &mut App) {
     });
     cx.on_action(|a: &views::notes::pane::PaneCommand, cx| {
         let (id, command) = (a.note_id.clone(), a.command.clone());
-        with_main_view(cx, |view, window, cx| {
+        with_main_view(cx, move |view, window, cx| {
             let pane = view.area_pane.read(cx).notes.read(cx).note_pane().cloned();
             if let Some(pane) = pane
                 && pane.read(cx).shows(&id)
@@ -1372,21 +1373,21 @@ fn register_actions(cx: &mut App) {
     });
     cx.on_action(|a: &views::sidebar::FolderMenu, cx| {
         let (id, command) = (a.folder_id.clone(), a.command.clone());
-        with_main_view(cx, |view, window, cx| {
+        with_main_view(cx, move |view, window, cx| {
             view.sidebar
                 .update(cx, |s, cx| s.run_folder(&id, command, window, cx))
         });
     });
     cx.on_action(|a: &views::sidebar::ActOnSelected, cx| {
         let action = a.action;
-        with_main_view(cx, |view, window, cx| {
+        with_main_view(cx, move |view, window, cx| {
             view.sidebar
                 .update(cx, |s, cx| s.bulk(action, None, window, cx))
         });
     });
     cx.on_action(|a: &views::sidebar::MoveSelected, cx| {
         let folder = a.folder_id.clone();
-        with_main_view(cx, |view, window, cx| {
+        with_main_view(cx, move |view, window, cx| {
             view.sidebar.update(cx, |s, cx| {
                 s.bulk(conduit_protocol::BulkChatAction::Move, folder, window, cx)
             })
@@ -1434,10 +1435,38 @@ fn register_actions(cx: &mut App) {
 }
 
 pub(crate) fn main_window_alive(cx: &mut App) -> bool {
-    let Some(handle) = cx.try_global::<AppState>().and_then(|s| s.main_window) else {
-        return false;
-    };
-    handle.update(cx, |_, _, _| ()).is_ok()
+    cx.try_global::<AppState>()
+        .and_then(|s| s.main_window)
+        .is_some_and(|handle| window_open(handle, cx))
+}
+
+/// Whether `handle`'s window is open. Not by updating it: a window can't be
+/// updated while its own update is under way (a key, a click, an action
+/// sent from inside it), and would read as closed.
+pub(crate) fn window_open(handle: AnyWindowHandle, cx: &App) -> bool {
+    cx.windows().contains(&handle)
+}
+
+/// Runs `f` on `handle`'s window now, or, inside that window's own update,
+/// once the update has finished. Nothing runs for a window that has closed.
+pub(crate) fn update_window_soon(
+    handle: AnyWindowHandle,
+    cx: &mut App,
+    f: impl FnOnce(&mut gpui_kit::Window, &mut App) + 'static,
+) {
+    let mut f = Some(f);
+    let _ = handle.update(cx, |_, window, cx| {
+        if let Some(f) = f.take() {
+            f(window, cx);
+        }
+    });
+    if let Some(f) = f
+        && window_open(handle, cx)
+    {
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| f(window, cx));
+        });
+    }
 }
 
 /// Opens (or raises) the window the app fronts with: the main window while
@@ -1451,7 +1480,7 @@ pub fn open_main_window(cx: &mut App) {
 pub(crate) fn open_main(cx: &mut App) {
     if main_window_alive(cx) {
         if let Some(h) = cx.global::<AppState>().main_window {
-            let _ = h.update(cx, |_, window, cx| {
+            update_window_soon(h, cx, |window, cx| {
                 conduit_components::chrome::activate(window, cx)
             });
         }
@@ -1497,10 +1526,12 @@ pub(crate) fn open_main(cx: &mut App) {
     }
 }
 
-/// Runs `f` on the main window's view, with its window.
+/// Runs `f` on the main window's view, with its window: now, or, from
+/// inside the main window's own update, once that has finished
+/// ([`update_window_soon`]).
 pub(crate) fn with_main_view(
     cx: &mut App,
-    f: impl FnOnce(&mut MainWindow, &mut gpui_kit::Window, &mut gpui_kit::Context<MainWindow>),
+    f: impl FnOnce(&mut MainWindow, &mut gpui_kit::Window, &mut gpui_kit::Context<MainWindow>) + 'static,
 ) {
     let Some(state) = cx.try_global::<AppState>() else {
         return;
@@ -1508,7 +1539,7 @@ pub(crate) fn with_main_view(
     let (Some(handle), Some(view)) = (state.main_window, state.main_view.clone()) else {
         return;
     };
-    let _ = handle.update(cx, |_, window, cx| {
+    update_window_soon(handle, cx, move |window, cx| {
         conduit_components::chrome::activate(window, cx);
         view.update(cx, |v, cx| f(v, window, cx));
     });
