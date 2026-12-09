@@ -311,7 +311,7 @@ mod tests {
         let base = DesignPrefs::default();
         assert_eq!(
             base.to_string(),
-            "sidebar=material,accent=mono,user=bubble,density=standard,toolbar=pill"
+            "sidebar=material,accent=mono,user=bubble,density=standard"
         );
         assert_eq!(DesignPrefs::parse(&base.to_string()).unwrap(), base);
         assert!(base.changed_keys().is_empty());
@@ -339,5 +339,8 @@ mod tests {
         assert!(DesignPrefs::parse("sidebar=glass").is_err());
         assert!(DesignPrefs::parse("colour=red").is_err());
         assert!(DesignPrefs::parse("sidebar").is_err());
+        // The old toolbar designs (pill, model, title) are gone: the header
+        // is the redesign's in every build.
+        assert!(DesignPrefs::parse("toolbar=model").is_err());
     }
 }
