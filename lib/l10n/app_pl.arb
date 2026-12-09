@@ -10009,6 +10009,15 @@
   "labsChatPage": "Natywna strona czatu",
   "labsChatPageFooter": "Pierwsze spojrzenie na natywną stronę czatu: pokazuje nazwę otwartego czatu, jego model i pasek boczny, a do czytania i wysyłania otwiera czat na zwykłej stronie czatu. Wymaga natywnej listy czatów.",
   "nativeChatPageBody": "To jest natywna strona czatu „{title}”. Wiadomości i pola do pisania jeszcze tu nie ma.",
+  "@nativeChatPageBody": {
+    "description": "Text in the middle of the early native iPhone chat page, which shows no messages yet: what the page is, the open chat's title (or 'New Chat' for a chat not started), and that its messages and message field come later.",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "Tide tables"
+      }
+    }
+  },
   "nativeChatPageStepAside": "Otwórz na zwykłej stronie czatu",
   "chatListSectionExpanded": "Rozwinięte",
   "chatListSectionCollapsed": "Zwinięte",

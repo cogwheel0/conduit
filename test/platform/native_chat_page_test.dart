@@ -44,7 +44,7 @@ void main() {
         pickModel: () => did.add('model'),
         newChat: () => did.add('new chat'),
         openSettings: () => did.add('settings'),
-        runMoreItem: (index) => did.add('more $index'),
+        runMoreItem: (index, revision) => did.add('more $index of $revision'),
       );
 
   /// The page as Flutter's chat page has it once it has drawn: chosen,
@@ -366,7 +366,30 @@ void main() {
         check(did).isEmpty();
 
         page.gone();
-        check(did).deepEquals(['more 1']);
+        check(did).deepEquals(['more 1 of 3']);
+      });
+    });
+
+    test('a More item waiting for the page to go is dropped when another '
+        'chat page has taken over by then', () {
+      fakeAsync((async) {
+        shownOn(page, _state(moreRevision: 3));
+        async.flushMicrotasks();
+        unawaited(
+          page.handOff(
+            PlatformNativeChatPageHandOff(
+              kind: _Kind.moreItem,
+              index: 1,
+              revision: 3,
+            ),
+          ),
+        );
+        async.flushMicrotasks();
+        verify(() => api.dismiss(true)).called(1);
+
+        page.handOffs = handOffs();
+        page.gone();
+        check(did).isEmpty();
       });
     });
 

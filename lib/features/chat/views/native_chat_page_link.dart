@@ -64,8 +64,12 @@ class NativeChatPageLink {
       a.isDestructive == b.isDestructive &&
       a.enabled == b.enabled;
 
-  /// Runs the More menu's item at [index], as the top bar would.
-  void runMoreItem(int index) {
+  /// Runs the item at [index] of the menu told with [revision], as the top
+  /// bar would. The page runs an item only once it has slid away, and the
+  /// bar may have listed another menu by then (another chat opened, or the
+  /// chat changed): the item was picked from the old one, and does not run.
+  void runMoreItem(int index, int revision) {
+    if (revision != _moreRevision) return;
     if (index < 0 || index >= _more.length) return;
     final item = _more[index];
     if (item.enabled) item.onSelected();

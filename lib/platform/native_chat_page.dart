@@ -65,8 +65,10 @@ class NativeChatPageHandOffs {
   final void Function() newChat;
   final void Function() openSettings;
 
-  /// Runs the More menu's item at [index], as Flutter's top bar lists it.
-  final void Function(int index) runMoreItem;
+  /// Runs the item at [index] of the More menu listed with [revision], as
+  /// Flutter's top bar would. A menu listed since (another chat's, or other
+  /// items) runs nothing.
+  final void Function(int index, int revision) runMoreItem;
 }
 
 /// The native chat page over the live Flutter view
@@ -103,8 +105,9 @@ class NativeChatPage implements NativeChatPageFlutterApi {
 
   _Phase _phase = _Phase.idle;
 
-  /// A More item to run once the page has gone.
-  int? _pendingMore;
+  /// A More item to run once the page has gone: where it stood in which
+  /// menu, and whose menu that was.
+  ({int index, int revision, NativeChatPageHandOffs owner})? _pendingMore;
 
   /// Flutter's page said it was needed while the page was on its way: it
   /// steps aside once it is up.
@@ -280,7 +283,11 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     covering.value = false;
     final more = _pendingMore;
     _pendingMore = null;
-    if (more != null) handOffs?.runMoreItem(more);
+    // Another chat page took over while the page left: its menu is not the
+    // one the item was picked from.
+    if (more != null && identical(handOffs, more.owner)) {
+      more.owner.runMoreItem(more.index, more.revision);
+    }
     // Gone by itself (its window went) while still wanted: ask again.
     _scheduleSync();
   }
@@ -322,9 +329,13 @@ class NativeChatPage implements NativeChatPageFlutterApi {
           // The item may show a sheet or a dialog Flutter draws, which the
           // page would hide: it runs once the page has gone.
           if (_phase == _Phase.idle) {
-            handOffs.runMoreItem(index);
+            handOffs.runMoreItem(index, state.moreRevision);
           } else {
-            _pendingMore = index;
+            _pendingMore = (
+              index: index,
+              revision: state.moreRevision,
+              owner: handOffs,
+            );
             _stepAside();
           }
         case PlatformNativeChatPageHandOffKind.stepAside:

@@ -122,12 +122,28 @@ void main() {
   test('an item runs as the top bar would, and a disabled one does not', () {
     final linked = link();
     linked.moreListed([item('Pin'), item('Delete', enabled: false)], null);
+    // The first menu listed is revision 1.
     linked
-      ..runMoreItem(1)
-      ..runMoreItem(0)
-      ..runMoreItem(5);
+      ..runMoreItem(1, 1)
+      ..runMoreItem(0, 1)
+      ..runMoreItem(5, 1);
     check(ran).deepEquals(['Pin']);
   });
+
+  test(
+    'an item picked from a menu the bar has since replaced does not run',
+    () {
+      final linked = link();
+      linked.moreListed([item('Pin'), item('Rename')], 'chat-ebb');
+      // Another chat opened while the page slid away: the same labels, its
+      // own actions.
+      linked.moreListed([item('Pin'), item('Rename')], 'chat-flood');
+      linked.runMoreItem(0, 1);
+      check(ran).isEmpty();
+      linked.runMoreItem(0, 2);
+      check(ran).deepEquals(['Pin']);
+    },
+  );
 
   test('not chosen, nothing is told; a later page takes over and the earlier '
       'one going leaves it be', () {
