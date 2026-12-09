@@ -2223,10 +2223,11 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     .await;
     settle(cx, 600).await;
     shoot_main(dir, "sidebar-after-edits", cx).await;
-    cx.update(|cx| {
-        let s = cx.global::<AppState>().stores.chat_list.clone();
-        s.update(cx, |c, cx| c.set_archived_visible(true, cx))
-            .detach();
+    // The Chats heading's menu: All Chats.
+    in_main(cx, |mw, _, cx| {
+        mw.sidebar.update(cx, |s, cx| {
+            s.set_chats_shown(crate::views::sidebar_model::ChatsShown::All, cx)
+        })
     });
     let shown = wait_until(cx, Duration::from_secs(20), |cx| {
         let s = cx.global::<AppState>().stores.chat_list.read(cx);
@@ -2237,6 +2238,24 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     .await;
     pass &= ok("the archived section lists archived chats", shown);
     settle(cx, 600).await;
+    // Its rows: the chat archived above, under the Archived heading.
+    let under_heading = in_main(cx, |mw, _, cx| {
+        let rows = mw.sidebar.read(cx).rows().to_vec();
+        let heading = rows.iter().position(|r| {
+            *r == crate::views::sidebar_model::SidebarItem::Header(
+                crate::views::sidebar_model::Section::Archived,
+            )
+        });
+        let row = rows
+            .iter()
+            .position(|r| r.chat_id() == Some(jazz.id.as_str()));
+        matches!((heading, row), (Some(h), Some(r)) if h < r)
+    })
+    .unwrap_or(false);
+    pass &= ok(
+        "All Chats lists the archived chat under the Archived heading",
+        under_heading,
+    );
     // The section is at the end of the list.
     in_main(cx, |mw, _, cx| {
         mw.sidebar.read(cx).scroll_handle().scroll_to_bottom();
@@ -2244,11 +2263,17 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     });
     settle(cx, 400).await;
     shoot_main(dir, "sidebar-archived", cx).await;
-    cx.update(|cx| {
-        let s = cx.global::<AppState>().stores.chat_list.clone();
-        s.update(cx, |c, cx| c.set_archived_visible(false, cx))
-            .detach();
+    in_main(cx, |mw, _, cx| {
+        mw.sidebar.update(cx, |s, cx| {
+            s.set_chats_shown(crate::views::sidebar_model::ChatsShown::Active, cx)
+        })
     });
+    let hidden = wait_until(cx, Duration::from_secs(20), |cx| {
+        let s = cx.global::<AppState>().stores.chat_list.read(cx);
+        s.list.as_ref().is_some_and(|l| !l.archived_visible)
+    })
+    .await;
+    pass &= ok("Active Chats leaves the archived chats out again", hidden);
 
     // Delete (the sheet is answered "Delete" in the E2E).
     let Some(gone) = cx.update(|cx| chat_titled("Trip budget for a city break", cx)) else {
