@@ -321,6 +321,9 @@
           ]))
       }
       titleButton.configuration = configuration
+      // The app's direction, as the bar has, not the system's.
+      titleButton.semanticContentAttribute =
+        content.rightToLeft ? .forceRightToLeft : .forceLeftToRight
       titleButton.isUserInteractionEnabled = content.model != nil
       titleButton.accessibilityLabel = content.title
       titleButton.accessibilityValue = content.model
