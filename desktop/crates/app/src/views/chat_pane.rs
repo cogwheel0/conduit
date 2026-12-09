@@ -4527,10 +4527,9 @@ impl Render for ChatPane {
         let covered =
             (reveal < 1.).then(|| crate::views::main_window::SidebarWidth::of(cx) * reveal);
         let inset = match covered {
-            Some(covered) => header::leading_inset(
-                conduit_components::window::leading_room(cx),
-                covered,
-            ),
+            Some(covered) => {
+                header::leading_inset(conduit_components::window::leading_room(cx), covered)
+            }
             None => header::EDGE,
         };
         let mut toolbar = MainHeader::new(
@@ -4618,10 +4617,12 @@ impl Render for ChatPane {
                                 .tint(r.danger)
                                 .tooltip(l10n.live_connection_details_title())
                                 .toggled(self.live_anchor.is_some())
-                                .on_click(Rc::new(move |e, _, cx| {
-                                    let at = e.position();
-                                    let _ = pane.update(cx, |p, cx| p.toggle_live(at, cx));
-                                })),
+                                .on_click(Rc::new(
+                                    move |e, _, cx| {
+                                        let at = e.position();
+                                        let _ = pane.update(cx, |p, cx| p.toggle_live(at, cx));
+                                    },
+                                )),
                             )
                             // Heard as it appears: the connection went down.
                             .child(conduit_components::announce::live_text(
@@ -4682,11 +4683,11 @@ impl Render for ChatPane {
                     toolbar.trailing(GlassPair::new(
                         "chat-pair",
                         new_chat(),
-                        PairItem::new("chat-more", more_glyph, l10n.more()).on_click(Rc::new(
-                            move |e, window, cx| {
+                        PairItem::new("chat-more", more_glyph, l10n.more())
+                            .opens_menu()
+                            .on_click(Rc::new(move |e, window, cx| {
                                 show_chat_menu(id.clone(), e.position(), window, cx);
-                            },
-                        )),
+                            })),
                     ))
                 }
                 // Save Chat in place of More, as on the phone.
@@ -4709,8 +4710,9 @@ impl Render for ChatPane {
                     toolbar.trailing(GlassPair::new(
                         "chat-pair",
                         new_chat(),
-                        PairItem::new("chat-more", more_glyph, l10n.more()).on_click(Rc::new(
-                            move |e, window, cx| {
+                        PairItem::new("chat-more", more_glyph, l10n.more())
+                            .opens_menu()
+                            .on_click(Rc::new(move |e, window, cx| {
                                 let action: Box<dyn gpui_kit::Action> = if temporary {
                                     Box::new(crate::actions::NewChat)
                                 } else {
@@ -4719,16 +4721,14 @@ impl Render for ChatPane {
                                 gpui_kit::component::native_menu::NativeMenu::new()
                                     .menu_with_check(label.clone(), temporary, action)
                                     .show(e.position(), window, cx);
-                            },
-                        )),
+                            })),
                     ))
                 }
             };
         }
         // The picker hangs from the title block's leading edge, 7 below it,
         // and grows from that corner (SPEC "Model Picker").
-        let (picker_x, picker_y) =
-            header::picker_origin(inset, &t.metrics, t.prefs.density);
+        let (picker_x, picker_y) = header::picker_origin(inset, &t.metrics, t.prefs.density);
         let picker = self
             .composer
             .update(cx, |c, cx| c.picker_view(&t, window, cx))
@@ -5171,7 +5171,10 @@ mod header_tests {
     /// pane come before the pair while they apply.
     #[test]
     fn every_chat_state_keeps_its_header_actions() {
-        assert_eq!(header_items(&plain()), vec![HeaderItem::Pair(PairSecond::More)]);
+        assert_eq!(
+            header_items(&plain()),
+            vec![HeaderItem::Pair(PairSecond::More)]
+        );
         let temporary = HeaderState {
             temporary: true,
             ..plain()

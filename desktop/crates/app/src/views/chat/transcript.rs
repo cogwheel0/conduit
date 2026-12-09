@@ -796,7 +796,9 @@ impl Transcript {
             return;
         }
         match answer {
-            Some(answer) if at == PinAt::Start && !shows_from_start(answer, viewport, self.top_inset) => {
+            Some(answer)
+                if at == PinAt::Start && !shows_from_start(answer, viewport, self.top_inset) =>
+            {
                 self.release_pin(now, window, cx);
                 if !cx.reduce_motion() {
                     return;
@@ -1971,22 +1973,24 @@ impl Render for Transcript {
             // Earlier messages slide under the toolbar through a fade (a
             // floating header draws its own, taller one).
             .when(self.painted_fades, |d| {
-                d.when(self.top_inset <= TOP_INSET, |d| d.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right_0()
-                        .h(px(TOP_FADE))
-                        .bg(gpui_kit::linear_gradient(
-                            180.,
-                            gpui_kit::linear_color_stop(content, 0.),
-                            gpui_kit::linear_color_stop(
-                                conduit_components::theme::with_alpha(content, 0.),
-                                1.,
-                            ),
-                        )),
-                ))
+                d.when(self.top_inset <= TOP_INSET, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .right_0()
+                            .h(px(TOP_FADE))
+                            .bg(gpui_kit::linear_gradient(
+                                180.,
+                                gpui_kit::linear_color_stop(content, 0.),
+                                gpui_kit::linear_color_stop(
+                                    conduit_components::theme::with_alpha(content, 0.),
+                                    1.,
+                                ),
+                            )),
+                    )
+                })
                 // ...and later ones under the composer the same way, so the
                 // column's two edges match.
                 .child(

@@ -8,8 +8,8 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Bounds, Context, Modifiers, Pixels, TestAppContext, VisualTestContext, Window,
-    div, point, px, size,
+    Bounds, Context, Modifiers, Pixels, TestAppContext, VisualTestContext, Window, div, point, px,
+    size,
 };
 
 use super::{MainHeader, header};
@@ -127,7 +127,10 @@ fn the_header_places_its_pieces_where_the_spec_does(cx: &mut TestAppContext) {
         let lead = slot(vcx, "header-leading");
         assert!(approx(lead.origin.x, 14.), "{density:?} toggle at {lead:?}");
         assert!(approx(lead.origin.y, 12.), "{density:?} toggle at {lead:?}");
-        assert!(approx(lead.size.width, glass), "{density:?} toggle {lead:?}");
+        assert!(
+            approx(lead.size.width, glass),
+            "{density:?} toggle {lead:?}"
+        );
         let title = slot(vcx, "header-title");
         assert!(
             approx(title.origin.x, 14. + glass + 8.),
@@ -147,7 +150,10 @@ fn the_header_places_its_pieces_where_the_spec_does(cx: &mut TestAppContext) {
             approx(trail.size.width, pair_width),
             "{density:?} pair {trail:?}"
         );
-        assert!(approx(trail.size.height, glass), "{density:?} pair {trail:?}");
+        assert!(
+            approx(trail.size.height, glass),
+            "{density:?} pair {trail:?}"
+        );
     }
 }
 
