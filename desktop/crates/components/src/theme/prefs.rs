@@ -51,32 +51,18 @@ pub enum Density {
     Comfortable,
 }
 
-/// Toolbar contents: `toolbar=pill|model|title`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum ToolbarLayout {
-    /// The phone's header: a centred capsule with the chat's title over the
-    /// model, which opens the model picker.
-    #[default]
-    Pill,
-    /// The model picker leads the toolbar; the chat title follows, muted.
-    Model,
-    /// The chat title in the toolbar; the model picker in the composer footer.
-    Title,
-}
-
 /// One choice per open design question. `Default` is the baseline:
-/// material, mono, bubble, standard, pill.
+/// material, mono, bubble, standard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct DesignPrefs {
     pub sidebar: SidebarStyle,
     pub accent: AccentPolicy,
     pub user_message: UserMessageStyle,
     pub density: Density,
-    pub toolbar: ToolbarLayout,
 }
 
 /// The variant keys, in the order the gallery lists them.
-pub const VARIANT_KEYS: &[&str] = &["sidebar", "accent", "user", "density", "toolbar"];
+pub const VARIANT_KEYS: &[&str] = &["sidebar", "accent", "user", "density"];
 
 impl DesignPrefs {
     /// These prefs as `mac` or another OS draws them: off the Mac nothing
@@ -121,14 +107,6 @@ impl DesignPrefs {
                     _ => return Err(bad()),
                 }
             }
-            "toolbar" => {
-                self.toolbar = match value {
-                    "pill" => ToolbarLayout::Pill,
-                    "model" => ToolbarLayout::Model,
-                    "title" => ToolbarLayout::Title,
-                    _ => return Err(bad()),
-                }
-            }
             _ => return Err(format!("unknown variant key {key:?}")),
         }
         Ok(())
@@ -165,11 +143,6 @@ impl DesignPrefs {
                 Density::Standard => "standard",
                 Density::Comfortable => "comfortable",
             },
-            "toolbar" => match self.toolbar {
-                ToolbarLayout::Pill => "pill",
-                ToolbarLayout::Model => "model",
-                ToolbarLayout::Title => "title",
-            },
             _ => return None,
         })
     }
@@ -182,7 +155,6 @@ impl DesignPrefs {
             ("accent", _) => "system",
             ("user", _) => "plain",
             ("density", _) => "comfortable",
-            ("toolbar", _) => "model",
             _ => return None,
         })
     }

@@ -4,7 +4,6 @@
 
 use conduit_components::ActiveConduitTheme;
 use conduit_components::assets::IconName;
-use conduit_components::theme::ToolbarLayout;
 use conduit_components::views::approval::{ApprovalCard, ApprovalKind, SelectOption};
 use conduit_components::views::composer::{Composer, ComposerToggle};
 use conduit_components::views::menu::{MenuEntry, MenuReplica, Toast, ToastTone};
@@ -44,7 +43,6 @@ pub struct MainScreen {
     title: SharedString,
     items: Vec<Item>,
     composer: Entity<Composer>,
-    scrolled: bool,
     overlay: Overlay,
     docked: Option<Screen>,
 }
@@ -141,7 +139,6 @@ impl MainScreen {
         let mut sidebar = fake::sidebar(None);
         let mut title: SharedString = "".into();
         let mut items = vec![];
-        let mut scrolled = false;
         let mut overlay = Overlay::None;
         let mut docked = None;
         let mut model: SharedString = fake::MODEL.into();
@@ -167,7 +164,6 @@ impl MainScreen {
             Screen::MainLong => {
                 sidebar = fake::sidebar(Some("c-sourdough"));
                 title = "Sourdough starter schedule".into();
-                scrolled = true;
                 overlay = Overlay::Toast;
                 for item in fake::long_chat() {
                     items.push(match item {
@@ -291,7 +287,6 @@ impl MainScreen {
             title,
             items,
             composer,
-            scrolled,
             overlay,
             docked,
         }
@@ -302,9 +297,8 @@ impl Render for MainScreen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.conduit().clone();
         let picker_open = matches!(self.overlay, Overlay::ModelPicker);
-        let toolbar = ChatToolbar::new(self.title.clone(), self.model.clone())
-            .scrolled(self.scrolled)
-            .picker_open(picker_open);
+        let toolbar =
+            ChatToolbar::new(self.title.clone(), self.model.clone()).picker_open(picker_open);
         let docked: Option<AnyElement> = self.docked.map(|s| {
             if s == Screen::ApprovalTool {
                 ApprovalCard::new(
@@ -424,26 +418,18 @@ impl Render for MainScreen {
                 )
             }
             Overlay::ModelPicker => {
-                let left = match t.prefs.toolbar {
-                    // From the title block's leading edge (SPEC "Model
-                    // Picker").
-                    ToolbarLayout::Pill => {
-                        sidebar_w
-                            + conduit_components::views::shell::header::picker_origin(
-                                conduit_components::views::shell::header::EDGE,
-                                &t.metrics,
-                                t.prefs.density,
-                            )
-                            .0
-                    }
-                    ToolbarLayout::Model => sidebar_w + 10.,
-                    ToolbarLayout::Title => sidebar_w + 300.,
-                };
+                // From the title block's leading edge (SPEC "Model Picker").
+                let (x, y) = conduit_components::views::shell::header::picker_origin(
+                    conduit_components::views::shell::header::EDGE,
+                    &t.metrics,
+                    t.prefs.density,
+                );
+                let left = sidebar_w + x;
                 frame = frame.overlay(
                     div()
                         .absolute()
                         .left(px(left))
-                        .top(px(48.))
+                        .top(px(y))
                         .child(ModelMenu::new(fake::models(), "aster-2-pro").highlighted(1)),
                 )
             }

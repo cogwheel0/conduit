@@ -17,8 +17,7 @@ use gpui_kit::{App, BoxShadow, Global, Hsla, Pixels, SharedString, point, px, rg
 pub use contrast::{composite, contrast_ratio, mix, with_alpha};
 pub use palette::{ColorTokens, Palette, PaletteSet, PaletteVariant, SurfaceTokens};
 pub use prefs::{
-    AccentPolicy, Density, DesignPrefs, Metrics, SidebarStyle, ToolbarLayout, UserMessageStyle,
-    VARIANT_KEYS,
+    AccentPolicy, Density, DesignPrefs, Metrics, SidebarStyle, UserMessageStyle, VARIANT_KEYS,
 };
 
 /// The UI font: SF Pro, through the system font alias (Windows' message
