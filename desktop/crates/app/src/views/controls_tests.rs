@@ -292,6 +292,83 @@ fn the_arrows_choose_inside_a_segmented_control(cx: &mut TestAppContext) {
     assert_eq!(chosen.get(), 2);
 }
 
+/// The sidebar's backend switcher between two buttons.
+struct SwitcherBench {
+    chosen: Rc<Cell<usize>>,
+}
+
+impl Render for SwitcherBench {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use conduit_components::views::sidebar::{BackendSlot, BackendSwitcher};
+        let chosen = self.chosen.clone();
+        let slot = |letters: &str, label: &str| BackendSlot {
+            letters: letters.to_string().into(),
+            label: label.to_string().into(),
+            dot: None,
+        };
+        div().size_full().child(
+            div()
+                .absolute()
+                .top(px(20.))
+                .left(px(20.))
+                .flex()
+                .gap(px(20.))
+                .child(IconButton::new("before", IconName::SquarePen, "New Chat"))
+                .child(
+                    BackendSwitcher::new(
+                        "history",
+                        "History",
+                        vec![slot("OI", "Open WebUI"), slot("H", "Hermes"), slot("D", "Direct")],
+                        self.chosen.get(),
+                    )
+                    .on_select(Rc::new(move |i, _, _| chosen.set(i))),
+                )
+                .child(IconButton::new("after", IconName::Settings, "Settings")),
+        )
+    }
+}
+
+/// The backend switcher is one Tab stop, as the segmented control it
+/// replaced: the arrows choose a backend and the ring follows the choice.
+#[gpui_kit::test]
+fn the_backend_switcher_is_one_stop_whose_arrows_choose(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        install(
+            ConduitTheme::new("conduit", false, DesignPrefs::default(), gpui_kit::black()),
+            cx,
+        );
+        cx.set_global(conduit_components::Strings::default());
+        cx.set_global(KeyboardAccess { all_controls: true });
+    });
+    let chosen = Rc::new(Cell::new(0));
+    let shared = chosen.clone();
+    let (view, vcx) = cx.add_window_view(move |_, _| SwitcherBench { chosen: shared });
+    draw(vcx);
+    tab(vcx);
+    let first = vcx.update(|window, cx| window.focused(cx));
+    tab(vcx);
+    let ring = |vcx: &mut VisualTestContext| vcx.debug_bounds("focus-ring").map(|b| b.origin.x);
+    let before = ring(vcx).expect("the chosen backend rings");
+    let press = |keys: &str, vcx: &mut VisualTestContext| {
+        vcx.simulate_keystrokes(keys);
+        vcx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+        draw(vcx);
+    };
+    press("right", vcx);
+    assert_eq!(chosen.get(), 1, "→ chooses the next backend");
+    let after = ring(vcx).expect("the ring follows the choice");
+    assert!(after > before, "{after:?} after {before:?}");
+    press("end", vcx);
+    assert_eq!(chosen.get(), 2);
+    press("left", vcx);
+    assert_eq!(chosen.get(), 1);
+    // One stop: Tab goes on to Settings, then round to New Chat.
+    tab(vcx);
+    tab(vcx);
+    assert_eq!(vcx.update(|window, cx| window.focused(cx)), first);
+}
+
 #[gpui_kit::test]
 fn a_click_on_a_segment_chooses_it_without_a_ring(cx: &mut TestAppContext) {
     let (_, vcx, chosen) = loop_bench(cx);

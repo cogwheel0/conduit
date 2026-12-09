@@ -223,6 +223,11 @@ pub fn go_landing(rows: &[SidebarItem], area: Area) -> Option<usize> {
     {
         return Some(ix);
     }
+    // Every chat group closed: no row of Chats (the caller opens one),
+    // never another area's first row.
+    if area == Area::Chats {
+        return None;
+    }
     if rows.iter().any(heads_a_section) {
         return None;
     }
@@ -1006,6 +1011,30 @@ mod tests {
             ],
         ]
         .concat();
+        // Every chat group closed, no folders, a channel listed under its
+        // destination row above them: no row of Chats to land on (never
+        // the channel).
+        let closed = vec![
+            SidebarItem::Top {
+                row: TopRow::Channels,
+                expanded: Some(true),
+            },
+            SidebarItem::AreaRow(crate::views::sidebar_model::AreaRow {
+                item: AreaItem::Channel("c1".into()),
+                title: String::new(),
+                updated_at_ms: None,
+                unread: 0,
+                pinned: false,
+                session: None,
+                icon: None,
+                dimmed: false,
+                bot: None,
+                room: None,
+            }),
+            SidebarItem::Header(Section::Pinned),
+            SidebarItem::Header(Section::Date(DateBucket::Today)),
+        ];
+        assert_eq!(go_landing(&closed, Area::Chats), None);
         let table: [(&str, &[SidebarItem], Area, Option<KeyRow>); 7] = [
             (
                 "Chats listed",

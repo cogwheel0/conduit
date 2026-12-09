@@ -19,7 +19,8 @@ use crate::chrome::{self, ChromeStyle, MainMenuButton};
 use crate::strings::{ActiveStrings as _, Strings, fill};
 use crate::theme::{ActiveConduitTheme, ConduitTheme, drop_shadow, shadow_tone, with_alpha};
 use crate::views::focus::{
-    ControlExt as _, Ring, SelectionExt as _, hints, pressed_fill, ring_overlay,
+    ControlExt as _, Ring, SelectionExt as _, control_focus_handle, full_keyboard_access, hints,
+    pressed_fill, radio_keys, ring_overlay,
 };
 use crate::views::kit::{ClickHandler, IconButton, SelectHandler, on_click_or_noop};
 use crate::views::model::{Account, ChatRow, FolderRow, SidebarModel, SyncState};
@@ -1359,76 +1360,101 @@ impl RenderOnce for BackendSwitcher {
         };
         let base = self.id.clone();
         let count = self.slots.len();
-        let slots = self.slots.into_iter().enumerate().map(|(ix, slot)| {
-            let on = ix == self.selected;
-            let letters_size = if slot.letters.chars().count() > 1 {
-                7.
-            } else {
-                9.
-            };
-            let pick = self.on_select.clone();
-            let id =
-                ElementId::NamedChild(std::sync::Arc::new(base.clone()), format!("{ix}").into());
-            div()
-                .id(id)
-                .role(Role::RadioButton)
-                .aria_label(slot.label.clone())
-                .when_some(slot.dot.clone().filter(|_| !on), |d, said| {
-                    d.aria_description(said)
-                })
-                .aria_toggled(Toggled::from(on))
-                .aria_position_in_set(ix + 1)
-                .aria_size_of_set(count)
-                .relative()
-                .size(px(26.))
-                .flex_none()
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(on, |d| {
-                    d.bg(on_fill)
-                        .shadow(vec![drop_shadow(0.5, 2., shadow_tone(t.dark))])
-                })
-                .when(!on, |d| d.cursor_pointer().hover(|s| s.bg(r.hover)))
-                .tip(slot.label.clone(), None)
-                .child(
-                    div()
-                        .size(px(18.))
-                        .rounded_full()
-                        .bg(if on { r.primary } else { r.text_faint })
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(letters_size))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(r.primary_foreground)
-                        .child(slot.letters.clone()),
-                )
-                .when(slot.dot.is_some() && !on, |d| {
-                    d.child(
+        // One key-view stop for the whole switcher, as the segmented control
+        // it replaces: Tab reaches it, the arrows choose, and the chosen
+        // plate shows the ring and is what VoiceOver hears.
+        let focus = full_keyboard_access(cx)
+            .then(|| control_focus_handle(&self.id, window, cx).tab_stop(true));
+        let focused = focus.as_ref().is_some_and(|f| f.is_focused(window));
+        let slots: Vec<_> = self
+            .slots
+            .into_iter()
+            .enumerate()
+            .map(|(ix, slot)| {
+                let on = ix == self.selected;
+                let letters_size = if slot.letters.chars().count() > 1 {
+                    7.
+                } else {
+                    9.
+                };
+                let pick = self.on_select.clone();
+                let id = ElementId::NamedChild(
+                    std::sync::Arc::new(base.clone()),
+                    format!("{ix}").into(),
+                );
+                let spoken: SharedString = match slot.dot.as_ref().filter(|_| !on) {
+                    Some(dot) => format!("{}, {dot}", slot.label).into(),
+                    None => slot.label.clone(),
+                };
+                div()
+                    .id(id)
+                    .role(Role::RadioButton)
+                    .aria_label(spoken)
+                    .aria_toggled(Toggled::from(on))
+                    .aria_position_in_set(ix + 1)
+                    .aria_size_of_set(count)
+                    .when(on && focused, |d| d.aria_active_descendant())
+                    .relative()
+                    .size(px(26.))
+                    .flex_none()
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(on, |d| {
+                        d.bg(on_fill)
+                            .shadow(vec![drop_shadow(0.5, 2., shadow_tone(t.dark))])
+                    })
+                    .when(!on, |d| d.cursor_pointer().hover(|s| s.bg(r.hover)))
+                    .tip(slot.label.clone(), None)
+                    .child(
                         div()
-                            .absolute()
-                            .top(px(1.))
-                            .right(px(1.))
-                            .size(px(7.))
+                            .size(px(18.))
                             .rounded_full()
-                            .bg(r.primary)
-                            .border_1()
-                            .border_color(g.fill),
+                            .bg(if on { r.primary } else { r.text_faint })
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(letters_size))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(r.primary_foreground)
+                            .child(slot.letters.clone()),
                     )
-                })
-                .on_click(move |_, window, cx| {
-                    if let Some(f) = &pick {
-                        f(ix, window, cx);
-                    }
-                })
-                .keyboard_control(Ring::Outset(13.), window, cx)
-        });
+                    .when(slot.dot.is_some() && !on, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .top(px(1.))
+                                .right(px(1.))
+                                .size(px(7.))
+                                .rounded_full()
+                                .bg(r.primary)
+                                .border_1()
+                                .border_color(g.fill),
+                        )
+                    })
+                    .when(on && focused, |d| {
+                        d.child(ring_overlay(Ring::Outset(13.), &t))
+                    })
+                    // A click chooses without taking focus, as AppKit's.
+                    .on_any_mouse_down(|_, window, _| window.prevent_default())
+                    .on_click(move |_, window, cx| {
+                        if let Some(f) = &pick {
+                            f(ix, window, cx);
+                        }
+                    })
+            })
+            .collect();
+        let (selected, on_select) = (self.selected, self.on_select.clone());
         let capsule = div()
             .id(self.id)
             .role(Role::RadioGroup)
             .aria_label(self.label)
+            .when_some(focus, |d, focus| {
+                d.track_focus(&focus)
+                    .on_any_mouse_down(|_, window, _| window.prevent_default())
+                    .on_key_down(radio_keys(selected, count, on_select))
+            })
             .h(px(32.))
             .p(px(3.))
             .flex()

@@ -1178,8 +1178,12 @@ impl SidebarView {
     /// row.
     pub fn go_to_top(&mut self, row: TopRow, window: &mut Window, cx: &mut Context<Self>) {
         self.end_search(window, cx);
-        // Go › Channels: its list open under it.
+        // Go › Channels: its list open under it, on the account's side
+        // (Hermes's has no Channels row).
         if row == TopRow::Channels {
+            if self.shown_history(cx).is_some() {
+                self.show_history(History::Chats, cx);
+            }
             self.stores
                 .sections
                 .update(cx, |s, cx| s.set_collapsed(Area::Channels.id(), false, cx));
@@ -1748,7 +1752,25 @@ impl SidebarView {
             .sections
             .update(cx, |s, cx| s.set_collapsed(area.id(), false, cx));
         self.rebuild_if_needed(cx);
-        let ix = go_landing(&self.rows, area);
+        let mut ix = go_landing(&self.rows, area);
+        // Every chat group closed (and no folders): the first opens, and Go
+        // lands on its first chat.
+        if ix.is_none() && area == Area::Chats {
+            let first = self.rows.iter().find_map(|r| match r {
+                SidebarItem::Header(
+                    section @ (Section::Pinned | Section::Date(_) | Section::Archived),
+                ) => Some(*section),
+                _ => None,
+            });
+            if let Some(section) = first {
+                let key = section.key();
+                self.stores
+                    .sections
+                    .update(cx, |s, cx| s.set_collapsed(&key, false, cx));
+                self.rebuild_if_needed(cx);
+                ix = go_landing(&self.rows, area);
+            }
+        }
         // Chats' own folders, when Go lands there: open, as the area is.
         if let Some(SidebarItem::GroupHeader {
             group,
@@ -4287,11 +4309,19 @@ impl SidebarView {
     /// Going somewhere (Go, or a destination's row) ends a search: search
     /// lists chats alone, and the sections come back first.
     fn end_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let field = gpui_kit::Focusable::focus_handle(self.search.read(cx), cx);
+        let had_keyboard = field.is_focused(window);
         if !self.search.read(cx).value().is_empty() || self.stores.chat_list.read(cx).is_searching()
         {
             self.clear_search(window, cx);
         }
         self.search_open = false;
+        self.search_restore = None;
+        // The field goes: the keyboard goes to the list acted in, never
+        // stays on a field no longer drawn.
+        if had_keyboard {
+            self.list_focus.focus(window, cx);
+        }
     }
 
     /// The search field's ⓧ (or Esc): empties it, the list back.
@@ -9087,6 +9117,110 @@ mod selection_tests {
         vcx.run_until_parked();
         view.read_with(vcx, |s, cx| {
             assert_eq!(s.shown_history(cx), Some(History::Chats))
+        });
+    }
+
+    /// Go › a destination from Hermes's side lands on its row: Channels,
+    /// the account's, shows the account's side first (its row is not on
+    /// Hermes's); a shared destination leaves the side as it is.
+    #[gpui_kit::test]
+    fn go_to_a_destination_from_hermes_side_lands_on_its_row(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = two_histories(cx);
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                hermes: true,
+                notes: true,
+                calendar: true,
+                channels: true,
+                ..Default::default()
+            });
+            cx.notify()
+        });
+        for (row, side) in [
+            (TopRow::Notes, History::Hermes),
+            (TopRow::Calendar, History::Hermes),
+            (TopRow::Channels, History::Chats),
+        ] {
+            view.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
+            view.update_in(vcx, |s, window, cx| s.go_to_top(row, window, cx));
+            vcx.run_until_parked();
+            view.update(vcx, |s, cx| s.rebuild_if_needed(cx));
+            view.read_with(vcx, |s, cx| {
+                assert_eq!(s.shown_history(cx), Some(side), "{row:?}");
+                assert_eq!(s.cursor(), Some(&KeyRow::Top(row)), "{row:?}");
+                assert!(index_of(&s.rows, &KeyRow::Top(row)).is_some(), "{row:?} not drawn");
+            });
+        }
+        // Go › Chats from Hermes's side: the account's side.
+        view.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
+        view.update_in(vcx, |s, window, cx| s.go_to_area(Area::Chats, window, cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |s, cx| {
+            assert_eq!(s.shown_history(cx), Some(History::Chats))
+        });
+    }
+
+    /// A destination that closes the search field while the field has the
+    /// keyboard hands the keyboard to the list it acted in, never leaving
+    /// it on the hidden field.
+    #[gpui_kit::test]
+    fn a_destination_closing_the_search_field_moves_the_keyboard_to_the_list(
+        cx: &mut TestAppContext,
+    ) {
+        let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        main_with(
+            &stores,
+            conduit_protocol::Capabilities {
+                channels: true,
+                notes: true,
+                ..Default::default()
+            },
+            vcx,
+        );
+        vcx.run_until_parked();
+        for row in [TopRow::Channels, TopRow::Notes] {
+            view.update_in(vcx, |s, window, cx| s.focus_search(window, cx));
+            vcx.run_until_parked();
+            view.update_in(vcx, |s, window, cx| s.activate_top(row, window, cx));
+            vcx.run_until_parked();
+            view.update_in(vcx, |s, window, cx| {
+                let field = gpui_kit::Focusable::focus_handle(s.search.read(cx), cx);
+                assert!(!s.search_shown(cx), "{row:?}: the field stayed");
+                assert!(!field.is_focused(window), "{row:?}: the keyboard is on the hidden field");
+                assert!(s.list_focus.is_focused(window), "{row:?}: the keyboard is not in the list");
+            });
+        }
+    }
+
+    /// Go › Chats with every chat group closed (no folders, a channel listed
+    /// above them): it opens the first group and lands on its first chat,
+    /// never on another area's row.
+    #[gpui_kit::test]
+    fn go_to_chats_with_every_group_closed_opens_the_first(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = two_histories(cx);
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(conduit_protocol::Capabilities::default());
+            cx.notify()
+        });
+        stores.sections.update(vcx, |s, cx| {
+            s.set_collapsed(&Section::Date(DateBucket::Today).key(), true, cx)
+        });
+        vcx.run_until_parked();
+        view.update_in(vcx, |s, window, cx| s.go_to_area(Area::Chats, window, cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |s, cx| {
+            assert!(
+                matches!(s.cursor(), Some(KeyRow::Chat(_))),
+                "{:?}",
+                s.cursor()
+            );
+            assert!(
+                !stores
+                    .sections
+                    .read(cx)
+                    .is_collapsed(&Section::Date(DateBucket::Today).key())
+            );
         });
     }
 
