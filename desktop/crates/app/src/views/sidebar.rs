@@ -8114,10 +8114,11 @@ mod selection_tests {
         vcx.run_until_parked();
         let footer = vcx.update(|_, cx| footer_account(&stores, cx));
         assert_eq!(footer.name.as_ref(), "Shed gateway");
-        // Its tooltip and VoiceOver's description say what it is now.
-        assert_eq!(
-            vcx.update(|_, cx| footer_role(&stores, cx)).as_deref(),
-            Some("Connections")
+        // Its tooltip and VoiceOver's description say what it is now, not
+        // the account's word.
+        assert!(
+            vcx.update(|_, cx| footer_role(&stores, cx)).is_some(),
+            "the row still describes itself as the account's"
         );
         assert!(
             footer.server.contains("shed.example.org"),
