@@ -115,7 +115,11 @@ public final class TranscriptModel {
     public var failure: String?
   }
 
-  public private(set) var status: Status = .starting
+  public private(set) var status: Status = .starting {
+    didSet { if status != .starting, status != .loading { readSettled() } }
+  }
+  /// Waiting for the chat followed to be read, or for its read to fail.
+  private var readWaiters: [CheckedContinuation<Void, Never>] = []
   /// The chat followed; nil for a new chat.
   public private(set) var chatId: String?
   public private(set) var rows: [TranscriptRow] = []
@@ -270,6 +274,7 @@ public final class TranscriptModel {
   /// what is measured after it carries no copy of the chat here.
   public func stop() async {
     stopped = true
+    readSettled()
     token = nil
     forget()
     sent = nil
@@ -310,6 +315,9 @@ public final class TranscriptModel {
       }
       return accepted
     } catch {
+      // Refused with a chat opened meanwhile: whose chat that is shows once
+      // it is read, so the answer waits for the read.
+      if let held = sent, held.id == id, !held.opened.isEmpty { await untilRead() }
       if let held = sent, held.id == id {
         if !held.opened.isEmpty, opensAnothers(held) {
           // Refused with a chat opened meanwhile that it did not make: the
@@ -516,13 +524,27 @@ public final class TranscriptModel {
   /// Whether the chat that opened while `question`'s send waited is one the
   /// send did not make, when the send was refused and so never named its
   /// chat: a chat it made holds nothing but that question; any other holds
-  /// its own messages, or is still being read.
+  /// its own messages. A chat whose read failed cannot be told: the
+  /// question, and so its text, is kept rather than lost.
   private func opensAnothers(_ question: Sent) -> Bool {
-    guard status == .ready else { return true }
+    guard status == .ready else { return false }
     let words = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
     return stored.contains {
       $0.role != "user" || $0.content.trimmingCharacters(in: .whitespacesAndNewlines) != words
     }
+  }
+
+  /// Returns once the chat followed has been read, its read has failed, or
+  /// the model has stopped.
+  private func untilRead() async {
+    guard !stopped, status == .starting || status == .loading else { return }
+    await withCheckedContinuation { readWaiters.append($0) }
+  }
+
+  private func readSettled() {
+    let waiters = readWaiters
+    readWaiters = []
+    waiters.forEach { $0.resume() }
   }
 
   /// The question sent from here belongs to the chat it was sent in: gone
