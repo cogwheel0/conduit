@@ -21,8 +21,8 @@ pub struct TailscaleStore {
     pub loaded: bool,
     pub busy: bool,
     pub error: Option<RpcError>,
-    /// Bumped on each `tailscale.changed`, so a read sent before one never
-    /// replaces it.
+    /// Bumped on each `tailscale.changed`, so a reply to a call sent before
+    /// one never replaces it.
     changes: u64,
     _task: Option<Task<()>>,
 }
@@ -49,6 +49,17 @@ impl TailscaleStore {
         !self.loaded || self.snapshot.status.state == "connected"
     }
 
+    /// Takes a reply to a call sent when [`Self::changes`] was `seen`. The
+    /// daemon sends `tailscale.changed` for every change, so one that came
+    /// since is at least as new as the reply.
+    fn take_reply(&mut self, seen: u64, snapshot: TailscaleSnapshotDto) {
+        if self.changes == seen {
+            self.snapshot = snapshot;
+        }
+        self.loaded = true;
+        self.error = None;
+    }
+
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         let call = self.rpc.call::<methods::TailscaleGet>(&NoParams);
         let seen = self.changes;
@@ -57,13 +68,7 @@ impl TailscaleStore {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
                     match result {
-                        Ok(snapshot) => {
-                            if s.changes == seen {
-                                s.snapshot = snapshot;
-                            }
-                            s.loaded = true;
-                            s.error = None;
-                        }
+                        Ok(snapshot) => s.take_reply(seen, snapshot),
                         Err(e) => {
                             log::debug!("tailscale.get: {e}");
                             s.error = Some(e);
@@ -79,16 +84,13 @@ impl TailscaleStore {
         self.busy = true;
         cx.notify();
         let call = self.rpc.call::<methods::TailscaleRefresh>(&NoParams);
+        let seen = self.changes;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
                 s.busy = false;
                 match result {
-                    Ok(snapshot) => {
-                        s.snapshot = snapshot;
-                        s.loaded = true;
-                        s.error = None;
-                    }
+                    Ok(snapshot) => s.take_reply(seen, snapshot),
                     Err(e) => {
                         log::warn!("tailscale.refresh: {e}");
                         s.error = Some(e);
@@ -109,16 +111,13 @@ impl TailscaleStore {
         self.error = None;
         cx.notify();
         let call = self.rpc.call::<methods::TailscaleConfigure>(&patch);
+        let seen = self.changes;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
                 s.busy = false;
                 match &result {
-                    Ok(snapshot) => {
-                        s.snapshot = snapshot.clone();
-                        s.loaded = true;
-                        s.error = None;
-                    }
+                    Ok(snapshot) => s.take_reply(seen, snapshot.clone()),
                     Err(e) => {
                         log::warn!("tailscale.configure: {e}");
                         s.error = Some(e.clone());
@@ -138,16 +137,13 @@ impl TailscaleStore {
         self.error = None;
         cx.notify();
         let call = self.rpc.call::<methods::TailscaleLogout>(&NoParams);
+        let seen = self.changes;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
                 s.busy = false;
                 match &result {
-                    Ok(snapshot) => {
-                        s.snapshot = snapshot.clone();
-                        s.loaded = true;
-                        s.error = None;
-                    }
+                    Ok(snapshot) => s.take_reply(seen, snapshot.clone()),
                     Err(e) => {
                         log::warn!("tailscale.logout: {e}");
                         s.error = Some(e.clone());
@@ -226,10 +222,11 @@ mod tests {
         assert!(!store.read_with(cx, |s, _| s.busy));
     }
 
-    /// A read answered after a `tailscale.changed` does not undo it, and
-    /// before its first read the store does not rule out a connected node.
+    /// A read or a Retry answered after a `tailscale.changed` does not undo
+    /// it, and before its first read the store does not rule out a
+    /// connected node.
     #[gpui_kit::test]
-    fn a_read_does_not_undo_a_newer_change(cx: &mut TestAppContext) {
+    fn a_reply_does_not_undo_a_newer_change(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         let off = TailscaleSnapshotDto {
             config: TailscaleConfigDto::default(),
@@ -242,16 +239,25 @@ mod tests {
             },
             ..off.clone()
         };
-        daemon.returns::<methods::TailscaleGet>(off);
-        let held = daemon.hold::<methods::TailscaleGet>();
+        daemon.returns::<methods::TailscaleGet>(off.clone());
+        daemon.returns::<methods::TailscaleRefresh>(off);
         let store = cx.new(|_| TailscaleStore::new(daemon.rpc()));
         assert!(store.read_with(cx, |s, _| s.may_be_connected()));
+
+        let read = daemon.hold::<methods::TailscaleGet>();
         store.update(cx, |s, cx| s.refresh(cx));
         cx.run_until_parked();
-        store.update(cx, |s, cx| s.apply_event(connected, cx));
-
-        held.release();
+        store.update(cx, |s, cx| s.apply_event(connected.clone(), cx));
+        read.release();
         cx.run_until_parked();
         assert!(store.read_with(cx, |s, _| s.loaded && s.may_be_connected()));
+
+        let retry = daemon.hold::<methods::TailscaleRefresh>();
+        store.update(cx, |s, cx| s.refresh_live(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.apply_event(connected, cx));
+        retry.release();
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| !s.busy && s.may_be_connected()));
     }
 }
