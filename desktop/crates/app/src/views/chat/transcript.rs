@@ -2959,10 +2959,15 @@ mod tests {
 
     /// Draws Quick Ask's message area for half a second of frames.
     fn quick_ask_frames(transcript: &Entity<Transcript>, cx: &mut VisualTestContext) {
+        frames_in(transcript, QUICK_ASK_VIEWPORT, cx);
+    }
+
+    /// Draws a message area `height` tall for half a second of frames.
+    fn frames_in(transcript: &Entity<Transcript>, height: f32, cx: &mut VisualTestContext) {
         for _ in 0..30 {
-            paint_in(transcript, QUICK_ASK_VIEWPORT, cx);
+            paint_in(transcript, height, cx);
             cx.run_until_parked();
-            paint_in(transcript, QUICK_ASK_VIEWPORT, cx);
+            paint_in(transcript, height, cx);
             cx.executor()
                 .advance_clock(std::time::Duration::from_millis(16));
         }
@@ -3867,15 +3872,18 @@ mod tests {
     /// half the view.
     #[gpui_kit::test]
     fn a_held_answer_that_outgrows_the_view_late_is_let_go(cx: &mut TestAppContext) {
+        // Quick Ask's area, a little taller: at the 15 pt body and 32 pt
+        // rows its one suggestion must still take less than half of it.
+        const VIEW: f32 = 214.;
         let question = message("u1", "user", "How far is the moon?");
         let (store, transcript, cx, daemon) =
             open_with(vec![question.clone(), message("a1", "assistant", "")], cx);
         let list = transcript.read_with(cx, |t, _| t.list_state().clone());
-        quick_ask_frames(&transcript, cx);
+        frames_in(&transcript, VIEW, cx);
         stream(&store, 1, cx);
-        quick_ask_frames(&transcript, cx);
+        frames_in(&transcript, VIEW, cx);
         let top = f32::from(list.viewport_bounds().top());
-        let bottom = top + QUICK_ASK_VIEWPORT - BOTTOM_INSET;
+        let bottom = top + VIEW - BOTTOM_INSET;
 
         // The stored copy: one long paragraph in place of the streamed
         // line, too long to parse while drawing (TextView parses it in the
@@ -3897,9 +3905,9 @@ mod tests {
         complete_turn_with(&store, &daemon, &question, done, cx);
         let mut held = false;
         for _ in 0..60 {
-            paint_in(&transcript, QUICK_ASK_VIEWPORT, cx);
+            paint_in(&transcript, VIEW, cx);
             cx.run_until_parked();
-            paint_in(&transcript, QUICK_ASK_VIEWPORT, cx);
+            paint_in(&transcript, VIEW, cx);
             cx.executor()
                 .advance_clock(std::time::Duration::from_millis(16));
             held |=
@@ -3910,7 +3918,7 @@ mod tests {
             "the pin never held it: it was seen tall from the first"
         );
         let (start, end) = painted(&list, 1).expect("the answer is on screen");
-        assert!(end - start > QUICK_ASK_VIEWPORT, "it fits: {start}..{end}");
+        assert!(end - start > VIEW, "it fits: {start}..{end}");
         assert!((end - bottom).abs() < 0.5, "end {end}, bottom {bottom}");
         assert!(transcript.read_with(cx, |t, _| t.follows_end()));
     }
