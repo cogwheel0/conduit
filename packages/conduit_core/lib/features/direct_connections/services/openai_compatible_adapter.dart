@@ -1147,6 +1147,14 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     while (true) {
       if (runCancelToken.isCancelled || cancelToken.isCancelled) return;
       final finalAnswer = guard.mustAnswer;
+      // MiniMax Responses accepts only automatic tool choice. Withhold the
+      // tools on a forced final turn while preserving prior calls in input.
+      if (finalAnswer && profile.isMiniMax) {
+        requestBody
+          ..remove('tools')
+          ..remove('tool_choice')
+          ..remove('parallel_tool_calls');
+      }
       emitter.beginResponsesRound();
       final roundCancelToken = CancelToken();
       unawaited(
@@ -1163,9 +1171,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
         data: <String, dynamic>{
           ...requestBody,
           'input': input,
-          // As for Chat Completions: keep the definitions the history refers
-          // to, but let the final request use none of them.
-          if (finalAnswer) 'tool_choice': 'none',
+          if (finalAnswer && !profile.isMiniMax) 'tool_choice': 'none',
         },
         options: Options(
           responseType: ResponseType.stream,

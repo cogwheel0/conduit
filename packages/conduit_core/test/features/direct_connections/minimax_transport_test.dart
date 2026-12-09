@@ -273,6 +273,64 @@ void main() {
     );
   }
 
+  test('M4 Responses withholds tools on the forced final round', () async {
+    final transport = _Transport([
+      for (var i = 0; i < 3; i++)
+        {
+          'id': 'resp-$i',
+          'status': 'completed',
+          'output': [
+            {
+              'id': 'fc-$i',
+              'type': 'function_call',
+              'call_id': 'call-$i',
+              'name': 'lookup',
+              'arguments': '{}',
+              'status': 'completed',
+            },
+          ],
+        },
+      {
+        'id': 'resp-final',
+        'status': 'completed',
+        'output': [
+          {
+            'id': 'msg-final',
+            'type': 'message',
+            'role': 'assistant',
+            'status': 'completed',
+            'content': [
+              {'type': 'output_text', 'text': 'Done'},
+            ],
+          },
+        ],
+      },
+    ]);
+    final run = _adapter(transport).startCompletion(
+      _profile(kMiniMaxApiBaseUrl, mode: DirectOpenAiApiMode.responses),
+      DirectCompletionRequest(
+        remoteModelId: 'MiniMax-M4',
+        messages: [
+          DirectChatMessage(
+            role: 'user',
+            parts: const [DirectTextPart('Look up')],
+          ),
+        ],
+        tools: _tools(fail: true),
+      ),
+    );
+    final events = await run.events.toList();
+    await run.done;
+    expect(events.whereType<DirectStreamError>(), isEmpty);
+    expect(transport.requests, hasLength(4));
+    expect(_body(transport.requests.first)['tools'], isNotEmpty);
+    final last = _body(transport.requests.last);
+    expect(last.containsKey('tools'), isFalse);
+    expect(last.containsKey('tool_choice'), isFalse);
+    expect(last.containsKey('parallel_tool_calls'), isFalse);
+    expect(jsonEncode(last['input']), contains('call-2'));
+  });
+
   test('Responses rejects none effort before HTTP', () async {
     final transport = _Transport([]);
     final events = await _run(
@@ -479,7 +537,7 @@ Future<List<DirectStreamEvent>> _run(
   return events;
 }
 
-DirectToolRuntime _tools() => DirectToolRuntime(
+DirectToolRuntime _tools({bool fail = false}) => DirectToolRuntime(
   definitions: [
     DirectToolDefinition(
       name: 'lookup',
@@ -503,7 +561,8 @@ DirectToolRuntime _tools() => DirectToolRuntime(
     decision: Future.value(DirectToolApprovalDecision.allowOnce),
     requiresUserDecision: false,
   ),
-  execute: (_, _) async => const DirectToolResult(text: 'lookup result'),
+  execute: (_, _) async =>
+      DirectToolResult(text: 'lookup result', isError: fail),
 );
 
 Map<String, dynamic> _body(RequestOptions request) =>
