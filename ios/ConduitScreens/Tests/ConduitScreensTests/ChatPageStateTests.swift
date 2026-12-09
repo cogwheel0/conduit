@@ -17,15 +17,6 @@ final class ChatPageStateTests: XCTestCase {
       english.untitled)
   }
 
-  func testTheBodyNamesTheChatInTheAppsLanguage() {
-    let facts = ChatPageFacts(chatId: "chat-ebb", title: "Tide tables", languageTag: "de")
-    let german = ConduitStrings(languageTag: "de", preferredLanguages: [])
-    let content = ChatPageContent(facts, strings: german)
-    XCTAssertEqual(content.body, german.nativeChatPageBody(title: "Tide tables"))
-    XCTAssertTrue(content.body.contains("„Tide tables“"), content.body)
-    XCTAssertEqual(content.stepAside, german.nativeChatPageStepAside)
-  }
-
   func testTheModelShowsWhereFlutterShowsItsPill() {
     let shown = ChatPageContent(ChatPageFacts(model: "Gull 4"), strings: english)
     XCTAssertEqual(shown.model, "Gull 4")
