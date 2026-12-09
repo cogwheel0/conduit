@@ -118,20 +118,10 @@ pub struct ShowChats {
     pub shown: ChatsShown,
 }
 
-/// Mark All as Read, from the Chats heading's menu.
-#[derive(Clone, Debug, PartialEq, Default, gpui_kit::Action)]
-#[action(namespace = conduit_sidebar, no_json)]
-pub struct MarkAllChatsRead;
-
 /// Select Chats…, from the Chats heading's menu.
 #[derive(Clone, Debug, PartialEq, Default, gpui_kit::Action)]
 #[action(namespace = conduit_sidebar, no_json)]
 pub struct SelectChats;
-
-/// Mark All as Read, first in Hermes's filter menu.
-#[derive(Clone, Debug, PartialEq, Default, gpui_kit::Action)]
-#[action(namespace = conduit_sidebar, no_json)]
-pub struct MarkAllHermesRead;
 
 /// An item of the Chats heading's menu, in its order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,7 +129,6 @@ pub enum ChatsMenuItem {
     /// A choice of which chats show, ticked while in force.
     Shown(ChatsShown, bool),
     Separator,
-    MarkAllRead,
     SelectChats,
 }
 
@@ -1207,8 +1196,7 @@ impl SidebarView {
         task.detach();
     }
 
-    /// The Chats heading's menu, in its order: which chats show; Mark All
-    /// as Read while the account can and something is unread; Select
+    /// The Chats heading's menu, in its order: which chats show; Select
     /// Chats….
     pub fn chats_menu_items(&self, cx: &App) -> Vec<ChatsMenuItem> {
         let shown = self.chats_shown(cx);
@@ -1217,9 +1205,6 @@ impl SidebarView {
             .map(|c| ChatsMenuItem::Shown(c, c == shown))
             .collect();
         items.push(ChatsMenuItem::Separator);
-        if self.stores.chat_list.read(cx).offers_mark_all_read() {
-            items.push(ChatsMenuItem::MarkAllRead);
-        }
         items.push(ChatsMenuItem::SelectChats);
         items
     }
@@ -1239,23 +1224,12 @@ impl SidebarView {
                     menu.menu_with_check(label, on, Box::new(ShowChats { shown }))
                 }
                 ChatsMenuItem::Separator => menu.separator(),
-                ChatsMenuItem::MarkAllRead => {
-                    menu.menu(l.desktop_mark_all_read(), Box::new(MarkAllChatsRead))
-                }
                 ChatsMenuItem::SelectChats => {
                     menu.menu(l.desktop_select_chats(), Box::new(SelectChats))
                 }
             };
         }
         menu.show(position, window, cx);
-    }
-
-    /// Mark All as Read: every chat of the account read.
-    pub fn mark_all_chats_read(&mut self, cx: &mut Context<Self>) {
-        self.stores
-            .chat_list
-            .update(cx, |c, cx| c.mark_all_read(cx))
-            .detach();
     }
 
     /// Select Chats… from the Chats heading: what Chat › Select Chats…
@@ -1277,18 +1251,6 @@ impl SidebarView {
                 cx.notify();
             }
         }
-    }
-
-    /// Whether Hermes's filter menu offers Mark All as Read: a listed
-    /// session has news (only a gateway that keeps read state says so).
-    pub fn hermes_offers_mark_all_read(&self, cx: &App) -> bool {
-        let archived_shown = self.hermes_archived(cx);
-        self.stores.areas.read(cx).hermes.iter().any(|h| {
-            h.sessions
-                .iter()
-                .chain(h.archived.iter().filter(|_| archived_shown))
-                .any(|s| s.unread == Some(true))
-        })
     }
 
     /// The sections' store follows the account in use.
@@ -2217,8 +2179,8 @@ impl SidebarView {
                     }))
             });
         // Chats carries its menu ("…", and a right-click on the heading):
-        // which chats show, Mark All as Read, Select Chats…, as Open
-        // WebUI's chat list heading does.
+        // which chats show, and Select Chats…, as Open WebUI's chat list
+        // heading carries its filter.
         let chats = area == Area::Chats;
         let more = chats.then(|| {
             let this = cx.entity().downgrade();
@@ -3121,11 +3083,6 @@ impl SidebarView {
     fn hermes_filter_menu(&self, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
         let l = cx.l10n().clone();
         let mut menu = NativeMenu::new();
-        if self.hermes_offers_mark_all_read(cx) {
-            menu = menu
-                .menu(l.desktop_mark_all_read(), Box::new(MarkAllHermesRead))
-                .separator();
-        }
         for (filter, on) in self.hermes_filters(cx) {
             let label = match filter {
                 HermesFilter::Archived => l.desktop_hermes_show_archived(),
@@ -7480,13 +7437,11 @@ mod selection_tests {
     }
 
     /// The Chats heading's menu: which chats show (Active, ticked, at
-    /// first), Mark All as Read while the account can and a row is unread,
-    /// Select Chats…. Each choice changes the rows and has the daemon read
-    /// the archived chats in or leave them out, once, and is kept for the
-    /// account; Mark All as Read asks once and takes the switcher's dot
-    /// with it.
+    /// first), then Select Chats…. Each choice changes the rows and has the
+    /// daemon read the archived chats in or leave them out, once, and is
+    /// kept for the account.
     #[gpui_kit::test]
-    fn the_chats_menu_filters_the_list_and_marks_all_read(cx: &mut TestAppContext) {
+    fn the_chats_menu_filters_the_list(cx: &mut TestAppContext) {
         use conduit_protocol::methods;
         use serde_json::json;
         let daemon = FakeDaemon::new();
@@ -7502,7 +7457,7 @@ mod selection_tests {
                 );
             }
             serde_json::from_value(json!({"chats": chats, "archivedCount": 1,
-                                          "archivedVisible": archived, "markAllRead": true}))
+                                          "archivedVisible": archived}))
             .unwrap()
         };
         daemon.returns::<methods::ChatsList>(listed(false, true));
@@ -7525,12 +7480,12 @@ mod selection_tests {
                 .map(|c| ChatsMenuItem::Shown(c, c == shown))
                 .collect()
         };
-        use ChatsMenuItem::{MarkAllRead, SelectChats, Separator};
+        use ChatsMenuItem::{SelectChats, Separator};
         assert_eq!(
             items(vcx),
             [
                 shown_ticked(ChatsShown::Active),
-                vec![Separator, MarkAllRead, SelectChats]
+                vec![Separator, SelectChats]
             ]
             .concat()
         );
@@ -7558,56 +7513,6 @@ mod selection_tests {
             daemon.calls::<methods::ChatsSetArchivedVisible>().last(),
             Some(&json!({"visible": false}))
         );
-
-        // From Hermes's side, the account's unread chat dots its name.
-        view.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
-        let dot = |vcx: &mut VisualTestContext| {
-            view.read_with(vcx, |s, cx| s.history_dot(History::Chats, cx))
-        };
-        assert_eq!(dot(vcx).as_deref(), Some("Unread"));
-        daemon.returns::<methods::ChatsMarkAllRead>(listed(false, false));
-        view.update(vcx, |s, cx| s.mark_all_chats_read(cx));
-        vcx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::ChatsMarkAllRead>().len(), 1);
-        assert_eq!(dot(vcx), None);
-        assert!(!items(vcx).contains(&MarkAllRead), "nothing unread");
-    }
-
-    /// Hermes's filter menu leads with Mark All as Read while a listed
-    /// session has news; it asks the daemon once, and the sessions it
-    /// answers with are the list's.
-    #[gpui_kit::test]
-    fn hermes_mark_all_as_read_is_offered_for_news_and_asks_once(cx: &mut TestAppContext) {
-        use conduit_protocol::methods;
-        use serde_json::json;
-        let daemon = FakeDaemon::new();
-        let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
-        let sessions = |unread: Option<bool>| -> conduit_protocol::HermesSessions {
-            serde_json::from_value(json!({"sessions": [
-                {"id": "s1", "chatId": "local:hermes_s1", "title": "Ferry times",
-                 "unread": unread},
-            ]}))
-            .unwrap()
-        };
-        let offered = |vcx: &mut VisualTestContext| {
-            view.read_with(vcx, |s, cx| s.hermes_offers_mark_all_read(cx))
-        };
-        for (unread, want) in [(None, false), (Some(false), false), (Some(true), true)] {
-            stores
-                .areas
-                .update(vcx, |a, cx| a.adopt_hermes(sessions(unread), cx));
-            assert_eq!(offered(vcx), want, "{unread:?}");
-        }
-        daemon.returns::<methods::HermesSessionsMarkAllRead>(
-            serde_json::from_value(json!({"sessions": sessions(Some(false))})).unwrap(),
-        );
-        vcx.update(|_, cx| crate::views::hermes_sessions::mark_all_read(&stores, cx));
-        vcx.run_until_parked();
-        assert_eq!(
-            daemon.calls::<methods::HermesSessionsMarkAllRead>().len(),
-            1
-        );
-        assert!(!offered(vcx));
     }
 
     /// With Hermes beside the account the list shows one history: the

@@ -136,8 +136,6 @@ pub enum ChatAction {
     DeleteFolder,
     /// Mark as Unread (or read, `false`).
     MarkUnread(bool),
-    /// Mark All as Read.
-    MarkAllRead,
     GenerateTitle,
     Export,
     /// Tagging a chat, or taking a tag off.
@@ -1438,30 +1436,7 @@ impl ChatListStore {
         )
     }
 
-    /// Whether Mark All as Read is offered: the account can
-    /// (`ChatList::mark_all_read`) and some row is unread.
-    pub fn offers_mark_all_read(&self) -> bool {
-        self.list.as_ref().is_some_and(|l| l.mark_all_read) && self.row_chats().any(|c| c.unread)
-    }
-
-    /// Mark All as Read (`chats.markAllRead`): every chat of the account
-    /// read, the list answered with showing it. Marks of unread made here
-    /// end with it. A refused one says so as the list's other changes do.
-    pub fn mark_all_read(&mut self, cx: &mut Context<Self>) -> Task<Result<(), RpcError>> {
-        let done = self.mutate::<methods::ChatsMarkAllRead>(&NoParams, ChatAction::MarkAllRead, cx);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = done.await;
-            if result.is_ok() {
-                let _ = this.update(cx, |s, cx| {
-                    s.marked_unread_here.clear();
-                    cx.notify();
-                });
-            }
-            result
-        })
-    }
-
-    /// Opening `id`, or showing it again, reads it: its dot goes, here and    /// Opening `id`, or showing it again, reads it: its dot goes, here and
+    /// Opening `id`, or showing it again, reads it: its dot goes, here and
     /// on the server, and a mark of unread made here before ends. Nothing
     /// is asked of the daemon for a chat that has no dot.
     pub fn mark_read(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -1803,7 +1778,6 @@ mod tests {
             has_more: false,
             archived_count: 0,
             archived_visible: false,
-            mark_all_read: false,
             folders,
             folders_enabled: true,
         }
@@ -2224,48 +2198,6 @@ mod tests {
         );
     }
 
-    /// Mark All as Read is offered while the list says the account can
-    /// and some row is unread; it asks the daemon once, and the list it
-    /// answers with, every chat read, clears every mark, a mark of unread
-    /// made here too.
-    #[gpui_kit::test]
-    fn mark_all_as_read_asks_once_and_clears_every_mark(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        let dotted = |id: &str| ChatSummary {
-            unread: true,
-            ..chat(id, None)
-        };
-        let mut before = list(vec![dotted("a"), dotted("b")], vec![]);
-        before.mark_all_read = true;
-        let mut after = list(vec![chat("a", None), chat("b", None)], vec![]);
-        after.mark_all_read = true;
-        daemon.returns::<methods::ChatsList>(before.clone());
-        daemon.returns::<methods::ChatsMarkAllRead>(after);
-        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
-        store.update(cx, |s, cx| s.refresh(cx));
-        cx.run_until_parked();
-        store.update(cx, |s, _| {
-            s.marked_unread_here.insert("a".into());
-            assert!(s.offers_mark_all_read());
-        });
-
-        store.update(cx, |s, cx| s.mark_all_read(cx)).detach();
-        cx.run_until_parked();
-
-        assert_eq!(daemon.calls::<methods::ChatsMarkAllRead>().len(), 1);
-        store.read_with(cx, |s, _| {
-            assert!(!s.row_chats().any(|c| c.unread));
-            assert!(s.marked_unread_here.is_empty());
-            assert!(!s.offers_mark_all_read(), "nothing unread");
-        });
-        // An account that cannot: not offered, whatever is unread.
-        before.mark_all_read = false;
-        daemon.returns::<methods::ChatsList>(before);
-        store.update(cx, |s, cx| s.refresh(cx));
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| assert!(!s.offers_mark_all_read()));
-    }
-
     /// Leaving reads a chat only when it may not be read: listed with a
     /// dot, or not listed yet (one just made, an older one opened from
     /// search). Leaving one the list shows read asks nothing of the daemon.
@@ -2542,7 +2474,6 @@ mod tests {
         let shown = |chats: Vec<ChatSummary>, visible: bool| ChatList {
             archived_count: 3,
             archived_visible: visible,
-            mark_all_read: false,
             ..list(chats, vec![])
         };
         let daemon = FakeDaemon::new();
@@ -2703,7 +2634,6 @@ mod tests {
             has_more: true,
             archived_count: 3,
             archived_visible: visible,
-            mark_all_read: false,
             ..list(chats, vec![])
         };
         let daemon = FakeDaemon::new();
