@@ -31830,33 +31830,43 @@ public struct AnswerText: Codable, Equatable, Sendable {
 /// thing.
 public struct MessageCopyRef: Codable, Equatable, Sendable {
   public var chatId: String
-  /// One message (a version's id while another version is shown), or a
-  /// grouped response's answers in the order they are drawn.
+  /// One message, or a grouped response's answers in the order they are
+  /// drawn.
   public var messageIds: [String]
+  /// The version shown in place of the one answer [messageIds] names: an
+  /// index into its [ChatMessageDto.versions] as `chats.get` lists them
+  /// (a saved version may carry the answer's own id). Null for the answer
+  /// itself.
+  public var version: Int?
 
   public init(
     chatId: String,
-    messageIds: [String]
+    messageIds: [String],
+    version: Int? = nil
   ) {
     self.chatId = chatId
     self.messageIds = messageIds
+    self.version = version
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case messageIds
+    case version
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.chatId = try container.decode(String.self, forKey: .chatId)
     self.messageIds = try container.decode([String].self, forKey: .messageIds)
+    self.version = try container.decodeIfPresent(Int.self, forKey: .version)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.messageIds, forKey: .messageIds)
+    try container.encodeIfPresent(self.version, forKey: .version)
   }
 }
 

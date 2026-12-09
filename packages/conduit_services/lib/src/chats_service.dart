@@ -2131,10 +2131,13 @@ final class ChatsService {
   /// copies what it was given to draw.
   Future<MessageCopyText> copyText(MessageCopyRef request) async {
     final ids = request.messageIds;
-    if (ids.isEmpty) {
+    final version = request.version;
+    if (ids.isEmpty || (version != null && (ids.length > 1 || version < 0))) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
-        debugMessage: 'messages.copyText needs a message id',
+        debugMessage:
+            'messages.copyText needs a message id, and a version only of '
+            'one answer',
       );
     }
     final chat = await get(request.chatId);
@@ -2148,47 +2151,50 @@ final class ChatsService {
       for (final message in chat.messages)
         if (!message.hidden) message.id: message,
     };
-    if (ids.length == 1) {
-      final id = ids.single;
-      if (shown[id] case final message?) {
-        final question = message.role == 'user';
-        return MessageCopyText(
-          text: messageCopyText([
-            question
-                ? message.content
-                : stripAssistantContentPlaceholders(message.content),
-          ], question: question),
-        );
-      }
-      for (final message in shown.values) {
-        for (final version in message.versions) {
-          if (version.id != id) continue;
-          return MessageCopyText(
-            text: messageCopyText([
-              stripAssistantContentPlaceholders(version.content),
-            ]),
-          );
-        }
-      }
-    }
-    final rows = <String>[];
-    for (final id in ids) {
-      final message = shown[id];
-      if (message == null) {
-        throw const RpcError(
-          code: ConduitErrorCodes.notFound,
-          debugMessage: 'no shown message under that id',
-        );
-      }
-      if (message.role != 'assistant') {
+    final messages = <ChatMessageDto>[
+      for (final id in ids)
+        shown[id] ??
+            (throw const RpcError(
+              code: ConduitErrorCodes.notFound,
+              debugMessage: 'no shown message under that id',
+            )),
+    ];
+    if (messages case [final message] when message.role == 'user') {
+      if (version != null) {
         throw const RpcError(
           code: ConduitErrorCodes.invalidParams,
-          debugMessage: 'a grouped response holds answers only',
+          debugMessage: 'a question has no versions to copy',
         );
       }
-      rows.add(message.content);
+      return MessageCopyText(
+        text: messageCopyText([message.content], question: true),
+      );
     }
-    return MessageCopyText(text: messageCopyText(rows));
+    if (messages case [final message]) {
+      final String content;
+      if (version == null) {
+        content = message.content;
+      } else if (version < message.versions.length) {
+        content = message.versions[version].content;
+      } else {
+        throw const RpcError(
+          code: ConduitErrorCodes.notFound,
+          debugMessage: 'that answer has no such version',
+        );
+      }
+      return MessageCopyText(
+        text: messageCopyText([stripAssistantContentPlaceholders(content)]),
+      );
+    }
+    if (messages.any((message) => message.role != 'assistant')) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'a grouped response holds answers only',
+      );
+    }
+    return MessageCopyText(
+      text: messageCopyText([for (final message in messages) message.content]),
+    );
   }
 
   /// Save, or Save as Copy, on an answer edited in place: the core's

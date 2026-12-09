@@ -677,6 +677,7 @@
   "messageBlockText": "MessageBlockDto",
   "messageBlockToolCalls": "MessageBlockDto",
   "messageCopyRef": "MessageCopyRef",
+  "messageCopyRefVersion": "MessageCopyRef",
   "messageCopyText": "MessageCopyText",
   "messagePairAdded": "MessagePairAdded",
   "messageStatus": "MessageStatusDto",

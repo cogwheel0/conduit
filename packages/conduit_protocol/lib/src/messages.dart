@@ -102,9 +102,15 @@ abstract class MessageCopyRef with _$MessageCopyRef {
   const factory MessageCopyRef({
     required String chatId,
 
-    /// One message (a version's id while another version is shown), or a
-    /// grouped response's answers in the order they are drawn.
+    /// One message, or a grouped response's answers in the order they are
+    /// drawn.
     required List<String> messageIds,
+
+    /// The version shown in place of the one answer [messageIds] names: an
+    /// index into its [ChatMessageDto.versions] as `chats.get` lists them
+    /// (a saved version may carry the answer's own id). Null for the answer
+    /// itself.
+    int? version,
   }) = _MessageCopyRef;
 
   factory MessageCopyRef.fromJson(Map<String, dynamic> json) =>
