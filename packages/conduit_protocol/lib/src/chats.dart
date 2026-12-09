@@ -284,6 +284,17 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// is this one), or where the bubble was while it has none. Hosts offer
     /// no action on such a message. Empty for every other message.
     @Default(<ServerWrittenRowDto>[]) List<ServerWrittenRowDto> serverRows,
+
+    /// The transcript draws no row of its own for this message, as the
+    /// core's row rule decides: an answer a Regenerate is replacing, and a
+    /// restored Hermes decision, whose card shows over the composer. It
+    /// neither breaks a grouped response nor carries that response's header
+    /// or action bar. It is still sent, so frames that name it stay known.
+    /// A replaced answer is hidden until the new one is stored, which keeps
+    /// it among the new one's versions, and shows again if the Regenerate
+    /// gives up; on a Direct connection the new answer takes over its id as
+    /// it starts. False for the user's messages.
+    @Default(false) bool hidden,
   }) = _ChatMessageDto;
 
   factory ChatMessageDto.fromJson(Map<String, dynamic> json) =>

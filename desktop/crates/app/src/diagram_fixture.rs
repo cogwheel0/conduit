@@ -90,6 +90,7 @@ fn chat_value() -> Value {
                 queued: None,
                 held: false,
                 server_rows: vec![],
+                hidden: false,
             }
         })
         .collect();
