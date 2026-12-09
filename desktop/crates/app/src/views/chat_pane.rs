@@ -4518,9 +4518,10 @@ impl Render for ChatPane {
                     model_name.clone().into()
                 };
                 TitleBlock::new("model-picker", shown_title.clone(), model_line)
-                    .label(format!(
-                        "{shown_title}, {}",
-                        l10n.desktop_model_chip(&model_name)
+                    .label(title_block_label(
+                        &shown_title,
+                        &l10n.desktop_model_chip(&model_name),
+                        locked.then(|| l10n.read_only()).as_deref(),
                     ))
                     .read_only(locked)
                     .shortcut(keys.model_picker.clone())
@@ -4936,6 +4937,16 @@ impl Render for ChatPane {
     }
 }
 
+/// What VoiceOver reads for the chat's title block: the title, then the
+/// model it picks ("Model: …"); "Read-only" between them for a chat that
+/// cannot be answered, as the model line shows it.
+fn title_block_label(title: &str, model: &str, read_only: Option<&str>) -> String {
+    match read_only {
+        Some(read_only) => format!("{title}, {read_only}, {model}"),
+        None => format!("{title}, {model}"),
+    }
+}
+
 /// The Find bar's height, under the header.
 const FIND_BAR_HEIGHT: f32 = 40.;
 
@@ -5169,7 +5180,20 @@ fn retitled(was: &Option<(String, String)>, now: &Option<(String, String)>) -> O
 
 #[cfg(test)]
 mod header_tests {
-    use super::{HeaderItem, HeaderState, PairSecond, header_items};
+    use super::{HeaderItem, HeaderState, PairSecond, header_items, title_block_label};
+
+    /// A read-only chat's title block says so, as its model line shows.
+    #[test]
+    fn the_title_block_names_a_read_only_chat_as_such() {
+        assert_eq!(
+            title_block_label("Trip plan", "Model: Kestrel 8B", Some("Read-only")),
+            "Trip plan, Read-only, Model: Kestrel 8B"
+        );
+        assert_eq!(
+            title_block_label("Trip plan", "Model: Kestrel 8B", None),
+            "Trip plan, Model: Kestrel 8B"
+        );
+    }
 
     fn plain() -> HeaderState {
         HeaderState {
