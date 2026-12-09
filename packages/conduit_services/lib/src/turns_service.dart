@@ -1256,6 +1256,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     try {
       claim = await _requireIdle(session);
       final scope = _actOn(session);
+      if (session.root) _refuseWhileAppComposerHolds(scope);
       _choose(
         scope,
         model,
@@ -1270,6 +1271,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
             : request.chatId == null
             ? request.temporary
             : temporary.contains(request.chatId!),
+        appChat: session.root,
+        named: request.model != null || request.compareModels.isNotEmpty,
       );
       if (request.chatId == null) {
         // A new chat: made in its folder ("New Chat in Folder"), so the
@@ -1322,6 +1325,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
         account.require('the held files were read');
       }
       final fileIds = heldFiles?.attachmentIds ?? request.fileIds;
+      // The tools belong to the chat: the app's open chat sends with the
+      // ones its composer has chosen, as the app's own send does.
+      final tools = session.root
+          ? scope.read(selectedToolIdsProvider)
+          : request.toolIds;
       final accepted = await _run(
         session,
         account: account,
@@ -1332,7 +1340,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           scope,
           text,
           fileIds.isEmpty ? null : fileIds,
-          toolIds: request.toolIds.isEmpty ? null : request.toolIds,
+          toolIds: tools.isEmpty ? null : tools,
           contextAttachments: knowledge,
           attachmentStates: heldFiles?.states,
           // The core refuses the turn on any other Hermes connection.
@@ -1535,6 +1543,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         codeInterpreter: request.codeInterpreter,
         toolIds: request.toolIds,
         keepContext: session.root,
+        appChat: session.root,
+        named: request.model != null || column != null,
       );
       if (request.withoutReasoningEffort) {
         // "Automatic" clears the local pick and, for a model that was sent
@@ -1724,6 +1734,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       final model = await _resolveModel(request.model);
       await _requireBackendFor(model);
+      if (session.root) _refuseWhileAppComposerHolds(_actOn(session));
       _choose(
         _actOn(session),
         model,
@@ -1731,6 +1742,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         imageGeneration: request.imageGeneration,
         codeInterpreter: request.codeInterpreter,
         toolIds: request.toolIds,
+        appChat: session.root,
+        named: request.model != null,
       );
       return await _run(
         session,
@@ -6068,6 +6081,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// Sets [scope]'s composer to what this turn asks for. Chosen by hand, so
   /// the core's default-model restore leaves it alone. A switch or list the
   /// request does not name stays as the chat has it.
+  ///
+  /// In the app's open chat ([appChat]) the composer is the app's, hidden
+  /// under a native page that sends through here: its switches, tools,
+  /// filters, context and pick stand. The model is set only when the request
+  /// [named] one (a pick, made by hand) or the app has none (its own send
+  /// fills that in without marking it a pick).
   void _choose(
     ProviderContainer scope,
     Model model, {
@@ -6078,7 +6097,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
     List<String>? filterIds,
     bool? temporary,
     bool keepContext = false,
+    bool appChat = false,
+    bool named = false,
   }) {
+    if (appChat) {
+      if (named) {
+        scope.read(isManualModelSelectionProvider.notifier).set(true);
+      }
+      if (named || scope.read(selectedModelProvider) == null) {
+        scope
+            .read(selectedModelProvider.notifier)
+            .set(model, allowHidden: true);
+      }
+      return;
+    }
     scope.read(isManualModelSelectionProvider.notifier).set(true);
     scope.read(selectedModelProvider.notifier).set(model, allowHidden: true);
     if (webSearch != null) {
@@ -6111,6 +6143,22 @@ final class TurnsService implements ChatTurns, AddressReplies {
         .read(hermesFastTierSelectionProvider.notifier)
         .set(_container.read(hermesFastTierSelectionProvider));
     _followAccountTerminal(scope);
+  }
+
+  /// A message sent in the app's open chat goes through the core's send,
+  /// which takes and then clears what the app's composer has attached for
+  /// its own next message. Refused while it holds any, so nothing the person
+  /// cannot see goes with this message or is lost.
+  void _refuseWhileAppComposerHolds(ProviderContainer scope) {
+    if (scope.read(attachedFilesProvider).isEmpty &&
+        scope.read(contextAttachmentsProvider).isEmpty) {
+      return;
+    }
+    throw const RpcError(
+      code: ConduitErrorCodes.conflict,
+      args: <String, String>{'reason': 'composerHolds'},
+      debugMessage: 'the app\'s composer holds files or context',
+    );
   }
 
   /// Gives [scope] the terminal chats use: the account's (`terminal.select`,

@@ -39,6 +39,8 @@ import 'package:conduit_core/providers/app_providers.dart'
         optimizedStorageServiceProvider,
         selectedModelProvider,
         temporaryChatEnabledProvider;
+import 'package:conduit_core/features/tools/providers/tools_providers.dart'
+    show selectedToolIdsProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -323,19 +325,22 @@ void main() {
 
       // The app opens the other chat once the send has its turn waiting,
       // before the send has made its chat: two turns of the event loop after
-      // the send sets the composer.
-      final toggled = runtime.container.listen<bool>(webSearchEnabledProvider, (
-        _,
-        _,
-      ) {
-        scheduleMicrotask(
-          () => scheduleMicrotask(
-            () => runtime.container
-                .read(activeConversationProvider.notifier)
-                .set(otherChat),
-          ),
-        );
-      });
+      // the send picks its model (named in the request, so a pick by hand).
+      runtime.container
+          .read(isManualModelSelectionProvider.notifier)
+          .set(false);
+      final toggled = runtime.container.listen<bool>(
+        isManualModelSelectionProvider,
+        (_, _) {
+          scheduleMicrotask(
+            () => scheduleMicrotask(
+              () => runtime.container
+                  .read(activeConversationProvider.notifier)
+                  .set(otherChat),
+            ),
+          );
+        },
+      );
       final asked = provider.requests.length;
       await expectLater(
         turns.send(
@@ -377,18 +382,21 @@ void main() {
       // The app opens the other chat once the send has its turn waiting,
       // before the send has made its chat (as in the test above); the
       // send then fails.
-      final toggled = runtime.container.listen<bool>(webSearchEnabledProvider, (
-        _,
-        _,
-      ) {
-        scheduleMicrotask(
-          () => scheduleMicrotask(
-            () => runtime.container
-                .read(activeConversationProvider.notifier)
-                .set(otherChat),
-          ),
-        );
-      });
+      runtime.container
+          .read(isManualModelSelectionProvider.notifier)
+          .set(false);
+      final toggled = runtime.container.listen<bool>(
+        isManualModelSelectionProvider,
+        (_, _) {
+          scheduleMicrotask(
+            () => scheduleMicrotask(
+              () => runtime.container
+                  .read(activeConversationProvider.notifier)
+                  .set(otherChat),
+            ),
+          );
+        },
+      );
       await expectLater(
         turns.send(
           SendTurn(
@@ -541,6 +549,34 @@ void main() {
             .map((a) => a.displayName),
         <String>['Tide notes'],
       );
+    });
+
+    test('a send in the app\'s open chat is refused while the app\'s '
+        'composer holds context for its next message, which stays', () async {
+      final chatId = await chatOpenInApp('first');
+      final before = runtime.container.read(chatMessagesProvider).length;
+      runtime.container
+          .read(contextAttachmentsProvider.notifier)
+          .addNote(noteId: 'note-reef', displayName: 'Reef notes');
+
+      await expectLater(
+        turns.send(
+          SendTurn(chatId: chatId, text: 'From the page', openChat: true),
+        ),
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+              .having((e) => e.args?['reason'], 'reason', 'composerHolds'),
+        ),
+      );
+
+      expect(
+        runtime.container
+            .read(contextAttachmentsProvider)
+            .map((a) => a.displayName),
+        <String>['Reef notes'],
+      );
+      expect(runtime.container.read(chatMessagesProvider).length, before);
     });
 
     test('chats.get marks the messages the transcript draws no row for, as '
@@ -911,6 +947,33 @@ void main() {
         runtime.container.read(chatSessionRegistryProvider).scopes,
         isEmpty,
       );
+    });
+
+    test('a send in the app\'s open chat goes with the app composer\'s '
+        'switches and tools and leaves them, and its model pick, as they '
+        'were', () async {
+      final chatId = await glazeChatOpenInApp();
+      final app = runtime.container;
+      app.read(isManualModelSelectionProvider.notifier).set(false);
+      app.read(webSearchEnabledProvider.notifier).set(true);
+      app.read(selectedToolIdsProvider.notifier).set(<String>['tool-kiln']);
+
+      final accepted = await turns.send(
+        SendTurn(chatId: chatId, text: 'And then?', openChat: true),
+      );
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+      await appIdle(chatId);
+
+      final sent = owui.chats.completions.last;
+      expect(sent['tool_ids'], <String>['tool-kiln']);
+      expect(app.read(webSearchEnabledProvider), isTrue);
+      expect(app.read(selectedToolIdsProvider), <String>['tool-kiln']);
+      expect(app.read(isManualModelSelectionProvider), isFalse);
+      expect(app.read(selectedModelProvider)?.id, 'harbor-model');
     });
 
     test('the same answer written again in the app\'s chat is followed '
