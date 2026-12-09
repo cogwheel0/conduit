@@ -301,13 +301,19 @@ pub mod header {
         }
     }
 
-    /// The scroll-edge fade under the header: its height and how far down
-    /// it stays solid (SPEC: 64 solid to 40%, Comfortable 80 to 55%).
-    pub fn fade(density: Density) -> (f32, f32) {
-        match density {
-            Density::Comfortable => (80., 0.55),
-            _ => (64., 0.4),
-        }
+    /// The scroll-edge fade under the header: its height (SPEC: 64,
+    /// Comfortable 80) and the fraction of it that stays the solid page
+    /// colour. Solid down past the title block and the glass buttons, so
+    /// nothing scrolled under the header reads behind its controls, then
+    /// clear by the fade's end. (SPEC's 40% / 55% stopped at 26 / 44, half
+    /// way down the title block.)
+    pub fn fade(m: &Metrics, density: Density) -> (f32, f32) {
+        let height = match density {
+            Density::Comfortable => 80.,
+            _ => 64.,
+        };
+        let controls = (title_top(density) + title_height(m)).max(GLASS_TOP + m.glass_button);
+        (height, (controls.ceil() + 1.) / height)
     }
 
     /// The title block's height: its padding and two lines at 1.25.
@@ -489,7 +495,7 @@ impl RenderOnce for MainHeader {
             return row.into_any_element();
         }
         let page = t.roles.content;
-        let (fade, solid) = header::fade(density);
+        let (fade, solid) = header::fade(&m, density);
         div()
             .absolute()
             .top_0()

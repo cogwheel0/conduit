@@ -227,7 +227,14 @@ fn the_fade_is_solid_behind_the_header_controls() {
     for density in [Density::Standard, Density::Comfortable] {
         let m = crate::theme::Metrics::for_density(density);
         let (height, solid) = header::fade(&m, density);
-        assert_eq!(height, if density == Density::Comfortable { 80. } else { 64. });
+        assert_eq!(
+            height,
+            if density == Density::Comfortable {
+                80.
+            } else {
+                64.
+            }
+        );
         let solid_to = height * solid;
         let title_bottom = header::title_top(density) + header::title_height(&m);
         let glass_bottom = header::GLASS_TOP + m.glass_button;
