@@ -490,6 +490,7 @@ mod tests {
             queued: None,
             held: false,
             server_rows: vec![],
+            hidden: false,
         }
     }
 

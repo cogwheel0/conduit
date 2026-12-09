@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.133.0",
+  "protocolVersion": "1.134.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeRequestFeatures': r'''
 {
-  "protocolVersion": "1.133.0",
+  "protocolVersion": "1.134.0",
   "clientName": "protocol-probe",
   "clientVersion": "1",
   "windowKind": "main",
@@ -30,7 +30,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponseFeatures': r'''
 {
-  "protocolVersion": "1.133.0",
+  "protocolVersion": "1.134.0",
   "daemonVersion": "0.0.0",
   "sessionId": "phone-1",
   "capabilities": {
@@ -87,7 +87,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.133.0",
+  "protocolVersion": "1.134.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -6949,7 +6949,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "duration": "",
       "body": "Check the tide gauge."
     }
-  ]
+  ],
+  "hidden": false
 }''',
 
   'serverWrittenRowDto': r'''
@@ -7011,7 +7012,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "held": false,
   "contextSummary": "The crew agreed on the north berth.",
-  "serverRows": []
+  "serverRows": [],
+  "hidden": true
 }''',
 
   'chatDetail': r'''
@@ -7056,7 +7058,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "mergeableIds": [],
       "siblingIds": [],
       "held": false,
-      "serverRows": []
+      "serverRows": [],
+      "hidden": false
     }
   ],
   "readOnly": true,
@@ -7534,7 +7537,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "mergeableIds": [],
       "siblingIds": [],
       "held": false,
-      "serverRows": []
+      "serverRows": [],
+      "hidden": false
     }
   ],
   "hasOlder": true,
@@ -9457,7 +9461,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "msg-b1"
   ],
   "held": false,
-  "serverRows": []
+  "serverRows": [],
+  "hidden": false
 }''',
 
   'chatMessageVersionFailed': r'''
