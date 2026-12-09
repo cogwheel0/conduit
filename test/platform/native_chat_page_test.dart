@@ -58,6 +58,11 @@ void main() {
         },
         openAttachments: () => did.add('attach'),
         startDictation: () => did.add('dictate'),
+        readAloud: (messageIds, version) {
+          did.add('read ${messageIds.join(',')} version $version');
+          return messageIds.isNotEmpty;
+        },
+        stopReadAloud: () => did.add('stop reading'),
         keepReadingPosition: (anchor) => did.add(switch (anchor) {
           null => 'read at latest',
           ChatScrollAnchor(:final messageId, fractionWithinMessage: final f?) =>
@@ -641,6 +646,56 @@ void main() {
       ).isFalse();
     });
 
+    test('read aloud and its stop act with the page up, and what the app '
+        'reads and the person\'s layout reach the page', () {
+      fakeAsync((async) {
+        final reading = _state(
+          chatId: 'chat-ebb',
+          readAloudMessageId: 'a2',
+          readAloud: PlatformNativeChatReadAloud.speaking,
+          inlineActions: const ['delete', 'copy'],
+        );
+        shownOn(page, reading);
+        async.flushMicrotasks();
+        verify(() => api.show(reading)).called(1);
+
+        bool? answered;
+        page
+            .handOff(
+              PlatformNativeChatPageHandOff(
+                kind: _Kind.readAloud,
+                messageIds: ['a1', 'a2'],
+              ),
+            )
+            .then((value) => answered = value);
+        async.flushMicrotasks();
+        check(answered).equals(true);
+        page
+            .handOff(
+              PlatformNativeChatPageHandOff(
+                kind: _Kind.readAloud,
+                messageIds: ['a3'],
+                version: 0,
+              ),
+            )
+            .ignore();
+        page
+            .handOff(PlatformNativeChatPageHandOff(kind: _Kind.readAloud))
+            .then((value) => answered = value);
+        page
+            .handOff(PlatformNativeChatPageHandOff(kind: _Kind.stopReadAloud))
+            .ignore();
+        async.flushMicrotasks();
+        check(answered, because: 'nothing named to read').equals(false);
+        check(did).deepEquals([
+          'read a1,a2 version null',
+          'read a3 version 0',
+          'stop reading',
+        ]);
+        verifyNever(() => api.dismiss(any()));
+      });
+    });
+
     test('a More item runs once the page has stepped aside, and one from a '
         'menu that has changed since does not', () {
       fakeAsync((async) {
@@ -779,6 +834,9 @@ PlatformNativeChatPageState _state({
   String? draftChatId,
   PlatformNativeChatDraftRead? draftRead,
   int draftRevision = 0,
+  String? readAloudMessageId,
+  PlatformNativeChatReadAloud readAloud = PlatformNativeChatReadAloud.idle,
+  List<String>? inlineActions,
 }) => PlatformNativeChatPageState(
   chatId: chatId,
   title: title,
@@ -811,4 +869,9 @@ PlatformNativeChatPageState _state({
   draftRevision: draftRevision,
   sendOnEnter: false,
   regenerates: true,
+  deletes: true,
+  inlineActions: inlineActions,
+  readAloudMessageId: readAloudMessageId,
+  readAloud: readAloud,
+  readAloudUsable: true,
 );

@@ -563,6 +563,10 @@ extension NativeScreenBridge: NativeChatPageHostApi {
             kind: .draft, revision: Int64(revision), text: text, chatId: chatId)
         case .attach: PlatformNativeChatPageHandOff(kind: .attach)
         case .dictate: PlatformNativeChatPageHandOff(kind: .dictate)
+        case .readAloud(let messageIds, let version):
+          PlatformNativeChatPageHandOff(
+            kind: .readAloud, messageIds: messageIds, version: version.map(Int64.init))
+        case .stopReadAloud: PlatformNativeChatPageHandOff(kind: .stopReadAloud)
         }
       // Whatever shows Flutter's page shows it where the person was reading.
       switch request {
@@ -662,7 +666,21 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         draft: state.draft, draftChatId: state.draftChatId,
         draftRead: ChatPageFacts.DraftRead(state.draftRead),
         draftRevision: Int(state.draftRevision), sendOnEnter: state.sendOnEnter,
-        regenerates: state.regenerates)
+        regenerates: state.regenerates, deletes: state.deletes,
+        inlineActions: state.inlineActions, readAloudMessageId: state.readAloudMessageId,
+        readAloud: MessageFacts.ReadAloud(state.readAloud),
+        readAloudUsable: state.readAloudUsable)
+    }
+  }
+
+  extension MessageFacts.ReadAloud {
+    fileprivate init(_ readAloud: PlatformNativeChatReadAloud) {
+      switch readAloud {
+      case .idle: self = .idle
+      case .preparing: self = .preparing
+      case .speaking: self = .speaking
+      case .failed: self = .failed
+      }
     }
   }
 #endif

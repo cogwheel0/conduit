@@ -110,6 +110,8 @@ import '../../../core/utils/model_icon_utils.dart';
 import '../../../shared/widgets/markdown/markdown_compile_service.dart';
 
 import '../../../platform/android_assistant_handler.dart';
+import '../../../platform/conduit_platform_apis.g.dart'
+    show PlatformNativeChatReadAloud;
 import '../../../platform/native_chat_page.dart';
 import '../../../platform/native_drawer.dart' show NativeDrawer;
 import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
@@ -167,6 +169,11 @@ import 'package:conduit_core/features/chat/views/chat_bottom_anchor_controller.d
 import 'package:conduit_core/features/chat/views/chat_timeline_render_model.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
+import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
+    show
+        TtsPlaybackStatus,
+        readAloudTextOfMessages,
+        textToSpeechControllerProvider;
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
 import '../widgets/streaming_turn_footer.dart';
@@ -5094,6 +5101,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }) {
     final theme = context.conduitTheme;
     final title = activeConversation?.title.trim();
+    // Which answer reads and how, not each word it reaches.
+    final speech = ref.watch(
+      textToSpeechControllerProvider.select(
+        (state) => (
+          messageId: state.activeMessageId,
+          status: state.status,
+          initialized: state.initialized,
+          available: state.available,
+        ),
+      ),
+    );
     return NativeChatFacts(
       chatId: activeConversation?.id,
       title: title == null || title.isEmpty ? null : title,
@@ -5120,6 +5138,22 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       pageTextColor: theme.textPrimary.toARGB32(),
       sendOnEnter: ref.watch(appSettingsProvider.select((s) => s.sendOnEnter)),
       regenerates: !ref.watch(activeChatUsesTerminalAgentProvider),
+      deletes: chatMessagesDeletable(
+        libreChatChat: isLibreChatConversation(activeConversation),
+      ),
+      inlineActions: ref.watch(
+        appSettingsProvider.select((s) => s.inlineMessageActions),
+      ),
+      readAloudMessageId: speech.messageId,
+      readAloud: switch (speech.status) {
+        TtsPlaybackStatus.idle => PlatformNativeChatReadAloud.idle,
+        TtsPlaybackStatus.initializing ||
+        TtsPlaybackStatus.loading => PlatformNativeChatReadAloud.preparing,
+        TtsPlaybackStatus.speaking ||
+        TtsPlaybackStatus.paused => PlatformNativeChatReadAloud.speaking,
+        TtsPlaybackStatus.error => PlatformNativeChatReadAloud.failed,
+      },
+      readAloudUsable: !speech.initialized || speech.available,
     );
   }
 
@@ -5152,6 +5186,28 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             link.composer?.applyDraft(chatId, text) ?? false,
         openAttachments: () => link.composer?.openAttachments(),
         startDictation: () => link.composer?.startDictation(),
+        readAloud: (messageIds, version) {
+          if (!mounted) return false;
+          // What the answer's own footer reads, from the app's transcript,
+          // by the id it reads by: its response's last row.
+          final text = readAloudTextOfMessages(
+            ref.read(chatMessagesProvider),
+            messageIds,
+            version: version,
+          );
+          if (text.trim().isEmpty) return false;
+          unawaited(
+            ref
+                .read(textToSpeechControllerProvider.notifier)
+                .toggleForMessage(messageId: messageIds.last, text: text),
+          );
+          return true;
+        },
+        stopReadAloud: () {
+          if (mounted) {
+            unawaited(ref.read(textToSpeechControllerProvider.notifier).stop());
+          }
+        },
         keepReadingPosition: _keepNativeReadingPosition,
       );
 

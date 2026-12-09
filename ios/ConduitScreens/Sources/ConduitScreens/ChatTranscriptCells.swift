@@ -18,6 +18,14 @@
       var previewImage: (ChatFileDto) -> Void
       var regenerate: () -> Void
       var followUp: (String) -> Void
+      /// A question's menu as the rule offers it now.
+      var questionMenu: () -> [UserMessageAction]
+      var edit: () -> Void
+      var delete: () -> Void
+      var readAloud: () -> Void
+      var stopReadAloud: () -> Void
+      /// The usage popover, pointing at the control that asked.
+      var usage: (UIView?) -> Void
     }
 
     /// The gap above a question's bubble within its item.
@@ -266,8 +274,8 @@
   // MARK: Question
 
   /// The user's words in a bubble on the trailing side, at most 85% of the
-  /// width (all of it at the largest text sizes), with Copy and the way to
-  /// the standard page on a long press.
+  /// width (all of it at the largest text sizes), with Edit, Copy and Delete
+  /// on a long press where the core's rule offers each.
   private final class QuestionBubble: UIView, UIContextMenuInteractionDelegate {
     private let bubble = UIView()
     private let text = PageItemCell.label(.body, .label)
@@ -312,13 +320,22 @@
       _ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint
     ) -> UIContextMenuConfiguration? {
       guard let actions, let strings else { return nil }
+      let offered = actions.questionMenu()
+      guard !offered.isEmpty else { return nil }
       return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
-        UIMenu(children: [
-          UIAction(title: strings.copy, image: UIImage(systemName: "doc.on.doc")) { _ in actions.copy() },
-          UIAction(title: strings.nativeChatPageStepAside, image: UIImage(systemName: "arrow.up.forward.app")) { _ in
-            actions.stepAside()
-          },
-        ])
+        UIMenu(
+          children: offered.map { action in
+            switch action {
+            case .edit:
+              UIAction(title: strings.edit, image: UIImage(systemName: "pencil")) { _ in actions.edit() }
+            case .copy:
+              UIAction(title: strings.copy, image: UIImage(systemName: "doc.on.doc")) { _ in actions.copy() }
+            case .delete:
+              UIAction(
+                title: strings.delete, image: UIImage(systemName: "trash"), attributes: .destructive
+              ) { _ in actions.delete() }
+            }
+          })
       }
     }
   }
@@ -591,22 +608,22 @@
 
   // MARK: Under an answer
 
-  /// The row under a finished answer: Copy, Share, its sources, its
-  /// versions, and More (Select Text; the standard page for everything
-  /// else).
+  /// The row under a finished answer: its actions by the core's rule, laid
+  /// out by the person's Message Actions setting (`BarActions`), its
+  /// sources, its versions, and More: the rest of the actions, Select Text,
+  /// and the standard page for what this page does not do.
   private final class ActionBar: UIStackView {
-    private var actions: PageItemCell.Actions?
-
     override init(frame: CGRect) {
       super.init(frame: frame)
       axis = .horizontal
-      spacing = 4
+      spacing = 0
       alignment = .center
     }
 
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    /// A small glyph in a 44-point target.
     private func icon(_ name: String, _ label: String, _ action: @escaping (UIButton) -> Void) -> UIButton {
       var configuration = UIButton.Configuration.plain()
       configuration.image = UIImage(systemName: name)
@@ -616,52 +633,81 @@
       let button = UIButton(configuration: configuration)
       button.accessibilityLabel = label
       button.addAction(UIAction { [weak button] _ in if let button { action(button) } }, for: .primaryActionTriggered)
-      button.widthAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
-      button.heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
+      button.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+      button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
       return button
     }
+
+    /// What the bar shows, kept so it can lay out again at another width.
+    private var shown:
+      (
+        pager: TranscriptRow.Pager?, sources: [ChatSourceDto], bar: BarActions, strings: ConduitStrings,
+        actions: PageItemCell.Actions
+      )?
+    /// The width the bar last laid its controls out for.
+    private var arrangedWidth: CGFloat = -1
 
     func show(
       _ item: TranscriptItem.Content, row: TranscriptRow?, strings: ConduitStrings,
       actions: PageItemCell.Actions
     ) {
+      guard case .bar(let pager, let sources, let bar) = item else {
+        shown = nil
+        arrangedSubviews.forEach { $0.removeFromSuperview() }
+        return
+      }
+      shown = (pager ?? row?.pager, sources, bar, strings, actions)
+      arrange()
+    }
+
+    override func layoutSubviews() {
+      if bounds.width != arrangedWidth { arrange() }
+      super.layoutSubviews()
+    }
+
+    /// Lays the controls out for the bar's width: the inline actions as far
+    /// as they fit, the rest in More (`ActionFit`), so the bar holds at
+    /// every width and text size, whatever the person put inline.
+    private func arrange() {
       arrangedSubviews.forEach { $0.removeFromSuperview() }
-      self.actions = actions
-      let copy = icon("doc.on.doc", strings.copy) { button in
-        actions.copy()
-        button.configuration?.image = UIImage(systemName: "checkmark")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-          button.configuration?.image = UIImage(systemName: "doc.on.doc")
+      arrangedWidth = bounds.width
+      guard let shown else { return }
+      let (pager, sources, bar, strings, actions) = shown
+      let inline = bar.inline.map { state in
+        let look = ActionBarWords.look(state, strings: strings)
+        let button = icon(look.symbol, look.title) { button in
+          ActionBarWords.run(state, from: button, actions: actions)
+          guard state.action == .copy else { return }
+          button.configuration?.image = UIImage(systemName: "checkmark")
+          DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            button.configuration?.image = UIImage(systemName: look.symbol)
+          }
         }
+        button.isEnabled = state.enabled
+        return button
       }
-      addArrangedSubview(copy)
-      if case .bar(_, _, .offered(let enabled, let retry)) = item {
-        let again = icon("arrow.clockwise", retry ? strings.retry : strings.regenerate) { _ in
-          actions.regenerate()
+      let sourceActions = sources.map { source in
+        let url = source.url.flatMap(URL.init(string:))
+        let action = UIAction(title: source.label, subtitle: url?.host) { _ in
+          if let url { actions.openSource(url) }
         }
-        again.isEnabled = enabled
-        addArrangedSubview(again)
+        if url == nil { action.attributes.insert(.disabled) }
+        return action
       }
-      addArrangedSubview(icon("square.and.arrow.up", strings.shareSystemSheet) { actions.share($0) })
-      if let sources = row?.sources, !sources.isEmpty {
+      var capsule: UIButton?
+      if !sources.isEmpty {
         var configuration = UIButton.Configuration.gray()
         configuration.cornerStyle = .capsule
         configuration.title = strings.nativeChatPageSources(count: sources.count)
         configuration.buttonSize = .mini
         let button = UIButton(configuration: configuration)
         button.showsMenuAsPrimaryAction = true
-        button.menu = UIMenu(
-          children: sources.map { source in
-            let url = source.url.flatMap(URL.init(string:))
-            let action = UIAction(title: source.label, subtitle: url?.host) { _ in
-              if let url { actions.openSource(url) }
-            }
-            if url == nil { action.attributes.insert(.disabled) }
-            return action
-          })
-        addArrangedSubview(button)
+        button.menu = UIMenu(children: sourceActions)
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        capsule = button
       }
-      if let pager = row?.pager {
+      var paging: [UIView] = []
+      if let pager {
         let previous = icon("chevron.backward", strings.previousLabel) { _ in actions.version(-1) }
         previous.isEnabled = pager.position > 0
         let next = icon("chevron.forward", strings.nextLabel) { _ in actions.version(1) }
@@ -669,22 +715,89 @@
         let label = PageItemCell.label(.footnote, .secondaryLabel)
         label.text = "\(pager.position + 1) / \(pager.count)"
         label.isAccessibilityElement = false
-        addArrangedSubview(previous)
-        addArrangedSubview(label)
-        addArrangedSubview(next)
+        paging = [previous, label, next]
       }
       let more = icon("ellipsis", strings.more) { _ in }
       more.showsMenuAsPrimaryAction = true
-      more.menu = UIMenu(children: [
-        UIAction(title: strings.nativeChatPageSelectText, image: UIImage(systemName: "selection.pin.in.out")) { _ in
-          actions.selectText()
-        },
-        UIAction(title: strings.nativeChatPageStepAside, image: UIImage(systemName: "arrow.up.forward.app")) { _ in
-          actions.stepAside()
-        },
-      ])
+
+      func width(_ view: UIView) -> Double {
+        Double(view.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width)
+      }
+      let fit = ActionFit.fit(
+        inline: inline.map(width), sources: capsule.map(width),
+        fixed: paging.map(width).reduce(width(more), +),
+        available: bounds.width > 0 ? Double(bounds.width) : .greatestFiniteMagnitude)
+
+      let moved = bar.inline.dropFirst(fit.inline) + bar.more
+      let rest = moved.map { state in
+        let look = ActionBarWords.look(state, strings: strings)
+        let action = UIAction(title: look.title, image: UIImage(systemName: look.symbol)) { [weak more] _ in
+          ActionBarWords.run(state, from: more, actions: actions)
+        }
+        if state.action == .delete { action.attributes.insert(.destructive) }
+        if !state.enabled { action.attributes.insert(.disabled) }
+        return action
+      }
+      var sections: [UIMenuElement] = [UIMenu(options: .displayInline, children: rest)]
+      if capsule != nil, !fit.sourcesInline {
+        sections.append(
+          UIMenu(
+            title: strings.nativeChatPageSources(count: sources.count), image: UIImage(systemName: "link"),
+            children: sourceActions))
+      }
+      sections.append(
+        UIMenu(
+          options: .displayInline,
+          children: [
+            UIAction(title: strings.nativeChatPageSelectText, image: UIImage(systemName: "selection.pin.in.out")) {
+              _ in actions.selectText()
+            },
+            UIAction(title: strings.nativeChatPageStepAside, image: UIImage(systemName: "arrow.up.forward.app")) {
+              _ in actions.stepAside()
+            },
+          ]))
+      more.menu = UIMenu(children: sections)
+
+      for button in inline.prefix(fit.inline) { addArrangedSubview(button) }
+      if let capsule, fit.sourcesInline { addArrangedSubview(capsule) }
+      for view in paging { addArrangedSubview(view) }
       addArrangedSubview(more)
       addArrangedSubview(UIView())
+    }
+  }
+
+  /// How an answer's action looks, what it is called, and what it does.
+  enum ActionBarWords {
+    static func look(_ state: AnswerActionState, strings: ConduitStrings) -> (symbol: String, title: String) {
+      switch state.action {
+      case .copy: ("doc.on.doc", strings.copy)
+      case .tts: state.showsStop ? ("stop.fill", strings.ttsStop) : ("speaker.wave.2", strings.ttsListen)
+      case .regenerate: ("arrow.clockwise", strings.regenerate)
+      case .retry: ("arrow.clockwise", strings.retry)
+      case .usage: ("info.circle", strings.usageInfo)
+      case .share: ("square.and.arrow.up", strings.shareSystemSheet)
+      case .delete: ("trash", strings.delete)
+      // Not served here (`BarActions.served`): never in a bar.
+      case .retryWithoutEffort, .stopMerge, .merge, .fork, .hermesBranch, .hermesUndo:
+        ("arrow.up.forward.app", strings.nativeChatPageStepAside)
+      }
+    }
+
+    static func title(_ state: AnswerActionState, strings: ConduitStrings) -> String {
+      look(state, strings: strings).title
+    }
+
+    /// Runs `state`'s action; `from` is the control it was picked from.
+    static func run(_ state: AnswerActionState, from view: UIView? = nil, actions: PageItemCell.Actions) {
+      switch state.action {
+      case .copy: actions.copy()
+      case .tts: state.showsStop ? actions.stopReadAloud() : actions.readAloud()
+      case .regenerate, .retry: actions.regenerate()
+      case .usage: actions.usage(view)
+      case .share: actions.share(view)
+      case .delete: actions.delete()
+      case .retryWithoutEffort, .stopMerge, .merge, .fork, .hermesBranch, .hermesUndo: actions.stepAside()
+      }
     }
   }
 

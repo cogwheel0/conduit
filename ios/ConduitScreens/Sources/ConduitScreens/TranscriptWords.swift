@@ -67,6 +67,18 @@ public struct TranscriptWords {
   }
 
   /// Why a send or a Regenerate did not go, in the app's words.
+  /// What a refused edit says; nil when it says nothing (another chat
+  /// opened, or stopped). An edit never leaves for the standard page from
+  /// its refusal: it stays open with its words until the person cancels it
+  /// (the standard page edits in its own editor and would not get them).
+  public func editRefusal(_ reason: NotSent) -> String? {
+    switch reason {
+    case .chatClosed, .stopped: nil
+    case .notReady, .composerHolds: strings.nativeChatPageNotSent
+    default: refusal(reason)
+    }
+  }
+
   public func refusal(_ reason: NotSent) -> String {
     switch reason {
     case .noModels: strings.noModelsAvailable

@@ -332,10 +332,13 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertTrue(draft.composerHolds, "a new chat is a chat too")
   }
 
-  func testRegenerateFollowsTheCoresFooterRule() throws {
-    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent()
-      .appendingPathComponent("footer_actions.json")
-    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+  private func sharedCases(_ name: String) throws -> [String: Any] {
+    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent().appendingPathComponent(name)
+    return try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+  }
+
+  func testTheBarFollowsTheCoresFooterRule() throws {
+    let file = try sharedCases("footer_actions.json")
     let base = file["base"] as! [String: Any]
     let cases = file["cases"] as! [[String: Any]]
     XCTAssertEqual(cases.count, 28)
@@ -343,23 +346,158 @@ final class ChatComposerRulesTests: XCTestCase {
       let name = testCase["name"] as! String
       let facts = base.merging(testCase["facts"] as! [String: Any]) { $1 }
       func fact(_ key: String) -> Bool { facts[key] as! Bool }
-      let expected = (testCase["expected"] as! [[String: Any]]).first {
-        ["regenerate", "retry"].contains($0["id"] as! String)
+      let chosen = FooterActions.choose(
+        FooterFacts(
+          responseCompleted: fact("responseCompleted"), uiStreaming: fact("uiStreaming"),
+          rowStreaming: fact("rowStreaming"), chatStreaming: fact("chatStreaming"),
+          readOnly: fact("readOnly"), voiceReply: fact("voiceReply"),
+          allowsRegenerate: fact("allowsRegenerate"), regenerateAvailable: fact("regenerateAvailable"),
+          copyAvailable: fact("copyAvailable"), deleteAvailable: fact("deleteAvailable"),
+          hasError: fact("hasError"), hasText: fact("hasText"),
+          textLooksLikeError: fact("textLooksLikeError"), hasMessageId: fact("hasMessageId"),
+          ttsInitialized: fact("ttsInitialized"), ttsAvailable: fact("ttsAvailable"),
+          ttsActiveHere: fact("ttsActiveHere"), ttsPlaying: fact("ttsPlaying"),
+          preparingTts: fact("preparingTts"), mergeRunningHere: fact("mergeRunningHere"),
+          canMerge: fact("canMerge"), hasUsageReport: fact("hasUsageReport"), canFork: fact("canFork"),
+          hermesBranch: fact("hermesBranch"), hermesUndo: fact("hermesUndo"),
+          previewingVersion: fact("previewingVersion"), hasShareableText: fact("hasShareableText")),
+        rejectsReasoningEffort: { fact("rejectsReasoningEffort") })
+      let expected = (testCase["expected"] as! [[String: Any]]).map {
+        AnswerActionState(
+          action: AnswerAction(rawValue: $0["id"] as! String)!, enabled: $0["enabled"] as! Bool,
+          showsStop: $0["stop"] as! Bool)
       }
-      let offer = RegenerateOffer.choose(
-        readOnly: fact("readOnly"), voiceReply: fact("voiceReply"),
-        allowsRegenerate: fact("allowsRegenerate"), regenerateAvailable: fact("regenerateAvailable"),
-        chatStreaming: fact("chatStreaming"), rowStreaming: fact("rowStreaming"),
-        responseCompleted: fact("responseCompleted"),
-        isError: fact("hasError") || fact("textLooksLikeError"))
-      if let expected {
-        XCTAssertEqual(
-          offer,
-          .offered(enabled: expected["enabled"] as! Bool, retry: expected["id"] as! String == "retry"),
-          name)
-      } else {
-        XCTAssertEqual(offer, .hidden, name)
-      }
+      XCTAssertEqual(chosen, expected, name)
+    }
+  }
+
+  func testAQuestionsMenuFollowsTheCoresRule() throws {
+    let cases = try sharedCases("message_gates.json")["userMenu"] as! [[String: Any]]
+    XCTAssertFalse(cases.isEmpty)
+    for testCase in cases {
+      XCTAssertEqual(
+        QuestionMenu.actions(
+          editing: testCase["editing"] as! Bool, readOnly: testCase["readOnly"] as! Bool,
+          allowsEdit: testCase["allowsEdit"] as! Bool, deletable: testCase["deletable"] as! Bool
+        ).map(\.rawValue),
+        testCase["expected"] as! [String], testCase["name"] as! String)
+    }
+  }
+
+  func testTheFieldTakesNoTypingWhileAnEditIsOnItsWay() {
+    XCTAssertTrue(ComposerRules.takesTyping(editing: .typing, composerHolds: false), "an edit is the field's own")
+    XCTAssertFalse(
+      ComposerRules.takesTyping(editing: .sending, composerHolds: true),
+      "what is typed after Send would be lost when the draft comes back")
+    XCTAssertTrue(ComposerRules.takesTyping(editing: nil, composerHolds: true))
+    XCTAssertFalse(ComposerRules.takesTyping(editing: nil, composerHolds: false), "the draft is still being read")
+  }
+
+  func testAnEditsAnswerEndsOnlyItsOwnSession() {
+    var edits = ComposerEditing()
+    edits.begin("q1", original: "Low?", conversation: 1)
+    let first = edits.send()!
+    XCTAssertNil(edits.send(), "one send at a time")
+    XCTAssertEqual(edits.state, .sending)
+    edits.end()
+    edits.begin("q1", original: "Low?", conversation: 1)
+    XCTAssertEqual(edits.answered(first, accepted: true), .stale, "a cancelled edit's answer leaves the new one")
+    XCTAssertEqual(edits.answered(first, accepted: false), .stale)
+    XCTAssertEqual(edits.state, .typing)
+    let second = edits.send()!
+    XCTAssertEqual(edits.answered(second, accepted: false), .refused)
+    XCTAssertEqual(edits.current?.messageId, "q1", "a refused edit stays open with its words")
+    XCTAssertEqual(edits.state, .typing)
+    let third = edits.send()!
+    XCTAssertEqual(edits.answered(third, accepted: true), .accepted)
+    XCTAssertNil(edits.current)
+  }
+
+  func testARefusedEditIsSaidWithoutLeavingForTheStandardPage() {
+    let english = ConduitStrings(languageTag: "en", preferredLanguages: [])
+    let words = TranscriptWords(english)
+    XCTAssertEqual(words.editRefusal(.composerHolds), english.nativeChatPageNotSent, "said, and the edit stays")
+    XCTAssertEqual(words.editRefusal(.notReady), english.nativeChatPageNotSent)
+    XCTAssertEqual(words.editRefusal(.replyRunning), english.chatDataControlsResponseRunning)
+    XCTAssertNil(words.editRefusal(.chatClosed))
+    XCTAssertNil(words.editRefusal(.stopped))
+  }
+
+  func testARefusalIsLoggedByItsFixedWordsOnly() {
+    let gateway = RpcError(
+      code: .conflict, args: ["reason": "generating", "detail": "gull.example said no"],
+      debugMessage: "Hermes gateway at gull.example: the tide run is busy")
+    XCTAssertEqual(
+      RefusalLog.line("edit", gateway, answering: true),
+      "edit-refused code=resource.conflict reason=generating page-answering=true held-aside=false")
+    XCTAssertEqual(
+      RefusalLog.line("send", RpcError(code: .other("gull.custom"), args: ["reason": "Ask the tide desk"]), answering: false),
+      "send-refused code=other reason=other page-answering=false held-aside=false",
+      "a code or a reason this build does not know is not repeated")
+    XCTAssertEqual(
+      RefusalLog.line("delete", DeleteTargetChanged(), answering: false, heldAside: true),
+      "delete-refused code=none reason=none error=DeleteTargetChanged page-answering=false held-aside=true")
+  }
+
+  func testWhatPlaysAlwaysHasAStopOverTheComposer() {
+    XCTAssertTrue(ReadingStop.showsOverComposer(.speaking), "the answer's own Stop may be gone or scrolled away")
+    XCTAssertTrue(ReadingStop.showsOverComposer(.preparing))
+    XCTAssertFalse(ReadingStop.showsOverComposer(.idle))
+    XCTAssertFalse(ReadingStop.showsOverComposer(.failed))
+  }
+
+  func testTheBarKeepsInlineWhatFitsAndMovesTheRestIntoMore() {
+    // Six 44-point actions, the sources capsule, then the pager and More.
+    let six = [Double](repeating: 44, count: 6)
+    let all = ActionFit.fit(inline: six, sources: 90, fixed: 44 * 3 + 40, available: 600)
+    XCTAssertEqual(all, ActionFit.Fit(inline: 6, sourcesInline: true))
+    let iPhoneSE = ActionFit.fit(inline: six, sources: 90, fixed: 44 * 3 + 40, available: 288)
+    XCTAssertEqual(iPhoneSE, ActionFit.Fit(inline: 0, sourcesInline: true), "the trailing actions go first")
+    XCTAssertEqual(
+      ActionFit.fit(inline: six, sources: 90, fixed: 44 * 3 + 40, available: 343),
+      ActionFit.Fit(inline: 1, sourcesInline: true))
+    XCTAssertEqual(
+      ActionFit.fit(inline: six, sources: 90, fixed: 44 * 3 + 40, available: 230),
+      ActionFit.Fit(inline: 1, sourcesInline: false), "then the sources, which More lists; their room goes to an action")
+    XCTAssertEqual(
+      ActionFit.fit(inline: [], sources: nil, fixed: 400, available: 300),
+      ActionFit.Fit(inline: 0, sourcesInline: false), "what cannot go into More stays")
+    // At every width, what is drawn fits, or nothing more can move.
+    for available in stride(from: 100.0, through: 700, by: 7) {
+      let fit = ActionFit.fit(inline: six, sources: 90, fixed: 172, available: available)
+      let used = six.prefix(fit.inline).reduce(0, +) + (fit.sourcesInline ? 90 : 0) + 172
+      XCTAssertTrue(used <= available || (fit.inline == 0 && !fit.sourcesInline), "\(available)")
+      if fit.inline < 6 { XCTAssertGreaterThan(used + six[fit.inline], available, "kept as many as fit") }
+      XCTAssertEqual(fit.sourcesInline, available >= 262, "the sources go only when they cannot fit at all")
+    }
+  }
+
+  func testUsageListsWhatFlutterListsInItsOrder() {
+    let english = ConduitStrings(languageTag: "en", preferredLanguages: [])
+    let rows = UsageRows.rows(
+      ChatUsageDto(
+        generationPerSecond: 42.25, generationTokens: 300, promptTokens: 1_200, totalSeconds: 7.5,
+        contextLength: 131_072, contextTokens: 32_000),
+      strings: english)
+    XCTAssertEqual(
+      rows.map(\.label),
+      [english.usageContextWindow, english.usageTokenGeneration, english.usagePromptEval, english.usageTotalDuration])
+    XCTAssertEqual(rows[0].value, "24% · 32K of 128K", "131,072 tokens are named 128K, as models advertise them")
+    XCTAssertEqual(rows[1].value, "42.2 t/s")
+    XCTAssertEqual(rows[1].detail, "300 tokens", "a rate leads, its count under it")
+    XCTAssertEqual(rows[2].value, "1,200 tokens")
+    XCTAssertEqual(rows[3].value, "7.50s")
+  }
+
+  func testTheBarIsLaidOutByTheCoresRule() throws {
+    let cases = try sharedCases("message_action_layout.json")["cases"] as! [[String: Any]]
+    XCTAssertEqual(cases.count, 8)
+    for testCase in cases {
+      let layout = ActionLayout.layout(
+        testCase["available"] as! [String], preferred: testCase["preferred"] as? [String])
+      let name = testCase["name"] as! String
+      XCTAssertEqual(layout.inline, testCase["inline"] as! [String], name)
+      XCTAssertEqual(layout.more, testCase["more"] as! [String], name)
     }
   }
 

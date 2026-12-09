@@ -1,6 +1,10 @@
 import ConduitProtocol
 import Foundation
 
+/// What Delete on a row takes changed between its confirmation and the
+/// delete: nothing was deleted.
+public struct DeleteTargetChanged: Error, Equatable {}
+
 /// One row of the transcript: a question, or an answer.
 public struct TranscriptRow: Equatable, Sendable, Identifiable {
   public enum Kind: Equatable, Sendable { case question, answer }
@@ -67,8 +71,22 @@ public struct TranscriptRow: Equatable, Sendable, Identifiable {
   public var group: [String] = []
   /// A question sent from this page that did not go, and why.
   public var notSent: NotSent?
-  /// Whether the bar offers Regenerate, by the core's footer rule.
-  public var regenerate: RegenerateOffer = .hidden
+  /// The bar's actions, by the core's footer rule, when it owns one.
+  public var bar = BarActions()
+  /// A question's long-press menu, by the core's rule.
+  public var menu: [UserMessageAction] = []
+  /// What the shown answer reported it used.
+  public var usage: ChatUsageDto?
+  /// The version shown in the answer's place, as an index into its
+  /// versions; nil for the answer itself.
+  public var version: Int?
+
+  /// Whether the bar offers Regenerate (Retry on an error answer).
+  public var regenerate: RegenerateOffer {
+    guard let state = (bar.inline + bar.more).first(where: { $0.action == .regenerate || $0.action == .retry })
+    else { return .hidden }
+    return .offered(enabled: state.enabled, retry: state.action == .retry)
+  }
 }
 
 /// The app's open chat as the measuring transcript shows it: opened with
@@ -188,6 +206,10 @@ public final class TranscriptModel {
   /// (the app says).
   public var regenerates = true {
     didSet { if regenerates != oldValue { rebuild() } }
+  }
+  /// What the app says about acting on the chat's messages.
+  public var messageFacts = MessageFacts() {
+    didSet { if messageFacts != oldValue { rebuild() } }
   }
   /// A question sent from this page: drawn from the tap until the stored
   /// copy holds it; refused, drawn as not sent until the next send or
@@ -386,6 +408,68 @@ public final class TranscriptModel {
     guard let chatId else { return }
     _ = try await client.call(
       Methods.TurnsRegenerate.self, RegenerateTurn(chatId: chatId, messageId: messageId))
+  }
+
+  /// What a message's Copy, Share and Read aloud name: a question, the
+  /// version shown in an answer's place, or a response's answers in order.
+  /// Nil for a row the app's transcript does not hold by its id (a
+  /// question on its way): an answer just finished is the app's already.
+  public func messageRef(of rowId: String) -> MessageCopyRef? {
+    guard let chatId, let row = rows.first(where: { $0.id == rowId }), !Self.isSent(rowId) else { return nil }
+    if row.kind == .question { return MessageCopyRef(chatId: chatId, messageIds: [rowId]) }
+    if let version = row.version { return MessageCopyRef(chatId: chatId, messageIds: [rowId], version: version) }
+    return MessageCopyRef(chatId: chatId, messageIds: row.group.isEmpty ? [rowId] : row.group)
+  }
+
+  /// The text Copy and Share give for the row `rowId`: a question's words
+  /// as typed, an answer's (a response's, the version shown) cleaned as the
+  /// app's clipboard takes them.
+  public func copyText(of rowId: String) async throws -> String {
+    guard let ref = messageRef(of: rowId) else {
+      // A question still on its way: its words as typed.
+      if let row = rows.first(where: { $0.id == rowId }), row.kind == .question { return row.text }
+      throw RpcError(code: .notFound, debugMessage: "no message under that id")
+    }
+    return try await client.call(Methods.MessagesCopyText.self, ref).text
+  }
+
+  /// A question sent from this page before the app's transcript names it.
+  static func isSent(_ rowId: String) -> Bool { rowId.hasPrefix("sent/") }
+
+  /// What Delete on the row `rowId` takes now: a question with its
+  /// answers, a response whole, whichever version shows.
+  public func deleteTarget(of rowId: String) throws -> DeleteMessages {
+    guard let chatId, let row = rows.first(where: { $0.id == rowId }), !Self.isSent(rowId)
+    else { throw RpcError(code: .notFound, debugMessage: "no message under that id") }
+    let ids = row.kind == .answer && !row.group.isEmpty ? row.group : [rowId]
+    return DeleteMessages(chatId: chatId, messageIds: ids)
+  }
+
+  /// How many messages deleting `target` removes, for its confirmation.
+  public func deleteCount(_ target: DeleteMessages) async throws -> Int {
+    var dryRun = target
+    dryRun.dryRun = true
+    return try await client.call(Methods.MessagesDelete.self, dryRun).count
+  }
+
+  /// Deletes `target`, the one confirmed for the row `rowId`. When what
+  /// Delete on that row takes has changed since (an earlier answer joined
+  /// its response), nothing is deleted: `DeleteTargetChanged`, and the page
+  /// asks again. The chat changes on the host, which says so.
+  public func delete(_ target: DeleteMessages, of rowId: String) async throws {
+    var confirmed = target
+    confirmed.dryRun = false
+    guard (try? deleteTarget(of: rowId)) == confirmed else { throw DeleteTargetChanged() }
+    _ = try await client.call(Methods.MessagesDelete.self, confirmed)
+  }
+
+  /// Sends the question `messageId` again as `text`, as the app's own edit
+  /// does: the answers after it go, and the new text is answered.
+  public func edit(_ messageId: String, text: String) async throws {
+    guard let chatId else { throw RpcError(code: .notFound, debugMessage: "no chat open") }
+    _ = try await client.call(
+      Methods.TurnsEdit.self,
+      EditTurn(chatId: chatId, messageId: messageId, text: text.trimmingCharacters(in: .whitespacesAndNewlines)))
   }
 
   /// Opens the chat again after its first read failed.
@@ -1024,6 +1108,9 @@ public final class TranscriptModel {
         row.files = message.files
         row.held = message.held
         row.text = message.content
+        row.menu = QuestionMenu.actions(
+          editing: messageFacts.editing == message.id, readOnly: readOnly, allowsEdit: regenerates,
+          deletable: messageFacts.deletes)
         built.append(row)
         names.append(nil)
         suggestions.append([])
@@ -1033,6 +1120,8 @@ public final class TranscriptModel {
       let shown = Shown(message, version: activeVersions[message.id])
       var row = answerRow(message.id, shown: shown, live: live[message.id])
       row.parts += Self.asides(message)
+      row.usage = shown.usage
+      row.version = shown.isVersion ? activeVersions[message.id] : nil
       if !message.versions.isEmpty {
         let active = activeVersions[message.id] ?? -1
         let indices = TranscriptRules.pagerIndices(
@@ -1074,6 +1163,8 @@ public final class TranscriptModel {
           ownsBar: false, live: false)
         row.text = question.text
         row.notSent = question.refused
+        // Not stored: nothing to edit or delete by.
+        row.menu = [.copy]
         built.append(row)
         names.append(nil)
         suggestions.append([])
@@ -1108,13 +1199,26 @@ public final class TranscriptModel {
         let model =
           stored.first { $0.id == row.id }.flatMap { Shown($0, version: activeVersions[row.id]).model }
           ?? live[row.id]?.model
-        built[index].regenerate = RegenerateOffer.choose(
-          readOnly: readOnly,
-          allowsRegenerate: RegenerateOffer.allows(chatRegenerates: regenerates, answerModel: model),
-          regenerateAvailable: true, chatStreaming: chatStreaming, rowStreaming: row.live,
-          responseCompleted: row.finished,
-          isError: row.parts.contains { if case .block(let b) = $0 { b.kind == .error } else { false } }
-            || TranscriptRules.contentLooksLikeError(row.text))
+        // What Share takes: the version shown, else the whole response.
+        let shared =
+          row.version != nil ? row.text : placement.group.map { built[$0].text }.joined(separator: "\n\n")
+        let reading = messageFacts.readAloudMessageId == row.id
+        built[index].bar = BarActions.choose(
+          FooterFacts(
+            responseCompleted: row.finished, uiStreaming: !row.finished, rowStreaming: row.live,
+            chatStreaming: chatStreaming, readOnly: readOnly,
+            allowsRegenerate: RegenerateOffer.allows(chatRegenerates: regenerates, answerModel: model),
+            deleteAvailable: messageFacts.deletes,
+            hasError: row.parts.contains { if case .block(let b) = $0 { b.kind == .error } else { false } },
+            // The response reads as one, as Copy takes it: its text may be
+            // on an earlier row than the one with the bar.
+            hasText: !shared.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            textLooksLikeError: TranscriptRules.contentLooksLikeError(row.text),
+            ttsAvailable: messageFacts.readAloudUsable, ttsActiveHere: reading,
+            ttsPlaying: reading && [.preparing, .speaking].contains(messageFacts.readAloud),
+            hasUsageReport: row.usage != nil, previewingVersion: row.version != nil,
+            hasShareableText: !shared.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty),
+          preferred: messageFacts.inlineActions)
       }
       // Only the last answer can offer them.
       guard placement.followUps else { continue }
@@ -1218,6 +1322,7 @@ public final class TranscriptModel {
     var modelName: String?
     var sources: [ChatSourceDto]
     var streaming: Bool
+    var usage: ChatUsageDto?
     /// Waiting in the offline queue: its notice is its only status.
     var queued = false
     /// One of its versions is shown, not the message itself.
@@ -1233,6 +1338,7 @@ public final class TranscriptModel {
         modelName = shown.modelName
         sources = shown.sources
         streaming = shown.streaming
+        usage = shown.usage
       } else {
         blocks = message.blocks
         content = message.content
@@ -1240,6 +1346,7 @@ public final class TranscriptModel {
         modelName = message.modelName
         sources = message.sources
         streaming = message.streaming
+        usage = message.usage
         queued = message.queued != nil
       }
       if blocks.isEmpty, !content.isEmpty { blocks = [MessageBlockDto(kind: .text, markdown: content)] }
