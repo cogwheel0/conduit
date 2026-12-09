@@ -109,8 +109,6 @@ import 'package:conduit_core/utils/user_display_name.dart'
 import '../../../core/utils/model_icon_utils.dart';
 import '../../../shared/widgets/markdown/markdown_compile_service.dart';
 
-import 'package:conduit_markdown/conduit_markdown.dart';
-
 import '../../../platform/android_assistant_handler.dart';
 import '../../../platform/native_chat_page.dart';
 import '../../../platform/native_drawer.dart' show NativeDrawer;
@@ -4009,10 +4007,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 chatMessageByIdProvider(messageId),
               );
               if (currentMessage != null) {
-                // User content is stored raw (never presentation-escaped) and
-                // owns its markup; copy it verbatim — the assistant clipboard
-                // sanitizer would decode entities the user actually typed.
-                Clipboard.setData(ClipboardData(text: currentMessage.content));
+                Clipboard.setData(
+                  ClipboardData(
+                    text: messageCopyText([
+                      currentMessage.content,
+                    ], question: true),
+                  ),
+                );
               }
             },
             onDelete: _messagesDeletable(rowRef)
@@ -4182,16 +4183,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   ///
   /// Read on demand rather than cached with the layout metadata, whose
   /// signature deliberately ignores message content.
-  String _joinGroupedResponseText(WidgetRef rowRef, List<String> groupIds) {
-    final parts = <String>[];
-    for (final id in groupIds) {
-      final content = rowRef.read(chatMessageByIdProvider(id))?.content.trim();
-      if (content != null && content.isNotEmpty) {
-        parts.add(content);
-      }
-    }
-    return parts.join('\n\n');
-  }
+  String _joinGroupedResponseText(WidgetRef rowRef, List<String> groupIds) =>
+      joinGroupedResponseText([
+        for (final id in groupIds)
+          rowRef.read(chatMessageByIdProvider(id))?.content,
+      ]);
 
   void _scheduleMarkdownPrewarm(
     List<ChatMessage> messages, {
@@ -4239,10 +4235,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   void _copyMessage(String content) {
-    final cleanedContent = ConduitMarkdownPreprocessor.sanitizeForClipboard(
-      content,
-    );
-    Clipboard.setData(ClipboardData(text: cleanedContent));
+    Clipboard.setData(ClipboardData(text: messageCopyText([content])));
   }
 
   /// Deletes every row of one grouped assistant response.

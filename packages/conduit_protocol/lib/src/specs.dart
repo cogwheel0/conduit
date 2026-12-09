@@ -915,6 +915,12 @@ abstract final class ConduitMethodSpecs {
     params: AnswerRef.fromJson,
     result: AnswerText.fromJson,
   );
+  static const messagesCopyText =
+      ConduitMethodSpec<MessageCopyRef, MessageCopyText>(
+        ConduitMethods.messagesCopyText,
+        params: MessageCopyRef.fromJson,
+        result: MessageCopyText.fromJson,
+      );
   static const messagesEditAnswer = ConduitMethodSpec<EditAnswer, ChatResult>(
     ConduitMethods.messagesEditAnswer,
     params: EditAnswer.fromJson,
@@ -3141,6 +3147,7 @@ abstract final class ConduitMethodSpecs {
         chatsRunCode,
         messagesDelete,
         messagesAnswerText,
+        messagesCopyText,
         messagesEditAnswer,
         messagesAddPair,
         modelsList,
