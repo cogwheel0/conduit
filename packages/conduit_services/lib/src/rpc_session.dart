@@ -1057,6 +1057,10 @@ class RpcSession {
       (r) => _requireChats().answerText(r),
     );
     _on(
+      ConduitMethodSpecs.messagesCopyText,
+      (r) => _requireChats().copyText(r),
+    );
+    _on(
       ConduitMethodSpecs.messagesEditAnswer,
       (r) async => ChatResult(chat: await _requireChats().editAnswer(r)),
     );
