@@ -28,6 +28,9 @@ public enum StreamMarkdown {
     // row, found once per line rather than again for every blank line after
     // it (the same splits).
     var previousIsListOrTable = false
+    // The next line with something on it is the same for every blank line
+    // before it: classified once (the same splits).
+    var nextClassified: (line: Int, isListOrTable: Bool)?
     var offset = 0
     var lines: [Range<Int>] = []
     var lineStart = 0
@@ -62,7 +65,12 @@ public enum StreamMarkdown {
         !previousIsListOrTable,
         nextContent[i + 1] < lines.count, case let next = lines[nextContent[i + 1]],
         markdown[next.lowerBound] != space, markdown[next.lowerBound] != tab,
-        !isListOrTable(markdown, next)
+        !{
+          if nextClassified?.line != nextContent[i + 1] {
+            nextClassified = (nextContent[i + 1], isListOrTable(markdown, next))
+          }
+          return nextClassified!.isListOrTable
+        }()
       {
         chunks.append(offset - start)
         start = offset

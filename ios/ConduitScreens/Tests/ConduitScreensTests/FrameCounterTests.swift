@@ -44,6 +44,16 @@ final class FrameCounterTests: XCTestCase {
     XCTAssertEqual(counter.totals[.stream]?.over, [1, 1, 1])
   }
 
+  /// An end with no start this run (replayed after a new subscription, or
+  /// an answer whose start was never heard) is no run: it has no line.
+  func testAnEndWithNoStartIsNoRun() {
+    var traffic = AnswerTraffic()
+    XCTAssertNil(traffic.ended("a9", counts: ["turn.delta": .init(frames: 40, bytes: 4_000)]))
+    traffic.started("a9", counts: [:])
+    XCTAssertNotNil(traffic.ended("a9", counts: ["turn.delta": .init(frames: 41, bytes: 4_100)]))
+    XCTAssertNil(traffic.ended("a9", counts: ["turn.delta": .init(frames: 41, bytes: 4_100)]), "one end per start")
+  }
+
   /// An answer resumed under the same id (a queued one) is a run of its
   /// own: its line does not carry the first run's frames.
   func testEachRunOfAnAnswerCountsItsOwnFrames() {

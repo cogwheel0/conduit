@@ -370,7 +370,8 @@
       case .ended(let id):
         // This run of this answer: its own frames, apart from any other
         // answer streaming beside it and from an earlier run under its id.
-        let counts = traffic.ended(id, counts: meter?.messageCounts(id) ?? [:])
+        // No run began (an end replayed with no start): nothing to report.
+        guard let counts = traffic.ended(id, counts: meter?.messageCounts(id) ?? [:]) else { return }
         let all = counts.values.reduce(into: WireMeter.Count()) { sum, count in
           sum.frames += count.frames
           sum.bytes += count.bytes

@@ -483,11 +483,127 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertTrue(held)
     send(.routeRemap(RouteRemap(fromId: "local:tide", toId: "chat-tide")), "route.remap")
     await settle()
+    // The old id's empty reply comes back while the new id's read is held:
+    // the rows never go blank in between.
+    host.release(Methods.ChatsGet.self)
+    host.hold(Methods.ChatsGet.self)
+    let heldAgain = await host.untilHeld(Methods.ChatsGet.self)
+    XCTAssertTrue(heldAgain)
+    XCTAssertEqual(model.rows.map(\.id), ["q1"], "the old id's empty answer never blanked the rows")
     host.release(Methods.ChatsGet.self)
     await settle()
     XCTAssertEqual(host.params(Methods.ChatsGet.self).map(\.id), ["local:tide", "local:tide", "chat-tide"])
-    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1"], "the old id's empty answer never blanked the rows")
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1"])
     XCTAssertEqual(milestones.compactMap { if case .reading(let r) = $0 { r } else { nil } }.last, ["remap"])
+  }
+
+  /// A switch drops what the chat left had: none of its older messages
+  /// are taken to wait above the new chat's first answer.
+  func testAChatSwitchForgetsThatTheOldChatHadOlderMessages() async {
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "chat-tide"))
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-tide", [Self.answer("a0", "Old.")], hasOlder: true))
+    let model = model()
+    await model.start()
+    await settle()
+    host.hold(Methods.ChatsGet.self)
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-reef")), "chats.openChanged")
+    await settle()
+    started("chat-reef", "r1")
+    XCTAssertEqual(model.rows.map(\.id), ["r1"])
+    XCTAssertEqual(model.rows.first?.header, "tide-model", "the first answer names its model")
+    host.release(Methods.ChatsGet.self)
+  }
+
+  /// A switch while the last chat's subscribe is out: the new chat is read
+  /// only after a subscribe naming it has gone out.
+  func testASwitchWhileASubscribeIsOutReadsTheNewChatOnlyOnceSubscribed() async {
+    let model = await started("chat-tide", [])
+    defer { withExtendedLifetime(model) {} }
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-moon", []))
+    host.hold(Methods.EventsSubscribe.self)
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-reef")), "chats.openChanged")
+    let held = await host.untilHeld(Methods.EventsSubscribe.self)
+    XCTAssertTrue(held)
+    // The reef subscribe's reply is on its way back before the moon switch
+    // has had a turn to ask for its own; the moon subscribe is then held.
+    host.release(Methods.EventsSubscribe.self)
+    host.hold(Methods.EventsSubscribe.self)
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-moon")), "chats.openChanged")
+    let moonHeld = await host.untilHeld(Methods.EventsSubscribe.self)
+    XCTAssertTrue(moonHeld)
+    await settle()
+    XCTAssertFalse(
+      host.params(Methods.ChatsGet.self).map(\.id).contains("chat-moon"),
+      "the moon chat is read before a subscribe naming it has completed")
+    host.release(Methods.EventsSubscribe.self)
+    await settle()
+    let order = host.calls.compactMap { call -> String? in
+      if let sub = call.params as? EventSubscription { return "sub:" + (sub.scopes.first ?? "-") }
+      if let ref = call.params as? ChatRef { return "get:" + ref.id }
+      return nil
+    }
+    XCTAssertTrue(order.contains("get:chat-moon"), "\(order)")
+    XCTAssertFalse(order.contains("get:chat-reef"), "a chat left is not read")
+  }
+
+  /// A folded read asleep when the chat gets a new id never goes out: the
+  /// new id is read once it is subscribed, and the rows stay meanwhile.
+  func testAFoldedReadAsleepAtANewIdNeverGoesOutForIt() async {
+    let (model, gate) = await gated("local:tide")
+    defer { withExtendedLifetime(model) {} }
+    send(.chatsChanged(ChatsChanged(chatId: "local:tide")), "chats.changed")
+    await settle()
+    XCTAssertEqual(gate.waiting, [.milliseconds(300)])
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-tide", [Self.question("q1", "Tell me about tides")]))
+    host.hold(Methods.EventsSubscribe.self)
+    send(.routeRemap(RouteRemap(fromId: "local:tide", toId: "chat-tide")), "route.remap")
+    let held = await host.untilHeld(Methods.EventsSubscribe.self)
+    XCTAssertTrue(held)
+    gate.open()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 1, "nothing read under the new id before its subscription")
+    XCTAssertEqual(model.rows.map(\.id), ["q1"])
+    host.release(Methods.EventsSubscribe.self)
+    await settle()
+    gate.open()
+    await settle()
+    XCTAssertEqual(host.params(Methods.ChatsGet.self).map(\.id), ["local:tide", "chat-tide"])
+    XCTAssertEqual(reads(), [["open"], ["remap"]])
+  }
+
+  /// `chats.changed` is unscoped: one for the new chat can come while its
+  /// subscription is still out. No read goes out until that subscription
+  /// has completed; what asked meanwhile goes with the read that follows it.
+  func testAChangeWhileTheSubscriptionIsOutWaitsForIt() async {
+    let (model, gate) = await gated("chat-tide")
+    defer { withExtendedLifetime(model) {} }
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-reef", [Self.question("r1", "Coral?")]))
+    host.hold(Methods.EventsSubscribe.self)
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-reef")), "chats.openChanged")
+    let held = await host.untilHeld(Methods.EventsSubscribe.self)
+    XCTAssertTrue(held)
+    send(.chatsChanged(ChatsChanged(chatId: "chat-reef")), "chats.changed")
+    await settle()
+    gate.open()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 1, "no read before the subscription completes")
+    host.release(Methods.EventsSubscribe.self)
+    await settle()
+    gate.open()
+    await settle()
+    XCTAssertEqual(host.params(Methods.ChatsGet.self).map(\.id), ["chat-tide", "chat-reef"])
+    XCTAssertEqual(reads(), [["open"], ["changed", "open"]])
+    XCTAssertEqual(model.rows.map(\.id), ["r1"])
+  }
+
+  /// A Compare Models turn starts each of its answers, so each has a run.
+  func testACompareTurnStartsEachOfItsAnswers() async {
+    let model = await started("chat-tide", [])
+    defer { withExtendedLifetime(model) {} }
+    send(
+      .turnStarted(TurnStarted(chatId: "chat-tide", messageId: "a1", model: "tide-model", companionIds: ["a2"])),
+      "turn.started")
+    XCTAssertEqual(milestones.filter { if case .started = $0 { true } else { false } }, [.started("a1"), .started("a2")])
   }
 
   // MARK: Folded reads

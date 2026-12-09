@@ -17,11 +17,13 @@ public struct AnswerTraffic: Sendable {
   }
 
   /// The run of answer `id` ended with `counts` so far: its own frames, by
-  /// event name.
+  /// event name; nil when no run of it began (an end replayed after a new
+  /// subscription, or an answer whose start was never heard), which has no
+  /// run to report.
   public mutating func ended(_ id: String, counts: [String: WireMeter.Count])
-    -> [String: WireMeter.Count]
+    -> [String: WireMeter.Count]?
   {
-    let base = baselines.removeValue(forKey: id) ?? [:]
+    guard let base = baselines.removeValue(forKey: id) else { return nil }
     var run: [String: WireMeter.Count] = [:]
     for (event, count) in counts {
       let before = base[event] ?? WireMeter.Count()

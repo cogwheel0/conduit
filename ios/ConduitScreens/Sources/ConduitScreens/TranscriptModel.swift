@@ -92,6 +92,8 @@ public final class TranscriptModel {
   /// The host keeps the last subscription to reach it, so one goes out at a
   /// time, the next after its reply.
   private var subscriptionsWanted = 0
+  /// The wants the last completed subscribe covered.
+  private var subscriptionsServed = 0
   private var subscribing = false
   /// The chat changed since it was last read: read it after subscribing,
   /// for this reason.
@@ -142,7 +144,7 @@ public final class TranscriptModel {
     rowIndex = [:]
     revision += 1
     chatId = nil
-    await subscribe(revision: revision)
+    await subscribe(upTo: wantSubscription())
   }
 
   /// Sends `text` in the app's open chat, as the app's composer would.
@@ -179,7 +181,7 @@ public final class TranscriptModel {
         }
         self.chatId = chatId
         readAfterSubscribing = .open
-        await subscribe(revision: asked)
+        await subscribe(upTo: wantSubscription())
         return
       } catch {
         guard asked == revision, !stopped else { return }
@@ -201,37 +203,54 @@ public final class TranscriptModel {
     remapsWhileAsking = nil
     forget()
     stored = []
+    hasOlder = false
     self.chatId = chatId
     status = chatId == nil ? .newChat : .loading
     rebuild()
     readAfterSubscribing = .open
-    let asked = revision
-    Task { await self.subscribe(revision: asked) }
+    let want = wantSubscription()
+    Task { await self.subscribe(upTo: want) }
+  }
+
+  /// A subscribe for what the model follows now has not completed yet.
+  private var subscriptionPending: Bool { subscriptionsServed < subscriptionsWanted }
+
+  /// Records that what the model follows now must be subscribed, at the
+  /// moment it changes and before any task is made: a subscribe already out
+  /// then sends again for it before it lets a read go.
+  private func wantSubscription() -> Int {
+    subscriptionsWanted += 1
+    return subscriptionsWanted
   }
 
   /// Subscribes to the chat followed now (nothing once stopped), and
-  /// returns once that subscription has gone out. Only the latest change
-  /// subscribes: tasks need not run in order.
-  private func subscribe(revision asked: Int) async {
-    guard asked == revision else { return }
-    subscriptionsWanted += 1
+  /// returns once a subscribe covering `want` has gone out. One goes out at
+  /// a time, and it sends again while newer wants have come, so the read a
+  /// change asks for goes only after a subscribe naming its chat.
+  private func subscribe(upTo want: Int) async {
+    guard subscriptionsServed < want else { return }
     guard !subscribing else {
       // The one out sends again for this want before it ends.
       await withCheckedContinuation { subscribeWaiters.append($0) }
       return
     }
     subscribing = true
-    var sent: Int
     repeat {
-      sent = subscriptionsWanted
+      let sending = subscriptionsWanted
       let scopes = stopped ? [] : chatId.map { [$0] } ?? []
       _ = try? await client.call(Methods.EventsSubscribe.self, EventSubscription(scopes: scopes))
-    } while sent != subscriptionsWanted
+      subscriptionsServed = sending
+    } while subscriptionsServed < subscriptionsWanted
     subscribing = false
     let waiters = subscribeWaiters
     subscribeWaiters = []
     waiters.forEach { $0.resume() }
-    guard !stopped, let reason = readAfterSubscribing else { return }
+    guard !stopped else { return }
+    guard let reason = readAfterSubscribing else {
+      // What asked while the subscription was out goes now.
+      if let waiting = pendingReasons.first { read(waiting) }
+      return
+    }
     readAfterSubscribing = nil
     if reason == .open { onMilestone?(.subscribed) }
     if chatId == nil {
@@ -239,7 +258,7 @@ public final class TranscriptModel {
       rebuild()
     } else {
       // Read after subscribing: an answer that ends in between is in the
-      // stored copy.
+      // stored copy, and what asked meanwhile goes with it.
       read(reason)
     }
   }
@@ -267,6 +286,9 @@ public final class TranscriptModel {
     guard chatId != nil, !stopped else { return }
     if !pendingReasons.contains(reason) { pendingReasons.append(reason) }
     if reason == .changed, live.values.contains(where: { !$0.ended }) { return }
+    // No read goes out while the chat's subscription is out (`chats.changed`
+    // is unscoped, and can come first): the subscribe's end reads.
+    if subscriptionPending { return }
     if reading {
       readAgain = true
       return
@@ -281,8 +303,8 @@ public final class TranscriptModel {
         // Another chat opened during the wait: what asked was for the old
         // one, and the new one reads once subscribed. Go on only if it has
         // asked by now.
-        if revision != before || pendingReasons.isEmpty {
-          readAgain = !pendingReasons.isEmpty
+        if revision != before || pendingReasons.isEmpty || subscriptionPending {
+          readAgain = !pendingReasons.isEmpty && !subscriptionPending
           continue
         }
         // What asked during the wait goes out with this read; only what
@@ -360,6 +382,12 @@ public final class TranscriptModel {
       live[e.messageId] = Live(model: e.model)
       if !liveOrder.contains(e.messageId) { liveOrder.append(e.messageId) }
       onMilestone?(.started(e.messageId))
+      // A Compare Models turn's other answers start with it: each has its
+      // own run (their rows come with their frames).
+      for companion in e.companionIds
+      where companion != e.messageId && (live[companion] == nil || live[companion]?.ended == true) {
+        onMilestone?(.started(companion))
+      }
       rebuild()
       // The question is in the stored copy.
       read(.turnStart)
@@ -401,11 +429,14 @@ public final class TranscriptModel {
     // `chats.openChanged`), and its events come under the new id.
     case .routeRemap(let remap) where chatId != nil && remap.fromId == chatId:
       // The rows stay as they are; the chat is read under its new id once
-      // that is subscribed, and a read out for the old id is dropped.
+      // that is subscribed. A read out for the old id is dropped, and one
+      // waiting to fold never goes: the new id's read covers what it asked.
+      revision += 1
+      pendingReasons = []
       chatId = remap.toId
       if readAfterSubscribing == nil { readAfterSubscribing = .remap }
-      let asked = revision
-      Task { await self.subscribe(revision: asked) }
+      let want = wantSubscription()
+      Task { await self.subscribe(upTo: want) }
     default:
       break
     }
@@ -419,8 +450,8 @@ public final class TranscriptModel {
       return true
     }
     if awaitingReset.insert(id).inserted {
-      let asked = revision
-      Task { await self.subscribe(revision: asked) }
+      let want = wantSubscription()
+      Task { await self.subscribe(upTo: want) }
     }
     return false
   }
