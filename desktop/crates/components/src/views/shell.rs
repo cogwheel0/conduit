@@ -419,10 +419,10 @@ impl RenderOnce for MainHeader {
         let m = t.metrics;
         let density = t.prefs.density;
         let style = chrome::style(cx);
-        // Off the Mac the row takes presses as the title bar's (Windows'
-        // caption; GNOME's drag and double-click), so each control in it
-        // blocks that.
-        let blocks = style.is_some();
+        // The row takes presses as the title bar's (the Mac's drag and
+        // double-click, Windows' caption, GNOME's drag), so each control in
+        // it blocks that on every platform: a press on a control is the
+        // control's alone.
         let inset = self.inset.unwrap_or_else(|| match self.covered {
             Some(covered) => header::leading_inset(leading_room(cx), covered),
             None => header::EDGE,
@@ -430,67 +430,68 @@ impl RenderOnce for MainHeader {
         let end = header::EDGE + trailing_room(self.covered.is_none(), cx);
         let height = header::height_for(&m);
         let has_leading = self.leading.is_some();
-        let row =
-            chrome::header_drag(self.id, style, window, cx)
-                .role(Role::Toolbar)
-                .aria_label(self.label)
-                // Over the transcript, the row is the window's: a press between
-                // its controls drags the window and never also starts a
-                // selection in the text under it.
-                .when(self.floating && style != Some(ChromeStyle::Windows), |d| {
-                    d.occlude()
-                })
-                .relative()
-                .h(px(height))
-                .flex_none()
-                .flex()
-                .items_start()
-                .pl(px(inset))
-                .pr(px(end))
-                .when_some(self.leading, |d, leading| {
-                    d.child(
-                        div()
-                            .debug_selector(|| "header-leading".into())
-                            .mt(px(header::GLASS_TOP))
-                            .flex_none()
-                            .opacity(self.leading_opacity)
-                            .when(blocks, |d| d.occlude())
-                            .child(leading),
-                    )
-                })
-                .when_some(self.title, |d, title| {
-                    d.child(
-                        div()
-                            .debug_selector(|| "header-title".into())
-                            .when(has_leading, |d| d.ml(px(header::TITLE_GAP)))
-                            .mt(px(header::title_top(density)))
-                            // A one-line title centres where two lines sit.
-                            .h(px(header::title_height(&m)))
-                            .min_w_0()
-                            .flex_shrink(1.)
-                            .flex()
-                            .items_center()
-                            .when(blocks, |d| d.occlude())
-                            .child(title),
-                    )
-                })
-                // The window-drag room between the title and the trailing
-                // controls.
-                .child(div().flex_1().min_w(px(header::TITLE_GAP)))
-                .when(!self.trailing.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .debug_selector(|| "header-trailing".into())
-                            .mt(px(header::GLASS_TOP))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .gap(px(header::TRAILING_GAP))
-                            .children(self.trailing.into_iter().map(|el| {
-                                div().flex_none().when(blocks, |d| d.occlude()).child(el)
-                            })),
-                    )
-                });
+        let row = chrome::header_drag(self.id, style, window, cx)
+            .role(Role::Toolbar)
+            .aria_label(self.label)
+            // Over the transcript, the row is the window's: a press between
+            // its controls drags the window and never also starts a
+            // selection in the text under it.
+            .when(self.floating && style != Some(ChromeStyle::Windows), |d| {
+                d.occlude()
+            })
+            .relative()
+            .h(px(height))
+            .flex_none()
+            .flex()
+            .items_start()
+            .pl(px(inset))
+            .pr(px(end))
+            .when_some(self.leading, |d, leading| {
+                d.child(
+                    div()
+                        .debug_selector(|| "header-leading".into())
+                        .mt(px(header::GLASS_TOP))
+                        .flex_none()
+                        .opacity(self.leading_opacity)
+                        .occlude()
+                        .child(leading),
+                )
+            })
+            .when_some(self.title, |d, title| {
+                d.child(
+                    div()
+                        .debug_selector(|| "header-title".into())
+                        .when(has_leading, |d| d.ml(px(header::TITLE_GAP)))
+                        .mt(px(header::title_top(density)))
+                        // A one-line title centres where two lines sit.
+                        .h(px(header::title_height(&m)))
+                        .min_w_0()
+                        .flex_shrink(1.)
+                        .flex()
+                        .items_center()
+                        .occlude()
+                        .child(title),
+                )
+            })
+            // The window-drag room between the title and the trailing
+            // controls.
+            .child(div().flex_1().min_w(px(header::TITLE_GAP)))
+            .when(!self.trailing.is_empty(), |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "header-trailing".into())
+                        .mt(px(header::GLASS_TOP))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(header::TRAILING_GAP))
+                        .children(
+                            self.trailing
+                                .into_iter()
+                                .map(|el| div().flex_none().occlude().child(el)),
+                        ),
+                )
+            });
         if !self.floating {
             return row.into_any_element();
         }
