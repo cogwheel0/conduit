@@ -357,6 +357,9 @@ String? resolveRouteRedirect(String location, ProviderRead read) {
       // Redirect to authentication page if not already on an auth route
       // This handles the post-logout case where we want sign-in, not server setup
       if (isAuthLocation(location)) return null;
+      // Read again after an account change, the server can still be the
+      // account just left: its sign-in would open for a server that is gone.
+      if (activeServerAsync.isLoading) return null;
       return Routes.authentication;
     case AuthNavigationState.error:
       // A request refused for the account an addition began from, which
