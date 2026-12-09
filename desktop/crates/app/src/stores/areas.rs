@@ -917,6 +917,46 @@ mod tests {
         assert_eq!(daemon.calls::<methods::HermesSessions>().len(), 2);
     }
 
+    /// Sync Now with Hermes alone, its gateway out of reach at first (SB7):
+    /// the press reads Hermes's list again and it shows its rows. Every list
+    /// shown is read once per press, failed or not.
+    #[gpui_kit::test]
+    fn sync_now_reads_every_shown_list_hermess_too(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesSessions>(Err(unreachable()));
+        daemon.returns::<methods::HermesSessions>(sessions(&["Kite repairs"]));
+        daemon.returns::<methods::NotesList>(conduit_protocol::NoteList {
+            notes: vec![note("n1", false)],
+        });
+        let (stores, _scratch) = over_network(&daemon, cx);
+        stores
+            .areas
+            .update(cx, |a, cx| a.set_wanted(&[Area::Hermes, Area::Notes], cx));
+        cx.run_until_parked();
+        assert!(
+            stores
+                .areas
+                .read_with(cx, |a, _| a.failed.contains(&Area::Hermes))
+        );
+
+        cx.update(|cx| stores.sync_now(cx));
+        cx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::HermesSessions>().len(),
+            2,
+            "Sync Now did not read Hermes's list again"
+        );
+        stores.areas.read_with(cx, |a, _| {
+            assert!(a.failed.is_empty(), "Hermes's list still reads as failed");
+            assert_eq!(a.hermes.as_ref().map(|h| h.sessions.len()), Some(1));
+        });
+        assert_eq!(
+            daemon.calls::<methods::NotesList>().len(),
+            2,
+            "Notes was not read again"
+        );
+    }
+
     /// One read per list per return of the network: a read that fails
     /// again says so and waits; a read already out is not asked twice.
     #[gpui_kit::test]

@@ -1305,6 +1305,7 @@
   "desktopDirectKeyRequired": "Введите API-ключ или выберите «Без аутентификации».",
   "desktopDirectHeaderNameRequired": "Укажите имя заголовка или удалите его.",
   "desktopDirectOllamaUrlHelp": "Ollama на этом Mac доступна по адресу http://localhost:11434. Для Ollama Cloud используйте https://ollama.com с API-ключом.",
+  "desktopDirectOllamaUrlHelpPc": "Ollama на этом компьютере доступна по адресу http://localhost:11434. Для Ollama Cloud используйте https://ollama.com с API-ключом.",
   "desktopDirectSecretsStayBehind": "Это другой сервер: сохранённые ключ и заголовки остаются у прежнего. Введите их снова, чтобы использовать здесь.",
   "desktopDirectAuthentication": "Аутентификация",
   "desktopCompletionApi": "API завершения",

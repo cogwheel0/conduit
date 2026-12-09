@@ -83,6 +83,20 @@ pub fn is_open_router_url(value: &str) -> bool {
 
 /// The provider choice, as mobile's: OpenRouter is an OpenAI-compatible
 /// server the core tells apart by its address.
+/// The server address's help for `preset` on `os`: Ollama's names the
+/// machine it runs on.
+fn url_help(preset: Preset, l10n: &L10n, os: crate::keymap::KeyOs) -> String {
+    match preset {
+        Preset::OpenAi => l10n.direct_base_url_description(),
+        Preset::OpenRouter => l10n.direct_open_router_base_url_description(),
+        Preset::Ollama => crate::l10n::mac_or_pc_on(
+            os,
+            l10n.desktop_direct_ollama_url_help(),
+            l10n.desktop_direct_ollama_url_help_pc(),
+        ),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preset {
     OpenAi,
@@ -942,12 +956,8 @@ impl DirectView {
                 .into_any_element(),
             );
         }
-        let url_help: SharedString = match self.preset {
-            Preset::OpenAi => l10n.direct_base_url_description(),
-            Preset::OpenRouter => l10n.direct_open_router_base_url_description(),
-            Preset::Ollama => l10n.desktop_direct_ollama_url_help(),
-        }
-        .into();
+        let url_help: SharedString =
+            url_help(self.preset, l10n, crate::keymap::KeyOs::CURRENT).into();
         let url_help = if self.secrets_stay_behind(cx) {
             l10n.desktop_direct_secrets_stay_behind().into()
         } else {
@@ -1584,6 +1594,25 @@ impl Render for DirectView {
 #[cfg(test)]
 mod tests {
     use conduit_protocol::methods;
+
+    /// Ollama's address help names the machine as each OS does: "this
+    /// Mac" only on the Mac (0.2.1's check found it on Windows and Linux).
+    #[test]
+    fn ollama_help_names_the_machine_each_os_runs_on() {
+        use crate::keymap::KeyOs;
+        let l = crate::l10n::L10n::new("en");
+        for (os, want) in [
+            (KeyOs::Mac, l.desktop_direct_ollama_url_help()),
+            (KeyOs::Windows, l.desktop_direct_ollama_url_help_pc()),
+            (KeyOs::Linux, l.desktop_direct_ollama_url_help_pc()),
+        ] {
+            assert_eq!(
+                super::url_help(super::Preset::Ollama, &l, os),
+                want,
+                "{os:?}"
+            );
+        }
+    }
     use gpui_kit::{TestAppContext, VisualTestContext};
     use serde_json::json;
 

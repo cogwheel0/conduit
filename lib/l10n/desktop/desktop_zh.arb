@@ -1305,6 +1305,7 @@
   "desktopDirectKeyRequired": "请输入 API 密钥，或选择“无身份验证”。",
   "desktopDirectHeaderNameRequired": "请为此标头命名，或将其移除。",
   "desktopDirectOllamaUrlHelp": "此 Mac 上的 Ollama 监听 http://localhost:11434。如使用 Ollama Cloud，请使用 https://ollama.com 和 API 密钥。",
+  "desktopDirectOllamaUrlHelpPc": "这台电脑上的 Ollama 监听 http://localhost:11434。如使用 Ollama Cloud，请使用 https://ollama.com 和 API 密钥。",
   "desktopDirectSecretsStayBehind": "这是另一个服务器：已保存的密钥和标头仍保留给原服务器。如要在此使用，请重新输入。",
   "desktopDirectAuthentication": "身份验证",
   "desktopCompletionApi": "补全 API",

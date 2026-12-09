@@ -1305,6 +1305,7 @@
   "desktopDirectKeyRequired": "Zadejte klíč API nebo zvolte „Bez ověřování“.",
   "desktopDirectHeaderNameRequired": "Pojmenujte tuto hlavičku, nebo ji odstraňte.",
   "desktopDirectOllamaUrlHelp": "Ollama v tomto Macu naslouchá na adrese http://localhost:11434. Pro Ollama Cloud použijte https://ollama.com s klíčem API.",
+  "desktopDirectOllamaUrlHelpPc": "Ollama v tomto počítači naslouchá na adrese http://localhost:11434. Pro Ollama Cloud použijte https://ollama.com s klíčem API.",
   "desktopDirectSecretsStayBehind": "Toto je jiný server: uložený klíč a hlavičky zůstávají u původního. Chcete-li je použít zde, zadejte je znovu.",
   "desktopDirectAuthentication": "Ověřování",
   "desktopCompletionApi": "API pro dokončování",

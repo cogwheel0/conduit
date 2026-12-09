@@ -119,7 +119,8 @@ pub struct SheetSpec {
     pub message: String,
     pub confirm: String,
     pub cancel: String,
-    /// The confirm button draws as destructive (red).
+    /// The confirm button draws as destructive (red), and Return never
+    /// answers it ([`Self::cancel_default`]).
     pub destructive: bool,
     /// Return never answers yes: the Mac's alert gives the confirm button
     /// no Return, and the app's prompt opens with the keyboard on Cancel.
@@ -143,8 +144,12 @@ impl SheetSpec {
         }
     }
 
+    /// A destructive confirmation opens with Cancel, the safe choice,
+    /// holding the keyboard (Return and Esc both leave things as they
+    /// are); the destructive button is reached by Tab or a click.
     pub fn destructive(mut self) -> Self {
         self.destructive = true;
+        self.cancel_default = true;
         self
     }
 
@@ -537,14 +542,16 @@ mod tests {
     fn an_app_prompt_answers_from_the_keyboard(cx: &mut TestAppContext) {
         let stops = app_prompts(cx);
         let (_, vcx) = cx.add_window_view(|_, _| Blank);
+        // A destructive question (Remove) opens on Cancel: Return, Space
+        // and Esc all leave things as they are; Tab reaches Remove.
         for (keys, yes) in [
-            ("enter", true),
-            ("space", true),
+            ("enter", false),
+            ("space", false),
             ("escape", false),
-            ("tab enter", false),
-            ("tab tab enter", true),
-            ("shift-tab enter", false),
-            ("right space", false),
+            ("tab enter", true),
+            ("tab tab enter", false),
+            ("shift-tab enter", true),
+            ("left space", true),
         ] {
             let (answer, _) = ask(vcx, false);
             assert!(prompt_up(vcx), "{keys}: not drawn");
@@ -555,6 +562,19 @@ mod tests {
             assert!(!prompt_up(vcx), "{keys}: still drawn");
         }
         assert_eq!(stops.get(), 0, "Esc went past the prompt");
+
+        // A question that changes nothing for good opens on its confirm.
+        let answer = Rc::new(Cell::new(None));
+        let seen = answer.clone();
+        vcx.update(|window, cx| {
+            let spec = SheetSpec::new("Keep editing?", "", "Keep", "Discard Later");
+            let task = present_sheet(window, spec, cx);
+            cx.spawn(async move |_| seen.set(Some(task.await))).detach();
+        });
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(answer.get(), Some(true), "Return on a plain question");
 
         // A notice has one button, which Return and Esc both answer.
         let answer = Rc::new(Cell::new(None));
@@ -687,7 +707,7 @@ mod tests {
 
         let (answer, _) = ask(vcx, false);
         assert!(prompt_up(vcx));
-        vcx.simulate_keystrokes("enter");
+        vcx.simulate_keystrokes("tab enter");
         vcx.run_until_parked();
         assert_eq!(answer.get(), Some(true));
 
