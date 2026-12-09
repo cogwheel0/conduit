@@ -5039,6 +5039,82 @@ fn retitled(was: &Option<(String, String)>, now: &Option<(String, String)>) -> O
 }
 
 #[cfg(test)]
+mod header_tests {
+    use super::{HeaderItem, HeaderState, PairSecond, header_items};
+
+    fn plain() -> HeaderState {
+        HeaderState {
+            chat_open: true,
+            temporary: false,
+            read_only: false,
+            live_down: false,
+            computer: false,
+            side_pane: false,
+        }
+    }
+
+    /// The header's trailing edge (`v3-chat-light`): the glass pair, New
+    /// Chat and More, in every state but another user's chat (no menu to
+    /// offer: New Chat alone). Nothing the old toolbar had is lost: Save
+    /// Chat takes More's place in a temporary chat (as on the phone); a new
+    /// chat's More holds Temporary Chat; Live Updates, Computer and the side
+    /// pane come before the pair while they apply.
+    #[test]
+    fn every_chat_state_keeps_its_header_actions() {
+        assert_eq!(header_items(&plain()), vec![HeaderItem::Pair(PairSecond::More)]);
+        let temporary = HeaderState {
+            temporary: true,
+            ..plain()
+        };
+        assert_eq!(
+            header_items(&temporary),
+            vec![HeaderItem::Pair(PairSecond::SaveChat)]
+        );
+        let new_chat = HeaderState {
+            chat_open: false,
+            ..plain()
+        };
+        assert_eq!(
+            header_items(&new_chat),
+            vec![HeaderItem::Pair(PairSecond::NewChatMenu)]
+        );
+        let shared = HeaderState {
+            read_only: true,
+            ..plain()
+        };
+        assert_eq!(header_items(&shared), vec![HeaderItem::NewChat]);
+        let busy = HeaderState {
+            live_down: true,
+            computer: true,
+            side_pane: true,
+            ..plain()
+        };
+        assert_eq!(
+            header_items(&busy),
+            vec![
+                HeaderItem::LiveConnection,
+                HeaderItem::Computer,
+                HeaderItem::SidePane,
+                HeaderItem::Pair(PairSecond::More),
+            ]
+        );
+        // Computer is an open chat's own: never in a new or shared one.
+        for state in [
+            HeaderState {
+                computer: true,
+                ..new_chat
+            },
+            HeaderState {
+                computer: true,
+                ..shared
+            },
+        ] {
+            assert!(!header_items(&state).contains(&HeaderItem::Computer));
+        }
+    }
+}
+
+#[cfg(test)]
 mod title_tests {
     use super::retitled;
 
