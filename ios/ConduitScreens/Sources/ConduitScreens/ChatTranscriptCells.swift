@@ -646,6 +646,14 @@
       )?
     /// The width the bar last laid its controls out for.
     private var arrangedWidth: CGFloat = -1
+    /// At most this many inline actions (-1: the sources go too), after the
+    /// row as laid out came out too narrow (`squeezed`); reset for another
+    /// width or answer.
+    private var inlineCap = Int.max
+    /// What the last arrangement kept inline, and each control in the row
+    /// with the width it needs.
+    private var kept = (inline: 0, sources: false)
+    private var whole: [(view: UIView, needs: CGFloat)] = []
 
     func show(
       _ item: TranscriptItem.Content, row: TranscriptRow?, strings: ConduitStrings,
@@ -657,12 +665,29 @@
         return
       }
       shown = (pager ?? row?.pager, sources, bar, strings, actions)
+      inlineCap = .max
       arrange()
     }
 
     override func layoutSubviews() {
-      if bounds.width != arrangedWidth { arrange() }
+      if bounds.width != arrangedWidth {
+        inlineCap = .max
+        arrange()
+      }
       super.layoutSubviews()
+      // A measure can miss: when the row as laid out squeezes a control or
+      // runs past the bar, it holds one action too many. Move one into More
+      // and lay out again.
+      while squeezed, kept.inline > 0 || kept.sources {
+        inlineCap = kept.inline > 0 ? kept.inline - 1 : -1
+        arrange()
+        updateConstraintsIfNeeded()
+        super.layoutSubviews()
+      }
+    }
+
+    private var squeezed: Bool {
+      whole.contains { $0.view.bounds.width + 0.5 < $0.needs || $0.view.frame.maxX > bounds.width + 0.5 }
     }
 
     /// Lays the controls out for the bar's width: the inline actions as far
@@ -671,8 +696,12 @@
     private func arrange() {
       arrangedSubviews.forEach { $0.removeFromSuperview() }
       arrangedWidth = bounds.width
+      whole = []
       guard let shown else { return }
       let (pager, sources, bar, strings, actions) = shown
+      func width(_ view: UIView) -> Double {
+        Double(view.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width)
+      }
       let inline = bar.inline.map { state in
         let look = ActionBarWords.look(state, strings: strings)
         let button = icon(look.symbol, look.title) { button in
@@ -709,6 +738,7 @@
         capsule = button
       }
       var paging: [UIView] = []
+      var count: (label: UILabel, needs: CGFloat, view: Double)?
       if let pager {
         let previous = icon("chevron.backward", strings.previousLabel) { _ in actions.version(-1) }
         previous.isEnabled = pager.position > 0
@@ -720,19 +750,27 @@
         // One line at its whole width: a label that may wrap measures at its
         // narrowest, so the fit left it too little room and it broke.
         label.numberOfLines = 1
+        label.font = .preferredFont(forTextStyle: .footnote, compatibleWith: traitCollection)
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
+        // Its width from its text, not from the view: a view measured out
+        // of the window may report less than its text needs.
+        let needs = ActionFit.lineWidth(label.text ?? "", attributes: [.font: label.font as Any])
+        count = (label, needs, width(label))
+        label.widthAnchor.constraint(greaterThanOrEqualToConstant: needs).isActive = true
         paging = [previous, label, next]
       }
       let more = icon("ellipsis", strings.more) { _ in }
       more.showsMenuAsPrimaryAction = true
-
-      func width(_ view: UIView) -> Double {
-        Double(view.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width)
-      }
-      let fit = ActionFit.fit(
+      let measured = ActionFit.fit(
         inline: inline.map(width), sources: capsule.map(width),
         fixed: paging.map(width).reduce(width(more), +),
         available: bounds.width > 0 ? Double(bounds.width) : .greatestFiniteMagnitude)
+      let fit = ActionFit.Fit(
+        inline: max(0, min(measured.inline, inlineCap)), sourcesInline: measured.sourcesInline && inlineCap >= 0)
+      kept = (fit.inline, capsule != nil && fit.sourcesInline)
+      PageLog.log.debug(
+        "action-bar width=\(Double(self.bounds.width)) count-text=\(Double(count?.needs ?? 0)) count-view=\(count?.view ?? 0) inline=\(fit.inline)/\(inline.count) fitted=\(measured.inline) cap=\(self.inlineCap)"
+      )
 
       let moved = bar.inline.dropFirst(fit.inline) + bar.more
       let rest = moved.map { state in
@@ -769,6 +807,11 @@
       for view in paging { addArrangedSubview(view) }
       addArrangedSubview(more)
       addArrangedSubview(UIView())
+      whole = arrangedSubviews.compactMap { view in
+        if view === count?.label { return (view, count?.needs ?? 0) }
+        if view === capsule { return (view, view.intrinsicContentSize.width) }
+        return view is UIButton ? (view, max(44, view.intrinsicContentSize.width)) : nil
+      }
     }
   }
 
