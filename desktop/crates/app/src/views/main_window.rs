@@ -3639,4 +3639,40 @@ mod chat_menu_tests {
             "the window kept the keyboard at launch"
         );
     }
+
+    /// One batch of links, a chat's and then a note's: the chat's request
+    /// for the message box goes with the note, so it never takes the
+    /// keyboard later from the search field, when that chat is opened again
+    /// by its row.
+    #[gpui_kit::test]
+    fn a_request_for_the_message_box_goes_when_the_navigation_leaves(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = chat_then_notes(&daemon, cx);
+        vcx.cx.update(|cx| {
+            crate::desktop::handle_urls(
+                vec![
+                    "conduit://chat/chat-b".into(),
+                    "conduit://note/note-1".into(),
+                ],
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        redraw(vcx);
+        assert_eq!(
+            selection(&stores, vcx),
+            Selection::Area(AreaItem::Note("note-1".into()))
+        );
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| s.focus_search(window, cx));
+        vcx.run_until_parked();
+        let search = focused(vcx);
+        sidebar.update(vcx, |s, cx| s.pick_chat("chat-b", Pick::Only, cx));
+        redraw(vcx);
+        assert_eq!(selection(&stores, vcx), Selection::Chat("chat-b".into()));
+        assert!(
+            focused(vcx) == search,
+            "an old link's request took the keyboard from the search field"
+        );
+    }
 }
