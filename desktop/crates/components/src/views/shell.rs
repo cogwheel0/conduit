@@ -458,9 +458,12 @@ impl RenderOnce for MainHeader {
                             .debug_selector(|| "header-title".into())
                             .when(has_leading, |d| d.ml(px(header::TITLE_GAP)))
                             .mt(px(header::title_top(density)))
+                            // A one-line title centres where two lines sit.
+                            .h(px(header::title_height(&m)))
                             .min_w_0()
                             .flex_shrink(1.)
                             .flex()
+                            .items_center()
                             .when(blocks, |d| d.occlude())
                             .child(title),
                     )

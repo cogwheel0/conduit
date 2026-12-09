@@ -1978,7 +1978,7 @@ impl NotePane {
         let dictating = self.dictation.read(cx).is_active();
         let menu_button = |key: &'static str, glyph: IconName, label: String, menu: MenuBuilder| {
             IconButton::new(key, glyph, label)
-                .size(30., 16.)
+                .size(28., 16.)
                 .on_click(Rc::new(
                     move |e: &ClickEvent, window: &mut Window, cx: &mut App| {
                         let position = e.position();
@@ -2081,7 +2081,7 @@ impl NotePane {
                             IconName::Paperclip,
                             l.desktop_attach_file(),
                         )
-                        .size(30., 16.)
+                        .size(28., 16.)
                         .on_click(act(Command::AttachFile)),
                     )
                     .child(
@@ -2098,14 +2098,14 @@ impl NotePane {
                                 l.start_dictation()
                             },
                         )
-                        .size(30., 16.)
+                        .size(28., 16.)
                         .active(dictating)
                         .shortcut(conduit_components::views::focus::hints(cx).dictate.clone())
                         .on_click(act(Command::Dictate)),
                     )
                     .child(
                         IconButton::new("note-record", IconName::AudioLines, l.record_audio())
-                            .size(30., 16.)
+                            .size(28., 16.)
                             .disabled(self.recorder.is_some())
                             .on_click(act(Command::RecordAudio)),
                     )
@@ -2123,7 +2123,7 @@ impl NotePane {
                             IconName::Users,
                             l.desktop_share_access_ellipsis(),
                         )
-                        .size(30., 16.)
+                        .size(28., 16.)
                         .on_click(share),
                     )
                 })

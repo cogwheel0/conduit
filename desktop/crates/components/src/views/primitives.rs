@@ -754,15 +754,19 @@ impl RenderOnce for TitleBlock {
                     .flex()
                     .flex_col()
                     .child(title_line)
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(m.model_line))
-                            .line_height(relative(1.25))
-                            .text_color(with_alpha(r.text, 0.6))
-                            .child(self.model_line),
-                    ),
+                    // A page with nothing to say under its title shows
+                    // one line.
+                    .when(!self.model_line.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(m.model_line))
+                                .line_height(relative(1.25))
+                                .text_color(with_alpha(r.text, 0.6))
+                                .child(self.model_line),
+                        )
+                    }),
             )
             .when(self.pickable, |d| {
                 d.child(

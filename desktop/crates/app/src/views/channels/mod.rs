@@ -818,7 +818,7 @@ impl ChannelPane {
             .gap(px(2.))
             .child(
                 IconButton::new("channel-members", IconName::Users, members)
-                    .size(30., 16.)
+                    .size(28., 16.)
                     .round()
                     .on_click(Rc::new(move |_, window, cx| {
                         members::open(stores.clone(), id.clone(), window, cx)
@@ -826,7 +826,7 @@ impl ChannelPane {
             )
             .child(
                 IconButton::new("channel-more", IconName::Ellipsis, l.more())
-                    .size(30., 16.)
+                    .size(28., 16.)
                     .round()
                     .on_click(Rc::new(move |e, window, cx| {
                         let position = e.position();
