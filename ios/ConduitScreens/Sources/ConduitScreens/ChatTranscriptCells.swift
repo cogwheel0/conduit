@@ -646,10 +646,12 @@
       )?
     /// The width the bar last laid its controls out for.
     private var arrangedWidth: CGFloat = -1
-    /// At most this many inline actions (-1: the sources go too), after the
-    /// row as laid out came out too narrow (`squeezed`); reset for another
-    /// width or answer.
+    /// At most this many inline actions, after the row as laid out came out
+    /// too narrow (`squeezed`); reset for another width or answer.
     private var inlineCap = Int.max
+    /// The sources went into More after that as well: the actions are then
+    /// fitted again into the room the capsule gave back.
+    private var sourcesOut = false
     /// What the last arrangement kept inline, and each control in the row
     /// with the width it needs.
     private var kept = (inline: 0, sources: false)
@@ -666,12 +668,14 @@
       }
       shown = (pager ?? row?.pager, sources, bar, strings, actions)
       inlineCap = .max
+      sourcesOut = false
       arrange()
     }
 
     override func layoutSubviews() {
       if bounds.width != arrangedWidth {
         inlineCap = .max
+        sourcesOut = false
         arrange()
       }
       super.layoutSubviews()
@@ -679,7 +683,12 @@
       // runs past the bar, it holds one action too many. Move one into More
       // and lay out again.
       while squeezed, kept.inline > 0 || kept.sources {
-        inlineCap = kept.inline > 0 ? kept.inline - 1 : -1
+        if kept.inline > 0 {
+          inlineCap = kept.inline - 1
+        } else {
+          sourcesOut = true
+          inlineCap = .max
+        }
         arrange()
         updateConstraintsIfNeeded()
         super.layoutSubviews()
@@ -762,11 +771,10 @@
       let more = icon("ellipsis", strings.more) { _ in }
       more.showsMenuAsPrimaryAction = true
       let measured = ActionFit.fit(
-        inline: inline.map(width), sources: capsule.map(width),
+        inline: inline.map(width), sources: sourcesOut ? nil : capsule.map(width),
         fixed: paging.map(width).reduce(width(more), +),
         available: bounds.width > 0 ? Double(bounds.width) : .greatestFiniteMagnitude)
-      let fit = ActionFit.Fit(
-        inline: max(0, min(measured.inline, inlineCap)), sourcesInline: measured.sourcesInline && inlineCap >= 0)
+      let fit = ActionFit.Fit(inline: min(measured.inline, inlineCap), sourcesInline: measured.sourcesInline)
       kept = (fit.inline, capsule != nil && fit.sourcesInline)
       PageLog.log.debug(
         "action-bar width=\(Double(self.bounds.width)) count-text=\(Double(count?.needs ?? 0)) count-view=\(count?.view ?? 0) inline=\(fit.inline)/\(inline.count) fitted=\(measured.inline) cap=\(self.inlineCap)"
