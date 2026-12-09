@@ -77,18 +77,14 @@ class ComposerDraftBinding {
   /// bind.
   ComposerDraftContext? get context => _context;
 
-  /// The input holds [context]'s saved draft: no bind is on its way and the
-  /// draft's read has landed. Until then an edit would stand in for a draft
-  /// not read yet, and the read would never replace it.
-  /// The input's bind or its draft's read is on its way.
+  /// The input's bind or its draft's read is on its way: an edit now would
+  /// stand in for a draft not read yet, and the read would never replace it.
   bool get isLoading => !_disposed && (_context != _requested || _loading);
 
-  bool get loaded =>
-      !_disposed &&
-      _context != null &&
-      _context == _requested &&
-      !_loading &&
-      !_loadFailed;
+  /// Bound to [context] with nothing on its way: the input holds that
+  /// chat's saved draft, or, when its read failed, is the input's own, as
+  /// the field goes on after a failed read.
+  bool get settled => !_disposed && _context != null && !isLoading;
 
   bool _current(ComposerDraftContext context, int version) =>
       !_disposed && version == _version && context == _requested;

@@ -1064,11 +1064,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   /// The native page shows the draft this input holds, whatever changed it.
   /// Its own edits come back here as the same text, which changes nothing.
-  /// Only a loaded draft: the page puts a refused send's text back only
-  /// into a chat whose saved draft it has seen.
+  /// Only once the chat's saved draft has been read: the page's field takes
+  /// typing, and a refused send's text, only for a chat it holds.
   void _tellNativePageDraft() {
     final chat = _draftChat;
-    if (chat == null || !(_draftBinding?.loaded ?? false)) return;
+    if (chat == null || !(_draftBinding?.settled ?? false)) return;
     widget.nativePage?.composerDraft(chat.chatId, _controller.text);
   }
 

@@ -128,6 +128,10 @@ public struct SharedDraft: Equatable, Sendable {
   public private(set) var text = ""
   public private(set) var chatId: String?
   public private(set) var revision = 0
+  /// Flutter's composer holds the shown chat's draft, read from its store:
+  /// only then does the field take typing. Before, a saved draft may still
+  /// arrive, and an edit made for it would be refused, then replaced by it.
+  public private(set) var composerHolds = false
 
   public init() {}
 
@@ -136,6 +140,7 @@ public struct SharedDraft: Equatable, Sendable {
   public mutating func show(chat: String?) -> Bool {
     guard chat != chatId else { return false }
     chatId = chat
+    composerHolds = false
     let had = !text.isEmpty
     text = ""
     return had
@@ -151,6 +156,7 @@ public struct SharedDraft: Equatable, Sendable {
   /// What Flutter's composer holds now. The text the page shows from now
   /// on, or nil to keep what it shows.
   public mutating func told(draft: String, chatId draftChat: String?, revision taken: Int) -> String? {
+    composerHolds = draftChat == chatId
     guard taken == revision, draftChat == chatId, draft != text else { return nil }
     text = draft
     return draft

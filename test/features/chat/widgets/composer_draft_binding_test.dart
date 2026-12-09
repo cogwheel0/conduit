@@ -164,20 +164,27 @@ void main() {
     final lagoon = binding.bind(context('lagoon'));
     await tick();
     expect(binding.context?.chatId, 'lagoon');
-    expect(binding.loaded, isFalse);
+    expect(binding.settled, isFalse);
     expect(binding.isLoading, isTrue);
     expect(bound, ['reef']);
     store.pendingRead!.complete(store.values['lagoon']);
     store.pendingRead = null;
     await lagoon;
-    expect(binding.loaded, isTrue);
+    expect(binding.settled, isTrue);
     expect(controller.text, 'Saved notes');
     expect(bound, ['reef', 'lagoon']);
+    // A read that fails still settles: the input is the composer's own
+    // then, as Flutter's field goes on after a failed read.
+    store.failRead = true;
+    await binding.bind(context('atoll'));
+    expect(binding.settled, isTrue);
+    expect(bound, ['reef', 'lagoon', 'atoll']);
+    store.failRead = false;
     await Future.wait([
       binding.bind(context('shoal')),
       binding.bind(context('cove')),
     ]);
-    expect(bound, ['reef', 'lagoon', 'cove']);
+    expect(bound, ['reef', 'lagoon', 'atoll', 'cove']);
   });
 
   test('a disposed editor cannot clear a newer stored draft', () async {

@@ -176,6 +176,17 @@
 
     var isEditing: Bool { field.isFirstResponder }
 
+    /// Whether the field takes typing (`SharedDraft.composerHolds`): not
+    /// while the chat's saved draft is still being read.
+    var takesTyping: Bool {
+      get { field.isEditable }
+      set {
+        guard newValue != field.isEditable else { return }
+        if !newValue { field.resignFirstResponder() }
+        field.isEditable = newValue
+      }
+    }
+
     /// Return on a hardware keyboard sends (the app's setting).
     var sendOnEnter: Bool {
       get { field.sendOnEnter }

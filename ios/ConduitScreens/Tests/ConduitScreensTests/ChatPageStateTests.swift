@@ -292,6 +292,20 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertTrue(draft.show(chat: "chat-reef"), "another chat clears what showed")
     XCTAssertEqual(draft.text, "")
     XCTAssertEqual(draft.told(draft: "Reef draft", chatId: "chat-reef", revision: 2), "Reef draft")
+
+    // The field takes typing only while Flutter's composer holds its chat's
+    // draft: until then a saved draft may still arrive, and an edit for it
+    // would be refused and then replaced by it.
+    XCTAssertTrue(draft.composerHolds)
+    XCTAssertTrue(draft.show(chat: "chat-cove"))
+    XCTAssertFalse(draft.composerHolds, "another chat shows; the composer has not named it")
+    XCTAssertNil(draft.told(draft: "Reef draft", chatId: "chat-reef", revision: 2))
+    XCTAssertFalse(draft.composerHolds, "still reading the cove's saved draft")
+    XCTAssertEqual(draft.told(draft: "Cove draft", chatId: "chat-cove", revision: 2), "Cove draft")
+    XCTAssertTrue(draft.composerHolds)
+    XCTAssertTrue(draft.show(chat: nil))
+    XCTAssertNil(draft.told(draft: "", chatId: nil, revision: 2))
+    XCTAssertTrue(draft.composerHolds, "a new chat is a chat too")
   }
 
   func testRegenerateFollowsTheCoresFooterRule() throws {

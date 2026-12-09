@@ -492,6 +492,7 @@
       {
         composer.text = shown
       }
+      composer.takesTyping = draft.composerHolds
       putHeldTextBack()
       showButton()
     }
