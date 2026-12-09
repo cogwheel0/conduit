@@ -414,16 +414,16 @@ impl Render for Rows {
             .child(chat_row(
                 &row("plain"),
                 RowState::default(),
-                0.,
+                None,
                 vec![],
                 None,
                 &t,
             ))
-            .child(chat_row(&row("read-only"), hovered, 0., vec![], None, &t))
+            .child(chat_row(&row("read-only"), hovered, None, vec![], None, &t))
             .child(chat_row(
                 &row("with-more"),
                 hovered,
-                0.,
+                None,
                 vec![RowAction::new("more", IconName::Ellipsis, "More")],
                 None,
                 &t,
@@ -536,7 +536,7 @@ impl Render for SearchBench {
             Rc::new(move |_, _, _| cleared.set(cleared.get() + 1));
         div().size_full().child(
             SidebarFrame::new(div(), synced, account)
-                .search(div().child("tides"))
+                .search(div().child("tides"), true, false)
                 .on_clear_search(self.clear.then_some(handler)),
         )
     }

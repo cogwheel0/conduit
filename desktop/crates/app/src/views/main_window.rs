@@ -1616,7 +1616,7 @@ mod chat_menu_tests {
     /// number past the last does nothing.
     #[gpui_kit::test]
     fn each_go_shortcut_lands_on_the_row_it_names(cx: &mut TestAppContext) {
-        use crate::stores::navigation::{Area, AreaItem, Selection};
+        use crate::stores::navigation::{AreaItem, Selection};
         use crate::views::sidebar_keys::KeyRow;
         use conduit_protocol::Capabilities;
         let daemon = chats();
@@ -1647,7 +1647,9 @@ mod chat_menu_tests {
             },
             vcx,
         );
-        assert_eq!(go(1, vcx).0, Some(KeyRow::Area(Area::Chats)));
+        // ⌘1: the chats sit under their own headings (no Chats heading):
+        // the keyboard lands on a chat, the one on screen here.
+        assert_eq!(go(1, vcx).0, Some(KeyRow::Chat("chat-a".into())));
         // Notes' number opens every note: its section may be hidden.
         assert_eq!(
             go(2, vcx),
@@ -1656,7 +1658,8 @@ mod chat_menu_tests {
                 Selection::Area(AreaItem::AllNotes)
             )
         );
-        assert_eq!(go(3, vcx).0, Some(KeyRow::Area(Area::Channels)));
+        // Channels is a destination row, its channels under it.
+        assert_eq!(go(3, vcx).0, Some(KeyRow::Top(TopRow::Channels)));
         assert_eq!(
             go(4, vcx),
             (
@@ -1691,25 +1694,25 @@ mod chat_menu_tests {
         );
         assert_eq!(go(2, vcx).0, Some(KeyRow::Top(TopRow::Calendar)));
         // LibreChat or Direct: no other area; ⌘1 is Chats (beside the
-        // fixture's folder, under its heading) and ⌘2 names nothing.
+        // fixture's folder, its chats under their own headings) and ⌘2
+        // names nothing.
         set(Capabilities::default(), vcx);
         let chats = go(1, vcx);
-        assert_eq!(chats.0, Some(KeyRow::Area(Area::Chats)), "{chats:?}");
+        assert!(matches!(chats.0, Some(KeyRow::Chat(_))), "{chats:?}");
         assert_eq!(go(2, vcx), chats);
     }
 
-    /// The top rows and the list are one area for moving between areas,
-    /// and focus goes up to the top rows only by a move made in the source
-    /// list: with the keyboard on a top row, Next Area and Tab leave the
-    /// sidebar (as from the list), Shift-Tab reaches the search field, and
-    /// coming back in (Previous Area, Tab from the search field) lands in
-    /// the list with the cursor there; from the search field Next Area
-    /// leaves too; from a list row the same.
+    /// The destination rows are the list's own rows, one area for moving
+    /// between areas: with the keyboard on one, Next Area and Tab leave the
+    /// sidebar (as from any row) and Previous Area comes back to it; from
+    /// the search field Next Area leaves too, Tab reaches the list, and
+    /// Shift-Tab from the list reaches the field while it is open.
     #[gpui_kit::test]
-    fn the_top_rows_and_the_list_are_one_area_for_focus_moves(cx: &mut TestAppContext) {
+    fn the_destination_rows_and_the_list_are_one_area_for_focus_moves(cx: &mut TestAppContext) {
         use crate::actions::{MoveFocusToNextArea, MoveFocusToPreviousArea};
         use crate::stores::navigation::Area;
         use crate::views::sidebar_keys::KeyRow;
+        use crate::views::sidebar_model::TopRow;
         use conduit_protocol::Capabilities;
         let daemon = chats();
         let (stores, _settings, view, vcx) = bench_with_settings(&daemon, cx);
@@ -1726,15 +1729,13 @@ mod chat_menu_tests {
         vcx.update(|window, _| window.activate_window());
         vcx.run_until_parked();
         let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
-        // Where focus is: on a top row, the list, the search field, or
-        // outside the sidebar.
+        // Where focus is: the list, the search field, or outside the
+        // sidebar's source list.
         let at = |vcx: &mut VisualTestContext| {
             vcx.update(|window, cx| {
                 let s = sidebar.read(cx);
                 let search = gpui_kit::Focusable::focus_handle(s.search.read(cx), cx);
-                if s.top_focus.is_focused(window) {
-                    "top"
-                } else if s.list_focus.is_focused(window) {
+                if s.list_focus.is_focused(window) {
                     "list"
                 } else if search.is_focused(window) {
                     "search"
@@ -1750,68 +1751,63 @@ mod chat_menu_tests {
             vcx.update(|window, cx| window.draw(cx).clear(cx));
             vcx.run_until_parked();
         };
-        sidebar.update_in(vcx, |s, window, cx| {
-            s.go_to_top(crate::views::sidebar_model::TopRow::Notes, window, cx)
-        });
+        let cursor =
+            |vcx: &mut VisualTestContext| sidebar.read_with(vcx, |s, _| s.cursor().cloned());
+        sidebar.update_in(vcx, |s, window, cx| s.go_to_top(TopRow::Notes, window, cx));
         vcx.run_until_parked();
-        assert_eq!(at(vcx), "top");
+        assert_eq!(at(vcx), "list");
         step(Box::new(MoveFocusToNextArea), vcx);
         assert_eq!(
             at(vcx),
             "outside",
-            "Next Area from a top row stayed in the sidebar"
+            "Next Area from a destination row stayed in the sidebar"
         );
         step(Box::new(MoveFocusToPreviousArea), vcx);
-        let cursor =
-            |vcx: &mut VisualTestContext| sidebar.read_with(vcx, |s, _| s.cursor().cloned());
         assert_eq!(at(vcx), "list", "Previous Area came back somewhere else");
-        assert!(
-            !matches!(cursor(vcx), Some(KeyRow::Top(_))),
-            "the cursor stayed up on a top row: {:?}",
-            cursor(vcx)
+        assert_eq!(
+            cursor(vcx),
+            Some(KeyRow::Top(TopRow::Notes)),
+            "the cursor left its destination row"
         );
-        // Tab and Shift-Tab from a top row: as from the list. (The Notes
-        // row's pane has a stop of its own, its search field.)
-        sidebar.update_in(vcx, |s, window, cx| {
-            s.go_to_top(crate::views::sidebar_model::TopRow::Notes, window, cx)
-        });
+        // Tab from a destination row (the window's own Tab): as from the
+        // list.
+        let tab = |forward: bool, vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.update(|window, cx| {
+                if forward {
+                    window.focus_next(cx)
+                } else {
+                    window.focus_prev(cx)
+                }
+            });
+            vcx.run_until_parked();
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+        };
+        sidebar.update_in(vcx, |s, window, cx| s.go_to_top(TopRow::Notes, window, cx));
         vcx.run_until_parked();
-        step(Box::new(crate::actions::FocusNextControl), vcx);
+        tab(true, vcx);
         assert_eq!(at(vcx), "outside");
-        sidebar.update_in(vcx, |s, window, cx| {
-            s.go_to_top(crate::views::sidebar_model::TopRow::Notes, window, cx)
-        });
+        // The search field, open: Next Area leaves the sidebar; Tab reaches
+        // the list, and Tab again leaves (no loop back up).
+        sidebar.update_in(vcx, |s, window, cx| s.focus_search(window, cx));
         vcx.run_until_parked();
-        step(Box::new(crate::actions::FocusPreviousControl), vcx);
         assert_eq!(at(vcx), "search");
-        // Next Area from the search field: out of the sidebar.
         step(Box::new(MoveFocusToNextArea), vcx);
         assert_eq!(
             at(vcx),
             "outside",
             "Next Area from search stayed in the sidebar"
         );
-        // Tab from the search field, the cursor on a top row: the list,
-        // the cursor in it, and Tab again leaves (no loop back up).
-        sidebar.update_in(vcx, |s, window, cx| {
-            s.go_to_top(crate::views::sidebar_model::TopRow::Notes, window, cx)
-        });
+        sidebar.update_in(vcx, |s, window, cx| s.focus_search(window, cx));
         vcx.run_until_parked();
-        step(Box::new(crate::actions::FocusPreviousControl), vcx);
+        tab(true, vcx);
+        assert_eq!(at(vcx), "list", "Tab from search went somewhere else");
+        // Shift-Tab from the list: the open search field.
+        tab(false, vcx);
         assert_eq!(at(vcx), "search");
-        vcx.update(|window, cx| window.focus_next(cx));
-        vcx.run_until_parked();
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
-        vcx.run_until_parked();
-        assert_eq!(
-            at(vcx),
-            "list",
-            "Tab from search went back up to the top rows"
-        );
-        assert!(!matches!(cursor(vcx), Some(KeyRow::Top(_))));
-        vcx.update(|window, cx| window.focus_next(cx));
-        vcx.run_until_parked();
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        tab(true, vcx);
+        tab(true, vcx);
         assert_eq!(at(vcx), "outside", "Tab from the list looped back");
         // From a list row: out, and back to the list.
         sidebar.update_in(vcx, |s, window, cx| s.go_to_area(Area::Chats, window, cx));
@@ -3084,15 +3080,13 @@ mod chat_menu_tests {
     fn send(
         command: &dyn Action,
         sent: Sent,
-        view: &Entity<MainWindow>,
+        _view: &Entity<MainWindow>,
         vcx: &mut VisualTestContext,
     ) {
         match sent {
+            // The sidebar's round compose button sends it as it is.
             Sent::Row if command.partial_eq(&NewChat) => {
-                let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
-                sidebar.update_in(vcx, |s, window, cx| {
-                    s.activate_top(TopRow::NewChat, window, cx)
-                });
+                vcx.update(|window, cx| window.dispatch_action(Box::new(NewChat), cx));
             }
             Sent::Row => {
                 let command = command.boxed_clone();

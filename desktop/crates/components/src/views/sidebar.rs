@@ -18,7 +18,9 @@ use crate::assets::{IconName, icon};
 use crate::chrome::{self, ChromeStyle, MainMenuButton};
 use crate::strings::{ActiveStrings as _, Strings, fill};
 use crate::theme::{ActiveConduitTheme, ConduitTheme, drop_shadow, shadow_tone, with_alpha};
-use crate::views::focus::{ControlExt as _, Ring, hints, key_selection_ring, pressed_fill, ring_overlay};
+use crate::views::focus::{
+    ControlExt as _, Ring, SelectionExt as _, hints, pressed_fill, ring_overlay,
+};
 use crate::views::kit::{ClickHandler, IconButton, on_click_or_noop};
 use crate::views::model::{Account, ChatRow, FolderRow, SidebarModel, SyncState};
 use crate::views::primitives::{
@@ -201,15 +203,13 @@ fn row_bg(state: RowState, t: &ConduitTheme) -> Hsla {
     }
 }
 
-/// The row's highlight: its fill, the inner focus ring on the keyboard's
-/// row, and the pressed fill.
+/// The row's highlight: its fill (R1's selection on the sidebar's
+/// material, with the inner focus ring on the keyboard's row), and the
+/// pressed fill.
 fn highlight(el: Stateful<Div>, state: RowState, t: &ConduitTheme) -> Stateful<Div> {
-    let radius = f32::from(t.row_radius());
     el.rounded(t.row_radius())
         .bg(row_bg(state, t))
-        .when(state.selected && state.keyboard, |d| {
-            d.child(key_selection_ring(radius, t))
-        })
+        .sidebar_selection(state.selected, state.selected && state.keyboard, t)
         .active(|s| s.bg(pressed_fill(row_bg_hovered(state, t), t)))
 }
 
@@ -594,10 +594,7 @@ pub fn heading_row(
                 .when(!selected, |d| d.hover(|s| s.bg(r.hover)))
                 .active(|s| s.bg(r.pressed))
         })
-        .when(selected, |d| d.bg(r.selected_material))
-        .when(key, |d| {
-            d.child(key_selection_ring(f32::from(t.row_radius()), t))
-        })
+        .sidebar_selection(selected, key, t)
 }
 
 /// An item of an area as its row shows it: a destination, a note, a
@@ -1086,19 +1083,31 @@ impl RenderOnce for SidebarFrame {
         let monogram_size = 26.;
         // Opens the account menu: a pop-up button, as the app's other
         // buttons that open a menu (it doesn't shrink when pressed).
+        // R1's rule for a button that opens a menu: the pressed fill, no
+        // shrink. Hover and press are washes over the face.
+        let (hover, pressed) = (r.hover, r.pressed);
         let account_button = div()
             .id("account-switcher")
+            .group("account-switcher")
             .role(Role::ComboBox)
             .aria_label(SharedString::from(account.accessible_name()))
             .aria_description(role.clone())
+            .relative()
             .flex_none()
             .size(px(monogram_size))
             .rounded_full()
             .cursor_pointer()
-            .hover(|s| s.opacity(0.85))
-            .active(|s| s.opacity(0.7))
             .tip(role.clone(), None)
             .child(account_badge(&self.badge, monogram_size, &t))
+            .child(
+                div()
+                    .id("account-switcher-wash")
+                    .absolute()
+                    .inset_0()
+                    .rounded_full()
+                    .group_hover("account-switcher", move |s| s.bg(hover))
+                    .group_active("account-switcher", move |s| s.bg(pressed)),
+            )
             .on_click(on_click_or_noop(self.on_account))
             .keyboard_control(Ring::Outset(monogram_size / 2.), window, cx);
         let search_button = GlassButton::new("sidebar-search-button", IconName::Search, st.search_chats.clone())
@@ -1279,8 +1288,9 @@ pub struct BackendSlot {
     pub letters: SharedString,
     /// Its name, as VoiceOver and the tooltip say it.
     pub label: SharedString,
-    /// Something is marked on the side not shown (a dot on its plate).
-    pub dot: bool,
+    /// Something is marked on the side not shown: a dot on its plate, and
+    /// this said after its name.
+    pub dot: Option<SharedString>,
 }
 
 /// The backend switcher (SPEC "Backend Switcher"): the backends as letter
@@ -1337,6 +1347,9 @@ impl RenderOnce for BackendSwitcher {
                 .id(id)
                 .role(Role::RadioButton)
                 .aria_label(slot.label.clone())
+                .when_some(slot.dot.clone().filter(|_| !on), |d, said| {
+                    d.aria_description(said)
+                })
                 .aria_toggled(Toggled::from(on))
                 .aria_position_in_set(ix + 1)
                 .aria_size_of_set(count)
@@ -1365,7 +1378,7 @@ impl RenderOnce for BackendSwitcher {
                         .text_color(r.primary_foreground)
                         .child(slot.letters.clone()),
                 )
-                .when(slot.dot && !on, |d| {
+                .when(slot.dot.is_some() && !on, |d| {
                     d.child(
                         div()
                             .absolute()
@@ -1556,6 +1569,11 @@ pub fn sync_caption(sync: &SyncState, cx: &App) -> Div {
         SyncState::Syncing { detail } => (IconName::RefreshCw, r.text_faint, detail),
         SyncState::Offline { detail } => (IconName::CloudOff, r.danger, detail),
     };
+    let glyph = if matches!(sync, SyncState::Syncing { .. }) {
+        crate::views::primitives::spinner("sync-caption-spinner", 11., color, cx)
+    } else {
+        icon(ic, 11., color).flex_none().into_any_element()
+    };
     div()
         .px(px(8.))
         .flex()
@@ -1567,7 +1585,7 @@ pub fn sync_caption(sync: &SyncState, cx: &App) -> Div {
         } else {
             r.text_faint
         })
-        .child(icon(ic, 11., color).flex_none())
+        .child(glyph)
         .child(div().min_w_0().truncate().child(text.clone()))
 }
 

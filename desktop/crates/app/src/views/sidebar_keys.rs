@@ -64,7 +64,9 @@ impl KeyRow {
             SidebarItem::ShowAll { area, .. } => Some(Self::ShowAll(*area)),
             SidebarItem::HermesConnection { .. } => Some(Self::HermesConnection),
             SidebarItem::HermesScheduledHidden { .. } => Some(Self::HermesScheduledHidden),
-            SidebarItem::Header(_)
+            // Drawn in the list, stepped as the top rows ([`navigate_all`]).
+            SidebarItem::Top { .. }
+            | SidebarItem::Header(_)
             | SidebarItem::Hairline
             | SidebarItem::Hint(_)
             | SidebarItem::AreaHint { .. }
@@ -104,6 +106,7 @@ impl KeyRow {
             (Self::ShowAll(a), SidebarItem::ShowAll { area, .. }) => a == area,
             (Self::HermesConnection, SidebarItem::HermesConnection { .. }) => true,
             (Self::HermesScheduledHidden, SidebarItem::HermesScheduledHidden { .. }) => true,
+            (Self::Top(t), SidebarItem::Top { row, .. }) => t == row,
             _ => false,
         }
     }
@@ -191,8 +194,9 @@ pub fn index_of(rows: &[SidebarItem], cursor: &KeyRow) -> Option<usize> {
 }
 
 /// The row Go › `area` (⌘1…) puts the keyboard on: the area's heading;
-/// for Chats with no Chats heading listed (every chat is in a folder), the
-/// Folders heading, the chats' own section (the caller opens it); with no
+/// for Chats with no Chats heading listed, its first chat outside the
+/// folders, else (every chat is in a folder) the Folders heading, the
+/// chats' own section (the caller opens it); with no
 /// headings at all (a lone section, shown bare), the first row. `None`
 /// when the area has no place in the list.
 pub fn go_landing(rows: &[SidebarItem], area: Area) -> Option<usize> {
@@ -204,6 +208,15 @@ pub fn go_landing(rows: &[SidebarItem], area: Area) -> Option<usize> {
             Some(folders) if empty => return Some(folders),
             _ => return Some(ix),
         }
+    }
+    // The chats under their own headings (no Chats heading): the first
+    // chat outside the folders.
+    if area == Area::Chats
+        && let Some(ix) = rows
+            .iter()
+            .position(|r| matches!(r, SidebarItem::Chat { depth: 0, .. }))
+    {
+        return Some(ix);
     }
     if area == Area::Chats
         && let Some(ix) = index_of(rows, &KeyRow::Group(ListGroup::Folders))
@@ -390,6 +403,21 @@ pub fn navigate_all(
                 .checked_sub(1)
                 .map_or(ListMove::Stay, |j| ListMove::Top(top[j])),
             ListKey::Home if i > 0 => ListMove::Top(top[0]),
+            // Channels opens and closes as a folder does, and → steps into
+            // its open list.
+            ListKey::Right if top[i] == TopRow::Channels => match channels_open(rows) {
+                Some(false) => ListMove::ToggleArea(Area::Channels),
+                Some(true) => into_list(ListKey::Down)
+                    .filter(|m| {
+                        matches!(m, ListMove::Cursor(ix)
+                            if matches!(&rows[*ix], SidebarItem::AreaRow(r) if r.item.area() == Area::Channels))
+                    })
+                    .unwrap_or(ListMove::Stay),
+                None => ListMove::Stay,
+            },
+            ListKey::Left if top[i] == TopRow::Channels && channels_open(rows) == Some(true) => {
+                ListMove::ToggleArea(Area::Channels)
+            }
             ListKey::End => into_list(ListKey::End)
                 .or_else(|| (i + 1 < top.len()).then(|| last_top.clone()).flatten())
                 .unwrap_or(ListMove::Stay),
@@ -397,6 +425,15 @@ pub fn navigate_all(
         };
     }
     let at = cursor.and_then(|c| index_of(rows, c));
+    // ← from a channel listed under the Channels row: up to that row.
+    if key == ListKey::Left
+        && let Some(KeyRow::Item(item)) = cursor
+        && item.area() == Area::Channels
+        && top.contains(&TopRow::Channels)
+        && channels_open(rows).is_some()
+    {
+        return ListMove::Top(TopRow::Channels);
+    }
     match (at, key) {
         (None, ListKey::Down | ListKey::Home) => {
             first_top.unwrap_or_else(|| navigate(rows, None, key))
@@ -412,6 +449,17 @@ pub fn navigate_all(
         },
         _ => navigate(rows, at, key),
     }
+}
+
+/// Whether the Channels row drawn in `rows` is open (`None`: not drawn).
+fn channels_open(rows: &[SidebarItem]) -> Option<bool> {
+    rows.iter().find_map(|r| match r {
+        SidebarItem::Top {
+            row: TopRow::Channels,
+            expanded,
+        } => *expanded,
+        _ => None,
+    })
 }
 
 /// How a click (or ⇧-arrow) picks chats, from its modifiers: as Finder's
@@ -938,7 +986,20 @@ mod tests {
         .concat();
         let filed_closed = [&models[..], &[group(ListGroup::Folders, false)]].concat();
         let bare = vec![chat("c1", 0), chat("c2", 0)];
-        let table: [(&str, &[SidebarItem], Area, Option<KeyRow>); 6] = [
+        // The chats under their own headings (no Chats heading): Pinned
+        // above Folders, the dates below.
+        let dated = [
+            &models[..],
+            &[heading(Area::Notes), SidebarItem::Header(Section::Pinned), chat("p1", 0)],
+            &[
+                group(ListGroup::Folders, true),
+                folder("garden", 0, true),
+                chat("f1", 1),
+            ],
+            &[SidebarItem::Header(Section::Date(DateBucket::Today)), chat("c1", 0)],
+        ]
+        .concat();
+        let table: [(&str, &[SidebarItem], Area, Option<KeyRow>); 7] = [
             (
                 "Chats listed",
                 &listed,
@@ -962,6 +1023,12 @@ mod tests {
                 &bare,
                 Area::Chats,
                 Some(KeyRow::Chat("c1".into())),
+            ),
+            (
+                "the chats under their own headings: the first of them",
+                &dated,
+                Area::Chats,
+                Some(KeyRow::Chat("p1".into())),
             ),
             (
                 "another area's heading",
@@ -1047,16 +1114,16 @@ mod tests {
     #[test]
     fn arrows_run_from_the_list_onto_the_top_rows_and_back() {
         use TopRow::*;
-        let top = [NewChat, Notes, Calendar];
+        let top = [Workspace, Notes, Calendar];
         let r = area_rows();
         let at = |row: KeyRow| navigate_all(&top, &r, Some(&row), ListKey::Up);
         // ↑ from the list's first row: the last top row, then up them.
         assert_eq!(at(KeyRow::Area(Area::Chats)), ListMove::Top(Calendar));
         assert_eq!(at(KeyRow::Top(Calendar)), ListMove::Top(Notes));
-        assert_eq!(at(KeyRow::Top(NewChat)), ListMove::Stay);
+        assert_eq!(at(KeyRow::Top(Workspace)), ListMove::Stay);
         // ↓ down them, then into the list's first row.
         let down = |row: KeyRow| navigate_all(&top, &r, Some(&row), ListKey::Down);
-        assert_eq!(down(KeyRow::Top(NewChat)), ListMove::Top(Notes));
+        assert_eq!(down(KeyRow::Top(Workspace)), ListMove::Top(Notes));
         assert_eq!(down(KeyRow::Top(Calendar)), ListMove::Cursor(0));
         // Inside the list the arrows are the list's own.
         assert_eq!(down(KeyRow::Chat("c1".into())), ListMove::Cursor(3));
@@ -1065,7 +1132,7 @@ mod tests {
         let c1 = KeyRow::Chat("c1".into());
         assert_eq!(
             navigate_all(&top, &r, Some(&c1), ListKey::Home),
-            ListMove::Top(NewChat)
+            ListMove::Top(Workspace)
         );
         assert_eq!(
             navigate_all(&top, &r, Some(&KeyRow::Top(Notes)), ListKey::End),
@@ -1081,7 +1148,7 @@ mod tests {
         // From outside: ↓ the first top row, ↑ the list's last row.
         assert_eq!(
             navigate_all(&top, &r, None, ListKey::Down),
-            ListMove::Top(NewChat)
+            ListMove::Top(Workspace)
         );
         assert_eq!(
             navigate_all(&top, &r, None, ListKey::Up),
@@ -1098,8 +1165,8 @@ mod tests {
         );
         // A row the account lost is no stop.
         assert_eq!(
-            navigate_all(&[NewChat], &r, Some(&KeyRow::Top(Notes)), ListKey::Down),
-            ListMove::Top(NewChat)
+            navigate_all(&[Workspace], &r, Some(&KeyRow::Top(Notes)), ListKey::Down),
+            ListMove::Top(Workspace)
         );
         // Every section in Open WebUI's order, one run of ↓ from the top
         // rows to the last chat and ↑ all the way back: the hairline
@@ -1148,7 +1215,7 @@ mod tests {
             chat("p1", 0),
         ];
         let walk = [
-            KeyRow::Top(NewChat),
+            KeyRow::Top(Workspace),
             KeyRow::Top(Notes),
             KeyRow::Top(Calendar),
             KeyRow::Group(ListGroup::Models),
@@ -1176,11 +1243,91 @@ mod tests {
         }
     }
 
+    /// Channels opens and closes as a folder does: → opens it or steps
+    /// into its channels, ← closes it, and ← from a channel goes back up
+    /// to it; the destination rows drawn in the list are no stops of the
+    /// list's own.
+    #[test]
+    fn channels_opens_closes_and_holds_its_channels() {
+        use crate::views::sidebar_model::AreaRow;
+        use TopRow::*;
+        let item = |id: &str| {
+            SidebarItem::AreaRow(AreaRow {
+                item: AreaItem::Channel(id.into()),
+                title: String::new(),
+                updated_at_ms: None,
+                unread: 0,
+                pinned: false,
+                session: None,
+                icon: None,
+                dimmed: false,
+                bot: None,
+                room: None,
+            })
+        };
+        let top = [Notes, Channels];
+        let open = vec![
+            SidebarItem::Top {
+                row: Notes,
+                expanded: None,
+            },
+            SidebarItem::Top {
+                row: Channels,
+                expanded: Some(true),
+            },
+            item("c1"),
+            item("d1"),
+            SidebarItem::Header(Section::Pinned),
+            chat("p1", 0),
+        ];
+        let on = |rows: &[SidebarItem], row: KeyRow, key| navigate_all(&top, rows, Some(&row), key);
+        assert_eq!(on(&open, KeyRow::Top(Channels), ListKey::Right), ListMove::Cursor(2));
+        assert_eq!(
+            on(&open, KeyRow::Top(Channels), ListKey::Left),
+            ListMove::ToggleArea(Area::Channels)
+        );
+        assert_eq!(on(&open, KeyRow::Top(Channels), ListKey::Down), ListMove::Cursor(2));
+        for c in ["c1", "d1"] {
+            assert_eq!(
+                on(&open, KeyRow::Item(AreaItem::Channel(c.into())), ListKey::Left),
+                ListMove::Top(Channels),
+                "← from {c}"
+            );
+        }
+        assert_eq!(
+            on(&open, KeyRow::Item(AreaItem::Channel("c1".into())), ListKey::Up),
+            ListMove::Top(Channels)
+        );
+        assert_eq!(index_of(&open, &KeyRow::Top(Channels)), Some(1));
+        assert_eq!(KeyRow::of(&open[0]), None);
+        let closed = vec![
+            SidebarItem::Top {
+                row: Notes,
+                expanded: None,
+            },
+            SidebarItem::Top {
+                row: Channels,
+                expanded: Some(false),
+            },
+            SidebarItem::Header(Section::Pinned),
+            chat("p1", 0),
+        ];
+        assert_eq!(
+            on(&closed, KeyRow::Top(Channels), ListKey::Right),
+            ListMove::ToggleArea(Area::Channels)
+        );
+        assert_eq!(on(&closed, KeyRow::Top(Channels), ListKey::Left), ListMove::Stay);
+        // Another destination holds nothing.
+        for key in [ListKey::Left, ListKey::Right] {
+            assert_eq!(on(&open, KeyRow::Top(Notes), key), ListMove::Stay);
+        }
+    }
+
     #[test]
     fn a_pane_a_top_row_opens_selects_that_row() {
         use TopRow::*;
         let r = area_rows();
-        let top = [NewChat, Notes, Workspace];
+        let top = [HermesHidden, Notes, Workspace];
         // n1 is listed; p7 is pinned past the rows drawn (it will be).
         let has_row = |item: &AreaItem| {
             index_of(&r, &KeyRow::Item(item.clone())).is_some()

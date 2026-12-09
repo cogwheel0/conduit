@@ -164,11 +164,11 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     // ── Scheduled tasks wait for Settings' Advanced, as on the phone ──
     // The seed's server offers a terminal (owui.sh's "Build box").
     let without = [
-        TopRow::NewChat,
         TopRow::Notes,
         TopRow::Workspace,
         TopRow::Calendar,
         TopRow::Terminal,
+        TopRow::Channels,
     ];
     let gated = wait_until(cx, Duration::from_secs(60), move |cx| top(cx) == without).await;
     pass &= ok("with Advanced off there is no Scheduled Tasks row", gated);
@@ -197,17 +197,19 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         Area::Calendar,
         Area::Automations,
     ];
+    // No New Chat row (compose is a button); Channels last, its channels
+    // listed under it.
     let rows_expected = [
-        TopRow::NewChat,
         TopRow::Notes,
         TopRow::Workspace,
         TopRow::Calendar,
         TopRow::ScheduledTasks,
         TopRow::Terminal,
+        TopRow::Channels,
     ];
-    // Open WebUI's order: Notes, Channels, then Chats (Models and Folders,
-    // when there are any, are headings of their own around them).
-    let listed = [Area::Notes, Area::Channels, Area::Chats];
+    // Notes keeps its heading (the pinned notes); the chats sit under
+    // their own headings (Pinned, the dates), with no Chats heading.
+    let listed = [Area::Notes];
     let shown = wait_until(cx, Duration::from_secs(60), |cx| {
         top(cx) == rows_expected
             && headings(cx).iter().map(|(a, _)| *a).collect::<Vec<_>>() == listed
@@ -295,13 +297,9 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     settle(cx, 600).await;
     shoot_main(dir, "sections", cx).await;
-    // The list draws only what is on screen. Chats comes last, under the
-    // channels: closed, the rows above it are in view; with Channels closed
-    // too, every heading is.
-    in_main(cx, |mw, _, cx| {
-        mw.sidebar
-            .update(cx, |s, cx| s.toggle_area(Area::Chats, cx))
-    });
+    // The list draws only what is on screen: everything open first (the
+    // destinations, Channels' channels, the Notes section), then with
+    // Channels closed, every heading in view.
     settle(cx, 600).await;
     shoot_main(dir, "sections-overview", cx).await;
     let controls = ax(main, "sections", dir, cx).await;
@@ -312,23 +310,30 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     settle(cx, 600).await;
     let headings_ax = ax(main, "sections-headings", dir, cx).await;
     in_main(cx, |mw, _, cx| {
-        mw.sidebar.update(cx, |s, cx| {
-            s.toggle_area(Area::Channels, cx);
-            s.toggle_area(Area::Chats, cx);
-        })
+        mw.sidebar
+            .update(cx, |s, cx| s.toggle_area(Area::Channels, cx))
     });
+    let row_says = |ax: &[String], label: &str, state: &str| {
+        ax.iter()
+            .any(|c| c.starts_with(&format!("TreeItem:{label}")) && c.contains(state))
+    };
     pass &= ok(
-        "the sections are headings that say they are open",
-        has(&headings_ax, "Heading", "Chats [collapsed]")
-            && has(&headings_ax, "Heading", "Channels [collapsed]")
-            && has(&headings_ax, "Heading", "Notes [expanded]")
-            && has(&controls, "Heading", "Channels [expanded]"),
+        "the sections are headings that say they are open, and Channels says so as a row",
+        has(&headings_ax, "Heading", "Notes [expanded]")
+            && headings_ax
+                .iter()
+                .filter(|c| c.starts_with("Heading:") && c.contains("[expanded]"))
+                .count()
+                >= 2
+            && row_says(&headings_ax, "Channels", "collapsed")
+            && row_says(&controls, "Channels", "expanded"),
     );
     pass &= ok(
-        "the top rows and an area's rows are labelled tree items",
-        has(&controls, "Tree", "Quick Access")
-            && has(&controls, "TreeItem", "New Chat")
+        "the destination rows and an area's rows are labelled tree items",
+        has(&controls, "TreeItem", "Notes")
             && has(&controls, "TreeItem", "Scheduled Tasks")
+            && has(&controls, "TreeItem", "Channels")
+            && has(&controls, "Button", "New Chat")
             && has(&controls, "TreeItem", "Garden plan for spring")
             && has(&controls, "TreeItem", "3 unread"),
     );
@@ -352,37 +357,36 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     .await;
     pass &= ok("what is closed is written for this account", written);
     shoot_main(dir, "sections-collapsed", cx).await;
-    in_main(cx, |mw, _, cx| {
-        mw.sidebar
-            .update(cx, |s, cx| s.toggle_area(Area::Chats, cx))
-    });
     settle(cx, 400).await;
     let collapsed_ax = ax(main, "sections-collapsed", dir, cx).await;
-    in_main(cx, |mw, _, cx| {
-        mw.sidebar
-            .update(cx, |s, cx| s.toggle_area(Area::Chats, cx))
-    });
     pass &= ok(
         "a closed section's heading says so",
         has(&collapsed_ax, "Heading", "Notes [collapsed]"),
     );
 
     // ── The keyboard crosses the sections ─────────────────────────────
-    // From the section under Notes: Channels, closed.
+    // Go › Channels: its row, its channels opened under it.
     in_main(cx, |mw, window, cx| {
         mw.sidebar
             .update(cx, |s, cx| s.go_to_area(Area::Channels, window, cx))
     });
     settle(cx, 300).await;
     pass &= ok(
-        "Go to a section puts the keyboard on its heading",
-        cx.update(cursor) == Some(KeyRow::Area(Area::Channels)),
+        "Go to Channels puts the keyboard on its row, its channels open",
+        cx.update(cursor) == Some(KeyRow::Top(TopRow::Channels))
+            && !cx.update(|cx| items(Area::Channels, cx)).is_empty(),
     );
-    // ↑ from Channels: the closed Notes heading (its rows are hidden).
-    press(main, "up", cx);
+    press(main, "left", cx);
+    let shut = wait_until(cx, Duration::from_secs(5), |cx| {
+        items(Area::Channels, cx).is_empty()
+    })
+    .await;
+    pass &= ok("← on Channels closes its list", shut);
+    // ↓ from Channels: the closed Notes heading (its rows are hidden).
+    press(main, "down", cx);
     settle(cx, 200).await;
     pass &= ok(
-        "↑ goes to the section above",
+        "↓ goes to the section below",
         cx.update(cursor) == Some(KeyRow::Area(Area::Notes)),
     );
     press(main, "right", cx);
@@ -419,25 +423,28 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         mw.sidebar.update(cx, |s, cx| s.key(ListKey::Right, cx))
     });
     settle(cx, 300).await;
-    // From the last row of the section above Chats (Channels' last
-    // channel, or Folders), ↓ reaches the Chats heading.
+    // Go › Chats: its first chat outside the folders (the chats sit under
+    // their own headings); ↑ then ↓ comes back to it.
     in_main(cx, |mw, window, cx| {
         mw.sidebar
             .update(cx, |s, cx| s.go_to_area(Area::Chats, window, cx))
     });
     settle(cx, 200).await;
+    let first_chat = cx.update(cursor);
     press(main, "up", cx);
     settle(cx, 200).await;
     let above = cx.update(cursor);
     press(main, "down", cx);
     settle(cx, 200).await;
     pass &= ok(
-        &format!("↓ from the last row above Chats reaches its heading ({above:?})"),
-        above.is_some_and(|k| !matches!(k, KeyRow::Area(_)))
-            && cx.update(cursor) == Some(KeyRow::Area(Area::Chats)),
+        &format!("↓ from the row above the chats comes back to the first ({above:?})"),
+        matches!(&first_chat, Some(KeyRow::Chat(_)))
+            && above.is_some()
+            && above != first_chat
+            && cx.update(cursor) == first_chat,
     );
-    // ↑ from the list's first row: the last top row, whose pane opens.
-    // The first row is the first section's heading: ↑ walks up to it.
+    // ↑ from the list's first section: up onto the destination rows,
+    // Channels (the last) first, which opens nothing.
     in_main(cx, |mw, window, cx| {
         mw.sidebar
             .update(cx, |s, cx| s.go_to_area(Area::Notes, window, cx))
@@ -452,23 +459,22 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     }
     settle(cx, 300).await;
     pass &= ok(
-        "↑ from the list's first row reaches the top rows",
-        cx.update(cursor) == Some(KeyRow::Top(TopRow::Terminal))
-            && matches!(cx.update(selection), Selection::Area(AreaItem::Terminal(_))),
+        "↑ from the list's first section reaches the destination rows",
+        cx.update(cursor) == Some(KeyRow::Top(TopRow::Channels)),
     );
     let up_ax = ax(main, "sections-top-row-focus", dir, cx).await;
     pass &= ok(
-        "the screen reader's focus follows ↑ onto the Terminal row",
+        "the screen reader's focus follows ↑ onto the Channels row",
         up_ax
             .iter()
-            .any(|c| c.starts_with("TreeItem:Terminal") && c.contains("focused")),
+            .any(|c| c.starts_with("TreeItem:Channels") && c.contains("focused")),
     );
     press(main, "home", cx);
     settle(cx, 200).await;
     pass &= ok(
-        "Home goes to New Chat, which waits for Return",
-        cx.update(cursor) == Some(KeyRow::Top(TopRow::NewChat))
-            && matches!(cx.update(selection), Selection::Area(AreaItem::Terminal(_))),
+        "Home goes to the first destination, Notes, which opens its pane",
+        cx.update(cursor) == Some(KeyRow::Top(TopRow::Notes))
+            && cx.update(selection) == Selection::Area(AreaItem::AllNotes),
     );
     shoot_main(dir, "sections-keyboard", cx).await;
 
@@ -529,8 +535,8 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     cx.update(|cx| dispatch(Box::new(crate::actions::GoToSection { index: 1 }), main, cx));
     settle(cx, 300).await;
     pass &= ok(
-        "⌘1 goes to the first section, Chats, as in 0.2.0",
-        cx.update(cursor) == Some(KeyRow::Area(Area::Chats)),
+        "⌘1 goes to the first section, Chats, as in 0.2.0: its first chat",
+        matches!(cx.update(cursor), Some(KeyRow::Chat(_))),
     );
     // Notes keeps ⌘2 and opens every note, with the keyboard (and the
     // screen reader's focus) on its row.
