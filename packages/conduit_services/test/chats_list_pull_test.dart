@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
@@ -674,18 +675,11 @@ void main() {
       owui.markAllRefused = StateError('refused');
       final chats = service(PrimaryAccountKind.openWebUi);
 
-      await expectLater(
-        chats.markAllRead(),
-        throwsA(
-          isA<RpcError>().having(
-            (e) => e.code,
-            'code',
-            ConduitErrorCodes.serverError,
-          ),
-        ),
+      await check(chats.markAllRead()).throws<RpcError>(
+        (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.serverError),
       );
-      expect(owui.toggles, ['mark all read']);
-      expect(await readAt(openWebUi, 'chat'), isNull);
+      check(owui.toggles).deepEquals(['mark all read']);
+      check(await readAt(openWebUi, 'chat')).isNull();
     });
 
     test('a failure that may pass if asked again says so; a refusal does '
@@ -712,12 +706,12 @@ void main() {
                     statusCode: status,
                   ),
           );
-      expect(await retryable(failed(DioExceptionType.connectionError)), isTrue);
-      expect(await retryable(failed(DioExceptionType.receiveTimeout)), isTrue);
-      expect(await retryable(failed(DioExceptionType.badResponse, 502)), isTrue);
-      expect(await retryable(failed(DioExceptionType.badResponse, 404)), isFalse);
-      expect(await retryable(StateError('no database')), isFalse);
-      expect(await readAt(openWebUi, 'chat'), isNull);
+      check(await retryable(failed(DioExceptionType.connectionError))).isTrue();
+      check(await retryable(failed(DioExceptionType.receiveTimeout))).isTrue();
+      check(await retryable(failed(DioExceptionType.badResponse, 502))).isTrue();
+      check(await retryable(failed(DioExceptionType.badResponse, 404))).isFalse();
+      check(await retryable(StateError('no database'))).isFalse();
+      check(await readAt(openWebUi, 'chat')).isNull();
     });
 
     // Which store each account's command reads is the core's
@@ -726,8 +720,8 @@ void main() {
       final owuiList = await service(PrimaryAccountKind.openWebUi).list();
       final libreChatList = await service(PrimaryAccountKind.libreChat).list();
 
-      expect(owuiList.markAllRead, isTrue);
-      expect(libreChatList.markAllRead, isTrue);
+      check(owuiList.markAllRead).isTrue();
+      check(libreChatList.markAllRead).isTrue();
     });
   });
 

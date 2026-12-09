@@ -985,8 +985,10 @@ bool _libreChatInCharge(dynamic ref) =>
 
 /// Mark All as Read for the account in charge, as Open WebUI's chat list
 /// menu does: its active chats read, each through its own date. The
-/// boundary is taken before the server is asked, so news stored since stays
-/// unread, and a mark of unread made meanwhile stays ([ChatsDao.markAllRead]).
+/// boundary is taken before the server is asked, so the device's own write
+/// does not read news stored meanwhile (whether that news ends read follows
+/// the server), and a mark of unread made meanwhile stays
+/// ([ChatsDao.markAllRead]).
 /// Open WebUI's server reads its own first (`POST /api/v1/chats/read`); a
 /// refused one marks nothing here. A LibreChat account's chats and
 /// on-device chats keep their read state here alone.

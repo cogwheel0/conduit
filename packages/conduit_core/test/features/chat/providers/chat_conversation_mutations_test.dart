@@ -299,12 +299,16 @@ final class _MutationApi extends ApiService {
   /// Holds Mark All as Read at the server until completed.
   Completer<void>? markAllGate;
 
+  /// Completes when Mark All as Read reaches the server.
+  final Completer<void> markAllArrived = Completer<void>();
+
   int markAllReadCalls = 0;
 
   @override
   Future<void> markAllConversationsRead() async {
     markAllReadCalls++;
     serverWrites.add('mark all');
+    if (!markAllArrived.isCompleted) markAllArrived.complete();
     await markAllGate?.future;
     await _admit();
   }
@@ -2004,13 +2008,10 @@ void main() {
         extraOverrides: [signedIn],
       );
       await seedServer('dated', title: 'Dated', updatedAt: 100);
-      await container.read(conversationsProvider.future);
-      await waitUntil(
-        () => listed(container).any((c) => c.id == 'dated'),
-      );
+      await listShows(container, (l) => l.any((c) => c.id == 'dated'));
 
       final all = markAllConversationsRead(container);
-      await waitUntil(() => api.markAllReadCalls == 1);
+      await api.markAllArrived.future;
       final unread = markConversationUnread(
         container,
         _openWebUiScoped('dated'),
@@ -2042,11 +2043,10 @@ void main() {
         extraOverrides: [signedIn],
       );
       await seedServer('dated', title: 'Dated', updatedAt: 100);
-      await second.read(conversationsProvider.future);
-      await waitUntil(() => listed(second).any((c) => c.id == 'dated'));
+      await listShows(second, (l) => l.any((c) => c.id == 'dated'));
 
       final all = markAllConversationsRead(first);
-      await waitUntil(() => before.markAllReadCalls == 1);
+      await before.markAllArrived.future;
       final unread = markConversationUnread(
         second,
         _openWebUiScoped('dated'),
