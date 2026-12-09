@@ -367,6 +367,11 @@ impl ChatListStore {
         ));
     }
 
+    /// Changes with each [`Self::reset`]: the list now is another one.
+    pub fn account(&self) -> u64 {
+        self.account
+    }
+
     /// Changes whenever anything the sidebar draws from changes.
     pub fn revision(&self) -> u64 {
         self.revision

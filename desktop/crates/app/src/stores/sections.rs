@@ -40,6 +40,45 @@ pub struct SectionState {
     /// set up beside the account; none (an older file): the chats.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history: Option<String>,
+    /// Which chats the Chats section shows ([`ChatsShown::key`]); none (an
+    /// older file), or one this build does not know: the active ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chats_shown: Option<String>,
+}
+
+/// Which chats the account's Chats section shows, as Open WebUI's chat
+/// list menu sets it: the active ones, the archived ones, or both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatsShown {
+    #[default]
+    Active,
+    Archived,
+    All,
+}
+
+impl ChatsShown {
+    pub const ALL: [Self; 3] = [Self::Active, Self::Archived, Self::All];
+
+    /// Its name in the sections file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Archived => "archived",
+            Self::All => "all",
+        }
+    }
+
+    fn of(key: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|c| c.key() == key)
+            .unwrap_or_default()
+    }
+
+    /// Whether the archived chats are among them.
+    pub fn archived(self) -> bool {
+        self != Self::Active
+    }
 }
 
 /// A Hermes connection's list, whichever account it is beside.
@@ -168,6 +207,25 @@ impl SectionsStore {
         self.state().and_then(|s| s.history.as_deref())
     }
 
+    /// Which chats the account's Chats section shows.
+    pub fn chats_shown(&self) -> ChatsShown {
+        self.state()
+            .and_then(|s| s.chats_shown.as_deref())
+            .map(ChatsShown::of)
+            .unwrap_or_default()
+    }
+
+    /// Shows `shown` in the account's Chats section from now on (never for
+    /// no account).
+    pub fn set_chats_shown(&mut self, shown: ChatsShown, cx: &mut Context<Self>) {
+        if self.scope.is_empty() || self.chats_shown() == shown {
+            return;
+        }
+        let state = self.file.accounts.entry(self.scope.clone()).or_default();
+        state.chats_shown = Some(shown.key().to_string());
+        self.changed(cx);
+    }
+
     /// Remembers the history the list shows, for this account.
     pub fn set_last_history(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.scope.is_empty() || self.last_history() == Some(id) {
@@ -264,6 +322,9 @@ mod tests {
             s.set_scope("direct".into(), cx);
             assert!(!s.is_collapsed("notes"), "another account starts open");
             s.set_collapsed("chats.pinned", true, cx);
+            s.set_chats_shown(ChatsShown::Archived, cx);
+            s.set_scope("account-a".into(), cx);
+            assert_eq!(s.chats_shown(), ChatsShown::Active, "another account's");
             s.save_now();
         });
         let again = SectionsStore::load(Some(path.clone()));
@@ -272,6 +333,7 @@ mod tests {
         assert!(read("account-a").show_all.contains("channels"));
         assert!(read("direct").collapsed.contains("chats.pinned"));
         assert!(!read("direct").collapsed.contains("notes"));
+        assert_eq!(read("direct").chats_shown.as_deref(), Some("archived"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -315,6 +377,7 @@ mod tests {
             assert!(s.shows_all("channels"));
             assert_eq!(s.last_workspace(), None);
             assert_eq!(s.last_history(), None, "an older file: the chats");
+            assert_eq!(s.chats_shown(), ChatsShown::Active, "an older file");
             assert!(
                 !s.shows_hermes_archived("shed"),
                 "an older file: nothing ticked"

@@ -1116,6 +1116,19 @@ impl Render for MainWindow {
                 this.sidebar
                     .update(cx, |s, cx| s.bulk(action, None, window, cx));
             }))
+            // The Chats heading's menu.
+            .on_action(
+                cx.listener(|this, a: &crate::views::sidebar::ShowChats, _, cx| {
+                    let shown = a.shown;
+                    this.sidebar
+                        .update(cx, |s, cx| s.set_chats_shown(shown, cx));
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::views::sidebar::SelectChats, window, cx| {
+                    this.sidebar.update(cx, |s, cx| s.select_chats(window, cx));
+                }),
+            )
             // Hermes's filter menu (the sidebar's Conversations heading).
             .on_action(
                 cx.listener(|this, a: &crate::views::sidebar::HermesListFilter, _, cx| {
