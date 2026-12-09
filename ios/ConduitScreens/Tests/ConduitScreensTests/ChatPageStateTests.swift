@@ -1,3 +1,4 @@
+import ConduitProtocol
 import ConduitStrings
 import XCTest
 
@@ -120,9 +121,207 @@ final class ChatPagePanGateTests: XCTestCase {
     XCTAssertEqual(overlay(.ready, rows: false, landed: false), .newChat)
     XCTAssertEqual(overlay(.ready, rows: true, landed: false), .none)
     XCTAssertEqual(overlay(.newChat, rows: false, landed: false), .newChat)
+    XCTAssertEqual(overlay(.newChat, rows: true, landed: false), .none, "its first question, sent from here")
     // Its newest page holds nothing drawn, older pages remain: "Show
     // earlier" is the content.
     XCTAssertEqual(
       TranscriptOverlay.choose(status: .ready, hasRows: false, landed: false, olderRemain: true), .none)
+  }
+
+}
+
+/// The native page's composer: the send table's rules, the draft it shares
+/// with Flutter's composer, and Regenerate by the core's footer rule.
+final class ChatComposerRulesTests: XCTestCase {
+
+  func testTheButtonIsStopOnlyWhileAnAnswerRunsAndNothingIsTyped() {
+    XCTAssertEqual(ComposerRules.button(text: "  ", answering: false), .send(enabled: false))
+    XCTAssertEqual(ComposerRules.button(text: "Tides?", answering: false), .send(enabled: true))
+    XCTAssertEqual(ComposerRules.button(text: " \n", answering: true), .stop)
+    XCTAssertEqual(ComposerRules.button(text: "Tides?", answering: true), .send(enabled: true))
+  }
+
+  func testATapSendsTheTrimmedTextStopsOrStepsAsideWithItWhileAnAnswerRuns() {
+    XCTAssertEqual(ComposerRules.tap(text: "  Tides?\n", answering: false), .send("Tides?"))
+    XCTAssertEqual(ComposerRules.tap(text: " ", answering: false), .none)
+    XCTAssertEqual(ComposerRules.tap(text: "", answering: true), .stop)
+    XCTAssertEqual(
+      ComposerRules.tap(text: "Next one", answering: true), .stepAside,
+      "queue, send next or steer: the standard page's")
+  }
+
+  func testReturnSendsByTheSettingCommandReturnAlwaysShiftReturnNever() {
+    XCTAssertTrue(ComposerRules.sends(.command, sendOnEnter: false, composing: false))
+    XCTAssertFalse(ComposerRules.sends(.plain, sendOnEnter: false, composing: false))
+    XCTAssertTrue(ComposerRules.sends(.plain, sendOnEnter: true, composing: false))
+    XCTAssertFalse(ComposerRules.sends(.shift, sendOnEnter: true, composing: false))
+  }
+
+  func testReturnConfirmsMarkedTextAndNeverSendsWhileComposing() {
+    for key in [ComposerRules.Key.plain, .shift, .command] {
+      XCTAssertFalse(ComposerRules.sends(key, sendOnEnter: true, composing: true))
+    }
+    XCTAssertFalse(ComposerRules.takesReturn(sendOnEnter: true, composing: true), "the input method has it")
+    XCTAssertTrue(ComposerRules.takesReturn(sendOnEnter: true, composing: false))
+    XCTAssertFalse(ComposerRules.takesReturn(sendOnEnter: false, composing: false))
+  }
+
+  func testThePinCorrectsUntilTheQuestionIsMeasuredAtTheTop() {
+    // Laid out from estimates: go where it is thought to be, and look again.
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 900, measured: false, offset: 0, listTop: 100, maxOffset: 2_000),
+      .init(offset: 800, done: false))
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 900, measured: false, offset: 800, listTop: 100, maxOffset: 2_000),
+      .init(offset: nil, done: false), "there by estimate, not yet measured")
+    // Measured somewhere else once the rows above it were drawn.
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 1_140, measured: true, offset: 800, listTop: 100, maxOffset: 2_000),
+      .init(offset: 1_040, done: false))
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 1_140, measured: true, offset: 1_040, listTop: 100, maxOffset: 2_000),
+      .init(offset: nil, done: true))
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 1_140, measured: true, offset: 300, listTop: 100, maxOffset: 500),
+      .init(offset: 500, done: false), "no further than the end can go")
+    XCTAssertEqual(
+      PinnedTurn.correction(questionTop: 1_140, measured: true, offset: 500, listTop: 100, maxOffset: 500),
+      .init(offset: nil, done: true), "at the end, as far as it goes")
+  }
+
+  func testARefusalSaysWhy() {
+    func reason(_ code: ErrorCode, _ args: [String: String] = [:]) -> NotSent {
+      NotSent(RpcError(code: code, args: args))
+    }
+    XCTAssertEqual(reason(.conflict, ["reason": "composerHolds"]), .composerHolds)
+    XCTAssertEqual(reason(.conflict, ["reason": "closed"]), .chatClosed)
+    XCTAssertEqual(reason(.conflict, ["reason": "generating"]), .replyRunning)
+    XCTAssertEqual(reason(.conflict, ["reason": "stopped"]), .stopped)
+    XCTAssertEqual(
+      reason(.conflict), .failed, "a conflict that does not say a reply runs never claims one does")
+    XCTAssertEqual(reason(.conflict, ["reason": "saving"]), .failed)
+    XCTAssertEqual(reason(.conflict, ["reason": "deleting"]), .failed)
+    XCTAssertEqual(
+      reason(.sessionExpired, ["reason": "closed"]), .chatClosed, "the app left the chat while it waited")
+    XCTAssertEqual(reason(.daemonUnavailable), .failed)
+    XCTAssertEqual(
+      reason(.unsupported, ["reason": "libreChatTemporaryChat"]), .libreChatTemporary,
+      "not a missing model")
+    XCTAssertEqual(reason(.unsupported), .noModels)
+    XCTAssertEqual(reason(.unauthenticated), .notReady)
+    XCTAssertEqual(reason(.notFound), .notReady)
+    XCTAssertEqual(reason(.serverError), .failed)
+    XCTAssertEqual(NotSent(CancellationError()), .failed)
+  }
+
+  func testTheFieldNeverAsksLessThanThePillAndScrollsPastFiveLines() {
+    // The body text at the default size: a 20.3 pt line and 8 + 8 insets.
+    let one = ComposerLayout.fieldHeight(fits: 37, lineHeight: 20.3, insets: 16, maxLines: 5)
+    XCTAssertEqual(one.height, ComposerLayout.pillHeight - 2 * ComposerLayout.fieldGap)
+    XCTAssertFalse(one.scrolls)
+    let many = ComposerLayout.fieldHeight(fits: 300, lineHeight: 20.3, insets: 16, maxLines: 5)
+    XCTAssertEqual(many.height, 118)
+    XCTAssertTrue(many.scrolls)
+    let large = ComposerLayout.fieldHeight(fits: 50, lineHeight: 34, insets: 16, maxLines: 5)
+    XCTAssertEqual(large.height, 50, "a larger line sets its own floor")
+  }
+
+  func testARefusedSendsTextGoesBackOnlyToTheConversationItWasTypedIn() {
+    XCTAssertTrue(SendRecovery.putsTextBack(.failed, sameConversation: true))
+    XCTAssertTrue(SendRecovery.putsTextBack(.noModels, sameConversation: true))
+    XCTAssertFalse(
+      SendRecovery.putsTextBack(.failed, sameConversation: false),
+      "another chat shows now: its field is not this text's")
+    XCTAssertFalse(SendRecovery.putsTextBack(.chatClosed, sameConversation: true))
+    XCTAssertTrue(SendRecovery.stepsAside(.composerHolds, sameConversation: true))
+    XCTAssertFalse(SendRecovery.stepsAside(.composerHolds, sameConversation: false))
+    XCTAssertEqual(
+      SendRecovery.textBack(.failed, typed: " Low? ", words: "Low?", sameConversation: true), " Low? ")
+    XCTAssertEqual(
+      SendRecovery.textBack(.composerHolds, typed: nil, words: "Explain the math", sameConversation: true),
+      "Explain the math", "a follow-up the standard page takes goes with it")
+    XCTAssertNil(
+      SendRecovery.textBack(.failed, typed: nil, words: "Explain the math", sameConversation: true),
+      "a follow-up refused otherwise is the not-sent row's")
+    XCTAssertNil(
+      SendRecovery.textBack(.composerHolds, typed: nil, words: "Explain the math", sameConversation: false))
+  }
+
+  func testTheSharedDraftTakesWhatFlutterHoldsOnlyOnceFlutterHasEveryEditMadeHere() {
+    var draft = SharedDraft()
+    XCTAssertFalse(draft.show(chat: "chat-tide"))
+    XCTAssertEqual(draft.told(draft: "Saved words", chatId: "chat-tide", revision: 0), "Saved words")
+    XCTAssertEqual(draft.edit("Saved words a"), 1)
+    XCTAssertEqual(draft.edit("Saved words ab"), 2)
+    XCTAssertNil(
+      draft.told(draft: "Saved words a", chatId: "chat-tide", revision: 1),
+      "an echo of an older edit never overwrites newer typing")
+    XCTAssertNil(draft.told(draft: "Saved words ab", chatId: "chat-tide", revision: 2), "the same text")
+    XCTAssertEqual(
+      draft.told(draft: "From a share", chatId: "chat-tide", revision: 2), "From a share",
+      "changed in Flutter after every edit here")
+    XCTAssertNil(draft.told(draft: "Reef draft", chatId: "chat-reef", revision: 2), "another chat's")
+    XCTAssertTrue(draft.show(chat: "chat-reef"), "another chat clears what showed")
+    XCTAssertEqual(draft.text, "")
+    XCTAssertEqual(draft.told(draft: "Reef draft", chatId: "chat-reef", revision: 2), "Reef draft")
+  }
+
+  func testRegenerateFollowsTheCoresFooterRule() throws {
+    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent()
+      .appendingPathComponent("footer_actions.json")
+    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+    let base = file["base"] as! [String: Any]
+    let cases = file["cases"] as! [[String: Any]]
+    XCTAssertEqual(cases.count, 28)
+    for testCase in cases {
+      let name = testCase["name"] as! String
+      let facts = base.merging(testCase["facts"] as! [String: Any]) { $1 }
+      func fact(_ key: String) -> Bool { facts[key] as! Bool }
+      let expected = (testCase["expected"] as! [[String: Any]]).first {
+        ["regenerate", "retry"].contains($0["id"] as! String)
+      }
+      let offer = RegenerateOffer.choose(
+        readOnly: fact("readOnly"), voiceReply: fact("voiceReply"),
+        allowsRegenerate: fact("allowsRegenerate"), regenerateAvailable: fact("regenerateAvailable"),
+        chatStreaming: fact("chatStreaming"), rowStreaming: fact("rowStreaming"),
+        responseCompleted: fact("responseCompleted"),
+        isError: fact("hasError") || fact("textLooksLikeError"))
+      if let expected {
+        XCTAssertEqual(
+          offer,
+          .offered(enabled: expected["enabled"] as! Bool, retry: expected["id"] as! String == "retry"),
+          name)
+      } else {
+        XCTAssertEqual(offer, .hidden, name)
+      }
+    }
+  }
+
+  func testACodingAgentsAnswerIsNotRegenerated() {
+    XCTAssertTrue(RegenerateOffer.isTerminalAgentModelId("agent:box-1:codex:gpt-5"))
+    XCTAssertTrue(RegenerateOffer.isTerminalAgentModelId("agent:my%20box:claude:sonnet"))
+    XCTAssertFalse(RegenerateOffer.isTerminalAgentModelId("agent::codex:gpt"))
+    XCTAssertFalse(RegenerateOffer.isTerminalAgentModelId("agent:box::gpt"))
+    XCTAssertFalse(RegenerateOffer.isTerminalAgentModelId("agent:box:codex:"))
+    XCTAssertFalse(RegenerateOffer.isTerminalAgentModelId("agent:box%zz:codex:gpt"))
+    XCTAssertFalse(RegenerateOffer.isTerminalAgentModelId("tide-model"))
+    XCTAssertFalse(RegenerateOffer.allows(chatRegenerates: false, answerModel: "tide-model"))
+    XCTAssertTrue(RegenerateOffer.allows(chatRegenerates: true, answerModel: nil))
+  }
+
+  func testTheReadingPlaceIsTheFirstMessageWhoseTopShowsOrTheEnd() {
+    let rows = [
+      ReadingPlace.Row(id: "a1", top: -300, bottom: 40),
+      ReadingPlace.Row(id: "q2", top: 40, bottom: 90),
+      ReadingPlace.Row(id: "a2", top: 90, bottom: 900),
+    ]
+    XCTAssertEqual(ReadingPlace.choose(rows: rows, listTop: 0, listBottom: 700, atEnd: true), .end)
+    XCTAssertEqual(
+      ReadingPlace.choose(rows: rows, listTop: 0, listBottom: 700, atEnd: false),
+      .message(id: "q2", offset: 40), "not the long answer above it, cut at the top")
+    XCTAssertEqual(
+      ReadingPlace.choose(rows: [ReadingPlace.Row(id: "a2", top: -800, bottom: 1_600)], listTop: 0, listBottom: 700, atEnd: false),
+      .message(id: "a2", offset: -800), "inside one long answer")
+    XCTAssertNil(ReadingPlace.choose(rows: [], listTop: 0, listBottom: 700, atEnd: false))
   }
 }

@@ -1125,9 +1125,13 @@ class RpcSession {
       final sending = await models?.sending(r.chatId, temporary: r.temporary);
       // A turn that names no model runs with its own chat's (its pick, its
       // saved agent, else the account's default), never the account's
-      // selection of the moment, which may be another chat's agent.
-      final model =
-          r.model ?? await models?.modelFor(r.chatId, temporary: r.temporary);
+      // selection of the moment, which may be another chat's agent. The
+      // app's open chat is the exception: its model is the app composer's
+      // selection, which the turns service reads, and a model filled in
+      // here would read as a pick made by hand.
+      final model = r.openChat
+          ? r.model
+          : r.model ?? await models?.modelFor(r.chatId, temporary: r.temporary);
       final accepted = await _requireTurns().send(r.copyWith(model: model));
       if (sending != null) {
         models!.sent(sending, toChat: accepted.chatId, model: model);

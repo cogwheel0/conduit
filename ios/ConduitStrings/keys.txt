@@ -169,8 +169,8 @@ nativeChatPageFormula
 nativeChatPageDiagram
 nativeChatPageChangedFiles
 nativeChatPageSources
-nativeChatPageNewChatBody
 nativeChatPageLoadFailed
+nativeChatPageNotSent
 nativeChatPageOpensStandardPage
 done
 markdownDetailsGroupUnnamedTool
@@ -213,3 +213,18 @@ previousLabel
 file
 unableToLoadImage
 you
+
+# The native chat page's composer: its field, its buttons, Regenerate, why a
+# message did not go, and the new chat's empty state (Flutter's words for
+# each, in lib/features/chat/widgets/modern_chat_input.dart and
+# lib/features/chat/views/chat_page.dart).
+messageHintText
+send
+stopGenerating
+attachments
+dictation
+regenerate
+noModelsAvailable
+chatDataControlsResponseRunning
+finishDirectSetup
+libreChatTemporaryChatOff

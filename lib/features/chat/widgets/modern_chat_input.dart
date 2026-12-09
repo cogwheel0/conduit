@@ -126,6 +126,7 @@ import 'expanded_text_editor.dart';
 import 'chat_comparison_widgets.dart';
 import 'composer_prominent_button.dart';
 import '../../../shared/widgets/chat_action_button.dart' show NativeSymbolGlyph;
+import '../views/native_chat_page_link.dart';
 import 'composer_overflow_items.dart';
 import 'composer_overflow_menu.dart';
 import 'mention_text_controller.dart';
@@ -474,6 +475,11 @@ class ModernChatInput extends ConsumerStatefulWidget {
   /// events meant for another composer.
   final String? composerTextInsertionTargetId;
 
+  /// The native chat page over the chat page this composer is in: the two
+  /// share its draft, and the page's plus and microphone press this
+  /// composer's.
+  final NativeChatPageLink? nativePage;
+
   const ModernChatInput({
     super.key,
     required this.onSendMessage,
@@ -494,6 +500,7 @@ class ModernChatInput extends ConsumerStatefulWidget {
     this.onWebAttachment,
     this.onPastedAttachments,
     this.composerTextInsertionTargetId,
+    this.nativePage,
   });
 
   @visibleForTesting
@@ -765,6 +772,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     // Removed ref.listen here; it must be used from build in this Riverpod version
 
+    if (widget.nativePage case final page?) {
+      page.composer = _nativeComposer;
+      _controller.addListener(_tellNativePageDraft);
+    }
+
     // Listen for text and selection changes in the composer
     _observedText = _controller.text;
     _controller.addListener(_handleComposerChanged);
@@ -891,6 +903,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // Note: Avoid using ref in dispose as per Riverpod best practices
     // The focus state will be naturally cleared when the widget is disposed
 
+    if (widget.nativePage case final page?
+        when identical(page.composer, _nativeComposer)) {
+      page.composer = null;
+    }
+    _controller.removeListener(_tellNativePageDraft);
     unawaited(_draftBinding?.dispose());
     WidgetsBinding.instance.removeObserver(this);
     _draftSubscription?.close();
@@ -1031,6 +1048,69 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// rather than sent. Enter, the expanded editor's Send and the Queue action
   /// all follow it, so none of them starts a second turn mid-response.
   bool get _queuesInsteadOfSending => ref.read(chatDraftQueueOfferProvider);
+
+  late final _nativeComposer = _NativeComposer(this);
+
+  /// The chat the input's draft belongs to now, as the native page names
+  /// it (null: a new chat); unknown before the first bind.
+  ({String? chatId})? get _draftChat {
+    final bound = _draftBinding?.context;
+    if (bound == null) return null;
+    return (chatId: bound.chatId.isEmpty ? null : bound.chatId);
+  }
+
+  /// The native page shows the draft this input holds, whatever changed it.
+  /// Its own edits come back here as the same text, which changes nothing.
+  void _tellNativePageDraft() {
+    final chat = _draftChat;
+    if (chat == null) return;
+    widget.nativePage?.composerDraft(chat.chatId, _controller.text);
+  }
+
+  /// Text typed on the native page for [chatId]: taken as typed here, so
+  /// the draft is kept as this input keeps it.
+  bool _applyNativeDraft(String? chatId, String text) {
+    final chat = _draftChat;
+    if (!mounted || chat == null || chat.chatId != chatId) return false;
+    // Plain text would drop a picked model or skill; the page steps aside
+    // for such a draft, and an edit on its way meanwhile is not taken.
+    if (_controller.hasMentions) return false;
+    if (_controller.text != text) _controller.replacePlainText(text);
+    return true;
+  }
+
+  /// Runs [press] after the frame that shows this composer again: until
+  /// then it is under the native page's cover, unfocusable.
+  void _afterUncovered(void Function() press) {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => press())
+      ..scheduleFrame();
+  }
+
+  /// The plus, pressed for the native page once Flutter's page shows.
+  void _openAttachmentsForNativePage() => _afterUncovered(_openAttachmentsNow);
+
+  void _openAttachmentsNow() {
+    if (!mounted || _isDeactivated || !widget.enabled) return;
+    final l10n = AppLocalizations.of(context);
+    if (l10n == null) return;
+    final connections = _currentNativeConnections();
+    _builtNativeConnectionsOwner = connections.owner;
+    unawaited(
+      _handleOverflowButtonPressed(
+        _currentNativeKeyboardAttachmentActions(
+          l10n: l10n,
+          connections: connections,
+        ),
+      ),
+    );
+  }
+
+  /// The microphone, pressed for the native page once Flutter's page shows.
+  void _startDictationForNativePage() => _afterUncovered(() {
+    if (!mounted || _isDeactivated || _isRecording) return;
+    unawaited(_startVoice());
+  });
 
   /// Whether this composer sends to a Hermes Desktop Gateway.
   bool get _isDesktopHermesComposer =>
@@ -6368,4 +6448,24 @@ class _ContextSuggestionPlaceholder extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The composer as the native chat page reaches it.
+final class _NativeComposer implements NativeComposerPort {
+  _NativeComposer(this._input);
+
+  final _ModernChatInputState _input;
+
+  @override
+  bool applyDraft(String? chatId, String text) =>
+      _input._applyNativeDraft(chatId, text);
+
+  @override
+  void openAttachments() => _input._openAttachmentsForNativePage();
+
+  @override
+  void startDictation() => _input._startDictationForNativePage();
+
+  @override
+  bool get holdsMentions => _input._controller.hasMentions;
 }

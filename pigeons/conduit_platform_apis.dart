@@ -1532,8 +1532,9 @@ enum PlatformNativeDrawerHandOffOutcome {
 /// view in the window and keeps drawing; it recognises the opening drag
 /// (it alone knows which of its own views own a sideways drag) and streams
 /// it here, and the drawer finishes or cancels the movement on release.
-/// Builds without native screens and Android answer `false` to `open` and
-/// `dragStarted` and ignore the rest.
+/// Builds without native screens answer `false` to `open` and `dragStarted`
+/// and ignore the rest. Android registers no handler: every call fails with
+/// a channel error, which Flutter takes as `false`.
 @HostApi()
 abstract class NativeDrawerHostApi {
   /// Slides the drawer in. False when it cannot show now: this build has
@@ -1617,6 +1618,11 @@ class PlatformNativeChatPageState {
     this.languageTag,
     required this.pageColor,
     required this.pageTextColor,
+    required this.draft,
+    this.draftChatId,
+    required this.draftRevision,
+    required this.sendOnEnter,
+    required this.regenerates,
   });
 
   /// The app's open chat, as the protocol's `chats.list` names it; null on
@@ -1656,6 +1662,22 @@ class PlatformNativeChatPageState {
   /// The page's and its text's colours (ARGB).
   int pageColor;
   int pageTextColor;
+
+  /// What Flutter's composer holds for [draftChatId] (null: a new chat), the
+  /// draft both composers share; Flutter's composer keeps it.
+  String draft;
+  String? draftChatId;
+
+  /// The last of the page's own draft edits ([PlatformNativeChatPageHandOff]
+  /// `draft`, by its `revision`) Flutter has taken: the page shows [draft]
+  /// only once Flutter has every edit it made.
+  int draftRevision;
+
+  /// Return on a hardware keyboard sends (the app's setting).
+  bool sendOnEnter;
+
+  /// Answers in this chat can be regenerated: not a coding agent's chat.
+  bool regenerates;
 }
 
 /// What the native chat page asks Flutter to do.
@@ -1677,21 +1699,53 @@ enum PlatformNativeChatPageHandOffKind {
 
   /// Show Flutter's chat page for the same chat until the next chat opens.
   stepAside,
+
+  /// The page's composer now holds `text` for the chat `chatId` (null: a
+  /// new chat); `revision` counts the page's edits.
+  draft,
+
+  /// Step aside, then open the composer's attach menu, as its plus does.
+  attach,
+
+  /// Step aside, then start dictation, as the composer's microphone does.
+  dictate,
 }
 
 class PlatformNativeChatPageHandOff {
-  PlatformNativeChatPageHandOff({required this.kind, this.index, this.revision});
+  PlatformNativeChatPageHandOff({
+    required this.kind,
+    this.index,
+    this.revision,
+    this.text,
+    this.chatId,
+    this.anchorMessageId,
+    this.anchorOffset,
+    this.anchorAtEnd,
+  });
 
   PlatformNativeChatPageHandOffKind kind;
   int? index;
   int? revision;
+  String? text;
+  String? chatId;
+
+  /// Where the person was reading when the page stepped aside, for Flutter's
+  /// page to open the chat there: the top message on screen and how far its
+  /// top stands below the list's top (negative: above). Null at the end.
+  String? anchorMessageId;
+  double? anchorOffset;
+
+  /// The person was at the latest message: Flutter's page opens there too,
+  /// wherever its own list was left.
+  bool? anchorAtEnd;
 }
 
 /// The native chat page, iOS only: a page that owns the screen over the live
 /// Flutter view and shows the app's open chat. Flutter keeps its view in the
 /// window and keeps drawing (a plain page while this one is up). Builds
-/// without native screens and Android answer `false` to `show` and ignore
-/// the rest.
+/// without native screens answer `false` to `show` and ignore the rest.
+/// Android registers no handler: every call fails with a channel error,
+/// which Flutter takes as `false`.
 @HostApi()
 abstract class NativeChatPageHostApi {
   /// Presents the page, or keeps it presented and shows [state]. True when

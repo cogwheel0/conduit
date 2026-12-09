@@ -41,6 +41,9 @@ class MentionTextEditingController extends TextEditingController {
     _mentions.add(start, end, idType: idType, id: id, label: label, kind: kind);
   }
 
+  /// Whether any mention is tracked.
+  bool get hasMentions => !_mentions.isEmpty;
+
   /// Removes all tracked mentions.
   void clearMentions() => _mentions.clear();
 

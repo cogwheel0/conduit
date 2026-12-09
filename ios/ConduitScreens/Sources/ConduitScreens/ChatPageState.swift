@@ -40,13 +40,24 @@ public struct ChatPageFacts: Equatable, Sendable {
   /// ARGB.
   public var pageColor: UInt32
   public var pageTextColor: UInt32
+  /// What Flutter's composer holds for `draftChatId` (nil: a new chat),
+  /// and the last of the page's own edits it has taken (`SharedDraft`).
+  public var draft: String
+  public var draftChatId: String?
+  public var draftRevision: Int
+  /// Return on a hardware keyboard sends.
+  public var sendOnEnter: Bool
+  /// Answers can be regenerated: not a coding agent's chat.
+  public var regenerates: Bool
 
   public init(
     chatId: String? = nil, title: String? = nil, model: String = "", showsModel: Bool = true,
     readOnly: Bool = false, temporary: Bool = false, hermes: Bool = false,
     answering: Bool = false, moreItems: [MoreItem] = [], moreRevision: Int = 0,
     rightToLeft: Bool = false, languageTag: String? = nil,
-    pageColor: UInt32 = 0xFFFF_FFFF, pageTextColor: UInt32 = 0xFF00_0000
+    pageColor: UInt32 = 0xFFFF_FFFF, pageTextColor: UInt32 = 0xFF00_0000,
+    draft: String = "", draftChatId: String? = nil, draftRevision: Int = 0,
+    sendOnEnter: Bool = false, regenerates: Bool = true
   ) {
     self.chatId = chatId
     self.title = title
@@ -62,6 +73,23 @@ public struct ChatPageFacts: Equatable, Sendable {
     self.languageTag = languageTag
     self.pageColor = pageColor
     self.pageTextColor = pageTextColor
+    self.draft = draft
+    self.draftChatId = draftChatId
+    self.draftRevision = draftRevision
+    self.sendOnEnter = sendOnEnter
+    self.regenerates = regenerates
+  }
+}
+
+extension ChatPageFacts {
+  /// The facts with the shared draft left out: what the bar and the list
+  /// show.
+  var withoutDraft: ChatPageFacts {
+    var facts = self
+    facts.draft = ""
+    facts.draftChatId = nil
+    facts.draftRevision = 0
+    return facts
   }
 }
 
@@ -125,7 +153,8 @@ public struct ChatPageContent: Equatable, Sendable {
 public enum TranscriptOverlay: Equatable, Sendable {
   case none
   case loading
-  /// A new chat, or a chat with nothing in it: write in the standard page.
+  /// A new chat, or a chat with nothing in it: the empty state over the
+  /// composer.
   case newChat
   /// The chat could not be read: Retry, or the standard page.
   case failed
@@ -137,7 +166,8 @@ public enum TranscriptOverlay: Equatable, Sendable {
     // rows can arrive before the first read, which may then fail.
     switch status {
     case .starting, .loading: landed ? .none : .loading
-    case .newChat: .newChat
+    // A question sent from the page shows before the chat it makes is read.
+    case .newChat: hasRows ? .none : .newChat
     case .failed: landed ? .none : .failed
     case .ready: hasRows || olderRemain ? .none : .newChat
     }

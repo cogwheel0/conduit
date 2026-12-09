@@ -509,6 +509,8 @@
   /// same layout pass that grew the content, before Core Animation commits.
   final class TranscriptCollectionView: UICollectionView {
     var keepsBottom: () -> Bool = { false }
+    /// After each layout pass, before the end is kept.
+    var onLayout: (() -> Void)?
 
     var bottomOffset: CGFloat {
       max(
@@ -518,6 +520,7 @@
 
     override func layoutSubviews() {
       super.layoutSubviews()
+      onLayout?()
       guard keepsBottom(), !isTracking, !isDecelerating else { return }
       let y = bottomOffset
       if abs(contentOffset.y - y) > 0.5 { contentOffset.y = y }
@@ -606,7 +609,7 @@
         install(Self.label("[Copy · Regenerate · versions: not in M1]", .caption1, .tertiaryLabel))
       case .block(let block, _), .blockBody(let block):
         install(Self.label("[\(block.kind.rawValue) (not drawn in M1)]", .caption1, .tertiaryLabel))
-      case .questionFiles, .held, .aside, .thinking, .followUps:
+      case .questionFiles, .held, .notSent, .aside, .thinking, .followUps:
         install(Self.label("[not drawn in M1]", .caption1, .tertiaryLabel))
       }
       contentView.directionalLayoutMargins = NSDirectionalEdgeInsets(
@@ -912,6 +915,10 @@
           return attributes
         }
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
+        // One line: a title that may wrap keeps the narrowest width it was
+        // ever laid out at, and a box reused for another answer showed one
+        // letter of it.
+        configuration.titleLineBreakMode = .byTruncatingTail
         button.configuration = configuration
         button.setContentHuggingPriority(.required, for: .horizontal)
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -959,7 +966,10 @@
       if body.text != text { body.text = text }
       self.onAside = onAside
       asideButton.isHidden = aside == nil
-      asideButton.configuration?.title = aside
+      if asideButton.configuration?.title != aside {
+        asideButton.configuration?.title = aside
+        asideButton.invalidateIntrinsicContentSize()
+      }
       copyButton.isHidden = copy == nil
       copied = false
       copyButton.configuration?.image = UIImage(systemName: "doc.on.doc")

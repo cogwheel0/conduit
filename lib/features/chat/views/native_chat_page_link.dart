@@ -41,6 +41,21 @@ class NativeChatPageLink {
 
   bool get _owns => identical(_page.handOffs, _handOffs);
 
+  /// Flutter's chat composer under the page, while it is built.
+  NativeComposerPort? composer;
+
+  /// What Flutter's composer holds now, for the chat [chatId] (null: a new
+  /// chat), changed by anything but the page.
+  ///
+  /// A draft with a model or a skill picked into it is the standard
+  /// composer's: the page mirrors text only, and an edit or a send from it
+  /// would lose what was picked.
+  void composerDraft(String? chatId, String text) {
+    if (!_owns) return;
+    _page.composerDraft(chatId, text);
+    if (composer?.holdsMentions ?? false) _page.flutterPageNeeded();
+  }
+
   /// Whether Flutter's page draws a plain page under the native one.
   bool get covered => _owns && _page.covering.value;
 
@@ -121,6 +136,11 @@ class NativeChatPageLink {
         languageTag: facts.languageTag,
         pageColor: facts.pageColor,
         pageTextColor: facts.pageTextColor,
+        // The draft is the composer's; the page merges it in.
+        draft: '',
+        draftRevision: 0,
+        sendOnEnter: facts.sendOnEnter,
+        regenerates: facts.regenerates,
       ),
     );
   }
@@ -156,6 +176,8 @@ final class NativeChatFacts {
     required this.languageTag,
     required this.pageColor,
     required this.pageTextColor,
+    required this.sendOnEnter,
+    required this.regenerates,
   });
 
   final String? chatId;
@@ -170,6 +192,31 @@ final class NativeChatFacts {
   final String? languageTag;
   final int pageColor;
   final int pageTextColor;
+
+  /// Return on a hardware keyboard sends.
+  final bool sendOnEnter;
+
+  /// Answers in the chat can be regenerated (not a coding agent's chat).
+  final bool regenerates;
+}
+
+/// Flutter's chat composer as the native chat page reaches it: the draft
+/// the two share, and the buttons the page's own hand over to.
+abstract interface class NativeComposerPort {
+  /// Puts [text], typed on the native page for the chat [chatId] (null: a
+  /// new chat), in the composer, as if typed there; false when the composer
+  /// holds another chat's draft by now.
+  bool applyDraft(String? chatId, String text);
+
+  /// Opens the attach menu, as the composer's plus does.
+  void openAttachments();
+
+  /// Starts dictation, as the composer's microphone does.
+  void startDictation();
+
+  /// Whether the draft has a model or a skill picked into it (`@`, `$`):
+  /// more than its text, which is all the page mirrors.
+  bool get holdsMentions;
 }
 
 /// Flutter's chat page under the native one: a plain page of [color] while

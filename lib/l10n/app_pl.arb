@@ -10022,8 +10022,8 @@
       }
     }
   },
-  "nativeChatPageNewChatBody": "Aby napisać wiadomość, otwórz zwykłą stronę czatu.",
   "nativeChatPageLoadFailed": "Nie udało się wczytać tego czatu.",
+  "nativeChatPageNotSent": "Nie wysłano",
   "nativeChatPageOpensStandardPage": "Otwiera zwykłą stronę czatu.",
   "chatListSectionExpanded": "Rozwinięte",
   "chatListSectionCollapsed": "Zwinięte",

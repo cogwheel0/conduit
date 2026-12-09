@@ -364,6 +364,13 @@ enum PlatformNativeChatPageHandOffKind: Int, CaseIterable {
   case moreItem = 5
   /// Show Flutter's chat page for the same chat until the next chat opens.
   case stepAside = 6
+  /// The page's composer now holds `text` for the chat `chatId` (null: a
+  /// new chat); `revision` counts the page's edits.
+  case draft = 7
+  /// Step aside, then open the composer's attach menu, as its plus does.
+  case attach = 8
+  /// Step aside, then start dictation, as the composer's microphone does.
+  case dictate = 9
 }
 
 /// How a system-browser sign-in ended.
@@ -4388,6 +4395,18 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
   /// The page's and its text's colours (ARGB).
   var pageColor: Int64
   var pageTextColor: Int64
+  /// What Flutter's composer holds for [draftChatId] (null: a new chat), the
+  /// draft both composers share; Flutter's composer keeps it.
+  var draft: String
+  var draftChatId: String? = nil
+  /// The last of the page's own draft edits ([PlatformNativeChatPageHandOff]
+  /// `draft`, by its `revision`) Flutter has taken: the page shows [draft]
+  /// only once Flutter has every edit it made.
+  var draftRevision: Int64
+  /// Return on a hardware keyboard sends (the app's setting).
+  var sendOnEnter: Bool
+  /// Answers in this chat can be regenerated: not a coding agent's chat.
+  var regenerates: Bool
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -4406,6 +4425,11 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
     let languageTag: String? = nilOrValue(pigeonVar_list[11])
     let pageColor = pigeonVar_list[12] as! Int64
     let pageTextColor = pigeonVar_list[13] as! Int64
+    let draft = pigeonVar_list[14] as! String
+    let draftChatId: String? = nilOrValue(pigeonVar_list[15])
+    let draftRevision = pigeonVar_list[16] as! Int64
+    let sendOnEnter = pigeonVar_list[17] as! Bool
+    let regenerates = pigeonVar_list[18] as! Bool
 
     return PlatformNativeChatPageState(
       chatId: chatId,
@@ -4421,7 +4445,12 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
       rightToLeft: rightToLeft,
       languageTag: languageTag,
       pageColor: pageColor,
-      pageTextColor: pageTextColor
+      pageTextColor: pageTextColor,
+      draft: draft,
+      draftChatId: draftChatId,
+      draftRevision: draftRevision,
+      sendOnEnter: sendOnEnter,
+      regenerates: regenerates
     )
   }
   func toList() -> [Any?] {
@@ -4440,13 +4469,18 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
       languageTag,
       pageColor,
       pageTextColor,
+      draft,
+      draftChatId,
+      draftRevision,
+      sendOnEnter,
+      regenerates,
     ]
   }
   static func == (lhs: PlatformNativeChatPageState, rhs: PlatformNativeChatPageState) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.model, rhs.model) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showsModel, rhs.showsModel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readOnly, rhs.readOnly) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.temporary, rhs.temporary) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.hermes, rhs.hermes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.answering, rhs.answering) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.moreItems, rhs.moreItems) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.moreRevision, rhs.moreRevision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.rightToLeft, rhs.rightToLeft) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.languageTag, rhs.languageTag) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageColor, rhs.pageColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageTextColor, rhs.pageTextColor)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.model, rhs.model) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showsModel, rhs.showsModel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readOnly, rhs.readOnly) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.temporary, rhs.temporary) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.hermes, rhs.hermes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.answering, rhs.answering) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.moreItems, rhs.moreItems) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.moreRevision, rhs.moreRevision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.rightToLeft, rhs.rightToLeft) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.languageTag, rhs.languageTag) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageColor, rhs.pageColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageTextColor, rhs.pageTextColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draft, rhs.draft) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftChatId, rhs.draftChatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftRevision, rhs.draftRevision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sendOnEnter, rhs.sendOnEnter) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.regenerates, rhs.regenerates)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -4465,10 +4499,15 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: languageTag, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: pageColor, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: pageTextColor, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: draft, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: draftChatId, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: draftRevision, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: sendOnEnter, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: regenerates, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeChatPageState(chatId: \(String(describing: chatId)), title: \(String(describing: title)), model: \(String(describing: model)), showsModel: \(String(describing: showsModel)), readOnly: \(String(describing: readOnly)), temporary: \(String(describing: temporary)), hermes: \(String(describing: hermes)), answering: \(String(describing: answering)), moreItems: \(String(describing: moreItems)), moreRevision: \(String(describing: moreRevision)), rightToLeft: \(String(describing: rightToLeft)), languageTag: \(String(describing: languageTag)), pageColor: \(String(describing: pageColor)), pageTextColor: \(String(describing: pageTextColor)))"
+    return "PlatformNativeChatPageState(chatId: \(String(describing: chatId)), title: \(String(describing: title)), model: \(String(describing: model)), showsModel: \(String(describing: showsModel)), readOnly: \(String(describing: readOnly)), temporary: \(String(describing: temporary)), hermes: \(String(describing: hermes)), answering: \(String(describing: answering)), moreItems: \(String(describing: moreItems)), moreRevision: \(String(describing: moreRevision)), rightToLeft: \(String(describing: rightToLeft)), languageTag: \(String(describing: languageTag)), pageColor: \(String(describing: pageColor)), pageTextColor: \(String(describing: pageTextColor)), draft: \(String(describing: draft)), draftChatId: \(String(describing: draftChatId)), draftRevision: \(String(describing: draftRevision)), sendOnEnter: \(String(describing: sendOnEnter)), regenerates: \(String(describing: regenerates)))"
   }
 }
 
@@ -4477,6 +4516,16 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
   var kind: PlatformNativeChatPageHandOffKind
   var index: Int64? = nil
   var revision: Int64? = nil
+  var text: String? = nil
+  var chatId: String? = nil
+  /// Where the person was reading when the page stepped aside, for Flutter's
+  /// page to open the chat there: the top message on screen and how far its
+  /// top stands below the list's top (negative: above). Null at the end.
+  var anchorMessageId: String? = nil
+  var anchorOffset: Double? = nil
+  /// The person was at the latest message: Flutter's page opens there too,
+  /// wherever its own list was left.
+  var anchorAtEnd: Bool? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -4484,11 +4533,21 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
     let kind = pigeonVar_list[0] as! PlatformNativeChatPageHandOffKind
     let index: Int64? = nilOrValue(pigeonVar_list[1])
     let revision: Int64? = nilOrValue(pigeonVar_list[2])
+    let text: String? = nilOrValue(pigeonVar_list[3])
+    let chatId: String? = nilOrValue(pigeonVar_list[4])
+    let anchorMessageId: String? = nilOrValue(pigeonVar_list[5])
+    let anchorOffset: Double? = nilOrValue(pigeonVar_list[6])
+    let anchorAtEnd: Bool? = nilOrValue(pigeonVar_list[7])
 
     return PlatformNativeChatPageHandOff(
       kind: kind,
       index: index,
-      revision: revision
+      revision: revision,
+      text: text,
+      chatId: chatId,
+      anchorMessageId: anchorMessageId,
+      anchorOffset: anchorOffset,
+      anchorAtEnd: anchorAtEnd
     )
   }
   func toList() -> [Any?] {
@@ -4496,13 +4555,18 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
       kind,
       index,
       revision,
+      text,
+      chatId,
+      anchorMessageId,
+      anchorOffset,
+      anchorAtEnd,
     ]
   }
   static func == (lhs: PlatformNativeChatPageHandOff, rhs: PlatformNativeChatPageHandOff) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.kind, rhs.kind) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.index, rhs.index) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.revision, rhs.revision)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.kind, rhs.kind) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.index, rhs.index) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.revision, rhs.revision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.text, rhs.text) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorMessageId, rhs.anchorMessageId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorOffset, rhs.anchorOffset) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorAtEnd, rhs.anchorAtEnd)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -4510,10 +4574,15 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: kind, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: index, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: revision, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: text, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: chatId, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: anchorMessageId, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: anchorOffset, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: anchorAtEnd, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeChatPageHandOff(kind: \(String(describing: kind)), index: \(String(describing: index)), revision: \(String(describing: revision)))"
+    return "PlatformNativeChatPageHandOff(kind: \(String(describing: kind)), index: \(String(describing: index)), revision: \(String(describing: revision)), text: \(String(describing: text)), chatId: \(String(describing: chatId)), anchorMessageId: \(String(describing: anchorMessageId)), anchorOffset: \(String(describing: anchorOffset)), anchorAtEnd: \(String(describing: anchorAtEnd)))"
   }
 }
 
@@ -6350,8 +6419,9 @@ class NativeScreenFlutterApi: NativeScreenFlutterApiProtocol {
 /// view in the window and keeps drawing; it recognises the opening drag
 /// (it alone knows which of its own views own a sideways drag) and streams
 /// it here, and the drawer finishes or cancels the movement on release.
-/// Builds without native screens and Android answer `false` to `open` and
-/// `dragStarted` and ignore the rest.
+/// Builds without native screens answer `false` to `open` and `dragStarted`
+/// and ignore the rest. Android registers no handler: every call fails with
+/// a channel error, which Flutter takes as `false`.
 ///
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol NativeDrawerHostApi {
@@ -6595,8 +6665,9 @@ class NativeDrawerFlutterApi: NativeDrawerFlutterApiProtocol {
 /// The native chat page, iOS only: a page that owns the screen over the live
 /// Flutter view and shows the app's open chat. Flutter keeps its view in the
 /// window and keeps drawing (a plain page while this one is up). Builds
-/// without native screens and Android answer `false` to `show` and ignore
-/// the rest.
+/// without native screens answer `false` to `show` and ignore the rest.
+/// Android registers no handler: every call fails with a channel error,
+/// which Flutter takes as `false`.
 ///
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol NativeChatPageHostApi {

@@ -4574,9 +4574,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   /// Whether this page holds something the native chat page over it cannot
-  /// show: a prompt or approval the composer shows, or files or context in
-  /// its tray (from a share or an intent).
+  /// show: a prompt or approval the composer shows, files or context in
+  /// its tray (from a share or an intent), or a draft with a model or a
+  /// skill picked into it.
   bool _nativePageNeedsFlutter(WidgetRef watchRef) {
+    if (_nativePage?.composer?.holdsMentions ?? false) return true;
     if (watchRef.watch(attachedFilesProvider.select((f) => f.isNotEmpty)) ||
         watchRef.watch(
           contextAttachmentsProvider.select((a) => a.isNotEmpty),
@@ -4810,6 +4812,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         _handleImageAttachment(fromCamera: true),
                     onWebAttachment: _promptAttachWebpage,
                     onPastedAttachments: _handlePastedAttachments,
+                    nativePage: _nativePage,
                   );
                 },
               ),
@@ -5122,6 +5125,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       languageTag: Localizations.maybeLocaleOf(context)?.toLanguageTag(),
       pageColor: theme.surfaceBackground.toARGB32(),
       pageTextColor: theme.textPrimary.toARGB32(),
+      sendOnEnter: ref.watch(appSettingsProvider.select((s) => s.sendOnEnter)),
+      regenerates: !ref.watch(activeChatUsesTerminalAgentProvider),
     );
   }
 
@@ -5150,7 +5155,42 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if (mounted) openAppSettings(ref);
         },
         runMoreItem: link.runMoreItem,
+        applyDraft: (chatId, text) =>
+            link.composer?.applyDraft(chatId, text) ?? false,
+        openAttachments: () => link.composer?.openAttachments(),
+        startDictation: () => link.composer?.startDictation(),
+        keepReadingPosition: _keepNativeReadingPosition,
       );
+
+  /// The native page steps aside while the person reads [messageId]: the
+  /// transcript, built again as the page goes, opens there. With no
+  /// [messageId] the person was at the latest message, and it opens there,
+  /// wherever this page's own list was left.
+  void _keepNativeReadingPosition(String? messageId, double offset) {
+    if (!mounted) return;
+    // The native page had the scroll: a pin this page set before it came is
+    // over, and would otherwise keep the list from following.
+    _clearPinToTopAnchor(
+      nextMode: messageId == null
+          ? _ChatTimelineScrollMode.followingLatest
+          : _ChatTimelineScrollMode.freeScrolling,
+    );
+    if (messageId == null) {
+      _bottomAnchorController.resetForDetachedScroll();
+      _timelineScrollMode = _ChatTimelineScrollMode.followingLatest;
+      _initialScrollAnchor = null;
+      if (_lastConversationId case final id?) _savedScrollAnchors.remove(id);
+      return;
+    }
+    final anchor = ChatScrollAnchor(
+      messageId: messageId,
+      offsetWithinMessage: offset,
+    );
+    _bottomAnchorController.detachByUser();
+    _timelineScrollMode = _ChatTimelineScrollMode.freeScrolling;
+    _initialScrollAnchor = anchor;
+    if (_lastConversationId case final id?) _savedScrollAnchors[id] = anchor;
+  }
 
   void _toggleResponsiveDrawer(BuildContext context) {
     final layout = SidebarDrawerControllerScope.maybeOf(context);
