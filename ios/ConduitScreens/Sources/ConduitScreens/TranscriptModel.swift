@@ -408,10 +408,10 @@ public final class TranscriptModel {
 
   /// What a message's Copy, Share and Read aloud name: a question, the
   /// version shown in an answer's place, or a response's answers in order.
-  /// Nil for a row with nothing stored to name (a question on its way).
+  /// Nil for a row the app's transcript does not hold by its id (a
+  /// question on its way): an answer just finished is the app's already.
   public func messageRef(of rowId: String) -> MessageCopyRef? {
-    guard let chatId, let row = rows.first(where: { $0.id == rowId }), stored.contains(where: { $0.id == rowId })
-    else { return nil }
+    guard let chatId, let row = rows.first(where: { $0.id == rowId }), !Self.isSent(rowId) else { return nil }
     if row.kind == .question { return MessageCopyRef(chatId: chatId, messageIds: [rowId]) }
     if let version = row.version { return MessageCopyRef(chatId: chatId, messageIds: [rowId], version: version) }
     return MessageCopyRef(chatId: chatId, messageIds: row.group.isEmpty ? [rowId] : row.group)
@@ -424,16 +424,19 @@ public final class TranscriptModel {
     guard let ref = messageRef(of: rowId) else {
       // A question still on its way: its words as typed.
       if let row = rows.first(where: { $0.id == rowId }), row.kind == .question { return row.text }
-      throw RpcError(code: .notFound, debugMessage: "no stored message under that id")
+      throw RpcError(code: .notFound, debugMessage: "no message under that id")
     }
     return try await client.call(Methods.MessagesCopyText.self, ref).text
   }
 
+  /// A question sent from this page before the app's transcript names it.
+  static func isSent(_ rowId: String) -> Bool { rowId.hasPrefix("sent/") }
+
   /// What Delete on the row `rowId` takes: a question with its answers, a
   /// response whole, whichever version shows.
   private func deleteRef(_ rowId: String, dryRun: Bool) throws -> DeleteMessages {
-    guard let chatId, let row = rows.first(where: { $0.id == rowId }), stored.contains(where: { $0.id == rowId })
-    else { throw RpcError(code: .notFound, debugMessage: "no stored message under that id") }
+    guard let chatId, let row = rows.first(where: { $0.id == rowId }), !Self.isSent(rowId)
+    else { throw RpcError(code: .notFound, debugMessage: "no message under that id") }
     let ids = row.kind == .answer && !row.group.isEmpty ? row.group : [rowId]
     return DeleteMessages(chatId: chatId, messageIds: ids, dryRun: dryRun)
   }
@@ -1194,7 +1197,7 @@ public final class TranscriptModel {
             responseCompleted: row.finished, uiStreaming: !row.finished, rowStreaming: row.live,
             chatStreaming: chatStreaming, readOnly: readOnly,
             allowsRegenerate: RegenerateOffer.allows(chatRegenerates: regenerates, answerModel: model),
-            deleteAvailable: messageFacts.deletes && storedIds.contains(row.id),
+            deleteAvailable: messageFacts.deletes,
             hasError: row.parts.contains { if case .block(let b) = $0 { b.kind == .error } else { false } },
             hasText: !row.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             textLooksLikeError: TranscriptRules.contentLooksLikeError(row.text),
