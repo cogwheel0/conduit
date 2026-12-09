@@ -1327,6 +1327,25 @@ pub fn collapse(rows: Vec<SidebarItem>, collapsed: impl Fn(&Section) -> bool) ->
         .collect()
 }
 
+/// The section (Pinned, or a dated one) whose heading chat `chat_id`'s row
+/// comes under in `rows`, the chats as built, before closed sections are
+/// left out. `None` for a chat with no row there, or one under no heading
+/// (an archived one).
+pub fn section_of(rows: &[SidebarItem], chat_id: &str) -> Option<Section> {
+    let mut section = None;
+    for item in rows {
+        match item {
+            SidebarItem::Header(s) => section = Some(*s),
+            SidebarItem::LoadMore
+            | SidebarItem::LoadMoreArchived
+            | SidebarItem::Archived { .. } => section = None,
+            SidebarItem::Chat { chat, .. } if chat.id == chat_id => return section,
+            _ => {}
+        }
+    }
+    None
+}
+
 /// How a row dates its chat after the title, as the phone (and Mail) dates
 /// a message: the time for today, "Yesterday", the weekday within the last
 /// week, else the date.

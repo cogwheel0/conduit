@@ -95,7 +95,7 @@ use super::sidebar_model::{
     AreaHint, AreaLists, AreaRow, ChatParts, DateBucket, HermesGroup, Hint, History, ListGroup,
     Section, SidebarItem, TerminalRow, TopRow, area_rows, beside_new_folder, build_sidebar,
     collapse, compose, flatten, folder_path_to, folder_rows, histories, history_areas, list_areas,
-    model_rows, parse_snippet, shown_history, terminal_row, top_rows, with_new_folder,
+    model_rows, parse_snippet, section_of, shown_history, terminal_row, top_rows, with_new_folder,
     workspace_target,
 };
 use crate::actions::{DeleteChat, FocusComposer, NewChat, OpenSettings, ToggleSidebar};
@@ -1637,6 +1637,23 @@ impl SidebarView {
             None => self.pending_reveal = Some(chat_id),
         }
         cx.notify();
+    }
+
+    /// Opens the section (Pinned, or a dated one) whose heading
+    /// `chat_id`'s row comes under, if it is closed: with [`Self::reveal`],
+    /// everything that can hide a listed chat's row.
+    fn open_section_of(&mut self, chat_id: &str, cx: &mut Context<Self>) {
+        let (_, chats) = build_rows(
+            self.stores.chat_list.read(cx),
+            self.has_server(cx),
+            self.shown_history(cx),
+            &Local::now(),
+        );
+        if let Some(section) = section_of(&chats, chat_id) {
+            self.stores
+                .sections
+                .update(cx, |s, cx| s.set_collapsed(&section.key(), false, cx));
+        }
     }
 
     fn render_rows(
@@ -4438,11 +4455,18 @@ impl SidebarView {
                 // sees: a search that did not find it is left, and its
                 // section and the folders around it open.
                 self.rebuild_if_needed(cx);
-                if !self.rows.iter().any(|r| r.chat_id() == Some(id.as_str())) {
+                let listed = |s: &Self| s.rows.iter().any(|r| r.chat_id() == Some(id.as_str()));
+                if !listed(self) {
                     self.end_search(window, cx);
                     self.reveal(id.clone(), cx);
+                    self.open_section_of(&id, cx);
+                    self.rebuild_if_needed(cx);
                 }
-                self.selecting = Some(BTreeSet::from([id]));
+                // No row even so (archived with Archived closed, or not
+                // in the pages read yet): the checkboxes with nothing
+                // chosen, never a choice with no row.
+                let chosen = listed(self).then_some(id);
+                self.selecting = Some(chosen.into_iter().collect());
                 self.checkboxes = true;
                 cx.notify();
             }
@@ -4523,6 +4547,7 @@ impl SidebarView {
         // around it. Otherwise its section and the folders around it open.
         if !listed(self) {
             self.reveal(chat_id.to_string(), cx);
+            self.open_section_of(chat_id, cx);
             self.rebuild_if_needed(cx);
             self.pending_reveal = None;
         }
@@ -6560,9 +6585,12 @@ mod selection_tests {
 
     #[gpui_kit::test]
     fn a_checkbox_selection_never_falls_through_to_the_open_chat(cx: &mut TestAppContext) {
-        let (stores, view, vcx) = bench(cx);
+        // Listed chats: a choice is of a chat with a row.
+        let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
         // Chat A open; "Select Chats…" on B.
         stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
         view.update_in(vcx, |s, window, cx| {
             s.run("chat-b", ChatCommand::Select, window, cx)
         });
@@ -7340,6 +7368,64 @@ mod selection_tests {
             assert_eq!(s.shown_history(cx), Some(History::Chats));
             assert!(!s.area_collapsed(Area::Chats, cx));
             assert_eq!(s.selecting, Some(BTreeSet::from(["c4".to_string()])));
+        });
+    }
+
+    /// Select Chats… and Rename on the open chat while its dated section
+    /// is closed: the section opens, so the checkbox or the name field has
+    /// a row.
+    #[gpui_kit::test]
+    fn select_and_rename_open_the_closed_dated_section(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = two_histories(cx);
+        stores.navigation.update(vcx, |n, cx| n.open("c4", cx));
+        vcx.run_until_parked();
+        let today = Section::Date(DateBucket::Today).key();
+        let close = |vcx: &mut VisualTestContext| {
+            stores
+                .sections
+                .update(vcx, |s, cx| s.set_collapsed(&today, true, cx));
+            let rows = drawn(&view, vcx);
+            assert!(
+                !rows.iter().any(|r| r.contains("\"c4\"")),
+                "Today is closed: {rows:?}"
+            );
+        };
+        let listed = |rows: &[String]| {
+            rows.iter()
+                .any(|r| r.starts_with("Chat") && r.contains("\"c4\""))
+        };
+        close(vcx);
+        view.update_in(vcx, |s, window, cx| {
+            s.run("c4", ChatCommand::Select, window, cx)
+        });
+        let rows = drawn(&view, vcx);
+        assert!(listed(&rows), "{rows:?}");
+        view.read_with(vcx, |s, _| {
+            assert_eq!(s.selecting, Some(BTreeSet::from(["c4".to_string()])));
+        });
+        view.update(vcx, |s, cx| s.end_selection(cx));
+        close(vcx);
+        view.update_in(vcx, |s, window, cx| s.start_rename("c4", window, cx));
+        let rows = drawn(&view, vcx);
+        assert!(listed(&rows), "{rows:?}");
+        view.read_with(vcx, |s, _| {
+            assert_eq!(s.name_target(), Some(&NameTarget::Chat("c4".into())));
+        });
+    }
+
+    /// Select Chats… on an open chat that has no row to show (not in the
+    /// list): the checkboxes come up with nothing chosen, never a choice
+    /// nobody sees for Delete… to act on.
+    #[gpui_kit::test]
+    fn select_chats_chooses_nothing_for_a_chat_with_no_row(cx: &mut TestAppContext) {
+        let (_stores, view, vcx) = two_histories(cx);
+        view.update_in(vcx, |s, window, cx| {
+            s.run("not-listed", ChatCommand::Select, window, cx)
+        });
+        drawn(&view, vcx);
+        view.read_with(vcx, |s, _| {
+            assert_eq!(s.selecting, Some(BTreeSet::new()));
+            assert!(s.checkboxes);
         });
     }
 
