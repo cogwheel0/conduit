@@ -236,9 +236,17 @@ void main() {
           url: 'https://homelab.tail1234.ts.net',
           routing: ServerTailscaleRouting.never,
         ),
+        (
+          url: 'http://[fd7a:115c:a1e0::20]',
+          routing: ServerTailscaleRouting.never,
+        ),
       ]);
       check(
         router.peerRoute(Uri.parse('https://homelab.tail1234.ts.net/a.png')),
+      ).isNull();
+      // Saved as Direct only under another spelling of the same address.
+      check(
+        router.peerRoute(Uri.parse('http://[fd7a:115c:a1e0:0::20]/a.png')),
       ).isNull();
     });
 

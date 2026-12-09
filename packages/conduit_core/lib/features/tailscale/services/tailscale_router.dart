@@ -462,7 +462,7 @@ String _originKey(Uri uri) {
     'wss' => 'https',
     _ => scheme,
   };
-  final host = _normalizeHost(uri.host);
+  final host = _canonicalHost(_normalizeHost(uri.host));
   final port = uri.hasPort
       ? uri.port
       : (normalizedScheme == 'https' ? 443 : 80);
