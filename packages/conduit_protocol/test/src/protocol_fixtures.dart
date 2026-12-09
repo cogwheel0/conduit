@@ -1689,6 +1689,15 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     ],
     archivedFailed: true,
   ),
+  'hermesSessionsRead': const HermesSessionsRead(
+    sessions: HermesSessions(
+      sessions: <HermesSessionDto>[
+        HermesSessionDto(id: 's2', chatId: 'local:hermes_s2', unread: false),
+        HermesSessionDto(id: 's6', chatId: 'local:hermes_s6', unread: true),
+      ],
+    ),
+    notMarked: 1,
+  ),
   'hermesHiddenSession': const HermesSessionDto(
     id: 's5',
     chatId: 'local:hermes_s5',
@@ -3524,6 +3533,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     ],
     hasMore: true,
     archivedCount: 12,
+    markAllRead: true,
   ),
   'chatMessageServerWritten': const ChatMessageDto(
     id: 'msg-s1',
@@ -6605,6 +6615,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'hermesSessionDto': HermesSessionDto.fromJson,
       'hermesSessions': HermesSessions.fromJson,
       'hermesSessionsSetAside': HermesSessions.fromJson,
+      'hermesSessionsRead': HermesSessionsRead.fromJson,
       'hermesHiddenSession': HermesSessionDto.fromJson,
       'hermesRef': HermesRef.fromJson,
       'hermesRename': HermesRename.fromJson,

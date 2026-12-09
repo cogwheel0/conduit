@@ -552,6 +552,7 @@
   "hermesSessionUpdatePin": "HermesSessionUpdate",
   "hermesSessionUpdateRead": "HermesSessionUpdate",
   "hermesSessions": "HermesSessions",
+  "hermesSessionsRead": "HermesSessionsRead",
   "hermesSessionsSetAside": "HermesSessions",
   "hermesSettingChange": "HermesSettingChange",
   "hermesSettingChangeUnverified": "HermesSettingChange",

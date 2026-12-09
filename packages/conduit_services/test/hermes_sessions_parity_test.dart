@@ -296,6 +296,50 @@ void main() {
       expect(read.sessions.single.unread, isFalse);
     });
 
+    test('Mark All as Read marks each listed session with news, goes on '
+        'past one the gateway refuses, and answers with the list after '
+        'it', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times', 'unread': true},
+        {'id': 'stored-2', 'title': 'Tide tables', 'unread': true},
+        {'id': 'stored-3', 'title': 'Garden plan', 'unread': false},
+      ]);
+      await hermes.sessions();
+      for (final id in ['stored-1', 'stored-2']) {
+        gateway.rest['GET /api/sessions/$id/mutation-snapshot'] = (_, _) =>
+            (200, {'exists': true, 'runtime_revision': 3});
+      }
+      gateway.rest['PATCH /api/sessions/stored-1'] = (_, _) =>
+          (503, {'detail': 'Gateway busy'});
+      // The gateway's list follows its marks.
+      gateway.rest['GET /api/sessions'] = (uri, _) => (
+        200,
+        {
+          'sessions': [
+            if (uri.queryParameters['archived'] != 'only') ...[
+              {'id': 'stored-1', 'title': 'Ferry times', 'unread': true},
+              {
+                'id': 'stored-2',
+                'title': 'Tide tables',
+                'unread': patches('stored-2').isEmpty,
+              },
+              {'id': 'stored-3', 'title': 'Garden plan', 'unread': false},
+            ],
+          ],
+        },
+      );
+
+      final read = await hermes.markAllRead();
+
+      expect(read.notMarked, 1);
+      expect(patches('stored-2').single['unread'], isFalse);
+      expect(patches('stored-3'), isEmpty);
+      expect(
+        {for (final s in read.sessions.sessions) s.id: s.unread},
+        {'stored-1': true, 'stored-2': false, 'stored-3': false},
+      );
+    });
+
     test(
       'Mark as Read is refused where the gateway keeps no read state',
       () async {

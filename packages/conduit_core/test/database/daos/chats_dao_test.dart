@@ -1087,6 +1087,56 @@ void main() {
       check(row.archived).isTrue();
     });
 
+    test('Mark All as Read reads every chat of the account, and a list asked '
+        'before it brings no mark back', () async {
+      for (final (id, archived, folder) in [
+        ('dated', false, null),
+        ('archived', true, null),
+        ('filed', false, 'folder-1'),
+        ('shared', false, null),
+      ]) {
+        await db.chatsDao.upsertEnvelopeStub(
+          id: id,
+          title: id,
+          createdAt: 1,
+          updatedAt: 500,
+          archived: archived,
+          folderId: Value(folder),
+          lastReadAt: 100,
+        );
+      }
+      await (db.update(db.chats)..where((t) => t.id.equals('shared'))).write(
+        const ChatsCompanion(userId: Value('someone-else')),
+      );
+      await db.chatsDao.markUnread('dated');
+      await db.chatsDao.finishUnread('dated', refused: false, previous: 100);
+      final since = db.chatsDao.localReadStateClock;
+
+      // Read by a clock behind the chats' own dates: still read through them.
+      await db.chatsDao.markAllRead(epochSeconds: 300, ownerId: 'me');
+
+      for (final id in ['dated', 'archived', 'filed']) {
+        check((await db.chatsDao.getChat(id))!.lastReadAt).equals(500);
+      }
+      // Another person's chat (a shared folder's) the server leaves.
+      check((await db.chatsDao.getChat('shared'))!.lastReadAt).equals(100);
+      // A list asked before, answered after, as unread on the server.
+      check(
+        await db.chatsDao.applyListedLastReadAt('dated', 0, since: since),
+      ).isFalse();
+      await db.chatsDao.upsertEnvelopeStub(
+        id: 'archived',
+        title: 'archived',
+        createdAt: 1,
+        updatedAt: 500,
+        archived: true,
+        lastReadAt: 0,
+        readStateSince: since,
+      );
+      check((await db.chatsDao.getChat('dated'))!.lastReadAt).equals(500);
+      check((await db.chatsDao.getChat('archived'))!.lastReadAt).equals(500);
+    });
+
     test('serverChatLastReadAts skips local and tombstoned chats', () async {
       for (final id in ['server-chat', 'local:draft', 'gone']) {
         await db.chatsDao.upsertEnvelopeStub(

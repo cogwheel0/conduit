@@ -204,6 +204,22 @@ abstract class HermesSessions with _$HermesSessions {
       _$HermesSessionsFromJson(json);
 }
 
+/// Reply to `hermes.sessions.markAllRead`.
+@freezed
+abstract class HermesSessionsRead with _$HermesSessionsRead {
+  const factory HermesSessionsRead({
+    /// The sessions as they are after it.
+    required HermesSessions sessions,
+
+    /// How many sessions with news the gateway would not mark read: they
+    /// keep their mark.
+    @Default(0) int notMarked,
+  }) = _HermesSessionsRead;
+
+  factory HermesSessionsRead.fromJson(Map<String, dynamic> json) =>
+      _$HermesSessionsReadFromJson(json);
+}
+
 /// Params naming a Hermes session, job, or anything else by id.
 @freezed
 abstract class HermesRef with _$HermesRef {

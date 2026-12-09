@@ -749,6 +749,35 @@ final class HermesService {
   Future<HermesSessions> update(HermesSessionUpdate request) =>
       _guard(() => _changingRow(request.id, () => _update(request)));
 
+  /// Mark All as Read: each listed session with news marked read on the
+  /// gateway as Mark as Read marks one ([update]), one by one, as Hermes
+  /// Desktop does; one the gateway refuses keeps its mark and is counted,
+  /// and the rest go on. Only the sessions listed: the gateway's one page.
+  /// Another connection put in use meanwhile ends it.
+  Future<HermesSessionsRead> markAllRead() async {
+    final began = connection.current;
+    final listed = await sessions();
+    final withNews = [
+      for (final s in [...listed.sessions, ...listed.archived])
+        if (s.unread == true) s.id,
+    ];
+    var notMarked = 0;
+    for (final id in withNews) {
+      try {
+        await update(HermesSessionUpdate(id: id, unread: false));
+      } on Object catch (error) {
+        connection.stillCurrent(began);
+        notMarked++;
+        DebugLogger.warning(
+          'mark-all-read-refused',
+          scope: 'daemon/hermes',
+          data: {'error': error.runtimeType.toString()},
+        );
+      }
+    }
+    return HermesSessionsRead(sessions: await sessions(), notMarked: notMarked);
+  }
+
   /// Runs [change] to session [id]'s row, counted in [_rowChanges] as it
   /// begins and as it ends.
   Future<T> _changingRow<T>(String id, Future<T> Function() change) async {

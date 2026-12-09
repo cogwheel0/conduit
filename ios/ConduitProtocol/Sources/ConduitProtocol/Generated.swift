@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.134.0"
+public let protocolVersion = "1.135.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -13100,6 +13100,12 @@ public struct ChatList: Codable, Equatable, Sendable {
   /// proportional to everything ever archived.
   public var archivedVisible: Bool
   public var folders: [FolderSummary]
+  /// Whether `chats.markAllRead` can be done: the account in charge keeps
+  /// its chats' read state where it can be set (a LibreChat account's and
+  /// on-device chats here; an Open WebUI server from 0.11.0). Wider than
+  /// `ChatMenuAbilities.markUnread`, which an unread mark needs a server
+  /// to keep.
+  public var markAllRead: Bool
   /// Whether folders can be made here: an Open WebUI account whose
   /// server has the folders feature on. Without one, `folders.create`
   /// is refused, so the sidebar does not offer New Folder.
@@ -13111,6 +13117,7 @@ public struct ChatList: Codable, Equatable, Sendable {
     archivedCount: Int = 0,
     archivedVisible: Bool = false,
     folders: [FolderSummary] = [],
+    markAllRead: Bool = false,
     foldersEnabled: Bool = true
   ) {
     self.chats = chats
@@ -13118,6 +13125,7 @@ public struct ChatList: Codable, Equatable, Sendable {
     self.archivedCount = archivedCount
     self.archivedVisible = archivedVisible
     self.folders = folders
+    self.markAllRead = markAllRead
     self.foldersEnabled = foldersEnabled
   }
 
@@ -13127,6 +13135,7 @@ public struct ChatList: Codable, Equatable, Sendable {
     case archivedCount
     case archivedVisible
     case folders
+    case markAllRead
     case foldersEnabled
   }
 
@@ -13137,6 +13146,7 @@ public struct ChatList: Codable, Equatable, Sendable {
     self.archivedCount = try container.decodeIfPresent(Int.self, forKey: .archivedCount) ?? 0
     self.archivedVisible = try container.decodeIfPresent(Bool.self, forKey: .archivedVisible) ?? false
     self.folders = try container.decodeIfPresent([FolderSummary].self, forKey: .folders) ?? []
+    self.markAllRead = try container.decodeIfPresent(Bool.self, forKey: .markAllRead) ?? false
     self.foldersEnabled = try container.decodeIfPresent(Bool.self, forKey: .foldersEnabled) ?? true
   }
 
@@ -13147,6 +13157,7 @@ public struct ChatList: Codable, Equatable, Sendable {
     try container.encode(self.archivedCount, forKey: .archivedCount)
     try container.encode(self.archivedVisible, forKey: .archivedVisible)
     try container.encode(self.folders, forKey: .folders)
+    try container.encode(self.markAllRead, forKey: .markAllRead)
     try container.encode(self.foldersEnabled, forKey: .foldersEnabled)
   }
 }
@@ -20813,6 +20824,40 @@ public struct HermesSessions: Codable, Equatable, Sendable {
     try container.encode(self.archived, forKey: .archived)
     try container.encode(self.archivedFailed, forKey: .archivedFailed)
     try container.encode(self.hiddenScheduledRuns, forKey: .hiddenScheduledRuns)
+  }
+}
+
+/// Reply to `hermes.sessions.markAllRead`.
+public struct HermesSessionsRead: Codable, Equatable, Sendable {
+  /// The sessions as they are after it.
+  public var sessions: HermesSessions
+  /// How many sessions with news the gateway would not mark read: they
+  /// keep their mark.
+  public var notMarked: Int
+
+  public init(
+    sessions: HermesSessions,
+    notMarked: Int = 0
+  ) {
+    self.sessions = sessions
+    self.notMarked = notMarked
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case sessions
+    case notMarked
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.sessions = try container.decode(HermesSessions.self, forKey: .sessions)
+    self.notMarked = try container.decodeIfPresent(Int.self, forKey: .notMarked) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.sessions, forKey: .sessions)
+    try container.encode(self.notMarked, forKey: .notMarked)
   }
 }
 
@@ -47343,6 +47388,20 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChatList
   }
 
+  /// Mark All as Read: every chat of the account in charge read, as Open
+  /// WebUI's chat list menu does: its server's own first, then every chat
+  /// this device holds for it (archived and filed ones too, listed or not);
+  /// a LibreChat account's and on-device chats here alone. Refused with
+  /// nothing marked when the server refuses. Offered while
+  /// `ChatList.markAllRead`. Returns the whole list again.
+  ///
+  /// `chats.markAllRead`: no params -> ChatList.
+  public enum ChatsMarkAllRead: ConduitMethod {
+    public static let name = "chats.markAllRead"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.ChatList
+  }
+
   /// Pulls the chats now and removes those deleted elsewhere, as the phone's
   /// pull to refresh does, then lists them. Unlike `chats.list` it is never
   /// skipped for a pull that ran moments before. It pulls for the account in
@@ -49946,6 +50005,19 @@ public enum Methods {
     public typealias Result = ConduitProtocol.HermesSessions
   }
 
+  /// Mark All as Read on the Hermes list: each listed session that has news
+  /// (`HermesSessionDto.unread`) marked read on the gateway, one by one, as
+  /// Hermes Desktop does; one the gateway refuses is left and counted, and
+  /// the rest go on. Only the sessions listed (the gateway's one page).
+  /// Answers with the sessions as they are after it.
+  ///
+  /// `hermes.sessions.markAllRead`: no params -> HermesSessionsRead.
+  public enum HermesSessionsMarkAllRead: ConduitMethod {
+    public static let name = "hermes.sessions.markAllRead"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.HermesSessionsRead
+  }
+
   /// Continues a read-only session's chat in a session this app owns:
   /// Hermes's fork (Continue Here) or a copy; answers with the session to
   /// open.
@@ -51153,6 +51225,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chats.list", params: nil, result: "ChatList"),
   MethodSpec(name: "chats.loadMore", params: nil, result: "ChatList"),
   MethodSpec(name: "chats.loadMoreArchived", params: nil, result: "ChatList"),
+  MethodSpec(name: "chats.markAllRead", params: nil, result: "ChatList"),
   MethodSpec(name: "chats.refresh", params: nil, result: "ChatList"),
   MethodSpec(name: "chats.get", params: "ChatRef", result: "ChatResult"),
   MethodSpec(name: "chats.loadOlder", params: "ChatRef", result: "ChatOlderResult"),
@@ -51435,6 +51508,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.deleteSession", params: "HermesRef", result: "HermesSessions"),
   MethodSpec(name: "hermes.forkSession", params: "HermesRef", result: "HermesSessionDto"),
   MethodSpec(name: "hermes.sessions.update", params: "HermesSessionUpdate", result: "HermesSessions"),
+  MethodSpec(name: "hermes.sessions.markAllRead", params: nil, result: "HermesSessionsRead"),
   MethodSpec(name: "hermes.sessions.continue", params: "HermesContinue", result: "HermesSessionDto"),
   MethodSpec(name: "hermes.hidden.list", params: nil, result: "HermesSessions"),
   MethodSpec(name: "hermes.history.branch", params: "HermesBranch", result: "HermesSessionDto"),
@@ -52694,6 +52768,7 @@ public enum Conformance {
     "HermesSessionSearchResults",
     "HermesSessionUpdate",
     "HermesSessions",
+    "HermesSessionsRead",
     "HermesSettingChange",
     "HermesSettingDto",
     "HermesSettingSet",
@@ -53505,6 +53580,7 @@ public enum Conformance {
     case "HermesSessionSearchResults": return try json.roundTrip(HermesSessionSearchResults.self)
     case "HermesSessionUpdate": return try json.roundTrip(HermesSessionUpdate.self)
     case "HermesSessions": return try json.roundTrip(HermesSessions.self)
+    case "HermesSessionsRead": return try json.roundTrip(HermesSessionsRead.self)
     case "HermesSettingChange": return try json.roundTrip(HermesSettingChange.self)
     case "HermesSettingDto": return try json.roundTrip(HermesSettingDto.self)
     case "HermesSettingSet": return try json.roundTrip(HermesSettingSet.self)
