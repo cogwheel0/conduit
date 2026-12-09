@@ -1,28 +1,29 @@
-//! The main window's sidebar: header controls inline with the traffic
-//! lights, search, pinned chats, folders with nested chats, date groups and
-//! the account/sync footer.
+//! The main window's sidebar (SPEC "Sidebar"): the account monogram and
+//! search beside the traffic lights, destination rows, pinned chats, the
+//! folder tree with its guide lines, date groups under collapsible
+//! headings, and the bottom bar with the backend switcher and compose.
 //!
 //! [`Sidebar`] draws a whole [`SidebarModel`] (the gallery). The app draws a
-//! virtualized body instead, from the same pieces: [`SidebarFrame`] (header,
-//! search, footer around any body), [`chat_row`], [`folder_row`] and
-//! [`section_header`].
+//! virtualized body instead, from the same pieces: [`SidebarFrame`] (top
+//! row, search, bottom bar around any body), [`chat_row`], [`folder_row`],
+//! [`item_row`] and [`heading_row`].
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, Div, ElementId, FontWeight, Hsla, Role,
-    SharedString, Stateful, Transformation, Window, div, percentage, px,
+    SharedString, Stateful, Toggled, Transformation, Window, div, percentage, px,
 };
 
 use crate::assets::{IconName, icon};
 use crate::chrome::{self, ChromeStyle, MainMenuButton};
 use crate::strings::{ActiveStrings as _, Strings, fill};
-use crate::theme::{ActiveConduitTheme, ConduitTheme, with_alpha};
-use crate::views::focus::{
-    ControlExt as _, Ring, hints, key_selection_ring, on_selection, pressed_fill, ring_overlay,
-    selection_fill, selection_ink,
-};
+use crate::theme::{ActiveConduitTheme, ConduitTheme, drop_shadow, shadow_tone, with_alpha};
+use crate::views::focus::{ControlExt as _, Ring, hints, key_selection_ring, pressed_fill, ring_overlay};
 use crate::views::kit::{ClickHandler, IconButton, on_click_or_noop};
 use crate::views::model::{Account, ChatRow, FolderRow, SidebarModel, SyncState};
+use crate::views::primitives::{
+    GlassButton, TREE_INDENT, TreePlace, check_box, heading_face, heading_turn, tree_guides,
+};
 use crate::window::{TOOLBAR_HEIGHT, TRAFFIC_LIGHTS_WIDTH, drag_region};
 
 /// How a row draws.
@@ -101,21 +102,34 @@ fn default_actions(chat: &ChatRow, st: &Strings) -> Vec<RowAction> {
     )]
 }
 
-/// Where a row's text starts inside its highlight, and where section
-/// headers start: the sidebar's leading content edge (the phone's 16 pt list
-/// margin, at the desktop's scale).
+/// Where a row's content starts inside its highlight (SPEC rows' padding
+/// `[0,8]`), and where a heading's chevron column starts, near enough.
 pub const ROW_CONTENT_INSET: f32 = 8.;
 
-/// A folder row's glyph and the gap after it.
-pub const FOLDER_GLYPH: f32 = 15.;
-pub const FOLDER_GLYPH_GAP: f32 = 7.;
+/// The gap between a chat row's parts (SPEC "Chat Row" gap 5).
+pub const CHAT_ROW_GAP: f32 = 5.;
 
-/// The column a chat row keeps before its title for a status dot (the
-/// phone's unread column; here an answer being written): as wide as a
-/// folder's glyph and its gap, so a chat's title starts where a folder's
-/// name does at the same level, one text edge per level (as Notes and
-/// Mail keep one), and the dot sits under the folder glyphs.
-pub const ROW_STATUS_GUTTER: f32 = FOLDER_GLYPH + FOLDER_GLYPH_GAP;
+/// A chat row's lead column: its unread dot, streaming mark or pin.
+pub const ROW_LEAD: f32 = 8.;
+
+/// A folder row's glyph (Standard; Comfortable draws it at 20) and the
+/// gap between its parts.
+pub const FOLDER_GLYPH: f32 = 16.;
+pub const FOLDER_GLYPH_GAP: f32 = 8.;
+
+/// From a row's content inset to where a top-level chat's title starts:
+/// the tree space's gap, the lead column and its gap. Hints and Show All
+/// start their text there too, one text edge for the list.
+pub const ROW_STATUS_GUTTER: f32 = CHAT_ROW_GAP + ROW_LEAD + CHAT_ROW_GAP;
+
+/// The space between groups of the list (destinations, Pinned, Folders,
+/// each date): SPEC's 8.
+pub const GROUP_GAP: f32 = 8.;
+
+/// A folder's glyph at the theme's density (SPEC 16, Comfortable 20).
+pub fn folder_glyph(t: &ConduitTheme) -> f32 {
+    if t.metrics.row_height > 32. { 20. } else { FOLDER_GLYPH }
+}
 
 /// `title` split before a trailing count such as " (2)", which the row
 /// keeps whole when it truncates the rest ("Why tides lag the m… (2)"), as
@@ -172,15 +186,14 @@ fn row_bg_hovered(state: RowState, t: &ConduitTheme) -> Hsla {
     )
 }
 
-/// A row's background for its state: a wash of the text colour, never an
-/// accent, as the phone's rows.
+/// A row's background for its state: the sidebar's selection wash
+/// (`sel-material`), never an accent, as the phone's rows.
 fn row_bg(state: RowState, t: &ConduitTheme) -> Hsla {
     let r = t.roles;
     // A row ticked in selection mode is filled as a selected row is, so
-    // the chosen rows read at a glance (as Mail's multiple selection); the
-    // cursor row's fill darkens while the list is key.
+    // the chosen rows read at a glance (as Mail's multiple selection).
     if state.drop_target || state.selected || state.checked == Some(true) {
-        selection_fill(t, state.selected && state.keyboard)
+        r.selected_material
     } else if state.hovered {
         r.hover
     } else {
@@ -188,10 +201,48 @@ fn row_bg(state: RowState, t: &ConduitTheme) -> Hsla {
     }
 }
 
-/// A chat row: a status column, the title on one line and the date stamp
-/// at its end, as the phone draws them. With `actions`, hovering shows them
-/// in place of the stamp; `title` replaces the title (the inline rename
-/// field).
+/// The row's highlight: its fill, the inner focus ring on the keyboard's
+/// row, and the pressed fill.
+fn highlight(el: Stateful<Div>, state: RowState, t: &ConduitTheme) -> Stateful<Div> {
+    let radius = f32::from(t.row_radius());
+    el.rounded(t.row_radius())
+        .bg(row_bg(state, t))
+        .when(state.selected && state.keyboard, |d| {
+            d.child(key_selection_ring(radius, t))
+        })
+        .active(|s| s.bg(pressed_fill(row_bg_hovered(state, t), t)))
+}
+
+/// The tree's guide lines behind a nested row, `height` tall.
+fn guides(place: Option<&TreePlace>, height: f32, t: &ConduitTheme) -> Option<Div> {
+    place.map(|p| tree_guides(p, ROW_CONTENT_INSET, height, t))
+}
+
+/// The space a nested row keeps before its content (SPEC "Tree Space":
+/// 18 per depth). Kept at the top level too, empty, so the row's gap after
+/// it lines a top-level row's content up as the sheet does.
+fn tree_space(place: Option<&TreePlace>) -> Div {
+    let depth = place.map_or(0, TreePlace::depth);
+    div().flex_none().w(px(depth as f32 * TREE_INDENT))
+}
+
+/// A turning loader: an answer being written, a Hermes session at work.
+/// It stands still under Reduce Motion (`still`).
+pub fn row_spinner(id: &str, size: f32, color: Hsla, still: bool) -> AnyElement {
+    let glyph = icon(IconName::LoaderCircle, size, color);
+    if still {
+        glyph.into_any_element()
+    } else {
+        glyph
+            .with_animation(
+                ElementId::Name(format!("working-{id}").into()),
+                Animation::new(std::time::Duration::from_millis(1000)).repeat(),
+                |svg, delta| svg.with_transformation(Transformation::rotate(percentage(delta))),
+            )
+            .into_any_element()
+    }
+}
+
 /// What VoiceOver hears for chat row `chat` drawn in `state`: its title,
 /// then its note, its Unread mark or what its answer is doing.
 pub fn chat_row_label(chat: &ChatRow, state: RowState) -> String {
@@ -215,10 +266,44 @@ pub fn chat_row_label(chat: &ChatRow, state: RowState) -> String {
     label
 }
 
+/// What a chat row's lead column holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowMark {
+    /// Selection mode's checkbox (ticked or not).
+    Check(bool),
+    /// An answer being written, or a Hermes session at work.
+    Working,
+    /// Unread: a 7 pt dot, the title semibold.
+    Unread,
+    Pinned,
+    None,
+}
+
+/// The mark chat `chat` shows in `state`.
+pub fn row_mark(chat: &ChatRow, state: RowState) -> RowMark {
+    if let Some(on) = state.checked {
+        RowMark::Check(on)
+    } else if chat.streaming || chat.working {
+        RowMark::Working
+    } else if chat.unread && !state.selected {
+        RowMark::Unread
+    } else if chat.pinned {
+        RowMark::Pinned
+    } else {
+        RowMark::None
+    }
+}
+
+/// A chat row (SPEC "Chat Row"): the tree space, a lead column (the unread
+/// dot, the streaming mark or the pin; a nested row without one keeps
+/// none, so its title follows its folder's guide), the title on one line
+/// (semibold while unread) and the date at its end, which hovering
+/// replaces with `actions` ("…"). `title` replaces the title (the inline
+/// rename field).
 pub fn chat_row(
     chat: &ChatRow,
     state: RowState,
-    indent: f32,
+    place: Option<&TreePlace>,
     actions: Vec<RowAction>,
     title: Option<AnyElement>,
     t: &ConduitTheme,
@@ -226,25 +311,17 @@ pub fn chat_row(
     let r = t.roles;
     let m = t.metrics;
     let renaming = title.is_some();
-    // On a key list's darker selection, text keeps AA.
-    let key = state.selected && state.keyboard;
     let show_actions = state.hovered && !actions.is_empty() && state.checked.is_none();
+    let mark = row_mark(chat, state);
     // The date's slot, which the hover buttons take over in place: it is
     // never narrower than they are and the row's padding never changes, so
-    // hovering moves neither the date nor where the title truncates (a
-    // read-only row, with no buttons, keeps its date exactly where it was).
+    // hovering moves neither the date nor where the title truncates.
     let trailing: Option<AnyElement> = (!renaming).then(|| {
         let stamp_id = format!("row-time-{}", chat.id);
         let time = div()
             .debug_selector(move || stamp_id)
-            .text_size(px(m.small))
-            .text_color(
-                if state.selected || state.drop_target || state.checked == Some(true) {
-                    on_selection(r.selected_text_subtle, t, key)
-                } else {
-                    r.sidebar_text_subtle
-                },
-            )
+            .text_size(px(m.row_meta))
+            .text_color(r.text_faint)
             .when(show_actions, |d| d.invisible())
             .child(chat.time.clone());
         div()
@@ -256,164 +333,94 @@ pub fn chat_row(
             .items_center()
             .justify_end()
             .child(time)
-            .when(show_actions, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        // Out into the row's end padding, as far as the
-                        // button's own inset.
-                        .right(px(-(ROW_CONTENT_INSET - ROW_ACTION_INSET)))
-                        .flex()
-                        .items_center()
-                        .gap(px(2.))
-                        .children(actions.into_iter().map(|a| {
-                            let mut b = IconButton::new(ElementId::Name(a.id), a.icon, a.label)
-                                .size(ROW_ACTION_SIZE, 14.);
-                            if let Some(tip) = a.tooltip {
-                                b = b.tooltip(tip);
-                            }
-                            if let Some(h) = a.on_click {
-                                b = b.on_click(h);
-                            }
-                            b
-                        })),
-                )
-            })
+            .when(show_actions, |d| d.child(row_actions(actions)))
             .into_any_element()
     });
     let label = chat_row_label(chat, state);
+    let unread = mark == RowMark::Unread;
     let title: AnyElement = title.unwrap_or_else(|| {
-        // The open chat is marked by its fill alone, at the regular weight
-        // (as Finder's and Mail's source lists do), so selecting a row never
-        // moves where its title truncates.
-        row_title(&chat.title, m.control, on_selection(r.sidebar_text, t, key)).into_any_element()
+        let line = row_title(&chat.title, m.row_title, r.sidebar_text);
+        if unread {
+            line.font_weight(FontWeight::SEMIBOLD).into_any_element()
+        } else {
+            line.into_any_element()
+        }
     });
-    // The status column: a dot while an answer is written, as the phone
-    // marks an unread chat, centred where a folder's glyph sits; empty
-    // otherwise, so titles line up with folder names.
-    let status = div()
-        .flex_none()
-        .w(px(ROW_STATUS_GUTTER))
-        .flex()
-        .items_center()
-        .child(
+    let lead: Option<AnyElement> = match mark {
+        RowMark::Check(on) => Some(check_box(on, t).into_any_element()),
+        RowMark::Working => Some(row_spinner(
+            &chat.id,
+            10.,
+            r.sidebar_text_subtle,
+            chat.reduce_motion,
+        )),
+        RowMark::Unread => Some(
             div()
-                .w(px(FOLDER_GLYPH))
-                .flex()
-                .justify_center()
-                .when(
-                    chat.streaming && !chat.working && state.checked.is_none(),
-                    |d| {
-                        d.child(div().size(px(6.)).rounded_full().bg(on_selection(
-                            r.sidebar_text,
-                            t,
-                            key,
-                        )))
-                    },
-                )
-                // A Hermes session at work: the phone's spinner, still
-                // under Reduce Motion.
-                .when(chat.working && state.checked.is_none(), |d| {
-                    let glyph = icon(
-                        IconName::LoaderCircle,
-                        12.,
-                        on_selection(r.sidebar_text_subtle, t, key),
-                    );
-                    d.child(if chat.reduce_motion {
-                        glyph.into_any_element()
-                    } else {
-                        glyph
-                            .with_animation(
-                                ElementId::Name(format!("working-{}", chat.id).into()),
-                                Animation::new(std::time::Duration::from_millis(900)).repeat(),
-                                |svg, delta| {
-                                    svg.with_transformation(Transformation::rotate(percentage(
-                                        delta,
-                                    )))
-                                },
-                            )
-                            .into_any_element()
-                    })
-                })
-                // Unread: a slightly larger dot, as Mail's, until it is read
-                // (none on the open chat, which is being read).
-                .when(
-                    chat.unread && !chat.streaming && !state.selected && state.checked.is_none(),
-                    |d| {
-                        d.child(
-                            div()
-                                .id(ElementId::Name(format!("unread-{}", chat.id).into()))
-                                .size(px(8.))
-                                .rounded_full()
-                                .bg(r.sidebar_text),
-                        )
-                    },
-                ),
-        );
-    div()
+                .id(ElementId::Name(format!("unread-{}", chat.id).into()))
+                .size(px(7.))
+                .rounded_full()
+                .bg(r.primary)
+                .into_any_element(),
+        ),
+        RowMark::Pinned => Some(icon(IconName::Pin, 10., r.text_faint).into_any_element()),
+        RowMark::None if place.is_none() => Some(div().into_any_element()),
+        RowMark::None => None,
+    };
+    let el = div()
         .id(ElementId::Name(format!("chat-{}", chat.id).into()))
         // A row of the sidebar's outline (Finder's and Mail's source lists).
         .role(Role::TreeItem)
         .aria_label(SharedString::from(label))
         .aria_description(chat.time_spoken.clone())
         .aria_selected(spoken_selection(state.selected, state.keyboard))
+        .relative()
         .h(px(m.row_height))
-        .pl(px(ROW_CONTENT_INSET + indent))
-        .pr(px(ROW_CONTENT_INSET))
+        .px(px(ROW_CONTENT_INSET))
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(8.))
-        .rounded(t.row_radius())
-        .bg(row_bg(state, t))
-        .when(state.selected && state.keyboard, |d| {
-            d.relative()
-                .child(key_selection_ring(f32::from(t.row_radius()), t))
-        })
-        .active(|s| s.bg(pressed_fill(row_bg_hovered(state, t), t)))
-        .when(state.context, |d| d.border_2().border_color(r.focus))
-        .relative()
-        .cursor_pointer()
-        .when_some(state.checked, |d, on| {
-            d.child(
-                div()
-                    .flex_none()
-                    .size(px(14.))
-                    .rounded(px(4.))
-                    .border_1()
-                    // On a key list's inverted selection the box inverts
-                    // too, so it still reads.
-                    .border_color(match (on, key) {
-                        (true, false) => r.selected_icon,
-                        (true, true) => selection_ink(t),
-                        (false, false) => with_alpha(r.sidebar_text, 0.45),
-                        (false, true) => with_alpha(selection_ink(t), 0.6),
-                    })
-                    .when(on, |d| {
-                        d.bg(if key {
-                            selection_ink(t)
-                        } else {
-                            r.selected_icon
-                        })
-                    })
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .when(on, |d| d.child(icon(IconName::Check, 10., r.content))),
-            )
-        })
-        .when(state.checked.is_none(), |d| d.child(status))
-        .child(
+        .gap(px(CHAT_ROW_GAP))
+        .children(guides(place, m.row_height, t))
+        .child(tree_space(place))
+        .children(lead.map(|lead| {
             div()
-                .when(state.checked.is_none(), |d| d.ml(px(-8.)))
-                .flex_1()
-                .min_w_0()
+                .flex_none()
+                .w(px(ROW_LEAD))
+                .h(px(16.))
                 .flex()
-                .child(title),
-        )
-        .children(trailing)
+                .items_center()
+                .justify_center()
+                .child(lead)
+        }))
+        .child(div().flex_1().min_w_0().flex().child(title))
+        .children(trailing);
+    highlight(el, state, t)
+        .when(state.context, |d| d.border_2().border_color(r.focus))
+        .cursor_pointer()
+}
+
+/// A row's hover buttons, laid over its date's slot out into the row's end
+/// padding as far as their own inset.
+fn row_actions(actions: Vec<RowAction>) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right(px(-(ROW_CONTENT_INSET - ROW_ACTION_INSET)))
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .children(actions.into_iter().map(|a| {
+            let mut b =
+                IconButton::new(ElementId::Name(a.id), a.icon, a.label).size(ROW_ACTION_SIZE, 15.);
+            if let Some(tip) = a.tooltip {
+                b = b.tooltip(tip);
+            }
+            if let Some(h) = a.on_click {
+                b = b.on_click(h);
+            }
+            b
+        }))
 }
 
 /// A folder as its row shows it.
@@ -434,16 +441,16 @@ pub struct FolderLine {
     pub emoji: Option<SharedString>,
 }
 
-/// A folder row as the phone draws it: the outline folder glyph in the
-/// secondary tone, the name in the primary one (as Finder's sidebar, so a
-/// folder never reads as disabled beside its chats), an optional badge,
-/// and a disclosure chevron at the trailing edge (› closed, ⌄ open). How
-/// many chats it holds is spoken, not drawn. `name_field` replaces the name
-/// (the inline rename field, or a new folder's), as Finder edits a name in
-/// place.
+/// A folder row (SPEC "Folder Row"): the tree space, the outline folder
+/// glyph in the secondary tone, the name in the primary one (as Finder's
+/// sidebar, so a folder never reads as disabled beside its chats), an
+/// optional badge, and a disclosure chevron at the trailing edge (› closed,
+/// ⌄ open) in the tertiary tone. How many chats it holds is spoken, not
+/// drawn. `name_field` replaces the name (the inline rename field, or a
+/// new folder's), as Finder edits a name in place.
 pub fn folder_row(
     folder: &FolderLine,
-    indent: f32,
+    place: Option<&TreePlace>,
     state: RowState,
     name_field: Option<AnyElement>,
     t: &ConduitTheme,
@@ -459,34 +466,28 @@ pub fn folder_row(
     } = folder.clone();
     let r = t.roles;
     let m = t.metrics;
-    // On a key list's inverted selection, its glyphs and badge invert too.
-    let key = state.selected && state.keyboard;
-    let glyph = on_selection(r.sidebar_text_subtle, t, key);
+    let glyph = folder_glyph(t);
     let label = match &badge {
         Some(b) => SharedString::from(format!("{name}, {b}")),
         None => name.clone(),
     };
-    div()
+    let el = div()
         .id(ElementId::Name(format!("folder-{id}").into()))
         .role(Role::TreeItem)
         .aria_label(label)
         .when(count.is_some(), |d| d.aria_description(count_label))
         .aria_expanded(expanded)
         .aria_selected(spoken_selection(state.selected, state.keyboard))
-        .h(px(m.row_height))
-        .pl(px(ROW_CONTENT_INSET + indent))
-        .pr(px(ROW_CONTENT_INSET))
+        .relative()
+        .h(px(m.folder_row_height))
+        .px(px(ROW_CONTENT_INSET))
         .flex()
         .flex_none()
         .items_center()
         .gap(px(FOLDER_GLYPH_GAP))
-        .rounded(t.row_radius())
-        .bg(row_bg(state, t))
-        .when(state.selected && state.keyboard, |d| {
-            d.relative()
-                .child(key_selection_ring(f32::from(t.row_radius()), t))
-        })
-        .relative()
+        .children(guides(place, m.folder_row_height, t))
+        .child(tree_space(place));
+    highlight(el, state, t)
         // Where a dragged chat would go: outlined, as Finder and Mail
         // outline a drop target (drawn over the row, so nothing moves).
         .when(state.drop_target, |d| {
@@ -499,20 +500,21 @@ pub fn folder_row(
         .when(!state.selected && !state.drop_target, |d| {
             d.hover(|s| s.bg(r.hover))
         })
-        .active(|s| s.bg(pressed_fill(row_bg_hovered(state, t), t)))
         .child(match emoji {
             // The same box as the glyph, so names line up either way.
             Some(e) => div()
-                .size(px(FOLDER_GLYPH))
+                .size(px(glyph))
                 .flex()
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .text_size(px(FOLDER_GLYPH - 1.))
-                .line_height(px(FOLDER_GLYPH))
+                .text_size(px(glyph - 1.))
+                .line_height(px(glyph))
                 .child(e)
                 .into_any_element(),
-            None => icon(IconName::Folder, FOLDER_GLYPH, glyph).into_any_element(),
+            None => icon(IconName::Folder, glyph, r.sidebar_text_subtle)
+                .flex_none()
+                .into_any_element(),
         })
         .child(match name_field {
             Some(field) => div()
@@ -525,8 +527,8 @@ pub fn folder_row(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(m.control))
-                .text_color(on_selection(r.sidebar_text, t, key))
+                .text_size(px(m.row_title))
+                .text_color(r.sidebar_text)
                 .child(name.clone())
                 .into_any_element(),
         })
@@ -537,213 +539,69 @@ pub fn folder_row(
                     .px(px(5.))
                     .py(px(1.))
                     .rounded(px(4.))
-                    .bg(if key {
-                        with_alpha(selection_ink(t), 0.2)
-                    } else {
-                        r.selected
-                    })
+                    .bg(r.selected_material)
                     .text_size(px(m.caption - 1.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(if key {
-                        selection_ink(t)
-                    } else {
-                        r.selected_text_subtle
-                    })
+                    .text_color(r.selected_text_subtle)
                     .child(b),
             )
         })
-        .child(icon(
-            if expanded {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            },
-            12.,
-            glyph,
-        ))
+        .child(
+            icon(
+                if expanded {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                },
+                13.,
+                r.text_faint,
+            )
+            .flex_none(),
+        )
 }
 
-/// The height of a [`section_header`] (its top gap included).
-pub const SECTION_HEADER_HEIGHT: f32 = 28.;
-
-/// A section heading ("Pinned", "Today") as the phone draws one: semibold
-/// in the secondary tone, starting where row text starts, an optional
-/// trailing control, and for a section that can close a disclosure chevron
-/// that turns down while it is open (`expanded`).
-pub fn section_header(
+/// A list heading (SPEC "Section Heading", drawn by R1's
+/// [`heading_face`]): Pinned, Folders, a date, an area, Hermes's groups.
+/// `open` for one that closes (its leading chevron turned `turn`, 0 … 1;
+/// a click and ← → close and open it), `None` for one that never does (no
+/// chevron); `count` after the label; `state` for a heading the keyboard
+/// stops on, drawn as its selection while it stands there. VoiceOver hears
+/// a level-2 heading, open or closed. Trailing actions are the caller's
+/// children.
+pub fn heading_row(
     id: &str,
     label: &SharedString,
-    trailing: Option<AnyElement>,
-    expanded: Option<bool>,
-    t: &ConduitTheme,
-) -> Stateful<Div> {
-    keyed_section_header(id, label, trailing, expanded, None, t)
-}
-
-/// A [`section_header`] the list's keyboard stops on (`state`: Hermes's
-/// Conversations, Archived, Bots and Rooms), drawn as the keyboard's
-/// selection while it stands there, as [`area_header`] is.
-pub fn keyed_section_header(
-    id: &str,
-    label: &SharedString,
-    trailing: Option<AnyElement>,
-    expanded: Option<bool>,
+    open: Option<bool>,
+    turn: f32,
+    count: Option<SharedString>,
     state: Option<RowState>,
     t: &ConduitTheme,
 ) -> Stateful<Div> {
     let r = t.roles;
     let selected = state.is_some_and(|s| s.selected);
     let key = state.is_some_and(|s| s.selected && s.keyboard);
-    // The secondary tone at full strength in both modes: it is already as
-    // light as AA allows.
-    let tone = on_selection(r.sidebar_text_subtle, t, key);
-    div()
+    heading_face(label.clone(), open.map(|_| turn), count, t)
         .id(ElementId::Name(format!("section-{id}").into()))
-        // Every section title is a heading; one that opens and closes says
-        // so (VoiceOver's rotor lists them all).
         .role(Role::Heading)
         .aria_level(2)
         .aria_label(label.clone())
         .when_some(state, |d, s| {
             d.aria_selected(spoken_selection(s.selected, s.keyboard))
         })
-        .when(selected, |d| d.bg(selection_fill(t, key)))
+        .when_some(open, |d, o| {
+            d.aria_expanded(o)
+                .cursor_pointer()
+                .when(!selected, |d| d.hover(|s| s.bg(r.hover)))
+                .active(|s| s.bg(r.pressed))
+        })
+        .when(selected, |d| d.bg(r.selected_material))
         .when(key, |d| {
-            d.relative()
-                .child(key_selection_ring(f32::from(t.row_radius()), t))
-        })
-        .when_some(expanded, |d, e| d.aria_expanded(e).cursor_pointer())
-        .h(px(SECTION_HEADER_HEIGHT))
-        .pl(px(ROW_CONTENT_INSET))
-        .pr(px(ROW_CONTENT_INSET))
-        .pt(px(6.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(6.))
-        .rounded(t.row_radius())
-        .child(
-            div()
-                .flex_1()
-                .truncate()
-                .text_size(px(t.metrics.small))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tone)
-                .child(label.clone()),
-        )
-        .children(trailing)
-        .when_some(expanded, |d, e| {
-            d.child(icon(
-                if e {
-                    IconName::ChevronDown
-                } else {
-                    IconName::ChevronRight
-                },
-                12.,
-                tone,
-            ))
+            d.child(key_selection_ring(f32::from(t.row_radius()), t))
         })
 }
 
-/// A [`section_header`] for a section that closes but shows its chevron
-/// only while the header is hovered or the section closed (a date section:
-/// the phone draws none, and Finder's and Mail's sidebars reveal theirs on
-/// hover). VoiceOver hears it as a heading that is open or closed.
-pub fn quiet_section_header(
-    id: &str,
-    label: &SharedString,
-    expanded: bool,
-    t: &ConduitTheme,
-) -> Stateful<Div> {
-    let group = SharedString::from(format!("section-{id}-hover"));
-    let chevron = div()
-        .flex_none()
-        .when(expanded, |d| d.invisible())
-        .group_hover(group.clone(), |s| s.visible())
-        .child(icon(
-            if expanded {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            },
-            12.,
-            t.roles.sidebar_text_subtle,
-        ));
-    section_header(id, label, Some(chevron.into_any_element()), None, t)
-        .group(group)
-        .aria_expanded(expanded)
-        .cursor_pointer()
-}
-
-/// How far an area's heading sits below the area above it: the gap
-/// Finder's and Mail's sidebars leave between their groups.
-pub const AREA_GAP: f32 = 14.;
-
-/// An area's heading ("Notes", "Channels"), as Finder's and Mail's
-/// sidebars head their groups: bold in the secondary tone at the rows'
-/// leading edge, its disclosure chevron showing while hovered, closed or
-/// stood on by the keyboard. VoiceOver hears a heading that is open or
-/// closed. `selected` draws it as the keyboard's selection.
-pub fn area_header(
-    id: &str,
-    label: &SharedString,
-    expanded: bool,
-    state: RowState,
-    t: &ConduitTheme,
-) -> Stateful<Div> {
-    let r = t.roles;
-    let key = state.selected && state.keyboard;
-    let tone = on_selection(r.sidebar_text_subtle, t, key);
-    let group = SharedString::from(format!("area-{id}-hover"));
-    let chevron = div()
-        .flex_none()
-        .when(expanded && !state.selected, |d| d.invisible())
-        .group_hover(group.clone(), |s| s.visible())
-        .child(icon(
-            if expanded {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            },
-            12.,
-            tone,
-        ));
-    div()
-        .id(ElementId::Name(format!("area-{id}").into()))
-        .group(group)
-        .role(Role::Heading)
-        .aria_level(2)
-        .aria_label(label.clone())
-        .aria_expanded(expanded)
-        .aria_selected(spoken_selection(state.selected, state.keyboard))
-        .h(px(SECTION_HEADER_HEIGHT))
-        .pl(px(ROW_CONTENT_INSET))
-        .pr(px(ROW_CONTENT_INSET))
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(6.))
-        .rounded(t.row_radius())
-        .cursor_pointer()
-        .when(state.selected, |d| d.bg(selection_fill(t, key)))
-        .when(key, |d| {
-            d.relative()
-                .child(key_selection_ring(f32::from(t.row_radius()), t))
-        })
-        .child(
-            div()
-                .flex_1()
-                .truncate()
-                .text_size(px(t.metrics.small))
-                .font_weight(FontWeight::BOLD)
-                .text_color(tone)
-                .child(label.clone()),
-        )
-        .child(chevron)
-}
-
-/// An item of an area as its row shows it: a note, a channel, a Hermes
-/// session, a workspace section, a terminal server.
+/// An item of an area as its row shows it: a destination, a note, a
+/// channel, a Hermes session.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ItemLine {
     pub id: SharedString,
@@ -760,52 +618,54 @@ pub struct ItemLine {
     pub emphasized: bool,
 }
 
-/// An area item's row: its glyph where a folder's sits, the title where a
-/// chat's starts, and the date or count at the trailing edge, as Mail draws
-/// a mailbox's unread count.
+/// A destination's or an area item's row (SPEC "Destination Row"): its
+/// glyph (16, Comfortable 20) in the primary tone, 10 before the title,
+/// and the date or count at the trailing edge, as Mail draws a mailbox's
+/// unread count.
 pub fn item_row(line: &ItemLine, state: RowState, t: &ConduitTheme) -> Stateful<Div> {
+    item_row_at(line, state, None, None, t)
+}
+
+/// [`item_row`] nested in a tree at `place` (a channel under the Channels
+/// row), and for a row that opens and closes (`expanded`: Channels), the
+/// folder's disclosure chevron at its end.
+pub fn item_row_at(
+    line: &ItemLine,
+    state: RowState,
+    place: Option<&TreePlace>,
+    expanded: Option<bool>,
+    t: &ConduitTheme,
+) -> Stateful<Div> {
     let r = t.roles;
     let m = t.metrics;
-    let key = state.selected && state.keyboard;
-    let glyph = on_selection(r.sidebar_text_subtle, t, key);
-    let subtle = if state.selected {
-        on_selection(r.selected_text_subtle, t, key)
-    } else {
-        r.sidebar_text_subtle
-    };
     let mut label = line.title.to_string();
     if let Some(d) = &line.description {
         label.push_str(", ");
         label.push_str(d);
     }
-    div()
+    let el = div()
         .id(ElementId::Name(format!("item-{}", line.id).into()))
         .role(Role::TreeItem)
         .aria_label(SharedString::from(label))
         .aria_selected(spoken_selection(state.selected, state.keyboard))
+        .when_some(expanded, |d, e| d.aria_expanded(e))
+        .relative()
         .h(px(m.row_height))
-        .pl(px(ROW_CONTENT_INSET))
-        .pr(px(ROW_CONTENT_INSET))
+        .px(px(ROW_CONTENT_INSET))
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(FOLDER_GLYPH_GAP))
-        .rounded(t.row_radius())
-        .bg(row_bg(state, t))
-        .when(state.selected && state.keyboard, |d| {
-            d.relative()
-                .child(key_selection_ring(f32::from(t.row_radius()), t))
-        })
+        .gap(px(10.))
+        .children(guides(place, m.row_height, t))
+        .when(place.is_some(), |d| d.child(tree_space(place)));
+    highlight(el, state, t)
         .when(!state.selected, |d| d.hover(|s| s.bg(r.hover)))
-        .active(|s| s.bg(pressed_fill(row_bg_hovered(state, t), t)))
         .cursor_pointer()
-        .child(icon(line.icon, FOLDER_GLYPH, glyph))
-        .child(row_title(
-            &line.title,
-            m.control,
-            on_selection(r.sidebar_text, t, key),
-        ))
-        .when(line.pinned, |d| d.child(icon(IconName::Pin, 11., subtle)))
+        .child(icon(line.icon, folder_glyph(t), r.sidebar_text).flex_none())
+        .child(row_title(&line.title, m.row_title, r.sidebar_text))
+        .when(line.pinned, |d| {
+            d.child(icon(IconName::Pin, 10., r.text_faint).flex_none())
+        })
         .when_some(line.trailing.clone(), |d, text| {
             d.child(
                 div()
@@ -813,14 +673,28 @@ pub fn item_row(line: &ItemLine, state: RowState, t: &ConduitTheme) -> Stateful<
                     .min_w(px(ROW_ACTION_SLOT))
                     .flex()
                     .justify_end()
-                    .text_size(px(m.small))
+                    .text_size(px(m.row_meta))
                     .when(line.emphasized, |d| d.font_weight(FontWeight::SEMIBOLD))
                     .text_color(if line.emphasized {
-                        on_selection(r.sidebar_text, t, key)
+                        r.sidebar_text
                     } else {
-                        subtle
+                        r.text_faint
                     })
                     .child(text),
+            )
+        })
+        .when_some(expanded, |d, e| {
+            d.child(
+                icon(
+                    if e {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    },
+                    13.,
+                    r.text_faint,
+                )
+                .flex_none(),
             )
         })
 }
@@ -847,10 +721,10 @@ pub struct FaceLine {
     pub working_spoken: Option<SharedString>,
 }
 
-/// A row with a face (a bot's, a room's stack) where an item's glyph sits,
-/// the title where a chat's starts, and at the trailing edge the date, a
-/// spinner while it works or the unread dot; hovering shows `actions` in
-/// the date's place, as a chat row does.
+/// A row with a face (a bot's, a room's stack) where a destination's glyph
+/// sits, the title after it, and at the trailing edge the date, a spinner
+/// while it works or the unread dot; hovering shows `actions` in the
+/// date's place, as a chat row does.
 pub fn face_row(
     line: &FaceLine,
     face: AnyElement,
@@ -860,12 +734,6 @@ pub fn face_row(
 ) -> Stateful<Div> {
     let r = t.roles;
     let m = t.metrics;
-    let key = state.selected && state.keyboard;
-    let subtle = if state.selected {
-        on_selection(r.selected_text_subtle, t, key)
-    } else {
-        r.sidebar_text_subtle
-    };
     let mut label = line.title.to_string();
     if let Some(d) = &line.description {
         label.push_str(", ");
@@ -884,36 +752,27 @@ pub fn face_row(
         );
     }
     let show_actions = state.hovered && !actions.is_empty();
-    let spinner = || {
-        let glyph = icon(IconName::LoaderCircle, 12., subtle);
-        if line.reduce_motion {
-            glyph.into_any_element()
-        } else {
-            glyph
-                .with_animation(
-                    ElementId::Name(format!("working-{}", line.id).into()),
-                    Animation::new(std::time::Duration::from_millis(900)).repeat(),
-                    |svg, delta| svg.with_transformation(Transformation::rotate(percentage(delta))),
-                )
-                .into_any_element()
-        }
-    };
     let mark: Option<AnyElement> = if line.working {
-        Some(spinner())
+        Some(row_spinner(
+            &line.id,
+            10.,
+            r.sidebar_text_subtle,
+            line.reduce_motion,
+        ))
     } else if line.unread && !state.selected {
         Some(
             div()
                 .id(ElementId::Name(format!("unread-{}", line.id).into()))
-                .size(px(8.))
+                .size(px(7.))
                 .rounded_full()
-                .bg(on_selection(r.sidebar_text, t, key))
+                .bg(r.primary)
                 .into_any_element(),
         )
     } else {
         line.trailing.clone().map(|text| {
             div()
-                .text_size(px(m.small))
-                .text_color(subtle)
+                .text_size(px(m.row_meta))
+                .text_color(r.text_faint)
                 .child(text)
                 .into_any_element()
         })
@@ -927,56 +786,28 @@ pub fn face_row(
         .items_center()
         .justify_end()
         .children(mark.map(|m| div().when(show_actions, |d| d.invisible()).child(m)))
-        .when(show_actions, |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .right(px(-(ROW_CONTENT_INSET - ROW_ACTION_INSET)))
-                    .flex()
-                    .items_center()
-                    .gap(px(2.))
-                    .children(actions.into_iter().map(|a| {
-                        let mut b = IconButton::new(ElementId::Name(a.id), a.icon, a.label)
-                            .size(ROW_ACTION_SIZE, 14.);
-                        if let Some(tip) = a.tooltip {
-                            b = b.tooltip(tip);
-                        }
-                        if let Some(h) = a.on_click {
-                            b = b.on_click(h);
-                        }
-                        b
-                    })),
-            )
-        });
-    let title_color = on_selection(r.sidebar_text, t, key);
-    div()
+        .when(show_actions, |d| d.child(row_actions(actions)));
+    let title = row_title(&line.title, m.row_title, r.sidebar_text);
+    let el = div()
         .id(ElementId::Name(format!("item-{}", line.id).into()))
         .role(Role::TreeItem)
         .aria_label(SharedString::from(label))
         .aria_selected(spoken_selection(state.selected, state.keyboard))
+        .relative()
         .h(px(m.row_height))
-        .pl(px(ROW_CONTENT_INSET))
-        .pr(px(ROW_CONTENT_INSET))
+        .px(px(ROW_CONTENT_INSET))
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(FOLDER_GLYPH_GAP))
-        .rounded(t.row_radius())
-        .bg(row_bg(state, t))
-        .when(state.selected && state.keyboard, |d| {
-            d.relative()
-                .child(key_selection_ring(f32::from(t.row_radius()), t))
-        })
+        .gap(px(10.));
+    highlight(el, state, t)
         .when(!state.selected, |d| d.hover(|s| s.bg(r.hover)))
-        .active(|s| s.bg(pressed_fill(row_bg_hovered(state, t), t)))
         .when(state.context, |d| d.border_2().border_color(r.focus))
         .cursor_pointer()
         .child(
             div()
                 .flex_none()
-                .w(px(FOLDER_GLYPH))
+                .w(px(folder_glyph(t)))
                 .flex()
                 .justify_center()
                 .child(face),
@@ -987,9 +818,9 @@ pub fn face_row(
                 .min_w_0()
                 .flex()
                 .child(if line.unread && !state.selected {
-                    row_title(&line.title, m.control, title_color).font_weight(FontWeight::SEMIBOLD)
+                    title.font_weight(FontWeight::SEMIBOLD)
                 } else {
-                    row_title(&line.title, m.control, title_color)
+                    title
                 }),
         )
         .child(trailing)
@@ -1004,142 +835,125 @@ pub fn more_row(
     t: &ConduitTheme,
 ) -> Stateful<Div> {
     let r = t.roles;
-    let key = state.selected && state.keyboard;
-    div()
+    let el = div()
         .id(ElementId::Name(format!("more-{id}").into()))
         .role(Role::TreeItem)
         .aria_label(label.clone())
         .aria_selected(spoken_selection(state.selected, state.keyboard))
+        .relative()
         .h(px(t.metrics.row_height))
         .pl(px(ROW_CONTENT_INSET + ROW_STATUS_GUTTER))
         .pr(px(ROW_CONTENT_INSET))
         .flex()
         .flex_none()
-        .items_center()
-        .rounded(t.row_radius())
-        .bg(row_bg(state, t))
-        .when(state.selected && state.keyboard, |d| {
-            d.relative()
-                .child(key_selection_ring(f32::from(t.row_radius()), t))
-        })
+        .items_center();
+    highlight(el, state, t)
         .when(!state.selected, |d| d.hover(|s| s.bg(r.hover)))
-        .active(|s| s.bg(pressed_fill(row_bg_hovered(state, t), t)))
         .cursor_pointer()
-        .text_size(px(t.metrics.small))
-        .text_color(on_selection(r.sidebar_text_subtle, t, key))
+        .text_size(px(t.metrics.row_meta))
+        .text_color(r.sidebar_text_subtle)
         .child(label.clone())
 }
 
-fn section(
-    id: &str,
-    label: &str,
-    trailing: Option<AnyElement>,
-    rows: Vec<AnyElement>,
-    t: &ConduitTheme,
-) -> Stateful<Div> {
-    div()
-        .id(ElementId::Name(format!("section-list-{id}").into()))
-        .role(Role::Tree)
-        .aria_label(SharedString::from(label.to_string()))
-        .flex()
-        .flex_col()
-        .gap(px(1.))
-        .child(section_header(
-            id,
-            &SharedString::from(label.to_string()),
-            trailing,
-            None,
-            t,
-        ))
-        .children(rows)
+/// What the account button at the top of the sidebar shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AccountBadge {
+    /// An account's initials on the monogram's grey (SPEC "Monogram").
+    Initials(SharedString),
+    /// Hermes alone: the connection's letter on a plate in the text tone.
+    Plate(SharedString),
+    /// No account (Direct alone, Demo Mode, nothing set up): the app's mark.
+    App,
 }
 
-/// The sidebar's chrome around a body: the header (traffic-light inset and
-/// toggle), the fixed rows above the search field (New Chat, the
-/// destinations), the search field, the sync caption and the account
-/// footer. Without handlers the controls do nothing (the gallery).
+/// The sidebar's frame around a body (SPEC "Sidebar"): the top row (the
+/// traffic lights' room, or ☰ off the Mac; the account monogram, which
+/// opens the account menu; the search button), the search field when open,
+/// the selection bar, the list, and the bottom bar (the backend switcher or
+/// the sync caption at its leading edge, the round compose button at its
+/// trailing edge). Without handlers the controls do nothing (the gallery).
 #[derive(IntoElement)]
 pub struct SidebarFrame {
     body: AnyElement,
-    /// Drawn between the header and search: they never scroll.
-    top_rows: Option<AnyElement>,
+    /// The search field, drawn while `search_open`.
     search: Option<AnyElement>,
+    search_open: bool,
+    search_focused: bool,
     /// Drawn between search and the body (the selection bar).
     banner: Option<AnyElement>,
-    /// Drawn at the bottom left, above the account row (the history
-    /// switcher): it never scrolls.
-    bottom_bar: Option<AnyElement>,
+    /// The bottom bar's leading control (the backend switcher).
+    switcher: Option<AnyElement>,
     sync: SyncState,
     account: Account,
-    on_toggle: Option<ClickHandler>,
+    badge: AccountBadge,
     on_search: Option<ClickHandler>,
-    /// The search field holds a query: an ⓧ that clears it takes the
-    /// shortcut hint's place (NSSearchField's cancel button).
+    /// The search field holds a query: its ⓧ clears it.
     on_clear_search: Option<ClickHandler>,
     /// Opens the account menu.
     on_account: Option<ClickHandler>,
-    /// What the account row is, for its tooltip and description, when it
-    /// is not an account (Hermes alone: the connection switcher).
+    on_compose: Option<ClickHandler>,
+    /// What the account button is, for its tooltip and description, when
+    /// it is not an account (Hermes alone: the connection switcher).
     account_role: Option<SharedString>,
     /// Its width (none: the theme's): the width its edge kept.
     width: Option<f32>,
-    on_sync: Option<ClickHandler>,
-    on_settings: Option<ClickHandler>,
-    /// Rows run under the footer (the list is taller than its space): the
-    /// footer gets a full-width rule, as a scrolled source list's bottom
-    /// bar does.
-    overflows: bool,
+    /// Tracked by the top row (not a Tab stop): the app moves Previous
+    /// Area on from before it.
+    head_focus: Option<gpui_kit::FocusHandle>,
 }
 
 impl SidebarFrame {
     pub fn new(body: impl IntoElement, sync: SyncState, account: Account) -> Self {
+        let badge = AccountBadge::Initials(account.initials().into());
         Self {
             body: body.into_any_element(),
-            top_rows: None,
             search: None,
+            search_open: false,
+            search_focused: false,
             banner: None,
-            bottom_bar: None,
+            switcher: None,
             sync,
             account,
-            on_toggle: None,
+            badge,
             on_search: None,
             on_clear_search: None,
             on_account: None,
+            on_compose: None,
             account_role: None,
             width: None,
-            on_sync: None,
-            on_settings: None,
-            overflows: false,
+            head_focus: None,
         }
     }
-    /// A real search field in place of the gallery's search button.
-    pub fn search(mut self, field: impl IntoElement) -> Self {
+    pub fn head_focus(mut self, handle: gpui_kit::FocusHandle) -> Self {
+        self.head_focus = Some(handle);
+        self
+    }
+    /// The search field, shown in place under the top row while `open`.
+    pub fn search(mut self, field: impl IntoElement, open: bool, focused: bool) -> Self {
         self.search = Some(field.into_any_element());
+        self.search_open = open;
+        self.search_focused = focused;
         self
     }
     pub fn banner(mut self, banner: Option<AnyElement>) -> Self {
         self.banner = banner;
         self
     }
-    /// A control at the bottom left, above the account row.
-    pub fn bottom_bar(mut self, bar: Option<AnyElement>) -> Self {
-        self.bottom_bar = bar;
+    /// The backend switcher, at the bottom bar's leading edge.
+    pub fn switcher(mut self, switcher: Option<AnyElement>) -> Self {
+        self.switcher = switcher;
         self
     }
-    pub fn on_toggle(mut self, h: ClickHandler) -> Self {
-        self.on_toggle = Some(h);
+    pub fn badge(mut self, badge: AccountBadge) -> Self {
+        self.badge = badge;
         self
     }
-    /// The rows above the search field.
-    pub fn top_rows(mut self, rows: impl IntoElement) -> Self {
-        self.top_rows = Some(rows.into_any_element());
-        self
-    }
+    /// The search button: opens the field (or closes it).
     pub fn on_search(mut self, h: ClickHandler) -> Self {
         self.on_search = Some(h);
         self
     }
-    /// While the field holds a query: its ⓧ, in place of the ⌥⌘F hint.
+    /// While the field holds a query: its ⓧ.
     pub fn on_clear_search(mut self, h: Option<ClickHandler>) -> Self {
         self.on_clear_search = h;
         self
@@ -1148,65 +962,52 @@ impl SidebarFrame {
         self.width = Some(width);
         self
     }
-
     pub fn account_role(mut self, role: Option<SharedString>) -> Self {
         self.account_role = role;
         self
     }
-
     pub fn on_account(mut self, h: ClickHandler) -> Self {
         self.on_account = Some(h);
         self
     }
-    pub fn on_sync(mut self, h: ClickHandler) -> Self {
-        self.on_sync = Some(h);
-        self
-    }
-    /// The list is taller than the space it has (see `overflows`).
-    pub fn overflows(mut self, overflows: bool) -> Self {
-        self.overflows = overflows;
-        self
-    }
-    pub fn on_settings(mut self, h: ClickHandler) -> Self {
-        self.on_settings = Some(h);
+    pub fn on_compose(mut self, h: ClickHandler) -> Self {
+        self.on_compose = Some(h);
         self
     }
 }
 
-/// The search capsule: a glyph, the field (or the word "Search") and the
-/// shortcut that reaches it (Edit › Find, ⌘F; ⌘K without one), on a quiet
-/// fill as the phone's search field.
+/// The search field (SPEC "Search Field"): 28 tall, round, on the
+/// segmented track's tone; a glyph, the field, and while it holds a query
+/// its ⓧ; the 2 pt focus ring while it has the keyboard.
 pub fn search_pill(
     field: Option<AnyElement>,
+    focused: bool,
     t: &ConduitTheme,
     st: &Strings,
-    keys: Option<SharedString>,
     clear: Option<ClickHandler>,
 ) -> Div {
     let r = t.roles;
     let m = t.metrics;
-    // NSSearchField's cancel button: a filled grey disc with a white ×,
-    // only while there is something to clear (the hint goes meanwhile).
-    let trailing: AnyElement = match clear {
-        Some(h) => div()
+    let track = if t.dark {
+        with_alpha(gpui_kit::white(), 0.08)
+    } else {
+        with_alpha(gpui_kit::black(), 0.06)
+    };
+    let clear = clear.map(|h| {
+        div()
             .id("sidebar-search-clear")
             .debug_selector(|| "sidebar-search-clear".into())
             .role(Role::Button)
             .aria_label(st.clear_search.clone())
             .flex_none()
-            .size(px(16.))
+            .size(px(18.))
             .flex()
             .items_center()
             .justify_center()
             .rounded_full()
             .cursor_pointer()
-            .bg(with_alpha(r.sidebar_text_subtle, 0.55))
-            .hover(|s| s.bg(with_alpha(r.sidebar_text_subtle, 0.8)))
-            .child(icon(
-                IconName::X,
-                10.,
-                if t.dark { r.text } else { r.content },
-            ))
+            .hover(|s| s.bg(r.hover))
+            .child(icon(IconName::CircleX, 14., r.text_faint))
             .tip(st.clear_search.clone(), None)
             // Not the field's own mouse handling (which would focus it).
             .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, cx| {
@@ -1214,33 +1015,60 @@ pub fn search_pill(
                 cx.stop_propagation();
             })
             .on_click(move |e, window, cx| h(e, window, cx))
-            .into_any_element(),
-        None => div()
-            .flex_none()
-            .text_size(px(m.small))
-            .text_color(r.sidebar_text_subtle)
-            .child(keys.unwrap_or_else(|| "\u{2318}K".into()))
-            .into_any_element(),
-    };
+    });
     div()
-        .h(px(m.control_height))
-        .px(px(10.))
+        .relative()
+        .h(px(28.))
+        .pl(px(10.))
+        .pr(px(6.))
         .flex()
         .items_center()
         .gap(px(6.))
-        .rounded_full()
-        .bg(with_alpha(r.text, if t.dark { 0.09 } else { 0.055 }))
-        .child(icon(IconName::Search, 14., r.sidebar_text_subtle))
+        .rounded(px(14.))
+        .bg(track)
+        .child(icon(IconName::Search, 14., r.text_faint))
         .child(match field {
             Some(f) => div().flex_1().min_w_0().child(f).into_any_element(),
             None => div()
                 .flex_1()
-                .text_size(px(m.control))
-                .text_color(r.sidebar_text_subtle)
+                .text_size(px(13.))
+                .text_color(r.text_faint)
                 .child(st.search.clone())
                 .into_any_element(),
         })
-        .child(trailing)
+        .children(clear)
+        .when(focused, |d| d.child(ring_overlay(Ring::Outset(14.), t)))
+        .text_size(px(m.control))
+}
+
+/// The account button's face (SPEC "Monogram", 26).
+pub fn account_badge(badge: &AccountBadge, size: f32, t: &ConduitTheme) -> Div {
+    match badge {
+        AccountBadge::Initials(i) => monogram(i, size, t),
+        AccountBadge::Plate(letter) => div()
+            .flex_none()
+            .size(px(size))
+            .rounded_full()
+            .bg(if t.dark {
+                with_alpha(t.roles.text, 0.12)
+            } else {
+                with_alpha(gpui_kit::black(), 0.12)
+            })
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(size * 0.4))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(t.roles.sidebar_text)
+            .child(letter.clone()),
+        AccountBadge::App => div()
+            .flex_none()
+            .size(px(size))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(crate::assets::brand_mark(size * 0.8, t.roles.sidebar_text)),
+    }
 }
 
 impl RenderOnce for SidebarFrame {
@@ -1250,95 +1078,80 @@ impl RenderOnce for SidebarFrame {
         let keys = hints(cx);
         let r = t.roles;
         let m = t.metrics;
-        let pressed = pressed_fill(r.hover, &t);
-        let (sync_icon, sync_color, sync_label) = match &self.sync {
-            SyncState::Synced { detail } => (IconName::RefreshCw, r.sidebar_text_subtle, detail),
-            SyncState::Syncing { detail } => (IconName::RefreshCw, r.selected_icon, detail),
-            SyncState::Offline { detail } => (IconName::CloudOff, r.warning, detail),
-        };
         let account = self.account.clone();
         let role = self
             .account_role
             .clone()
             .unwrap_or_else(|| st.account.clone());
-        let syncing = matches!(self.sync, SyncState::Syncing { .. });
-        let caption = sync_caption(&self.sync, cx);
-        let search: AnyElement = match self.search {
-            Some(field) => search_pill(
-                Some(field),
-                &t,
-                &st,
-                keys.find.clone(),
-                self.on_clear_search,
-            )
-            .id("sidebar-search")
-            .into_any_element(),
-            None => search_pill(None, &t, &st, keys.palette.clone(), None)
-                .id("sidebar-search")
-                .role(Role::Button)
-                .aria_label(st.search_chats.clone())
-                .aria_keyshortcuts("Meta+K")
-                .cursor_pointer()
-                .on_click(on_click_or_noop(self.on_search))
-                .into_any_element(),
-        };
-        let mut toggle = IconButton::new(
-            "toggle-sidebar",
-            IconName::PanelLeft,
-            st.hide_sidebar.clone(),
-        )
-        .shortcut(keys.toggle_sidebar.clone());
-        if let Some(h) = self.on_toggle {
-            toggle = toggle.on_click(h);
-        }
-        let mut settings =
-            IconButton::new("open-settings", IconName::Settings, st.settings.clone())
-                .shortcut(keys.settings.clone());
-        if let Some(h) = self.on_settings {
-            settings = settings.on_click(h);
-        }
+        let monogram_size = 26.;
+        // Opens the account menu: a pop-up button, as the app's other
+        // buttons that open a menu (it doesn't shrink when pressed).
+        let account_button = div()
+            .id("account-switcher")
+            .role(Role::ComboBox)
+            .aria_label(SharedString::from(account.accessible_name()))
+            .aria_description(role.clone())
+            .flex_none()
+            .size(px(monogram_size))
+            .rounded_full()
+            .cursor_pointer()
+            .hover(|s| s.opacity(0.85))
+            .active(|s| s.opacity(0.7))
+            .tip(role.clone(), None)
+            .child(account_badge(&self.badge, monogram_size, &t))
+            .on_click(on_click_or_noop(self.on_account))
+            .keyboard_control(Ring::Outset(monogram_size / 2.), window, cx);
+        let search_button = GlassButton::new("sidebar-search-button", IconName::Search, st.search_chats.clone())
+            .shortcut(keys.find.clone())
+            .toggled(self.search_open)
+            .on_click(self.on_search.unwrap_or_else(|| std::rc::Rc::new(|_, _, _| {})));
         let chrome = chrome::active(cx).cloned();
         let corners = chrome
             .as_ref()
             .map(chrome::Chrome::corners)
             .unwrap_or_default();
         let header = match &chrome {
-            // Traffic lights at the leading edge; drag anywhere.
+            // After the traffic lights' room: the monogram, then search at
+            // the trailing edge; drag anywhere else.
             None => drag_region("sidebar-titlebar")
                 .h(px(TOOLBAR_HEIGHT))
                 .flex_none()
                 .flex()
                 .items_center()
-                .pl(px(TRAFFIC_LIGHTS_WIDTH))
-                .pr(px(10.))
-                .gap(px(2.))
+                .pl(px(TRAFFIC_LIGHTS_WIDTH + 8.))
+                .pr(px(12.))
+                .child(account_button)
                 .child(div().flex_1())
-                .child(toggle)
+                .child(search_button)
                 .into_any_element(),
             // ☰ (drawn over the window's corner) in the traffic lights'
-            // place, the toggle after it.
+            // place, the monogram after it.
             Some(c) if c.style == ChromeStyle::Windows => {
                 chrome::header_drag("sidebar-titlebar", Some(c.style), window, cx)
                     .h(px(TOOLBAR_HEIGHT))
                     .flex_none()
                     .flex()
                     .items_center()
-                    .pl(px(c.rooms(true).start + 2.))
-                    .pr(px(10.))
-                    .child(div().occlude().child(toggle))
+                    .pl(px(c.rooms(true).start + 8.))
+                    .pr(px(12.))
+                    .child(div().occlude().child(account_button))
                     .child(div().flex_1())
+                    .child(div().occlude().child(search_button))
                     .into_any_element()
             }
-            // libadwaita's sidebar header bar: the app's name, the primary
-            // menu; the toggle is the content's.
+            // libadwaita's sidebar header bar: ☰, the monogram, the app's
+            // name centred, search at the end.
             Some(c) => chrome::header_drag("sidebar-titlebar", Some(c.style), window, cx)
                 .relative()
                 .h(px(TOOLBAR_HEIGHT))
                 .flex_none()
                 .flex()
                 .items_center()
+                .gap(px(8.))
                 .pl(px(c.rooms(true).start.max(chrome::layout::CHROME_EDGE)))
-                .pr(px(chrome::layout::CHROME_EDGE))
+                .pr(px(12.))
+                .child(MainMenuButton::new(c.menu.clone()))
+                .child(account_button)
                 .child(
                     div()
                         .flex_1()
@@ -1350,14 +1163,53 @@ impl RenderOnce for SidebarFrame {
                         .text_color(r.sidebar_text)
                         .child(c.title.clone()),
                 )
-                .child(MainMenuButton::new(c.menu.clone()))
+                .child(search_button)
                 .into_any_element(),
         };
-        // GNOME keeps Preferences in its primary menu, with no gear.
-        let gear = chrome
-            .as_ref()
-            .is_none_or(|c| c.style != ChromeStyle::Gnome);
-
+        let header = div()
+            .flex_none()
+            .when_some(self.head_focus.as_ref(), |d, h| d.track_focus(h))
+            .child(header);
+        let search = self
+            .search
+            .filter(|_| self.search_open)
+            .map(|field| {
+                div()
+                    .flex_none()
+                    .px(px(12.))
+                    .pb(px(8.))
+                    .child(
+                        search_pill(
+                            Some(field),
+                            self.search_focused,
+                            &t,
+                            &st,
+                            self.on_clear_search,
+                        )
+                        .id("sidebar-search"),
+                    )
+            });
+        let compose_size = m.glass_button;
+        let compose = GlassButton::new("sidebar-compose", IconName::SquarePen, st.new_chat.clone())
+            .shortcut(keys.new_chat.clone())
+            .on_click(self.on_compose.unwrap_or_else(|| std::rc::Rc::new(|_, _, _| {})));
+        // The sync caption: while syncing, or when the last sync failed.
+        let caption = (!matches!(self.sync, SyncState::Synced { .. })).then(|| {
+            let label = match &self.sync {
+                SyncState::Synced { detail }
+                | SyncState::Syncing { detail }
+                | SyncState::Offline { detail } => detail.clone(),
+            };
+            sync_caption(&self.sync, cx)
+                .id("sync-progress")
+                .role(Role::Status)
+                .aria_label(label)
+        });
+        let has_switcher = self.switcher.is_some();
+        let (leading, above) = match (self.switcher, caption) {
+            (Some(s), c) => (Some(s), c),
+            (None, c) => (c.map(IntoElement::into_any_element), None),
+        };
         div()
             .id("sidebar")
             .role(Role::Navigation)
@@ -1371,8 +1223,7 @@ impl RenderOnce for SidebarFrame {
             .rounded_tl(px(corners.top_left))
             .rounded_bl(px(corners.bottom_left))
             .child(header)
-            .children(self.top_rows)
-            .child(div().flex_none().px(px(10.)).pb(px(6.)).child(search))
+            .children(search)
             .children(self.banner)
             .child(
                 div()
@@ -1383,129 +1234,182 @@ impl RenderOnce for SidebarFrame {
                     .flex_col()
                     .child(self.body),
             )
-            .when(syncing, |d| {
-                d.child(
-                    div()
-                        .id("sync-progress")
-                        .role(Role::Status)
-                        .aria_label(sync_label.clone())
-                        .flex_none()
-                        .px(px(18.))
-                        .pb(px(8.))
-                        .child(caption),
-                )
-            })
-            // Where rows run under the footer, a full-width rule marks the
-            // edge (the system separator: the sidebar's ink at 10–16%, which
-            // reads on the material and on a solid surface alike, where the
-            // content's border tone is lighter than a light sidebar); with
-            // room to spare the footer sits on the list's own surface, as
-            // Mail's and Notes' sidebars do.
-            .child(div().flex_none().h(px(1.)).when(self.overflows, |d| {
-                d.bg(with_alpha(r.sidebar_text, if t.dark { 0.16 } else { 0.10 }))
-            }))
-            // Inside the account row's gutters, at its leading edge, as
-            // the phone's history tabs sit at its sidebar's bottom left.
-            .when_some(self.bottom_bar, |d, bar| {
-                d.child(div().flex_none().px(px(16.)).pt(px(8.)).flex().child(bar))
-            })
+            .children(above.map(|c| div().flex_none().px(px(12.)).pt(px(4.)).child(c)))
+            // The bottom bar: its controls 14 above the sidebar's bottom;
+            // the list fades out above them.
             .child(
                 div()
+                    .id("sidebar-bottom-bar")
                     .flex_none()
-                    .h(px(52.))
-                    .px(px(10.))
+                    .h(px(BOTTOM_BAR_TOP + compose_size + BOTTOM_BAR_BELOW))
+                    .px(px(12.))
+                    .pb(px(BOTTOM_BAR_BELOW))
                     .flex()
-                    .items_center()
+                    .items_end()
+                    .justify_between()
                     .gap(px(8.))
                     .child(
-                        // Opens the account menu: a pop-up button, as the
-                        // app's other buttons that open a menu.
                         div()
-                            .id("account-switcher")
-                            .role(Role::ComboBox)
-                            .aria_label(SharedString::from(account.accessible_name()))
-                            .aria_description(role.clone())
                             .flex_1()
                             .min_w_0()
-                            .h(px(40.))
-                            .px(px(6.))
-                            .rounded(t.control_radius())
+                            .h(px(compose_size))
                             .flex()
                             .items_center()
-                            .gap(px(8.))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(r.hover))
-                            .active(|s| s.bg(pressed))
-                            .tip(role.clone(), None)
-                            .child(monogram(&account.initials(), 28., &t))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .truncate()
-                                            .text_size(px(m.control))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(r.sidebar_text)
-                                            .child(account.name.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .truncate()
-                                            .text_size(px(m.caption))
-                                            .text_color(r.sidebar_text_subtle)
-                                            .child(if account.email.is_empty() {
-                                                account.server.clone()
-                                            } else {
-                                                account.email.clone()
-                                            }),
-                                    ),
-                            )
-                            .on_click(on_click_or_noop(self.on_account))
-                            .keyboard_control(
-                                Ring::Outset(f32::from(t.control_radius())),
-                                window,
-                                cx,
-                            ),
+                            .when(!has_switcher, |d| d.overflow_hidden())
+                            .children(leading),
                     )
-                    .child(
-                        // Named for what a click does; the status follows in
-                        // the tooltip and the description.
-                        div()
-                            .id("sync-status")
-                            .role(Role::Button)
-                            .aria_label(st.sync_now.clone())
-                            .aria_description(sync_label.clone())
-                            .size(px(28.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(t.control_radius())
-                            .hover(|s| s.bg(r.hover))
-                            .active(|s| s.bg(pressed))
-                            .cursor_pointer()
-                            .child(icon(sync_icon, 15., sync_color))
-                            .tip(st.sync_now.clone(), Some(sync_label.clone()))
-                            .on_click(on_click_or_noop(self.on_sync))
-                            .keyboard_control(
-                                Ring::Outset(f32::from(t.control_radius())),
-                                window,
-                                cx,
-                            ),
-                    )
-                    .when(gear, |d| d.child(settings)),
+                    .child(compose),
             )
     }
 }
 
+/// The room the bottom bar keeps above its controls, inside the list's
+/// bottom fade.
+pub const BOTTOM_BAR_TOP: f32 = 2.;
+/// The room under the bottom bar's controls (SPEC padding bottom 14).
+pub const BOTTOM_BAR_BELOW: f32 = 14.;
+/// How far the list fades out above the bottom bar's controls (SPEC: the
+/// bar's fade reaches full material 45% down its 60).
+pub const BOTTOM_FADE: f32 = 27.;
+
+/// A backend in the [`BackendSwitcher`].
+#[derive(Clone)]
+pub struct BackendSlot {
+    /// Its letters on the plate ("OI", "H", "D").
+    pub letters: SharedString,
+    /// Its name, as VoiceOver and the tooltip say it.
+    pub label: SharedString,
+    /// Something is marked on the side not shown (a dot on its plate).
+    pub dot: bool,
+}
+
+/// The backend switcher (SPEC "Backend Switcher"): the backends as letter
+/// plates in a glass capsule, the shown one on a raised white slot. A
+/// radio group to VoiceOver.
+#[derive(IntoElement)]
+pub struct BackendSwitcher {
+    id: ElementId,
+    label: SharedString,
+    slots: Vec<BackendSlot>,
+    selected: usize,
+    on_select: Option<std::rc::Rc<dyn Fn(usize, &mut Window, &mut App)>>,
+}
+
+impl BackendSwitcher {
+    pub fn new(
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        slots: Vec<BackendSlot>,
+        selected: usize,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            slots,
+            selected,
+            on_select: None,
+        }
+    }
+    pub fn on_select(mut self, f: std::rc::Rc<dyn Fn(usize, &mut Window, &mut App)>) -> Self {
+        self.on_select = Some(f);
+        self
+    }
+}
+
+impl RenderOnce for BackendSwitcher {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.conduit().clone();
+        let r = t.roles;
+        let g = t.glass();
+        let on_fill = if t.dark {
+            gpui_kit::rgb(0x636366).into()
+        } else {
+            gpui_kit::white()
+        };
+        let base = self.id.clone();
+        let count = self.slots.len();
+        let slots = self.slots.into_iter().enumerate().map(|(ix, slot)| {
+            let on = ix == self.selected;
+            let letters_size = if slot.letters.chars().count() > 1 { 7. } else { 9. };
+            let pick = self.on_select.clone();
+            let id = ElementId::NamedChild(std::sync::Arc::new(base.clone()), format!("{ix}").into());
+            div()
+                .id(id)
+                .role(Role::RadioButton)
+                .aria_label(slot.label.clone())
+                .aria_toggled(Toggled::from(on))
+                .aria_position_in_set(ix + 1)
+                .aria_size_of_set(count)
+                .relative()
+                .size(px(26.))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(on, |d| {
+                    d.bg(on_fill).shadow(vec![drop_shadow(0.5, 2., shadow_tone(t.dark))])
+                })
+                .when(!on, |d| d.cursor_pointer().hover(|s| s.bg(r.hover)))
+                .tip(slot.label.clone(), None)
+                .child(
+                    div()
+                        .size(px(18.))
+                        .rounded_full()
+                        .bg(if on { r.primary } else { r.text_faint })
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(letters_size))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(r.primary_foreground)
+                        .child(slot.letters.clone()),
+                )
+                .when(slot.dot && !on, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .top(px(1.))
+                            .right(px(1.))
+                            .size(px(7.))
+                            .rounded_full()
+                            .bg(r.primary)
+                            .border_1()
+                            .border_color(g.fill),
+                    )
+                })
+                .on_click(move |_, window, cx| {
+                    if let Some(f) = &pick {
+                        f(ix, window, cx);
+                    }
+                })
+                .keyboard_control(Ring::Outset(13.), window, cx)
+        });
+        let capsule = div()
+            .id(self.id)
+            .role(Role::RadioGroup)
+            .aria_label(self.label)
+            .h(px(32.))
+            .p(px(3.))
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .rounded(px(16.))
+            .bg(g.fill)
+            .shadow(g.shadow.clone())
+            .children(slots);
+        crate::views::primitives::hairline(capsule, g.border)
+    }
+}
+
 /// The account's monogram as the phone draws it: white initials on a mid
-/// grey disc, the same in every palette.
+/// grey disc (SPEC `monogram` #5A5A5E / #8E8E93), the same in every palette.
 pub fn monogram(initials: &str, size: f32, t: &ConduitTheme) -> Div {
-    let r = t.roles;
-    let fill = crate::theme::mix(r.text, r.content, if t.dark { 0.55 } else { 0.45 });
+    let fill: Hsla = if t.dark {
+        gpui_kit::rgb(0x8E8E93).into()
+    } else {
+        gpui_kit::rgb(0x5A5A5E).into()
+    };
     div()
         .flex_none()
         .size(px(size))
@@ -1514,7 +1418,7 @@ pub fn monogram(initials: &str, size: f32, t: &ConduitTheme) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .text_size(px(size * 0.4))
+        .text_size(px((size * 0.385).round()))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(gpui_kit::white())
         .child(SharedString::from(initials.to_string()))
@@ -1542,7 +1446,7 @@ impl Sidebar {
 }
 
 impl RenderOnce for Sidebar {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.conduit().clone();
         let st = cx.strings().clone();
         let model = self.model;
@@ -1553,11 +1457,11 @@ impl RenderOnce for Sidebar {
             ..Default::default()
         };
         let on_select = self.on_select.clone();
-        let row = |chat: &ChatRow, indent: f32| -> AnyElement {
+        let row = |chat: &ChatRow, place: Option<&TreePlace>| -> AnyElement {
             chat_row(
                 chat,
                 state(&chat.id),
-                indent,
+                place,
                 default_actions(chat, &st),
                 None,
                 &t,
@@ -1565,68 +1469,61 @@ impl RenderOnce for Sidebar {
             .on_click(on_click_or_noop(on_select.clone()))
             .into_any_element()
         };
-
-        let mut sections: Vec<AnyElement> = vec![];
+        let heading = |id: &str, label: &SharedString, window: &mut Window, cx: &mut App| {
+            let turn = heading_turn(&ElementId::Name(format!("g-{id}").into()), true, window, cx);
+            heading_row(id, label, Some(true), turn, None, None, &t)
+        };
+        let gap = || div().flex_none().h(px(GROUP_GAP - 1.)).into_any_element();
+        let mut rows: Vec<AnyElement> = vec![];
         if !model.pinned.is_empty() {
-            sections.push(
-                section(
-                    "pinned",
-                    &st.pinned,
-                    None,
-                    model.pinned.iter().map(|c| row(c, 0.)).collect(),
-                    &t,
-                )
-                .into_any_element(),
-            );
+            rows.push(heading("pinned", &st.pinned, window, cx).into_any_element());
+            rows.extend(model.pinned.iter().map(|c| row(c, None)));
         }
         if !model.folders.is_empty() {
-            let mut rows = vec![];
+            if !rows.is_empty() {
+                rows.push(gap());
+            }
+            rows.push(
+                heading("folders", &st.folders, window, cx)
+                    .child(
+                        IconButton::new("new-folder", IconName::FolderPlus, st.new_folder.clone())
+                            .size(22., 15.),
+                    )
+                    .into_any_element(),
+            );
             for folder in &model.folders {
                 rows.push(gallery_folder_row(folder, &t).into_any_element());
                 if folder.expanded {
-                    for chat in &folder.chats {
-                        rows.push(row(chat, 22.));
+                    let n = folder.chats.len();
+                    for (ix, chat) in folder.chats.iter().enumerate() {
+                        let place = TreePlace {
+                            carries: vec![],
+                            last: ix + 1 == n,
+                        };
+                        rows.push(row(chat, Some(&place)));
                     }
                 }
             }
-            sections.push(
-                section(
-                    "folders",
-                    &st.folders,
-                    Some(
-                        IconButton::new("new-folder", IconName::Plus, st.new_folder.clone())
-                            .size(20., 13.)
-                            .into_any_element(),
-                    ),
-                    rows,
-                    &t,
-                )
-                .into_any_element(),
-            );
         }
         for group in &model.groups {
-            sections.push(
-                section(
-                    &group.label.to_lowercase().replace(' ', "-"),
-                    &group.label,
-                    None,
-                    group.chats.iter().map(|c| row(c, 0.)).collect(),
-                    &t,
-                )
-                .into_any_element(),
-            );
+            if !rows.is_empty() {
+                rows.push(gap());
+            }
+            let id = group.label.to_lowercase().replace(' ', "-");
+            rows.push(heading(&id, &group.label, window, cx).into_any_element());
+            rows.extend(group.chats.iter().map(|c| row(c, None)));
         }
         let body = div()
             .id("sidebar-scroll")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .px(px(10.))
-            .pb(px(10.))
+            .px(px(8.))
+            .pb(px(8.))
             .flex()
             .flex_col()
-            .gap(px(6.))
-            .children(sections);
+            .gap(px(1.))
+            .children(rows);
         SidebarFrame::new(body, model.sync.clone(), model.account.clone())
     }
 }
@@ -1642,31 +1539,36 @@ fn gallery_folder_row(folder: &FolderRow, t: &ConduitTheme) -> Stateful<Div> {
             badge: None,
             emoji: None,
         },
-        0.,
+        None,
         RowState::default(),
         None,
         t,
     )
 }
 
-/// A one-line sync caption ("Syncing 214 chats…") the sidebar shows above
-/// the footer.
+/// The one-line sync caption (SPEC "Sync Caption"): a glyph 11 and its
+/// text 11 in the tertiary tone; a paused or failed sync in `danger`.
 pub fn sync_caption(sync: &SyncState, cx: &App) -> Div {
     let t = cx.conduit();
     let r = t.roles;
     let (ic, color, text): (IconName, Hsla, &SharedString) = match sync {
-        SyncState::Synced { detail } => (IconName::RefreshCw, r.sidebar_text_subtle, detail),
-        SyncState::Syncing { detail } => (IconName::RefreshCw, r.selected_icon, detail),
-        SyncState::Offline { detail } => (IconName::CloudOff, r.warning, detail),
+        SyncState::Synced { detail } => (IconName::CircleCheck, r.text_faint, detail),
+        SyncState::Syncing { detail } => (IconName::RefreshCw, r.text_faint, detail),
+        SyncState::Offline { detail } => (IconName::CloudOff, r.danger, detail),
     };
     div()
+        .px(px(8.))
         .flex()
         .items_center()
-        .gap(px(6.))
-        .text_size(px(t.metrics.caption))
-        .text_color(r.sidebar_text_subtle)
-        .child(icon(ic, 12., color))
-        .child(text.clone())
+        .gap(px(5.))
+        .text_size(px(11.))
+        .text_color(if matches!(sync, SyncState::Offline { .. }) {
+            r.danger
+        } else {
+            r.text_faint
+        })
+        .child(icon(ic, 11., color).flex_none())
+        .child(div().min_w_0().truncate().child(text.clone()))
 }
 
 #[cfg(test)]

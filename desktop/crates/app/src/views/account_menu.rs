@@ -1,6 +1,6 @@
-//! The sidebar footer's account menu: Set Status…, the accounts on this
-//! device, Settings…, Admin Panel…, Keyboard Shortcuts and Sign Out…; with
-//! Hermes alone, the saved connections and Hermes Settings… first. Each
+//! The account menu (the sidebar's monogram): Set Status…, the accounts
+//! on this device, Sync Now, Settings…, Admin Panel…, Keyboard Shortcuts
+//! and Sign Out…; with Hermes alone, the saved connections and Hermes Settings… first. Each
 //! item is the action the app menu or Settings already offers, under the
 //! same rule: the menu only gathers them in one place. It never shows or
 //! changes the status itself; Set Status… opens Settings › Profile.
@@ -82,6 +82,9 @@ pub enum Pick {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     Pick(Pick),
+    /// Sync Now: every list read again (the footer's sync button, before
+    /// the account row became the monogram's menu).
+    SyncNow,
     /// The app menu's own actions, dispatched as they are.
     Settings,
     AdminPanel,
@@ -98,6 +101,7 @@ pub enum Label {
     Text(String),
     SetStatus,
     AddAccount,
+    SyncNow,
     Settings,
     AdminPanel,
     KeyboardShortcuts,
@@ -181,7 +185,10 @@ pub fn entries(facts: &MenuFacts) -> Vec<Entry> {
         });
         groups.push(group);
     }
-    let mut app = vec![item(Label::Settings, Command::Settings)];
+    let mut app = vec![
+        item(Label::SyncNow, Command::SyncNow),
+        item(Label::Settings, Command::Settings),
+    ];
     if facts.setup == MenuSetup::OpenWebUi && facts.admin_panel {
         app.push(item(Label::AdminPanel, Command::AdminPanel));
     }
@@ -248,6 +255,7 @@ pub fn action_for(command: &Command, drawn_for: &Option<String>) -> Box<dyn Acti
             drawn_for: drawn_for.clone(),
             pick: pick.clone(),
         }),
+        Command::SyncNow => Box::new(crate::actions::SyncNow),
         Command::Settings => Box::new(OpenSettings),
         Command::AdminPanel => Box::new(OpenAdminPanel),
         Command::KeyboardShortcuts => Box::new(ShowShortcuts),
@@ -263,6 +271,7 @@ fn label_text(label: &Label, l: &L10n) -> SharedString {
         Label::Text(text) => text.clone().into(),
         Label::SetStatus => l.desktop_set_status_ellipsis().into(),
         Label::AddAccount => l.desktop_add_account_ellipsis().into(),
+        Label::SyncNow => l.desktop_sync_now().into(),
         // GNOME's own word, as its header bar menu has it.
         Label::Settings => if ChromeStyle::native() == Some(ChromeStyle::Gnome) {
             l.desktop_menu_preferences()
@@ -533,7 +542,7 @@ mod tests {
     /// user menu: Set Status…, accounts, the app's items, Sign Out.
     #[test]
     fn the_menu_holds_what_each_setup_offers() {
-        let app = ["Settings", "KeyboardShortcuts"];
+        let app = ["SyncNow", "Settings", "KeyboardShortcuts"];
         let mut one = facts_for(MenuSetup::OpenWebUi);
         assert_eq!(
             shape(&one),
@@ -543,6 +552,7 @@ mod tests {
                 "—",
                 app[0],
                 app[1],
+                app[2],
                 "—",
                 "SignOut(\"a\")"
             ]
@@ -568,6 +578,7 @@ mod tests {
                 "SignIn(\"c\")",
                 "~AddAccount",
                 "—",
+                "SyncNow",
                 "Settings",
                 "AdminPanel",
                 "KeyboardShortcuts",
@@ -586,6 +597,7 @@ mod tests {
                 "✓current",
                 "AddAccount",
                 "—",
+                "SyncNow",
                 "Settings",
                 "KeyboardShortcuts",
                 "—",
@@ -620,7 +632,8 @@ mod tests {
                 "HermesSettings",
                 "—",
                 app[0],
-                app[1]
+                app[1],
+                app[2]
             ]
         );
         hermes.hermes_connections.truncate(1);
@@ -631,12 +644,13 @@ mod tests {
                 "HermesSettings",
                 "—",
                 app[0],
-                app[1]
+                app[1],
+                app[2]
             ]
         );
         // The connections not read yet: Hermes Settings… still leads.
         hermes.hermes_connections.clear();
-        assert_eq!(shape(&hermes), ["HermesSettings", "—", app[0], app[1]]);
+        assert_eq!(shape(&hermes), ["HermesSettings", "—", app[0], app[1], app[2]]);
     }
 
     /// Accounts that share a name read with the detail Settings shows
