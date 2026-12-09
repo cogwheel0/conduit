@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/server_config.dart';
 
 /// Where a LibreChat server lives and how to reach it.
@@ -17,6 +18,7 @@ final class LibreChatServer {
     this.mtlsCertificateChainPem,
     this.mtlsPrivateKeyPem,
     this.mtlsPrivateKeyPassword,
+    this.tailscaleRouting = ServerTailscaleRouting.auto,
   });
 
   final String baseUrl;
@@ -31,6 +33,7 @@ final class LibreChatServer {
   final String? mtlsCertificateChainPem;
   final String? mtlsPrivateKeyPem;
   final String? mtlsPrivateKeyPassword;
+  final ServerTailscaleRouting tailscaleRouting;
 
   /// The address the user typed, reduced to the base the API hangs off, or
   /// null when it is not a usable http(s) address.
@@ -105,6 +108,7 @@ final class LibreChatServer {
     mtlsCertificateChainPem: mtlsCertificateChainPem,
     mtlsPrivateKeyPem: mtlsPrivateKeyPem,
     mtlsPrivateKeyPassword: mtlsPrivateKeyPassword,
+    tailscaleRouting: tailscaleRouting,
   );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -114,6 +118,8 @@ final class LibreChatServer {
     'mtlsCertificateChainPem': ?mtlsCertificateChainPem,
     'mtlsPrivateKeyPem': ?mtlsPrivateKeyPem,
     'mtlsPrivateKeyPassword': ?mtlsPrivateKeyPassword,
+    if (tailscaleRouting != ServerTailscaleRouting.auto)
+      'tailscaleRouting': tailscaleRouting.storageValue,
   };
 
   static LibreChatServer? fromJson(Object? json) {
@@ -141,6 +147,9 @@ final class LibreChatServer {
       mtlsCertificateChainPem: text('mtlsCertificateChainPem'),
       mtlsPrivateKeyPem: text('mtlsPrivateKeyPem'),
       mtlsPrivateKeyPassword: text('mtlsPrivateKeyPassword'),
+      tailscaleRouting: ServerTailscaleRouting.fromStorage(
+        json['tailscaleRouting'],
+      ),
     );
   }
 
@@ -152,6 +161,7 @@ final class LibreChatServer {
       other.mtlsCertificateChainPem == mtlsCertificateChainPem &&
       other.mtlsPrivateKeyPem == mtlsPrivateKeyPem &&
       other.mtlsPrivateKeyPassword == mtlsPrivateKeyPassword &&
+      other.tailscaleRouting == tailscaleRouting &&
       _sameHeaders(other.customHeaders, customHeaders);
 
   static bool _sameHeaders(Map<String, String> a, Map<String, String> b) =>
@@ -165,6 +175,7 @@ final class LibreChatServer {
     mtlsCertificateChainPem,
     mtlsPrivateKeyPem,
     mtlsPrivateKeyPassword,
+    tailscaleRouting,
     Object.hashAllUnordered(
       customHeaders.entries.map((entry) => Object.hash(entry.key, entry.value)),
     ),

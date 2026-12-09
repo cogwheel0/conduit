@@ -11,6 +11,7 @@ import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.da
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_connection_coordinator.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/browser_auth_port.dart';
 import 'package:conduit_core/ports/external_url_port.dart';
@@ -56,6 +57,22 @@ void main() {
       ).equals('work');
       check(hermesProfileAfterRefresh(const [], 'gone')).equals('gone');
     });
+  });
+
+  // A draft that only changes the route reaches the same gateway, so its
+  // tokens still belong there, but the client in use goes the old way.
+  test('a client serves a draft only over the same route', () {
+    const saved = HermesConfig(
+      baseUrl: 'https://gateway.example',
+      mode: HermesBackendMode.desktopGateway,
+    );
+    final rerouted = saved.copyWith(
+      tailscaleRouting: ServerTailscaleRouting.always,
+    );
+
+    check(hermesDesktopClientServes(saved, saved)).isTrue();
+    check(hermesDesktopClientServes(saved, rerouted)).isFalse();
+    check(hermesDesktopConnectionMatches(saved, rerouted)).isTrue();
   });
 
   test(

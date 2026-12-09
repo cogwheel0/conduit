@@ -87,7 +87,7 @@ class _HermesDesktopConnectionSectionState
   void initState() {
     super.initState();
     _lastOrigin = HermesConfig.connectionEndpoint(_controller.url.text);
-    _lastProfileIdentity = _authDraftIdentity(
+    _lastProfileIdentity = _profileIdentity(
       _controller.buildDraft(widget.savedConfig()).config,
     );
     _controller.addListener(_handleDraftChanged);
@@ -110,7 +110,7 @@ class _HermesDesktopConnectionSectionState
       _recommendationEpoch++;
       unawaited(_recommendAuthForNewConnection(force: true));
     }
-    final identity = _authDraftIdentity(
+    final identity = _profileIdentity(
       _controller.buildDraft(widget.savedConfig()).config,
     );
     if (identity != _lastProfileIdentity) {
@@ -143,6 +143,11 @@ class _HermesDesktopConnectionSectionState
         '${headers.map((entry) => '${entry.key.toLowerCase()}=${entry.value}').join('\u0000')}';
   }
 
+  /// What a profile listing answers for: the sign-in, and the route it goes
+  /// by, since one listed over the old route is no answer for the new.
+  String _profileIdentity(HermesConfig config) =>
+      '${_authDraftIdentity(config)}\u0000${config.tailscaleRouting.name}';
+
   Future<void> _loadProfiles({bool force = false}) async {
     if (_profilesLoading && !force) return;
     final saved = widget.savedConfig();
@@ -171,14 +176,17 @@ class _HermesDesktopConnectionSectionState
       case _:
         break;
     }
-    final identity = _authDraftIdentity(draft.config);
+    final identity = _profileIdentity(draft.config);
     final editsActive = widget.editsActiveConnection();
     // A token refresh while listing profiles must land with the connection it
     // belongs to, active or not, and only over the tokens this client holds.
-    // The write is rejected once the draft no longer matches.
-    final writeCredentials = ref
+    // The write is rejected once the draft no longer matches. A client of
+    // its own (over another route than the live one, say) takes turns
+    // renewing with the connection's other clients while it still matches.
+    final tokens = ref
         .read(hermesConfigProvider.notifier)
-        .credentialsWriterFor(saved);
+        .tokenAccessFor(saved);
+    final sharesTokens = hermesDesktopConnectionMatches(saved, draft.config);
     final epoch = ++_profileEpoch;
     if (!mounted) return;
     setState(() {
@@ -191,7 +199,8 @@ class _HermesDesktopConnectionSectionState
         draft.config.copyWith(enabled: true),
         service: switch (live) {
           final HermesDesktopApiService service
-              when hermesDesktopConnectionMatches(saved, draft.config) =>
+              when hermesDesktopConnectionMatches(saved, draft.config) &&
+                  hermesDesktopClientServes(service.config, draft.config) =>
             service,
           _ => null,
         },
@@ -200,13 +209,15 @@ class _HermesDesktopConnectionSectionState
         // can no longer be asked, and the writer itself refuses once that
         // connection changes.
         onCredentialsChanged: (credentials) async {
-          if (!hermesDesktopConnectionMatches(saved, draft.config)) {
+          if (!sharesTokens) {
             throw StateError(
               'Save the Hermes server before refreshing its sign-in.',
             );
           }
-          await writeCredentials(credentials);
+          await tokens.write(credentials);
         },
+        readStoredTokens: sharesTokens ? tokens.read : null,
+        guardTokens: sharesTokens ? tokens.guard : null,
       );
       if (!editsActive && saved.desktopCredentials?.nativeTokens != null) {
         widget.trackTokenWork(loading);
@@ -216,7 +227,7 @@ class _HermesDesktopConnectionSectionState
       // longer be asked for the saved connection.
       if (!mounted) return;
       final current = _controller.buildDraft(widget.savedConfig()).config;
-      if (epoch != _profileEpoch || _authDraftIdentity(current) != identity) {
+      if (epoch != _profileEpoch || _profileIdentity(current) != identity) {
         return;
       }
       final shown = hermesProfileAfterRefresh(
@@ -235,7 +246,7 @@ class _HermesDesktopConnectionSectionState
     } catch (_) {
       if (!mounted) return;
       final current = _controller.buildDraft(widget.savedConfig()).config;
-      if (epoch == _profileEpoch && _authDraftIdentity(current) == identity) {
+      if (epoch == _profileEpoch && _profileIdentity(current) == identity) {
         setState(() {
           _profilesError = 'Sign in, then refresh the profile list.';
         });

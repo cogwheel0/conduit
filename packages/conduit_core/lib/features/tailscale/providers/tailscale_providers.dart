@@ -1,0 +1,556 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:riverpod/riverpod.dart';
+
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_storage.dart';
+import 'package:conduit_core/ports/tailscale_runtime_port.dart';
+import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/providers/storage_providers.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
+
+final tailscaleStorageProvider = Provider<TailscaleStorage>(
+  (ref) => TailscaleStorage(secureStorage: ref.watch(secureStorageProvider)),
+);
+
+final tailscaleRouterProvider = Provider<TailscaleRouter>(
+  (ref) => TailscaleRouter.instance,
+);
+
+/// Optional directory for ephemeral `tsnet` cache/sockets. Durable node keys
+/// always live in [TailscaleStorage] (platform secure storage).
+final tailscaleCacheDirProvider = Provider<Future<String?> Function()>(
+  (ref) => () async => null,
+);
+
+/// Manages Conduit's embedded Tailscale (`tsnet`) configuration, lifecycle,
+/// peer discovery, and synchronization with [TailscaleRouter].
+final tailscaleControllerProvider =
+    NotifierProvider<TailscaleController, TailscaleSnapshot>(
+      TailscaleController.new,
+    );
+
+class TailscaleController extends Notifier<TailscaleSnapshot> {
+  StreamSubscription<TailscaleRuntimeEvent>? _eventSub;
+  Future<void>? _bootstrapFuture;
+  bool _disposed = false;
+
+  /// Starts, stops and sign-outs run one at a time: each waits on storage
+  /// before it reaches the node, and one that overtook another would leave
+  /// the node in the state the earlier one asked for.
+  Future<void> _lifecycle = Future<void>.value();
+
+  /// Bumped whenever a node is started or stopped, so a refresh that answers
+  /// for an earlier node is dropped.
+  int _nodeGeneration = 0;
+
+  /// Bumped on each status the node reports, so a refresh that answers
+  /// after a newer one is dropped.
+  int _statusEvents = 0;
+
+  /// From [stopForWipe] until the wipe is done or called off: nothing starts
+  /// the node, whose keys the wipe is removing.
+  bool _heldForWipe = false;
+
+  Future<void> _serialized(Future<void> Function() change) {
+    final run = _lifecycle.then((_) => change());
+    _lifecycle = run.then<void>((_) {}, onError: (Object _) {});
+    return run;
+  }
+
+  @override
+  TailscaleSnapshot build() {
+    _disposed = false;
+    final runtime = ref.watch(tailscaleRuntimePortProvider);
+
+    _eventSub?.cancel();
+    _eventSub = runtime.events.listen(_handleRuntimeEvent);
+
+    ref.onDispose(() {
+      _disposed = true;
+      _eventSub?.cancel();
+      _eventSub = null;
+    });
+
+    final initialStatus = runtime.isAvailable
+        ? const TailscaleStatus()
+        : const TailscaleStatus.unavailable();
+
+    return TailscaleSnapshot(
+      config: const TailscaleConfig(),
+      status: initialStatus,
+      initialized: false,
+    );
+  }
+
+  /// Loads persisted Tailscale config from storage and auto-connects if enabled.
+  Future<void> bootstrap() {
+    final running = _bootstrapFuture;
+    if (running != null) return running;
+    final run = _runBootstrap();
+    _bootstrapFuture = run;
+    // A failed read is not kept: the next call tries again.
+    run.catchError((Object _) {
+      if (identical(_bootstrapFuture, run)) _bootstrapFuture = null;
+    });
+    return run;
+  }
+
+  Future<void> _runBootstrap() async {
+    final storage = ref.read(tailscaleStorageProvider);
+    final runtime = ref.read(tailscaleRuntimePortProvider);
+    final config = await storage.readConfig();
+    if (_disposed) return;
+
+    final status = runtime.isAvailable
+        ? state.status
+        : const TailscaleStatus.unavailable();
+    _setSnapshot(
+      state.copyWith(config: config, status: status, initialized: true),
+    );
+
+    if (config.enabled && runtime.isAvailable) {
+      await _serialized(() async {
+        if (state.config.enabled) await _startNode(state.config);
+      });
+    }
+  }
+
+  /// Updates persisted settings. If connection parameters changed while enabled,
+  /// restarts the node cleanly.
+  Future<void> updateConfig({
+    bool? enabled,
+    String? controlUrl,
+    String? hostname,
+    String? authKey,
+    bool clearAuthKey = false,
+  }) async {
+    await bootstrap();
+    await _serialized(
+      () => _updateConfig(
+        enabled: enabled,
+        controlUrl: controlUrl,
+        hostname: hostname,
+        authKey: authKey,
+        clearAuthKey: clearAuthKey,
+      ),
+    );
+  }
+
+  Future<void> _updateConfig({
+    required bool? enabled,
+    required String? controlUrl,
+    required String? hostname,
+    required String? authKey,
+    required bool clearAuthKey,
+  }) async {
+    // The wipe is emptying storage: a key saved now would outlive it.
+    if (_heldForWipe) {
+      throw StateError(
+        'Tailscale settings cannot change while app data is cleared.',
+      );
+    }
+    final storage = ref.read(tailscaleStorageProvider);
+    final previous = state.config;
+
+    var hasAuthKey = previous.hasAuthKey;
+    var authKeyChanged = false;
+    if (clearAuthKey) {
+      await storage.saveAuthKey(null);
+      hasAuthKey = false;
+      authKeyChanged = true;
+    } else if (authKey != null) {
+      final trimmed = authKey.trim();
+      await storage.saveAuthKey(trimmed);
+      hasAuthKey = trimmed.isNotEmpty;
+      authKeyChanged = true;
+    }
+
+    final next = previous.copyWith(
+      enabled: enabled ?? previous.enabled,
+      controlUrl: controlUrl != null ? controlUrl.trim() : previous.controlUrl,
+      hostname: hostname != null ? hostname.trim() : previous.hostname,
+      hasAuthKey: hasAuthKey,
+    );
+    try {
+      await storage.saveConfig(next);
+    } catch (_) {
+      // Off is saved first: once it has landed, this process turns off
+      // with it, though the rest of the save was refused.
+      if (previous.enabled &&
+          !next.enabled &&
+          !storage.savedEnabled &&
+          !_disposed) {
+        _setSnapshot(
+          state.copyWith(
+            config: previous.copyWith(
+              enabled: false,
+              hasAuthKey: hasAuthKey,
+              hasSavedNode: state.config.hasSavedNode,
+            ),
+          ),
+        );
+        await _stopNode();
+      }
+      rethrow;
+    }
+    if (_disposed) return;
+
+    final needsRestart =
+        next.controlUrl != previous.controlUrl ||
+        next.hostname != previous.hostname ||
+        authKeyChanged;
+
+    // A node state write while saving may have changed whether keys are saved.
+    _setSnapshot(
+      state.copyWith(
+        config: next.copyWith(hasSavedNode: state.config.hasSavedNode),
+      ),
+    );
+
+    if (!next.enabled) {
+      if (previous.enabled ||
+          state.status.state != TailscaleConnectionState.disabled) {
+        await _stopNode();
+      }
+      return;
+    }
+
+    if (!previous.enabled ||
+        needsRestart ||
+        state.status.state == TailscaleConnectionState.disabled ||
+        state.status.state == TailscaleConnectionState.error) {
+      await _startNode(next);
+    }
+  }
+
+  Future<void> connect() => updateConfig(enabled: true);
+
+  Future<void> disconnect() => updateConfig(enabled: false);
+
+  /// Logs out of the tailnet, clears stored node identity/keys, and disables
+  /// inbuilt Tailscale.
+  Future<void> logout() async {
+    await bootstrap();
+    await _serialized(_logout);
+  }
+
+  Future<void> _logout() async {
+    final runtime = ref.read(tailscaleRuntimePortProvider);
+    final storage = ref.read(tailscaleStorageProvider);
+    // Off lands before anything of the node goes: a launch that still read
+    // On would start a new device with nothing to sign it in.
+    await storage.saveEnabled(false);
+    _nodeGeneration++;
+    final nodeRunning = switch (state.status.state) {
+      TailscaleConnectionState.starting ||
+      TailscaleConnectionState.needsLogin ||
+      TailscaleConnectionState.connecting ||
+      TailscaleConnectionState.connected => true,
+      _ => false,
+    };
+
+    _setSnapshot(
+      state.copyWith(
+        status: state.status.copyWith(
+          state: TailscaleConnectionState.stopping,
+          clearErrorMessage: true,
+        ),
+      ),
+    );
+
+    String? tailnetError;
+    if (!nodeRunning && runtime.isAvailable) {
+      // A stopped node cannot tell the tailnet it is leaving, so it starts on
+      // its saved keys first; with none saved there is nothing to remove.
+      var saved = const <String, String>{};
+      try {
+        saved = await storage.readStateStore();
+      } catch (error) {
+        // Unread, any saved keys stay registered with the tailnet.
+        tailnetError = error.toString();
+      }
+      if (saved.isNotEmpty) {
+        await _startNode(state.config);
+        if (state.status.state == TailscaleConnectionState.error) {
+          tailnetError = state.status.errorMessage;
+        }
+      }
+    }
+
+    try {
+      await runtime.logout();
+    } catch (error) {
+      DebugLogger.warning(
+        'logout-failed',
+        scope: 'tailscale/controller',
+        data: {'error': error.toString()},
+      );
+      tailnetError = error is StateError ? error.message : error.toString();
+      await runtime.stop();
+    }
+
+    try {
+      await storage.clearStateStore();
+      await storage.saveAuthKey(null);
+    } catch (error) {
+      // The node is stopped, but its keys may still be stored: settings stay
+      // as they were, so signing out again tries the removal again.
+      if (_disposed) return;
+      _setSnapshot(
+        state.copyWith(
+          status: const TailscaleStatus().copyWith(
+            state: TailscaleConnectionState.error,
+            errorMessage: error.toString(),
+          ),
+        ),
+      );
+      return;
+    }
+    final nextConfig = state.config.copyWith(
+      enabled: false,
+      hasAuthKey: false,
+      hasSavedNode: false,
+    );
+    await storage.saveConfig(nextConfig);
+    if (_disposed) return;
+
+    final stopped = runtime.isAvailable
+        ? const TailscaleStatus()
+        : const TailscaleStatus.unavailable();
+    // The local reset is done either way; a tailnet that was not told stays
+    // on screen, since the device may still be listed there.
+    _setSnapshot(
+      state.copyWith(
+        config: nextConfig,
+        status: tailnetError == null
+            ? stopped
+            : stopped.copyWith(errorMessage: tailnetError),
+      ),
+    );
+  }
+
+  /// Before the app wipes all its data: the node stops and its pending state
+  /// writes land, so none writes node keys back into the emptied storage.
+  Future<void> stopForWipe() async {
+    await bootstrap();
+    await _serialized(() async {
+      _heldForWipe = true;
+      _nodeGeneration++;
+      await ref.read(tailscaleRuntimePortProvider).stop();
+      await ref.read(tailscaleStorageProvider).settled();
+    });
+  }
+
+  /// After the wipe: nothing saved remains, so Tailscale starts over off.
+  void resetAfterWipe() {
+    _heldForWipe = false;
+    if (_disposed) return;
+    ref.read(tailscaleStorageProvider).forgetCache();
+    final runtime = ref.read(tailscaleRuntimePortProvider);
+    _setSnapshot(
+      TailscaleSnapshot(
+        config: const TailscaleConfig(),
+        status: runtime.isAvailable
+            ? const TailscaleStatus()
+            : const TailscaleStatus.unavailable(),
+        initialized: true,
+      ),
+    );
+  }
+
+  /// When the wipe did not happen after all: a node that was on starts again.
+  Future<void> resumeAfterSkippedWipe() => _serialized(() async {
+    _heldForWipe = false;
+    if (!_disposed && state.config.enabled) await _startNode(state.config);
+  });
+
+  /// Requests a fresh status & peer snapshot from the native `tsnet` node.
+  Future<TailscaleStatus> refreshStatus() async {
+    await bootstrap();
+    final runtime = ref.read(tailscaleRuntimePortProvider);
+    if (!runtime.isAvailable) {
+      return const TailscaleStatus.unavailable();
+    }
+    // A node that failed to start has no status to read: Retry starts it.
+    if (state.config.enabled &&
+        state.status.state == TailscaleConnectionState.error) {
+      await _serialized(() async {
+        if (state.config.enabled &&
+            state.status.state == TailscaleConnectionState.error) {
+          await _startNode(state.config);
+        }
+      });
+      return state.status;
+    }
+    final generation = _nodeGeneration;
+    final events = _statusEvents;
+    final refreshed = await runtime.refreshStatus();
+    if (refreshed != null &&
+        !_disposed &&
+        generation == _nodeGeneration &&
+        events == _statusEvents) {
+      _setSnapshot(state.copyWith(status: refreshed));
+      return refreshed;
+    }
+    return state.status;
+  }
+
+  Future<void> _startNode(TailscaleConfig config) async {
+    if (_heldForWipe) return;
+    final runtime = ref.read(tailscaleRuntimePortProvider);
+    if (!runtime.isAvailable) {
+      _setSnapshot(
+        state.copyWith(status: const TailscaleStatus.unavailable()),
+      );
+      return;
+    }
+
+    _nodeGeneration++;
+    final storage = ref.read(tailscaleStorageProvider);
+    // Its proxy goes before the node does, so no request picks it as it
+    // closes.
+    _setSnapshot(
+      state.copyWith(
+        status: state.status.copyWith(proxyPort: 0, clearProxyCredentials: true),
+      ),
+    );
+    // The node being replaced may still be saving keys: stop it and let its
+    // writes land before reading the state the new one starts from.
+    await runtime.stop();
+    await storage.settled();
+    final Map<String, String> initialState;
+    final String authKey;
+    final String cacheDir;
+    try {
+      // Starting on an empty state would register a new device and overwrite
+      // the saved one, so an unreadable state stops the start.
+      initialState = await storage.readStateStore();
+      authKey = await storage.readAuthKey() ?? '';
+      cacheDir = await ref.read(tailscaleCacheDirProvider)() ?? '';
+    } catch (error) {
+      if (_disposed) return;
+      _setSnapshot(
+        state.copyWith(
+          status: state.status.copyWith(
+            state: TailscaleConnectionState.error,
+            errorMessage: error.toString(),
+          ),
+        ),
+      );
+      return;
+    }
+    if (_disposed) return;
+
+    final hostname = config.hostname.trim().isNotEmpty
+        ? config.hostname.trim()
+        : _defaultNodeHostname();
+
+    _setSnapshot(
+      state.copyWith(
+        status: state.status.copyWith(
+          state: TailscaleConnectionState.starting,
+          clearErrorMessage: true,
+        ),
+      ),
+    );
+
+    try {
+      await runtime.start(
+        TailscaleStartParams(
+          hostname: hostname,
+          controlUrl: config.controlUrl.trim(),
+          authKey: authKey,
+          cacheDir: cacheDir,
+          initialState: initialState,
+        ),
+      );
+    } catch (error) {
+      DebugLogger.error(
+        'start-failed',
+        scope: 'tailscale/controller',
+        error: error,
+      );
+      if (_disposed) return;
+      _setSnapshot(
+        state.copyWith(
+          status: state.status.copyWith(
+            state: TailscaleConnectionState.error,
+            errorMessage: error.toString(),
+            proxyPort: 0,
+            clearProxyCredentials: true,
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _stopNode() async {
+    _nodeGeneration++;
+    final runtime = ref.read(tailscaleRuntimePortProvider);
+    _setSnapshot(
+      state.copyWith(
+        status: state.status.copyWith(
+          state: TailscaleConnectionState.stopping,
+          proxyPort: 0,
+          clearProxyCredentials: true,
+          clearAuthUrl: true,
+        ),
+      ),
+    );
+    await runtime.stop();
+    if (_disposed) return;
+    _setSnapshot(
+      state.copyWith(
+        status: runtime.isAvailable
+            ? const TailscaleStatus()
+            : const TailscaleStatus.unavailable(),
+      ),
+    );
+  }
+
+  void _handleRuntimeEvent(TailscaleRuntimeEvent event) {
+    if (_disposed) return;
+    final storage = ref.read(tailscaleStorageProvider);
+    switch (event) {
+      case TailscaleStatusRuntimeEvent(:final status):
+        _statusEvents++;
+        // Ignore stale stopped events if we are already disabled.
+        final nextStatus =
+            !state.config.enabled &&
+                status.state == TailscaleConnectionState.disabled
+            ? const TailscaleStatus()
+            : status;
+        _setSnapshot(state.copyWith(status: nextStatus));
+      // Failures are logged by the storage queue.
+      case TailscaleStateWriteEvent(:final key, :final valueBase64):
+        storage.writeStateEntry(key, valueBase64).ignore();
+        if (valueBase64.isNotEmpty && !state.config.hasSavedNode) {
+          _setSnapshot(
+            state.copyWith(config: state.config.copyWith(hasSavedNode: true)),
+          );
+        }
+      case TailscaleStateClearEvent():
+        storage.clearStateStore().ignore();
+        _setSnapshot(
+          state.copyWith(config: state.config.copyWith(hasSavedNode: false)),
+        );
+    }
+  }
+
+  void _setSnapshot(TailscaleSnapshot next) {
+    state = next;
+    ref
+        .read(tailscaleRouterProvider)
+        .updateState(config: next.config, status: next.status);
+  }
+
+  static String _defaultNodeHostname() {
+    if (Platform.isIOS) return 'conduit-ios';
+    if (Platform.isAndroid) return 'conduit-android';
+    if (Platform.isMacOS) return 'conduit-macos';
+    return 'conduit';
+  }
+}

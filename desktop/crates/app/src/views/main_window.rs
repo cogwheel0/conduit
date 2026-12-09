@@ -2200,6 +2200,48 @@ mod chat_menu_tests {
         });
     }
 
+    /// With Hermes beside the account, a Go number shows its own history:
+    /// Go › Chats the account's, Go › Hermes Hermes's on its first row.
+    #[gpui_kit::test]
+    fn go_shows_its_own_history(cx: &mut TestAppContext) {
+        use crate::views::sidebar_keys::KeyRow;
+        use crate::views::sidebar_model::History;
+        let daemon = chats();
+        let (stores, view, vcx) = bench(&daemon, cx);
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                hermes: true,
+                ..Default::default()
+            });
+            cx.notify();
+        });
+        stores.areas.update(vcx, |a, cx| {
+            a.adopt_hermes(
+                serde_json::from_value(serde_json::json!({"sessions": [
+                    {"id": "s1", "chatId": "local:hermes_s1", "title": "Ferry times"},
+                ]}))
+                .unwrap(),
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        // Go › Hermes (⌘2: Chats, Hermes): Hermes's list, its first row;
+        // Go › Chats (⌘1): the account's again.
+        view.update_in(vcx, |v, window, cx| v.go_to_section(2, window, cx));
+        vcx.run_until_parked();
+        sidebar.read_with(vcx, |s, cx| {
+            assert_eq!(s.shown_history(cx), Some(History::Hermes));
+            let first = s.rows().iter().find_map(KeyRow::of);
+            assert_eq!(s.cursor().cloned(), first, "{:?}", s.rows());
+        });
+        view.update_in(vcx, |v, window, cx| v.go_to_section(1, window, cx));
+        vcx.run_until_parked();
+        sidebar.read_with(vcx, |s, cx| {
+            assert_eq!(s.shown_history(cx), Some(History::Chats));
+        });
+    }
+
     fn composer_focused(main: &Entity<MainWindow>, vcx: &mut VisualTestContext) -> bool {
         main.update_in(vcx, |m, window, cx| {
             let input = m.chat_pane.read(cx).composer.read(cx).input.clone();

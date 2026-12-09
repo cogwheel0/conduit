@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/user_trusted_certificates.dart';
 
@@ -67,7 +68,8 @@ class ServerTlsHttpClientFactory {
     };
   }
 
-  /// Creates a server-scoped [HttpClient] with self-signed and mTLS support.
+  /// Creates a server-scoped [HttpClient] with self-signed, mTLS, and
+  /// per-server inbuilt Tailscale routing support.
   static HttpClient createHttpClient(
     ServerConfig serverConfig, {
     SecurityContext? fallbackContext,
@@ -76,6 +78,10 @@ class ServerTlsHttpClientFactory {
     final client = HttpClient(context: context);
 
     _configureBadCertificateCallback(client, serverConfig);
+    applyTailscaleProxyToHttpClient(
+      client,
+      explicitOverride: serverConfig.tailscaleRouting,
+    );
     return client;
   }
 

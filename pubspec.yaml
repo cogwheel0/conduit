@@ -200,6 +200,7 @@ flutter:
   assets:
     - assets/computer/
     - THIRD_PARTY_NOTICES.md
+    - native/tailscale/THIRD_PARTY_NOTICES.md
     - assets/icons/
     - assets/model_logos/
     - assets/release_notes/

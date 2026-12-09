@@ -8462,5 +8462,13 @@
   "desktopAdminGroupDefaultModelsHelp": "Members with no default model of their own start new chats with these. For a member of several groups with default models, parents included, the deepest group’s are used; with none, the server’s. Saving a change disconnects every member’s open apps.",
   "@desktopAdminGroupDefaultModelsHelp": {"description": "Admin Panel › Groups › a group › General: under the group's Default Models: members with no default model of their own start new chats with these; for a member of several groups with default models (parent groups count), the deepest group's are used, and with none, the server's; saving a change disconnects every member's open apps (the server ends their live connections; say nothing about when they connect again)."},
   "desktopAdminGroupChangeUnassignsTasks": "People who can no longer edit a folder because of this change are unassigned from its tasks, and they aren’t told.",
-  "@desktopAdminGroupChangeUnassignsTasks": {"description": "Admin Panel › Groups, shown only on Open WebUI 0.14.0 and later: under the Parent Group pop-up on a group's General tab, beside Remove Member on its Members tab, and as a second paragraph of Delete Group's question. Moving a group, removing a member or deleting a group can take away someone's edit access to a folder (through the group's access grants); the server then clears them as the assignee of that folder's tasks, without telling them. \"This change\" is whichever of the three the admin is making."}
+  "@desktopAdminGroupChangeUnassignsTasks": {"description": "Admin Panel › Groups, shown only on Open WebUI 0.14.0 and later: under the Parent Group pop-up on a group's General tab, beside Remove Member on its Members tab, and as a second paragraph of Delete Group's question. Moving a group, removing a member or deleting a group can take away someone's edit access to a folder (through the group's access grants); the server then clears them as the assignee of that folder's tasks, without telling them. \"This change\" is whichever of the three the admin is making."},
+  "desktopSidebarHistory": "History",
+  "@desktopSidebarHistory": {
+    "description": "Accessible name of the two-segment control at the bottom left of the desktop sidebar that picks which history the list shows: the account's chats (Open WebUI, LibreChat or Direct) or Hermes's sessions."
+  },
+  "desktopKeyboardSwitchHistory": "Switch History",
+  "@desktopKeyboardSwitchHistory": {
+    "description": "Settings › Keyboard row (⇧⌘] in the sidebar's list): shows the other history in the desktop sidebar, the account's chats or Hermes's sessions. Title Case."
+  }
 }

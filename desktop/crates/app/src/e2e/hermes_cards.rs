@@ -191,6 +191,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             desktop_auth_kind: "legacyToken".into(),
             legacy_token: Some(token),
             allow_self_signed_certificates: false,
+            tailscale_routing: "auto".into(),
             onboarding: true,
         })
         .await;

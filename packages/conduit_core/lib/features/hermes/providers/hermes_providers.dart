@@ -44,6 +44,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart';
@@ -259,6 +260,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     desktopAuthKind: profile.desktopAuthKind,
     desktopProfile: profile.desktopProfile,
     allowSelfSignedCertificates: profile.allowSelfSignedCertificates,
+    tailscaleRouting: profile.tailscaleRouting,
     plainHttpConsentOrigin: profile.plainHttpConsentOrigin,
     apiKey: secrets.apiKey,
     sessionKey: secrets.sessionKey,
@@ -779,6 +781,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     HermesDesktopAuthKind? desktopAuthKind,
     String? desktopProfile,
     bool? allowSelfSignedCertificates,
+    ServerTailscaleRouting? tailscaleRouting,
     String? plainHttpConsentOrigin,
     bool apiKeyChanged = false,
     String? apiKey,
@@ -829,6 +832,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
         desktopAuthKind: desktopAuthKind,
         desktopProfile: desktopProfile,
         allowSelfSignedCertificates: allowSelfSignedCertificates,
+        tailscaleRouting: tailscaleRouting,
         plainHttpConsentOrigin: plainHttpConsentOrigin,
         apiKeyChanged: apiKeyChanged,
         apiKey: apiKey,
@@ -850,6 +854,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     HermesDesktopAuthKind? desktopAuthKind,
     String? desktopProfile,
     bool? allowSelfSignedCertificates,
+    ServerTailscaleRouting? tailscaleRouting,
     String? plainHttpConsentOrigin,
     String? apiKey,
     String? sessionKey,
@@ -877,6 +882,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
         desktopAuthKind: desktopAuthKind,
         desktopProfile: desktopProfile,
         allowSelfSignedCertificates: allowSelfSignedCertificates,
+        tailscaleRouting: tailscaleRouting,
         plainHttpConsentOrigin: plainHttpConsentOrigin,
         apiKeyChanged: true,
         apiKey: apiKey,
@@ -899,6 +905,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     required HermesDesktopAuthKind? desktopAuthKind,
     required String? desktopProfile,
     required bool? allowSelfSignedCertificates,
+    ServerTailscaleRouting? tailscaleRouting,
     required String? plainHttpConsentOrigin,
     required bool apiKeyChanged,
     required String? apiKey,
@@ -949,6 +956,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     }
     final nextAllowSelfSigned =
         allowSelfSignedCertificates ?? previous.allowSelfSignedCertificates;
+    final nextTailscaleRouting = tailscaleRouting ?? previous.tailscaleRouting;
     // Credentials go over plain HTTP only with the user's consent for this
     // origin: the one given with this save, or one given before for it. A
     // new host or port needs a new one.
@@ -976,7 +984,8 @@ class HermesConfigController extends Notifier<HermesConfig> {
     // it is not an identity change, but active runs still hold the old
     // client and must be cancelled before the service rotates.
     final trustChanged =
-        nextAllowSelfSigned != previous.allowSelfSignedCertificates;
+        nextAllowSelfSigned != previous.allowSelfSignedCertificates ||
+        nextTailscaleRouting != previous.tailscaleRouting;
     final serviceWillRotate =
         target.runtime &&
         (previous.baseUrl != trimmedUrl || identityChanged || trustChanged);
@@ -1051,6 +1060,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
       desktopAuthKind: nextDesktopAuthKind,
       desktopProfile: nextDesktopProfile,
       allowSelfSignedCertificates: nextAllowSelfSigned,
+      tailscaleRouting: nextTailscaleRouting,
       plainHttpConsentOrigin: nextPlainHttpConsent,
       documentTrustPrincipalId: nextPrincipal,
       lastUsedAt: target.runtime
@@ -2117,6 +2127,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
       desktopAuthKind: desktopAuthKind ?? state.desktopAuthKind,
       desktopProfile: desktopProfile ?? state.desktopProfile,
       allowSelfSignedCertificates: state.allowSelfSignedCertificates,
+      tailscaleRouting: state.tailscaleRouting,
       plainHttpConsentOrigin: state.plainHttpConsentOrigin,
       apiKey: identical(apiKey, _keep) ? state.apiKey : apiKey,
       sessionKey: identical(sessionKey, _keep) ? state.sessionKey : sessionKey,
@@ -2347,6 +2358,7 @@ final hermesApiServiceProvider = Provider<HermesBackendService?>((ref) {
         config.desktopAuthKind,
         config.desktopProfile,
         config.allowSelfSignedCertificates,
+        config.tailscaleRouting,
         config.plainHttpConsentOrigin,
         config.isUsable,
       ),

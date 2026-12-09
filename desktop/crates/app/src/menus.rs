@@ -2648,7 +2648,9 @@ mod tests {
                     | K::TerminalPaste
                     | K::TerminalSelectAll
                     | K::SendInRoom
-                    | K::SaveHermesJob => continue,
+                    | K::SaveHermesJob
+                    // The sidebar's list takes it in its own key handler.
+                    | K::SwitchHistory => continue,
                 };
                 let bound = cx
                     .key_bindings()

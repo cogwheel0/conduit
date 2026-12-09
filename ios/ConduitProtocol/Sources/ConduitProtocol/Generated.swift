@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.132.0"
+public let protocolVersion = "1.133.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -18916,6 +18916,7 @@ public struct DirectConnectionSummary: Codable, Equatable, Sendable {
   /// For servers without model discovery.
   public var manualModelIds: [String]
   public var allowSelfSignedCertificates: Bool
+  public var tailscaleRouting: String
   public var openRouter: Bool
   public var ollamaCloud: Bool
   /// Kept in the Open WebUI account's settings rather than on this
@@ -18946,6 +18947,7 @@ public struct DirectConnectionSummary: Codable, Equatable, Sendable {
     customHeaderNames: [String] = [],
     manualModelIds: [String] = [],
     allowSelfSignedCertificates: Bool = false,
+    tailscaleRouting: String = "auto",
     openRouter: Bool = false,
     ollamaCloud: Bool = false,
     openWebUi: Bool = false,
@@ -18967,6 +18969,7 @@ public struct DirectConnectionSummary: Codable, Equatable, Sendable {
     self.customHeaderNames = customHeaderNames
     self.manualModelIds = manualModelIds
     self.allowSelfSignedCertificates = allowSelfSignedCertificates
+    self.tailscaleRouting = tailscaleRouting
     self.openRouter = openRouter
     self.ollamaCloud = ollamaCloud
     self.openWebUi = openWebUi
@@ -18990,6 +18993,7 @@ public struct DirectConnectionSummary: Codable, Equatable, Sendable {
     case customHeaderNames
     case manualModelIds
     case allowSelfSignedCertificates
+    case tailscaleRouting
     case openRouter
     case ollamaCloud
     case openWebUi
@@ -19014,6 +19018,7 @@ public struct DirectConnectionSummary: Codable, Equatable, Sendable {
     self.customHeaderNames = try container.decodeIfPresent([String].self, forKey: .customHeaderNames) ?? []
     self.manualModelIds = try container.decodeIfPresent([String].self, forKey: .manualModelIds) ?? []
     self.allowSelfSignedCertificates = try container.decodeIfPresent(Bool.self, forKey: .allowSelfSignedCertificates) ?? false
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting) ?? "auto"
     self.openRouter = try container.decodeIfPresent(Bool.self, forKey: .openRouter) ?? false
     self.ollamaCloud = try container.decodeIfPresent(Bool.self, forKey: .ollamaCloud) ?? false
     self.openWebUi = try container.decodeIfPresent(Bool.self, forKey: .openWebUi) ?? false
@@ -19038,6 +19043,7 @@ public struct DirectConnectionSummary: Codable, Equatable, Sendable {
     try container.encode(self.customHeaderNames, forKey: .customHeaderNames)
     try container.encode(self.manualModelIds, forKey: .manualModelIds)
     try container.encode(self.allowSelfSignedCertificates, forKey: .allowSelfSignedCertificates)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encode(self.openRouter, forKey: .openRouter)
     try container.encode(self.ollamaCloud, forKey: .ollamaCloud)
     try container.encode(self.openWebUi, forKey: .openWebUi)
@@ -19147,6 +19153,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
   public var customHeaders: [String: String]?
   public var manualModelIds: [String]
   public var allowSelfSignedCertificates: Bool
+  public var tailscaleRouting: String
   public var tags: [String]
   /// Mutual TLS: a PEM client certificate chain and its private key, with
   /// the file names they were picked from. Secrets, so the `apiKey` rule:
@@ -19172,6 +19179,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     customHeaders: [String: String]? = nil,
     manualModelIds: [String] = [],
     allowSelfSignedCertificates: Bool = false,
+    tailscaleRouting: String = "auto",
     tags: [String] = [],
     certificatePem: String? = nil,
     certificateLabel: String? = nil,
@@ -19193,6 +19201,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     self.customHeaders = customHeaders
     self.manualModelIds = manualModelIds
     self.allowSelfSignedCertificates = allowSelfSignedCertificates
+    self.tailscaleRouting = tailscaleRouting
     self.tags = tags
     self.certificatePem = certificatePem
     self.certificateLabel = certificateLabel
@@ -19216,6 +19225,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     case customHeaders
     case manualModelIds
     case allowSelfSignedCertificates
+    case tailscaleRouting
     case tags
     case certificatePem
     case certificateLabel
@@ -19240,6 +19250,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     self.customHeaders = try container.decodeIfPresent([String: String].self, forKey: .customHeaders)
     self.manualModelIds = try container.decodeIfPresent([String].self, forKey: .manualModelIds) ?? []
     self.allowSelfSignedCertificates = try container.decodeIfPresent(Bool.self, forKey: .allowSelfSignedCertificates) ?? false
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting) ?? "auto"
     self.tags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
     self.certificatePem = try container.decodeIfPresent(String.self, forKey: .certificatePem)
     self.certificateLabel = try container.decodeIfPresent(String.self, forKey: .certificateLabel)
@@ -19264,6 +19275,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.customHeaders, forKey: .customHeaders)
     try container.encode(self.manualModelIds, forKey: .manualModelIds)
     try container.encode(self.allowSelfSignedCertificates, forKey: .allowSelfSignedCertificates)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encode(self.tags, forKey: .tags)
     try container.encodeIfPresent(self.certificatePem, forKey: .certificatePem)
     try container.encodeIfPresent(self.certificateLabel, forKey: .certificateLabel)
@@ -20284,6 +20296,7 @@ public struct HermesSettings: Codable, Equatable, Sendable {
   public var desktopAuthKind: String
   public var desktopSignedIn: Bool
   public var allowSelfSignedCertificates: Bool
+  public var tailscaleRouting: String
   /// Whether it is on and has what it needs to be used.
   public var usable: Bool
 
@@ -20297,6 +20310,7 @@ public struct HermesSettings: Codable, Equatable, Sendable {
     desktopAuthKind: String = "legacyToken",
     desktopSignedIn: Bool = false,
     allowSelfSignedCertificates: Bool = false,
+    tailscaleRouting: String = "auto",
     usable: Bool = false
   ) {
     self.enabled = enabled
@@ -20308,6 +20322,7 @@ public struct HermesSettings: Codable, Equatable, Sendable {
     self.desktopAuthKind = desktopAuthKind
     self.desktopSignedIn = desktopSignedIn
     self.allowSelfSignedCertificates = allowSelfSignedCertificates
+    self.tailscaleRouting = tailscaleRouting
     self.usable = usable
   }
 
@@ -20321,6 +20336,7 @@ public struct HermesSettings: Codable, Equatable, Sendable {
     case desktopAuthKind
     case desktopSignedIn
     case allowSelfSignedCertificates
+    case tailscaleRouting
     case usable
   }
 
@@ -20335,6 +20351,7 @@ public struct HermesSettings: Codable, Equatable, Sendable {
     self.desktopAuthKind = try container.decodeIfPresent(String.self, forKey: .desktopAuthKind) ?? "legacyToken"
     self.desktopSignedIn = try container.decodeIfPresent(Bool.self, forKey: .desktopSignedIn) ?? false
     self.allowSelfSignedCertificates = try container.decodeIfPresent(Bool.self, forKey: .allowSelfSignedCertificates) ?? false
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting) ?? "auto"
     self.usable = try container.decodeIfPresent(Bool.self, forKey: .usable) ?? false
   }
 
@@ -20349,6 +20366,7 @@ public struct HermesSettings: Codable, Equatable, Sendable {
     try container.encode(self.desktopAuthKind, forKey: .desktopAuthKind)
     try container.encode(self.desktopSignedIn, forKey: .desktopSignedIn)
     try container.encode(self.allowSelfSignedCertificates, forKey: .allowSelfSignedCertificates)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encode(self.usable, forKey: .usable)
   }
 }
@@ -20368,6 +20386,7 @@ public struct HermesSettingsEdit: Codable, Equatable, Sendable {
   /// kind). As the other secrets: null keeps it, empty clears it.
   public var legacyToken: String?
   public var allowSelfSignedCertificates: Bool
+  public var tailscaleRouting: String
   /// Saved by onboarding's Hermes choice: Hermes becomes the backend the
   /// app is used through, as the phone's chooser makes it on "Finish
   /// setup" (saved, turned on and chosen together, or none of them).
@@ -20384,6 +20403,7 @@ public struct HermesSettingsEdit: Codable, Equatable, Sendable {
     desktopAuthKind: String = "legacyToken",
     legacyToken: String? = nil,
     allowSelfSignedCertificates: Bool = false,
+    tailscaleRouting: String = "auto",
     onboarding: Bool = false
   ) {
     self.enabled = enabled
@@ -20395,6 +20415,7 @@ public struct HermesSettingsEdit: Codable, Equatable, Sendable {
     self.desktopAuthKind = desktopAuthKind
     self.legacyToken = legacyToken
     self.allowSelfSignedCertificates = allowSelfSignedCertificates
+    self.tailscaleRouting = tailscaleRouting
     self.onboarding = onboarding
   }
 
@@ -20408,6 +20429,7 @@ public struct HermesSettingsEdit: Codable, Equatable, Sendable {
     case desktopAuthKind
     case legacyToken
     case allowSelfSignedCertificates
+    case tailscaleRouting
     case onboarding
   }
 
@@ -20422,6 +20444,7 @@ public struct HermesSettingsEdit: Codable, Equatable, Sendable {
     self.desktopAuthKind = try container.decodeIfPresent(String.self, forKey: .desktopAuthKind) ?? "legacyToken"
     self.legacyToken = try container.decodeIfPresent(String.self, forKey: .legacyToken)
     self.allowSelfSignedCertificates = try container.decodeIfPresent(Bool.self, forKey: .allowSelfSignedCertificates) ?? false
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting) ?? "auto"
     self.onboarding = try container.decodeIfPresent(Bool.self, forKey: .onboarding) ?? false
   }
 
@@ -20436,6 +20459,7 @@ public struct HermesSettingsEdit: Codable, Equatable, Sendable {
     try container.encode(self.desktopAuthKind, forKey: .desktopAuthKind)
     try container.encodeIfPresent(self.legacyToken, forKey: .legacyToken)
     try container.encode(self.allowSelfSignedCertificates, forKey: .allowSelfSignedCertificates)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encode(self.onboarding, forKey: .onboarding)
   }
 }
@@ -22441,6 +22465,7 @@ public struct HermesConnectionDto: Codable, Equatable, Sendable {
   public var desktopAuthKind: String
   public var desktopProfile: String
   public var allowSelfSignedCertificates: Bool
+  public var tailscaleRouting: String
   /// The one Hermes is used through now.
   public var active: Bool
   /// Its credentials travel unencrypted (plain HTTP to a server off this
@@ -22468,6 +22493,7 @@ public struct HermesConnectionDto: Codable, Equatable, Sendable {
     desktopAuthKind: String = "legacyToken",
     desktopProfile: String = "default",
     allowSelfSignedCertificates: Bool = false,
+    tailscaleRouting: String = "auto",
     active: Bool = false,
     plainHttp: Bool = false,
     hasApiKey: Bool = false,
@@ -22484,6 +22510,7 @@ public struct HermesConnectionDto: Codable, Equatable, Sendable {
     self.desktopAuthKind = desktopAuthKind
     self.desktopProfile = desktopProfile
     self.allowSelfSignedCertificates = allowSelfSignedCertificates
+    self.tailscaleRouting = tailscaleRouting
     self.active = active
     self.plainHttp = plainHttp
     self.hasApiKey = hasApiKey
@@ -22502,6 +22529,7 @@ public struct HermesConnectionDto: Codable, Equatable, Sendable {
     case desktopAuthKind
     case desktopProfile
     case allowSelfSignedCertificates
+    case tailscaleRouting
     case active
     case plainHttp
     case hasApiKey
@@ -22521,6 +22549,7 @@ public struct HermesConnectionDto: Codable, Equatable, Sendable {
     self.desktopAuthKind = try container.decodeIfPresent(String.self, forKey: .desktopAuthKind) ?? "legacyToken"
     self.desktopProfile = try container.decodeIfPresent(String.self, forKey: .desktopProfile) ?? "default"
     self.allowSelfSignedCertificates = try container.decodeIfPresent(Bool.self, forKey: .allowSelfSignedCertificates) ?? false
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting) ?? "auto"
     self.active = try container.decodeIfPresent(Bool.self, forKey: .active) ?? false
     self.plainHttp = try container.decodeIfPresent(Bool.self, forKey: .plainHttp) ?? false
     self.hasApiKey = try container.decodeIfPresent(Bool.self, forKey: .hasApiKey) ?? false
@@ -22540,6 +22569,7 @@ public struct HermesConnectionDto: Codable, Equatable, Sendable {
     try container.encode(self.desktopAuthKind, forKey: .desktopAuthKind)
     try container.encode(self.desktopProfile, forKey: .desktopProfile)
     try container.encode(self.allowSelfSignedCertificates, forKey: .allowSelfSignedCertificates)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encode(self.active, forKey: .active)
     try container.encode(self.plainHttp, forKey: .plainHttp)
     try container.encode(self.hasApiKey, forKey: .hasApiKey)
@@ -22629,6 +22659,7 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
   public var apiKey: String?
   public var legacyToken: String?
   public var allowSelfSignedCertificates: Bool
+  public var tailscaleRouting: String
   /// The user agreed to send this connection's credentials unencrypted
   /// (asked when the daemon refuses with `hermes.plainHttpConsent`).
   public var allowPlainHttp: Bool
@@ -22651,6 +22682,7 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
     apiKey: String? = nil,
     legacyToken: String? = nil,
     allowSelfSignedCertificates: Bool = false,
+    tailscaleRouting: String = "auto",
     allowPlainHttp: Bool = false,
     accessHeaders: [HermesAccessHeaderEdit]? = nil,
     memoryKey: String? = nil
@@ -22664,6 +22696,7 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
     self.apiKey = apiKey
     self.legacyToken = legacyToken
     self.allowSelfSignedCertificates = allowSelfSignedCertificates
+    self.tailscaleRouting = tailscaleRouting
     self.allowPlainHttp = allowPlainHttp
     self.accessHeaders = accessHeaders
     self.memoryKey = memoryKey
@@ -22679,6 +22712,7 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
     case apiKey
     case legacyToken
     case allowSelfSignedCertificates
+    case tailscaleRouting
     case allowPlainHttp
     case accessHeaders
     case memoryKey
@@ -22695,6 +22729,7 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
     self.apiKey = try container.decodeIfPresent(String.self, forKey: .apiKey)
     self.legacyToken = try container.decodeIfPresent(String.self, forKey: .legacyToken)
     self.allowSelfSignedCertificates = try container.decodeIfPresent(Bool.self, forKey: .allowSelfSignedCertificates) ?? false
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting) ?? "auto"
     self.allowPlainHttp = try container.decodeIfPresent(Bool.self, forKey: .allowPlainHttp) ?? false
     self.accessHeaders = try container.decodeIfPresent([HermesAccessHeaderEdit].self, forKey: .accessHeaders)
     self.memoryKey = try container.decodeIfPresent(String.self, forKey: .memoryKey)
@@ -22711,6 +22746,7 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.apiKey, forKey: .apiKey)
     try container.encodeIfPresent(self.legacyToken, forKey: .legacyToken)
     try container.encode(self.allowSelfSignedCertificates, forKey: .allowSelfSignedCertificates)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encode(self.allowPlainHttp, forKey: .allowPlainHttp)
     try container.encodeIfPresent(self.accessHeaders, forKey: .accessHeaders)
     try container.encodeIfPresent(self.memoryKey, forKey: .memoryKey)
@@ -35969,6 +36005,8 @@ public struct ServerSummary: Codable, Equatable, Sendable {
   /// UTC milliseconds, or null if this server has never connected.
   public var lastConnectedMs: Int?
   public var allowSelfSignedCertificates: Bool
+  /// Per-server inbuilt Tailscale routing: `auto`, `always`, or `never`.
+  public var tailscaleRouting: String
   /// Whether a client certificate *and* key are both present. The UI shows
   /// this as a state, and the labels below as the filenames the user
   /// picked; neither reveals key material.
@@ -35995,6 +36033,7 @@ public struct ServerSummary: Codable, Equatable, Sendable {
     isActive: Bool = false,
     lastConnectedMs: Int? = nil,
     allowSelfSignedCertificates: Bool = false,
+    tailscaleRouting: String = "auto",
     hasMutualTlsCredentials: Bool = false,
     mtlsCertificateLabel: String? = nil,
     mtlsPrivateKeyLabel: String? = nil,
@@ -36007,6 +36046,7 @@ public struct ServerSummary: Codable, Equatable, Sendable {
     self.isActive = isActive
     self.lastConnectedMs = lastConnectedMs
     self.allowSelfSignedCertificates = allowSelfSignedCertificates
+    self.tailscaleRouting = tailscaleRouting
     self.hasMutualTlsCredentials = hasMutualTlsCredentials
     self.mtlsCertificateLabel = mtlsCertificateLabel
     self.mtlsPrivateKeyLabel = mtlsPrivateKeyLabel
@@ -36021,6 +36061,7 @@ public struct ServerSummary: Codable, Equatable, Sendable {
     case isActive
     case lastConnectedMs
     case allowSelfSignedCertificates
+    case tailscaleRouting
     case hasMutualTlsCredentials
     case mtlsCertificateLabel
     case mtlsPrivateKeyLabel
@@ -36036,6 +36077,7 @@ public struct ServerSummary: Codable, Equatable, Sendable {
     self.isActive = try container.decodeIfPresent(Bool.self, forKey: .isActive) ?? false
     self.lastConnectedMs = try container.decodeIfPresent(Int.self, forKey: .lastConnectedMs)
     self.allowSelfSignedCertificates = try container.decodeIfPresent(Bool.self, forKey: .allowSelfSignedCertificates) ?? false
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting) ?? "auto"
     self.hasMutualTlsCredentials = try container.decodeIfPresent(Bool.self, forKey: .hasMutualTlsCredentials) ?? false
     self.mtlsCertificateLabel = try container.decodeIfPresent(String.self, forKey: .mtlsCertificateLabel)
     self.mtlsPrivateKeyLabel = try container.decodeIfPresent(String.self, forKey: .mtlsPrivateKeyLabel)
@@ -36051,6 +36093,7 @@ public struct ServerSummary: Codable, Equatable, Sendable {
     try container.encode(self.isActive, forKey: .isActive)
     try container.encodeIfPresent(self.lastConnectedMs, forKey: .lastConnectedMs)
     try container.encode(self.allowSelfSignedCertificates, forKey: .allowSelfSignedCertificates)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encode(self.hasMutualTlsCredentials, forKey: .hasMutualTlsCredentials)
     try container.encodeIfPresent(self.mtlsCertificateLabel, forKey: .mtlsCertificateLabel)
     try container.encodeIfPresent(self.mtlsPrivateKeyLabel, forKey: .mtlsPrivateKeyLabel)
@@ -36077,6 +36120,7 @@ public struct ServerDraft: Codable, Equatable, Sendable {
   public var name: String
   public var url: String
   public var allowSelfSignedCertificates: Bool
+  public var tailscaleRouting: String
   public var mtlsCertificateChainPem: String?
   public var mtlsCertificateLabel: String?
   public var mtlsPrivateKeyPem: String?
@@ -36091,6 +36135,7 @@ public struct ServerDraft: Codable, Equatable, Sendable {
     name: String,
     url: String,
     allowSelfSignedCertificates: Bool = false,
+    tailscaleRouting: String = "auto",
     mtlsCertificateChainPem: String? = nil,
     mtlsCertificateLabel: String? = nil,
     mtlsPrivateKeyPem: String? = nil,
@@ -36103,6 +36148,7 @@ public struct ServerDraft: Codable, Equatable, Sendable {
     self.name = name
     self.url = url
     self.allowSelfSignedCertificates = allowSelfSignedCertificates
+    self.tailscaleRouting = tailscaleRouting
     self.mtlsCertificateChainPem = mtlsCertificateChainPem
     self.mtlsCertificateLabel = mtlsCertificateLabel
     self.mtlsPrivateKeyPem = mtlsPrivateKeyPem
@@ -36117,6 +36163,7 @@ public struct ServerDraft: Codable, Equatable, Sendable {
     case name
     case url
     case allowSelfSignedCertificates
+    case tailscaleRouting
     case mtlsCertificateChainPem
     case mtlsCertificateLabel
     case mtlsPrivateKeyPem
@@ -36132,6 +36179,7 @@ public struct ServerDraft: Codable, Equatable, Sendable {
     self.name = try container.decode(String.self, forKey: .name)
     self.url = try container.decode(String.self, forKey: .url)
     self.allowSelfSignedCertificates = try container.decodeIfPresent(Bool.self, forKey: .allowSelfSignedCertificates) ?? false
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting) ?? "auto"
     self.mtlsCertificateChainPem = try container.decodeIfPresent(String.self, forKey: .mtlsCertificateChainPem)
     self.mtlsCertificateLabel = try container.decodeIfPresent(String.self, forKey: .mtlsCertificateLabel)
     self.mtlsPrivateKeyPem = try container.decodeIfPresent(String.self, forKey: .mtlsPrivateKeyPem)
@@ -36147,6 +36195,7 @@ public struct ServerDraft: Codable, Equatable, Sendable {
     try container.encode(self.name, forKey: .name)
     try container.encode(self.url, forKey: .url)
     try container.encode(self.allowSelfSignedCertificates, forKey: .allowSelfSignedCertificates)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encodeIfPresent(self.mtlsCertificateChainPem, forKey: .mtlsCertificateChainPem)
     try container.encodeIfPresent(self.mtlsCertificateLabel, forKey: .mtlsCertificateLabel)
     try container.encodeIfPresent(self.mtlsPrivateKeyPem, forKey: .mtlsPrivateKeyPem)
@@ -36414,6 +36463,9 @@ public struct ServerAddressDto: Codable, Equatable, Sendable {
   /// The address the active account reaches the server through now.
   public var inUse: Bool
   public var allowSelfSignedCertificates: Bool
+  /// Inbuilt Tailscale routing for this address: `auto`, `always`, or
+  /// `never`.
+  public var tailscaleRouting: String
   /// The custom headers sent to it, by name; their values stay with the
   /// daemon. The proxy cookie an account keeps here is not one of them.
   public var customHeaderNames: [String]
@@ -36428,6 +36480,7 @@ public struct ServerAddressDto: Codable, Equatable, Sendable {
     label: String? = nil,
     inUse: Bool = false,
     allowSelfSignedCertificates: Bool = false,
+    tailscaleRouting: String = "auto",
     customHeaderNames: [String] = [],
     hasMutualTlsCredentials: Bool = false,
     mtlsCertificateLabel: String? = nil,
@@ -36439,6 +36492,7 @@ public struct ServerAddressDto: Codable, Equatable, Sendable {
     self.label = label
     self.inUse = inUse
     self.allowSelfSignedCertificates = allowSelfSignedCertificates
+    self.tailscaleRouting = tailscaleRouting
     self.customHeaderNames = customHeaderNames
     self.hasMutualTlsCredentials = hasMutualTlsCredentials
     self.mtlsCertificateLabel = mtlsCertificateLabel
@@ -36452,6 +36506,7 @@ public struct ServerAddressDto: Codable, Equatable, Sendable {
     case label
     case inUse
     case allowSelfSignedCertificates
+    case tailscaleRouting
     case customHeaderNames
     case hasMutualTlsCredentials
     case mtlsCertificateLabel
@@ -36466,6 +36521,7 @@ public struct ServerAddressDto: Codable, Equatable, Sendable {
     self.label = try container.decodeIfPresent(String.self, forKey: .label)
     self.inUse = try container.decodeIfPresent(Bool.self, forKey: .inUse) ?? false
     self.allowSelfSignedCertificates = try container.decodeIfPresent(Bool.self, forKey: .allowSelfSignedCertificates) ?? false
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting) ?? "auto"
     self.customHeaderNames = try container.decodeIfPresent([String].self, forKey: .customHeaderNames) ?? []
     self.hasMutualTlsCredentials = try container.decodeIfPresent(Bool.self, forKey: .hasMutualTlsCredentials) ?? false
     self.mtlsCertificateLabel = try container.decodeIfPresent(String.self, forKey: .mtlsCertificateLabel)
@@ -36480,6 +36536,7 @@ public struct ServerAddressDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.label, forKey: .label)
     try container.encode(self.inUse, forKey: .inUse)
     try container.encode(self.allowSelfSignedCertificates, forKey: .allowSelfSignedCertificates)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encode(self.customHeaderNames, forKey: .customHeaderNames)
     try container.encode(self.hasMutualTlsCredentials, forKey: .hasMutualTlsCredentials)
     try container.encodeIfPresent(self.mtlsCertificateLabel, forKey: .mtlsCertificateLabel)
@@ -36597,6 +36654,7 @@ public struct ServerAddressForm: Codable, Equatable, Sendable {
   public var url: String
   public var label: String
   public var allowSelfSignedCertificates: Bool
+  public var tailscaleRouting: String
   public var headers: [ServerAddressHeader]
   public var mtlsCertificateChainPem: String?
   public var mtlsCertificateLabel: String?
@@ -36609,6 +36667,7 @@ public struct ServerAddressForm: Codable, Equatable, Sendable {
     url: String = "",
     label: String = "",
     allowSelfSignedCertificates: Bool = false,
+    tailscaleRouting: String = "auto",
     headers: [ServerAddressHeader] = [],
     mtlsCertificateChainPem: String? = nil,
     mtlsCertificateLabel: String? = nil,
@@ -36620,6 +36679,7 @@ public struct ServerAddressForm: Codable, Equatable, Sendable {
     self.url = url
     self.label = label
     self.allowSelfSignedCertificates = allowSelfSignedCertificates
+    self.tailscaleRouting = tailscaleRouting
     self.headers = headers
     self.mtlsCertificateChainPem = mtlsCertificateChainPem
     self.mtlsCertificateLabel = mtlsCertificateLabel
@@ -36633,6 +36693,7 @@ public struct ServerAddressForm: Codable, Equatable, Sendable {
     case url
     case label
     case allowSelfSignedCertificates
+    case tailscaleRouting
     case headers
     case mtlsCertificateChainPem
     case mtlsCertificateLabel
@@ -36647,6 +36708,7 @@ public struct ServerAddressForm: Codable, Equatable, Sendable {
     self.url = try container.decodeIfPresent(String.self, forKey: .url) ?? ""
     self.label = try container.decodeIfPresent(String.self, forKey: .label) ?? ""
     self.allowSelfSignedCertificates = try container.decodeIfPresent(Bool.self, forKey: .allowSelfSignedCertificates) ?? false
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting) ?? "auto"
     self.headers = try container.decodeIfPresent([ServerAddressHeader].self, forKey: .headers) ?? []
     self.mtlsCertificateChainPem = try container.decodeIfPresent(String.self, forKey: .mtlsCertificateChainPem)
     self.mtlsCertificateLabel = try container.decodeIfPresent(String.self, forKey: .mtlsCertificateLabel)
@@ -36661,6 +36723,7 @@ public struct ServerAddressForm: Codable, Equatable, Sendable {
     try container.encode(self.url, forKey: .url)
     try container.encode(self.label, forKey: .label)
     try container.encode(self.allowSelfSignedCertificates, forKey: .allowSelfSignedCertificates)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encode(self.headers, forKey: .headers)
     try container.encodeIfPresent(self.mtlsCertificateChainPem, forKey: .mtlsCertificateChainPem)
     try container.encodeIfPresent(self.mtlsCertificateLabel, forKey: .mtlsCertificateLabel)
@@ -39981,6 +40044,399 @@ public struct Notice: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.level, forKey: .level)
     try container.encode(self.message, forKey: .message)
+  }
+}
+
+/// A machine visible on the user's tailnet.
+public struct TailscalePeerDto: Codable, Equatable, Sendable {
+  public var id: String
+  public var hostName: String
+  public var dnsName: String
+  public var tailscaleIps: [String]
+  public var os: String
+  public var online: Bool
+  public var active: Bool
+  public var tags: [String]
+  /// Pre-filled server address (`https://<MagicDNS-FQDN>`, falling back to
+  /// `http://<Tailscale-IP>`), or null when the peer has neither.
+  public var preferredServerUrl: String?
+
+  public init(
+    id: String,
+    hostName: String = "",
+    dnsName: String = "",
+    tailscaleIps: [String] = [],
+    os: String = "",
+    online: Bool = false,
+    active: Bool = false,
+    tags: [String] = [],
+    preferredServerUrl: String? = nil
+  ) {
+    self.id = id
+    self.hostName = hostName
+    self.dnsName = dnsName
+    self.tailscaleIps = tailscaleIps
+    self.os = os
+    self.online = online
+    self.active = active
+    self.tags = tags
+    self.preferredServerUrl = preferredServerUrl
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case hostName
+    case dnsName
+    case tailscaleIps
+    case os
+    case online
+    case active
+    case tags
+    case preferredServerUrl
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.hostName = try container.decodeIfPresent(String.self, forKey: .hostName) ?? ""
+    self.dnsName = try container.decodeIfPresent(String.self, forKey: .dnsName) ?? ""
+    self.tailscaleIps = try container.decodeIfPresent([String].self, forKey: .tailscaleIps) ?? []
+    self.os = try container.decodeIfPresent(String.self, forKey: .os) ?? ""
+    self.online = try container.decodeIfPresent(Bool.self, forKey: .online) ?? false
+    self.active = try container.decodeIfPresent(Bool.self, forKey: .active) ?? false
+    self.tags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
+    self.preferredServerUrl = try container.decodeIfPresent(String.self, forKey: .preferredServerUrl)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.hostName, forKey: .hostName)
+    try container.encode(self.dnsName, forKey: .dnsName)
+    try container.encode(self.tailscaleIps, forKey: .tailscaleIps)
+    try container.encode(self.os, forKey: .os)
+    try container.encode(self.online, forKey: .online)
+    try container.encode(self.active, forKey: .active)
+    try container.encode(self.tags, forKey: .tags)
+    try container.encodeIfPresent(self.preferredServerUrl, forKey: .preferredServerUrl)
+  }
+}
+
+/// Persisted (non-secret) settings for Conduit's inbuilt Tailscale node.
+public struct TailscaleConfigDto: Codable, Equatable, Sendable {
+  public var enabled: Bool
+  public var controlUrl: String
+  public var hostname: String
+  public var hasAuthKey: Bool
+  /// Whether a node's keys are saved (as after a browser sign-in), so
+  /// signing out can remove them while Tailscale is off.
+  public var hasSavedNode: Bool
+
+  public init(
+    enabled: Bool = false,
+    controlUrl: String = "",
+    hostname: String = "",
+    hasAuthKey: Bool = false,
+    hasSavedNode: Bool = false
+  ) {
+    self.enabled = enabled
+    self.controlUrl = controlUrl
+    self.hostname = hostname
+    self.hasAuthKey = hasAuthKey
+    self.hasSavedNode = hasSavedNode
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case enabled
+    case controlUrl
+    case hostname
+    case hasAuthKey
+    case hasSavedNode
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+    self.controlUrl = try container.decodeIfPresent(String.self, forKey: .controlUrl) ?? ""
+    self.hostname = try container.decodeIfPresent(String.self, forKey: .hostname) ?? ""
+    self.hasAuthKey = try container.decodeIfPresent(Bool.self, forKey: .hasAuthKey) ?? false
+    self.hasSavedNode = try container.decodeIfPresent(Bool.self, forKey: .hasSavedNode) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.enabled, forKey: .enabled)
+    try container.encode(self.controlUrl, forKey: .controlUrl)
+    try container.encode(self.hostname, forKey: .hostname)
+    try container.encode(self.hasAuthKey, forKey: .hasAuthKey)
+    try container.encode(self.hasSavedNode, forKey: .hasSavedNode)
+  }
+}
+
+/// Live runtime status of Conduit's embedded Tailscale (`tsnet`) node.
+public struct TailscaleStatusDto: Codable, Equatable, Sendable {
+  /// `disabled`, `starting`, `needs_login`, `connecting`, `connected`,
+  /// `stopping`, `error`, or `unavailable`.
+  public var state: String
+  public var backendState: String
+  public var selfIp: String?
+  public var selfIps: [String]
+  public var selfDnsName: String?
+  public var selfHostName: String?
+  public var tailnetName: String?
+  public var magicDnsSuffix: String?
+  public var authUrl: String?
+  public var peers: [TailscalePeerDto]
+  public var errorMessage: String?
+  public var nativeAvailable: Bool
+
+  public init(
+    state: String = "disabled",
+    backendState: String = "Stopped",
+    selfIp: String? = nil,
+    selfIps: [String] = [],
+    selfDnsName: String? = nil,
+    selfHostName: String? = nil,
+    tailnetName: String? = nil,
+    magicDnsSuffix: String? = nil,
+    authUrl: String? = nil,
+    peers: [TailscalePeerDto] = [],
+    errorMessage: String? = nil,
+    nativeAvailable: Bool = true
+  ) {
+    self.state = state
+    self.backendState = backendState
+    self.selfIp = selfIp
+    self.selfIps = selfIps
+    self.selfDnsName = selfDnsName
+    self.selfHostName = selfHostName
+    self.tailnetName = tailnetName
+    self.magicDnsSuffix = magicDnsSuffix
+    self.authUrl = authUrl
+    self.peers = peers
+    self.errorMessage = errorMessage
+    self.nativeAvailable = nativeAvailable
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case state
+    case backendState
+    case selfIp
+    case selfIps
+    case selfDnsName
+    case selfHostName
+    case tailnetName
+    case magicDnsSuffix
+    case authUrl
+    case peers
+    case errorMessage
+    case nativeAvailable
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.state = try container.decodeIfPresent(String.self, forKey: .state) ?? "disabled"
+    self.backendState = try container.decodeIfPresent(String.self, forKey: .backendState) ?? "Stopped"
+    self.selfIp = try container.decodeIfPresent(String.self, forKey: .selfIp)
+    self.selfIps = try container.decodeIfPresent([String].self, forKey: .selfIps) ?? []
+    self.selfDnsName = try container.decodeIfPresent(String.self, forKey: .selfDnsName)
+    self.selfHostName = try container.decodeIfPresent(String.self, forKey: .selfHostName)
+    self.tailnetName = try container.decodeIfPresent(String.self, forKey: .tailnetName)
+    self.magicDnsSuffix = try container.decodeIfPresent(String.self, forKey: .magicDnsSuffix)
+    self.authUrl = try container.decodeIfPresent(String.self, forKey: .authUrl)
+    self.peers = try container.decodeIfPresent([TailscalePeerDto].self, forKey: .peers) ?? []
+    self.errorMessage = try container.decodeIfPresent(String.self, forKey: .errorMessage)
+    self.nativeAvailable = try container.decodeIfPresent(Bool.self, forKey: .nativeAvailable) ?? true
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.state, forKey: .state)
+    try container.encode(self.backendState, forKey: .backendState)
+    try container.encodeIfPresent(self.selfIp, forKey: .selfIp)
+    try container.encode(self.selfIps, forKey: .selfIps)
+    try container.encodeIfPresent(self.selfDnsName, forKey: .selfDnsName)
+    try container.encodeIfPresent(self.selfHostName, forKey: .selfHostName)
+    try container.encodeIfPresent(self.tailnetName, forKey: .tailnetName)
+    try container.encodeIfPresent(self.magicDnsSuffix, forKey: .magicDnsSuffix)
+    try container.encodeIfPresent(self.authUrl, forKey: .authUrl)
+    try container.encode(self.peers, forKey: .peers)
+    try container.encodeIfPresent(self.errorMessage, forKey: .errorMessage)
+    try container.encode(self.nativeAvailable, forKey: .nativeAvailable)
+  }
+}
+
+/// Reply to `tailscale.*` methods and payload for `tailscale.changed`.
+public struct TailscaleSnapshotDto: Codable, Equatable, Sendable {
+  public var config: TailscaleConfigDto
+  public var status: TailscaleStatusDto
+
+  public init(
+    config: TailscaleConfigDto,
+    status: TailscaleStatusDto
+  ) {
+    self.config = config
+    self.status = status
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case config
+    case status
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.config = try container.decode(TailscaleConfigDto.self, forKey: .config)
+    self.status = try container.decode(TailscaleStatusDto.self, forKey: .status)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.config, forKey: .config)
+    try container.encode(self.status, forKey: .status)
+  }
+}
+
+/// Params for `tailscale.configure`. Null fields leave existing values alone.
+public struct TailscaleConfigPatchDto: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "TailscaleConfigPatchDto(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var enabled: Bool?
+  public var controlUrl: String?
+  public var hostname: String?
+  public var authKey: String?
+  public var clearAuthKey: Bool
+
+  public init(
+    enabled: Bool? = nil,
+    controlUrl: String? = nil,
+    hostname: String? = nil,
+    authKey: String? = nil,
+    clearAuthKey: Bool = false
+  ) {
+    self.enabled = enabled
+    self.controlUrl = controlUrl
+    self.hostname = hostname
+    self.authKey = authKey
+    self.clearAuthKey = clearAuthKey
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case enabled
+    case controlUrl
+    case hostname
+    case authKey
+    case clearAuthKey
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled)
+    self.controlUrl = try container.decodeIfPresent(String.self, forKey: .controlUrl)
+    self.hostname = try container.decodeIfPresent(String.self, forKey: .hostname)
+    self.authKey = try container.decodeIfPresent(String.self, forKey: .authKey)
+    self.clearAuthKey = try container.decodeIfPresent(Bool.self, forKey: .clearAuthKey) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.enabled, forKey: .enabled)
+    try container.encodeIfPresent(self.controlUrl, forKey: .controlUrl)
+    try container.encodeIfPresent(self.hostname, forKey: .hostname)
+    try container.encodeIfPresent(self.authKey, forKey: .authKey)
+    try container.encode(self.clearAuthKey, forKey: .clearAuthKey)
+  }
+}
+
+/// Params for `tailscale.webviewProxy`.
+public struct TailscaleWebViewProxyRequest: Codable, Equatable, Sendable {
+  public var targetUrl: String?
+
+  public init(
+    targetUrl: String? = nil
+  ) {
+    self.targetUrl = targetUrl
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case targetUrl
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.targetUrl = try container.decodeIfPresent(String.self, forKey: .targetUrl)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.targetUrl, forKey: .targetUrl)
+  }
+}
+
+/// Loopback HTTP CONNECT proxy settings for an in-app WebView (such as
+/// Desktop's macOS 14+ WKWebView SSO window). Redacted outside Dart so
+/// per-launch loopback credentials never appear in logs or diagnostics.
+public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "TailscaleWebViewProxyDto(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var enabled: Bool
+  public var host: String
+  public var port: Int
+  public var username: String
+  public var password: String
+  public var matchDomains: [String]
+  public var excludedDomains: [String]
+
+  public init(
+    enabled: Bool = false,
+    host: String = "127.0.0.1",
+    port: Int = 0,
+    username: String = "",
+    password: String = "",
+    matchDomains: [String] = [],
+    excludedDomains: [String] = []
+  ) {
+    self.enabled = enabled
+    self.host = host
+    self.port = port
+    self.username = username
+    self.password = password
+    self.matchDomains = matchDomains
+    self.excludedDomains = excludedDomains
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case enabled
+    case host
+    case port
+    case username
+    case password
+    case matchDomains
+    case excludedDomains
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+    self.host = try container.decodeIfPresent(String.self, forKey: .host) ?? "127.0.0.1"
+    self.port = try container.decodeIfPresent(Int.self, forKey: .port) ?? 0
+    self.username = try container.decodeIfPresent(String.self, forKey: .username) ?? ""
+    self.password = try container.decodeIfPresent(String.self, forKey: .password) ?? ""
+    self.matchDomains = try container.decodeIfPresent([String].self, forKey: .matchDomains) ?? []
+    self.excludedDomains = try container.decodeIfPresent([String].self, forKey: .excludedDomains) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.enabled, forKey: .enabled)
+    try container.encode(self.host, forKey: .host)
+    try container.encode(self.port, forKey: .port)
+    try container.encode(self.username, forKey: .username)
+    try container.encode(self.password, forKey: .password)
+    try container.encode(self.matchDomains, forKey: .matchDomains)
+    try container.encode(self.excludedDomains, forKey: .excludedDomains)
   }
 }
 
@@ -47930,6 +48386,69 @@ public enum Methods {
     public typealias Result = ConduitProtocol.WebSearchSettings
   }
 
+  /// Current Tailscale configuration, status, and discovered peers.
+  ///
+  /// `tailscale.get`: no params -> TailscaleSnapshotDto.
+  public enum TailscaleGet: ConduitMethod {
+    public static let name = "tailscale.get"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.TailscaleSnapshotDto
+  }
+
+  /// Updates persisted settings and restarts the node when needed.
+  ///
+  /// `tailscale.configure`: TailscaleConfigPatchDto -> TailscaleSnapshotDto.
+  public enum TailscaleConfigure: ConduitMethod {
+    public static let name = "tailscale.configure"
+    public typealias Params = ConduitProtocol.TailscaleConfigPatchDto
+    public typealias Result = ConduitProtocol.TailscaleSnapshotDto
+  }
+
+  /// Enables and starts the embedded Tailscale node.
+  ///
+  /// `tailscale.connect`: no params -> TailscaleSnapshotDto.
+  public enum TailscaleConnect: ConduitMethod {
+    public static let name = "tailscale.connect"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.TailscaleSnapshotDto
+  }
+
+  /// Stops and disables the embedded Tailscale node.
+  ///
+  /// `tailscale.disconnect`: no params -> TailscaleSnapshotDto.
+  public enum TailscaleDisconnect: ConduitMethod {
+    public static let name = "tailscale.disconnect"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.TailscaleSnapshotDto
+  }
+
+  /// Signs out of the tailnet and clears stored node identity/keys.
+  ///
+  /// `tailscale.logout`: no params -> TailscaleSnapshotDto.
+  public enum TailscaleLogout: ConduitMethod {
+    public static let name = "tailscale.logout"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.TailscaleSnapshotDto
+  }
+
+  /// Requests an immediate status and peer refresh from `tsnet`.
+  ///
+  /// `tailscale.refresh`: no params -> TailscaleSnapshotDto.
+  public enum TailscaleRefresh: ConduitMethod {
+    public static let name = "tailscale.refresh"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.TailscaleSnapshotDto
+  }
+
+  /// Returns loopback proxy settings for an in-app WebView targeting a server.
+  ///
+  /// `tailscale.webviewProxy`: TailscaleWebViewProxyRequest -> TailscaleWebViewProxyDto.
+  public enum TailscaleWebviewProxy: ConduitMethod {
+    public static let name = "tailscale.webviewProxy"
+    public typealias Params = ConduitProtocol.TailscaleWebViewProxyRequest
+    public typealias Result = ConduitProtocol.TailscaleWebViewProxyDto
+  }
+
   /// Sends a message and starts generation.
   ///
   /// Returns once the server has accepted the request. The answer arrives as
@@ -50731,6 +51250,13 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "mcp.readResource", params: "McpReadResource", result: "McpContentPreview"),
   MethodSpec(name: "webSearch.get", params: nil, result: "WebSearchSettings"),
   MethodSpec(name: "webSearch.set", params: "WebSearchSettingsPatch", result: "WebSearchSettings"),
+  MethodSpec(name: "tailscale.get", params: nil, result: "TailscaleSnapshotDto"),
+  MethodSpec(name: "tailscale.configure", params: "TailscaleConfigPatchDto", result: "TailscaleSnapshotDto"),
+  MethodSpec(name: "tailscale.connect", params: nil, result: "TailscaleSnapshotDto"),
+  MethodSpec(name: "tailscale.disconnect", params: nil, result: "TailscaleSnapshotDto"),
+  MethodSpec(name: "tailscale.logout", params: nil, result: "TailscaleSnapshotDto"),
+  MethodSpec(name: "tailscale.refresh", params: nil, result: "TailscaleSnapshotDto"),
+  MethodSpec(name: "tailscale.webviewProxy", params: "TailscaleWebViewProxyRequest", result: "TailscaleWebViewProxyDto"),
   MethodSpec(name: "turns.send", params: "SendTurn", result: "SendTurnAccepted"),
   MethodSpec(name: "turns.stop", params: "StopTurn", result: "StoppedResult"),
   MethodSpec(name: "turns.regenerate", params: "RegenerateTurn", result: "SendTurnAccepted"),
@@ -51184,6 +51710,9 @@ public enum EventNames {
   /// The core gives a chat's composer words to insert at the caret.
   /// Payload [ComposerInsertText], scoped to the chat.
   public static let composerInsertText = "composer.insertText"
+  /// Embedded Tailscale config, connection state, auth URL, or peer list
+  /// changed. Payload [TailscaleSnapshotDto], session-wide.
+  public static let tailscaleChanged = "tailscale.changed"
 }
 
 /// Every event, with its payload DTO by name and whether it is scoped.
@@ -51242,6 +51771,7 @@ public let eventSpecs: [EventSpec] = [
   EventSpec(name: "apple.command", payload: "AppleCommand", scoped: false),
   EventSpec(name: "location.command", payload: "LocationCommand", scoped: false),
   EventSpec(name: "composer.insertText", payload: "ComposerInsertText", scoped: true),
+  EventSpec(name: "tailscale.changed", payload: "TailscaleSnapshotDto", scoped: false),
 ]
 
 /// An event the core pushed, decoded from its envelope by name.
@@ -51511,6 +52041,11 @@ public enum ConduitEvent: Equatable, Sendable {
   ///
   /// `composer.insertText`, scoped.
   case composerInsertText(ComposerInsertText)
+  /// Embedded Tailscale config, connection state, auth URL, or peer list
+  /// changed. Payload [TailscaleSnapshotDto], session-wide.
+  ///
+  /// `tailscale.changed`.
+  case tailscaleChanged(TailscaleSnapshotDto)
   /// An event this build does not know, from a newer core, kept as it came.
   case unknown(name: String, payload: JSONValue)
 
@@ -51575,6 +52110,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case EventNames.appleCommand: return .appleCommand(try payload.decode(AppleCommand.self))
     case EventNames.locationCommand: return .locationCommand(try payload.decode(LocationCommand.self))
     case EventNames.composerInsertText: return .composerInsertText(try payload.decode(ComposerInsertText.self))
+    case EventNames.tailscaleChanged: return .tailscaleChanged(try payload.decode(TailscaleSnapshotDto.self))
     default: return .unknown(name: name, payload: payload)
     }
   }
@@ -51636,6 +52172,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .appleCommand: return EventNames.appleCommand
     case .locationCommand: return EventNames.locationCommand
     case .composerInsertText: return EventNames.composerInsertText
+    case .tailscaleChanged: return EventNames.tailscaleChanged
     case .unknown(let name, _): return name
     }
   }
@@ -51707,6 +52244,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .appleCommand(let payload): return try JSONValue(encoding: payload)
     case .locationCommand(let payload): return try JSONValue(encoding: payload)
     case .composerInsertText(let payload): return try JSONValue(encoding: payload)
+    case .tailscaleChanged(let payload): return try JSONValue(encoding: payload)
     case .unknown(_, let payload): return payload
     }
   }
@@ -52396,6 +52934,13 @@ public enum Conformance {
     "SyncState",
     "TagDto",
     "TagList",
+    "TailscaleConfigDto",
+    "TailscaleConfigPatchDto",
+    "TailscalePeerDto",
+    "TailscaleSnapshotDto",
+    "TailscaleStatusDto",
+    "TailscaleWebViewProxyDto",
+    "TailscaleWebViewProxyRequest",
     "TerminalAgentDto",
     "TerminalAttach",
     "TerminalAttached",
@@ -53200,6 +53745,13 @@ public enum Conformance {
     case "SyncState": return try json.roundTrip(SyncState.self)
     case "TagDto": return try json.roundTrip(TagDto.self)
     case "TagList": return try json.roundTrip(TagList.self)
+    case "TailscaleConfigDto": return try json.roundTrip(TailscaleConfigDto.self)
+    case "TailscaleConfigPatchDto": return try json.roundTrip(TailscaleConfigPatchDto.self)
+    case "TailscalePeerDto": return try json.roundTrip(TailscalePeerDto.self)
+    case "TailscaleSnapshotDto": return try json.roundTrip(TailscaleSnapshotDto.self)
+    case "TailscaleStatusDto": return try json.roundTrip(TailscaleStatusDto.self)
+    case "TailscaleWebViewProxyDto": return try json.roundTrip(TailscaleWebViewProxyDto.self)
+    case "TailscaleWebViewProxyRequest": return try json.roundTrip(TailscaleWebViewProxyRequest.self)
     case "TerminalAgentDto": return try json.roundTrip(TerminalAgentDto.self)
     case "TerminalAttach": return try json.roundTrip(TerminalAttach.self)
     case "TerminalAttached": return try json.roundTrip(TerminalAttached.self)

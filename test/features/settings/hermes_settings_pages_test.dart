@@ -16,6 +16,8 @@ import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -226,6 +228,52 @@ final class _DashboardEditor {
     await offered.future;
     listening.close();
     return editor;
+  }
+}
+
+/// Once Hermes has read its connections' secrets, as it does on start.
+Future<void> _secretsRead(ProviderContainer container) async {
+  container.read(hermesConfigProvider);
+  final read = Completer<void>();
+  final listening = container.listen<bool>(hermesSecretsLoadingProvider, (
+    _,
+    loading,
+  ) {
+    if (!loading && !read.isCompleted) read.complete();
+  }, fireImmediately: true);
+  await read.future;
+  listening.close();
+}
+
+/// The config controller, noting the first read of stored tokens or turn
+/// at renewing asked for once [watch] is set.
+final class _TokenTurnsWatched extends HermesConfigController {
+  Completer<void>? watch;
+
+  void _asked() {
+    final watching = watch;
+    if (watching != null && !watching.isCompleted) watching.complete();
+  }
+
+  @override
+  ({
+    HermesDesktopCredentialsWriter write,
+    HermesDesktopTokensReader read,
+    HermesDesktopTokenGuard guard,
+  })
+  tokenAccessFor(HermesConfig connection, {bool live = false}) {
+    final access = super.tokenAccessFor(connection, live: live);
+    return (
+      write: access.write,
+      read: () {
+        _asked();
+        return access.read();
+      },
+      guard: <T>(Future<T> Function() action) {
+        _asked();
+        return access.guard(action);
+      },
+    );
   }
 }
 
@@ -773,6 +821,30 @@ void main() {
       ).isFalse();
     });
 
+    test('answering after the route changed picks nothing, and the profiles '
+        'are listed again over the new route', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final blockedHttp = HttpOverrides.current;
+      HttpOverrides.global = _RealHttpOverrides();
+      addTearDown(() => HttpOverrides.global = blockedHttp);
+      final gateway = await _OpenGateway.start();
+      addTearDown(gateway.close);
+      final (editor, dashboard, refreshing) = await openWhileListing(gateway);
+      final listingsBefore = dashboard.listings;
+
+      final rerouting = editor.module.handleChange(
+        _row('tailscale-routing', _work),
+        ServerTailscaleRouting.always.storageValue,
+        _l10n,
+      );
+      dashboard.release.complete();
+      await refreshing;
+      await rerouting;
+
+      check(dashboard.listings).equals(listingsBefore + 1);
+      check(editor.row(_row('profile', _work))?.value).equals('travel');
+    });
+
     test('a closed browser leaves nothing listing, and lists again', () async {
       TestWidgetsFlutterBinding.ensureInitialized();
       final blockedHttp = HttpOverrides.current;
@@ -1064,6 +1136,79 @@ void main() {
       await rig.settleIo();
     }
     await tester.runAsync(() => opening);
+  });
+
+  // Over another route the live client cannot list the profiles, so a
+  // client of its own does: it takes turns with the live client's renewal
+  // rather than spend the refresh token that renewal is spending.
+  test('a listing over a new route waits for the renewal in use', () async {
+    final blockedHttp = HttpOverrides.current;
+    HttpOverrides.global = _RealHttpOverrides();
+    addTearDown(() => HttpOverrides.global = blockedHttp);
+    final gateway = await _RotatingGateway.start();
+    addTearDown(gateway.close);
+    _store(
+      connections: _connections(
+        workBaseUrl: gateway.baseUrl,
+        workDesktop: true,
+      ),
+    );
+    await secrets.write(
+      key: 'hermes_desktop_credentials_v1:$_work',
+      value: jsonEncode(
+        HermesDesktopCredentials(
+          nativeTokens: HermesDesktopTokenSet(
+            accessToken: 'access-refresh-0',
+            refreshToken: 'refresh-0',
+            expiresAt: DateTime.utc(2020),
+          ),
+        ).toJson(),
+      ),
+    );
+    final config = _TokenTurnsWatched();
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        secureStorageProvider.overrideWithValue(secrets),
+        hermesConfigProvider.overrideWith(() => config),
+      ],
+    );
+    addTearDown(container.dispose);
+    await _secretsRead(container);
+    await container
+        .read(hermesConfigProvider.notifier)
+        .setActiveConnection(_work);
+    final module = container
+        .read(settingsPageModulesProvider)
+        .whereType<HermesSettingsPages>()
+        .single;
+
+    // Opening the editor lists the profiles through the live client, which
+    // renews the expired tokens; the gateway holds the renewal.
+    final opening = module.hydrate(hermesConnectionPageId(_work), _l10n);
+    await gateway.refreshing.future;
+
+    final listerAsked = config.watch = Completer<void>();
+    final rerouting = module.handleChange(
+      _row('tailscale-routing', _work),
+      ServerTailscaleRouting.always.storageValue,
+      _l10n,
+    );
+    // The live renewal holds the token until the new route's client asks.
+    await listerAsked.future;
+    gateway.release.complete();
+    await Future.wait([opening, rerouting]);
+
+    check(gateway.refreshTokens).deepEquals(['refresh-0']);
+    final stored = await secrets.read(
+      key: 'hermes_desktop_credentials_v1:$_work',
+    );
+    // A refused renewal would have cleared the sign-in.
+    check(
+      HermesDesktopCredentials.fromJson(
+        jsonDecode(stored!),
+      ).nativeTokens?.refreshToken,
+    ).equals('refresh-1');
   });
 
   testWidgets('a save that finishes after the editor was left is harmless', (
@@ -1788,6 +1933,9 @@ final class _RotatingGateway {
   final Completer<void> release = Completer<void>();
   final Set<String> _spent = <String>{};
 
+  /// Every refresh token sent, spent or not.
+  final List<String> refreshTokens = <String>[];
+
   String get baseUrl => 'http://127.0.0.1:${_server.port}';
 
   Future<void> _handle(HttpRequest request) async {
@@ -1798,6 +1946,7 @@ final class _RotatingGateway {
       case '/auth/native/refresh':
         final body = jsonDecode(await utf8.decodeStream(request)) as Map;
         final refreshToken = body['refresh_token'] as String;
+        refreshTokens.add(refreshToken);
         if (!_spent.add(refreshToken)) {
           request.response.statusCode = HttpStatus.unauthorized;
           break;

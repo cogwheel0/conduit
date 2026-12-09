@@ -85,6 +85,12 @@ List<NativeSheetDetailConfig> buildSettingsRootDetails(
     nativeAudio.voiceProviderDetail,
     buildNativeLoadingDetail(
       l10n: l10n,
+      id: NativeSheetRoutes.tailscale,
+      title: l10n.tailscaleTitle,
+      subtitle: l10n.loadingShort,
+    ),
+    buildNativeLoadingDetail(
+      l10n: l10n,
       id: NativeSheetRoutes.chats,
       title: nativeChatsTitle(l10n),
       subtitle: l10n.loadingShort,

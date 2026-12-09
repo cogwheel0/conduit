@@ -4,6 +4,7 @@
   "label": "Home network",
   "inUse": true,
   "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "auto",
   "customHeaderNames": [
     "X-Conduit-Tenant"
   ],

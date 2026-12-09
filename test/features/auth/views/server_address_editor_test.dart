@@ -4,10 +4,12 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit/core/utils/account_display.dart';
 import 'package:conduit/features/auth/views/server_connection_page.dart';
+import 'package:conduit/features/tailscale/widgets/tailscale_peer_picker.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
@@ -105,6 +107,7 @@ void main() {
           name: 'Chat',
           url: 'https://chat.example',
           customHeaders: {'X-Gate': 'kept'},
+          tailscaleRouting: ServerTailscaleRouting.never,
         ),
       ]);
       return (await storage.getOpenWebUiRegistryStrict()).servers.single;
@@ -135,7 +138,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // Typing before the read lands nowhere; the saved address fills the
-    // form whole, its header included, and is what Save is told apart from.
+    // form whole, its header and route included, and is what Save is told
+    // apart from.
     expect(find.text('https://typed.example'), findsNothing);
     expect(find.text('https://chat.example'), findsOneWidget);
     final save = tester.widget<ConduitButton>(
@@ -143,6 +147,60 @@ void main() {
     );
     expect(save.onPressed, isNotNull);
     expect(find.text('X-Gate'), findsOneWidget);
+    expect(
+      tester
+          .widget<TailscaleServerRoutingSelector>(
+            find.byType(TailscaleServerRoutingSelector),
+          )
+          .value,
+      ServerTailscaleRouting.never,
+    );
+  });
+
+  testWidgets('a route chosen while a saved server is read for another '
+      'account stays', (tester) async {
+    final server = (await tester.runAsync(() async {
+      await storage.saveServerConfigs([
+        const ServerConfig(
+          id: 'a',
+          name: 'Chat',
+          url: 'https://chat.example',
+          // Keeps Advanced open once the saved server fills the form.
+          customHeaders: {'X-Gate': 'kept'},
+          tailscaleRouting: ServerTailscaleRouting.never,
+        ),
+      ]);
+      return (await storage.getOpenWebUiRegistryStrict()).servers.single;
+    }))!;
+    final read = storage.registryHeld = Completer<void>();
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: ServerConnectionPage(addingAccount: true, serverId: server.id),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Advanced Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Always'));
+    read.complete();
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<TailscaleServerRoutingSelector>(
+            find.byType(TailscaleServerRoutingSelector),
+          )
+          .value,
+      ServerTailscaleRouting.always,
+    );
+    // Left before the providers go: the page ends the addition as it goes.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
   });
 
   // Back abandons the edit: the address the server's accounts use stays.

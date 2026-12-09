@@ -30,6 +30,9 @@ abstract class ServerSummary with _$ServerSummary {
     int? lastConnectedMs,
     @Default(false) bool allowSelfSignedCertificates,
 
+    /// Per-server inbuilt Tailscale routing: `auto`, `always`, or `never`.
+    @Default('auto') String tailscaleRouting,
+
     /// Whether a client certificate *and* key are both present. The UI shows
     /// this as a state, and the labels below as the filenames the user
     /// picked; neither reveals key material.
@@ -76,6 +79,7 @@ abstract class ServerDraft with _$ServerDraft {
     required String name,
     required String url,
     @Default(false) bool allowSelfSignedCertificates,
+    @Default('auto') String tailscaleRouting,
     String? mtlsCertificateChainPem,
     String? mtlsCertificateLabel,
     String? mtlsPrivateKeyPem,
@@ -204,6 +208,10 @@ abstract class ServerAddressDto with _$ServerAddressDto {
     @Default(false) bool inUse,
     @Default(false) bool allowSelfSignedCertificates,
 
+    /// Inbuilt Tailscale routing for this address: `auto`, `always`, or
+    /// `never`.
+    @Default('auto') String tailscaleRouting,
+
     /// The custom headers sent to it, by name; their values stay with the
     /// daemon. The proxy cookie an account keeps here is not one of them.
     @Default(<String>[]) List<String> customHeaderNames,
@@ -264,6 +272,7 @@ abstract class ServerAddressForm with _$ServerAddressForm {
     @Default('') String url,
     @Default('') String label,
     @Default(false) bool allowSelfSignedCertificates,
+    @Default('auto') String tailscaleRouting,
     @Default(<ServerAddressHeader>[]) List<ServerAddressHeader> headers,
     String? mtlsCertificateChainPem,
     String? mtlsCertificateLabel,

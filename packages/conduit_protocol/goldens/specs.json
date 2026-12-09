@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.132.0",
+  "protocolVersion": "1.133.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1100,6 +1100,41 @@
       "name": "webSearch.set",
       "params": "WebSearchSettingsPatch",
       "result": "WebSearchSettings"
+    },
+    {
+      "name": "tailscale.get",
+      "params": null,
+      "result": "TailscaleSnapshotDto"
+    },
+    {
+      "name": "tailscale.configure",
+      "params": "TailscaleConfigPatchDto",
+      "result": "TailscaleSnapshotDto"
+    },
+    {
+      "name": "tailscale.connect",
+      "params": null,
+      "result": "TailscaleSnapshotDto"
+    },
+    {
+      "name": "tailscale.disconnect",
+      "params": null,
+      "result": "TailscaleSnapshotDto"
+    },
+    {
+      "name": "tailscale.logout",
+      "params": null,
+      "result": "TailscaleSnapshotDto"
+    },
+    {
+      "name": "tailscale.refresh",
+      "params": null,
+      "result": "TailscaleSnapshotDto"
+    },
+    {
+      "name": "tailscale.webviewProxy",
+      "params": "TailscaleWebViewProxyRequest",
+      "result": "TailscaleWebViewProxyDto"
     },
     {
       "name": "turns.send",
@@ -2807,6 +2842,11 @@
       "name": "composer.insertText",
       "payload": "ComposerInsertText",
       "scoped": true
+    },
+    {
+      "name": "tailscale.changed",
+      "payload": "TailscaleSnapshotDto",
+      "scoped": false
     }
   ]
 }
