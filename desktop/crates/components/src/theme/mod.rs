@@ -943,19 +943,21 @@ pub fn install(theme: ConduitTheme, cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// Between an answer's paragraphs, lists and other blocks (SPEC: 10).
+pub const PARAGRAPH_GAP: f32 = 10.;
+
 /// Rich text as SPEC's Answer text styles draw it (Kit installs its own
 /// defaults on every theme change; this replaces only their style, keeping
 /// its code highlighter and text-colour inheritance):
-/// - headings at body + 2 (17 at Standard), semibold;
+/// - headings semibold at Kit's sizes for their level (Notes' editor
+///   draws its headings with this style too, so one fixed size would flatten
+///   its levels);
 /// - inline code as a chip: mono at body − 1.5 on the `chip` wash, padded
 ///   1 × 5, radius 5;
 /// - a quote behind a 2 pt rule in the strong border tone, 12 in, in the
 ///   secondary tone;
 /// - tables in a 0.5 frame with radius 10, cells 7 × 12 at 13, the header
 ///   row on the card tone in semibold, no column lines.
-/// Between an answer's paragraphs, lists and other blocks (SPEC: 10).
-pub const PARAGRAPH_GAP: f32 = 10.;
-
 fn install_text_defaults(theme: &ConduitTheme, cx: &mut App) {
     use gpui_kit::{HighlightStyle, StyleRefinement, Styled as _};
     let kit = Theme::global(cx).clone();
@@ -988,7 +990,6 @@ fn install_text_defaults(theme: &ConduitTheme, cx: &mut App) {
         .bg(theme.colors.card)
         .text_color(r.text)
         .font_weight(gpui_kit::FontWeight::SEMIBOLD);
-    let heading_size = m.body + 2.;
     let chip = StyleRefinement::default()
         .font_family(mono_font())
         .text_size(px(m.body - 1.5))
@@ -1010,11 +1011,7 @@ fn install_text_defaults(theme: &ConduitTheme, cx: &mut App) {
         // SPEC: 10 between blocks (Kit's gap is in rems of the window's
         // 16 pt rem).
         .with_paragraph_gap(gpui_kit::rems(PARAGRAPH_GAP / 16.))
-        .with_heading(move |_| {
-            StyleRefinement::default()
-                .text_size(px(heading_size))
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-        })
+        .with_heading(|_| StyleRefinement::default().font_weight(gpui_kit::FontWeight::SEMIBOLD))
         .with_code_block(code_block)
         .with_table(table)
         .with_table_head(head)
