@@ -37,7 +37,8 @@ pub fn on_click_or_noop(
 /// A soft drop shadow for raised controls.
 pub fn control_shadow(t: &ConduitTheme) -> Vec<BoxShadow> {
     vec![BoxShadow {
-        color: with_alpha(gpui_kit::black(), if t.dark { 0.35 } else { 0.08 }),
+        // SPEC `shadow`: #0000001A / #00000080.
+        color: crate::theme::shadow_tone(t.dark),
         offset: point(px(0.), px(0.5)),
         blur_radius: px(1.5),
         spread_radius: px(0.),
@@ -48,15 +49,16 @@ pub fn control_shadow(t: &ConduitTheme) -> Vec<BoxShadow> {
 /// The shadow under menus, the palette and floating cards.
 pub fn overlay_shadow(t: &ConduitTheme) -> Vec<BoxShadow> {
     vec![
+        // SPEC Overlay: 0/12/32 `shadow-overlay` + 0/1/3 `shadow`.
         BoxShadow {
-            color: with_alpha(gpui_kit::black(), if t.dark { 0.5 } else { 0.12 }),
+            color: crate::theme::shadow_overlay_tone(t.dark),
             offset: point(px(0.), px(12.)),
             blur_radius: px(32.),
             spread_radius: px(0.),
             inset: false,
         },
         BoxShadow {
-            color: with_alpha(gpui_kit::black(), if t.dark { 0.4 } else { 0.08 }),
+            color: crate::theme::shadow_tone(t.dark),
             offset: point(px(0.), px(1.)),
             blur_radius: px(3.),
             spread_radius: px(0.),
@@ -554,7 +556,7 @@ impl RenderOnce for Switch {
         let r = t.roles;
         let track = switch_track(self.on, &t);
         let knob = if self.on {
-            r.checked_foreground
+            r.control_accent_foreground
         } else {
             gpui_kit::white()
         };
@@ -612,7 +614,7 @@ impl RenderOnce for Switch {
 pub fn switch_track(on: bool, t: &ConduitTheme) -> Hsla {
     let r = t.roles;
     if on {
-        r.checked
+        r.control_accent
     } else if t.dark {
         with_alpha(r.text, 0.22)
     } else {
@@ -880,14 +882,19 @@ pub fn radio_dot(on: bool, t: &ConduitTheme) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .when(on, |d| d.bg(r.checked))
+        .when(on, |d| d.bg(r.control_accent))
         // Off: a field-toned disc with a 3:1 edge (a black disc with a
         // 1.5:1 ring vanished on the dark approval card).
         .when(!on, |d| {
             d.border_1().border_color(r.control_edge).bg(field_fill(t))
         })
         .when(on, |d| {
-            d.child(div().size(px(6.)).rounded_full().bg(r.checked_foreground))
+            d.child(
+                div()
+                    .size(px(6.))
+                    .rounded_full()
+                    .bg(r.control_accent_foreground),
+            )
         })
 }
 

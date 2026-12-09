@@ -151,18 +151,29 @@ impl From<SidebarChoice> for SidebarStyle {
     }
 }
 
+/// Settings › Appearance › Density, as stored.
+///
+/// The redesign replaced the old pair (Compact 14 / 28, Comfortable
+/// 15 / 32) with Standard (15 / 32) and the phone's Comfortable (17 / 44).
+/// Both old values read as Standard: an old Comfortable is exactly the
+/// new Standard, and nobody lands on the phone's sizes without choosing
+/// them. The new Comfortable is stored as `large`, a name no earlier build
+/// wrote (an earlier build reads it as its own default). A value this
+/// build does not know is the default ([`load`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DensityChoice {
     #[default]
-    Compact,
+    #[serde(alias = "compact", alias = "comfortable")]
+    Standard,
+    #[serde(rename = "large")]
     Comfortable,
 }
 
 impl From<DensityChoice> for Density {
     fn from(c: DensityChoice) -> Self {
         match c {
-            DensityChoice::Compact => Self::Compact,
+            DensityChoice::Standard => Self::Standard,
             DensityChoice::Comfortable => Self::Comfortable,
         }
     }
@@ -183,7 +194,7 @@ pub struct Appearance {
     pub mode: ThemeMode,
     pub sidebar: SidebarChoice,
     pub density: DensityChoice,
-    /// Message text size; `None` follows the density (14 / 15 pt).
+    /// Message text size; `None` follows the density (15 / 17 pt).
     pub text_size: Option<f32>,
 }
 
@@ -209,7 +220,7 @@ impl Default for Appearance {
             palette: DEFAULT_PALETTE.into(),
             mode: ThemeMode::System,
             sidebar: SidebarChoice::Material,
-            density: DensityChoice::Compact,
+            density: DensityChoice::Standard,
             text_size: None,
         }
     }
@@ -489,7 +500,7 @@ mod tests {
         let path = scratch.path().join("desktop-preferences.json");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let text = br#"{
-            "appearance": {"palette": "claude", "mode": "sepia", "density": "comfortable"},
+            "appearance": {"palette": "claude", "mode": "sepia", "density": "large"},
             "locale": "de",
             "shortcuts": {"newChat": "mod+n", "search": 7},
             "desktop": {"quickAsk": "yes", "notifyAnswers": false, "launchAtLogin": true}
@@ -609,12 +620,50 @@ mod tests {
         assert_eq!(kept.palette, "claude");
     }
 
+    /// The redesign's densities: both stored values of the old pair
+    /// ("compact", 14 / 28, and "comfortable", 15 / 32) read as the new
+    /// default, Standard (15 / 32), so nobody lands on the phone's sizes
+    /// without choosing them; the new Comfortable (17 / 44) is stored as
+    /// "large"; a value this build does not know is the default, and the
+    /// settings beside it are kept.
+    #[test]
+    fn stored_densities_map_onto_the_redesigns_two() {
+        let read = |v: &str| {
+            serde_json::from_str::<Appearance>(&format!(r#"{{"density":"{v}"}}"#))
+                .unwrap()
+                .density
+        };
+        assert_eq!(read("compact"), DensityChoice::Standard);
+        assert_eq!(read("comfortable"), DensityChoice::Standard);
+        assert_eq!(read("standard"), DensityChoice::Standard);
+        assert_eq!(read("large"), DensityChoice::Comfortable);
+        assert_eq!(Appearance::default().density, DensityChoice::Standard);
+        assert_eq!(
+            serde_json::to_value(DensityChoice::Standard).unwrap(),
+            "standard"
+        );
+        assert_eq!(
+            serde_json::to_value(DensityChoice::Comfortable).unwrap(),
+            "large"
+        );
+        let scratch = scratch();
+        let path = scratch.path().join("desktop-preferences.json");
+        std::fs::write(
+            &path,
+            br#"{"appearance": {"palette": "claude", "density": "huge"}}"#,
+        )
+        .unwrap();
+        let prefs = load::<Preferences>(&path);
+        assert_eq!(prefs.appearance.density, DensityChoice::Standard);
+        assert_eq!(prefs.appearance.palette, "claude");
+    }
+
     #[test]
     fn text_size_follows_density_until_set() {
         let mut a = Appearance::default();
-        assert_eq!(a.effective_text_size(), 14.);
-        a.density = DensityChoice::Comfortable;
         assert_eq!(a.effective_text_size(), 15.);
+        a.density = DensityChoice::Comfortable;
+        assert_eq!(a.effective_text_size(), 17.);
         a.text_size = Some(40.);
         assert_eq!(a.effective_text_size(), TEXT_SIZE_MAX);
     }

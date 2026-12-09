@@ -217,6 +217,13 @@ pub(super) fn defaults_row(
         .py(px(5.))
         .rounded(t.row_radius())
         .when(shown, |d| d.bg(fill))
+        .when(shown && key, |d| {
+            d.relative()
+                .child(conduit_components::views::focus::key_selection_ring(
+                    f32::from(t.row_radius()),
+                    t,
+                ))
+        })
         .when(!shown, |d| d.hover(|s| s.bg(t.roles.hover)))
         .cursor_pointer()
         .text_size(px(t.metrics.control))

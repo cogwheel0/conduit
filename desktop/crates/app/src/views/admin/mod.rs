@@ -1264,6 +1264,13 @@ impl AdminWindow {
             .when(on, |d| {
                 d.bg(conduit_components::views::focus::selection_fill(t, key))
             })
+            .when(lit, |d| {
+                d.relative()
+                    .child(conduit_components::views::focus::key_selection_ring(
+                        f32::from(t.row_radius()),
+                        t,
+                    ))
+            })
             .child(conduit_components::assets::icon(
                 glyph,
                 15.,

@@ -166,7 +166,7 @@ pub fn checkbox(
         .cursor_pointer()
         .active(|s| s.bg(pressed_fill(fill, &t)))
         .when(on, |d| {
-            d.child(icon(IconName::Check, 11., r.checked_foreground))
+            d.child(icon(IconName::Check, 11., r.control_accent_foreground))
         })
         .on_click(move |e, w, cx| on_click(e, w, cx))
         .keyboard_control(Ring::Outset(4.), window, cx)
@@ -174,7 +174,8 @@ pub fn checkbox(
 
 fn check_fill(on: bool, t: &ConduitTheme) -> Hsla {
     if on {
-        t.roles.checked
+        // The system accent on the Mac (native-style control).
+        t.roles.control_accent
     } else {
         conduit_components::views::kit::field_fill(t)
     }
@@ -194,7 +195,7 @@ pub fn check_mark(on: bool, t: &ConduitTheme) -> Div {
         .bg(check_fill(on, t))
         .when(!on, |d| d.border_1().border_color(r.control_edge))
         .when(on, |d| {
-            d.child(icon(IconName::Check, 11., r.checked_foreground))
+            d.child(icon(IconName::Check, 11., r.control_accent_foreground))
         })
 }
 

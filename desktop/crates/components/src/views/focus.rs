@@ -12,15 +12,17 @@
 //! * **The key loop.** A disabled control is no stop. A radio group or
 //!   segmented control is one stop ([`RadioGroupExt`], [`radio_keys`]): the
 //!   arrows choose inside it and the chosen option rings.
-//! * **Lists.** A focused (key) list shows its focus by inverting its
-//!   selection ([`selection_fill`]): the label colour as the fill, the page
-//!   colour as the text ([`on_selection`]), as Finder's key list draws its
-//!   selection in the accent and an inactive one in grey (Conduit has no
-//!   accent: black on white, white on black). Never a ring over a row.
+//! * **Lists.** A selected row is a wash of the text colour, whether or not
+//!   its list has keyboard focus ([`selection_fill`]); a list with keyboard
+//!   focus rings its selected row inside its edge ([`key_selection_ring`]),
+//!   as the redesign decided (DECISIONS.md: "2 pt focus ring plus the wash
+//!   on a keyboard-focused row; never the old inverted black row"). Text on
+//!   a selection keeps its colours ([`on_selection`]).
 //! * **Tooltips.** Every icon-only control names itself, with its shortcut
 //!   when it has one ("New Chat ⌘N"), after [`TOOLTIP_DELAY`].
-//! * **Pressed.** Pressed reads darker than hover: the hover fill plus a 7%
-//!   wash of the label colour ([`pressed_fill`]).
+//! * **Pressed.** Pressed reads darker than hover: the hover fill plus a
+//!   wash of the label colour, so a ghost row lands on the sheet's `press`
+//!   (13% / 19%) ([`pressed_fill`]).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -111,9 +113,15 @@ pub enum Ring {
     Inset(f32),
 }
 
-/// The ring's colour: the label colour at 55%, never an accent.
+/// The ring's colour (SPEC `focus`, #8E8E93), never an accent: kept at
+/// 3:1 on the page and the window backdrop in every palette.
 pub fn ring_color(t: &ConduitTheme) -> Hsla {
-    with_alpha(t.roles.text, 0.55)
+    crate::theme::legible_lightness(
+        gpui_kit::rgb(0x8E8E93).into(),
+        &[t.roles.content, t.roles.window],
+        t.dark,
+        3.0,
+    )
 }
 
 /// The ring itself, as an overlay of the control (which must be
@@ -159,10 +167,11 @@ pub fn ring_shadow(t: &ConduitTheme) -> Vec<BoxShadow> {
     }]
 }
 
-/// The fill a control shows while the pointer presses it: `hover` plus a 7%
-/// wash of the label colour, so pressed always reads darker than hover.
+/// The fill a control shows while the pointer presses it: `hover` plus a
+/// wash of the label colour (9% / 14%), so pressed always reads darker
+/// than hover and a hovered ghost row lands on the sheet's `press`.
 pub fn pressed_fill(hover: Hsla, t: &ConduitTheme) -> Hsla {
-    let wash = with_alpha(t.roles.text, if t.dark { 0.10 } else { 0.07 });
+    let wash = with_alpha(t.roles.text, if t.dark { 0.14 } else { 0.09 });
     if hover.a >= 0.999 {
         composite(wash, hover)
     } else {
@@ -171,63 +180,39 @@ pub fn pressed_fill(hover: Hsla, t: &ConduitTheme) -> Hsla {
     }
 }
 
-/// A list's selection fill: the plain grey wash, or, while the list is key
-/// (has keyboard focus), the label colour itself, opaque (black in light,
-/// near-white in dark). AppKit shows a focused list by emphasizing its
-/// selection (the accent in Finder, grey once another view is key), never
-/// by ringing a row on top of it.
+/// A list's selection fill: the wash of the text colour, whether or not
+/// the list has keyboard focus (`key`): a key list shows its focus with
+/// [`key_selection_ring`], never by inverting the row.
 pub fn selection_fill(t: &ConduitTheme, key: bool) -> Hsla {
-    if !key {
-        return t.roles.selected;
-    }
-    // With Settings › Appearance's system accent, Finder's own: the accent,
-    // darkened as far as white text needs for AA.
-    if t.prefs.accent == crate::theme::AccentPolicy::System {
-        return crate::theme::legible_fill(t.roles.selected_icon, t.roles.checked_foreground, 4.5);
-    }
-    let mut fill = t.roles.text;
-    fill.a = 1.;
-    fill
+    let _ = key;
+    t.roles.selected
+}
+
+/// The ring a list with keyboard focus draws inside its selected row's
+/// edge (rows of `radius`): the wash stays, the ring says where the keys
+/// act.
+pub fn key_selection_ring(radius: f32, t: &ConduitTheme) -> Div {
+    ring_overlay(Ring::Inset(radius), t).debug_selector(|| "key-selection".into())
 }
 
 /// `color` (a selected row's title, date or glyph) as drawn on its
-/// selection: unchanged on the grey one; on a key list's inverted fill, the
-/// page colour for the label and primary text, and a softer page tone (still
-/// AA) for anything secondary.
+/// selection: unchanged, since the selection is a light wash whether or
+/// not its list is key.
 pub fn on_selection(color: Hsla, t: &ConduitTheme, key: bool) -> Hsla {
-    if !key {
-        return color;
-    }
-    let r = &t.roles;
-    if color == r.text || color == r.sidebar_text {
-        selection_ink(t)
-    } else {
-        selection_ink_subtle(t)
-    }
+    let _ = (t, key);
+    color
 }
 
-/// Text on a key list's inverted selection: the page colour (white on the
-/// system accent).
+/// Text on a key list's selection: the text colour (the row is a wash,
+/// not inverted).
 pub fn selection_ink(t: &ConduitTheme) -> Hsla {
-    let mut ink = if t.prefs.accent == crate::theme::AccentPolicy::System {
-        t.roles.checked_foreground
-    } else {
-        t.roles.content
-    };
-    ink.a = 1.;
-    ink
+    t.roles.text
 }
 
-/// Secondary text and glyphs on a key list's inverted selection: the page
-/// colour toward the fill, as far as AA (4.5:1) on the fill allows.
+/// Secondary text on a key list's selection: the selected row's
+/// secondary colour (AA on the wash).
 pub fn selection_ink_subtle(t: &ConduitTheme) -> Hsla {
-    let fill = selection_fill(t, true);
-    let ink = selection_ink(t);
-    let soft = crate::theme::mix(ink, fill, 0.3);
-    // A light fill (the label colour in dark mode) takes darker ink; a dark
-    // one lighter.
-    let light_fill = crate::theme::contrast::relative_luminance(fill) > 0.5;
-    crate::theme::legible_lightness(soft, &[fill], !light_fill, 4.5)
+    t.roles.selected_text_subtle
 }
 
 /// Where a key takes the choice in a radio group or segmented control of
@@ -552,9 +537,13 @@ mod tests {
         assert_eq!(radio_step("right", 0, 0), None);
     }
 
+    /// A key list keeps the wash under its selected row (DECISIONS.md: the
+    /// ring marks the focus), and the row's text keeps its colours, which
+    /// read at AA on the wash; with the system accent chosen the wash takes
+    /// the accent's tint, still never a solid fill.
     #[test]
-    fn a_key_list_inverts_its_selection() {
-        use crate::theme::contrast::contrast_ratio;
+    fn a_key_list_keeps_the_wash_under_its_selection() {
+        use crate::theme::contrast_ratio;
         for dark in [false, true] {
             let t = ConduitTheme::new(
                 "conduit",
@@ -562,36 +551,15 @@ mod tests {
                 crate::theme::DesignPrefs::default(),
                 gpui_kit::rgb(crate::theme::DEFAULT_SYSTEM_ACCENT).into(),
             );
-            let (rest, key) = (selection_fill(&t, false), selection_fill(&t, true));
-            // Grey while another view is key; the label colour, opaque,
-            // while the list is.
-            assert_eq!(rest, t.roles.selected);
-            assert_eq!(key.a, 1.);
-            assert_eq!(
-                (key.h, key.s, key.l),
-                (t.roles.text.h, t.roles.text.s, t.roles.text.l)
-            );
-            // Black on white in light, white on black in dark.
-            if dark {
-                assert!(key.l > 0.8 && selection_ink(&t).l < 0.2, "{key:?}");
-            } else {
-                assert!(key.l < 0.2 && selection_ink(&t).l > 0.8, "{key:?}");
-            }
-            // The title flips to the page colour; a date or glyph to a softer
-            // tone of it; both read at AA on the fill.
+            let key = composite(selection_fill(&t, true), t.roles.content);
+            assert_eq!(selection_fill(&t, true), selection_fill(&t, false));
+            assert!(selection_fill(&t, true).a < 0.2, "{dark}");
             let title = on_selection(t.roles.sidebar_text, &t, true);
             let date = on_selection(t.roles.selected_text_subtle, &t, true);
-            assert_eq!(title, selection_ink(&t));
-            assert_ne!(date, title);
+            assert_eq!(title, t.roles.sidebar_text);
             assert!(contrast_ratio(title, key) >= 7., "title {dark}");
             assert!(contrast_ratio(date, key) >= 4.5, "date {dark}");
-            // Not key: as given.
-            assert_eq!(
-                on_selection(t.roles.sidebar_text, &t, false),
-                t.roles.sidebar_text
-            );
-            // With the system accent chosen, Finder's own: the accent with
-            // white text, at AA.
+            assert!(contrast_ratio(selection_ink_subtle(&t), key) >= 4.5);
             let accented = ConduitTheme::new(
                 "conduit",
                 dark,
@@ -601,13 +569,7 @@ mod tests {
                 },
                 gpui_kit::rgb(crate::theme::DEFAULT_SYSTEM_ACCENT).into(),
             );
-            let fill = selection_fill(&accented, true);
-            assert!(
-                (fill.h - accented.roles.selected_icon.h).abs() < 0.02,
-                "{fill:?}"
-            );
-            assert!(contrast_ratio(selection_ink(&accented), fill) >= 4.5);
-            assert!(contrast_ratio(selection_ink_subtle(&accented), fill) >= 4.5);
+            assert!(selection_fill(&accented, true).a < 0.5);
         }
     }
 

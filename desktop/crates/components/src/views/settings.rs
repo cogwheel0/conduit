@@ -227,12 +227,18 @@ impl RenderOnce for SettingsWindow {
                                     .items_center()
                                     .gap(px(9.))
                                     .rounded(t.row_radius())
-                                    // The list's focus shows as a darker
-                                    // selection, never a ring on top of it.
+                                    // The selection is a wash; the list's
+                                    // focus rings it (DECISIONS.md).
                                     .when(on, |d| {
                                         d.debug_selector(|| "settings-selection".into()).bg(
                                             crate::views::focus::selection_fill(&t, list_focused),
                                         )
+                                    })
+                                    .when(on && list_focused, |d| {
+                                        d.relative().child(crate::views::focus::key_selection_ring(
+                                            f32::from(t.row_radius()),
+                                            &t,
+                                        ))
                                     })
                                     .when(!on, |d| {
                                         d.hover(|s| s.bg(r.hover)).active(|s| s.bg(pressed))

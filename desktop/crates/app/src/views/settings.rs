@@ -1022,12 +1022,12 @@ impl SettingsView {
         )
         .on_select(edit(Rc::new(move |a, i| a.sidebar = sidebars[i])));
 
-        let densities = [DensityChoice::Compact, DensityChoice::Comfortable];
+        let densities = [DensityChoice::Standard, DensityChoice::Comfortable];
         let density = Segmented::new(
             "density",
             l10n.desktop_density(),
             vec![
-                Segment::new(l10n.desktop_density_compact()),
+                Segment::new(l10n.desktop_density_standard()),
                 Segment::new(l10n.desktop_density_comfortable()),
             ],
             densities.iter().position(|d| *d == a.density).unwrap_or(0),

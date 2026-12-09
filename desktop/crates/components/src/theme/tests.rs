@@ -361,6 +361,7 @@ fn density_sets_row_and_body_sizes() {
         ),
         (32., 15., 1.5, 14., 13., 12., 11., 13., 12.)
     );
+    assert_eq!(standard.sidebar_width, 280.);
     // Comfortable: the phone's sizes (body and row titles 17, rows 44,
     // section headings 15).
     let comfortable = Metrics::for_density(Density::Comfortable);
@@ -372,6 +373,10 @@ fn density_sets_row_and_body_sizes() {
             comfortable.section,
         ),
         (44., 17., 17., 15.)
+    );
+    assert_eq!(
+        (comfortable.leading, comfortable.sidebar_width),
+        (1.29, 300.)
     );
 }
 
@@ -695,17 +700,23 @@ fn radii_follow_the_component_sheet() {
     assert_eq!(HAIRLINE, 0.5);
 }
 
-/// The glass recipe: on the Mac the page tone with the glass shadow and a
-/// half-point line (GPUI cannot blur a region, so the 78% tint is drawn
-/// opaque, which is how it reads over the page); on Windows and Linux the
-/// opaque grey the maintainer chose, with the same line.
+/// The glass recipe (SPEC.md §1 Effects): on the Mac the glass tint
+/// (#FFFFFF / #1C1C1E at 78%) with a half-point glass line and the glass
+/// shadows. GPUI cannot blur a region, so the tint is drawn over the page,
+/// opaque, which is how glass reads over the page. On Windows and Linux,
+/// the opaque `card` grey the maintainer chose, a half-point border and
+/// one soft shadow.
 #[test]
-fn glass_is_the_page_on_the_mac_and_an_opaque_grey_elsewhere() {
+fn glass_is_tinted_on_the_mac_and_an_opaque_grey_elsewhere() {
     for dark in [false, true] {
         let mac = ConduitTheme::new_on("conduit", dark, DesignPrefs::default(), accent(), true);
         let g = mac.glass();
-        assert_eq!(g.kind, GlassKind::Page, "dark {dark}");
-        assert_eq!(g.fill, mac.surfaces.panel);
+        assert_eq!(g.kind, GlassKind::Tinted, "dark {dark}");
+        let tint: Hsla = rgb(if dark { 0x1C1C1E } else { 0xFFFFFF }).into();
+        assert_eq!(
+            g.fill,
+            composite(with_alpha(tint, GLASS_TINT), mac.surfaces.panel)
+        );
         assert_eq!(g.fill.a, 1.);
         assert_eq!(g.shadow.len(), 2);
         let other = ConduitTheme::new_on("conduit", dark, DesignPrefs::default(), accent(), false);
@@ -713,11 +724,9 @@ fn glass_is_the_page_on_the_mac_and_an_opaque_grey_elsewhere() {
         assert_eq!(o.kind, GlassKind::Opaque, "dark {dark}");
         let grey: Hsla = rgb(if dark { 0x141414 } else { 0xF4F4F4 }).into();
         assert_eq!(o.fill, grey);
-        assert!(o.shadow.is_empty());
-        for glass in [&g, &o] {
-            assert_eq!(glass.border.a > 0., true);
-        }
-        // Where a backdrop blur exists, the tint is the page at 78%.
-        assert_eq!(GLASS_TINT, 0.78);
+        assert_eq!(o.shadow.len(), 1);
+        assert!(g.border.a > 0. && o.border.a > 0.);
+        assert!(g.hover != g.fill && o.hover != o.fill);
     }
+    assert!((GLASS_TINT - 0.78).abs() < 0.005);
 }
