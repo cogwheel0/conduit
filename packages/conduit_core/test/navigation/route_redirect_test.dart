@@ -408,6 +408,14 @@ void main() {
 
         check(resolveRouteRedirect(Routes.profile, read)).isNull();
         check(resolveRouteRedirect(Routes.chat, read)).isNull();
+
+        // Signed out while it is fetched again, after an account change, it
+        // may still be the account just left: its sign-in waits for the read.
+        final signedOut = _reader(
+          activeServer: await _refreshing(_server),
+          auth: AuthNavigationState.needsLogin,
+        );
+        check(resolveRouteRedirect(Routes.splash, signedOut)).isNull();
       },
     );
 
