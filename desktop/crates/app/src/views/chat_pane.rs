@@ -4001,7 +4001,7 @@ impl ChatPane {
             }))
             .flex_none()
             .w_full()
-            .h(px(40.))
+            .h(px(FIND_BAR_HEIGHT))
             .px(px(14.))
             .flex()
             .items_center()
@@ -4756,9 +4756,12 @@ impl Render for ChatPane {
         // The transcript runs under the header: its first row starts below
         // the header's row, and keyboard focus is brought clear of it.
         let header_height = header::height_for(&t.metrics);
+        // While Find is open its bar sits under the header, over the
+        // transcript too.
+        let top_inset = header_height - 4. + if self.find_open { FIND_BAR_HEIGHT } else { 0. };
         if let Some(chat) = &self.chat {
             chat.transcript
-                .update(cx, |tr, cx| tr.set_top_inset(header_height - 4., cx));
+                .update(cx, |tr, cx| tr.set_top_inset(top_inset, cx));
         }
         let docked = self.docked(window, cx);
         let column = crate::views::chat::column_width(cx);
@@ -4932,6 +4935,9 @@ impl Render for ChatPane {
             .children(live_popover)
     }
 }
+
+/// The Find bar's height, under the header.
+const FIND_BAR_HEIGHT: f32 = 40.;
 
 /// The chat pane's header (and its find bar) in Tab order: after the
 /// sidebar's group, before the transcript and composer.

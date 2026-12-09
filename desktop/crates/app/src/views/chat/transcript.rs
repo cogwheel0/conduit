@@ -549,10 +549,22 @@ impl Transcript {
     /// floating over the list takes. The list runs under it; a row that
     /// takes keyboard focus is brought clear of it.
     pub fn set_top_inset(&mut self, inset: f32, cx: &mut Context<Self>) {
-        if self.top_inset != inset {
-            self.top_inset = inset;
-            cx.notify();
+        let delta = inset - self.top_inset;
+        if delta == 0. {
+            return;
         }
+        self.top_inset = inset;
+        // What is being read stays where it is on screen (the inset grows
+        // over it): the scroll moves by the same amount. A list following
+        // its end keeps the end where it is anyway.
+        if !self.follows_end() {
+            let top = self.list.logical_scroll_top();
+            self.list.scroll_to(gpui_kit::ListOffset {
+                item_ix: top.item_ix,
+                offset_in_item: (top.offset_in_item + px(delta)).max(px(0.)),
+            });
+        }
+        cx.notify();
     }
 
     pub fn list_state(&self) -> &ListState {
