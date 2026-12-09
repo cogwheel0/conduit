@@ -266,6 +266,23 @@ enum PlatformNativeDrawerHandOffOutcome {
   unsupported,
 }
 
+/// What the native chat page shows of the app's open chat: what Flutter's
+/// top bar works out, and how the page looks.
+/// What Flutter's composer knows of the draft it names
+/// ([PlatformNativeChatPageState.draftChatId]).
+enum PlatformNativeChatDraftRead {
+  /// Nothing told yet for the chat shown: its saved draft may still be
+  /// read, and would replace anything typed for it before.
+  unknown,
+
+  /// Its saved draft was read: [PlatformNativeChatPageState.draft] is it.
+  read,
+
+  /// Its read failed: the field is the person's own, as Flutter's field
+  /// goes on after a failed read; a stored draft may still exist.
+  unread,
+}
+
 /// What the native chat page asks Flutter to do.
 enum PlatformNativeChatPageHandOffKind {
   /// Open the sidebar, as the top bar's button does.
@@ -5175,8 +5192,6 @@ class PlatformNativeChatPageMoreItem {
   }
 }
 
-/// What the native chat page shows of the app's open chat: what Flutter's
-/// top bar works out, and how the page looks.
 class PlatformNativeChatPageState {
   PlatformNativeChatPageState({
     this.chatId,
@@ -5195,6 +5210,7 @@ class PlatformNativeChatPageState {
     required this.pageTextColor,
     required this.draft,
     this.draftChatId,
+    required this.draftRead,
     required this.draftRevision,
     required this.sendOnEnter,
     required this.regenerates,
@@ -5247,6 +5263,11 @@ class PlatformNativeChatPageState {
 
   String? draftChatId;
 
+  /// What Flutter's composer knows of [draftChatId]'s draft: the page's
+  /// field takes typing, and a refused message's text, only once it is
+  /// read.
+  PlatformNativeChatDraftRead draftRead;
+
   /// The last of the page's own draft edits ([PlatformNativeChatPageHandOff]
   /// `draft`, by its `revision`) Flutter has taken: the page shows [draft]
   /// only once Flutter has every edit it made.
@@ -5276,6 +5297,7 @@ class PlatformNativeChatPageState {
       pageTextColor,
       draft,
       draftChatId,
+      draftRead,
       draftRevision,
       sendOnEnter,
       regenerates,
@@ -5306,9 +5328,10 @@ class PlatformNativeChatPageState {
       pageTextColor: result[13]! as int,
       draft: result[14]! as String,
       draftChatId: result[15] as String?,
-      draftRevision: result[16]! as int,
-      sendOnEnter: result[17]! as bool,
-      regenerates: result[18]! as bool,
+      draftRead: result[16]! as PlatformNativeChatDraftRead,
+      draftRevision: result[17]! as int,
+      sendOnEnter: result[18]! as bool,
+      regenerates: result[19]! as bool,
     );
   }
 
@@ -5338,6 +5361,7 @@ class PlatformNativeChatPageState {
         _deepEquals(pageTextColor, other.pageTextColor) &&
         _deepEquals(draft, other.draft) &&
         _deepEquals(draftChatId, other.draftChatId) &&
+        _deepEquals(draftRead, other.draftRead) &&
         _deepEquals(draftRevision, other.draftRevision) &&
         _deepEquals(sendOnEnter, other.sendOnEnter) &&
         _deepEquals(regenerates, other.regenerates);
@@ -5349,7 +5373,7 @@ class PlatformNativeChatPageState {
 
   @override
   String toString() {
-    return 'PlatformNativeChatPageState(chatId: $chatId, title: $title, model: $model, showsModel: $showsModel, readOnly: $readOnly, temporary: $temporary, hermes: $hermes, answering: $answering, moreItems: $moreItems, moreRevision: $moreRevision, rightToLeft: $rightToLeft, languageTag: $languageTag, pageColor: $pageColor, pageTextColor: $pageTextColor, draft: $draft, draftChatId: $draftChatId, draftRevision: $draftRevision, sendOnEnter: $sendOnEnter, regenerates: $regenerates)';
+    return 'PlatformNativeChatPageState(chatId: $chatId, title: $title, model: $model, showsModel: $showsModel, readOnly: $readOnly, temporary: $temporary, hermes: $hermes, answering: $answering, moreItems: $moreItems, moreRevision: $moreRevision, rightToLeft: $rightToLeft, languageTag: $languageTag, pageColor: $pageColor, pageTextColor: $pageTextColor, draft: $draft, draftChatId: $draftChatId, draftRead: $draftRead, draftRevision: $draftRevision, sendOnEnter: $sendOnEnter, regenerates: $regenerates)';
   }
 }
 
@@ -5362,6 +5386,7 @@ class PlatformNativeChatPageHandOff {
     this.chatId,
     this.anchorMessageId,
     this.anchorOffset,
+    this.anchorFraction,
     this.anchorAtEnd,
   });
 
@@ -5382,6 +5407,11 @@ class PlatformNativeChatPageHandOff {
 
   double? anchorOffset;
 
+  /// Instead of [anchorOffset], when the list's top is inside one message
+  /// whose top is above it: how far through the message's height the list's
+  /// top is (0 at its top). The two pages draw it at different heights.
+  double? anchorFraction;
+
   /// The person was at the latest message: Flutter's page opens there too,
   /// wherever its own list was left.
   bool? anchorAtEnd;
@@ -5395,6 +5425,7 @@ class PlatformNativeChatPageHandOff {
       chatId,
       anchorMessageId,
       anchorOffset,
+      anchorFraction,
       anchorAtEnd,
     ];
   }
@@ -5413,7 +5444,8 @@ class PlatformNativeChatPageHandOff {
       chatId: result[4] as String?,
       anchorMessageId: result[5] as String?,
       anchorOffset: result[6] as double?,
-      anchorAtEnd: result[7] as bool?,
+      anchorFraction: result[7] as double?,
+      anchorAtEnd: result[8] as bool?,
     );
   }
 
@@ -5434,6 +5466,7 @@ class PlatformNativeChatPageHandOff {
         _deepEquals(chatId, other.chatId) &&
         _deepEquals(anchorMessageId, other.anchorMessageId) &&
         _deepEquals(anchorOffset, other.anchorOffset) &&
+        _deepEquals(anchorFraction, other.anchorFraction) &&
         _deepEquals(anchorAtEnd, other.anchorAtEnd);
   }
 
@@ -5443,7 +5476,7 @@ class PlatformNativeChatPageHandOff {
 
   @override
   String toString() {
-    return 'PlatformNativeChatPageHandOff(kind: $kind, index: $index, revision: $revision, text: $text, chatId: $chatId, anchorMessageId: $anchorMessageId, anchorOffset: $anchorOffset, anchorAtEnd: $anchorAtEnd)';
+    return 'PlatformNativeChatPageHandOff(kind: $kind, index: $index, revision: $revision, text: $text, chatId: $chatId, anchorMessageId: $anchorMessageId, anchorOffset: $anchorOffset, anchorFraction: $anchorFraction, anchorAtEnd: $anchorAtEnd)';
   }
 }
 
@@ -5987,239 +6020,242 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PlatformNativeDrawerHandOffOutcome) {
       buffer.putUint8(143);
       writeValue(buffer, value.index);
-    } else if (value is PlatformNativeChatPageHandOffKind) {
+    } else if (value is PlatformNativeChatDraftRead) {
       buffer.putUint8(144);
       writeValue(buffer, value.index);
-    } else if (value is PlatformBrowserAuthOutcome) {
+    } else if (value is PlatformNativeChatPageHandOffKind) {
       buffer.putUint8(145);
       writeValue(buffer, value.index);
-    } else if (value is PlatformBackgroundStreamLease) {
+    } else if (value is PlatformBrowserAuthOutcome) {
       buffer.putUint8(146);
-      writeValue(buffer, value.encode());
-    } else if (value is PlatformBackgroundStartRequest) {
+      writeValue(buffer, value.index);
+    } else if (value is PlatformBackgroundStreamLease) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBackgroundStopRequest) {
+    } else if (value is PlatformBackgroundStartRequest) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBackgroundKeepAliveRequest) {
+    } else if (value is PlatformBackgroundStopRequest) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBackgroundAudioSessionOwnerRequest) {
+    } else if (value is PlatformBackgroundKeepAliveRequest) {
       buffer.putUint8(150);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformServiceFailureEvent) {
+    } else if (value is PlatformBackgroundAudioSessionOwnerRequest) {
       buffer.putUint8(151);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformTimeLimitWarningEvent) {
+    } else if (value is PlatformServiceFailureEvent) {
       buffer.putUint8(152);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformStreamsSuspendingEvent) {
+    } else if (value is PlatformTimeLimitWarningEvent) {
       buffer.putUint8(153);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBackgroundTaskExtendedEvent) {
+    } else if (value is PlatformStreamsSuspendingEvent) {
       buffer.putUint8(154);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformAppIntentImagePayload) {
+    } else if (value is PlatformBackgroundTaskExtendedEvent) {
       buffer.putUint8(155);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformAppIntentResponse) {
+    } else if (value is PlatformAppIntentImagePayload) {
       buffer.putUint8(156);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativePasteImageItem) {
+    } else if (value is PlatformAppIntentResponse) {
       buffer.putUint8(157);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativePastePayload) {
+    } else if (value is PlatformNativePasteImageItem) {
       buffer.putUint8(158);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformKeyboardAttachmentActionConfig) {
+    } else if (value is PlatformNativePastePayload) {
       buffer.putUint8(159);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformKeyboardAttachmentConfig) {
+    } else if (value is PlatformKeyboardAttachmentActionConfig) {
       buffer.putUint8(160);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformKeyboardAttachmentActionEvent) {
+    } else if (value is PlatformKeyboardAttachmentConfig) {
       buffer.putUint8(161);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformKeyboardAttachmentVisibilityEvent) {
+    } else if (value is PlatformKeyboardAttachmentActionEvent) {
       buffer.putUint8(162);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformRect) {
+    } else if (value is PlatformKeyboardAttachmentVisibilityEvent) {
       buffer.putUint8(163);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformDropdownOption) {
+    } else if (value is PlatformRect) {
       buffer.putUint8(164);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformImageViewerItem) {
+    } else if (value is PlatformDropdownOption) {
       buffer.putUint8(165);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformImageViewerRequest) {
+    } else if (value is PlatformImageViewerItem) {
       buffer.putUint8(166);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformDropdownRequest) {
+    } else if (value is PlatformImageViewerRequest) {
       buffer.putUint8(167);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetOption) {
+    } else if (value is PlatformDropdownRequest) {
       buffer.putUint8(168);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetTheme) {
+    } else if (value is PlatformNativeSheetOption) {
       buffer.putUint8(169);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetItem) {
+    } else if (value is PlatformNativeSheetTheme) {
       buffer.putUint8(170);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetRowAction) {
+    } else if (value is PlatformNativeSheetItem) {
       buffer.putUint8(171);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetLink) {
+    } else if (value is PlatformNativeSheetRowAction) {
       buffer.putUint8(172);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetSection) {
+    } else if (value is PlatformNativeSheetLink) {
       buffer.putUint8(173);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeEditProfileSheetConfig) {
+    } else if (value is PlatformNativeSheetSection) {
       buffer.putUint8(174);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeProfileSheetUser) {
+    } else if (value is PlatformNativeEditProfileSheetConfig) {
       buffer.putUint8(175);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetDetail) {
+    } else if (value is PlatformNativeProfileSheetUser) {
       buffer.putUint8(176);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetMonthCalendar) {
+    } else if (value is PlatformNativeSheetDetail) {
       buffer.putUint8(177);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetCalendarMark) {
+    } else if (value is PlatformNativeSheetMonthCalendar) {
       buffer.putUint8(178);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetSearch) {
+    } else if (value is PlatformNativeSheetCalendarMark) {
       buffer.putUint8(179);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeProfileSheetConfig) {
+    } else if (value is PlatformNativeSheetSearch) {
       buffer.putUint8(180);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetModelOption) {
+    } else if (value is PlatformNativeProfileSheetConfig) {
       buffer.putUint8(181);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetModelSelectorRequest) {
+    } else if (value is PlatformNativeSheetModelOption) {
       buffer.putUint8(182);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetModelControl) {
+    } else if (value is PlatformNativeSheetModelSelectorRequest) {
       buffer.putUint8(183);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetOptionsSelectorRequest) {
+    } else if (value is PlatformNativeSheetModelControl) {
       buffer.putUint8(184);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetAlertAction) {
+    } else if (value is PlatformNativeSheetOptionsSelectorRequest) {
       buffer.putUint8(185);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetAlertRequest) {
+    } else if (value is PlatformNativeSheetAlertAction) {
       buffer.putUint8(186);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformWebSignInRequest) {
+    } else if (value is PlatformNativeSheetAlertRequest) {
       buffer.putUint8(187);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetDatePickerRequest) {
+    } else if (value is PlatformWebSignInRequest) {
       buffer.putUint8(188);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetTextEditorRequest) {
+    } else if (value is PlatformNativeSheetDatePickerRequest) {
       buffer.putUint8(189);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetResultRequest) {
+    } else if (value is PlatformNativeSheetTextEditorRequest) {
       buffer.putUint8(190);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetApplyDetailPatchRequest) {
+    } else if (value is PlatformNativeSheetResultRequest) {
       buffer.putUint8(191);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetControlChangedEvent) {
+    } else if (value is PlatformNativeSheetApplyDetailPatchRequest) {
       buffer.putUint8(192);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetDetailAppearedEvent) {
+    } else if (value is PlatformNativeSheetControlChangedEvent) {
       buffer.putUint8(193);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetModelPinToggledEvent) {
+    } else if (value is PlatformNativeSheetDetailAppearedEvent) {
       buffer.putUint8(194);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetReasoningEffortChangedEvent) {
+    } else if (value is PlatformNativeSheetModelPinToggledEvent) {
       buffer.putUint8(195);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetModelControlChangedEvent) {
+    } else if (value is PlatformNativeSheetReasoningEffortChangedEvent) {
       buffer.putUint8(196);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeEditProfileCommittedEvent) {
+    } else if (value is PlatformNativeSheetModelControlChangedEvent) {
       buffer.putUint8(197);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetActionResult) {
+    } else if (value is PlatformNativeEditProfileCommittedEvent) {
       buffer.putUint8(198);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccStatus) {
+    } else if (value is PlatformNativeSheetActionResult) {
       buffer.putUint8(199);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccImage) {
+    } else if (value is PlatformPccStatus) {
       buffer.putUint8(200);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccMessage) {
+    } else if (value is PlatformPccImage) {
       buffer.putUint8(201);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccToolDefinition) {
+    } else if (value is PlatformPccMessage) {
       buffer.putUint8(202);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccToolCall) {
+    } else if (value is PlatformPccToolDefinition) {
       buffer.putUint8(203);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccToolResult) {
+    } else if (value is PlatformPccToolCall) {
       buffer.putUint8(204);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccCompletionRequest) {
+    } else if (value is PlatformPccToolResult) {
       buffer.putUint8(205);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccStreamEvent) {
+    } else if (value is PlatformPccCompletionRequest) {
       buffer.putUint8(206);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeScreenRequest) {
+    } else if (value is PlatformPccStreamEvent) {
       buffer.putUint8(207);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeScreenResult) {
+    } else if (value is PlatformNativeScreenRequest) {
       buffer.putUint8(208);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeDrawerShown) {
+    } else if (value is PlatformNativeScreenResult) {
       buffer.putUint8(209);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeDrawerRequest) {
+    } else if (value is PlatformNativeDrawerShown) {
       buffer.putUint8(210);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeDrawerHandOff) {
+    } else if (value is PlatformNativeDrawerRequest) {
       buffer.putUint8(211);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeChatPageMoreItem) {
+    } else if (value is PlatformNativeDrawerHandOff) {
       buffer.putUint8(212);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeChatPageState) {
+    } else if (value is PlatformNativeChatPageMoreItem) {
       buffer.putUint8(213);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeChatPageHandOff) {
+    } else if (value is PlatformNativeChatPageState) {
       buffer.putUint8(214);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushSubscription) {
+    } else if (value is PlatformNativeChatPageHandOff) {
       buffer.putUint8(215);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushToken) {
+    } else if (value is PlatformPushSubscription) {
       buffer.putUint8(216);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushConfig) {
+    } else if (value is PlatformPushToken) {
       buffer.putUint8(217);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushMessage) {
+    } else if (value is PlatformPushConfig) {
       buffer.putUint8(218);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushTap) {
+    } else if (value is PlatformPushMessage) {
       buffer.putUint8(219);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBrowserAuthRequest) {
+    } else if (value is PlatformPushTap) {
       buffer.putUint8(220);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBrowserAuthResult) {
+    } else if (value is PlatformBrowserAuthRequest) {
       buffer.putUint8(221);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformBrowserAuthResult) {
+      buffer.putUint8(222);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -6284,187 +6320,190 @@ class _PigeonCodec extends StandardMessageCodec {
             : PlatformNativeDrawerHandOffOutcome.values[value];
       case 144:
         final value = readValue(buffer) as int?;
+        return value == null ? null : PlatformNativeChatDraftRead.values[value];
+      case 145:
+        final value = readValue(buffer) as int?;
         return value == null
             ? null
             : PlatformNativeChatPageHandOffKind.values[value];
-      case 145:
+      case 146:
         final value = readValue(buffer) as int?;
         return value == null ? null : PlatformBrowserAuthOutcome.values[value];
-      case 146:
-        return PlatformBackgroundStreamLease.decode(readValue(buffer)!);
       case 147:
-        return PlatformBackgroundStartRequest.decode(readValue(buffer)!);
+        return PlatformBackgroundStreamLease.decode(readValue(buffer)!);
       case 148:
-        return PlatformBackgroundStopRequest.decode(readValue(buffer)!);
+        return PlatformBackgroundStartRequest.decode(readValue(buffer)!);
       case 149:
-        return PlatformBackgroundKeepAliveRequest.decode(readValue(buffer)!);
+        return PlatformBackgroundStopRequest.decode(readValue(buffer)!);
       case 150:
+        return PlatformBackgroundKeepAliveRequest.decode(readValue(buffer)!);
+      case 151:
         return PlatformBackgroundAudioSessionOwnerRequest.decode(
           readValue(buffer)!,
         );
-      case 151:
-        return PlatformServiceFailureEvent.decode(readValue(buffer)!);
       case 152:
-        return PlatformTimeLimitWarningEvent.decode(readValue(buffer)!);
+        return PlatformServiceFailureEvent.decode(readValue(buffer)!);
       case 153:
-        return PlatformStreamsSuspendingEvent.decode(readValue(buffer)!);
+        return PlatformTimeLimitWarningEvent.decode(readValue(buffer)!);
       case 154:
-        return PlatformBackgroundTaskExtendedEvent.decode(readValue(buffer)!);
+        return PlatformStreamsSuspendingEvent.decode(readValue(buffer)!);
       case 155:
-        return PlatformAppIntentImagePayload.decode(readValue(buffer)!);
+        return PlatformBackgroundTaskExtendedEvent.decode(readValue(buffer)!);
       case 156:
-        return PlatformAppIntentResponse.decode(readValue(buffer)!);
+        return PlatformAppIntentImagePayload.decode(readValue(buffer)!);
       case 157:
-        return PlatformNativePasteImageItem.decode(readValue(buffer)!);
+        return PlatformAppIntentResponse.decode(readValue(buffer)!);
       case 158:
-        return PlatformNativePastePayload.decode(readValue(buffer)!);
+        return PlatformNativePasteImageItem.decode(readValue(buffer)!);
       case 159:
+        return PlatformNativePastePayload.decode(readValue(buffer)!);
+      case 160:
         return PlatformKeyboardAttachmentActionConfig.decode(
           readValue(buffer)!,
         );
-      case 160:
-        return PlatformKeyboardAttachmentConfig.decode(readValue(buffer)!);
       case 161:
-        return PlatformKeyboardAttachmentActionEvent.decode(readValue(buffer)!);
+        return PlatformKeyboardAttachmentConfig.decode(readValue(buffer)!);
       case 162:
+        return PlatformKeyboardAttachmentActionEvent.decode(readValue(buffer)!);
+      case 163:
         return PlatformKeyboardAttachmentVisibilityEvent.decode(
           readValue(buffer)!,
         );
-      case 163:
-        return PlatformRect.decode(readValue(buffer)!);
       case 164:
-        return PlatformDropdownOption.decode(readValue(buffer)!);
+        return PlatformRect.decode(readValue(buffer)!);
       case 165:
-        return PlatformImageViewerItem.decode(readValue(buffer)!);
+        return PlatformDropdownOption.decode(readValue(buffer)!);
       case 166:
-        return PlatformImageViewerRequest.decode(readValue(buffer)!);
+        return PlatformImageViewerItem.decode(readValue(buffer)!);
       case 167:
-        return PlatformDropdownRequest.decode(readValue(buffer)!);
+        return PlatformImageViewerRequest.decode(readValue(buffer)!);
       case 168:
-        return PlatformNativeSheetOption.decode(readValue(buffer)!);
+        return PlatformDropdownRequest.decode(readValue(buffer)!);
       case 169:
-        return PlatformNativeSheetTheme.decode(readValue(buffer)!);
+        return PlatformNativeSheetOption.decode(readValue(buffer)!);
       case 170:
-        return PlatformNativeSheetItem.decode(readValue(buffer)!);
+        return PlatformNativeSheetTheme.decode(readValue(buffer)!);
       case 171:
-        return PlatformNativeSheetRowAction.decode(readValue(buffer)!);
+        return PlatformNativeSheetItem.decode(readValue(buffer)!);
       case 172:
-        return PlatformNativeSheetLink.decode(readValue(buffer)!);
+        return PlatformNativeSheetRowAction.decode(readValue(buffer)!);
       case 173:
-        return PlatformNativeSheetSection.decode(readValue(buffer)!);
+        return PlatformNativeSheetLink.decode(readValue(buffer)!);
       case 174:
-        return PlatformNativeEditProfileSheetConfig.decode(readValue(buffer)!);
+        return PlatformNativeSheetSection.decode(readValue(buffer)!);
       case 175:
-        return PlatformNativeProfileSheetUser.decode(readValue(buffer)!);
+        return PlatformNativeEditProfileSheetConfig.decode(readValue(buffer)!);
       case 176:
-        return PlatformNativeSheetDetail.decode(readValue(buffer)!);
+        return PlatformNativeProfileSheetUser.decode(readValue(buffer)!);
       case 177:
-        return PlatformNativeSheetMonthCalendar.decode(readValue(buffer)!);
+        return PlatformNativeSheetDetail.decode(readValue(buffer)!);
       case 178:
-        return PlatformNativeSheetCalendarMark.decode(readValue(buffer)!);
+        return PlatformNativeSheetMonthCalendar.decode(readValue(buffer)!);
       case 179:
-        return PlatformNativeSheetSearch.decode(readValue(buffer)!);
+        return PlatformNativeSheetCalendarMark.decode(readValue(buffer)!);
       case 180:
-        return PlatformNativeProfileSheetConfig.decode(readValue(buffer)!);
+        return PlatformNativeSheetSearch.decode(readValue(buffer)!);
       case 181:
-        return PlatformNativeSheetModelOption.decode(readValue(buffer)!);
+        return PlatformNativeProfileSheetConfig.decode(readValue(buffer)!);
       case 182:
+        return PlatformNativeSheetModelOption.decode(readValue(buffer)!);
+      case 183:
         return PlatformNativeSheetModelSelectorRequest.decode(
           readValue(buffer)!,
         );
-      case 183:
-        return PlatformNativeSheetModelControl.decode(readValue(buffer)!);
       case 184:
+        return PlatformNativeSheetModelControl.decode(readValue(buffer)!);
+      case 185:
         return PlatformNativeSheetOptionsSelectorRequest.decode(
           readValue(buffer)!,
         );
-      case 185:
-        return PlatformNativeSheetAlertAction.decode(readValue(buffer)!);
       case 186:
-        return PlatformNativeSheetAlertRequest.decode(readValue(buffer)!);
+        return PlatformNativeSheetAlertAction.decode(readValue(buffer)!);
       case 187:
-        return PlatformWebSignInRequest.decode(readValue(buffer)!);
+        return PlatformNativeSheetAlertRequest.decode(readValue(buffer)!);
       case 188:
-        return PlatformNativeSheetDatePickerRequest.decode(readValue(buffer)!);
+        return PlatformWebSignInRequest.decode(readValue(buffer)!);
       case 189:
-        return PlatformNativeSheetTextEditorRequest.decode(readValue(buffer)!);
+        return PlatformNativeSheetDatePickerRequest.decode(readValue(buffer)!);
       case 190:
-        return PlatformNativeSheetResultRequest.decode(readValue(buffer)!);
+        return PlatformNativeSheetTextEditorRequest.decode(readValue(buffer)!);
       case 191:
+        return PlatformNativeSheetResultRequest.decode(readValue(buffer)!);
+      case 192:
         return PlatformNativeSheetApplyDetailPatchRequest.decode(
           readValue(buffer)!,
         );
-      case 192:
+      case 193:
         return PlatformNativeSheetControlChangedEvent.decode(
           readValue(buffer)!,
         );
-      case 193:
+      case 194:
         return PlatformNativeSheetDetailAppearedEvent.decode(
           readValue(buffer)!,
         );
-      case 194:
+      case 195:
         return PlatformNativeSheetModelPinToggledEvent.decode(
           readValue(buffer)!,
         );
-      case 195:
+      case 196:
         return PlatformNativeSheetReasoningEffortChangedEvent.decode(
           readValue(buffer)!,
         );
-      case 196:
+      case 197:
         return PlatformNativeSheetModelControlChangedEvent.decode(
           readValue(buffer)!,
         );
-      case 197:
+      case 198:
         return PlatformNativeEditProfileCommittedEvent.decode(
           readValue(buffer)!,
         );
-      case 198:
-        return PlatformNativeSheetActionResult.decode(readValue(buffer)!);
       case 199:
-        return PlatformPccStatus.decode(readValue(buffer)!);
+        return PlatformNativeSheetActionResult.decode(readValue(buffer)!);
       case 200:
-        return PlatformPccImage.decode(readValue(buffer)!);
+        return PlatformPccStatus.decode(readValue(buffer)!);
       case 201:
-        return PlatformPccMessage.decode(readValue(buffer)!);
+        return PlatformPccImage.decode(readValue(buffer)!);
       case 202:
-        return PlatformPccToolDefinition.decode(readValue(buffer)!);
+        return PlatformPccMessage.decode(readValue(buffer)!);
       case 203:
-        return PlatformPccToolCall.decode(readValue(buffer)!);
+        return PlatformPccToolDefinition.decode(readValue(buffer)!);
       case 204:
-        return PlatformPccToolResult.decode(readValue(buffer)!);
+        return PlatformPccToolCall.decode(readValue(buffer)!);
       case 205:
-        return PlatformPccCompletionRequest.decode(readValue(buffer)!);
+        return PlatformPccToolResult.decode(readValue(buffer)!);
       case 206:
-        return PlatformPccStreamEvent.decode(readValue(buffer)!);
+        return PlatformPccCompletionRequest.decode(readValue(buffer)!);
       case 207:
-        return PlatformNativeScreenRequest.decode(readValue(buffer)!);
+        return PlatformPccStreamEvent.decode(readValue(buffer)!);
       case 208:
-        return PlatformNativeScreenResult.decode(readValue(buffer)!);
+        return PlatformNativeScreenRequest.decode(readValue(buffer)!);
       case 209:
-        return PlatformNativeDrawerShown.decode(readValue(buffer)!);
+        return PlatformNativeScreenResult.decode(readValue(buffer)!);
       case 210:
-        return PlatformNativeDrawerRequest.decode(readValue(buffer)!);
+        return PlatformNativeDrawerShown.decode(readValue(buffer)!);
       case 211:
-        return PlatformNativeDrawerHandOff.decode(readValue(buffer)!);
+        return PlatformNativeDrawerRequest.decode(readValue(buffer)!);
       case 212:
-        return PlatformNativeChatPageMoreItem.decode(readValue(buffer)!);
+        return PlatformNativeDrawerHandOff.decode(readValue(buffer)!);
       case 213:
-        return PlatformNativeChatPageState.decode(readValue(buffer)!);
+        return PlatformNativeChatPageMoreItem.decode(readValue(buffer)!);
       case 214:
-        return PlatformNativeChatPageHandOff.decode(readValue(buffer)!);
+        return PlatformNativeChatPageState.decode(readValue(buffer)!);
       case 215:
-        return PlatformPushSubscription.decode(readValue(buffer)!);
+        return PlatformNativeChatPageHandOff.decode(readValue(buffer)!);
       case 216:
-        return PlatformPushToken.decode(readValue(buffer)!);
+        return PlatformPushSubscription.decode(readValue(buffer)!);
       case 217:
-        return PlatformPushConfig.decode(readValue(buffer)!);
+        return PlatformPushToken.decode(readValue(buffer)!);
       case 218:
-        return PlatformPushMessage.decode(readValue(buffer)!);
+        return PlatformPushConfig.decode(readValue(buffer)!);
       case 219:
-        return PlatformPushTap.decode(readValue(buffer)!);
+        return PlatformPushMessage.decode(readValue(buffer)!);
       case 220:
-        return PlatformBrowserAuthRequest.decode(readValue(buffer)!);
+        return PlatformPushTap.decode(readValue(buffer)!);
       case 221:
+        return PlatformBrowserAuthRequest.decode(readValue(buffer)!);
+      case 222:
         return PlatformBrowserAuthResult.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

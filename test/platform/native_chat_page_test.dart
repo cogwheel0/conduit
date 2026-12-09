@@ -5,6 +5,7 @@ import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/native_chat_page.dart';
 import 'package:conduit/platform/native_drawer.dart'
     show nativeDrawerChosenProvider;
+import 'package:conduit_core/database/models/chat_transcript_window.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart'
@@ -57,8 +58,13 @@ void main() {
         },
         openAttachments: () => did.add('attach'),
         startDictation: () => did.add('dictate'),
-        keepReadingPosition: (messageId, offset) =>
-            did.add('read at ${messageId ?? 'latest'} $offset'),
+        keepReadingPosition: (anchor) => did.add(switch (anchor) {
+          null => 'read at latest',
+          ChatScrollAnchor(:final messageId, fractionWithinMessage: final f?) =>
+            'read $f through $messageId',
+          ChatScrollAnchor(:final messageId, :final offsetWithinMessage) =>
+            'read at $messageId $offsetWithinMessage',
+        }),
       );
 
   /// The page as Flutter's chat page has it once it has drawn: chosen,
@@ -429,6 +435,48 @@ void main() {
       });
     });
 
+    test('what the composer knows of the draft is unknown until it tells the '
+        'chat shown, a cold new chat included, and again after a switch to a '
+        'chat it has not told', () {
+      fakeAsync((async) {
+        const read = PlatformNativeChatDraftRead.read;
+        const unknown = PlatformNativeChatDraftRead.unknown;
+        // A new chat's id is null, as the draft's chat is before any tell.
+        shownOn(page, _state());
+        async.flushMicrotasks();
+        verify(() => api.show(_state(draftRead: unknown))).called(1);
+
+        page.composerDraft(null, '');
+        async.flushMicrotasks();
+        verify(() => api.update(_state(draftRead: read))).called(1);
+
+        page.show(_state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        verify(() => api.update(_state(chatId: 'chat-ebb', draftRead: unknown)))
+            .called(1);
+
+        // Its read failed: the field is the person's own.
+        page.composerDraft('chat-ebb', '', read: false);
+        async.flushMicrotasks();
+        verify(
+          () => api.update(
+            _state(
+              chatId: 'chat-ebb',
+              draftChatId: 'chat-ebb',
+              draftRead: PlatformNativeChatDraftRead.unread,
+            ),
+          ),
+        ).called(1);
+
+        // Back to the new chat, whose draft the composer reads again.
+        page.show(_state());
+        async.flushMicrotasks();
+        verify(
+          () => api.update(_state(draftChatId: 'chat-ebb', draftRead: unknown)),
+        ).called(1);
+      });
+    });
+
     test('an edit made for a chat the composer no longer holds is not '
         'taken, and still counts, so the page shows the composer\'s draft', () {
       fakeAsync((async) {
@@ -486,7 +534,14 @@ void main() {
         async.flushMicrotasks();
         verify(
           () => api.show(
-            _state(chatId: 'chat-ebb', draft: 'Ebb', draftChatId: 'chat-ebb'),
+            _state(
+              chatId: 'chat-ebb',
+              draft: 'Ebb',
+              draftChatId: 'chat-ebb',
+              // An edit taken says nothing of the saved draft's read; the
+              // composer tells that once its bind has landed.
+              draftRead: PlatformNativeChatDraftRead.unknown,
+            ),
           ),
         ).called(1);
       });
@@ -539,6 +594,23 @@ void main() {
           ..handOff(
             PlatformNativeChatPageHandOff(
               kind: _Kind.stepAside,
+              anchorMessageId: 'msg-reef',
+              anchorFraction: 0.25,
+            ),
+          )
+          ..show(_state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        check(
+          because: 'inside one long answer: how far through it, not points',
+          did,
+        ).deepEquals(['read 0.25 through msg-reef']);
+
+        page.gone();
+        did.clear();
+        page
+          ..handOff(
+            PlatformNativeChatPageHandOff(
+              kind: _Kind.stepAside,
               anchorAtEnd: true,
             ),
           )
@@ -547,7 +619,7 @@ void main() {
         check(
           because: 'at the end both pages open at the latest message',
           did,
-        ).deepEquals(['read at latest 0.0']);
+        ).deepEquals(['read at latest']);
       });
     });
   });
@@ -705,6 +777,7 @@ PlatformNativeChatPageState _state({
   int moreRevision = 0,
   String draft = '',
   String? draftChatId,
+  PlatformNativeChatDraftRead? draftRead,
   int draftRevision = 0,
 }) => PlatformNativeChatPageState(
   chatId: chatId,
@@ -729,6 +802,12 @@ PlatformNativeChatPageState _state({
   pageTextColor: 0xFF000000,
   draft: draft,
   draftChatId: draftChatId,
+  // Told by the composer once it names a chat; unknown before.
+  draftRead:
+      draftRead ??
+      (draftChatId == null
+          ? PlatformNativeChatDraftRead.unknown
+          : PlatformNativeChatDraftRead.read),
   draftRevision: draftRevision,
   sendOnEnter: false,
   regenerates: true,

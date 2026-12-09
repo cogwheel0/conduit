@@ -45,6 +45,7 @@ final class ChatScrollAnchor {
   const ChatScrollAnchor({
     required this.messageId,
     required this.offsetWithinMessage,
+    this.fractionWithinMessage,
   });
 
   final String messageId;
@@ -53,4 +54,17 @@ final class ChatScrollAnchor {
   /// [messageId]'s row. Negative means the row begins above that inset;
   /// positive means it begins below it.
   final double offsetWithinMessage;
+
+  /// When set, it stands for [offsetWithinMessage]: the inset is this far
+  /// through the row's height (0 at its top), whatever height the row is
+  /// drawn at. A place carried from another rendering of the same message
+  /// (the native chat page) lands at the same words this way, not points.
+  final double? fractionWithinMessage;
+
+  /// [offsetWithinMessage] for a row drawn [rowHeight] tall.
+  double offsetForRowHeight(double rowHeight) =>
+      switch (fractionWithinMessage) {
+        final fraction? => -fraction * rowHeight,
+        null => offsetWithinMessage,
+      };
 }

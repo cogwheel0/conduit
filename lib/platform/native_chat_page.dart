@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/database/models/chat_transcript_window.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -85,10 +86,9 @@ class NativeChatPageHandOffs {
   /// Starts dictation, as the composer's microphone does.
   final void Function() startDictation;
 
-  /// Opens Flutter's transcript at [messageId], whose top stands [offset]
-  /// points below the list's top, once it shows again; at the latest
-  /// message when [messageId] is null.
-  final void Function(String? messageId, double offset) keepReadingPosition;
+  /// Opens Flutter's transcript at [anchor] once it shows again; at the
+  /// latest message when it is null.
+  final void Function(ChatScrollAnchor? anchor) keepReadingPosition;
 }
 
 /// The native chat page over the live Flutter view
@@ -127,6 +127,11 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   /// the chat it holds it for, and the last of the page's own edits it took.
   String _draft = '';
   String? _draftChatId;
+
+  /// What the composer knows of [_draftChatId]'s draft: unknown until it
+  /// tells the chat shown, and again once another chat shows that it has
+  /// not told (its saved draft is being read).
+  PlatformNativeChatDraftRead _draftRead = PlatformNativeChatDraftRead.unknown;
   int _draftRevision = 0;
 
   /// What iOS has the page show: shown with it, or an update it answered.
@@ -188,17 +193,27 @@ class NativeChatPage implements NativeChatPageFlutterApi {
             _current == _sending)) {
       return;
     }
+    if (state.chatId != _state?.chatId && state.chatId != _draftChatId) {
+      _draftRead = PlatformNativeChatDraftRead.unknown;
+    }
     _state = state;
     _scheduleSync();
   }
 
   /// What Flutter's composer holds now, for the chat [chatId] (null: a new
   /// chat), changed by anything but the page: a chat's draft loaded, a
-  /// prefill, a dictation, its own send.
-  void composerDraft(String? chatId, String text) {
-    if (text == _draft && chatId == _draftChatId) return;
+  /// prefill, a dictation, its own send. [read] is false when the chat's
+  /// saved draft could not be read: the field is the person's own.
+  void composerDraft(String? chatId, String text, {bool read = true}) {
+    final known = read
+        ? PlatformNativeChatDraftRead.read
+        : PlatformNativeChatDraftRead.unread;
+    if (text == _draft && chatId == _draftChatId && known == _draftRead) {
+      return;
+    }
     _draft = text;
     _draftChatId = chatId;
+    _draftRead = known;
     _scheduleSync();
   }
 
@@ -223,6 +238,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
       pageTextColor: state.pageTextColor,
       draft: _draft,
       draftChatId: _draftChatId,
+      draftRead: _draftRead,
       draftRevision: _draftRevision,
       sendOnEnter: state.sendOnEnter,
       regenerates: state.regenerates,
@@ -408,9 +424,15 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     }
     try {
       if (request.anchorAtEnd ?? false) {
-        handOffs.keepReadingPosition(null, 0);
+        handOffs.keepReadingPosition(null);
       } else if (request.anchorMessageId case final messageId?) {
-        handOffs.keepReadingPosition(messageId, request.anchorOffset ?? 0);
+        handOffs.keepReadingPosition(
+          ChatScrollAnchor(
+            messageId: messageId,
+            offsetWithinMessage: request.anchorOffset ?? 0,
+            fractionWithinMessage: request.anchorFraction,
+          ),
+        );
       }
       switch (request.kind) {
         case PlatformNativeChatPageHandOffKind.sidebar:

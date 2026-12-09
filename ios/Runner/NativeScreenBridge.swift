@@ -573,6 +573,9 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         case .message(let id, let offset):
           platform.anchorMessageId = id
           platform.anchorOffset = offset
+        case .inside(let id, let fraction):
+          platform.anchorMessageId = id
+          platform.anchorFraction = fraction
         case nil:
           break
         }
@@ -632,6 +635,16 @@ extension NativeScreenBridge: NativeChatPageHostApi {
     }
   }
 
+  extension ChatPageFacts.DraftRead {
+    fileprivate init(_ read: PlatformNativeChatDraftRead) {
+      switch read {
+      case .unknown: self = .unknown
+      case .read: self = .read
+      case .unread: self = .unread
+      }
+    }
+  }
+
   extension ChatPageFacts {
     fileprivate init(_ state: PlatformNativeChatPageState) {
       self.init(
@@ -647,6 +660,7 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         pageColor: UInt32(truncatingIfNeeded: state.pageColor),
         pageTextColor: UInt32(truncatingIfNeeded: state.pageTextColor),
         draft: state.draft, draftChatId: state.draftChatId,
+        draftRead: ChatPageFacts.DraftRead(state.draftRead),
         draftRevision: Int(state.draftRevision), sendOnEnter: state.sendOnEnter,
         regenerates: state.regenerates)
     }

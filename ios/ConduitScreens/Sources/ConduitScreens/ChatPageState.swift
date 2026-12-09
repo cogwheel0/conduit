@@ -44,7 +44,19 @@ public struct ChatPageFacts: Equatable, Sendable {
   /// and the last of the page's own edits it has taken (`SharedDraft`).
   public var draft: String
   public var draftChatId: String?
+  public var draftRead: DraftRead
   public var draftRevision: Int
+  /// What Flutter's composer knows of `draftChatId`'s draft.
+  public enum DraftRead: Equatable, Sendable {
+    /// Nothing told yet for the chat shown: its saved draft may still be
+    /// read, and would replace what is typed before.
+    case unknown
+    /// Its saved draft was read: `draft` is it.
+    case read
+    /// Its read failed: the field is the person's own; a stored draft may
+    /// still exist.
+    case unread
+  }
   /// Return on a hardware keyboard sends.
   public var sendOnEnter: Bool
   /// Answers can be regenerated: not a coding agent's chat.
@@ -56,7 +68,7 @@ public struct ChatPageFacts: Equatable, Sendable {
     answering: Bool = false, moreItems: [MoreItem] = [], moreRevision: Int = 0,
     rightToLeft: Bool = false, languageTag: String? = nil,
     pageColor: UInt32 = 0xFFFF_FFFF, pageTextColor: UInt32 = 0xFF00_0000,
-    draft: String = "", draftChatId: String? = nil, draftRevision: Int = 0,
+    draft: String = "", draftChatId: String? = nil, draftRead: DraftRead = .unknown, draftRevision: Int = 0,
     sendOnEnter: Bool = false, regenerates: Bool = true
   ) {
     self.chatId = chatId
@@ -75,6 +87,7 @@ public struct ChatPageFacts: Equatable, Sendable {
     self.pageTextColor = pageTextColor
     self.draft = draft
     self.draftChatId = draftChatId
+    self.draftRead = draftRead
     self.draftRevision = draftRevision
     self.sendOnEnter = sendOnEnter
     self.regenerates = regenerates
@@ -88,6 +101,7 @@ extension ChatPageFacts {
     var facts = self
     facts.draft = ""
     facts.draftChatId = nil
+    facts.draftRead = .unknown
     facts.draftRevision = 0
     return facts
   }

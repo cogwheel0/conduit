@@ -52,6 +52,7 @@ void main() {
         pageColor: 0,
         pageTextColor: 0,
         draft: '',
+        draftRead: PlatformNativeChatDraftRead.unknown,
         draftRevision: 0,
         sendOnEnter: false,
         regenerates: false,
@@ -85,7 +86,7 @@ void main() {
       applyDraft: (_, _) => false,
       openAttachments: () {},
       startDictation: () {},
-      keepReadingPosition: (_, _) {},
+      keepReadingPosition: (_) {},
     ),
   );
 
