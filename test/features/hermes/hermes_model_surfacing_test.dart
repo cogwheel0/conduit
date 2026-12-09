@@ -247,6 +247,51 @@ const _usableDesktopHermes = HermesConfig(
   mode: HermesBackendMode.desktopGateway,
 );
 
+class _GatewayEpoch extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
+}
+
+final _gatewayEpochProvider = NotifierProvider<_GatewayEpoch, int>(
+  _GatewayEpoch.new,
+);
+
+/// The models listed once the Desktop gateway's list has arrived and joined
+/// them: it is not waited for.
+Future<List<Model>> _modelsWithDesktopList(ProviderContainer container) async {
+  await container.read(modelsProvider.future);
+  await container.read(hermesDesktopModelsProvider.future);
+  await Future<void>.delayed(Duration.zero);
+  return container.read(modelsProvider).requireValue;
+}
+
+/// A signed-in Open WebUI account beside a usable Desktop gateway whose
+/// model list [gatewayModels] answers.
+ProviderContainer _openWebUiWithDesktopGateway(
+  Future<List<Model>> Function(Ref ref) gatewayModels,
+) {
+  final workerManager = WorkerManager();
+  final api = _ModelsApiService(workerManager);
+  final container = ProviderContainer(
+    overrides: [
+      reviewerModeProvider.overrideWithValue(false),
+      isAuthenticatedProvider2.overrideWithValue(true),
+      apiServiceProvider.overrideWithValue(api),
+      optimizedStorageServiceProvider.overrideWithValue(
+        _FakeOptimizedStorageService(),
+      ),
+      hermesConfigProvider.overrideWith(
+        () => _FakeHermesConfigController(_usableDesktopHermes),
+      ),
+      hermesDesktopModelsProvider.overrideWith(gatewayModels),
+    ],
+  );
+  _addOwnedApiCleanup(container, api, workerManager);
+  return container;
+}
+
 void main() {
   group('Hermes model surfacing without an OWUI server', () {
     test('late model availability retries startup auto-selection', () async {
@@ -335,7 +380,7 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      final models = await container.read(modelsProvider.future);
+      final models = await _modelsWithDesktopList(container);
 
       check(models).length.equals(2);
       check(models.first.name).equals('Hermes Agent');
@@ -363,7 +408,7 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      check(await container.read(modelsProvider.future)).length.equals(2);
+      check(await _modelsWithDesktopList(container)).length.equals(2);
       container.read(selectedModelProvider.notifier).set(discovered);
       container.read(isManualModelSelectionProvider.notifier).set(true);
 
@@ -402,7 +447,7 @@ void main() {
       addTearDown(container.dispose);
 
       check(
-        (await container.read(modelsProvider.future))
+        (await _modelsWithDesktopList(container))
             .any((model) => identical(model, first)),
       ).isTrue();
 
@@ -414,7 +459,7 @@ void main() {
       discovered = second;
       await container.read(modelsProvider.notifier).refresh();
 
-      final refreshed = container.read(modelsProvider).requireValue;
+      final refreshed = await _modelsWithDesktopList(container);
       check(refreshed.any((model) => identical(model, second))).isTrue();
       check(refreshed.any((model) => identical(model, first))).isFalse();
     });
@@ -1475,6 +1520,142 @@ void main() {
         check(container.read(isManualModelSelectionProvider)).isFalse();
       },
     );
+
+    test('Open WebUI models and default load while the Desktop gateway answers nothing', () async {
+      final gateway = Completer<List<Model>>();
+      final container = _openWebUiWithDesktopGateway((_) => gateway.future);
+
+      final models = await container.read(modelsProvider.future);
+      check(models.map((model) => model.id))
+          .deepEquals(['owui-model', kHermesDefaultModelId]);
+
+      final resolved = await container.read(defaultModelProvider.future);
+      check(resolved?.id).equals('owui-model');
+      check(container.read(selectedModelProvider)?.id).equals('owui-model');
+    });
+
+    test('a Desktop gateway list that arrives later is merged', () async {
+      final gateway = Completer<List<Model>>();
+      final container = _openWebUiWithDesktopGateway((_) => gateway.future);
+      await container.read(defaultModelProvider.future);
+
+      final discovered = hermesDesktopModel(
+        modelId: 'gpt-5.6-sol',
+        name: 'gpt-5.6-sol',
+        provider: 'azure-foundry',
+      );
+      gateway.complete([discovered]);
+      await container.read(hermesDesktopModelsProvider.future);
+      final models = await container.read(modelsProvider.future);
+
+      check(models.map((model) => model.id))
+          .deepEquals(['owui-model', kHermesDefaultModelId, discovered.id]);
+      check(container.read(selectedModelProvider)?.id).equals('owui-model');
+    });
+
+    test('a failed Desktop gateway list changes nothing shown', () async {
+      final gateway = Completer<List<Model>>();
+      final container = _openWebUiWithDesktopGateway((_) => gateway.future);
+      await container.read(defaultModelProvider.future);
+      final before = await container.read(modelsProvider.future);
+
+      gateway.completeError(StateError('connection refused'));
+      await expectLater(
+        container.read(hermesDesktopModelsProvider.future),
+        throwsA(isA<StateError>()),
+      );
+      final after = await container.read(modelsProvider.future);
+
+      check(after.map((model) => model.id))
+          .deepEquals(before.map((model) => model.id));
+      check(container.read(selectedModelProvider)?.id).equals('owui-model');
+    });
+
+    test(
+      'a chosen Desktop model stays while the gateway list reloads',
+      () async {
+        final first = hermesDesktopModel(
+          modelId: 'gpt-5.6-sol',
+          name: 'gpt-5.6-sol',
+          provider: 'azure-foundry',
+        );
+        final reload = Completer<List<Model>>();
+        final container = _openWebUiWithDesktopGateway((ref) {
+          return ref.watch(_gatewayEpochProvider) == 0
+              ? Future.value([first])
+              : reload.future;
+        });
+        await container.read(hermesDesktopModelsProvider.future);
+        final models = await container.read(modelsProvider.future);
+        final chosen = models.firstWhere((model) => model.id == first.id);
+        container.read(selectedModelProvider.notifier).set(chosen);
+        container.read(isManualModelSelectionProvider.notifier).set(true);
+
+        container.read(_gatewayEpochProvider.notifier).bump();
+        container.invalidate(modelsProvider);
+        final whileLoading = await container.read(modelsProvider.future);
+        await Future<void>.delayed(Duration.zero);
+
+        check(whileLoading.map((model) => model.id))
+            .not((ids) => ids.contains(first.id));
+        check(container.read(selectedModelProvider)).identicalTo(chosen);
+
+        reload.complete([
+          hermesDesktopModel(
+            modelId: 'gpt-5.6-sol',
+            name: 'gpt-5.6-sol',
+            provider: 'azure-foundry',
+          ),
+        ]);
+        await container.read(hermesDesktopModelsProvider.future);
+        await container.read(modelsProvider.future);
+        await Future<void>.delayed(Duration.zero);
+
+        check(container.read(selectedModelProvider)?.id).equals(first.id);
+        check(container.read(isManualModelSelectionProvider)).isTrue();
+      },
+    );
+
+    test('Hermes alone selects its agent while the Desktop gateway answers nothing', () async {
+      final gateway = Completer<List<Model>>();
+      final container = ProviderContainer(
+        overrides: [
+          reviewerModeProvider.overrideWithValue(false),
+          preferredBackendProvider.overrideWith(
+            () => _FakePreferredBackendController(PreferredBackend.hermes),
+          ),
+          isAuthenticatedProvider2.overrideWithValue(false),
+          isAuthLoadingProvider2.overrideWithValue(false),
+          authStatusProvider.overrideWithValue(AuthStatus.unauthenticated),
+          apiServiceProvider.overrideWithValue(null),
+          optimizedStorageServiceProvider.overrideWithValue(
+            _FakeOptimizedStorageService(),
+          ),
+          hermesConfigProvider.overrideWith(
+            () => _FakeHermesConfigController(_usableDesktopHermes),
+          ),
+          hermesDesktopModelsProvider.overrideWith((_) => gateway.future),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final resolved = await container.read(defaultModelProvider.future);
+      check(resolved?.id).equals(kHermesDefaultModelId);
+
+      final discovered = hermesDesktopModel(
+        modelId: 'gpt-5.6-sol',
+        name: 'gpt-5.6-sol',
+        provider: 'azure-foundry',
+      );
+      gateway.complete([discovered]);
+      await container.read(hermesDesktopModelsProvider.future);
+      final models = await container.read(modelsProvider.future);
+
+      check(models.map((model) => model.id))
+          .deepEquals([kHermesDefaultModelId, discovered.id]);
+      check(container.read(selectedModelProvider)?.id)
+          .equals(kHermesDefaultModelId);
+    });
 
     test('failed model refresh preserves the OpenWebUI selection', () async {
       final workerManager = WorkerManager();
