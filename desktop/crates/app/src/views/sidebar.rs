@@ -123,12 +123,18 @@ pub struct ShowChats {
 #[action(namespace = conduit_sidebar, no_json)]
 pub struct SelectChats;
 
+/// Mark All as Read, from the Chats heading's menu.
+#[derive(Clone, Debug, PartialEq, Default, gpui_kit::Action)]
+#[action(namespace = conduit_sidebar, no_json)]
+pub struct MarkAllChatsRead;
+
 /// An item of the Chats heading's menu, in its order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatsMenuItem {
     /// A choice of which chats show, ticked while in force.
     Shown(ChatsShown, bool),
     Separator,
+    MarkAllRead,
     SelectChats,
 }
 
@@ -1201,8 +1207,24 @@ impl SidebarView {
             .into_iter()
             .map(|c| ChatsMenuItem::Shown(c, c == shown))
             .collect();
-        items.push(ChatsMenuItem::Separator);
-        items.push(ChatsMenuItem::SelectChats);
+        // Mark All as Read wherever the account keeps read state (on-device
+        // chats too); Select Chats… only where chats can be chosen
+        // together, as each chat's menu has it.
+        let mark = self
+            .stores
+            .chat_list
+            .read(cx)
+            .offers_mark_all_read(self.mark_all_reads_on_device(cx));
+        let select = self.bulk_supported(cx);
+        if mark || select {
+            items.push(ChatsMenuItem::Separator);
+        }
+        if mark {
+            items.push(ChatsMenuItem::MarkAllRead);
+        }
+        if select {
+            items.push(ChatsMenuItem::SelectChats);
+        }
         items
     }
 
@@ -1221,6 +1243,9 @@ impl SidebarView {
                     menu.menu_with_check(label, on, Box::new(ShowChats { shown }))
                 }
                 ChatsMenuItem::Separator => menu.separator(),
+                ChatsMenuItem::MarkAllRead => {
+                    menu.menu(l.desktop_mark_all_read(), Box::new(MarkAllChatsRead))
+                }
                 ChatsMenuItem::SelectChats => {
                     menu.menu(l.desktop_select_chats(), Box::new(SelectChats))
                 }
@@ -1229,10 +1254,31 @@ impl SidebarView {
         menu.show(position, window, cx);
     }
 
+    /// Mark All as Read: the account's active chats read.
+    pub fn mark_all_chats_read(&mut self, cx: &mut Context<Self>) {
+        let on_device = self.mark_all_reads_on_device(cx);
+        self.stores
+            .chat_list
+            .update(cx, |c, cx| c.mark_all_read(on_device, cx));
+    }
+
+    /// Whether Mark All as Read reads the chats kept on this device: only
+    /// with no account in charge (an Open WebUI or LibreChat account's
+    /// command reads that account's chats alone).
+    fn mark_all_reads_on_device(&self, cx: &App) -> bool {
+        !matches!(
+            self.stores.session.read(cx).backend(cx),
+            Some(session::Backend::OpenWebUi | session::Backend::LibreChat)
+        )
+    }
+
     /// Select Chats… from the Chats heading: what Chat › Select Chats…
     /// does, the open chat chosen when it has a row; with none open, the
     /// checkboxes with nothing chosen.
     pub fn select_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.bulk_supported(cx) {
+            return;
+        }
         // Another person's chat (a shared folder's) is never chosen: the
         // checkboxes, with nothing chosen, as with no chat open.
         let open = self
@@ -4780,7 +4826,7 @@ impl SidebarView {
                 let unread = command == ChatCommand::MarkUnread;
                 list.update(cx, |c, cx| {
                     if unread {
-                        c.marked_unread_here.insert(id.clone());
+                        c.note_marked_unread_here(&id);
                     }
                     c.mark_unread(&id, unread, cx)
                 })
@@ -7477,6 +7523,7 @@ mod selection_tests {
         use serde_json::json;
         let daemon = FakeDaemon::new();
         let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        choose_together(&stores, true, vcx);
         let now = Local::now().timestamp_millis();
         let listed = |archived: bool, unread: bool| -> conduit_protocol::ChatList {
             let mut chats = vec![json!({"id": "c0", "title": "Chat 0", "updatedAtMs": now,
@@ -8016,6 +8063,119 @@ mod selection_tests {
         .unwrap()
     }
 
+    /// Whether the account's chats can be chosen together (an account's
+    /// capability; Direct connections alone have none).
+    fn choose_together(stores: &Stores, on: bool, vcx: &mut VisualTestContext) {
+        stores.session.update(vcx, |s, cx| {
+            let mut caps = s.capabilities();
+            caps.bulk_selection = on;
+            s.system_capabilities = Some(caps);
+            cx.notify();
+        });
+    }
+
+    /// Select Chats… is offered only where chats can be chosen together:
+    /// with Direct connections alone (no bulk selection) the heading's menu
+    /// leaves it out, and its separator with nothing after it, and Select
+    /// Chats… does nothing; with an account it is there (CodeRabbit
+    /// 4859338111). Mark All as Read stays for on-device chats, which keep
+    /// their read state here.
+    #[gpui_kit::test]
+    fn select_chats_is_offered_only_where_chats_can_be_chosen_together(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        use serde_json::json;
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        let now = Local::now().timestamp_millis();
+        let listed = |unread: bool| -> conduit_protocol::ChatList {
+            serde_json::from_value(json!({
+                "chats": [{"id": "c0", "title": "Chat 0", "updatedAtMs": now, "unread": unread}],
+                "markAllRead": true,
+            }))
+            .unwrap()
+        };
+        let items =
+            |vcx: &mut VisualTestContext| view.read_with(vcx, |s, cx| s.chats_menu_items(cx));
+        let shown: Vec<ChatsMenuItem> = ChatsShown::ALL
+            .into_iter()
+            .map(|c| ChatsMenuItem::Shown(c, c == ChatsShown::Active))
+            .collect();
+
+        choose_together(&stores, false, vcx);
+        daemon.returns::<methods::ChatsList>(listed(true));
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            items(vcx),
+            [
+                shown.clone(),
+                vec![ChatsMenuItem::Separator, ChatsMenuItem::MarkAllRead]
+            ]
+            .concat()
+        );
+        view.update_in(vcx, |s, window, cx| s.select_chats(window, cx));
+        view.read_with(vcx, |s, _| assert_eq!(s.selecting, None));
+        daemon.returns::<methods::ChatsList>(listed(false));
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        assert_eq!(items(vcx), shown, "nothing after the choices: no separator");
+
+        choose_together(&stores, true, vcx);
+        assert_eq!(
+            items(vcx),
+            [
+                shown,
+                vec![ChatsMenuItem::Separator, ChatsMenuItem::SelectChats]
+            ]
+            .concat()
+        );
+    }
+
+    /// Mark All as Read in the Chats heading's menu, after the filter and
+    /// before Select Chats…, while the account can and a chat is unread;
+    /// pressed, it asks once and takes the switcher's dot with it.
+    #[gpui_kit::test]
+    fn mark_all_as_read_is_offered_after_the_filter_and_clears_the_dot(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        use serde_json::json;
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        choose_together(&stores, true, vcx);
+        let now = Local::now().timestamp_millis();
+        let listed = |unread: bool| -> conduit_protocol::ChatList {
+            serde_json::from_value(json!({
+                "chats": [{"id": "c0", "title": "Chat 0", "updatedAtMs": now, "unread": unread}],
+                "markAllRead": true,
+            }))
+            .unwrap()
+        };
+        daemon.returns::<methods::ChatsList>(listed(true));
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        let items =
+            |vcx: &mut VisualTestContext| view.read_with(vcx, |s, cx| s.chats_menu_items(cx));
+        assert_eq!(
+            items(vcx)[3..],
+            [
+                ChatsMenuItem::Separator,
+                ChatsMenuItem::MarkAllRead,
+                ChatsMenuItem::SelectChats
+            ]
+        );
+
+        view.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
+        let dot = |vcx: &mut VisualTestContext| {
+            view.read_with(vcx, |s, cx| s.history_dot(History::Chats, cx))
+        };
+        assert_eq!(dot(vcx).as_deref(), Some("Unread"));
+        daemon.returns::<methods::ChatsMarkAllRead>(listed(false));
+        view.update(vcx, |s, cx| s.mark_all_chats_read(cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChatsMarkAllRead>().len(), 1);
+        assert_eq!(dot(vcx), None);
+        assert!(!items(vcx).contains(&ChatsMenuItem::MarkAllRead));
+    }
+
     /// Select Chats… from the heading with another person's chat open: the
     /// checkboxes with nothing chosen, as with none open; and the Chats
     /// section opens for them.
@@ -8024,6 +8184,7 @@ mod selection_tests {
         use conduit_protocol::methods;
         let daemon = FakeDaemon::new();
         let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        choose_together(&stores, true, vcx);
         daemon.returns::<methods::ChatsList>(filter_list(false));
         stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
         vcx.run_until_parked();
@@ -8055,6 +8216,7 @@ mod selection_tests {
         use conduit_protocol::methods;
         let daemon = FakeDaemon::new();
         let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        choose_together(&stores, true, vcx);
         let now = Local::now().timestamp_millis();
         daemon.returns::<methods::ChatsList>(
             serde_json::from_value(serde_json::json!({

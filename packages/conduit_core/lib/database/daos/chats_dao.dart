@@ -199,6 +199,14 @@ enum AnswerTextSave {
 }
 
 /// Chat row accessor (CDT-RFC-001 §6, §7.4, §10).
+/// Mark All as Read's boundary ([ChatsDao.allReadBoundary]): each chat it
+/// reads, with the date it reads it through and its hold as stored then,
+/// and the read-state clock when it was taken.
+typedef AllReadBoundary = ({
+  Map<String, ({int through, bool heldUnread, int? heldTextAt})> chats,
+  int began,
+});
+
 @DriftAccessor(tables: [Chats, Messages])
 class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   ChatsDao(super.db);
@@ -393,9 +401,16 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   bool isMarkingUnread(String chatId) =>
       _unreadMarksInFlight.containsKey(chatId);
 
-  void _touchReadState(String chatId) {
+  void _touchReadState(String chatId, {bool pressed = true}) {
     _readStateTouchedAt[chatId] = ++_readStateClock;
+    if (pressed) _readStatePressedAt[chatId] = _readStateClock;
   }
+
+  /// [_readStateClock] when chat [chatId]'s read state was last asked to
+  /// change here (a read, a Mark as Unread pressed), not when an unread
+  /// mark's request or a Mark All as Read settled: Mark All as Read leaves
+  /// only the chats changed by something pressed after its boundary.
+  final _readStatePressedAt = <String, int>{};
 
   int _readStatesStored = 0;
 
@@ -3668,6 +3683,83 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     _readStateStored();
   }
 
+  /// Mark All as Read's boundary, taken before the server is asked: each
+  /// active chat of [ownerId]'s here, with the date it is read through
+  /// (its `updated_at` now), and [localReadStateClock] now. Open WebUI's
+  /// own Mark All as Read reads the same chats (`mark_chats_read_by_user_id`:
+  /// not archived, the user's own), each through its own `updated_at`;
+  /// another person's chat (a shared folder's) is left. Without [ownerId]
+  /// (a store of one person's chats) none is left out.
+  Future<AllReadBoundary> allReadBoundary({String? ownerId}) async {
+    final began = _readStateClock;
+    final rows = await customSelect(
+      'SELECT id, updated_at, held_unread, held_text_at FROM chats '
+      'WHERE deleted = 0 AND archived = 0 '
+      'AND (?1 IS NULL OR user_id IS NULL OR user_id = ?1)',
+      variables: [Variable<String>(ownerId)],
+      readsFrom: {chats},
+    ).get();
+    return (
+      chats: {
+        for (final row in rows)
+          row.read<String>('id'): (
+            through: row.read<int>('updated_at'),
+            heldUnread: row.read<bool>('held_unread'),
+            heldTextAt: row.read<int?>('held_text_at'),
+          ),
+      },
+      began: began,
+    );
+  }
+
+  /// Reads the chats of [boundary] through their dates there, as the
+  /// user's own Mark as Read reads one ([setLastReadAt] `explicit`), ending
+  /// the hold it saw: news stored since stays unread, a chat whose read
+  /// state changed here since the boundary was taken (a Mark as Unread, one
+  /// still on its way) is left as it is, and a hold that changed since
+  /// (newer text held while the server was asked) is neither ended nor read
+  /// through. Each chat read counts as a read made now, so a list asked
+  /// before never brings its mark back ([localReadStateClock]).
+  Future<void> markAllRead(AllReadBoundary boundary) async {
+    await transaction(() async {
+      for (final MapEntry(key: seenAs, value: seen) in boundary.chats.entries) {
+        // A chat made here that reached the server meanwhile is read under
+        // its server id (the durable remap), with that row's own guard.
+        var id = seenAs;
+        if (await getChat(id) == null) {
+          final remapped = await attachedDatabase.syncMetaDao
+              .getChatRemapTarget(id);
+          if (remapped == null) continue;
+          id = remapped;
+        }
+        if (_unreadMarksInFlight.containsKey(id) ||
+            (_readStatePressedAt[id] ?? 0) > boundary.began) {
+          continue;
+        }
+        // Not a press: a later bulk read pressed before this settled still
+        // reads through its own date.
+        _touchReadState(id, pressed: false);
+        // `IS` compares NULL as a value: the hold as it was seen.
+        const same = 'held_unread = ?3 AND held_text_at IS ?4';
+        await customUpdate(
+          'UPDATE chats SET last_read_at = max(coalesce(last_read_at, 0), ?1, '
+          'CASE WHEN $same THEN coalesce(?4, 0) ELSE 0 END), '
+          'held_unread = CASE WHEN $same THEN 0 ELSE held_unread END '
+          'WHERE id = ?2',
+          variables: [
+            Variable.withInt(seen.through),
+            Variable.withString(id),
+            Variable.withBool(seen.heldUnread),
+            Variable<int>(seen.heldTextAt),
+          ],
+          updates: {chats},
+          updateKind: UpdateKind.update,
+        );
+      }
+    });
+    _readStateStored();
+  }
+
   /// A change of chat [chatId] made by this device dated it [at], adding
   /// nothing from elsewhere: a push that left the server's copy dated so, or
   /// an edit here. A chat that was read stays read through that date. An
@@ -3813,7 +3905,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     } else {
       _unreadMarksInFlight.remove(chatId);
     }
-    _touchReadState(chatId);
+    _touchReadState(chatId, pressed: false);
   }
 
   /// Applies a `last_read_at` from a chat list requested at [since]

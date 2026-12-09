@@ -1087,6 +1087,168 @@ void main() {
       check(row.archived).isTrue();
     });
 
+    test("Mark All as Read reads the account's active chats through the "
+        'boundary taken before the server was asked', () async {
+      for (final (id, archived, folder) in [
+        ('dated', false, null),
+        ('filed', false, 'folder-1'),
+        ('archived', true, null),
+        ('shared', false, null),
+        ('marked', false, null),
+        ('news', false, null),
+      ]) {
+        await db.chatsDao.upsertEnvelopeStub(
+          id: id,
+          title: id,
+          createdAt: 1,
+          updatedAt: 500,
+          archived: archived,
+          folderId: Value(folder),
+          lastReadAt: 100,
+        );
+      }
+      await (db.update(db.chats)..where((t) => t.id.equals('shared'))).write(
+        const ChatsCompanion(userId: Value('someone-else')),
+      );
+      final listAsked = db.chatsDao.localReadStateClock;
+
+      final boundary = await db.chatsDao.allReadBoundary(ownerId: 'me');
+      // While the server is asked: the person marks one unread, and a pull
+      // stores news in another.
+      await db.chatsDao.markUnread('marked');
+      await db.chatsDao.finishUnread('marked', refused: false, previous: 100);
+      await (db.update(db.chats)..where((t) => t.id.equals('news'))).write(
+        const ChatsCompanion(updatedAt: Value(600)),
+      );
+      await db.chatsDao.markAllRead(boundary);
+
+      Future<int?> readAt(String id) async =>
+          (await db.chatsDao.getChat(id))!.lastReadAt;
+      check(await readAt('dated')).equals(500);
+      check(await readAt('filed')).equals(500);
+      // As the server leaves them: archived chats, another person's.
+      check(await readAt('archived')).equals(100);
+      check(await readAt('shared')).equals(100);
+      // A mark made after the press stays.
+      check(await readAt('marked')).equals(0);
+      // Read through the boundary only: the news stays unread.
+      check(await readAt('news')).equals(500);
+      // A list asked before, answered after, as unread on the server.
+      check(
+        await db.chatsDao.applyListedLastReadAt('dated', 0, since: listAsked),
+      ).isFalse();
+      check(await readAt('dated')).equals(500);
+    });
+
+    test('Mark All as Read ends the holds it saw, and leaves a hold made '
+        'while the server was asked', () async {
+      for (final id in ['before', 'during']) {
+        await db.chatsDao.upsertEnvelopeStub(
+          id: id,
+          title: id,
+          createdAt: 1,
+          updatedAt: 500,
+          lastReadAt: 100,
+        );
+      }
+      // Text the server holds that no pull has stored here, from before.
+      await db.chatsDao.holdUnreadUntilPulled('before', 550);
+
+      final boundary = await db.chatsDao.allReadBoundary(ownerId: 'me');
+      // While the server is asked: newer text held for the other chat.
+      await db.chatsDao.holdUnreadUntilPulled('during', 700);
+      await db.chatsDao.markAllRead(boundary);
+
+      final before = (await db.chatsDao.getChat('before'))!;
+      check(before.heldUnread).isFalse();
+      check(before.lastReadAt).equals(550);
+      final during = (await db.chatsDao.getChat('during'))!;
+      check(during.heldUnread).isTrue();
+      check(during.heldTextAt).equals(700);
+      check(during.lastReadAt).equals(500);
+    });
+
+    test('Mark All as Read reads a chat remapped while the server was '
+        'asked under its server id, and a later unread there still wins',
+        () async {
+      for (final id in ['local:made', 'local:marked']) {
+        await db.chatsDao.upsertEnvelopeStub(
+          id: id,
+          title: id,
+          createdAt: 1,
+          updatedAt: 500,
+          lastReadAt: 100,
+        );
+      }
+      final boundary = await db.chatsDao.allReadBoundary(ownerId: 'me');
+      // While the server is asked: both chats reach the server under new
+      // ids; one is then marked unread there.
+      for (final (local, server) in [
+        ('local:made', 'srv-made'),
+        ('local:marked', 'srv-marked'),
+      ]) {
+        await db.chatsDao.upsertEnvelopeStub(
+          id: server,
+          title: server,
+          createdAt: 1,
+          updatedAt: 500,
+          lastReadAt: 100,
+        );
+        await (db.delete(db.chats)..where((t) => t.id.equals(local))).go();
+        await db.syncMetaDao.setChatRemapTarget(local, server);
+      }
+      await db.chatsDao.markUnread('srv-marked');
+      await db.chatsDao.finishUnread(
+        'srv-marked',
+        refused: false,
+        previous: 100,
+      );
+
+      await db.chatsDao.markAllRead(boundary);
+
+      check((await db.chatsDao.getChat('srv-made'))!.lastReadAt).equals(500);
+      check((await db.chatsDao.getChat('srv-marked'))!.lastReadAt).equals(0);
+    });
+
+    test('Mark All as Read reads a chat whose Mark as Unread was pressed '
+        'before it and settled after its boundary', () async {
+      await db.chatsDao.upsertEnvelopeStub(
+        id: 'earlier',
+        title: 'earlier',
+        createdAt: 1,
+        updatedAt: 500,
+        lastReadAt: 100,
+      );
+      // Pressed first; the server takes it first, then the bulk read.
+      await db.chatsDao.markUnread('earlier');
+      final boundary = await db.chatsDao.allReadBoundary(ownerId: 'me');
+      await db.chatsDao.finishUnread('earlier', refused: false, previous: 100);
+
+      await db.chatsDao.markAllRead(boundary);
+
+      check((await db.chatsDao.getChat('earlier'))!.lastReadAt).equals(500);
+    });
+
+    test('two overlapping Mark All as Read commands read through the later '
+        "one's date when the earlier one settles first", () async {
+      Future<void> stored(int updatedAt) => db.chatsDao.upsertEnvelopeStub(
+        id: 'news',
+        title: 'news',
+        createdAt: 1,
+        updatedAt: updatedAt,
+        lastReadAt: 100,
+      );
+      await stored(500);
+      final first = await db.chatsDao.allReadBoundary(ownerId: 'me');
+      await stored(600);
+      final second = await db.chatsDao.allReadBoundary(ownerId: 'me');
+
+      await db.chatsDao.markAllRead(first);
+      await db.chatsDao.markAllRead(second);
+
+      check((await db.chatsDao.getChat('news'))!.lastReadAt).equals(600);
+    });
+
     test('serverChatLastReadAts skips local and tombstoned chats', () async {
       for (final id in ['server-chat', 'local:draft', 'gone']) {
         await db.chatsDao.upsertEnvelopeStub(
