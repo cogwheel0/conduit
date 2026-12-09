@@ -29,5 +29,6 @@
       "duration": "",
       "body": "Check the tide gauge."
     }
-  ]
+  ],
+  "hidden": false
 }

@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.133.0";
+pub const PROTOCOL_VERSION: &str = "1.134.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -5786,6 +5786,17 @@ pub struct ChatMessageDto {
     /// no action on such a message. Empty for every other message.
     #[serde(default)]
     pub server_rows: Vec<ServerWrittenRowDto>,
+    /// The transcript draws no row of its own for this message, as the
+    /// core's row rule decides: an answer a Regenerate is replacing, and a
+    /// restored Hermes decision, whose card shows over the composer. It
+    /// neither breaks a grouped response nor carries that response's header
+    /// or action bar. It is still sent, so frames that name it stay known.
+    /// A replaced answer is hidden until the new one is stored, which keeps
+    /// it among the new one's versions, and shows again if the Regenerate
+    /// gives up; on a Direct connection the new answer takes over its id as
+    /// it starts. False for the user's messages.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 /// One model's column of a Compare Models answer.
