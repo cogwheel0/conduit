@@ -61,6 +61,25 @@ public enum ComposerRules {
     sendOnEnter && !composing
   }
 
+  /// A question edited in the composer: being typed, or sent and waiting
+  /// for the app's edit to answer.
+  public enum EditState: Equatable, Sendable {
+    case typing
+    case sending
+  }
+
+  /// Whether the field takes typing: an edit's own words while it is typed,
+  /// none while it is on its way (the draft comes back when it is
+  /// accepted, and anything typed meanwhile would go), else once Flutter's
+  /// composer holds the chat's draft (`SharedDraft.composerHolds`).
+  public static func takesTyping(editing: EditState?, composerHolds: Bool) -> Bool {
+    switch editing {
+    case .typing: true
+    case .sending: false
+    case nil: composerHolds
+    }
+  }
+
   static func trimmed(_ text: String) -> String {
     text.trimmingCharacters(in: .whitespacesAndNewlines)
   }

@@ -638,13 +638,42 @@
       return button
     }
 
+    /// What the bar shows, kept so it can lay out again at another width.
+    private var shown:
+      (
+        pager: TranscriptRow.Pager?, sources: [ChatSourceDto], bar: BarActions, strings: ConduitStrings,
+        actions: PageItemCell.Actions
+      )?
+    /// The width the bar last laid its controls out for.
+    private var arrangedWidth: CGFloat = -1
+
     func show(
       _ item: TranscriptItem.Content, row: TranscriptRow?, strings: ConduitStrings,
       actions: PageItemCell.Actions
     ) {
+      guard case .bar(let pager, let sources, let bar) = item else {
+        shown = nil
+        arrangedSubviews.forEach { $0.removeFromSuperview() }
+        return
+      }
+      shown = (pager ?? row?.pager, sources, bar, strings, actions)
+      arrange()
+    }
+
+    override func layoutSubviews() {
+      if bounds.width != arrangedWidth { arrange() }
+      super.layoutSubviews()
+    }
+
+    /// Lays the controls out for the bar's width: the inline actions as far
+    /// as they fit, the rest in More (`ActionFit`), so the bar holds at
+    /// every width and text size, whatever the person put inline.
+    private func arrange() {
       arrangedSubviews.forEach { $0.removeFromSuperview() }
-      guard case .bar(let pager, let sources, let bar) = item else { return }
-      for state in bar.inline {
+      arrangedWidth = bounds.width
+      guard let shown else { return }
+      let (pager, sources, bar, strings, actions) = shown
+      let inline = bar.inline.map { state in
         let look = ActionBarWords.look(state, strings: strings)
         let button = icon(look.symbol, look.title) { button in
           ActionBarWords.run(state, from: button, actions: actions)
@@ -655,8 +684,17 @@
           }
         }
         button.isEnabled = state.enabled
-        addArrangedSubview(button)
+        return button
       }
+      let sourceActions = sources.map { source in
+        let url = source.url.flatMap(URL.init(string:))
+        let action = UIAction(title: source.label, subtitle: url?.host) { _ in
+          if let url { actions.openSource(url) }
+        }
+        if url == nil { action.attributes.insert(.disabled) }
+        return action
+      }
+      var capsule: UIButton?
       if !sources.isEmpty {
         var configuration = UIButton.Configuration.gray()
         configuration.cornerStyle = .capsule
@@ -664,19 +702,12 @@
         configuration.buttonSize = .mini
         let button = UIButton(configuration: configuration)
         button.showsMenuAsPrimaryAction = true
-        button.menu = UIMenu(
-          children: sources.map { source in
-            let url = source.url.flatMap(URL.init(string:))
-            let action = UIAction(title: source.label, subtitle: url?.host) { _ in
-              if let url { actions.openSource(url) }
-            }
-            if url == nil { action.attributes.insert(.disabled) }
-            return action
-          })
+        button.menu = UIMenu(children: sourceActions)
         button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        addArrangedSubview(button)
+        capsule = button
       }
-      if let pager = pager ?? row?.pager {
+      var paging: [UIView] = []
+      if let pager {
         let previous = icon("chevron.backward", strings.previousLabel) { _ in actions.version(-1) }
         previous.isEnabled = pager.position > 0
         let next = icon("chevron.forward", strings.nextLabel) { _ in actions.version(1) }
@@ -684,13 +715,21 @@
         let label = PageItemCell.label(.footnote, .secondaryLabel)
         label.text = "\(pager.position + 1) / \(pager.count)"
         label.isAccessibilityElement = false
-        addArrangedSubview(previous)
-        addArrangedSubview(label)
-        addArrangedSubview(next)
+        paging = [previous, label, next]
       }
       let more = icon("ellipsis", strings.more) { _ in }
       more.showsMenuAsPrimaryAction = true
-      let rest = bar.more.map { state in
+
+      func width(_ view: UIView) -> Double {
+        Double(view.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width)
+      }
+      let fit = ActionFit.fit(
+        inline: inline.map(width), sources: capsule.map(width),
+        fixed: paging.map(width).reduce(width(more), +),
+        available: bounds.width > 0 ? Double(bounds.width) : .greatestFiniteMagnitude)
+
+      let moved = bar.inline.dropFirst(fit.inline) + bar.more
+      let rest = moved.map { state in
         let look = ActionBarWords.look(state, strings: strings)
         let action = UIAction(title: look.title, image: UIImage(systemName: look.symbol)) { [weak more] _ in
           ActionBarWords.run(state, from: more, actions: actions)
@@ -699,8 +738,14 @@
         if !state.enabled { action.attributes.insert(.disabled) }
         return action
       }
-      more.menu = UIMenu(children: [
-        UIMenu(options: .displayInline, children: rest),
+      var sections: [UIMenuElement] = [UIMenu(options: .displayInline, children: rest)]
+      if capsule != nil, !fit.sourcesInline {
+        sections.append(
+          UIMenu(
+            title: strings.nativeChatPageSources(count: sources.count), image: UIImage(systemName: "link"),
+            children: sourceActions))
+      }
+      sections.append(
         UIMenu(
           options: .displayInline,
           children: [
@@ -710,8 +755,12 @@
             UIAction(title: strings.nativeChatPageStepAside, image: UIImage(systemName: "arrow.up.forward.app")) {
               _ in actions.stepAside()
             },
-          ]),
-      ])
+          ]))
+      more.menu = UIMenu(children: sections)
+
+      for button in inline.prefix(fit.inline) { addArrangedSubview(button) }
+      if let capsule, fit.sourcesInline { addArrangedSubview(capsule) }
+      for view in paging { addArrangedSubview(view) }
       addArrangedSubview(more)
       addArrangedSubview(UIView())
     }

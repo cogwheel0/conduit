@@ -384,6 +384,48 @@ final class ChatComposerRulesTests: XCTestCase {
     }
   }
 
+  func testTheFieldTakesNoTypingWhileAnEditIsOnItsWay() {
+    XCTAssertTrue(ComposerRules.takesTyping(editing: .typing, composerHolds: false), "an edit is the field's own")
+    XCTAssertFalse(
+      ComposerRules.takesTyping(editing: .sending, composerHolds: true),
+      "what is typed after Send would be lost when the draft comes back")
+    XCTAssertTrue(ComposerRules.takesTyping(editing: nil, composerHolds: true))
+    XCTAssertFalse(ComposerRules.takesTyping(editing: nil, composerHolds: false), "the draft is still being read")
+  }
+
+  func testWhatPlaysAlwaysHasAStopOverTheComposer() {
+    XCTAssertTrue(ReadingStop.showsOverComposer(.speaking), "the answer's own Stop may be gone or scrolled away")
+    XCTAssertTrue(ReadingStop.showsOverComposer(.preparing))
+    XCTAssertFalse(ReadingStop.showsOverComposer(.idle))
+    XCTAssertFalse(ReadingStop.showsOverComposer(.failed))
+  }
+
+  func testTheBarKeepsInlineWhatFitsAndMovesTheRestIntoMore() {
+    // Six 44-point actions, the sources capsule, then the pager and More.
+    let six = [Double](repeating: 44, count: 6)
+    let all = ActionFit.fit(inline: six, sources: 90, fixed: 44 * 3 + 40, available: 600)
+    XCTAssertEqual(all, ActionFit.Fit(inline: 6, sourcesInline: true))
+    let iPhoneSE = ActionFit.fit(inline: six, sources: 90, fixed: 44 * 3 + 40, available: 288)
+    XCTAssertEqual(iPhoneSE, ActionFit.Fit(inline: 0, sourcesInline: true), "the trailing actions go first")
+    XCTAssertEqual(
+      ActionFit.fit(inline: six, sources: 90, fixed: 44 * 3 + 40, available: 343),
+      ActionFit.Fit(inline: 1, sourcesInline: true))
+    XCTAssertEqual(
+      ActionFit.fit(inline: six, sources: 90, fixed: 44 * 3 + 40, available: 230),
+      ActionFit.Fit(inline: 1, sourcesInline: false), "then the sources, which More lists; their room goes to an action")
+    XCTAssertEqual(
+      ActionFit.fit(inline: [], sources: nil, fixed: 400, available: 300),
+      ActionFit.Fit(inline: 0, sourcesInline: false), "what cannot go into More stays")
+    // At every width, what is drawn fits, or nothing more can move.
+    for available in stride(from: 100.0, through: 700, by: 7) {
+      let fit = ActionFit.fit(inline: six, sources: 90, fixed: 172, available: available)
+      let used = six.prefix(fit.inline).reduce(0, +) + (fit.sourcesInline ? 90 : 0) + 172
+      XCTAssertTrue(used <= available || (fit.inline == 0 && !fit.sourcesInline), "\(available)")
+      if fit.inline < 6 { XCTAssertGreaterThan(used + six[fit.inline], available, "kept as many as fit") }
+      XCTAssertEqual(fit.sourcesInline, available >= 262, "the sources go only when they cannot fit at all")
+    }
+  }
+
   func testUsageListsWhatFlutterListsInItsOrder() {
     let english = ConduitStrings(languageTag: "en", preferredLanguages: [])
     let rows = UsageRows.rows(

@@ -404,7 +404,6 @@
         transcript.onFollowUp = { [weak self] text in self?.send(text, typed: nil) }
         transcript.onTapList = { [weak self] in self?.composer.endEditing() }
         transcript.onEdit = { [weak self] id, text in self?.beginEdit(id, text: text) }
-        transcript.onRows = { [weak self] in self?.showReading() }
         transcript.answering = { [weak self] in self?.answering ?? false }
         transcript.temporaryChat = { [weak self] in self?.facts.temporary ?? false }
       }
@@ -571,7 +570,7 @@
       {
         composer.text = shown
       }
-      composer.takesTyping = editingQuestion != nil || draft.composerHolds
+      showTyping()
       putHeldTextBack()
       showButton()
     }
@@ -602,11 +601,10 @@
       }
     }
 
-    /// The capsule's Stop: while the app reads an answer this page does not
-    /// show.
+    /// The Stop over the composer: whenever the app reads aloud
+    /// (`ReadingStop`), as Flutter's playback bar shows over its composer.
     private func showReading() {
-      let reading = [.preparing, .speaking].contains(facts.readAloud)
-      let hidden = !(reading && facts.readAloudMessageId.map { transcript?.shows($0) != true } == true)
+      let hidden = !ReadingStop.showsOverComposer(facts.readAloud)
       guard stopReading.isHidden != hidden else { return }
       stopReading.isHidden = hidden
       view.setNeedsLayout()
@@ -626,7 +624,7 @@
       }
       editingQuestion = (messageId, text, model.conversation, false)
       composer.text = text
-      composer.takesTyping = true
+      showTyping()
       editingBar.isHidden = false
       tellModel()
       showButton()
@@ -641,11 +639,19 @@
       editingQuestion = nil
       editingBar.isHidden = true
       composer.text = draft.text
-      composer.takesTyping = draft.composerHolds
+      showTyping()
       tellModel()
       showButton()
       view.setNeedsLayout()
       UIAccessibility.post(notification: .layoutChanged, argument: nil)
+    }
+
+    /// Whether the field takes typing (`ComposerRules.takesTyping`): none
+    /// while an edit is on its way, so nothing typed then is lost when the
+    /// draft comes back.
+    private func showTyping() {
+      composer.takesTyping = ComposerRules.takesTyping(
+        editing: editingQuestion.map { $0.sending ? .sending : .typing }, composerHolds: draft.composerHolds)
     }
 
     /// Whether Send sends the edit: words that are not the question's own.
@@ -661,8 +667,8 @@
       guard let model, let current = editingQuestion, editSendable else { return }
       let words = ComposerRules.trimmed(composer.text)
       editingQuestion?.sending = true
+      showTyping()
       showButton()
-      composer.endEditing()
       Task { [weak self] in
         do {
           try await model.edit(current.messageId, text: words)
@@ -674,6 +680,7 @@
           PageLog.refused("edit", error, answering: self.answering)
           guard self.editingQuestion?.messageId == current.messageId else { return }
           self.editingQuestion?.sending = false
+          self.showTyping()
           self.showButton()
           self.editRefused(NotSent(error))
         }

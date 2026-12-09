@@ -283,3 +283,50 @@ public struct BarActions: Equatable, Sendable {
     return BarActions(inline: pick(layout.inline), more: pick(layout.more))
   }
 }
+
+/// Whether the Stop over the composer shows: whenever the app reads aloud,
+/// as Flutter's playback bar does over its composer. The answer's own Stop
+/// can be scrolled away, or gone while a Regenerate rewrites the answer
+/// under the reading.
+public enum ReadingStop {
+  public static func showsOverComposer(_ readAloud: MessageFacts.ReadAloud) -> Bool {
+    readAloud == .preparing || readAloud == .speaking
+  }
+}
+
+/// What an answer's bar keeps inline at its width: the actions the person
+/// put inline as far as they fit, in order, the trailing ones moving into
+/// More first. When not even the sources capsule fits beside the pager and
+/// More, it moves into More too (More lists the sources), and the room it
+/// leaves goes to the actions again. The pager and More always stay.
+public enum ActionFit {
+  public struct Fit: Equatable, Sendable {
+    /// How many of the inline actions stay inline, from the first.
+    public var inline: Int
+    public var sourcesInline: Bool
+
+    public init(inline: Int, sourcesInline: Bool) {
+      self.inline = inline
+      self.sourcesInline = sourcesInline
+    }
+  }
+
+  /// `inline` are the inline actions' widths, `sources` the capsule's (nil
+  /// without one), `fixed` what always stays (the pager, More and the gaps),
+  /// `available` the bar's width.
+  public static func fit(inline: [Double], sources: Double?, fixed: Double, available: Double) -> Fit {
+    func kept(from start: Double) -> Int {
+      var used = start
+      var kept = 0
+      while kept < inline.count, used + inline[kept] <= available {
+        used += inline[kept]
+        kept += 1
+      }
+      return kept
+    }
+    if let sources, fixed + sources <= available {
+      return Fit(inline: kept(from: fixed + sources), sourcesInline: true)
+    }
+    return Fit(inline: kept(from: fixed), sourcesInline: false)
+  }
+}

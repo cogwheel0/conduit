@@ -23,8 +23,6 @@
     var onTapList: (() -> Void)?
     /// Edit on a question: its id and words, for the composer.
     var onEdit: ((String, String) -> Void)?
-    /// The rows changed (after the list took them).
-    var onRows: (() -> Void)?
     /// Whether the page thinks a reply runs, for the refusal log.
     var answering: () -> Bool = { false }
     /// A temporary chat: its answers are regenerated in the standard page
@@ -206,7 +204,6 @@
       runFrames()
       applyItems { [weak self] in self?.land() }
       showStatus()
-      onRows?()
     }
 
     /// Whether `id` is a row the list shows.
