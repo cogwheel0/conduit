@@ -123,6 +123,14 @@ pub struct ShowChats {
 #[action(namespace = conduit_sidebar, no_json)]
 pub struct SelectChats;
 
+/// A command on a chat the Chats section's filter hid, waiting for the
+/// archived chats to be read in under All Chats.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum HiddenChatCommand {
+    Rename,
+    Select,
+}
+
 /// An item of the Chats heading's menu, in its order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatsMenuItem {
@@ -740,10 +748,15 @@ pub struct SidebarView {
     anchor: Option<String>,
     /// A chat to scroll to once the rows hold it.
     pending_reveal: Option<String>,
-    /// The archived chats' window last asked of the daemon for the account
-    /// whose sections these are, until the list shows it: the Chats
-    /// section's filter follows it ([`Self::follow_chats_shown`]).
-    archived_asked: Option<(String, bool)>,
+    /// The archived chats' window last asked of the daemon, for the chat
+    /// list it was asked for ([`ChatListStore::account`]), until the list
+    /// shows it: the Chats section's filter follows it
+    /// ([`Self::follow_chats_shown`]).
+    archived_asked: Option<(u64, bool)>,
+    /// Rename or Select on a chat the filter hid, for the chat list it was
+    /// asked under ([`ChatListStore::account`]), until the archived chats
+    /// are read in ([`Self::show_hidden_chat`]).
+    hidden_command: Option<(u64, String, HiddenChatCommand)>,
     /// A folder just made, to scroll to once the rows hold it.
     pending_reveal_folder: Option<String>,
     /// The new-folder row, to scroll to once the rows hold it.
@@ -992,6 +1005,7 @@ impl SidebarView {
             anchor: None,
             pending_reveal: None,
             archived_asked: None,
+            hidden_command: None,
             pending_reveal_folder: None,
             pending_new_folder: false,
             list_focus,
@@ -1154,6 +1168,12 @@ impl SidebarView {
 
     /// Shows `shown` in the account's Chats section, kept for the account.
     pub fn set_chats_shown(&mut self, shown: ChatsShown, cx: &mut Context<Self>) {
+        // Another choice: no chat stays chosen that it may hide, as
+        // flipping the history side ends a selection.
+        if self.chats_shown(cx) != shown {
+            self.end_selection(cx);
+        }
+        self.hidden_command = None;
         self.stores
             .sections
             .update(cx, |s, cx| s.set_chats_shown(shown, cx));
@@ -1162,29 +1182,20 @@ impl SidebarView {
     }
 
     /// Has the daemon read the archived chats in, or leave them out, as
-    /// the Chats section's filter needs: once per account and choice until
-    /// the list shows it (a refused one says so, with Try Again).
+    /// the Chats section's filter needs: once per list and choice until the
+    /// list shows it (a refused one says so, with Try Again).
     fn follow_chats_shown(&mut self, cx: &mut Context<Self>) {
-        let sections = self.stores.sections.read(cx);
-        let (scope, want) = (
-            sections.scope().to_string(),
-            sections.chats_shown().archived(),
-        );
-        let Some(visible) = self
-            .stores
-            .chat_list
-            .read(cx)
-            .list
-            .as_ref()
-            .map(|l| l.archived_visible)
-        else {
+        let want = self.stores.sections.read(cx).chats_shown().archived();
+        let store = self.stores.chat_list.read(cx);
+        let account = store.account();
+        let Some(visible) = store.list.as_ref().map(|l| l.archived_visible) else {
             return;
         };
         if visible == want {
             self.archived_asked = None;
             return;
         }
-        let asked = Some((scope, want));
+        let asked = Some((account, want));
         if self.archived_asked == asked {
             return;
         }
@@ -1236,21 +1247,83 @@ impl SidebarView {
     /// does, the open chat chosen when it has a row; with none open, the
     /// checkboxes with nothing chosen.
     pub fn select_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self
+        // Another person's chat (a shared folder's) is never chosen: the
+        // checkboxes, with nothing chosen, as with no chat open.
+        let open = self
             .stores
             .navigation
             .read(cx)
             .selected_chat()
             .map(str::to_string)
-        {
+            .filter(|id| !self.is_read_only(id, cx));
+        match open {
             Some(id) => self.run(&id, ChatCommand::Select, window, cx),
             None => {
                 self.show_history(History::Chats, cx);
+                self.end_search(window, cx);
+                // The checkboxes are on the rows: Chats opens.
+                self.stores
+                    .sections
+                    .update(cx, |s, cx| s.set_collapsed(Area::Chats.id(), false, cx));
                 self.selecting = Some(BTreeSet::new());
                 self.checkboxes = true;
                 cx.notify();
             }
         }
+    }
+
+    /// When the Chats section's filter hides chat `id` (an archived chat
+    /// under Active Chats, an active one under Archived Chats, or one not
+    /// read in that may be archived), All Chats, kept as a pick from the
+    /// menu is, so Rename and Select have its row, as renaming an archived
+    /// Hermes session ticks Show Archived. True while the archived chats
+    /// are still to be read in: the command waits for them
+    /// ([`Self::hidden_command`]).
+    fn show_hidden_chat(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        let shown = self.chats_shown(cx);
+        if shown == ChatsShown::All {
+            return false;
+        }
+        let store = self.stores.chat_list.read(cx);
+        let Some(list) = store.list.as_ref() else {
+            return false;
+        };
+        let hidden = match store.find(id) {
+            Some(chat) => chat.archived != (shown == ChatsShown::Archived),
+            None => !list.archived_visible && list.archived_count > 0,
+        };
+        if !hidden {
+            return false;
+        }
+        let waits = !list.archived_visible;
+        let selecting = self.selecting.take();
+        self.set_chats_shown(ChatsShown::All, cx);
+        self.selecting = selecting;
+        waits
+    }
+
+    /// A command [`Self::show_hidden_chat`] held back, once the archived
+    /// chats are read in for the list it was asked under: it acts if the
+    /// chat has a row now, else does nothing.
+    fn resume_hidden_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((account, _, _)) = &self.hidden_command else {
+            return;
+        };
+        let store = self.stores.chat_list.read(cx);
+        if store.account() != *account {
+            self.hidden_command = None;
+            return;
+        }
+        if !store.list.as_ref().is_some_and(|l| l.archived_visible) {
+            return;
+        }
+        let Some((_, id, command)) = self.hidden_command.take() else {
+            return;
+        };
+        cx.defer_in(window, move |this, window, cx| match command {
+            HiddenChatCommand::Rename => this.start_rename(&id, window, cx),
+            HiddenChatCommand::Select => this.run(&id, ChatCommand::Select, window, cx),
+        });
     }
 
     /// The sections' store follows the account in use.
@@ -4771,6 +4844,11 @@ impl SidebarView {
                 // The checkboxes are in the account's list (a switch ends
                 // a selection, so first).
                 self.show_history(History::Chats, cx);
+                if self.show_hidden_chat(&id, cx) {
+                    let account = self.stores.chat_list.read(cx).account();
+                    self.hidden_command = Some((account, id, HiddenChatCommand::Select));
+                    return;
+                }
                 // Its row is in that list, or the choice is one nobody
                 // sees: a search that did not find it is left, and its
                 // section and the folders around it open.
@@ -4850,6 +4928,11 @@ impl SidebarView {
     /// Starts renaming `chat_id` in its row, which is shown first (the
     /// account's list, the folders around it).
     pub fn start_rename(&mut self, chat_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.show_hidden_chat(chat_id, cx) {
+            let account = self.stores.chat_list.read(cx).account();
+            self.hidden_command = Some((account, chat_id.into(), HiddenChatCommand::Rename));
+            return;
+        }
         let Some(chat) = self.stores.chat_list.read(cx).find(chat_id).cloned() else {
             return;
         };
@@ -6146,6 +6229,7 @@ impl Render for SidebarView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let started = std::time::Instant::now();
         self.rebuild_if_needed(cx);
+        self.resume_hidden_command(window, cx);
         let focused = self.list_has_focus(window);
         if focused && (!self.list_focused || self.place_cursor) {
             self.ensure_cursor(cx);
@@ -7964,6 +8048,126 @@ mod selection_tests {
             assert_eq!(s.selecting, Some(BTreeSet::new()));
             assert!(s.checkboxes);
         });
+    }
+
+    /// The account's chats for the filter tests: "c0" and another
+    /// person's "shared" (read-only) active; "old" archived, listed only
+    /// once the archived chats are read in.
+    fn filter_list(archived: bool) -> conduit_protocol::ChatList {
+        let now = Local::now().timestamp_millis();
+        let mut chats = vec![
+            serde_json::json!({"id": "c0", "title": "Chat 0", "updatedAtMs": now}),
+            serde_json::json!({"id": "shared", "title": "Their plan", "updatedAtMs": now - 1,
+                               "readOnly": true}),
+        ];
+        if archived {
+            chats.push(serde_json::json!({"id": "old", "title": "Old notes",
+                                          "updatedAtMs": now - 9, "archived": true}));
+        }
+        serde_json::from_value(serde_json::json!({"chats": chats, "archivedCount": 1,
+                                                  "archivedVisible": archived}))
+        .unwrap()
+    }
+
+    /// Select Chats… from the heading with another person's chat open: the
+    /// checkboxes with nothing chosen, as with none open; and the Chats
+    /// section opens for them.
+    #[gpui_kit::test]
+    fn select_chats_from_the_heading_never_chooses_a_read_only_chat(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        daemon.returns::<methods::ChatsList>(filter_list(false));
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        stores
+            .sections
+            .update(vcx, |s, cx| s.set_collapsed(Area::Chats.id(), true, cx));
+        stores.navigation.update(vcx, |n, cx| n.open("shared", cx));
+        view.update_in(vcx, |s, window, cx| s.select_chats(window, cx));
+        drawn(&view, vcx);
+        view.read_with(vcx, |s, cx| {
+            assert_eq!(s.selecting, Some(BTreeSet::new()));
+            assert!(s.checkboxes);
+            assert!(!s.area_collapsed(Area::Chats, cx), "the checkboxes' rows show");
+        });
+    }
+
+    /// Another choice of the filter ends a selection (no chosen chat it
+    /// hides); the same choice again keeps it.
+    #[gpui_kit::test]
+    fn another_filter_ends_a_selection(cx: &mut TestAppContext) {
+        let (_stores, view, vcx) = two_histories(cx);
+        let chosen = || Some(BTreeSet::from(["c1".to_string(), "c2".to_string()]));
+        view.update(vcx, |s, cx| {
+            s.selecting = chosen();
+            s.set_chats_shown(ChatsShown::Active, cx);
+            assert_eq!(s.selecting, chosen(), "the same choice");
+            s.set_chats_shown(ChatsShown::Archived, cx);
+            assert_eq!(s.selecting, None);
+        });
+    }
+
+    /// Rename on a chat the filter hides: All Chats (kept), and the field
+    /// opens in its row: an active chat under Archived Chats at once; an
+    /// archived one under Active Chats once the archived chats are read in.
+    /// One with no row even then: nothing.
+    #[gpui_kit::test]
+    fn rename_on_a_chat_the_filter_hides_shows_all_chats(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        daemon.returns::<methods::ChatsList>(filter_list(false));
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        let renaming = |vcx: &mut VisualTestContext| {
+            drawn(&view, vcx);
+            view.read_with(vcx, |s, _| s.renaming.as_ref().map(|r| r.target.clone()))
+        };
+        let shown = |vcx: &mut VisualTestContext| view.read_with(vcx, |s, cx| s.chats_shown(cx));
+
+        // Archived under Active: All, then the field once it is read in.
+        daemon.returns::<methods::ChatsSetArchivedVisible>(filter_list(true));
+        view.update_in(vcx, |s, window, cx| s.start_rename("old", window, cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), ChatsShown::All);
+        assert_eq!(renaming(vcx), Some(NameTarget::Chat("old".into())));
+        view.update_in(vcx, |s, window, cx| s.cancel_rename(window, cx));
+
+        // Active under Archived: All at once.
+        view.update(vcx, |s, cx| s.set_chats_shown(ChatsShown::Archived, cx));
+        drawn(&view, vcx);
+        view.update_in(vcx, |s, window, cx| s.start_rename("c0", window, cx));
+        assert_eq!(shown(vcx), ChatsShown::All);
+        assert_eq!(renaming(vcx), Some(NameTarget::Chat("c0".into())));
+        view.update_in(vcx, |s, window, cx| s.cancel_rename(window, cx));
+
+        // Read in, and still no row: nothing.
+        view.update_in(vcx, |s, window, cx| s.start_rename("ghost", window, cx));
+        assert_eq!(renaming(vcx), None);
+    }
+
+    /// The archived chats read in for a filter are asked for again for the
+    /// next list of the account, when the one asked for went with the list
+    /// it was asked for (another account in use meanwhile, then this one).
+    #[gpui_kit::test]
+    fn the_archived_read_in_is_asked_again_for_the_next_list(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        let held = daemon.hold::<methods::ChatsSetArchivedVisible>();
+        view.update(vcx, |s, cx| s.set_chats_shown(ChatsShown::Archived, cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChatsSetArchivedVisible>().len(), 1);
+        // Away and back before the answer: the store's list is a new one.
+        stores.chat_list.update(vcx, |c, cx| {
+            c.reset(cx);
+            c.refresh(cx);
+        });
+        vcx.run_until_parked();
+        held.release();
+        drawn(&view, vcx);
+        assert_eq!(daemon.calls::<methods::ChatsSetArchivedVisible>().len(), 2);
     }
 
     /// Hermes's list in a view: two sessions today, one yesterday, one

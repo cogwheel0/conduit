@@ -2238,6 +2238,24 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     .await;
     pass &= ok("the archived section lists archived chats", shown);
     settle(cx, 600).await;
+    // Its rows: the chat archived above, under the Archived heading.
+    let under_heading = in_main(cx, |mw, _, cx| {
+        let rows = mw.sidebar.read(cx).rows().to_vec();
+        let heading = rows.iter().position(|r| {
+            *r == crate::views::sidebar_model::SidebarItem::Header(
+                crate::views::sidebar_model::Section::Archived,
+            )
+        });
+        let row = rows
+            .iter()
+            .position(|r| r.chat_id() == Some(jazz.id.as_str()));
+        matches!((heading, row), (Some(h), Some(r)) if h < r)
+    })
+    .unwrap_or(false);
+    pass &= ok(
+        "All Chats lists the archived chat under the Archived heading",
+        under_heading,
+    );
     // The section is at the end of the list.
     in_main(cx, |mw, _, cx| {
         mw.sidebar.read(cx).scroll_handle().scroll_to_bottom();
