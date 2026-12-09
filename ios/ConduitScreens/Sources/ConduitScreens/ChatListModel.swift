@@ -259,6 +259,9 @@ public final class ChatListModel: ObservableObject {
   private var asks = 0
   /// A pull to refresh is running: folders are asked once it has finished.
   private var pulling = false
+  /// Counts the times the chats history went (`dropChats`): an action or a
+  /// pull begun before one was the gone account's, and says nothing after.
+  private var chatsGone = 0
   /// Counts the pulls that have finished: each makes every answer stale,
   /// those kept aside for a delete in doubt too.
   private var pulls = 0
@@ -468,7 +471,9 @@ public final class ChatListModel: ObservableObject {
     // Folders are asked once the pull has removed what was deleted
     // elsewhere: a read beside it could answer from the store as it was.
     pulling = true
+    let gone = chatsGone
     let answer = try? await client.call(Methods.ChatsRefresh.self)
+    guard gone == chatsGone else { return }
     pulling = false
     pulls += 1
     for id in reads.keys { makeStale(id) }
@@ -778,12 +783,14 @@ public final class ChatListModel: ObservableObject {
     guard let client, !trimmed.isEmpty else { return }
     sent += 1
     let request = sent
+    let gone = chatsGone
     do {
       let created = try await client.call(Methods.FoldersCreate.self, CreateFolder(name: trimmed))
+      guard gone == chatsGone else { return }
       show(created.list, answering: request)
       await move(id, to: created.folder.id)
     } catch {
-      failure = .createFolder
+      fail(.createFolder, since: gone)
     }
   }
 
@@ -796,12 +803,13 @@ public final class ChatListModel: ObservableObject {
     guard let client, !trimmed.isEmpty else { return }
     sent += 1
     let request = sent
+    let gone = chatsGone
     do {
       let created = try await client.call(
         Methods.FoldersCreate.self, CreateFolder(name: trimmed, parentId: parentId))
       show(created.list, answering: request)
     } catch {
-      failure = .createFolder
+      fail(.createFolder, since: gone)
       return
     }
     if let parentId { expandFolder(parentId, of: folders) }
@@ -868,11 +876,12 @@ public final class ChatListModel: ObservableObject {
     guard let client else { return false }
     sent += 1
     let request = sent
+    let gone = chatsGone
     do {
       show(try await call(client), answering: request)
       return true
     } catch {
-      failure = failing
+      fail(failing, since: gone)
       return false
     }
   }
@@ -880,22 +889,25 @@ public final class ChatListModel: ObservableObject {
   /// A copy on its server, which then opens as a picked chat does.
   public func duplicate(_ id: String) async {
     guard let client else { return }
+    let gone = chatsGone
     do {
       let copy = try await client.call(Methods.ChatsClone.self, ChatRef(id: id))
+      guard gone == chatsGone else { return }
       await open(chat: copy.chatId)
     } catch {
-      failure = .duplicate
+      fail(.duplicate, since: gone)
     }
   }
 
   public func generateTitle(_ id: String) async {
     guard let client else { return }
     let showing = foldersShowing(id)
+    let gone = chatsGone
     do {
       let generated = try await client.call(Methods.ChatsGenerateTitle.self, ChatRef(id: id))
-      if case .none = generated.outcome { failure = .generateTitleNone }
+      if case .none = generated.outcome { fail(.generateTitleNone, since: gone) }
     } catch {
-      failure = .generateTitle
+      fail(.generateTitle, since: gone)
       return
     }
     // A chat the list does not hold changes title only in its folder's read.
@@ -936,6 +948,7 @@ public final class ChatListModel: ObservableObject {
     }
     sent += 1
     let request = sent
+    let gone = chatsGone
     let answer: ChatList
     do {
       answer = try await call(client)
@@ -944,7 +957,7 @@ public final class ChatListModel: ObservableObject {
         departing.remove(id)
         republish()
       }
-      failure = failing
+      fail(failing, since: gone)
       return
     }
     var touched = showing
@@ -976,6 +989,8 @@ public final class ChatListModel: ObservableObject {
   /// list stays to show should it come back, and every answer on its way,
   /// a failure too, is dropped.
   private func dropChats() {
+    chatsGone += 1
+    pulling = false
     sent += 1
     shownAnswer = sent
     syncEvents += 1
@@ -1001,6 +1016,12 @@ public final class ChatListModel: ObservableObject {
       sections = []
     }
     if loaded { loaded = false }
+  }
+
+  /// Reports an action's failure, unless the chats it acted on have gone
+  /// since it began (`gone` is `chatsGone` as it then stood).
+  private func fail(_ failing: ChatActionFailure, since gone: Int) {
+    if gone == chatsGone { failure = failing }
   }
 
   /// Shows `answer` unless a newer one is shown; says whether it did.

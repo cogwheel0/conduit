@@ -723,6 +723,52 @@ final class ChatListModelTests: XCTestCase {
     XCTAssertEqual(ids(model), ["header:recent", "chat:b"])
   }
 
+  func testAnActionAndAPullOfChatsThatWentSayNothingToWhatComesAfter() async {
+    let alone = DrawerShown(destinations: ["hermes"], histories: ["hermes"])
+    let both = DrawerShown(destinations: ["hermes"], histories: ["chats", "hermes"])
+    let kites = FolderSummary(id: "f", name: "Kites", expanded: true)
+    host.answer(Methods.ChatsFolder.self, FolderContents(folder: kites, chats: [chat("old", folderId: "f")]))
+    let model = await opened(list([chat("a")], folders: [kites]), shown: both)
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 1)
+
+    // A rename, a move into a new folder and a pull are out when the last
+    // account signs out; the actions then fail.
+    host.hold(Methods.ChatsRename.self)
+    host.fail(Methods.ChatsRename.self, .internal)
+    host.hold(Methods.FoldersCreate.self)
+    host.answer(
+      Methods.FoldersCreate.self,
+      FolderCreated(
+        folder: FolderSummary(id: "n", name: "Reels"),
+        list: list([chat("a")], folders: [kites, FolderSummary(id: "n", name: "Reels")])))
+    host.hold(Methods.ChatsRefresh.self)
+    host.answer(Methods.ChatsRefresh.self, list([chat("a")], folders: [kites]))
+    let renaming = Task { await model.rename("a", to: "Reel knots") }
+    let moving = Task { await model.moveToNewFolder("a", named: "Reels") }
+    let pulling = Task { await model.refresh() }
+    await settle()
+    model.shown = alone
+    host.release(Methods.ChatsRename.self)
+    host.release(Methods.FoldersCreate.self)
+    await renaming.value
+    await moving.value
+    XCTAssertNil(model.failure, "no failure of a gone account's action over the Hermes history")
+    XCTAssertEqual(host.count(Methods.ChatsMove.self), 0, "nor the rest of it")
+
+    // An account signs in again while the old pull is still out: its
+    // folders are read without waiting for that pull.
+    model.shown = both
+    await settle()
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2)
+
+    // The old pull's answer changes nothing of it.
+    host.release(Methods.ChatsRefresh.self)
+    await pulling.value
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2)
+  }
+
   func testABurstOfChangesListsOnce() async {
     let model = await opened(list([chat("a")]))
     XCTAssertEqual(host.count(Methods.ChatsList.self), 1)
