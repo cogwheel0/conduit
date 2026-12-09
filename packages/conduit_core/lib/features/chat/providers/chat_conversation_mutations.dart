@@ -915,7 +915,7 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
     try {
       shown = conversations.showConversationUnread(conversationId);
       conversations.refreshFolderConversations();
-      await api.markConversationUnread(rawId);
+      await _inReadStateOrder(api, () => api.markConversationUnread(rawId));
       refused = false;
     } catch (e) {
       DebugLogger.log(
@@ -948,6 +948,20 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
   } finally {
     await lease?.release();
   }
+}
+
+/// Each account's read-state writes to its server (Mark All as Read, Mark
+/// as Unread), by its client: each runs once the one before it has settled,
+/// whatever its outcome, so the server takes them in the order they were
+/// pressed (an unread mark sent after a bulk read can't land first and be
+/// read over).
+final _readStateWrites = Expando<Future<void>>('readStateWrites');
+
+Future<T> _inReadStateOrder<T>(ApiService api, Future<T> Function() write) {
+  final before = _readStateWrites[api] ?? Future<void>.value();
+  final run = before.then((_) => write());
+  _readStateWrites[api] = run.then<void>((_) {}, onError: (_) {});
+  return run;
 }
 
 /// Whether Mark All as Read can be done for the account in charge: a
@@ -995,7 +1009,7 @@ Future<void> markAllConversationsRead(dynamic ref) async {
   ).tryAcquireLease(db);
   try {
     final boundary = await db.chatsDao.allReadBoundary(ownerId: ownerId);
-    await api.markAllConversationsRead();
+    await _inReadStateOrder(api, api.markAllConversationsRead);
     await db.chatsDao.markAllRead(boundary);
   } finally {
     await lease?.release();

@@ -200,9 +200,12 @@ enum AnswerTextSave {
 
 /// Chat row accessor (CDT-RFC-001 §6, §7.4, §10).
 /// Mark All as Read's boundary ([ChatsDao.allReadBoundary]): each chat it
-/// reads, with the date it reads it through, and the read-state clock when
-/// it was taken.
-typedef AllReadBoundary = ({Map<String, int> through, int began});
+/// reads, with the date it reads it through and its hold as stored then,
+/// and the read-state clock when it was taken.
+typedef AllReadBoundary = ({
+  Map<String, ({int through, bool heldUnread, int? heldTextAt})> chats,
+  int began,
+});
 
 @DriftAccessor(tables: [Chats, Messages])
 class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
@@ -3683,35 +3686,51 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   Future<AllReadBoundary> allReadBoundary({String? ownerId}) async {
     final began = _readStateClock;
     final rows = await customSelect(
-      'SELECT id, updated_at FROM chats WHERE deleted = 0 AND archived = 0 '
+      'SELECT id, updated_at, held_unread, held_text_at FROM chats '
+      'WHERE deleted = 0 AND archived = 0 '
       'AND (?1 IS NULL OR user_id IS NULL OR user_id = ?1)',
       variables: [Variable<String>(ownerId)],
       readsFrom: {chats},
     ).get();
     return (
-      through: {
-        for (final row in rows) row.read<String>('id'): row.read<int>('updated_at'),
+      chats: {
+        for (final row in rows)
+          row.read<String>('id'): (
+            through: row.read<int>('updated_at'),
+            heldUnread: row.read<bool>('held_unread'),
+            heldTextAt: row.read<int?>('held_text_at'),
+          ),
       },
       began: began,
     );
   }
 
   /// Reads the chats of [boundary] through their dates there, as the
-  /// user's own Mark as Read reads one ([setLastReadAt] `explicit`): news
-  /// stored since stays unread, and a chat whose read state changed here
-  /// since the boundary was taken (a Mark as Unread, one still on its way)
-  /// is left as it is. Each chat read counts as a read made now, so a list
-  /// asked before never brings its mark back ([localReadStateClock]).
+  /// user's own Mark as Read reads one ([setLastReadAt] `explicit`), ending
+  /// the hold it saw: news stored since stays unread, a chat whose read
+  /// state changed here since the boundary was taken (a Mark as Unread, one
+  /// still on its way) is left as it is, and a hold that changed since
+  /// (newer text held while the server was asked) is neither ended nor read
+  /// through. Each chat read counts as a read made now, so a list asked
+  /// before never brings its mark back ([localReadStateClock]).
   Future<void> markAllRead(AllReadBoundary boundary) async {
     await transaction(() async {
-      for (final MapEntry(key: id, value: through) in boundary.through.entries) {
+      for (final MapEntry(key: id, value: seen) in boundary.chats.entries) {
         if (_readStateChangedSince(id, boundary.began)) continue;
         _touchReadState(id);
+        // `IS` compares NULL as a value: the hold as it was seen.
+        const same = 'held_unread = ?3 AND held_text_at IS ?4';
         await customUpdate(
-          'UPDATE chats SET last_read_at = '
-          'max(coalesce(last_read_at, 0), ?, coalesce(held_text_at, 0)), '
-          'held_unread = 0 WHERE id = ?',
-          variables: [Variable.withInt(through), Variable.withString(id)],
+          'UPDATE chats SET last_read_at = max(coalesce(last_read_at, 0), ?1, '
+          'CASE WHEN $same THEN coalesce(?4, 0) ELSE 0 END), '
+          'held_unread = CASE WHEN $same THEN 0 ELSE held_unread END '
+          'WHERE id = ?2',
+          variables: [
+            Variable.withInt(seen.through),
+            Variable.withString(id),
+            Variable.withBool(seen.heldUnread),
+            Variable<int>(seen.heldTextAt),
+          ],
           updates: {chats},
           updateKind: UpdateKind.update,
         );

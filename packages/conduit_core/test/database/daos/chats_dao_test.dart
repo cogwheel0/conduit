@@ -1140,6 +1140,34 @@ void main() {
       check(await readAt('dated')).equals(500);
     });
 
+    test('Mark All as Read ends the holds it saw, and leaves a hold made '
+        'while the server was asked', () async {
+      for (final id in ['before', 'during']) {
+        await db.chatsDao.upsertEnvelopeStub(
+          id: id,
+          title: id,
+          createdAt: 1,
+          updatedAt: 500,
+          lastReadAt: 100,
+        );
+      }
+      // Text the server holds that no pull has stored here, from before.
+      await db.chatsDao.holdUnreadUntilPulled('before', 550);
+
+      final boundary = await db.chatsDao.allReadBoundary(ownerId: 'me');
+      // While the server is asked: newer text held for the other chat.
+      await db.chatsDao.holdUnreadUntilPulled('during', 700);
+      await db.chatsDao.markAllRead(boundary);
+
+      final before = (await db.chatsDao.getChat('before'))!;
+      check(before.heldUnread).isFalse();
+      check(before.lastReadAt).equals(550);
+      final during = (await db.chatsDao.getChat('during'))!;
+      check(during.heldUnread).isTrue();
+      check(during.heldTextAt).equals(700);
+      check(during.lastReadAt).equals(500);
+    });
+
     test('serverChatLastReadAts skips local and tombstoned chats', () async {
       for (final id in ['server-chat', 'local:draft', 'gone']) {
         await db.chatsDao.upsertEnvelopeStub(

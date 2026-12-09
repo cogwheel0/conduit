@@ -287,14 +287,23 @@ final class _MutationApi extends ApiService {
   @override
   Future<void> markConversationUnread(String id) async {
     unreadCalls.add(id);
+    serverWrites.add('unread $id');
     await _admit();
   }
+
+  /// The read-state writes as they reached the server, in order.
+  final List<String> serverWrites = <String>[];
+
+  /// Holds Mark All as Read at the server until completed.
+  Completer<void>? markAllGate;
 
   int markAllReadCalls = 0;
 
   @override
   Future<void> markAllConversationsRead() async {
     markAllReadCalls++;
+    serverWrites.add('mark all');
+    await markAllGate?.future;
     await _admit();
   }
 
@@ -1929,6 +1938,35 @@ void main() {
       expect(await storedReadAt(serverDb, 'old'), isNull);
       // Only the account in charge: the on-device chats are another store.
       expect(await storedReadAt(directDb, 'device'), isNull);
+    });
+
+    test('a Mark as Unread pressed while it is out reaches the server after '
+        'it, so the server keeps it unread', () async {
+      final api = _MutationApi()..markAllGate = Completer<void>();
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+      );
+      await seedServer('dated', title: 'Dated', updatedAt: 100);
+      await container.read(conversationsProvider.future);
+      await waitUntil(
+        () => listed(container).any((c) => c.id == 'dated'),
+      );
+
+      final all = markAllConversationsRead(container);
+      await waitUntil(() => api.markAllReadCalls == 1);
+      final unread = markConversationUnread(
+        container,
+        _openWebUiScoped('dated'),
+      );
+      await pumpEventQueue();
+      // Behind the bulk read, still out.
+      expect(api.serverWrites, ['mark all']);
+
+      api.markAllGate!.complete();
+      await all;
+      await unread;
+      expect(api.serverWrites, ['mark all', 'unread dated']);
     });
 
     test('a refused one marks nothing here', () async {
