@@ -31,22 +31,28 @@ struct Bench {
     /// sidebar shows whole).
     covered: Option<f32>,
     clicks: Rc<Cell<usize>>,
+    /// Presses the header's controls took.
+    pressed: Rc<Cell<usize>>,
 }
 
 impl Render for Bench {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let clicks = self.clicks.clone();
+        let count = |c: &Rc<Cell<usize>>| -> crate::views::kit::ClickHandler {
+            let c = c.clone();
+            Rc::new(move |_, _, _| c.set(c.get() + 1))
+        };
         let mut header = MainHeader::new("chat-toolbar", "Chat")
             .floating(true)
-            .leading(GlassButton::new(
-                "show-sidebar",
-                IconName::PanelLeft,
-                "Hide Sidebar",
-            ))
+            .leading(
+                GlassButton::new("show-sidebar", IconName::PanelLeft, "Hide Sidebar")
+                    .on_click(count(&self.pressed)),
+            )
             .title(TitleBlock::new("model-picker", self.title, self.model))
             .trailing(GlassPair::new(
                 "chat-pair",
-                PairItem::new("new-chat-toolbar", IconName::SquarePen, "New Chat"),
+                PairItem::new("new-chat-toolbar", IconName::SquarePen, "New Chat")
+                    .on_click(count(&self.pressed)),
                 PairItem::new("chat-more", IconName::Ellipsis, "More"),
             ));
         if let Some(covered) = self.covered {
@@ -96,6 +102,7 @@ fn bench(title: &'static str, model: &'static str) -> Bench {
         model,
         covered: None,
         clicks: Rc::new(Cell::new(0)),
+        pressed: Rc::new(Cell::new(0)),
     }
 }
 
@@ -244,4 +251,22 @@ fn the_fade_is_solid_behind_the_header_controls() {
         );
         assert!(solid < 1., "{density:?}: the fade must still fade");
     }
+}
+
+/// A press on a header control is the control's alone: it never also
+/// reaches the row behind it, which would start a window drag (or zoom on
+/// a double-click). The test platform cannot move a window and panics if
+/// the row's drag starts.
+#[gpui_kit::test]
+fn a_press_on_a_header_control_never_drags_the_window(cx: &mut TestAppContext) {
+    let b = bench("Regex for ISO dates", "Llama 4 Scout");
+    let pressed = b.pressed.clone();
+    let vcx = open(cx, Density::Standard, 1000., b);
+    // The toggle (14 + 16, 12 + 16) and New Chat (the pair's first
+    // button, 1000 − 14 − 60 + 2 + 14).
+    for (x, y) in [(30., 28.), (942., 28.)] {
+        vcx.simulate_click(point(px(x), px(y)), Modifiers::default());
+        vcx.run_until_parked();
+    }
+    assert_eq!(pressed.get(), 2);
 }
