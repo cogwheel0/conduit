@@ -49,8 +49,8 @@ impl Page {
 
     pub fn size(self) -> (f32, f32) {
         match self {
-            Page::Glass | Page::GlassOpaque => (980., 520.),
-            Page::DiscAndTitle => (1080., 470.),
+            Page::Glass | Page::GlassOpaque => (980., 660.),
+            Page::DiscAndTitle => (1080., 540.),
             Page::Settings => (1000., 760.),
             Page::Sidebar => (980., 640.),
         }
@@ -334,15 +334,6 @@ fn disc_title_page(cx: &App) -> Div {
             title("tb-new", "New Chat", "Inkling 3").into_any_element(),
         ),
         (
-            "Long title, cut at 360",
-            title(
-                "tb-long",
-                "Tide tables for May, June and the first week of July along the north coast",
-                "Inkling 3",
-            )
-            .into_any_element(),
-        ),
-        (
             "Read-only",
             title("tb-ro", "Tide tables for May", "Read-only · Inkling 3")
                 .read_only(true)
@@ -399,6 +390,19 @@ fn disc_title_page(cx: &App) -> Div {
                     .flex_col()
                     .gap(px(12.))
                     .child(cells(240., titles, cx))
+                    .child(cells(
+                        400.,
+                        vec![(
+                            "Long title, cut at 360",
+                            title(
+                                "tb-long",
+                                "Tide tables for May, June and the first week of July along the north coast",
+                                "Inkling 3",
+                            )
+                            .into_any_element(),
+                        )],
+                        cx,
+                    ))
                     .child(cells(190., title_states, cx)),
                 cx,
             )
