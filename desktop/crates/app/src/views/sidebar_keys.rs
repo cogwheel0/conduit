@@ -316,14 +316,15 @@ fn toggle_of(item: &SidebarItem) -> Option<ListMove> {
     }
 }
 
-/// Whether the heading at `at` is open. A chats' heading carries no flag:
-/// an open one always has its chats under it, a closed one none.
+/// Whether the heading at `at` is open: the store's flag on the rows that
+/// carry one. A chats' heading carries none; its rows are built from the
+/// store's open state (`collapse` leaves a closed group's chats out, and a
+/// group with no chats has no heading), so it is open exactly when its
+/// chats follow it. Load More is listed outside a closed group, so it says
+/// nothing either way.
 fn heading_open(rows: &[SidebarItem], at: usize) -> bool {
     match &rows[at] {
-        SidebarItem::Header(_) => matches!(
-            rows.get(at + 1),
-            Some(SidebarItem::Chat { .. } | SidebarItem::LoadMore | SidebarItem::LoadMoreArchived)
-        ),
+        SidebarItem::Header(_) => matches!(rows.get(at + 1), Some(SidebarItem::Chat { .. })),
         item => matches!(
             item,
             SidebarItem::AreaHeader { expanded: true, .. }
