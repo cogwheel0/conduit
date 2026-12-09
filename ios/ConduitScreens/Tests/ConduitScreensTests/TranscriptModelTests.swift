@@ -570,6 +570,26 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(model.rows[1].parts, [.markdown("Noon.")], "the end's text, not the last frame")
   }
 
+  func testALiveAnswersSourcesAreItsRowsBeforeItIsStored() async {
+    let model = await started(
+      "chat-tide",
+      [Self.question("q1", "Low?"), Self.answer("a1", "", streaming: true, blocks: [])])
+    XCTAssertEqual(model.rows[1].sources, [])
+
+    let almanac = ChatSourceDto(label: "Tide almanac", url: "https://tides.invalid/almanac")
+    started("chat-tide", "a1")
+    blocks(
+      "chat-tide", "a1",
+      BlocksChange(
+        from: 0,
+        blocks: [
+          MessageBlockDto(kind: .text, markdown: "Noon [1](conduit-cite:1)."),
+          MessageBlockDto(kind: .sources, sources: [almanac]),
+        ]))
+    await settle()
+    XCTAssertEqual(model.rows[1].sources, [almanac], "a citation in a streaming answer can open")
+  }
+
   func testAFailedLiveAnswerShowsAnErrorRowButAStoppedOneDoesNot() async {
     let model = await started("chat-tide", [Self.question("q1", "Low?")])
     started("chat-tide", "a1")

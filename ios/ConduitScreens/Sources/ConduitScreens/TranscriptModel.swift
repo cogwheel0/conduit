@@ -684,6 +684,7 @@ public final class TranscriptModel {
     rows[index].live = true
     rows[index].finished = fresh.finished
     rows[index].text = fresh.text
+    rows[index].sources = fresh.sources
     onLive?(id)
   }
 
@@ -916,7 +917,10 @@ public final class TranscriptModel {
     var row = TranscriptRow(
       id: id, kind: .answer, parts: parts, header: nil, ownsBar: false, live: answer != nil)
     row.finished = !running && (answer?.ended ?? true)
-    row.sources = shown?.sources ?? []
+    // A live answer's citations open before it is stored: its frames
+    // already carry its sources.
+    row.sources =
+      answer?.blocks?.first { $0.kind == .sources }?.sources ?? shown?.sources ?? []
     row.text = answer.flatMap { $0.finalText ?? $0.text } ?? shown?.content ?? ""
     return row
   }
