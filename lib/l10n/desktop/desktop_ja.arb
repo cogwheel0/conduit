@@ -1305,6 +1305,7 @@
   "desktopDirectKeyRequired": "API キーを入力するか、「認証なし」を選択してください。",
   "desktopDirectHeaderNameRequired": "このヘッダーに名前を付けるか、削除してください。",
   "desktopDirectOllamaUrlHelp": "この Mac 上の Ollama は http://localhost:11434 で待ち受けています。Ollama Cloud には、https://ollama.com と API キーを使用してください。",
+  "desktopDirectOllamaUrlHelpPc": "このコンピューター上の Ollama は http://localhost:11434 で待ち受けています。Ollama Cloud には、https://ollama.com と API キーを使用してください。",
   "desktopDirectSecretsStayBehind": "別のサーバーです。保存済みのキーとヘッダーは以前のサーバーに残ります。ここで使用するには、もう一度入力してください。",
   "desktopDirectAuthentication": "認証",
   "desktopCompletionApi": "補完 API",

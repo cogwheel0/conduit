@@ -1305,6 +1305,7 @@
   "desktopDirectKeyRequired": "API 키를 입력하거나 ‘인증 없음’을 선택하세요.",
   "desktopDirectHeaderNameRequired": "이 헤더의 이름을 입력하거나 헤더를 제거하세요.",
   "desktopDirectOllamaUrlHelp": "이 Mac의 Ollama는 http://localhost:11434에서 수신합니다. Ollama Cloud는 API 키와 함께 https://ollama.com을 사용하세요.",
+  "desktopDirectOllamaUrlHelpPc": "이 컴퓨터의 Ollama는 http://localhost:11434에서 수신합니다. Ollama Cloud는 API 키와 함께 https://ollama.com을 사용하세요.",
   "desktopDirectSecretsStayBehind": "다른 서버입니다. 저장된 키와 헤더는 이전 서버에 남습니다. 여기에서 사용하려면 다시 입력하세요.",
   "desktopDirectAuthentication": "인증",
   "desktopCompletionApi": "완성 API",

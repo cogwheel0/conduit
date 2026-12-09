@@ -212,7 +212,15 @@ impl ActiveL10n for App {
 /// `mac` on the Mac; on Windows and Linux `pc`, the same words with "this
 /// computer" for "this Mac".
 pub fn mac_or_pc(mac: String, pc: String) -> String {
-    if cfg!(target_os = "macos") { mac } else { pc }
+    mac_or_pc_on(crate::keymap::KeyOs::CURRENT, mac, pc)
+}
+
+/// [`mac_or_pc`] for `os`.
+pub fn mac_or_pc_on(os: crate::keymap::KeyOs, mac: String, pc: String) -> String {
+    match os {
+        crate::keymap::KeyOs::Mac => mac,
+        crate::keymap::KeyOs::Windows | crate::keymap::KeyOs::Linux => pc,
+    }
 }
 
 /// The index of `key` in the generated tables.
