@@ -25,6 +25,23 @@ void main() {
       },
     );
 
+    test(
+      '$baseUrl offers M4 and sends the requested native model ID',
+      () async {
+        final transport = _Transport([_completion]);
+        final adapter = _adapter(transport);
+        final models = await adapter.listModels(_profile(baseUrl));
+        expect(models.map((model) => model.id), contains('MiniMax-M4'));
+        final events = await _run(
+          transport,
+          _profile(baseUrl),
+          model: 'MiniMax-M4',
+        );
+        expect(events.whereType<DirectStreamError>(), isEmpty);
+        expect(_body(transport.requests.single)['model'], 'MiniMax-M4');
+      },
+    );
+
     test('$baseUrl sends images and assistant reasoning unchanged', () async {
       final transport = _Transport([_completion]);
       final events = await _run(
@@ -300,6 +317,7 @@ void main() {
         {
           'data': [
             {'id': 'other/provider'},
+            {'id': 'minimax/minimax-m4', 'context_length': 1048576},
             {'id': 'minimax/minimax-m3', 'context_length': 524288},
             {'id': 'minimax/minimax-m2.7'},
             {
@@ -317,17 +335,19 @@ void main() {
       expect(models.map((model) => model.id), [
         'other/provider',
         'minimax/minimax-m3.1-flash:free',
+        'minimax/minimax-m3',
         'minimax/minimax-m2.7',
         'minimax/image-model',
-        'minimax/minimax-m3',
+        'minimax/minimax-m4',
       ]);
       expect(models[1].capabilities['context_length'], 262144);
-      expect(models[2].capabilities['ordinary_model_choice'], false);
+      expect(models[3].capabilities['ordinary_model_choice'], false);
       expect(
-        models[3].capabilities.containsKey('ordinary_model_choice'),
+        models[4].capabilities.containsKey('ordinary_model_choice'),
         false,
       );
-      expect(models[4].capabilities['context_length'], 524288);
+      expect(models[2].capabilities['context_length'], 524288);
+      expect(models[5].capabilities['context_length'], 1048576);
     },
   );
 
@@ -353,17 +373,22 @@ void main() {
     },
   );
 
-  test('gateway Flash rejects disabled reasoning before HTTP', () async {
-    final transport = _Transport([]);
-    final events = await _run(
-      transport,
-      _profile(kOpenRouterApiBaseUrl),
-      model: 'minimax/minimax-m3.1-flash:free',
-      parameters: const {'reasoning_effort': 'none'},
-    );
-    expect(events.whereType<DirectStreamError>().isNotEmpty, isTrue);
-    expect(transport.requests, isEmpty);
-  });
+  for (final model in [
+    'minimax/minimax-m3.1-flash:free',
+    'minimax/minimax-m4',
+  ]) {
+    test('$model rejects disabled reasoning before HTTP', () async {
+      final transport = _Transport([]);
+      final events = await _run(
+        transport,
+        _profile(kOpenRouterApiBaseUrl),
+        model: model,
+        parameters: const {'reasoning_effort': 'none'},
+      );
+      expect(events.whereType<DirectStreamError>().isNotEmpty, isTrue);
+      expect(transport.requests, isEmpty);
+    });
+  }
 
   test(
     'unrelated providers and lookalike URLs retain their controls',

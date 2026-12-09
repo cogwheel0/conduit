@@ -1849,7 +1849,9 @@ void _validateMiniMaxRequest(
       };
     }
   }
-  if (body['model'] != 'MiniMax-M3.1-Flash') return;
+  if (body['model'] != 'MiniMax-M3.1-Flash' && body['model'] != 'MiniMax-M4') {
+    return;
+  }
   final thinking = body['thinking'];
   final reasoning = body['reasoning'];
   final effort = responses && reasoning is Map
@@ -1863,7 +1865,7 @@ void _validateMiniMaxRequest(
       body['reasoning_split'] == false ||
       body.containsKey('service_tier')) {
     throw const DirectProviderException(
-      'MiniMax-M3.1-Flash requires adaptive thinking with low, medium, high, '
+      'This MiniMax model requires adaptive thinking with low, medium, high, '
       'xhigh, or max effort, and does not support service_tier or '
       'reasoning_split=false.',
     );
@@ -1871,14 +1873,17 @@ void _validateMiniMaxRequest(
 }
 
 void _validateOpenRouterMiniMaxRequest(Map<String, dynamic> body) {
-  if (body['model'] != kOpenRouterMiniMaxModelIds.first) return;
+  if (body['model'] != kOpenRouterMiniMaxModelIds.first &&
+      body['model'] != 'minimax/minimax-m4') {
+    return;
+  }
   final reasoning = body['reasoning'];
   if (reasoning is Map &&
       (reasoning['enabled'] == false ||
           (reasoning['effort'] != null &&
               !_miniMaxFlashEfforts.contains(reasoning['effort'])))) {
     throw const DirectProviderException(
-      'MiniMax-M3.1-Flash requires reasoning with low, medium, high, xhigh, '
+      'This MiniMax model requires reasoning with low, medium, high, xhigh, '
       'or max effort.',
     );
   }

@@ -34,10 +34,15 @@ const String kOpenRouterApiBaseUrl = 'https://openrouter.ai/api/v1';
 /// MiniMax direct API roots and manually discoverable models.
 const String kMiniMaxApiBaseUrl = 'https://api.minimax.io/v1';
 const String kMiniMaxCnApiBaseUrl = 'https://api.minimaxi.com/v1';
-const List<String> kMiniMaxModelIds = ['MiniMax-M3.1-Flash', 'MiniMax-M3'];
+const List<String> kMiniMaxModelIds = [
+  'MiniMax-M3.1-Flash',
+  'MiniMax-M3',
+  'MiniMax-M4',
+];
 const List<String> kOpenRouterMiniMaxModelIds = [
   'minimax/minimax-m3.1-flash:free',
   'minimax/minimax-m3',
+  'minimax/minimax-m4',
 ];
 
 /// OpenAI-family completion protocol selected for one connection profile.
