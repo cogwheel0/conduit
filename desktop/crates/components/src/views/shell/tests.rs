@@ -270,3 +270,97 @@ fn a_press_on_a_header_control_never_drags_the_window(cx: &mut TestAppContext) {
     }
     assert_eq!(pressed.get(), 2);
 }
+
+/// GNOME, decorated, the sidebar hidden: ☰ joins the window controls at the
+/// header's trailing end, and the trailing pair keeps clear of both, also
+/// when the caller sets the leading inset itself (the gallery's
+/// `leading_reveal`).
+struct GnomeBench {
+    menu: gpui_kit::Entity<crate::chrome::MainMenu>,
+    reveal: bool,
+}
+
+impl Render for GnomeBench {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        cx.set_global(crate::chrome::ActiveChrome(Some(gnome_chrome(
+            self.menu.clone(),
+        ))));
+        let mut toolbar = super::ChatToolbar::new("A chat", "Kestrel 8B");
+        toolbar = if self.reveal {
+            toolbar.leading_reveal(60., 1.)
+        } else {
+            toolbar.inset_for_traffic_lights()
+        };
+        div().relative().size_full().child(toolbar)
+    }
+}
+
+fn gnome_chrome(menu: gpui_kit::Entity<crate::chrome::MainMenu>) -> crate::chrome::Chrome {
+    crate::chrome::Chrome {
+        style: crate::chrome::ChromeStyle::Gnome,
+        buttons: crate::chrome::ButtonLayout::gnome(),
+        decorations: gpui_kit::Decorations::Client {
+            tiling: gpui_kit::Tiling::default(),
+        },
+        maximized: false,
+        menu,
+        labels: crate::chrome::ControlLabels {
+            minimize: "Minimize".into(),
+            maximize: "Maximize".into(),
+            restore: "Restore".into(),
+            close: "Close".into(),
+        },
+        title: "Conduit".into(),
+        on_close: None,
+    }
+}
+
+#[gpui_kit::test]
+fn with_the_sidebar_hidden_the_pair_keeps_clear_of_gnomes_menu(cx: &mut TestAppContext) {
+    for reveal in [false, true] {
+        let mut cx = cx.clone();
+        cx.update(|cx| {
+            cx.set_global(ConduitTheme::new_on(
+                "conduit",
+                false,
+                DesignPrefs::default(),
+                gpui_kit::blue(),
+                false,
+            ));
+            cx.set_global(crate::strings::Strings::default());
+        });
+        let (_, vcx) = cx.add_window_view(move |window, cx| {
+            let build: crate::chrome::MenuItems = Rc::new(|_, _| vec![]);
+            let menu = cx.new(|cx| {
+                crate::chrome::MainMenu::new(
+                    crate::chrome::ChromeStyle::Gnome,
+                    "Main Menu",
+                    build,
+                    window,
+                    cx,
+                )
+            });
+            GnomeBench { menu, reveal }
+        });
+        vcx.simulate_resize(size(px(1000.), px(480.)));
+        vcx.run_until_parked();
+        let menu = vcx.update(|_, cx| {
+            gnome_chrome(
+                cx.global::<crate::chrome::ActiveChrome>()
+                    .0
+                    .as_ref()
+                    .unwrap()
+                    .menu
+                    .clone(),
+            )
+        });
+        let room = menu.rooms(false).end;
+        assert!(room > 0.);
+        let trail = slot(vcx, "header-trailing");
+        assert!(
+            f32::from(trail.right()) <= 1000. - room - 14. + 0.5,
+            "reveal {reveal}: the pair ends at {:?}, the controls and ☰ take {room}",
+            trail.right()
+        );
+    }
+}
