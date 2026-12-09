@@ -455,7 +455,7 @@
 
     func show(_ facts: ChatPageFacts, content: ChatPageContent, page: UIColor, text: UIColor) {
       loadViewIfNeeded()
-      self.facts = facts
+      // `showDraft` takes the facts: it compares them with the last ones.
       strings = Self.strings(facts)
       view.backgroundColor = page
       ink = text

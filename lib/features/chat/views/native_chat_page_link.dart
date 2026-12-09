@@ -46,8 +46,14 @@ class NativeChatPageLink {
 
   /// What Flutter's composer holds now, for the chat [chatId] (null: a new
   /// chat), changed by anything but the page.
+  ///
+  /// A draft with a model or a skill picked into it is the standard
+  /// composer's: the page mirrors text only, and an edit or a send from it
+  /// would lose what was picked.
   void composerDraft(String? chatId, String text) {
-    if (_owns) _page.composerDraft(chatId, text);
+    if (!_owns) return;
+    _page.composerDraft(chatId, text);
+    if (composer?.holdsMentions ?? false) _page.flutterPageNeeded();
   }
 
   /// Whether Flutter's page draws a plain page under the native one.
@@ -207,6 +213,10 @@ abstract interface class NativeComposerPort {
 
   /// Starts dictation, as the composer's microphone does.
   void startDictation();
+
+  /// Whether the draft has a model or a skill picked into it (`@`, `$`):
+  /// more than its text, which is all the page mirrors.
+  bool get holdsMentions;
 }
 
 /// Flutter's chat page under the native one: a plain page of [color] while

@@ -4574,9 +4574,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   /// Whether this page holds something the native chat page over it cannot
-  /// show: a prompt or approval the composer shows, or files or context in
-  /// its tray (from a share or an intent).
+  /// show: a prompt or approval the composer shows, files or context in
+  /// its tray (from a share or an intent), or a draft with a model or a
+  /// skill picked into it.
   bool _nativePageNeedsFlutter(WidgetRef watchRef) {
+    if (_nativePage?.composer?.holdsMentions ?? false) return true;
     if (watchRef.watch(attachedFilesProvider.select((f) => f.isNotEmpty)) ||
         watchRef.watch(
           contextAttachmentsProvider.select((a) => a.isNotEmpty),

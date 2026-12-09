@@ -1072,6 +1072,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   bool _applyNativeDraft(String? chatId, String text) {
     final chat = _draftChat;
     if (!mounted || chat == null || chat.chatId != chatId) return false;
+    // Plain text would drop a picked model or skill; the page steps aside
+    // for such a draft, and an edit on its way meanwhile is not taken.
+    if (_controller.hasMentions) return false;
     if (_controller.text != text) _controller.replacePlainText(text);
     return true;
   }
@@ -6462,4 +6465,7 @@ final class _NativeComposer implements NativeComposerPort {
 
   @override
   void startDictation() => _input._startDictationForNativePage();
+
+  @override
+  bool get holdsMentions => _input._controller.hasMentions;
 }
