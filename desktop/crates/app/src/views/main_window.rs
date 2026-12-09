@@ -1125,6 +1125,11 @@ impl Render for MainWindow {
                 }),
             )
             .on_action(
+                cx.listener(|this, _: &crate::views::sidebar::MarkAllChatsRead, _, cx| {
+                    this.sidebar.update(cx, |s, cx| s.mark_all_chats_read(cx));
+                }),
+            )
+            .on_action(
                 cx.listener(|this, _: &crate::views::sidebar::SelectChats, window, cx| {
                     this.sidebar.update(cx, |s, cx| s.select_chats(window, cx));
                 }),

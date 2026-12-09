@@ -3524,6 +3524,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     ],
     hasMore: true,
     archivedCount: 12,
+    markAllRead: true,
   ),
   'chatMessageServerWritten': const ChatMessageDto(
     id: 'msg-s1',

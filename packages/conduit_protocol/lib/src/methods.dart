@@ -194,6 +194,18 @@ abstract final class ConduitMethods {
   /// and never counted as archived.
   static const String chatsLoadMoreArchived = 'chats.loadMoreArchived';
 
+  /// Mark All as Read: the active chats of the account in charge read, as
+  /// Open WebUI's chat list menu does (archived chats are left, as its
+  /// server leaves them): its server's own first, then each such chat this
+  /// device holds for it, filed or not, listed or not, through its date
+  /// before the server was asked (news stored here meanwhile is not read by
+  /// this write; whether it ends read follows the server); a LibreChat
+  /// account's and on-device chats here alone. Refused with nothing marked
+  /// when the server refuses, or with no signed-in user known yet;
+  /// `retryable` when it may pass. Asked twice, both run. Offered while
+  /// `ChatList.markAllRead`. Returns the whole list again.
+  static const String chatsMarkAllRead = 'chats.markAllRead';
+
   /// Pulls the chats now and removes those deleted elsewhere, as the phone's
   /// pull to refresh does, then lists them. Unlike `chats.list` it is never
   /// skipped for a pull that ran moments before. It pulls for the account in

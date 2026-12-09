@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.135.0";
+pub const PROTOCOL_VERSION: &str = "1.136.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -5650,6 +5650,13 @@ pub struct ChatList {
     pub archived_visible: bool,
     #[serde(default)]
     pub folders: Vec<FolderSummary>,
+    /// Whether `chats.markAllRead` can be done: the account in charge keeps
+    /// its chats' read state where it can be set (a LibreChat account's and
+    /// on-device chats here; an Open WebUI server from 0.11.0). Wider than
+    /// `ChatMenuAbilities.markUnread`, which an unread mark needs a server
+    /// to keep.
+    #[serde(default)]
+    pub mark_all_read: bool,
     /// Whether folders can be made here: an Open WebUI account whose
     /// server has the folders feature on. Without one, `folders.create`
     /// is refused, so the sidebar does not offer New Folder.
@@ -5665,6 +5672,7 @@ impl Default for ChatList {
             archived_count: Default::default(),
             archived_visible: Default::default(),
             folders: Default::default(),
+            mark_all_read: Default::default(),
             folders_enabled: default_chat_list_folders_enabled(),
         }
     }
@@ -20742,6 +20750,27 @@ pub mod methods {
         type Result = super::ChatList;
     }
 
+    /// Mark All as Read: the active chats of the account in charge read, as
+    /// Open WebUI's chat list menu does (archived chats are left, as its
+    /// server leaves them): its server's own first, then each such chat this
+    /// device holds for it, filed or not, listed or not, through its date
+    /// before the server was asked (news stored here meanwhile is not read by
+    /// this write; whether it ends read follows the server); a LibreChat
+    /// account's and on-device chats here alone. Refused with nothing marked
+    /// when the server refuses, or with no signed-in user known yet;
+    /// `retryable` when it may pass. Asked twice, both run. Offered while
+    /// `ChatList.markAllRead`. Returns the whole list again.
+    ///
+    /// `chats.markAllRead`: no params -> ChatList.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsMarkAllRead;
+
+    impl RpcMethod for ChatsMarkAllRead {
+        const NAME: &'static str = "chats.markAllRead";
+        type Params = NoParams;
+        type Result = super::ChatList;
+    }
+
     /// Pulls the chats now and removes those deleted elsewhere, as the phone's
     /// pull to refresh does, then lists them. Unlike `chats.list` it is never
     /// skipped for a pull that ran moments before. It pulls for the account in
@@ -26194,6 +26223,11 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "chats.loadMoreArchived",
+        params: None,
+        result: Some("ChatList"),
+    },
+    MethodSpec {
+        name: "chats.markAllRead",
         params: None,
         result: Some("ChatList"),
     },

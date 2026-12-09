@@ -1898,6 +1898,7 @@
   "desktopChatsShowActive": "Активные чаты",
   "desktopChatsShowArchived": "Архивные чаты",
   "desktopChatsShowAll": "Все чаты",
+  "desktopMarkAllRead": "Отметить все как прочитанные",
   "desktopMenuHermesShowArchived": "Показать архивные чаты Hermes",
   "desktopHermesRoomInfoMenu": "Сведения о комнате…",
   "desktopHermesDisbandRoomMenu": "Расформировать комнату…",
