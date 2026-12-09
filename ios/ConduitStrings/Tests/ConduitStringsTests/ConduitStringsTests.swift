@@ -25,6 +25,7 @@ final class ConduitStringsTests: XCTestCase {
       "hermesScheduledRunsHidden", "hermesSchedulesSummary", "hermesRoomBotCount",
       "nativeChatPageSources", "thoughtForDuration", "toolCallUsed", "toolCallRunning",
       "markdownDetailsGroupPendingTitle", "markdownDetailsGroupCompleteTitle",
+      "thinkingElapsedMinutes", "thinkingElapsedSeconds",
     ]
     XCTAssertEqual(
       ConduitStrings.textAccessors.map(\.key),
