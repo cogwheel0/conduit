@@ -6,10 +6,21 @@ import 'package:conduit/shared/widgets/adaptive_toolbar_components.dart'
     show ConduitNativeToolbarMenuItem;
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 class _MockPageApi extends Mock implements NativeChatPageHostApi {}
+
+/// Stands for a prompt or an approval waiting in the composer.
+final _waiting = NotifierProvider<_Waiting, bool>(_Waiting.new);
+
+class _Waiting extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void arrive() => state = true;
+}
 
 void main() {
   setUpAll(
@@ -120,30 +131,70 @@ void main() {
   });
 
   test('an item runs as the top bar would, and a disabled one does not', () {
-    final linked = link();
-    linked.moreListed([item('Pin'), item('Delete', enabled: false)], null);
-    // The first menu listed is revision 1.
-    linked
-      ..runMoreItem(1, 1)
-      ..runMoreItem(0, 1)
-      ..runMoreItem(5, 1);
-    check(ran).deepEquals(['Pin']);
+    fakeAsync((async) {
+      final linked = link()..pageVisible(true);
+      linked.moreListed([item('Pin'), item('Delete', enabled: false)], null);
+      linked.update(chosen: true, facts: facts);
+      async.flushMicrotasks();
+      final revision = told().moreRevision;
+      linked
+        ..runMoreItem(1, revision)
+        ..runMoreItem(0, revision)
+        ..runMoreItem(5, revision);
+      check(ran).deepEquals(['Pin']);
+    });
   });
 
   test(
     'an item picked from a menu the bar has since replaced does not run',
     () {
-      final linked = link();
-      linked.moreListed([item('Pin'), item('Rename')], 'chat-ebb');
-      // Another chat opened while the page slid away: the same labels, its
-      // own actions.
-      linked.moreListed([item('Pin'), item('Rename')], 'chat-flood');
-      linked.runMoreItem(0, 1);
-      check(ran).isEmpty();
-      linked.runMoreItem(0, 2);
-      check(ran).deepEquals(['Pin']);
+      fakeAsync((async) {
+        final linked = link()..pageVisible(true);
+        linked.moreListed([item('Pin'), item('Rename')], 'chat-ebb');
+        linked.update(chosen: true, facts: facts);
+        async.flushMicrotasks();
+        final picked = told().moreRevision;
+        // Another chat opened while the page slid away: the same labels, its
+        // own actions.
+        linked.moreListed([item('Pin'), item('Rename')], 'chat-flood');
+        linked.update(chosen: true, facts: facts);
+        async.flushMicrotasks();
+        linked.runMoreItem(0, picked);
+        check(ran).isEmpty();
+        final current =
+            verify(() => api.update(captureAny())).captured.single
+                as PlatformNativeChatPageState;
+        linked.runMoreItem(0, current.moreRevision);
+        check(ran).deepEquals(['Pin']);
+      });
     },
   );
+
+  test('a bar that lists its menu more than once a build (a narrow phone at '
+      'a large text size) keeps one revision while the menu it ends with '
+      'stays the same, and a pick from it runs', () {
+    fakeAsync((async) {
+      final linked = link()..pageVisible(true);
+      void build() {
+        linked
+          ..moreListed([item('Pin'), item('Rename')], 'chat-ebb')
+          ..moreListed([item('Choose Model'), item('Pin')], 'chat-ebb')
+          ..update(chosen: true, facts: facts);
+      }
+
+      build();
+      async.flushMicrotasks();
+      final first = told();
+      check(first.moreItems.map((item) => item.label))
+          .deepEquals(['Choose Model', 'Pin']);
+
+      build();
+      async.flushMicrotasks();
+      verifyNever(() => api.update(any()));
+      linked.runMoreItem(1, first.moreRevision);
+      check(ran).deepEquals(['Pin']);
+    });
+  });
 
   test('not chosen, nothing is told; a later page takes over and the earlier '
       'one going leaves it be', () {
@@ -179,16 +230,19 @@ void main() {
       ),
     );
 
+    final semantics = tester.ensureSemantics();
     await tester.pumpWidget(page(false));
     focus.requestFocus();
     await tester.pump();
     check(focus.hasFocus).isTrue();
     final field = tester.state(find.byType(EditableText));
+    // A field's draft is its value to VoiceOver.
+    check(find.semantics.byValue('half a question').evaluate()).isNotEmpty();
 
     await tester.pumpWidget(page(true));
     check(focus.hasFocus).isFalse();
     check(find.byType(TextField).hitTestable().evaluate()).isEmpty();
-    check(find.bySemanticsLabel('half a question').evaluate()).isEmpty();
+    check(find.semantics.byValue('half a question').evaluate()).isEmpty();
     check(
       tester
           .widget<ColoredBox>(
@@ -205,5 +259,52 @@ void main() {
     await tester.pumpWidget(page(false));
     check(tester.state(find.byType(EditableText))).identicalTo(field);
     check(controller.text).equals('half a question');
+    check(find.semantics.byValue('half a question').evaluate()).isNotEmpty();
+    semantics.dispose();
+  });
+
+  testWidgets('a prompt that reaches the page after it is covered steps the '
+      'native page aside, although what the cover hides hears nothing', (
+    tester,
+  ) async {
+    final linked = link()..pageVisible(true);
+    linked.update(chosen: true, facts: facts);
+    await tester.pump();
+    check(linked.covered).isTrue();
+
+    var composerBuilds = 0;
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: NativeChatPageCover(
+            covered: linked.covered,
+            color: const Color(0xFF102030),
+            link: linked,
+            needsFlutter: (ref) => ref.watch(_waiting),
+            child: Consumer(
+              builder: (context, ref, _) {
+                ref.watch(_waiting);
+                composerBuilds++;
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    verifyNever(() => api.dismiss(any()));
+
+    container.read(_waiting.notifier).arrive();
+    await tester.pump();
+    verify(() => api.dismiss(true)).called(1);
+    check(
+      because: 'Riverpod pauses watches under a TickerMode that is off',
+      composerBuilds,
+    ).equals(1);
   });
 }

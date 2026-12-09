@@ -85,6 +85,8 @@ import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/librechat/models/librechat_tools.dart'
+    show LibreChatPendingAction;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show isLibreChatModel;
 
@@ -4515,6 +4517,80 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
+  /// The prompt or approval the composer shows over its field for the open
+  /// chat, by kind: a turn waits on it until it is answered.
+  _ComposerPrompts _watchComposerPrompts(WidgetRef watchRef) {
+    final isLoadingConversation = watchRef.watch(isLoadingConversationProvider);
+    final activeConversation = watchRef.watch(activeConversationProvider);
+    final activeConversationId = activeConversation?.id;
+    final pendingPromptIdentity = watchRef.watch(
+      chatMessagesProvider.select(
+        (messages) => findPendingOpenWebUiToolPrompt(messages)?.prompt.identity,
+      ),
+    );
+    final persistedPrompt =
+        pendingPromptIdentity != null &&
+            debugCanUsePersistedOpenWebUiPromptForTesting(
+              isLoadingConversation: isLoadingConversation,
+              ownerConversationId: activeConversationId,
+              activeConversationId: activeConversationId,
+            ) &&
+            conversationUsesOpenWebUiStorage(activeConversation) &&
+            !isTemporaryChat(activeConversation?.id)
+        ? findPendingOpenWebUiToolPrompt(watchRef.read(chatMessagesProvider))
+        : null;
+    final livePrompt = watchRef.watch(openWebUiLivePromptProvider);
+    final pendingDirectMcpMetadata = watchRef.watch(
+      chatMessagesProvider.select(findPendingDirectMcpComposerPrompt),
+    );
+    watchRef.watch(directMcpApprovalRevisionProvider);
+    final pendingLibreChatPrompt = watchRef.watch(
+      chatMessagesProvider.select(findPendingLibreChatComposerPrompt),
+    );
+    return (
+      persisted: persistedPrompt,
+      live:
+          livePrompt != null &&
+              livePrompt.conversationId == activeConversationId
+          ? livePrompt
+          : null,
+      hermes: watchRef.watch(
+        chatMessagesProvider.select(findPendingHermesComposerPrompt),
+      ),
+      directMcp: pendingDirectMcpMetadata == null
+          ? null
+          : findPendingDirectMcpComposerPrompt(
+              watchRef.read(chatMessagesProvider),
+              isLive: watchRef
+                  .read(directRunRegistryProvider)
+                  .hasLiveMcpApproval,
+            ),
+      libreChat: pendingLibreChatPrompt,
+      // Only a run live in this app can be answered.
+      libreChatAction: pendingLibreChatPrompt == null
+          ? null
+          : libreChatPendingActionFor(watchRef, pendingLibreChatPrompt.id),
+    );
+  }
+
+  /// Whether this page holds something the native chat page over it cannot
+  /// show: a prompt or approval the composer shows, or files or context in
+  /// its tray (from a share or an intent).
+  bool _nativePageNeedsFlutter(WidgetRef watchRef) {
+    if (watchRef.watch(attachedFilesProvider.select((f) => f.isNotEmpty)) ||
+        watchRef.watch(
+          contextAttachmentsProvider.select((a) => a.isNotEmpty),
+        )) {
+      return true;
+    }
+    final prompts = _watchComposerPrompts(watchRef);
+    return prompts.persisted != null ||
+        prompts.live != null ||
+        prompts.hermes != null ||
+        prompts.directMcp != null ||
+        prompts.libreChatAction != null;
+  }
+
   Widget _buildComposerSection(BuildContext context) {
     final hasAttachments =
         ref.watch(attachedFilesProvider.select((files) => files.isNotEmpty)) ||
@@ -4523,8 +4599,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             (attachments) => attachments.isNotEmpty,
           ),
         );
-    // Files in the tray, from a share or an intent, show only here.
-    if (hasAttachments) _nativePage?.flutterPageNeeded();
     return RepaintBoundary(
       child: MeasureSize(
         onChange: (size) {
@@ -4558,42 +4632,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     activeConversationProvider,
                   );
                   final activeConversationId = activeConversation?.id;
-                  final pendingPromptIdentity = composerRef.watch(
-                    chatMessagesProvider.select(
-                      (messages) =>
-                          findPendingOpenWebUiToolPrompt(messages)
-                              ?.prompt
-                              .identity,
-                    ),
-                  );
-                  final persistedPrompt =
-                      pendingPromptIdentity != null &&
-                          debugCanUsePersistedOpenWebUiPromptForTesting(
-                            isLoadingConversation: isLoadingConversation,
-                            ownerConversationId: activeConversationId,
-                            activeConversationId: activeConversationId,
-                          ) &&
-                          conversationUsesOpenWebUiStorage(
-                            activeConversation,
-                          ) &&
-                          !isTemporaryChat(activeConversation?.id)
-                      ? findPendingOpenWebUiToolPrompt(
-                          composerRef.read(chatMessagesProvider),
-                        )
-                      : null;
-                  final livePrompt = composerRef.watch(
-                    openWebUiLivePromptProvider,
-                  );
-                  final matchingLivePrompt =
-                      livePrompt != null &&
-                          livePrompt.conversationId == activeConversationId
-                      ? livePrompt
-                      : null;
-                  final pendingHermesPrompt = composerRef.watch(
-                    chatMessagesProvider.select(
-                      findPendingHermesComposerPrompt,
-                    ),
-                  );
+                  final prompts = _watchComposerPrompts(composerRef);
+                  final persistedPrompt = prompts.persisted;
+                  final matchingLivePrompt = prompts.live;
+                  final pendingHermesPrompt = prompts.hermes;
                   final hermesPlan = composerRef
                       .watch(hermesActiveTodoProvider)
                       .asData
@@ -4614,33 +4656,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                           ),
                         )
                       : (agents: 0, processes: 0);
-                  final pendingDirectMcpMetadata = composerRef.watch(
-                    chatMessagesProvider.select(
-                      findPendingDirectMcpComposerPrompt,
-                    ),
-                  );
-                  composerRef.watch(directMcpApprovalRevisionProvider);
-                  final pendingDirectMcpPrompt =
-                      pendingDirectMcpMetadata == null
-                      ? null
-                      : findPendingDirectMcpComposerPrompt(
-                          composerRef.read(chatMessagesProvider),
-                          isLive: composerRef
-                              .read(directRunRegistryProvider)
-                              .hasLiveMcpApproval,
-                        );
-                  final pendingLibreChatPrompt = composerRef.watch(
-                    chatMessagesProvider.select(
-                      findPendingLibreChatComposerPrompt,
-                    ),
-                  );
-                  // Only a run live in this app can be answered.
-                  final pendingLibreChatAction = pendingLibreChatPrompt == null
-                      ? null
-                      : libreChatPendingActionFor(
-                          composerRef,
-                          pendingLibreChatPrompt.id,
-                        );
+                  final pendingDirectMcpPrompt = prompts.directMcp;
+                  final pendingLibreChatPrompt = prompts.libreChat;
+                  final pendingLibreChatAction = prompts.libreChatAction;
                   final Widget? attachedOverlay;
                   if (persistedPrompt != null) {
                     attachedOverlay = OpenWebUiPromptOverlay(
@@ -4720,11 +4738,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     );
                   } else {
                     attachedOverlay = null;
-                  }
-                  // A prompt or an approval holds its turn until answered,
-                  // and only this page shows it.
-                  if (attachedOverlay != null) {
-                    _nativePage?.flutterPageNeeded();
                   }
                   if (isReadOnlySharedConversation(
                     activeConversation,
@@ -5066,6 +5079,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       page = NativeChatPageCover(
         covered: nativePage.covered,
         color: context.conduitTheme.surfaceBackground,
+        link: nativePage,
+        needsFlutter: _nativePageNeedsFlutter,
         child: page,
       );
     }
@@ -7112,3 +7127,13 @@ class _StripChatTitle extends StatelessWidget {
     );
   }
 }
+
+/// What the composer may show over its field, one kind each.
+typedef _ComposerPrompts = ({
+  OpenWebUiPendingToolPrompt? persisted,
+  OpenWebUiLivePromptState? live,
+  ChatMessage? hermes,
+  ChatMessage? directMcp,
+  ChatMessage? libreChat,
+  LibreChatPendingAction? libreChatAction,
+});

@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../platform/conduit_platform_apis.g.dart';
 import '../../../platform/native_chat_page.dart';
@@ -27,8 +28,13 @@ class NativeChatPageLink {
   final VoidCallback _onCoveredChanged;
   late final NativeChatPageHandOffs _handOffs;
 
-  /// The More menu's items as the top bar last listed them, and the chat
-  /// they were listed for.
+  /// The More menu as the top bar last listed it, and the chat it was
+  /// listed for. The bar may list it more than once a build (a narrow bar
+  /// tries a compact one); the last listing is the one it shows.
+  List<ConduitNativeToolbarMenuItem> _listed = const [];
+  String? _listedChatId;
+
+  /// The menu the page was last told, under [_moreRevision].
   List<ConduitNativeToolbarMenuItem> _more = const [];
   String? _moreChatId;
   int _moreRevision = 0;
@@ -45,13 +51,22 @@ class NativeChatPageLink {
 
   /// The top bar's More menu, as it lists it for the chat [chatId].
   void moreListed(List<ConduitNativeToolbarMenuItem> items, String? chatId) {
+    _listed = items;
+    _listedChatId = chatId;
+  }
+
+  /// Takes the bar's last listing as the menu the page is told. The
+  /// revision changes only when its items or its chat do.
+  void _settleMore() {
     final same =
-        chatId == _moreChatId &&
-        items.length == _more.length &&
-        [for (var i = 0; i < items.length; i++) _sameItem(items[i], _more[i])]
-            .every((same) => same);
-    _more = items;
-    _moreChatId = chatId;
+        _listedChatId == _moreChatId &&
+        _listed.length == _more.length &&
+        [
+          for (var i = 0; i < _listed.length; i++)
+            _sameItem(_listed[i], _more[i]),
+        ].every((same) => same);
+    _more = _listed;
+    _moreChatId = _listedChatId;
     if (!same) _moreRevision++;
   }
 
@@ -81,6 +96,7 @@ class NativeChatPageLink {
     if (!_owns) return;
     _page.choose(chosen);
     if (!chosen || facts == null) return;
+    _settleMore();
     _page.show(
       PlatformNativeChatPageState(
         chatId: facts.chatId,
@@ -160,20 +176,36 @@ final class NativeChatFacts {
 /// [covered], with everything kept but not drawn, not focusable, unheard by
 /// VoiceOver and with its tickers off. The tree is the same either way, so
 /// nothing in it is rebuilt from scratch when the native page comes or goes.
-class NativeChatPageCover extends StatelessWidget {
+///
+/// Riverpod pauses the watches of everything under a ticker that is off, so
+/// nothing the cover hides hears a prompt arrive. While covered, the cover
+/// itself, above its ticker, asks [needsFlutter] whether Flutter's page
+/// holds something only it can show, and if so tells [link].
+class NativeChatPageCover extends ConsumerWidget {
   const NativeChatPageCover({
     super.key,
     required this.covered,
     required this.color,
     required this.child,
+    this.link,
+    this.needsFlutter,
   });
 
   final bool covered;
   final Color color;
   final Widget child;
+  final NativeChatPageLink? link;
+  final bool Function(WidgetRef ref)? needsFlutter;
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (covered && (needsFlutter?.call(ref) ?? false)) {
+      link?.flutterPageNeeded();
+    }
+    return _cover();
+  }
+
+  Widget _cover() => ColoredBox(
     color: covered ? color : const Color(0x00000000),
     child: ExcludeFocus(
       excluding: covered,

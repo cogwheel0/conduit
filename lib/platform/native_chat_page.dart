@@ -100,8 +100,11 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   bool _aside = false;
   PlatformNativeChatPageState? _state;
 
-  /// What iOS was last told: shown or updated with it.
+  /// What iOS has the page show: shown with it, or an update it answered.
   PlatformNativeChatPageState? _told;
+
+  /// An update on its way to iOS, not answered yet.
+  PlatformNativeChatPageState? _sending;
 
   _Phase _phase = _Phase.idle;
 
@@ -141,8 +144,14 @@ class NativeChatPage implements NativeChatPageFlutterApi {
 
   /// What the page shows of the open chat, as Flutter's chat page works it
   /// out each time it builds.
+  ///
+  /// The same state again still syncs while iOS lacks it: an update that
+  /// failed is sent again the next time the chat page builds.
   void show(PlatformNativeChatPageState state) {
-    if (state == _state) return;
+    if (state == _state &&
+        (_phase != _Phase.showing || state == _told || state == _sending)) {
+      return;
+    }
     _state = state;
     _scheduleSync();
   }
@@ -219,17 +228,24 @@ class NativeChatPage implements NativeChatPageFlutterApi {
       case _Phase.showing:
         if (!_wanted) {
           _leave(stepAside: false);
-        } else if (state != _told) {
-          _told = state;
-          unawaited(
-            api.update(state!).catchError((Object error, StackTrace stack) {
-              _logFailure('update', error, stack);
-            }),
-          );
+        } else if (state != _told && state != _sending) {
+          unawaited(_update(state!));
         }
       case _Phase.presenting || _Phase.leaving:
         // Settles once iOS answers; then this runs again.
         break;
+    }
+  }
+
+  Future<void> _update(PlatformNativeChatPageState state) async {
+    _sending = state;
+    try {
+      await api.update(state);
+      if (identical(_sending, state)) _told = state;
+    } on Object catch (error, stackTrace) {
+      _logFailure('update', error, stackTrace);
+    } finally {
+      if (identical(_sending, state)) _sending = null;
     }
   }
 
@@ -280,6 +296,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   void gone() {
     _phase = _Phase.idle;
     _told = null;
+    _sending = null;
     covering.value = false;
     final more = _pendingMore;
     _pendingMore = null;

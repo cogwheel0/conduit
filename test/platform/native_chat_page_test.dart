@@ -176,6 +176,31 @@ void main() {
       });
     });
 
+    test('an update that failed is sent again when Flutter\'s page next '
+        'tells the same state, and only until one arrives', () {
+      fakeAsync((async) {
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+
+        final tideTables = _state(chatId: 'chat-ebb', title: 'Tide tables');
+        when(() => api.update(any()))
+            .thenAnswer((_) async => throw Exception('channel closed'));
+        page.show(tideTables);
+        async.flushMicrotasks();
+        verify(() => api.update(tideTables)).called(1);
+
+        // The chat page builds again with the same state.
+        when(() => api.update(any())).thenAnswer((_) async {});
+        page.show(tideTables);
+        async.flushMicrotasks();
+        verify(() => api.update(tideTables)).called(1);
+
+        page.show(tideTables);
+        async.flushMicrotasks();
+        verifyNever(() => api.update(any()));
+      });
+    });
+
     test('a page iOS cannot show leaves Flutter\'s page uncovered, and is '
         'asked for again on the next change', () {
       fakeAsync((async) {
