@@ -13188,6 +13188,33 @@ pub struct AnswerText {
     pub text: Option<String>,
 }
 
+/// Params for `messages.copyText`: what a page copies or shares as one
+/// thing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageCopyRef {
+    pub chat_id: String,
+    /// One message, or a grouped response's answers in the order they are
+    /// drawn.
+    pub message_ids: Vec<String>,
+    /// The version shown in place of the one answer `messageIds` names: an
+    /// index into its `ChatMessageDto.versions` as `chats.get` lists them
+    /// (a saved version may carry the answer's own id). Null for the answer
+    /// itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
+}
+
+/// Reply to `messages.copyText`: the text Copy and Share give, read from the
+/// transcript `chats.get` answers with. A question's words as typed; an
+/// answer's, or a grouped response's joined, cleaned for the clipboard (no
+/// reasoning or tool calls, entities decoded). Empty when nothing is left.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageCopyText {
+    pub text: String,
+}
+
 /// Params for `messages.addPair`: Generate Message Pair, Open WebUI's
 /// ⌘⇧↩. `text` becomes a message after the one shown last, with an empty
 /// answer to it from `model`, and no model is asked; the answer is then
@@ -21328,6 +21355,18 @@ pub mod methods {
         type Result = super::AnswerText;
     }
 
+    /// The text Copy and Share give for a message or a grouped response.
+    ///
+    /// `messages.copyText`: MessageCopyRef -> MessageCopyText.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct MessagesCopyText;
+
+    impl RpcMethod for MessagesCopyText {
+        const NAME: &'static str = "messages.copyText";
+        type Params = super::MessageCopyRef;
+        type Result = super::MessageCopyText;
+    }
+
     /// Saves an edited answer in place, or as another version of it.
     ///
     /// `messages.editAnswer`: EditAnswer -> ChatResult.
@@ -26421,6 +26460,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("AnswerText"),
     },
     MethodSpec {
+        name: "messages.copyText",
+        params: Some("MessageCopyRef"),
+        result: Some("MessageCopyText"),
+    },
+    MethodSpec {
         name: "messages.editAnswer",
         params: Some("EditAnswer"),
         result: Some("ChatResult"),
@@ -29694,6 +29738,8 @@ pub mod conformance {
         "MergeStarted",
         "MergeTurn",
         "MessageBlockDto",
+        "MessageCopyRef",
+        "MessageCopyText",
         "MessagePairAdded",
         "MessageStatusDto",
         "MessagesDeleted",
@@ -30523,6 +30569,8 @@ pub mod conformance {
             "MergeStarted" => roundtrip::<super::MergeStarted>(json),
             "MergeTurn" => roundtrip::<super::MergeTurn>(json),
             "MessageBlockDto" => roundtrip::<super::MessageBlockDto>(json),
+            "MessageCopyRef" => roundtrip::<super::MessageCopyRef>(json),
+            "MessageCopyText" => roundtrip::<super::MessageCopyText>(json),
             "MessagePairAdded" => roundtrip::<super::MessagePairAdded>(json),
             "MessageStatusDto" => roundtrip::<super::MessageStatusDto>(json),
             "MessagesDeleted" => roundtrip::<super::MessagesDeleted>(json),

@@ -3,6 +3,9 @@
 /// `test/fixtures/transcript/` hold each rule.
 library;
 
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show ConduitMarkdownPreprocessor;
+
 import '../../terminal/models/terminal_agent_model.dart'
     show isTerminalAgentModelId;
 
@@ -24,6 +27,31 @@ bool assistantAllowsRegenerate({
   required bool terminalAgentChat,
   required String? answerModel,
 }) => !terminalAgentChat && !isTerminalAgentModelId(answerModel);
+
+/// A grouped response's rows as one answer, in order: each row's text
+/// trimmed, empty rows left out, a blank line between.
+String joinGroupedResponseText(Iterable<String?> rowTexts) {
+  final parts = <String>[];
+  for (final text in rowTexts) {
+    final trimmed = text?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) parts.add(trimmed);
+  }
+  return parts.join('\n\n');
+}
+
+/// What Copy and Share give for a message drawn as [rowTexts]: one row's
+/// text as it is, or a grouped response's rows joined as
+/// [joinGroupedResponseText] joins them, then cleaned for the clipboard (no
+/// reasoning or tool calls, entities decoded). A [question] is stored as
+/// typed, never escaped for display, so it is not cleaned.
+String messageCopyText(List<String?> rowTexts, {bool question = false}) {
+  final text = rowTexts.length == 1
+      ? rowTexts.single ?? ''
+      : joinGroupedResponseText(rowTexts);
+  return question
+      ? text
+      : ConduitMarkdownPreprocessor.sanitizeForClipboard(text);
+}
 
 /// An action in a question's long-press menu.
 enum UserMessageAction {

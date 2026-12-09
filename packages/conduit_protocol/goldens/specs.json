@@ -777,6 +777,11 @@
       "result": "AnswerText"
     },
     {
+      "name": "messages.copyText",
+      "params": "MessageCopyRef",
+      "result": "MessageCopyText"
+    },
+    {
       "name": "messages.editAnswer",
       "params": "EditAnswer",
       "result": "ChatResult"

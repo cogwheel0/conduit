@@ -9936,6 +9936,29 @@ const Map<String, String> protocolGoldens = <String, String>{
   "text": null
 }''',
 
+  'messageCopyRef': r'''
+{
+  "chatId": "chat-9a2e4d1b",
+  "messageIds": [
+    "msg-a1",
+    "msg-a2"
+  ]
+}''',
+
+  'messageCopyRefVersion': r'''
+{
+  "chatId": "chat-9a2e4d1b",
+  "messageIds": [
+    "msg-a1"
+  ],
+  "version": 0
+}''',
+
+  'messageCopyText': r'''
+{
+  "text": "Measure the pond first, then buy a 3 m liner."
+}''',
+
   'editAnswer': r'''
 {
   "chatId": "chat-9a2e4d1b",
