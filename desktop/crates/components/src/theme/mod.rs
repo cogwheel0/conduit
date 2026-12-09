@@ -953,6 +953,9 @@ pub fn install(theme: ConduitTheme, cx: &mut App) {
 ///   secondary tone;
 /// - tables in a 0.5 frame with radius 10, cells 7 × 12 at 13, the header
 ///   row on the card tone in semibold, no column lines.
+/// Between an answer's paragraphs, lists and other blocks (SPEC: 10).
+pub const PARAGRAPH_GAP: f32 = 10.;
+
 fn install_text_defaults(theme: &ConduitTheme, cx: &mut App) {
     use gpui_kit::{HighlightStyle, StyleRefinement, Styled as _};
     let kit = Theme::global(cx).clone();
@@ -1004,6 +1007,9 @@ fn install_text_defaults(theme: &ConduitTheme, cx: &mut App) {
         .with_selection(kit.selection)
         .with_code_background(kit.muted)
         .with_border(kit.border)
+        // SPEC: 10 between blocks (Kit's gap is in rems of the window's
+        // 16 pt rem).
+        .with_paragraph_gap(gpui_kit::rems(PARAGRAPH_GAP / 16.))
         .with_heading(move |_| {
             StyleRefinement::default()
                 .text_size(px(heading_size))

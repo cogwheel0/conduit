@@ -4720,6 +4720,10 @@ impl Render for ChatPane {
         }
         let mut call_strip = (place == ComposerPlace::CallStrip)
             .then(|| crate::views::chat::call::strip(&self.stores.call, cx));
+        let room_probe = self
+            .chat
+            .as_ref()
+            .map(|c| composer_room_probe(&c.transcript, cx));
         let body: AnyElement = match &self.chat {
             // The phone's new chat: the greeting in the middle of the page,
             // the composer at the bottom where every chat has it.
@@ -4782,31 +4786,45 @@ impl Render for ChatPane {
                 } else {
                     self.handed_over(chat.transcript.clone().into_any_element(), &t, window, cx)
                 })
-                .child(div().track_focus(&self.dock_focus).child(composer_dock(
-                    toasts,
-                    docked,
-                    if let (ComposerPlace::HermesNotice, Some(hermes)) = (place, hermes.as_ref()) {
-                        self.hermes_read_only_notice(hermes, &t, cx)
-                    } else if let (ComposerPlace::SharedLinkNotice, Some(shared)) =
-                        (place, shared_link.as_ref())
-                    {
-                        self.shared_link_notice(shared, &t, cx)
-                    } else if place == ComposerPlace::ReadOnlyNotice {
-                        conduit_components::views::composer::composer_notice(
-                            "read-only-notice",
-                            IconName::Lock,
-                            l10n.read_only_shared_chat(),
-                            None,
-                            &t,
-                        )
-                        .into_any_element()
-                    } else {
-                        call_strip
-                            .take()
-                            .unwrap_or_else(|| self.composer.clone().into_any_element())
-                    },
-                    column,
-                )))
+                // SPEC: the composer floats 16 over the pane's bottom and the
+                // transcript runs (and fades) under it: its height, with
+                // whatever docks on it, is the transcript's bottom inset.
+                .child(
+                    div()
+                        .track_focus(&self.dock_focus)
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .children(room_probe)
+                        .child(composer_dock(
+                            toasts,
+                            docked,
+                            if let (ComposerPlace::HermesNotice, Some(hermes)) =
+                                (place, hermes.as_ref())
+                            {
+                                self.hermes_read_only_notice(hermes, &t, cx)
+                            } else if let (ComposerPlace::SharedLinkNotice, Some(shared)) =
+                                (place, shared_link.as_ref())
+                            {
+                                self.shared_link_notice(shared, &t, cx)
+                            } else if place == ComposerPlace::ReadOnlyNotice {
+                                conduit_components::views::composer::composer_notice(
+                                    "read-only-notice",
+                                    IconName::Lock,
+                                    l10n.read_only_shared_chat(),
+                                    None,
+                                    &t,
+                                )
+                                .into_any_element()
+                            } else {
+                                call_strip
+                                    .take()
+                                    .unwrap_or_else(|| self.composer.clone().into_any_element())
+                            },
+                            column,
+                        )),
+                )
                 .into_any_element(),
         };
         let find_bar = match &self.chat {
@@ -5063,6 +5081,29 @@ struct Waiting {
 
 /// The composer's place at the bottom of the chat column, with toasts and
 /// a card (an approval) docked above it.
+/// Measures the floating composer (and what docks on it) as laid out and
+/// gives its height to the transcript, which keeps its end that far up;
+/// a change redraws the transcript in the next frame.
+fn composer_room_probe(transcript: &gpui_kit::Entity<Transcript>, cx: &App) -> AnyElement {
+    let room = transcript.read(cx).composer_room();
+    let transcript = transcript.downgrade();
+    gpui_kit::canvas(
+        move |bounds, _, cx| {
+            let height = f32::from(bounds.size.height);
+            if (room.get() - height).abs() > 0.5 {
+                room.set(height);
+                let _ = transcript.update(cx, |_, cx| cx.notify());
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
 /// How far above the middle of the empty chat its words sit (its optical
 /// centre, as `v3-new-chat-light` places them).
 const EMPTY_LIFT: f32 = 24.;

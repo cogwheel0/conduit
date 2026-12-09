@@ -164,6 +164,10 @@ pub struct Transcript {
     /// The view is well above the chat's end, not following it: the
     /// scroll-to-bottom button shows.
     away_from_end: bool,
+    /// How much of the view's bottom the composer floating over it takes
+    /// (its height and the margin under it; 0 where nothing floats, as in
+    /// Quick Ask). The chat pane writes it as the composer is laid out.
+    composer_room: std::rc::Rc<std::cell::Cell<f32>>,
     /// Easing toward the end (see the module doc), with its last frame.
     chase: Option<(Chase, std::time::Instant)>,
     /// The end moved since the list last laid out: its new place is known
@@ -258,6 +262,9 @@ const TOP_FADE: f32 = 20.;
 /// button shows, and where it sits over the transcript's bottom edge.
 const SCROLL_BUTTON_AFTER: f32 = 120.;
 const SCROLL_BUTTON_INSET: f32 = 12.;
+/// How far the fade reaches above a floating composer (SPEC: 96 from the
+/// window's bottom, over a 44 composer 16 up).
+const COMPOSER_FADE: f32 = 36.;
 /// How long a pointer rests on a citation before its preview opens, and how
 /// long a preview opened that way stays once the pointer has left.
 const CITATION_HOVER_MS: u64 = 450;
@@ -432,6 +439,7 @@ impl Transcript {
             bounds: Default::default(),
             at_top: false,
             away_from_end: false,
+            composer_room: Default::default(),
             chase: None,
             chase_fresh: false,
             chase_quiet: 0,
@@ -538,6 +546,18 @@ impl Transcript {
             self.leaving_row_popover = Some(p);
             cx.notify();
         }
+    }
+
+    /// Where the chat pane writes the room the composer floating over the
+    /// transcript's bottom takes ([`Self::composer_room`]).
+    pub fn composer_room(&self) -> std::rc::Rc<std::cell::Cell<f32>> {
+        self.composer_room.clone()
+    }
+
+    /// Below the last row: the room under a chat's end, so it clears the
+    /// fade, plus the composer floating there.
+    fn bottom_inset(&self) -> f32 {
+        BOTTOM_INSET + self.composer_room.get()
     }
 
     /// Leaves the edge fades to the window (see `painted_fades`).
@@ -918,13 +938,13 @@ impl Transcript {
             &self.newest,
             NewestAnswer::Done { key, suggestions: true } if *key == pin.key
         );
-        let room = viewport - px(TOP_INSET + BOTTOM_INSET);
+        let room = viewport - px(TOP_INSET + self.bottom_inset());
         let crowds = if suggestions > px(0.) {
             suggestions > room / 2.
         } else {
             coming
         };
-        crowds.then(|| (answer + px(TOP_INSET + BOTTOM_INSET) - viewport).max(px(0.)))
+        crowds.then(|| (answer + px(TOP_INSET + self.bottom_inset()) - viewport).max(px(0.)))
     }
 
     /// Where the eased follow stops short of the list's end: the scroll
@@ -1033,7 +1053,8 @@ impl Transcript {
         // below them (the end stays clear of the fade over the composer),
         // the viewport.
         let mut end =
-            (f32::from(self.list.max_offset_for_scrollbar().y) + TOP_INSET + BOTTOM_INSET).max(0.);
+            (f32::from(self.list.max_offset_for_scrollbar().y) + TOP_INSET + self.bottom_inset())
+                .max(0.);
         // A pinned tall answer's own end, when that comes first.
         let stop = self.chase_stop(cx).filter(|(at, ..)| *at < end);
         if let Some((at, ..)) = stop {
@@ -1119,7 +1140,7 @@ impl Transcript {
         Some(
             div()
                 .absolute()
-                .bottom(px(SCROLL_BUTTON_INSET))
+                .bottom(px(SCROLL_BUTTON_INSET + self.composer_room.get()))
                 .left_0()
                 .right_0()
                 .flex()
@@ -1865,7 +1886,7 @@ impl Transcript {
                 .map_or(0., |b| f32::from(b.size.height));
             self.list.scroll_to(gpui_kit::ListOffset {
                 item_ix: target,
-                offset_in_item: px((height - viewport + BOTTOM_INSET).max(0.)),
+                offset_in_item: px((height - viewport + self.bottom_inset()).max(0.)),
             });
         } else {
             // Its start at the top.
@@ -2030,7 +2051,7 @@ impl Render for Transcript {
                 )
                 .size_full()
                 .pt(px(TOP_INSET))
-                .pb(px(BOTTOM_INSET)),
+                .pb(px(self.bottom_inset())),
             )
             // Earlier messages slide under the toolbar through a fade.
             .when(self.painted_fades, |d| {
@@ -2052,22 +2073,29 @@ impl Render for Transcript {
                 )
                 // ...and later ones under the composer the same way, so the
                 // column's two edges match.
-                .child(
+                // Under a floating composer the fade covers it and SPEC's
+                // 36 above it, solid for its lower 40 % (the composer's
+                // glass then reads over the page, not over text).
+                .child({
+                    let (height, solid) = match self.composer_room.get() {
+                        room if room > 0. => (room + COMPOSER_FADE, 0.4),
+                        _ => (TOP_FADE, 0.),
+                    };
                     div()
                         .absolute()
                         .bottom_0()
                         .left_0()
                         .right_0()
-                        .h(px(TOP_FADE))
+                        .h(px(height))
                         .bg(gpui_kit::linear_gradient(
                             0.,
-                            gpui_kit::linear_color_stop(content, 0.),
+                            gpui_kit::linear_color_stop(content, solid),
                             gpui_kit::linear_color_stop(
                                 conduit_components::theme::with_alpha(content, 0.),
                                 1.,
                             ),
-                        )),
-                )
+                        ))
+                })
             })
             .child(
                 // After the list's layout (an earlier child): the newest
@@ -2561,6 +2589,32 @@ mod tests {
             f32::from(code.size.height) < 13. * 1.45 * 2.,
             "the line wrapped: {:?} tall",
             code.size.height
+        );
+    }
+
+    /// A composer floating over the transcript's bottom: the chat's end
+    /// sits above it (and above the room a chat's end keeps for the fade).
+    #[gpui_kit::test]
+    fn the_chats_end_clears_a_composer_floating_over_it(cx: &mut TestAppContext) {
+        let mut messages = vec![];
+        for i in 0..6 {
+            messages.push(message(&format!("u{i}"), "user", "Which glaze?"));
+            messages.push(answer(&format!("a{i}"), 3, &[]));
+        }
+        let (_, transcript, cx, _) = open_with(messages, cx);
+        transcript.update(cx, |t, _| t.composer_room().set(60.));
+        draw(&transcript, cx);
+        transcript.update(cx, |t, cx| t.scroll_to_end(cx));
+        for _ in 0..20 {
+            frame(&transcript, 16, cx);
+        }
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        let last = list.item_count() - 1;
+        let (_, end) = painted(&list, last).expect("the last row is on screen");
+        let top = f32::from(list.viewport_bounds().top());
+        assert!(
+            end <= top + VIEWPORT - 60. - BOTTOM_INSET + 0.5,
+            "the last row ends at {end}, under the composer"
         );
     }
 
@@ -3378,14 +3432,22 @@ mod tests {
         let (store, transcript, cx, daemon) =
             open_with(vec![question.clone(), message("a1", "assistant", "")], cx);
         let list = transcript.read_with(cx, |t, _| t.list_state().clone());
-        // Five paragraphs: since the redesign an answer has no header over
-        // it, and four no longer outgrow the view.
-        finish_in_quick_ask(&store, &transcript, &daemon, &question, 5, cx);
+        // Since the redesign (no header over an answer, SPEC's 10 pt
+        // paragraph gap) paragraphs come 32.5 apart and no count of them
+        // lands in the 18 pt band Quick Ask's 187 allows: five paragraphs
+        // in a view 180 tall.
+        const VIEW: f32 = 180.;
+        frames_in(&transcript, VIEW, cx);
+        stream(&store, 5, cx);
+        frames_in(&transcript, VIEW, cx);
+        complete_turn(&store, &daemon, &question, 5, cx);
+        frames_in(&transcript, VIEW, cx);
+        frames_in(&transcript, VIEW, cx);
         let top = f32::from(list.viewport_bounds().top());
         let (start, _) = painted(&list, 1).expect("the answer is on screen");
         let answer = answer_end(&transcript, &list, 1, cx) - start;
         assert!(
-            answer > QUICK_ASK_VIEWPORT,
+            answer > VIEW,
             "the answer is shorter than the view: {answer}"
         );
         assert!(
