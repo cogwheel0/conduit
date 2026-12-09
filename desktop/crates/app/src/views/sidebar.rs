@@ -1491,13 +1491,16 @@ impl SidebarView {
         let mut places = super::sidebar_model::tree_places(&rows);
         // The channels under the Channels row hang off it as a folder's
         // chats hang off the folder.
-        if let Some(at) = rows
-            .iter()
-            .position(|r| matches!(r, SidebarItem::Top { row: TopRow::Channels, .. }))
-        {
-            let channel = |r: &SidebarItem| {
-                matches!(r, SidebarItem::AreaRow(row) if row.item.area() == Area::Channels)
-            };
+        if let Some(at) = rows.iter().position(|r| {
+            matches!(
+                r,
+                SidebarItem::Top {
+                    row: TopRow::Channels,
+                    ..
+                }
+            )
+        }) {
+            let channel = |r: &SidebarItem| matches!(r, SidebarItem::AreaRow(row) if row.item.area() == Area::Channels);
             let run: Vec<usize> = (at + 1..rows.len())
                 .take_while(|&i| {
                     channel(&rows[i])
@@ -2363,8 +2366,8 @@ impl SidebarView {
             emphasized: false,
         };
         let state = self.row_state(&key, &id);
-        let add = (row == TopRow::Channels && self.stores.areas.read(cx).channels_can_create)
-            .then(|| {
+        let add = (row == TopRow::Channels && self.stores.areas.read(cx).channels_can_create).then(
+            || {
                 div()
                     .flex_none()
                     .when(!state.hovered && !state.selected, |d| d.invisible())
@@ -2380,7 +2383,8 @@ impl SidebarView {
                                 );
                             })),
                     )
-            });
+            },
+        );
         let chevron = expanded.map(|e| {
             icon(
                 if e {
@@ -2428,7 +2432,12 @@ impl SidebarView {
         let chats = area == Area::Chats;
         let more = chats.then(|| self.chats_menu_button(true, cx));
         let id = area.id();
-        let turn = heading_turn(&ElementId::Name(format!("turn-{id}").into()), expanded, window, cx);
+        let turn = heading_turn(
+            &ElementId::Name(format!("turn-{id}").into()),
+            expanded,
+            window,
+            cx,
+        );
         heading_row(
             id,
             &label,
@@ -2512,7 +2521,12 @@ impl SidebarView {
                 }))
         });
         let id = group.id();
-        let turn = heading_turn(&ElementId::Name(format!("turn-{id}").into()), expanded, window, cx);
+        let turn = heading_turn(
+            &ElementId::Name(format!("turn-{id}").into()),
+            expanded,
+            window,
+            cx,
+        );
         heading_row(
             id,
             &label,
@@ -2844,6 +2858,7 @@ impl SidebarView {
     /// A heading of Hermes's list: each opens and closes; Bots, Rooms and
     /// Archived show their counts, as the phone's; Rooms carries New Room
     /// ("+"); Conversations carries the filter menu.
+    #[allow(clippy::too_many_arguments)]
     fn hermes_group(
         &mut self,
         group: HermesGroup,
@@ -2895,7 +2910,12 @@ impl SidebarView {
         });
         let id = format!("hermes-{}", group.key().trim_start_matches("hermes."));
         let row = KeyRow::HermesGroup(group);
-        let turn = heading_turn(&ElementId::Name(format!("turn-{id}").into()), expanded, window, cx);
+        let turn = heading_turn(
+            &ElementId::Name(format!("turn-{id}").into()),
+            expanded,
+            window,
+            cx,
+        );
         let header = heading_row(
             &id,
             &label,
@@ -3970,9 +3990,6 @@ impl SidebarView {
             .into_any_element()
     }
 
-    /// The rows above the search field, one outline group ahead of the
-    /// list's: drawn as the list's item rows, selected as they are (the
-    /// pane open, or the keyboard's row while the list has focus).
     // The keyboard.
 
     /// Whether the keyboard is in the source list (its destination rows
@@ -9594,10 +9611,7 @@ mod selection_tests {
         vcx.run_until_parked();
         view.update(vcx, |s, cx| s.rebuild_if_needed(cx));
         view.read_with(vcx, |s, cx| {
-            assert_eq!(
-                s.top(cx),
-                [TopRow::Notes, TopRow::Calendar]
-            );
+            assert_eq!(s.top(cx), [TopRow::Notes, TopRow::Calendar]);
         });
         // The pane open selects its row.
         stores
@@ -9736,7 +9750,9 @@ mod selection_tests {
         view.update_in(vcx, |s, window, cx| s.go_to_area(Area::Chats, window, cx));
         vcx.run_until_parked();
         assert!(owner(vcx).0, "Go to the list's section left focus above it");
-        view.update_in(vcx, |s, window, cx| s.go_to_top(TopRow::Calendar, window, cx));
+        view.update_in(vcx, |s, window, cx| {
+            s.go_to_top(TopRow::Calendar, window, cx)
+        });
         vcx.run_until_parked();
         assert_eq!(owner(vcx), (true, Some(KeyRow::Top(TopRow::Calendar))));
     }
@@ -9895,7 +9911,9 @@ mod selection_tests {
         unlist(vcx);
         stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
         open("p6", vcx);
-        view.update(vcx, |s, _| s.cursor = Some(KeyRow::Group(ListGroup::Folders)));
+        view.update(vcx, |s, _| {
+            s.cursor = Some(KeyRow::Group(ListGroup::Folders))
+        });
         listed(vcx);
         assert!(shows_all(vcx));
         view.read_with(vcx, |s, _| {

@@ -3287,13 +3287,7 @@ mod tests {
         // No switcher (one history): every area, as before.
         assert_eq!(
             side(None),
-            [
-                "<Pinned>",
-                "c1",
-                "[hermes]",
-                "[Conversations]",
-                "Loading"
-            ]
+            ["<Pinned>", "c1", "[hermes]", "[Conversations]", "Loading"]
         );
     }
 

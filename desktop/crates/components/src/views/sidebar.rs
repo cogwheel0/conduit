@@ -21,7 +21,7 @@ use crate::theme::{ActiveConduitTheme, ConduitTheme, drop_shadow, shadow_tone, w
 use crate::views::focus::{
     ControlExt as _, Ring, SelectionExt as _, hints, pressed_fill, ring_overlay,
 };
-use crate::views::kit::{ClickHandler, IconButton, on_click_or_noop};
+use crate::views::kit::{ClickHandler, IconButton, SelectHandler, on_click_or_noop};
 use crate::views::model::{Account, ChatRow, FolderRow, SidebarModel, SyncState};
 use crate::views::primitives::{
     GlassButton, TREE_INDENT, TreePlace, check_box, heading_face, heading_turn, tree_guides,
@@ -130,7 +130,11 @@ pub const GROUP_GAP: f32 = 8.;
 
 /// A folder's glyph at the theme's density (SPEC 16, Comfortable 20).
 pub fn folder_glyph(t: &ConduitTheme) -> f32 {
-    if t.metrics.row_height > 32. { 20. } else { FOLDER_GLYPH }
+    if t.metrics.row_height > 32. {
+        20.
+    } else {
+        FOLDER_GLYPH
+    }
 }
 
 /// `title` split before a trailing count such as " (2)", which the row
@@ -1110,10 +1114,17 @@ impl RenderOnce for SidebarFrame {
             )
             .on_click(on_click_or_noop(self.on_account))
             .keyboard_control(Ring::Outset(monogram_size / 2.), window, cx);
-        let search_button = GlassButton::new("sidebar-search-button", IconName::Search, st.search_chats.clone())
-            .shortcut(keys.find.clone())
-            .toggled(self.search_open)
-            .on_click(self.on_search.unwrap_or_else(|| std::rc::Rc::new(|_, _, _| {})));
+        let search_button = GlassButton::new(
+            "sidebar-search-button",
+            IconName::Search,
+            st.search_chats.clone(),
+        )
+        .shortcut(keys.find.clone())
+        .toggled(self.search_open)
+        .on_click(
+            self.on_search
+                .unwrap_or_else(|| std::rc::Rc::new(|_, _, _| {})),
+        );
         let chrome = chrome::active(cx).cloned();
         let corners = chrome
             .as_ref()
@@ -1179,29 +1190,25 @@ impl RenderOnce for SidebarFrame {
             .flex_none()
             .when_some(self.head_focus.as_ref(), |d, h| d.track_focus(h))
             .child(header);
-        let search = self
-            .search
-            .filter(|_| self.search_open)
-            .map(|field| {
-                div()
-                    .flex_none()
-                    .px(px(12.))
-                    .pb(px(8.))
-                    .child(
-                        search_pill(
-                            Some(field),
-                            self.search_focused,
-                            &t,
-                            &st,
-                            self.on_clear_search,
-                        )
-                        .id("sidebar-search"),
-                    )
-            });
+        let search = self.search.filter(|_| self.search_open).map(|field| {
+            div().flex_none().px(px(12.)).pb(px(8.)).child(
+                search_pill(
+                    Some(field),
+                    self.search_focused,
+                    &t,
+                    &st,
+                    self.on_clear_search,
+                )
+                .id("sidebar-search"),
+            )
+        });
         let compose_size = m.glass_button;
         let compose = GlassButton::new("sidebar-compose", IconName::SquarePen, st.new_chat.clone())
             .shortcut(keys.new_chat.clone())
-            .on_click(self.on_compose.unwrap_or_else(|| std::rc::Rc::new(|_, _, _| {})));
+            .on_click(
+                self.on_compose
+                    .unwrap_or_else(|| std::rc::Rc::new(|_, _, _| {})),
+            );
         // The sync caption: while syncing, or when the last sync failed.
         let caption = (!matches!(self.sync, SyncState::Synced { .. })).then(|| {
             let label = match &self.sync {
@@ -1302,7 +1309,7 @@ pub struct BackendSwitcher {
     label: SharedString,
     slots: Vec<BackendSlot>,
     selected: usize,
-    on_select: Option<std::rc::Rc<dyn Fn(usize, &mut Window, &mut App)>>,
+    on_select: Option<SelectHandler>,
 }
 
 impl BackendSwitcher {
@@ -1320,7 +1327,7 @@ impl BackendSwitcher {
             on_select: None,
         }
     }
-    pub fn on_select(mut self, f: std::rc::Rc<dyn Fn(usize, &mut Window, &mut App)>) -> Self {
+    pub fn on_select(mut self, f: SelectHandler) -> Self {
         self.on_select = Some(f);
         self
     }
@@ -1340,9 +1347,14 @@ impl RenderOnce for BackendSwitcher {
         let count = self.slots.len();
         let slots = self.slots.into_iter().enumerate().map(|(ix, slot)| {
             let on = ix == self.selected;
-            let letters_size = if slot.letters.chars().count() > 1 { 7. } else { 9. };
+            let letters_size = if slot.letters.chars().count() > 1 {
+                7.
+            } else {
+                9.
+            };
             let pick = self.on_select.clone();
-            let id = ElementId::NamedChild(std::sync::Arc::new(base.clone()), format!("{ix}").into());
+            let id =
+                ElementId::NamedChild(std::sync::Arc::new(base.clone()), format!("{ix}").into());
             div()
                 .id(id)
                 .role(Role::RadioButton)
@@ -1361,7 +1373,8 @@ impl RenderOnce for BackendSwitcher {
                 .items_center()
                 .justify_center()
                 .when(on, |d| {
-                    d.bg(on_fill).shadow(vec![drop_shadow(0.5, 2., shadow_tone(t.dark))])
+                    d.bg(on_fill)
+                        .shadow(vec![drop_shadow(0.5, 2., shadow_tone(t.dark))])
                 })
                 .when(!on, |d| d.cursor_pointer().hover(|s| s.bg(r.hover)))
                 .tip(slot.label.clone(), None)

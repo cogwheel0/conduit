@@ -990,13 +990,20 @@ mod tests {
         // above Folders, the dates below.
         let dated = [
             &models[..],
-            &[heading(Area::Notes), SidebarItem::Header(Section::Pinned), chat("p1", 0)],
+            &[
+                heading(Area::Notes),
+                SidebarItem::Header(Section::Pinned),
+                chat("p1", 0),
+            ],
             &[
                 group(ListGroup::Folders, true),
                 folder("garden", 0, true),
                 chat("f1", 1),
             ],
-            &[SidebarItem::Header(Section::Date(DateBucket::Today)), chat("c1", 0)],
+            &[
+                SidebarItem::Header(Section::Date(DateBucket::Today)),
+                chat("c1", 0),
+            ],
         ]
         .concat();
         let table: [(&str, &[SidebarItem], Area, Option<KeyRow>); 7] = [
@@ -1281,21 +1288,35 @@ mod tests {
             chat("p1", 0),
         ];
         let on = |rows: &[SidebarItem], row: KeyRow, key| navigate_all(&top, rows, Some(&row), key);
-        assert_eq!(on(&open, KeyRow::Top(Channels), ListKey::Right), ListMove::Cursor(2));
+        assert_eq!(
+            on(&open, KeyRow::Top(Channels), ListKey::Right),
+            ListMove::Cursor(2)
+        );
         assert_eq!(
             on(&open, KeyRow::Top(Channels), ListKey::Left),
             ListMove::ToggleArea(Area::Channels)
         );
-        assert_eq!(on(&open, KeyRow::Top(Channels), ListKey::Down), ListMove::Cursor(2));
+        assert_eq!(
+            on(&open, KeyRow::Top(Channels), ListKey::Down),
+            ListMove::Cursor(2)
+        );
         for c in ["c1", "d1"] {
             assert_eq!(
-                on(&open, KeyRow::Item(AreaItem::Channel(c.into())), ListKey::Left),
+                on(
+                    &open,
+                    KeyRow::Item(AreaItem::Channel(c.into())),
+                    ListKey::Left
+                ),
                 ListMove::Top(Channels),
                 "← from {c}"
             );
         }
         assert_eq!(
-            on(&open, KeyRow::Item(AreaItem::Channel("c1".into())), ListKey::Up),
+            on(
+                &open,
+                KeyRow::Item(AreaItem::Channel("c1".into())),
+                ListKey::Up
+            ),
             ListMove::Top(Channels)
         );
         assert_eq!(index_of(&open, &KeyRow::Top(Channels)), Some(1));
@@ -1316,7 +1337,10 @@ mod tests {
             on(&closed, KeyRow::Top(Channels), ListKey::Right),
             ListMove::ToggleArea(Area::Channels)
         );
-        assert_eq!(on(&closed, KeyRow::Top(Channels), ListKey::Left), ListMove::Stay);
+        assert_eq!(
+            on(&closed, KeyRow::Top(Channels), ListKey::Left),
+            ListMove::Stay
+        );
         // Another destination holds nothing.
         for key in [ListKey::Left, ListKey::Right] {
             assert_eq!(on(&open, KeyRow::Top(Notes), key), ListMove::Stay);

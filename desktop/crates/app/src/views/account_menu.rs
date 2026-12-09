@@ -650,7 +650,10 @@ mod tests {
         );
         // The connections not read yet: Hermes Settings… still leads.
         hermes.hermes_connections.clear();
-        assert_eq!(shape(&hermes), ["HermesSettings", "—", app[0], app[1], app[2]]);
+        assert_eq!(
+            shape(&hermes),
+            ["HermesSettings", "—", app[0], app[1], app[2]]
+        );
     }
 
     /// Accounts that share a name read with the detail Settings shows

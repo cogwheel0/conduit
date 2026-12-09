@@ -1662,13 +1662,13 @@ async fn type_name(name: &str, cx: &mut AsyncApp) -> bool {
     true
 }
 
-/// Scrolls the sidebar so the Chats heading (or, with none, the list's
-/// first row) is at the top: the chats come after Models, Notes, Channels
-/// and Folders. The sidebar's own scroll to the top, as the kit's list
-/// scrolls a row only to the nearest edge.
+/// Scrolls the sidebar so the chats' first heading (the Chats heading, or
+/// Pinned; with neither, the list's first row) is at the top: the chats
+/// come after the destinations, Models and Notes. The sidebar's own scroll
+/// to the top, as the kit's list scrolls a row only to the nearest edge.
 fn scroll_chats_to_top(cx: &mut AsyncApp) {
     use crate::stores::navigation::Area;
-    use crate::views::sidebar_model::SidebarItem;
+    use crate::views::sidebar_model::{Section, SidebarItem};
     in_main(cx, |mw, _, cx| {
         mw.sidebar.update(cx, |s, cx| {
             let at = s
@@ -1680,7 +1680,7 @@ fn scroll_chats_to_top(cx: &mut AsyncApp) {
                         SidebarItem::AreaHeader {
                             area: Area::Chats,
                             ..
-                        }
+                        } | SidebarItem::Header(Section::Pinned)
                     )
                 })
                 .unwrap_or(0);
@@ -2114,10 +2114,10 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     settle(cx, 1500).await;
     shoot_main(dir, "sidebar", cx).await;
     let controls = ax(main, "sidebar", dir, cx).await;
-    // The list draws only what is on screen, and the chats come after the
-    // folders: the first screen shows open Garden and its first chat (the
-    // seed's "Raised bed layout"); the pinned chats ("Orbital period of a
-    // moon") show with the Chats heading at the top.
+    // The list draws only what is on screen: the first screen shows open
+    // Garden and its first chat (the seed's "Raised bed layout"); the
+    // pinned chats ("Orbital period of a moon") show with their heading at
+    // the top.
     scroll_chats_to_top(cx);
     settle(cx, 500).await;
     let chats = ax(main, "sidebar-chats", dir, cx).await;
@@ -2126,8 +2126,8 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         has(&controls, "TreeItem", "Garden")
             && has(&controls, "TreeItem", "Raised bed layout")
             && has(&chats, "TreeItem", "Orbital period of a moon")
-            && has(&controls, "TextInput", "Search chats")
-            && has(&controls, "TreeItem", "New Chat"),
+            && has(&controls, "Button", "Search chats")
+            && has(&controls, "Button", "New Chat"),
     );
 
     // Open: the row highlights and the navigation follows.
@@ -2430,8 +2430,8 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     pass &= ok("sidebar search finds espresso", found);
     settle(cx, 500).await;
     shoot_main(dir, "sidebar-search", cx).await;
-    // A query shows the field's ⓧ in place of the ⌥⌘F hint; Esc clears
-    // the field, then leaves it (NSSearchField's).
+    // A query shows the field's ⓧ; Esc clears the field, then closes it
+    // and gives the keyboard back (NSSearchField's).
     let search_ax = ax(main, "sidebar-search", dir, cx).await;
     pass &= ok(
         "a query shows the search field's clear button",
@@ -2473,9 +2473,10 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     let left = in_main(cx, |mw, window, cx| {
         let field = mw.sidebar.read(cx).search.clone();
         !gpui_kit::Focusable::focus_handle(field.read(cx), cx).is_focused(window)
+            && !mw.sidebar.read(cx).search_shown(cx)
     })
     .unwrap_or(false);
-    pass &= ok("a second Esc leaves the empty field", left);
+    pass &= ok("a second Esc leaves the empty field, and closes it", left);
 
     // ⌘K: recent chats and commands, then a search, then open a hit.
     in_main(cx, |_, window, cx| {

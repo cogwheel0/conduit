@@ -170,9 +170,10 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     let controls = ax(main, "integration-opened", dir, cx).await;
     pass &= ok(
         "the sidebar and the chat view are both in the AX tree",
-        // New Chat is the first of the sidebar's top rows, in the list's tree.
-        has(&controls, "TreeItem", "New Chat")
-            && has(&controls, "TextInput", "Search chats")
+        // New Chat is the sidebar's round compose button; search is the
+        // button that opens the field in place.
+        has(&controls, "Button", "New Chat")
+            && has(&controls, "Button", "Search chats")
             && has(&controls, "MultilineTextInput", "Message"),
     );
 
