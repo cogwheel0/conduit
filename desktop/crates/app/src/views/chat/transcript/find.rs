@@ -725,16 +725,21 @@ mod tests {
             offset_in_item: px(INSET - 20.),
         });
         draw(&transcript, cx);
-        let before = list.bounds_for_item(ix).expect("drawn").top();
-        assert!((f32::from(before) - 20.).abs() < 1., "{before:?}");
+        // `bounds_for_item` leaves the list's top padding out: on screen a
+        // row is that much lower.
+        let screen = |list: &gpui_kit::ListState| {
+            f32::from(list.bounds_for_item(ix).expect("drawn").top()) + INSET
+        };
+        let before = screen(&list);
+        assert!((before - 20.).abs() < 1., "{before}");
         find(&transcript, Some("answer 20 of"), cx);
         assert_eq!(status(&transcript, cx), Some((Some(1), 1)));
         draw(&transcript, cx);
         draw(&transcript, cx);
-        let after = list.bounds_for_item(ix).expect("still drawn").top();
+        let after = screen(&list);
         assert!(
-            f32::from(after) > INSET - 30.,
-            "the match stayed under the bars: its row at {after:?}"
+            after > INSET - 30.,
+            "the match stayed under the bars: its row at {after}"
         );
     }
 
@@ -751,15 +756,14 @@ mod tests {
             offset_in_item: px(0.),
         });
         draw(&transcript, cx);
-        let at = |cx: &mut VisualTestContext| {
-            let _ = cx;
-            f32::from(list.bounds_for_item(31).expect("drawn").top())
-        };
-        let before = at(cx);
+        // On screen: `bounds_for_item` leaves the top padding (the inset)
+        // out.
+        let at = |inset: f32| f32::from(list.bounds_for_item(31).expect("drawn").top()) + inset;
+        let before = at(48.);
         for inset in [88., 48.] {
             transcript.update(cx, |t, cx| t.set_top_inset(inset, cx));
             draw(&transcript, cx);
-            let now = at(cx);
+            let now = at(inset);
             assert!(
                 (now - before).abs() < 1.,
                 "inset {inset}: the row jumped from {before} to {now}"
