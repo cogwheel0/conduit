@@ -87,6 +87,10 @@ public enum NotSent: Equatable, Sendable {
   case failed
 
   public init(_ error: Error) {
+    if let held = error as? RefusalHeldAside {
+      self.init(held.refusal)
+      return
+    }
     guard let error = error as? RpcError else {
       self = .failed
       return
@@ -124,6 +128,11 @@ public struct SharedDraft: Equatable, Sendable {
   public private(set) var text = ""
   public private(set) var chatId: String?
   public private(set) var revision = 0
+  /// Flutter's composer holds the shown chat's draft, read from its store
+  /// (or its read failed, and the field is the person's own): only then
+  /// does the field take typing. Before, a saved draft may still arrive,
+  /// and an edit made for it would be refused, then replaced by it.
+  public private(set) var composerHolds = false
 
   public init() {}
 
@@ -132,6 +141,7 @@ public struct SharedDraft: Equatable, Sendable {
   public mutating func show(chat: String?) -> Bool {
     guard chat != chatId else { return false }
     chatId = chat
+    composerHolds = false
     let had = !text.isEmpty
     text = ""
     return had
@@ -146,7 +156,10 @@ public struct SharedDraft: Equatable, Sendable {
 
   /// What Flutter's composer holds now. The text the page shows from now
   /// on, or nil to keep what it shows.
-  public mutating func told(draft: String, chatId draftChat: String?, revision taken: Int) -> String? {
+  public mutating func told(
+    draft: String, chatId draftChat: String?, revision taken: Int, read: ChatPageFacts.DraftRead = .read
+  ) -> String? {
+    composerHolds = draftChat == chatId && read != .unknown
     guard taken == revision, draftChat == chatId, draft != text else { return nil }
     text = draft
     return draft
@@ -238,23 +251,59 @@ public enum ReadingPlace: Equatable, Sendable {
   /// The message `id`, its top `offset` points below the list's top
   /// (negative: above it).
   case message(id: String, offset: Double)
+  /// Inside the message `id`, whose top is above the list's top: how far
+  /// through its height the list's top is, from 0 at its top. The two pages
+  /// draw one message at different heights, so points would land elsewhere.
+  case inside(id: String, fraction: Double)
 
-  /// A message on screen, top to bottom: where its row starts and ends.
+  /// A message on screen, top to bottom: where its row starts and ends,
+  /// and its items (`pieces`) in order.
   public struct Row: Equatable, Sendable {
     public var id: String
     public var top: Double
     public var bottom: Double
+    public var pieces: [Piece]
+    /// Text received but not drawn yet (an answer still streaming, ahead of
+    /// its pace), which the other page draws.
+    public var unreleased: Int
 
-    public init(id: String, top: Double, bottom: Double) {
+    public init(id: String, top: Double, bottom: Double, pieces: [Piece] = [], unreleased: Int = 0) {
       self.id = id
       self.top = top
       self.bottom = bottom
+      self.pieces = pieces
+      self.unreleased = unreleased
+    }
+  }
+
+  /// One item of a row: how much text it draws (UTF-16 units, `weight`),
+  /// where the layout puts it, and whether that is measured (its cell is on
+  /// screen) or an estimate.
+  public struct Piece: Equatable, Sendable {
+    public var text: Int
+    public var top: Double
+    public var bottom: Double
+    public var measured: Bool
+
+    public init(text: Int, top: Double, bottom: Double, measured: Bool) {
+      self.text = text
+      self.top = top
+      self.bottom = bottom
+      self.measured = measured
     }
   }
 
   /// The first message whose top is on screen, whose place lands the same
-  /// in another rendering; failing that (inside one long message), the one
-  /// the list's top is in. `listTop` and `listBottom` bound what shows.
+  /// in another rendering; failing that (inside one long message), how far
+  /// through the one the list's top is in. `listTop` and `listBottom` bound
+  /// what shows.
+  ///
+  /// How far through is read from the text, not from heights: the items of
+  /// a long answer that never showed have estimated heights. It is the text
+  /// of the items above the one at the list's top, plus that item's text in
+  /// the share of its measured height above the list's top, over the row's
+  /// text, what is received but not drawn yet included. Without text (a row
+  /// of blocks only), by item count the same way.
   public static func choose(
     rows: [Row], listTop: Double, listBottom: Double, atEnd: Bool
   ) -> ReadingPlace? {
@@ -262,10 +311,35 @@ public enum ReadingPlace: Equatable, Sendable {
     if let shown = rows.first(where: { $0.top >= listTop && $0.top < listBottom }) {
       return .message(id: shown.id, offset: shown.top - listTop)
     }
+    let atTop = { (piece: Piece) in piece.measured && piece.top <= listTop && piece.bottom > listTop }
+    if let holding = rows.first(where: { $0.pieces.contains(where: atTop) }),
+      let index = holding.pieces.firstIndex(where: atTop)
+    {
+      let piece = holding.pieces[index]
+      let within = (listTop - piece.top) / (piece.bottom - piece.top)
+      let drawn = holding.pieces.reduce(0) { $0 + $1.text }
+      let total = drawn + holding.unreleased
+      let fraction =
+        drawn > 0
+        ? (Double(holding.pieces[..<index].reduce(0) { $0 + $1.text }) + Double(piece.text) * within)
+          / Double(total)
+        : (Double(index) + within) / Double(holding.pieces.count)
+      return .inside(id: holding.id, fraction: fraction)
+    }
     guard let holding = rows.first(where: { $0.top < listTop && $0.bottom > listTop }) else {
       return nil
     }
-    return .message(id: holding.id, offset: holding.top - listTop)
+    return .inside(id: holding.id, fraction: (listTop - holding.top) / (holding.bottom - holding.top))
+  }
+
+  /// The text an item draws, in UTF-16 units: a question's and a chunk's
+  /// words and a header's name; nothing for a block's line, the bar and
+  /// the rest.
+  public static func weight(_ content: TranscriptItem.Content) -> Int {
+    switch content {
+    case .question(let text), .chunk(let text, _), .header(let text): text.utf16.count
+    default: 0
+    }
   }
 }
 
@@ -291,6 +365,75 @@ public enum SendRecovery {
     guard putsTextBack(reason, sameConversation: sameConversation) else { return nil }
     return typed ?? (reason == .composerHolds ? words : nil)
   }
+
+  /// A refused send's text going back into the field of the chat `chatId`
+  /// (nil: a new chat): right after the refusal, or given back by the model
+  /// once the chat it was refused in turned out to be its own
+  /// (`TranscriptModel.onTextBack`). Flutter's composer keeps the draft and
+  /// takes an edit only for the chat it is bound to, which it may reach
+  /// after the page shows that chat, and names only once that chat's saved
+  /// draft is read. So the text goes in once both the field and the
+  /// composer hold that chat, only if its draft is empty (a saved draft
+  /// stays, and the text is dropped), and is held until the
+  /// composer's echo of the edit (`flutterRevision`) shows it taken; a
+  /// refused edit is put again. Never over anything typed since, and not at
+  /// all once another conversation shows.
+  public struct HeldText: Equatable, Sendable {
+    public var text: String
+    public var chatId: String?
+    /// The model's conversation when it was given back.
+    public var conversation: Int
+
+    public enum Now: Equatable, Sendable {
+      case wait
+      case put(String)
+      case drop
+      case taken
+    }
+
+    /// The page's edit that carried it to Flutter, until Flutter answers.
+    public var sentAt: Int?
+
+    public init(text: String, chatId: String?, conversation: Int) {
+      self.text = text
+      self.chatId = chatId
+      self.conversation = conversation
+    }
+
+    public func now(
+      shownChat: String?, flutterChat: String?, flutterRead: ChatPageFacts.DraftRead,
+      flutterDraft: String, flutterRevision: Int,
+      pageRevision: Int, conversation shown: Int, field: String
+    ) -> Now {
+      guard shown == conversation else { return .drop }
+      if let sentAt {
+        // The person edited since it was put (cleared it, or sent it): the
+        // field is theirs, and the text is not put a second time.
+        guard pageRevision == sentAt else { return .drop }
+        guard flutterRevision >= sentAt else { return .wait }
+        if flutterChat == chatId, flutterDraft == text { return .taken }
+      }
+      // Flutter's composer names a chat only once its saved draft is read.
+      // Only into a draft that was read: a read that failed may hide a
+      // stored draft, so the text waits for one that succeeds.
+      guard shownChat == chatId, flutterChat == chatId, flutterRead == .read else { return .wait }
+      // Into an empty draft only: the field holds nothing, or this text
+      // still from a put Flutter refused.
+      let empty = { (draft: String) in draft.isEmpty || draft == text }
+      return empty(flutterDraft) && empty(field) ? .put(text) : .drop
+    }
+  }
+}
+
+/// A send refused while the chat that opened meanwhile could not be read,
+/// so whose chat it is cannot be told yet: the model holds its question and
+/// text aside, and gives the text back (`TranscriptModel.onTextBack`) only
+/// once that chat reads as the send's own, or a new chat shows again.
+public struct RefusalHeldAside: Error {
+  /// What the services said.
+  public let refusal: Error
+
+  public init(_ refusal: Error) { self.refusal = refusal }
 }
 
 /// The composer field's height for its text.

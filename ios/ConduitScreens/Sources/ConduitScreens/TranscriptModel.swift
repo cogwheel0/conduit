@@ -201,7 +201,9 @@ public final class TranscriptModel {
     var chats: Set<String> = []
     /// A new chat opened while the send was out, before it was accepted:
     /// its question is kept there only if the send turns out to have made
-    /// it (`chats`).
+    /// it (`chats`, or the chat's first read: `owner(of:)`). Drawn there
+    /// meanwhile, as the chat the send made would show it, unless its read
+    /// failed.
     var opened: Set<String> = []
     var refused: NotSent?
     /// The questions stored before it went: a new one with its words is
@@ -209,6 +211,10 @@ public final class TranscriptModel {
     var before: Set<String>
   }
   private var sent: Sent?
+  /// A first send refused while the chat that opened meanwhile could not
+  /// be read (`RefusalHeldAside`): kept, undrawn, until that chat reads as
+  /// its own or as another's, or a new chat shows again.
+  private var heldAside: (question: Sent, reason: NotSent, typed: String?)?
   private var sends = 0
   /// The id of the question sent from this page while it is drawn, its own
   /// once the stored copy has it.
@@ -223,6 +229,10 @@ public final class TranscriptModel {
     didSet { if answering != oldValue { onAnswering?(answering) } }
   }
   public var onAnswering: ((Bool) -> Void)?
+  /// A refusal held aside turned out to be the chat's own (or a new chat
+  /// shows again): the text to put back into the field, and the chat (nil:
+  /// a new chat) whose field it goes into.
+  public var onTextBack: ((String, String?) -> Void)?
   /// Each grouped response's members by row id, and where the grouping
   /// placed each: a live frame of one member merges the group again.
   private var groups: [String: [String]] = [:]
@@ -278,6 +288,7 @@ public final class TranscriptModel {
     token = nil
     forget()
     sent = nil
+    heldAside = nil
     sentQuestionId = nil
     conversation += 1
     stored = []
@@ -290,9 +301,11 @@ public final class TranscriptModel {
 
   /// Sends `text` in the app's open chat, as the app's composer would. The
   /// question shows at once; refused, it shows as not sent, and the error
-  /// says why.
+  /// says why. `typed` is the field's text when it was sent, for a refusal
+  /// held aside to give back (`onTextBack`); such a refusal throws
+  /// `RefusalHeldAside`.
   @discardableResult
-  public func send(_ text: String) async throws -> SendTurnAccepted {
+  public func send(_ text: String, typed: String? = nil) async throws -> SendTurnAccepted {
     sends += 1
     let id = "sent/\(sends)"
     let before = Set(stored.filter { $0.role == "user" }.map(\.id))
@@ -318,24 +331,38 @@ public final class TranscriptModel {
       // Refused with a chat opened meanwhile: whose chat that is shows once
       // it is read, so the answer waits for the read.
       if let held = sent, held.id == id, !held.opened.isEmpty { await untilRead() }
-      if let held = sent, held.id == id {
-        if !held.opened.isEmpty, opensAnothers(held) {
-          // Refused with a chat opened meanwhile that it did not make: the
-          // question was never that chat's, nor is its text.
-          sent = nil
-          sentQuestionId = nil
-          conversation += 1
-        } else {
-          switch NotSent(error) {
-          // Another chat's, the standard page takes it, or stopped before
-          // it went: not a row of this chat.
-          case .chatClosed, .composerHolds, .stopped: sent = nil
-          case let reason: sent?.refused = reason
-          }
-        }
+      guard let held = sent, held.id == id else { throw error }
+      let reason = NotSent(error)
+      switch held.opened.isEmpty ? .send : owner(of: held) {
+      case .another:
+        // Refused with a chat opened meanwhile that it did not make: the
+        // question was never that chat's, nor is its text.
+        sent = nil
+        sentQuestionId = nil
+        conversation += 1
+      case .unknown where reason != .chatClosed:
+        // That chat could not be read: neither its field nor its rows take
+        // the question until it can.
+        sent = nil
+        sentQuestionId = nil
+        heldAside = (held, reason, typed)
         rebuild()
+        throw RefusalHeldAside(error)
+      case .unknown, .send:
+        refuse(reason)
       }
+      rebuild()
       throw error
+    }
+  }
+
+  /// The question sent from here was refused in its own chat.
+  private func refuse(_ reason: NotSent) {
+    switch reason {
+    // Another chat's, the standard page takes it, or stopped before it
+    // went: not a row of this chat.
+    case .chatClosed, .composerHolds, .stopped: sent = nil
+    case let reason: sent?.refused = reason
     }
   }
 
@@ -521,16 +548,70 @@ public final class TranscriptModel {
     Task { await self.subscribe(upTo: want) }
   }
 
-  /// Whether the chat that opened while `question`'s send waited is one the
-  /// send did not make, when the send was refused and so never named its
-  /// chat: a chat it made holds nothing but that question; any other holds
-  /// its own messages. A chat whose read failed cannot be told: the
-  /// question, and so its text, is kept rather than lost.
-  private func opensAnothers(_ question: Sent) -> Bool {
-    guard status == .ready else { return false }
+  private enum Owner { case send, another, unknown }
+
+  /// Whose the chat followed is, for `question` sent from a new chat before
+  /// that chat opened, when the send has not named its chat: the chat the
+  /// send made holds at most that question and the answers after it; any
+  /// other holds its own messages. A chat not read yet, or whose read
+  /// failed, cannot be told.
+  private func owner(of question: Sent) -> Owner {
+    guard status == .ready else { return .unknown }
+    if hasOlder { return .another }
     let words = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
-    return stored.contains {
-      $0.role != "user" || $0.content.trimmingCharacters(in: .whitespacesAndNewlines) != words
+    var asked = false
+    for message in stored {
+      if message.role == "user" {
+        guard !asked, message.content.trimmingCharacters(in: .whitespacesAndNewlines) == words
+        else { return .another }
+        asked = true
+      } else if !asked {
+        return .another
+      }
+    }
+    return .send
+  }
+
+  /// The question waits for the chat followed to say whose it is: a new
+  /// chat's first send, not answered yet, and this chat opened meanwhile.
+  private func onTrial(_ question: Sent) -> Bool {
+    guard let chatId else { return false }
+    return question.chats.isEmpty && question.refused == nil && question.opened.contains(chatId)
+  }
+
+  /// The chat followed has been read: a question waiting for it to say
+  /// whose it is learns it now.
+  private func decideOwner() {
+    if let held = sent, onTrial(held), owner(of: held) == .another {
+      sent = nil
+      sentQuestionId = nil
+      conversation += 1
+    }
+    guard let aside = heldAside, let chatId, aside.question.opened.contains(chatId) else { return }
+    switch owner(of: aside.question) {
+    case .unknown: break
+    case .another:
+      heldAside = nil
+      conversation += 1
+    case .send: giveBack(in: chatId)
+    }
+  }
+
+  /// The refusal held aside is the chat `chatId`'s (nil: the new chat it
+  /// was typed in, shown again): shown there as not sent, and its text
+  /// given back for that chat's field.
+  private func giveBack(in chatId: String?) {
+    guard let aside = heldAside else { return }
+    heldAside = nil
+    if sent == nil {
+      sent = aside.question
+      sent?.opened = []
+      refuse(aside.reason)
+    }
+    if let text = SendRecovery.textBack(
+      aside.reason, typed: aside.typed, words: aside.question.text, sameConversation: true)
+    {
+      onTextBack?(text, chatId)
     }
   }
 
@@ -563,6 +644,9 @@ public final class TranscriptModel {
     sent = nil
     sentQuestionId = nil
     conversation += 1
+    // A refusal held aside goes back into the new chat it was typed in; a
+    // chat it opened in is told at its read; any other leaves it waiting.
+    if heldAside != nil, next == nil { giveBack(in: nil) }
   }
 
   /// A subscribe for what the model follows now has not completed yet.
@@ -679,7 +763,8 @@ public final class TranscriptModel {
         } catch {
           guard asked == revision, !stopped, id == chatId, stored.isEmpty else { continue }
           status = .failed((error as? RpcError)?.code ?? .internal)
-          onRows?()
+          // A question on trial leaves a chat that could not be read.
+          rebuild()
         }
       } while readAgain && !stopped
       reading = false
@@ -710,6 +795,7 @@ public final class TranscriptModel {
       live[message.id] = nil
     }
     status = .ready
+    decideOwner()
     onMilestone?(.fetched(messages: detail?.messages.count ?? 0))
     rebuild()
   }
@@ -812,6 +898,9 @@ public final class TranscriptModel {
       pendingReasons = []
       if sent?.chats.contains(remap.fromId) == true { sent?.chats.insert(remap.toId) }
       if sent?.opened.contains(remap.fromId) == true { sent?.opened.insert(remap.toId) }
+      if heldAside?.question.opened.contains(remap.fromId) == true {
+        heldAside?.question.opened.insert(remap.toId)
+      }
       chatId = remap.toId
       if readAfterSubscribing == nil { readAfterSubscribing = .remap }
       let want = wantSubscription()
@@ -961,7 +1050,12 @@ public final class TranscriptModel {
       groupRows.append(
         .init(isUser: false, hasVersions: !message.versions.isEmpty, displayModelName: name))
     }
-    if let question = sent {
+    // A question waiting for the chat to say whose it is shows there, as in
+    // the chat the send made, until a read says otherwise; not in a chat
+    // that could not be read, which may be another's.
+    if let question = sent, onTrial(question), case .failed = status {
+      sentQuestionId = nil
+    } else if let question = sent {
       let stored = stored.contains { message in
         message.role == "user"
           && (message.id == question.userMessageId

@@ -245,6 +245,47 @@ final class ChatComposerRulesTests: XCTestCase {
       "a follow-up refused otherwise is the not-sent row's")
     XCTAssertNil(
       SendRecovery.textBack(.composerHolds, typed: nil, words: "Explain the math", sameConversation: false))
+
+    // Given back once its chat was known (here a new chat shown again). The
+    // page's facts come before Flutter's composer has bound that chat, which
+    // refuses an edit for it until then and tells its draft once bound.
+    var held = SendRecovery.HeldText(text: "First words", chatId: nil, conversation: 4)
+    func now(
+      _ flutterChat: String?, _ flutterDraft: String, _ revision: Int, field: String = "", conversation: Int = 4,
+      page: Int? = nil, read: ChatPageFacts.DraftRead = .read
+    ) -> SendRecovery.HeldText.Now {
+      held.now(
+        shownChat: nil, flutterChat: flutterChat, flutterRead: read, flutterDraft: flutterDraft,
+        flutterRevision: revision, pageRevision: page ?? held.sentAt ?? revision, conversation: conversation,
+        field: field)
+    }
+    XCTAssertEqual(now("chat-reef", "", 3), .wait, "Flutter's composer still holds the chat shown before")
+    XCTAssertEqual(now(nil, "", 3, read: .unknown), .wait, "a cold new chat: its draft is still being read")
+    XCTAssertEqual(
+      now(nil, "", 3, read: .unread), .wait,
+      "its read failed: a stored draft may exist, so the text stays held")
+    XCTAssertEqual(
+      now(nil, "", 3, field: "Low tide?", read: .unread), .wait,
+      "the field is the person's own meanwhile; the text waits for a read that succeeds")
+    XCTAssertEqual(now(nil, "", 3), .put("First words"), "bound to the new chat")
+    held.sentAt = 4
+    XCTAssertEqual(now(nil, "", 3, field: "First words"), .wait, "the edit's answer is not back")
+    XCTAssertEqual(
+      now("chat-reef", "", 4, field: "First words"), .wait, "refused: the composer moved; tried again once bound")
+    XCTAssertEqual(now(nil, "", 4), .put("First words"), "bound again, the field emptied by its draft")
+    held.sentAt = 5
+    XCTAssertEqual(now(nil, "First words", 5, field: "First words"), .taken, "in Flutter's draft: done")
+    XCTAssertEqual(now(nil, "", 3, field: "Low tide?"), .wait, "waits without looking at the field")
+    // Put back, then cleared or sent by the person before Flutter answered:
+    // their edit is newer than the put, and the text never comes back.
+    XCTAssertEqual(now(nil, "", 6, page: 6), .drop, "cleared since it was put: not put again")
+    XCTAssertEqual(now(nil, "", 5, page: 6), .drop, "even before Flutter has that edit")
+    held.sentAt = nil
+    XCTAssertEqual(now(nil, "", 3, field: "Low tide?"), .drop, "never over what was typed since")
+    XCTAssertEqual(now(nil, "", 3, conversation: 5), .drop, "another conversation shows by now")
+    XCTAssertEqual(
+      now(nil, "Saved notes", 3), .drop,
+      "the chat's own saved draft stays: never written over, even before the field shows it")
   }
 
   func testTheSharedDraftTakesWhatFlutterHoldsOnlyOnceFlutterHasEveryEditMadeHere() {
@@ -264,6 +305,31 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertTrue(draft.show(chat: "chat-reef"), "another chat clears what showed")
     XCTAssertEqual(draft.text, "")
     XCTAssertEqual(draft.told(draft: "Reef draft", chatId: "chat-reef", revision: 2), "Reef draft")
+
+    // Named, but its draft not read yet: a cold new chat's id is nil, as is
+    // the draft's chat before the composer has told anything.
+    var cold = SharedDraft()
+    XCTAssertFalse(cold.show(chat: nil))
+    XCTAssertNil(cold.told(draft: "", chatId: nil, revision: 0, read: .unknown))
+    XCTAssertFalse(cold.composerHolds, "unknown: the field takes no typing")
+    XCTAssertNil(cold.told(draft: "", chatId: nil, revision: 0, read: .unread))
+    XCTAssertTrue(cold.composerHolds, "its read failed: the field is the person's own")
+    XCTAssertNil(cold.told(draft: "", chatId: nil, revision: 0, read: .read))
+    XCTAssertTrue(cold.composerHolds)
+
+    // The field takes typing only while Flutter's composer holds its chat's
+    // draft: until then a saved draft may still arrive, and an edit for it
+    // would be refused and then replaced by it.
+    XCTAssertTrue(draft.composerHolds)
+    XCTAssertTrue(draft.show(chat: "chat-cove"))
+    XCTAssertFalse(draft.composerHolds, "another chat shows; the composer has not named it")
+    XCTAssertNil(draft.told(draft: "Reef draft", chatId: "chat-reef", revision: 2))
+    XCTAssertFalse(draft.composerHolds, "still reading the cove's saved draft")
+    XCTAssertEqual(draft.told(draft: "Cove draft", chatId: "chat-cove", revision: 2), "Cove draft")
+    XCTAssertTrue(draft.composerHolds)
+    XCTAssertTrue(draft.show(chat: nil))
+    XCTAssertNil(draft.told(draft: "", chatId: nil, revision: 2))
+    XCTAssertTrue(draft.composerHolds, "a new chat is a chat too")
   }
 
   func testRegenerateFollowsTheCoresFooterRule() throws {
@@ -321,7 +387,41 @@ final class ChatComposerRulesTests: XCTestCase {
       .message(id: "q2", offset: 40), "not the long answer above it, cut at the top")
     XCTAssertEqual(
       ReadingPlace.choose(rows: [ReadingPlace.Row(id: "a2", top: -800, bottom: 1_600)], listTop: 0, listBottom: 700, atEnd: false),
-      .message(id: "a2", offset: -800), "inside one long answer")
+      .inside(id: "a2", fraction: 800.0 / 2_400), "inside one long answer: how far through it, not points")
+    XCTAssertEqual(
+      ReadingPlace.choose(rows: [ReadingPlace.Row(id: "a2", top: -900, bottom: 1_100)], listTop: 100, listBottom: 700, atEnd: false),
+      .inside(id: "a2", fraction: 0.5), "measured from the list's top")
     XCTAssertNil(ReadingPlace.choose(rows: [], listTop: 0, listBottom: 700, atEnd: false))
+
+    // One long answer in chunks: only the chunk at the list's top is drawn,
+    // the others carry absurd estimated heights. How far through is read
+    // from the text: 1,000 units above, a tenth of the next 1,000, of 4,000.
+    let pieces = [
+      ReadingPlace.Piece(text: 1_000, top: -5_040, bottom: -40, measured: false),
+      ReadingPlace.Piece(text: 1_000, top: -40, bottom: 360, measured: true),
+      ReadingPlace.Piece(text: 2_000, top: 360, bottom: 100_360, measured: false),
+    ]
+    let long = ReadingPlace.Row(id: "a2", top: -5_040, bottom: 100_360, pieces: pieces)
+    guard
+      case .inside(let id, let fraction) = ReadingPlace.choose(
+        rows: [long], listTop: 0, listBottom: 700, atEnd: false)
+    else { return XCTFail("inside the answer") }
+    XCTAssertEqual(id, "a2")
+    XCTAssertEqual(fraction, 0.275, accuracy: 1e-9, "by its text, not its estimated heights")
+    // Still streaming: 2,000 units received are not drawn yet here, and
+    // Flutter draws everything received.
+    let streaming = ReadingPlace.Row(
+      id: "a2", top: -5_040, bottom: 360, pieces: Array(pieces.prefix(2)), unreleased: 2_000)
+    guard
+      case .inside(_, let live) = ReadingPlace.choose(
+        rows: [streaming], listTop: 0, listBottom: 700, atEnd: false)
+    else { return XCTFail("inside the streaming answer") }
+    XCTAssertEqual(live, 0.275, accuracy: 1e-9, "over all the text received")
+    // A message whose top shows still wins, in points (exact in both pages).
+    XCTAssertEqual(
+      ReadingPlace.choose(
+        rows: [long, ReadingPlace.Row(id: "q3", top: 650, bottom: 690)], listTop: 0, listBottom: 700,
+        atEnd: false),
+      .message(id: "q3", offset: 650))
   }
 }

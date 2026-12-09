@@ -5155,30 +5155,26 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         keepReadingPosition: _keepNativeReadingPosition,
       );
 
-  /// The native page steps aside while the person reads [messageId]: the
+  /// The native page steps aside while the person reads at [anchor]: the
   /// transcript, built again as the page goes, opens there. With no
-  /// [messageId] the person was at the latest message, and it opens there,
+  /// [anchor] the person was at the latest message, and it opens there,
   /// wherever this page's own list was left.
-  void _keepNativeReadingPosition(String? messageId, double offset) {
+  void _keepNativeReadingPosition(ChatScrollAnchor? anchor) {
     if (!mounted) return;
     // The native page had the scroll: a pin this page set before it came is
     // over, and would otherwise keep the list from following.
     _clearPinToTopAnchor(
-      nextMode: messageId == null
+      nextMode: anchor == null
           ? _ChatTimelineScrollMode.followingLatest
           : _ChatTimelineScrollMode.freeScrolling,
     );
-    if (messageId == null) {
+    if (anchor == null) {
       _bottomAnchorController.resetForDetachedScroll();
       _timelineScrollMode = _ChatTimelineScrollMode.followingLatest;
       _initialScrollAnchor = null;
       if (_lastConversationId case final id?) _savedScrollAnchors.remove(id);
       return;
     }
-    final anchor = ChatScrollAnchor(
-      messageId: messageId,
-      offsetWithinMessage: offset,
-    );
     _bottomAnchorController.detachByUser();
     _timelineScrollMode = _ChatTimelineScrollMode.freeScrolling;
     _initialScrollAnchor = anchor;
