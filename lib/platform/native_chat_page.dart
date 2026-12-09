@@ -241,12 +241,18 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     _sending = state;
     try {
       await api.update(state);
-      if (identical(_sending, state)) _told = state;
     } on Object catch (error, stackTrace) {
       _logFailure('update', error, stackTrace);
-    } finally {
       if (identical(_sending, state)) _sending = null;
+      return;
     }
+    if (!identical(_sending, state)) return;
+    _sending = null;
+    _told = state;
+    // What the chat page wants may have changed back meanwhile to what iOS
+    // had before, which was not sent then: it is now. A failed update is
+    // not sent again from here, only when the chat page next builds.
+    if (_phase == _Phase.showing) _sync();
   }
 
   Future<void> _present(PlatformNativeChatPageState state) async {

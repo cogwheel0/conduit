@@ -201,6 +201,32 @@ void main() {
       });
     });
 
+    test('a change taken back while its update is on its way is told again '
+        'once that update has arrived', () {
+      fakeAsync((async) {
+        final ebb = _state(chatId: 'chat-ebb');
+        shownOn(page, ebb);
+        async.flushMicrotasks();
+
+        final tideTables = _state(chatId: 'chat-ebb', title: 'Tide tables');
+        final arriving = Completer<void>();
+        when(() => api.update(tideTables)).thenAnswer((_) => arriving.future);
+        page.show(tideTables);
+        async.flushMicrotasks();
+        verify(() => api.update(tideTables)).called(1);
+
+        // Flutter's page is back to what iOS last answered for.
+        page.show(ebb);
+        async.flushMicrotasks();
+        verifyNever(() => api.update(any()));
+
+        arriving.complete();
+        async.flushMicrotasks();
+        verify(() => api.update(ebb)).called(1);
+        verifyNever(() => api.update(any()));
+      });
+    });
+
     test('a page iOS cannot show leaves Flutter\'s page uncovered, and is '
         'asked for again on the next change', () {
       fakeAsync((async) {
