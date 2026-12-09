@@ -1525,6 +1525,17 @@ impl SidebarView {
                     last: n + 1 == run.len(),
                 });
             }
+            // A rule between the channels' groups carries the guide on.
+            if let (Some(&first), Some(&last)) = (run.first(), run.last()) {
+                for i in first..last {
+                    if matches!(rows[i], SidebarItem::Hairline) {
+                        places[i] = Some(TreePlace {
+                            carries: vec![],
+                            last: false,
+                        });
+                    }
+                }
+            }
         }
         let last = rows.len().saturating_sub(1);
         // The list runs down to the footer's rule, so rows scroll under it
@@ -2110,9 +2121,18 @@ impl SidebarView {
             // A rule between groups: drawn, not an item (VoiceOver passes
             // it by).
             SidebarItem::Hairline => div()
+                .relative()
                 .h_full()
                 .flex()
                 .items_center()
+                .children(place.map(|p| {
+                    conduit_components::views::primitives::tree_guides(
+                        p,
+                        ROW_CONTENT_INSET,
+                        HAIRLINE_ROW,
+                        t,
+                    )
+                }))
                 .pl(px(ROW_CONTENT_INSET + ROW_STATUS_GUTTER))
                 .pr(px(ROW_CONTENT_INSET))
                 .child(div().h(px(1.)).flex_1().bg(r.divider))
