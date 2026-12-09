@@ -144,6 +144,34 @@ fn text_pairs_meet_wcag_aa() {
                 ] {
                     check(&format!("subtle on {layer}"), r.text_subtle, bg, 4.5);
                 }
+                // The focus ring (SPEC #8E8E93, 2 pt) at 3:1 on what it is
+                // drawn over and inside: the page and the window, the
+                // sidebar's surface or material, and a selected row's wash
+                // on each (a key list rings its selected row inside it).
+                let ring = crate::views::focus::ring_color(&t);
+                let mut ring_layers = vec![
+                    ("page", r.content),
+                    ("window", r.window),
+                    ("sidebar", c.sidebar_background),
+                ];
+                if sidebar == SidebarStyle::Material {
+                    ring_layers.push(("sidebar material", material_backdrop(dark)));
+                }
+                for (layer, bg) in ring_layers {
+                    check(&format!("focus ring on {layer}"), ring, bg, 3.0);
+                    check(
+                        &format!("focus ring in a selected row on {layer}"),
+                        ring,
+                        composite(r.selected, bg),
+                        3.0,
+                    );
+                    check(
+                        &format!("focus ring in a selected sidebar row on {layer}"),
+                        ring,
+                        composite(r.selected_material, bg),
+                        3.0,
+                    );
+                }
                 check("text on sidebar", r.sidebar_text, c.sidebar_background, 4.5);
                 let mut sidebar_layers = vec![("sidebar", c.sidebar_background)];
                 if sidebar == SidebarStyle::Material {
