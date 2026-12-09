@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.135.0"
+public let protocolVersion = "1.136.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -13100,6 +13100,12 @@ public struct ChatList: Codable, Equatable, Sendable {
   /// proportional to everything ever archived.
   public var archivedVisible: Bool
   public var folders: [FolderSummary]
+  /// Whether `chats.markAllRead` can be done: the account in charge keeps
+  /// its chats' read state where it can be set (a LibreChat account's and
+  /// on-device chats here; an Open WebUI server from 0.11.0). Wider than
+  /// `ChatMenuAbilities.markUnread`, which an unread mark needs a server
+  /// to keep.
+  public var markAllRead: Bool
   /// Whether folders can be made here: an Open WebUI account whose
   /// server has the folders feature on. Without one, `folders.create`
   /// is refused, so the sidebar does not offer New Folder.
@@ -13111,6 +13117,7 @@ public struct ChatList: Codable, Equatable, Sendable {
     archivedCount: Int = 0,
     archivedVisible: Bool = false,
     folders: [FolderSummary] = [],
+    markAllRead: Bool = false,
     foldersEnabled: Bool = true
   ) {
     self.chats = chats
@@ -13118,6 +13125,7 @@ public struct ChatList: Codable, Equatable, Sendable {
     self.archivedCount = archivedCount
     self.archivedVisible = archivedVisible
     self.folders = folders
+    self.markAllRead = markAllRead
     self.foldersEnabled = foldersEnabled
   }
 
@@ -13127,6 +13135,7 @@ public struct ChatList: Codable, Equatable, Sendable {
     case archivedCount
     case archivedVisible
     case folders
+    case markAllRead
     case foldersEnabled
   }
 
@@ -13137,6 +13146,7 @@ public struct ChatList: Codable, Equatable, Sendable {
     self.archivedCount = try container.decodeIfPresent(Int.self, forKey: .archivedCount) ?? 0
     self.archivedVisible = try container.decodeIfPresent(Bool.self, forKey: .archivedVisible) ?? false
     self.folders = try container.decodeIfPresent([FolderSummary].self, forKey: .folders) ?? []
+    self.markAllRead = try container.decodeIfPresent(Bool.self, forKey: .markAllRead) ?? false
     self.foldersEnabled = try container.decodeIfPresent(Bool.self, forKey: .foldersEnabled) ?? true
   }
 
@@ -13147,6 +13157,7 @@ public struct ChatList: Codable, Equatable, Sendable {
     try container.encode(self.archivedCount, forKey: .archivedCount)
     try container.encode(self.archivedVisible, forKey: .archivedVisible)
     try container.encode(self.folders, forKey: .folders)
+    try container.encode(self.markAllRead, forKey: .markAllRead)
     try container.encode(self.foldersEnabled, forKey: .foldersEnabled)
   }
 }
@@ -47415,6 +47426,24 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChatList
   }
 
+  /// Mark All as Read: the active chats of the account in charge read, as
+  /// Open WebUI's chat list menu does (archived chats are left, as its
+  /// server leaves them): its server's own first, then each such chat this
+  /// device holds for it, filed or not, listed or not, through its date
+  /// before the server was asked (news stored here meanwhile is not read by
+  /// this write; whether it ends read follows the server); a LibreChat
+  /// account's and on-device chats here alone. Refused with nothing marked
+  /// when the server refuses, or with no signed-in user known yet;
+  /// `retryable` when it may pass. Asked twice, both run. Offered while
+  /// `ChatList.markAllRead`. Returns the whole list again.
+  ///
+  /// `chats.markAllRead`: no params -> ChatList.
+  public enum ChatsMarkAllRead: ConduitMethod {
+    public static let name = "chats.markAllRead"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.ChatList
+  }
+
   /// Pulls the chats now and removes those deleted elsewhere, as the phone's
   /// pull to refresh does, then lists them. Unlike `chats.list` it is never
   /// skipped for a pull that ran moments before. It pulls for the account in
@@ -51234,6 +51263,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chats.list", params: nil, result: "ChatList"),
   MethodSpec(name: "chats.loadMore", params: nil, result: "ChatList"),
   MethodSpec(name: "chats.loadMoreArchived", params: nil, result: "ChatList"),
+  MethodSpec(name: "chats.markAllRead", params: nil, result: "ChatList"),
   MethodSpec(name: "chats.refresh", params: nil, result: "ChatList"),
   MethodSpec(name: "chats.get", params: "ChatRef", result: "ChatResult"),
   MethodSpec(name: "chats.loadOlder", params: "ChatRef", result: "ChatOlderResult"),

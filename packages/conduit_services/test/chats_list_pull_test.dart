@@ -3,9 +3,11 @@ library;
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageIdentity, ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart'
@@ -35,6 +37,7 @@ import 'package:conduit_core/testing.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart'
     show ApplyInterceptor, QueryExecutor, QueryInterceptor, driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -599,6 +602,129 @@ void main() {
     expect(row?.archived, isTrue);
   });
 
+  group('Mark All as Read', () {
+    late AppDatabase libreChat;
+    late AppDatabase openWebUi;
+    late AppDatabase direct;
+    late _OwuiApi owui;
+
+    Future<void> seed(AppDatabase database, String id) =>
+        database.chatsDao.upsertServerChat(
+          rows: ChatBlobMapper.blobToRows(
+            chatId: id,
+            blob: <String, dynamic>{
+              'title': id,
+              'history': <String, dynamic>{
+                'messages': <String, dynamic>{},
+                'currentId': null,
+              },
+            },
+            title: id,
+            createdAt: 1,
+            updatedAt: 50,
+          ),
+        );
+
+    Future<int?> readAt(AppDatabase database, String id) async =>
+        (await database.chatsDao.getChat(id))!.lastReadAt;
+
+    ChatsService service(PrimaryAccountKind primary) {
+      final container = ProviderContainer(
+        overrides: [
+          syncEngineProvider.overrideWith(() => engine),
+          conversationsProvider.overrideWith(_Conversations.new),
+          foldersProvider.overrideWith(_Folders.new),
+          currentUserProvider2.overrideWithValue(
+            const User(
+              id: 'me',
+              username: 'me',
+              email: 'me@example.test',
+              role: 'user',
+            ),
+          ),
+          primaryAccountKindProvider.overrideWithValue(primary),
+          libreChatDatabaseProvider.overrideWithValue(libreChat),
+          appDatabaseProvider.overrideWithValue(openWebUi),
+          directLocalDatabaseProvider.overrideWithValue(direct),
+          apiServiceProvider.overrideWithValue(owui),
+        ],
+      );
+      addTearDown(container.dispose);
+      return ChatsService(container, now: () => now);
+    }
+
+    setUp(() async {
+      final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      addTearDown(
+        () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+      );
+      libreChat = AppDatabase(NativeDatabase.memory());
+      openWebUi = AppDatabase(NativeDatabase.memory());
+      direct = AppDatabase(NativeDatabase.memory());
+      for (final db in [libreChat, openWebUi, direct]) {
+        addTearDown(db.close);
+        await seed(db, 'chat');
+      }
+      owui = _OwuiApi();
+      addTearDown(owui.dispose);
+    });
+
+    test('a refused one is answered as a failure, with nothing marked '
+        'here', () async {
+      owui.markAllRefused = StateError('refused');
+      final chats = service(PrimaryAccountKind.openWebUi);
+
+      await check(chats.markAllRead()).throws<RpcError>(
+        (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.serverError),
+      );
+      check(owui.toggles).deepEquals(['mark all read']);
+      check(await readAt(openWebUi, 'chat')).isNull();
+    });
+
+    test('a failure that may pass if asked again says so; a refusal does '
+        'not', () async {
+      final chats = service(PrimaryAccountKind.openWebUi);
+      Future<bool> retryable(Object failure) async {
+        owui.markAllRefused = failure;
+        try {
+          await chats.markAllRead();
+        } on RpcError catch (e) {
+          return e.retryable;
+        }
+        fail('not refused');
+      }
+
+      DioException failed(DioExceptionType type, [int? status]) =>
+          DioException(
+            requestOptions: RequestOptions(path: '/api/v1/chats/read'),
+            type: type,
+            response: status == null
+                ? null
+                : Response(
+                    requestOptions: RequestOptions(path: '/api/v1/chats/read'),
+                    statusCode: status,
+                  ),
+          );
+      check(await retryable(failed(DioExceptionType.connectionError))).isTrue();
+      check(await retryable(failed(DioExceptionType.receiveTimeout))).isTrue();
+      check(await retryable(failed(DioExceptionType.badResponse, 502))).isTrue();
+      check(await retryable(failed(DioExceptionType.badResponse, 404))).isFalse();
+      check(await retryable(StateError('no database'))).isFalse();
+      check(await readAt(openWebUi, 'chat')).isNull();
+    });
+
+    // Which store each account's command reads is the core's
+    // (chat_conversation_mutations_test); here, what the list offers.
+    test('the list offers it for an Open WebUI or a LibreChat account', () async {
+      final owuiList = await service(PrimaryAccountKind.openWebUi).list();
+      final libreChatList = await service(PrimaryAccountKind.libreChat).list();
+
+      check(owuiList.markAllRead).isTrue();
+      check(libreChatList.markAllRead).isTrue();
+    });
+  });
+
   group('a chat named by an id scoped to its store, with both stores '
       'holding its raw id', () {
     late AppDatabase libreChat;
@@ -923,6 +1049,15 @@ final class _OwuiApi extends ApiService {
       );
 
   final toggles = <String>[];
+
+  /// Thrown by Mark All as Read when set.
+  Object? markAllRefused;
+
+  @override
+  Future<void> markAllConversationsRead() async {
+    toggles.add('mark all read');
+    if (markAllRefused case final refused?) throw refused;
+  }
 
   /// Runs while the server takes a pin or archive of chat `id`.
   void Function(String id)? whileWriting;

@@ -915,7 +915,12 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
     try {
       shown = conversations.showConversationUnread(conversationId);
       conversations.refreshFolderConversations();
-      await api.markConversationUnread(rawId);
+      await _inReadStateOrder(
+        ref,
+        db,
+        api,
+        (client) => client.markConversationUnread(rawId),
+      );
       refused = false;
     } catch (e) {
       DebugLogger.log(
@@ -948,6 +953,119 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
   } finally {
     await lease?.release();
   }
+}
+
+/// Each account's read-state writes to its server (Mark All as Read, Mark
+/// as Unread): each runs once the one before it has settled, whatever its
+/// outcome, so the server takes them in the order they were pressed (an
+/// unread mark sent after a bulk read can't land first and be read over).
+/// Kept by the account's database, which stays the same while the account
+/// is signed in; its client does not (a renewed token or a changed header
+/// builds another).
+final _readStateWrites = Expando<Future<void>>('readStateWrites');
+
+Future<T> _inReadStateOrder<T>(
+  dynamic ref,
+  AppDatabase account,
+  ApiService pressed,
+  Future<T> Function(ApiService client) write,
+) {
+  final before = _readStateWrites[account] ?? Future<void>.value();
+  final run = before.then(
+    (_) => write(_readStateClient(ref, account, pressed)),
+  );
+  _readStateWrites[account] = run.then<void>((_) {}, onError: (_) {});
+  return run;
+}
+
+/// The client a read-state write goes out on when its turn comes: the one
+/// it was pressed on, or, once the provider has retired that one (it closes
+/// a replaced client to new requests), the account's current one. With the
+/// account gone by then, the write fails as a refused one does.
+ApiService _readStateClient(
+  dynamic ref,
+  AppDatabase account,
+  ApiService pressed,
+) {
+  if (!pressed.isDisposed) return pressed;
+  final current = _readProvider(ref, apiServiceProvider);
+  if (current == null ||
+      !identical(_readProvider(ref, appDatabaseProvider), account)) {
+    throw StateError('The account left before its read state was sent.');
+  }
+  return current;
+}
+
+/// Whether Mark All as Read can be done for the account in charge: a
+/// LibreChat account's or on-device chats keep their read state here; an
+/// Open WebUI server keeps it from 0.11.0, as for Mark as Unread
+/// ([chatMarkUnreadSupportedProvider]).
+bool markAllConversationsReadOffered(dynamic ref) {
+  if (_libreChatInCharge(ref)) return true;
+  if (_readProvider(ref, apiServiceProvider) == null) return true;
+  return _readProvider(ref, chatMarkUnreadSupportedProvider);
+}
+
+bool _libreChatInCharge(dynamic ref) =>
+    _readProvider(ref, primaryAccountKindProvider) ==
+    PrimaryAccountKind.libreChat;
+
+/// Mark All as Read for the account in charge, as Open WebUI's chat list
+/// menu does: its active chats read, each through its own date. The
+/// boundary is taken before the server is asked, so the device's own write
+/// does not read news stored meanwhile (whether that news ends read follows
+/// the server), and a mark of unread made meanwhile stays
+/// ([ChatsDao.markAllRead]).
+/// Open WebUI's server reads its own first (`POST /api/v1/chats/read`); a
+/// refused one marks nothing here. A LibreChat account's chats and
+/// on-device chats keep their read state here alone.
+Future<void> markAllConversationsRead(dynamic ref) async {
+  if (_libreChatInCharge(ref)) {
+    final db = _readProvider(ref, libreChatDatabaseProvider);
+    if (db == null) throw StateError('No chat database for this account.');
+    await db.chatsDao.markAllRead(await db.chatsDao.allReadBoundary());
+    return;
+  }
+  final api = _readProvider(ref, apiServiceProvider);
+  if (api == null) {
+    final db = _readProvider(ref, directLocalDatabaseProvider);
+    await db.chatsDao.markAllRead(await db.chatsDao.allReadBoundary());
+    return;
+  }
+  // Held for the whole request, as for a mark of unread: a late answer
+  // settles the account it was asked for.
+  final db = _readProvider(ref, appDatabaseProvider);
+  if (db == null) throw StateError('No chat database for this account.');
+  // The account's own chats only, as the server reads them: with no
+  // signed-in user known yet (a session still loading), nothing is asked.
+  final ownerId = _readProvider(ref, currentUserProvider2)?.id;
+  if (ownerId == null) {
+    throw StateError('No signed-in user for this account yet.');
+  }
+  final lease = _readProvider(
+    ref,
+    databaseManagerProvider,
+  ).tryAcquireLease(db);
+  try {
+    final boundary = await db.chatsDao.allReadBoundary(ownerId: ownerId);
+    await _inReadStateOrder(
+      ref,
+      db,
+      api,
+      (client) => client.markAllConversationsRead(),
+    );
+    await db.chatsDao.markAllRead(boundary);
+  } finally {
+    await lease?.release();
+  }
+}
+
+/// Whether Mark All as Read's [error] may pass if asked again: the server
+/// could not be reached, did not answer in time, or failed (5xx).
+bool markAllConversationsReadRetryable(Object error) {
+  if (error is! DioException) return false;
+  final status = error.response?.statusCode;
+  return status == null || status >= 500;
 }
 
 /// Archives (or unarchives) the Open WebUI chat [conversationId] by [send],

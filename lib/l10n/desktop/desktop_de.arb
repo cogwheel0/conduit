@@ -1898,6 +1898,7 @@
   "desktopChatsShowActive": "Aktive Chats",
   "desktopChatsShowArchived": "Archivierte Chats",
   "desktopChatsShowAll": "Alle Chats",
+  "desktopMarkAllRead": "Alle als gelesen markieren",
   "desktopMenuHermesShowArchived": "Archivierte Hermes-Chats anzeigen",
   "desktopHermesRoomInfoMenu": "Rauminfo…",
   "desktopHermesDisbandRoomMenu": "Raum auflösen…",
