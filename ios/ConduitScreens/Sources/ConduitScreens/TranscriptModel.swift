@@ -360,6 +360,9 @@ public final class TranscriptModel {
     case .connected:
       forget()
       rebuild()
+      // The new session holds no subscription until it has subscribed: no
+      // read goes out before then.
+      _ = wantSubscription()
       Task { await self.follow() }
     case .event(_, .success(let event)):
       take(event)

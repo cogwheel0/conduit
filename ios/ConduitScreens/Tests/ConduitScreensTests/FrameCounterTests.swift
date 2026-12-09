@@ -26,6 +26,14 @@ final class FrameCounterTests: XCTestCase {
     XCTAssertEqual(tally?.seconds ?? 0, 100.0 / 120 + 0.154, accuracy: 1e-9)
   }
 
+  /// Exactly 24 ms is not over 24 ms.
+  func testAnIntervalOfExactlyTheThresholdIsNotOverIt() {
+    var counter = FrameCounter()
+    counter.frame(at: 0, phase: .stream)
+    counter.frame(at: 0.024, phase: .stream)
+    XCTAssertEqual(counter.totals[.stream]?.over, [0, 0, 0])
+  }
+
   func testRatesAreLongFramesPerSecondOfThePhase() {
     let counter = counted(Array(repeating: 0.040, count: 25))
     let tally = counter.totals[.stream]!

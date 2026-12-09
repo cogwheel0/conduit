@@ -164,7 +164,7 @@ public enum StreamMarkdown {
           emphasis.removeAll()
           brackets.removeAll()
           // Held while being typed, and until its code has begun.
-          if !complete || trim(b, (lineEnd + 1)..<len).isEmpty { hold(i, holdInline) }
+          if !complete || allWhitespace(b, (lineEnd + 1)..<len) { hold(i, holdInline) }
           fence = (c, run(c))
           i = lineEnd + 1
           continue
@@ -442,6 +442,18 @@ public enum StreamMarkdown {
   static func isWhitespaceStart(_ b: [UInt8], _ i: Int) -> Bool {
     if b[i] < 0x80 { return [space, tab, newline, 0x0B, 0x0C, 0x0D].contains(b[i]) }
     return scalar(b, at: i)?.properties.isWhitespace ?? false
+  }
+
+  /// Whether `range` holds only white space (Rust's `trim().is_empty()`),
+  /// stopping at the first character that is not: never a scan of the
+  /// answer's trailing white space.
+  static func allWhitespace(_ b: [UInt8], _ range: Range<Int>) -> Bool {
+    var k = range.lowerBound
+    while k < range.upperBound {
+      if !isWhitespaceStart(b, k) { return false }
+      k = scalarEnd(b, k)
+    }
+    return true
   }
 
   /// `range` without white space at either end (Unicode's, as Rust's

@@ -40,6 +40,8 @@
     private let readout = UILabel()
     private let readoutBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
     private var traffic = AnswerTraffic()
+    /// The screen has been popped or dismissed.
+    private var gone = false
     private let renderer = ChunkRenderer()
     /// The rows as last told, by id, and the items the list shows: each
     /// row's pieces, every stable chunk its own item (`TranscriptItems`).
@@ -110,6 +112,9 @@
     override func viewDidDisappear(_ animated: Bool) {
       super.viewDidDisappear(animated)
       guard isMovingFromParent || navigationController?.isBeingDismissed == true else { return }
+      // A footprint sample still waiting belongs to this screen's moments:
+      // once it has gone, a late one would be mislabelled.
+      gone = true
       let monitor = MeasureMonitor.shared
       monitor.logTotals()
       monitor.phase = { .away }
@@ -230,7 +235,8 @@
             (now - self.started) * 1000, (self.steps["opened"] ?? 0) * 1000,
             (self.steps["subscribed"] ?? 0) * 1000, (self.steps["fetched"] ?? 0) * 1000,
             self.model.rows.count, self.items.count))
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+          guard let self, !self.gone else { return }
           MeasureMonitor.log(MeasureMonitor.footprintLine("open"))
         }
       }
@@ -370,7 +376,10 @@
       case .ended(let id):
         // This run of this answer: its own frames, apart from any other
         // answer streaming beside it and from an earlier run under its id.
-        // No run began (an end replayed with no start): nothing to report.
+        // The span is the frames after its `turn.started` up to and with its
+        // end (`turn.completed` or `turn.failed`): neither `turn.started`
+        // nor the `turn.finished` after the end is in it. No run began (an
+        // end replayed with no start): nothing to report.
         guard let counts = traffic.ended(id, counts: meter?.messageCounts(id) ?? [:]) else { return }
         let all = counts.values.reduce(into: WireMeter.Count()) { sum, count in
           sum.frames += count.frames
@@ -380,9 +389,10 @@
         let blocks = counts[EventNames.turnBlocks] ?? .init()
         let chars = model.live[id]?.finalText?.utf16.count ?? 0
         MeasureMonitor.log(
-          "answer bytes=\(all.bytes) frames=\(all.frames) deltaBytes=\(delta.bytes) deltaFrames=\(delta.frames) blocksBytes=\(blocks.bytes) blocksFrames=\(blocks.frames) chars=\(chars)"
+          "answer span=after-start-to-end bytes=\(all.bytes) frames=\(all.frames) deltaBytes=\(delta.bytes) deltaFrames=\(delta.frames) blocksBytes=\(blocks.bytes) blocksFrames=\(blocks.frames) chars=\(chars)"
         )
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+          guard let self, !self.gone else { return }
           MeasureMonitor.log(MeasureMonitor.footprintLine("after"))
         }
       }
@@ -480,7 +490,8 @@
         scrollView.contentOffset.y <= -scrollView.adjustedContentInset.top + 1
       else { return }
       topLogged = true
-      DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+        guard let self, !self.gone else { return }
         MeasureMonitor.log(MeasureMonitor.footprintLine("top"))
       }
     }

@@ -23,6 +23,11 @@
       )
       openMeasure = { [weak controller] in
         guard let connection = model.connection else { return }
+        #if DEBUG
+          // The session has one subscription and the transcript takes it:
+          // the probe stops following (its button can start it again).
+          model.probe?.stopFollowing()
+        #endif
         controller?.navigationController?.pushViewController(
           TranscriptMeasureScreen.make(
             client: connection, meter: ProtocolProbeBridge.meter,

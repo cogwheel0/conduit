@@ -596,6 +596,48 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(model.rows.map(\.id), ["r1"])
   }
 
+  /// A new session holds no subscription until it says so: a change heard
+  /// while its `chats.open` is out waits for the subscribe that follows.
+  func testAChangeDuringANewSessionsOpenWaitsForItsSubscription() async {
+    let model = await started("chat-tide", [Self.question("q1", "Hello")])
+    host.hold(Methods.ChatsOpen.self)
+    host.emit(.connected(ChatListModelTests.handshake))
+    let held = await host.untilHeld(Methods.ChatsOpen.self)
+    XCTAssertTrue(held)
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 1, "no read before the new session has subscribed")
+    host.release(Methods.ChatsOpen.self)
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 2)
+    XCTAssertEqual(milestones.compactMap { if case .reading(let r) = $0 { r } else { nil } }.last, ["changed", "open"])
+    XCTAssertEqual(model.rows.map(\.id), ["q1"])
+  }
+
+  /// The guard holds inside a read already running: the old chat's fold is
+  /// asleep, the app switches, the new chat changes, and the fold wakes
+  /// while the new chat's subscription is out.
+  func testARunningFoldWakingDuringASubscriptionSendsNothing() async {
+    let (model, gate) = await gated("chat-tide")
+    defer { withExtendedLifetime(model) {} }
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    await settle()
+    XCTAssertEqual(gate.waiting, [.milliseconds(300)])
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-reef", [Self.question("r1", "Coral?")]))
+    host.hold(Methods.EventsSubscribe.self)
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-reef")), "chats.openChanged")
+    let held = await host.untilHeld(Methods.EventsSubscribe.self)
+    XCTAssertTrue(held)
+    send(.chatsChanged(ChatsChanged(chatId: "chat-reef")), "chats.changed")
+    gate.open()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 1, "nothing read while the new chat's subscription is out")
+    host.release(Methods.EventsSubscribe.self)
+    await settle()
+    XCTAssertEqual(host.params(Methods.ChatsGet.self).map(\.id), ["chat-tide", "chat-reef"])
+    XCTAssertEqual(reads().last, ["changed", "open"])
+  }
+
   /// A Compare Models turn starts each of its answers, so each has a run.
   func testACompareTurnStartsEachOfItsAnswers() async {
     let model = await started("chat-tide", [])
