@@ -1,3 +1,4 @@
+import ConduitProtocol
 import ConduitStrings
 import XCTest
 
@@ -120,9 +121,115 @@ final class ChatPagePanGateTests: XCTestCase {
     XCTAssertEqual(overlay(.ready, rows: false, landed: false), .newChat)
     XCTAssertEqual(overlay(.ready, rows: true, landed: false), .none)
     XCTAssertEqual(overlay(.newChat, rows: false, landed: false), .newChat)
+    XCTAssertEqual(overlay(.newChat, rows: true, landed: false), .none, "its first question, sent from here")
     // Its newest page holds nothing drawn, older pages remain: "Show
     // earlier" is the content.
     XCTAssertEqual(
       TranscriptOverlay.choose(status: .ready, hasRows: false, landed: false, olderRemain: true), .none)
+  }
+
+}
+
+/// The native page's composer: the send table's rules, the draft it shares
+/// with Flutter's composer, and Regenerate by the core's footer rule.
+final class ChatComposerRulesTests: XCTestCase {
+
+  func testTheButtonIsStopOnlyWhileAnAnswerRunsAndNothingIsTyped() {
+    XCTAssertEqual(ComposerRules.button(text: "  ", answering: false), .send(enabled: false))
+    XCTAssertEqual(ComposerRules.button(text: "Tides?", answering: false), .send(enabled: true))
+    XCTAssertEqual(ComposerRules.button(text: " \n", answering: true), .stop)
+    XCTAssertEqual(ComposerRules.button(text: "Tides?", answering: true), .send(enabled: true))
+  }
+
+  func testATapSendsTheTrimmedTextStopsOrStepsAsideWithItWhileAnAnswerRuns() {
+    XCTAssertEqual(ComposerRules.tap(text: "  Tides?\n", answering: false), .send("Tides?"))
+    XCTAssertEqual(ComposerRules.tap(text: " ", answering: false), .none)
+    XCTAssertEqual(ComposerRules.tap(text: "", answering: true), .stop)
+    XCTAssertEqual(
+      ComposerRules.tap(text: "Next one", answering: true), .stepAside,
+      "queue, send next or steer: the standard page's")
+  }
+
+  func testReturnSendsByTheSettingCommandReturnAlwaysShiftReturnNever() {
+    XCTAssertTrue(ComposerRules.sends(.command, sendOnEnter: false))
+    XCTAssertFalse(ComposerRules.sends(.plain, sendOnEnter: false))
+    XCTAssertTrue(ComposerRules.sends(.plain, sendOnEnter: true))
+    XCTAssertFalse(ComposerRules.sends(.shift, sendOnEnter: true))
+  }
+
+  func testARefusalSaysWhy() {
+    func reason(_ code: ErrorCode, _ args: [String: String] = [:]) -> NotSent {
+      NotSent(RpcError(code: code, args: args))
+    }
+    XCTAssertEqual(reason(.conflict, ["reason": "composerHolds"]), .composerHolds)
+    XCTAssertEqual(reason(.conflict, ["reason": "closed"]), .chatClosed)
+    XCTAssertEqual(reason(.conflict), .replyRunning)
+    XCTAssertEqual(reason(.unsupported), .noModels)
+    XCTAssertEqual(reason(.unauthenticated), .notReady)
+    XCTAssertEqual(reason(.notFound), .notReady)
+    XCTAssertEqual(reason(.serverError), .failed)
+    XCTAssertEqual(NotSent(CancellationError()), .failed)
+  }
+
+  func testTheSharedDraftTakesWhatFlutterHoldsOnlyOnceFlutterHasEveryEditMadeHere() {
+    var draft = SharedDraft()
+    XCTAssertFalse(draft.show(chat: "chat-tide"))
+    XCTAssertEqual(draft.told(draft: "Saved words", chatId: "chat-tide", revision: 0), "Saved words")
+    XCTAssertEqual(draft.edit("Saved words a"), 1)
+    XCTAssertEqual(draft.edit("Saved words ab"), 2)
+    XCTAssertNil(
+      draft.told(draft: "Saved words a", chatId: "chat-tide", revision: 1),
+      "an echo of an older edit never overwrites newer typing")
+    XCTAssertNil(draft.told(draft: "Saved words ab", chatId: "chat-tide", revision: 2), "the same text")
+    XCTAssertEqual(
+      draft.told(draft: "From a share", chatId: "chat-tide", revision: 2), "From a share",
+      "changed in Flutter after every edit here")
+    XCTAssertNil(draft.told(draft: "Reef draft", chatId: "chat-reef", revision: 2), "another chat's")
+    XCTAssertTrue(draft.show(chat: "chat-reef"), "another chat clears what showed")
+    XCTAssertEqual(draft.text, "")
+    XCTAssertEqual(draft.told(draft: "Reef draft", chatId: "chat-reef", revision: 2), "Reef draft")
+  }
+
+  func testRegenerateFollowsTheCoresFooterRule() throws {
+    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent()
+      .appendingPathComponent("footer_actions.json")
+    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+    let base = file["base"] as! [String: Any]
+    let cases = file["cases"] as! [[String: Any]]
+    XCTAssertEqual(cases.count, 28)
+    for testCase in cases {
+      let name = testCase["name"] as! String
+      let facts = base.merging(testCase["facts"] as! [String: Any]) { $1 }
+      func fact(_ key: String) -> Bool { facts[key] as! Bool }
+      let expected = (testCase["expected"] as! [[String: Any]]).first {
+        ["regenerate", "retry"].contains($0["id"] as! String)
+      }
+      let offer = RegenerateOffer.choose(
+        readOnly: fact("readOnly"), voiceReply: fact("voiceReply"),
+        allowsRegenerate: fact("allowsRegenerate"), regenerateAvailable: fact("regenerateAvailable"),
+        chatStreaming: fact("chatStreaming"), rowStreaming: fact("rowStreaming"),
+        responseCompleted: fact("responseCompleted"),
+        isError: fact("hasError") || fact("textLooksLikeError"))
+      if let expected {
+        XCTAssertEqual(
+          offer,
+          .offered(enabled: expected["enabled"] as! Bool, retry: expected["id"] as! String == "retry"),
+          name)
+      } else {
+        XCTAssertEqual(offer, .hidden, name)
+      }
+    }
+  }
+
+  func testACodingAgentsAnswerIsNotRegenerated() {
+    XCTAssertTrue(RegenerateOffer.isTerminalAgentModelId("agent:box-1:codex:gpt-5"))
+    XCTAssertTrue(RegenerateOffer.isTerminalAgentModelId("agent:my%20box:claude:sonnet"))
+    XCTAssertFalse(RegenerateOffer.isTerminalAgentModelId("agent::codex:gpt"))
+    XCTAssertFalse(RegenerateOffer.isTerminalAgentModelId("agent:box::gpt"))
+    XCTAssertFalse(RegenerateOffer.isTerminalAgentModelId("agent:box:codex:"))
+    XCTAssertFalse(RegenerateOffer.isTerminalAgentModelId("agent:box%zz:codex:gpt"))
+    XCTAssertFalse(RegenerateOffer.isTerminalAgentModelId("tide-model"))
+    XCTAssertFalse(RegenerateOffer.allows(chatRegenerates: false, answerModel: "tide-model"))
+    XCTAssertTrue(RegenerateOffer.allows(chatRegenerates: true, answerModel: nil))
   }
 }

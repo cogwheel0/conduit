@@ -948,6 +948,186 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(sent.map(\.text), ["A long survey, please"])
   }
 
+  // MARK: Sending from the page (T1b)
+
+  func testASentQuestionShowsAtOnceAndGivesWayToTheStoredOne() async throws {
+    let model = await started("chat-tide", [Self.question("q1", "Low tide?"), Self.answer("a1", "Noon.")])
+    host.answer(
+      Methods.TurnsSend.self,
+      SendTurnAccepted(chatId: "chat-tide", userMessageId: "q2", assistantMessageId: "a2"))
+    host.hold(Methods.TurnsSend.self)
+    let sending = Task { try await model.send("And high tide?") }
+    let held = await host.untilHeld(Methods.TurnsSend.self)
+    XCTAssertTrue(held)
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1", "sent/1"], "drawn from the tap")
+    XCTAssertEqual(model.rows.last?.parts, [.plain("And high tide?")])
+    XCTAssertEqual(model.sentQuestionId, "sent/1")
+    host.release(Methods.TurnsSend.self)
+    _ = try await sending.value
+
+    host.answer(
+      Methods.ChatsGet.self,
+      Self.chat(
+        "chat-tide",
+        [
+          Self.question("q1", "Low tide?"), Self.answer("a1", "Noon."),
+          Self.question("q2", "And high tide?"), Self.answer("a2", "", streaming: true),
+        ]))
+    started("chat-tide", "a2")
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1", "q2", "a2"], "one question, the stored one")
+    XCTAssertEqual(model.sentQuestionId, "q2", "the pin follows it")
+  }
+
+  func testAStoredQuestionReadBeforeTheSendIsAnsweredIsTheSentOne() async throws {
+    let model = await started("chat-tide", [Self.question("q1", "And high tide?")])
+    host.answer(
+      Methods.TurnsSend.self,
+      SendTurnAccepted(chatId: "chat-tide", userMessageId: "q2", assistantMessageId: "a2"))
+    host.hold(Methods.TurnsSend.self)
+    let sending = Task { try await model.send("And high tide?") }
+    _ = await host.untilHeld(Methods.TurnsSend.self)
+    host.answer(
+      Methods.ChatsGet.self,
+      Self.chat(
+        "chat-tide",
+        [Self.question("q1", "And high tide?"), Self.question("q2", "And high tide? ")]))
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    await settle()
+    XCTAssertEqual(
+      model.rows.map(\.id), ["q1", "q2"],
+      "a new question with its words is the one sent, an older one with the same words is not")
+    host.release(Methods.TurnsSend.self)
+    _ = try await sending.value
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "q2"])
+  }
+
+  func testARefusedSendShowsTheQuestionNotSentUntilTheNextSend() async {
+    let model = await started("chat-tide", [])
+    host.fail(Methods.TurnsSend.self, .unsupported)
+    do {
+      try await model.send("Spring tides?")
+      XCTFail("refused")
+    } catch {}
+    XCTAssertEqual(model.rows.map(\.id), ["sent/1"])
+    XCTAssertEqual(model.rows[0].notSent, .noModels)
+
+    host.answer(
+      Methods.TurnsSend.self,
+      SendTurnAccepted(chatId: "chat-tide", userMessageId: "q1", assistantMessageId: "a1"))
+    _ = try? await model.send("Spring tides?")
+    XCTAssertEqual(model.rows.map(\.id), ["sent/2"], "the next send replaces it")
+    XCTAssertNil(model.rows[0].notSent)
+  }
+
+  func testASendTheStandardPageTakesOrAnotherChatTookLeavesNoRow() async {
+    let model = await started("chat-tide", [])
+    for reason in ["composerHolds", "closed"] {
+      host.answers[Methods.TurnsSend.name] = [
+        .failure(RpcError(code: .conflict, args: ["reason": reason]))
+      ]
+      do {
+        try await model.send("Neap tides?")
+        XCTFail("refused")
+      } catch {
+        XCTAssertEqual(NotSent(error), reason == "closed" ? .chatClosed : .composerHolds)
+      }
+      XCTAssertEqual(model.rows.map(\.id), [], reason)
+    }
+  }
+
+  func testAQuestionSentInANewChatStaysAsTheChatOpensUnderItsId() async throws {
+    let model = await started(nil)
+    host.answer(
+      Methods.TurnsSend.self,
+      SendTurnAccepted(chatId: "chat-new", userMessageId: "q1", assistantMessageId: "a1"))
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-new", []))
+    host.hold(Methods.TurnsSend.self)
+    let sending = Task { try await model.send("First words") }
+    _ = await host.untilHeld(Methods.TurnsSend.self)
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-new")), "chats.openChanged")
+    await settle()
+    XCTAssertEqual(model.chatId, "chat-new")
+    XCTAssertEqual(model.rows.map(\.id), ["sent/1"], "the new chat's question is its own")
+    host.release(Methods.TurnsSend.self)
+    _ = try await sending.value
+
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-reef")), "chats.openChanged")
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), [], "another chat drops it")
+    XCTAssertNil(model.sentQuestionId)
+  }
+
+  func testStopAndRegenerateActOnTheOpenChat() async throws {
+    let model = await started("chat-tide", [Self.question("q1", "Low?"), Self.answer("a1", "Noon.")])
+    host.answer(Methods.TurnsStop.self, StoppedResult(stopped: true))
+    host.answer(
+      Methods.TurnsRegenerate.self,
+      SendTurnAccepted(chatId: "chat-tide", userMessageId: "q1", assistantMessageId: "a2"))
+    try await model.stopAnswering()
+    try await model.regenerate("a1")
+    XCTAssertEqual(host.params(Methods.TurnsStop.self), [StopTurn(chatId: "chat-tide")])
+    XCTAssertEqual(
+      host.params(Methods.TurnsRegenerate.self), [RegenerateTurn(chatId: "chat-tide", messageId: "a1")],
+      "no model and no switches: the app's stand")
+  }
+
+  func testRegenerateIsOfferedOnAFinishedAnswerAndHeldWhileAnotherRuns() async {
+    let model = await started(
+      "chat-tide",
+      [
+        Self.question("q1", "Low?"), Self.answer("a1", "Noon."),
+        Self.question("q2", "Coder?"), Self.answer("a2", "Done.", model: "agent:box:codex:gpt"),
+      ])
+    XCTAssertEqual(model.rows[1].regenerate, .offered(enabled: true, retry: false))
+    XCTAssertEqual(model.rows[3].regenerate, .hidden, "a coding agent's answer")
+    model.regenerates = false
+    XCTAssertEqual(model.rows[1].regenerate, .hidden, "a coding agent's chat")
+    model.regenerates = true
+
+    host.answer(
+      Methods.ChatsGet.self,
+      Self.chat(
+        "chat-tide",
+        [
+          Self.question("q1", "Low?"), Self.answer("a1", "Noon."),
+          Self.question("q2", "Coder?"), Self.answer("a2", "", streaming: true),
+        ]))
+    started("chat-tide", "a2")
+    await settle()
+    XCTAssertEqual(model.rows[1].regenerate, .offered(enabled: false, retry: false))
+  }
+
+  func testALiveFrameOfALaterHermesGroupMemberKeepsItsToolsMergedOnTheFirstRow() async {
+    func status(_ tool: String) -> MessageStatusDto {
+      MessageStatusDto(description: tool, action: "hermes_tool_\(tool)", done: true)
+    }
+    func answer(_ id: String, _ statuses: [MessageStatusDto], streaming: Bool = false) -> ChatMessageDto {
+      ChatMessageDto(
+        id: id, role: "assistant", content: "", timestampMs: 0, model: "hermes", streaming: streaming,
+        blocks: [MessageBlockDto(kind: .status, statuses: statuses)])
+    }
+    let messages = [
+      Self.question("q1", "Check the gauge"), answer("a1", [status("terminal")]),
+      answer("a2", [status("web_search")], streaming: true),
+    ]
+    let model = await started("chat-tide", messages)
+    started("chat-tide", "a2")
+    await settle()
+    liveTold = []
+    blocks(
+      "chat-tide", "a2",
+      BlocksChange(from: 0, blocks: [MessageBlockDto(kind: .status, statuses: [status("web_search"), status("read_file")])]))
+
+    let tools = [status("terminal"), status("web_search"), status("read_file")]
+    XCTAssertEqual(
+      model.rows[1].parts,
+      [.block(MessageBlockDto(kind: .status, summary: "terminal, web_search, read_file", pending: false, statuses: tools))],
+      "the group's lines stay merged on its first row")
+    XCTAssertEqual(model.rows[2].parts, [], "the live member draws no line of its own")
+    XCTAssertEqual(liveTold, ["a1", "a2"])
+  }
+
   // MARK: Lifetime across stops, sessions, switches and new ids
 
   func testStoppingReturnsOnceNothingIsSubscribed() async {

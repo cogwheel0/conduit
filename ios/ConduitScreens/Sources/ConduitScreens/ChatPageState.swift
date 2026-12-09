@@ -125,7 +125,8 @@ public struct ChatPageContent: Equatable, Sendable {
 public enum TranscriptOverlay: Equatable, Sendable {
   case none
   case loading
-  /// A new chat, or a chat with nothing in it: write in the standard page.
+  /// A new chat, or a chat with nothing in it: the empty state over the
+  /// composer.
   case newChat
   /// The chat could not be read: Retry, or the standard page.
   case failed
@@ -137,7 +138,8 @@ public enum TranscriptOverlay: Equatable, Sendable {
     // rows can arrive before the first read, which may then fail.
     switch status {
     case .starting, .loading: landed ? .none : .loading
-    case .newChat: .newChat
+    // A question sent from the page shows before the chat it makes is read.
+    case .newChat: hasRows ? .none : .newChat
     case .failed: landed ? .none : .failed
     case .ready: hasRows || olderRemain ? .none : .newChat
     }
