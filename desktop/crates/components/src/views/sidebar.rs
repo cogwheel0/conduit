@@ -1125,6 +1125,9 @@ impl RenderOnce for SidebarFrame {
             self.on_search
                 .unwrap_or_else(|| std::rc::Rc::new(|_, _, _| {})),
         );
+        // As tall as the header's row beside it, so their buttons line up
+        // across the divider: 52, and 56 at Comfortable (12 + 36 + 8).
+        let top_row = top_row_height(&t);
         let chrome = chrome::active(cx).cloned();
         let corners = chrome
             .as_ref()
@@ -1134,7 +1137,7 @@ impl RenderOnce for SidebarFrame {
             // After the traffic lights' room: the monogram, then search at
             // the trailing edge; drag anywhere else.
             None => drag_region("sidebar-titlebar")
-                .h(px(TOOLBAR_HEIGHT))
+                .h(px(top_row))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -1148,7 +1151,7 @@ impl RenderOnce for SidebarFrame {
             // place, the monogram after it.
             Some(c) if c.style == ChromeStyle::Windows => {
                 chrome::header_drag("sidebar-titlebar", Some(c.style), window, cx)
-                    .h(px(TOOLBAR_HEIGHT))
+                    .h(px(top_row))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -1163,7 +1166,7 @@ impl RenderOnce for SidebarFrame {
             // name centred, search at the end.
             Some(c) => chrome::header_drag("sidebar-titlebar", Some(c.style), window, cx)
                 .relative()
-                .h(px(TOOLBAR_HEIGHT))
+                .h(px(top_row))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -1187,6 +1190,7 @@ impl RenderOnce for SidebarFrame {
                 .into_any_element(),
         };
         let header = div()
+            .debug_selector(|| "sidebar-top-row".into())
             .flex_none()
             .when_some(self.head_focus.as_ref(), |d, h| d.track_focus(h))
             .child(header);
@@ -1276,6 +1280,16 @@ impl RenderOnce for SidebarFrame {
                     )
                     .child(compose),
             )
+    }
+}
+
+/// The sidebar's top row: the header's row height in each density (R2:
+/// 52 at Standard, 12 + 36 + 8 = 56 at Comfortable).
+pub fn top_row_height(t: &ConduitTheme) -> f32 {
+    if t.metrics.glass_button > 32. {
+        56.
+    } else {
+        TOOLBAR_HEIGHT
     }
 }
 
