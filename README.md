@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong>A native mobile client for Open WebUI, your own model endpoints, and self-hosted agents.</strong>
+  <strong>A native iOS and Android client for Open WebUI, LibreChat, your own model endpoints, and self-hosted agents, with a desktop app for macOS, Windows and Linux.</strong>
 </p>
 
 <p align="center">
@@ -74,10 +74,12 @@
 </p>
 
 <p align="center">
+  <a href="https://conduit.mobile">Website</a> ·
+  <a href="https://conduit.mobile/docs/">Setup Guides</a> ·
   <a href="#ways-to-connect">Connect</a> ·
-  <a href="#screenshots">Screenshots</a> ·
   <a href="#what-you-get">Features</a> ·
   <a href="#getting-started">Getting Started</a> ·
+  <a href="#conduit-desktop">Desktop</a> ·
   <a href="#privacy">Privacy</a> ·
   <a href="docs/BUILDING.md">Build from Source</a>
 </p>
@@ -102,6 +104,10 @@ works with or without an Open WebUI server at all.
 
 Your chats live on your device first. Nothing routes through a backend the
 maintainer operates.
+
+Conduit runs on iOS 16 and Android 7.0 or later. Step-by-step setup guides for
+every kind of connection, in 14 languages, are at
+[conduit.mobile/docs](https://conduit.mobile/docs/).
 
 ## Ways to connect
 
@@ -152,6 +158,17 @@ role allow. A LibreChat account sits alongside Open WebUI accounts in Accounts.
 live, approve sensitive steps before they run, and let scheduled agents run
 while you sleep. Conversations and schedules get their own tab, and Conduit only
 exposes the capabilities your server actually reports.
+
+Each has a setup guide:
+[Open WebUI](https://conduit.mobile/docs/open-webui/) ·
+[LibreChat](https://conduit.mobile/docs/librechat/) ·
+[Hermes](https://conduit.mobile/docs/hermes/) ·
+[Ollama](https://conduit.mobile/docs/ollama/) ·
+[LM Studio](https://conduit.mobile/docs/lm-studio/) ·
+[OpenRouter](https://conduit.mobile/docs/openrouter/) ·
+[OpenAI-compatible](https://conduit.mobile/docs/openai-compatible/) ·
+[Apple On-Device](https://conduit.mobile/docs/apple-on-device/) ·
+[Apple Private Cloud Compute](https://conduit.mobile/docs/apple-private-cloud-compute/)
 
 ## Screenshots
 
@@ -215,10 +232,13 @@ that.
   entry, SSO and OAuth providers.
 - **Reverse proxies actually work**: `oauth2-proxy`, Authelia, Authentik,
   Pangolin, and Cloudflare Tunnel, by capturing the right cookies and session
-  state on-device.
+  state on-device ([guide](https://conduit.mobile/docs/login-proxies/)).
 - **Custom headers during setup** for environments that require `X-API-Key`,
   `Authorization`, or organization routing headers.
 - **Credentials in Keychain or Keystore**, never plain-text local storage.
+- **Reach a server at home** over your own Tailscale or Headscale network,
+  with Conduit's inbuilt Tailscale or the Tailscale app
+  ([guide](https://conduit.mobile/docs/tailscale/)).
 - **Tracks upstream**: Conduit follows each Open WebUI release, 0.14.0 at the
   time of writing. A server newer than the app was tested with gets a notice
   and still connects. Older servers work too; a few features need a minimum
@@ -228,7 +248,9 @@ that.
 
 Install from the [App Store](https://apps.apple.com/us/app/conduit-open-webui-client/id6749840287)
 or [Google Play](https://play.google.com/store/apps/details?id=app.cogwheel.conduit),
-then pick how you want to connect.
+then pick how you want to connect. The steps below are the short version; the
+[setup guides](https://conduit.mobile/docs/) cover each one in full, and
+[Troubleshooting](https://conduit.mobile/docs/troubleshooting/) covers what goes wrong.
 
 <details open>
 <summary><strong>Open WebUI</strong></summary>
@@ -242,11 +264,22 @@ then pick how you want to connect.
 </details>
 
 <details>
+<summary><strong>LibreChat</strong> (beta)</summary>
+
+1. Launch Conduit and choose LibreChat.
+2. Enter your server's address. It needs LibreChat v0.8.8 or newer.
+3. Sign in with a password, LDAP or single sign-on, and your two-step code if
+   the account has one.
+4. Pick an agent, model spec or model and start chatting.
+
+</details>
+
+<details>
 <summary><strong>Direct connection</strong></summary>
 
 1. Launch Conduit and choose Direct connection.
-2. Add an OpenAI-compatible or Ollama profile with its base URL and any API key
-   or custom headers.
+2. Add an OpenAI-compatible, Ollama or OpenRouter profile with its base URL and
+   any API key or custom headers.
 3. Test the connection, enable it, and select a discovered or manually entered
    model.
 4. Choose whether new direct chats use Open WebUI history when one is signed in,
@@ -325,11 +358,14 @@ Releases are tagged `desktop-v<version>` on
 
 - Chats, notes, and drafts are stored on your device. Notes and drafts stay
   available without a connection.
-- Credentials use platform secure storage: Keychain on iOS and macOS, Keystore
-  on Android.
+- Credentials use platform secure storage: Keychain on iOS, Keystore on
+  Android. The desktop app keeps them in an encrypted store whose key sits in
+  the macOS Keychain, Windows Credential Manager or the Linux Secret Service.
 - No third-party analytics or advertising SDKs.
-- Diagnostic logging is local and transient. On the Mac, logs stay in
-  `~/Library/Logs/Conduit` and are never uploaded. Besides your servers and
+- Diagnostic logging is local and transient. On the desktop, logs stay on
+  your computer (`~/Library/Logs/Conduit` on the Mac,
+  `<Local AppData>\Conduit\Logs` on Windows, `$XDG_STATE_HOME/conduit/logs`
+  on Linux) and are never uploaded. Besides your servers and
   providers, the Mac app contacts other hosts only for updates (the daily
   automatic check, which you can turn off; Check for Updates when you choose
   it; and the download of an update you accept, from GitHub Releases) and
@@ -343,7 +379,7 @@ Releases are tagged `desktop-v<version>` on
   we run, which cannot read them and sees only delivery details such as your
   server's IP address and the time
   ([what each party sees](docs/push/THREAT_MODEL.md)). On Android you can use
-  UnifiedPush instead and skip the relay. The Mac app does not use push.
+  UnifiedPush instead and skip the relay. Conduit Desktop does not use push.
 - Signing out lets you choose what stays behind. Clearing everything clears
   on-device chats too, and fails safely rather than half-deleting.
 - Inbuilt Tailscale is opt-in and off by default. When it is on, Conduit joins
@@ -357,9 +393,9 @@ Full details in [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
 ## Build from source
 
 See **[docs/BUILDING.md](docs/BUILDING.md)** for requirements, submodules,
-codegen, verification, project layout, and troubleshooting. The Mac app has its
-own guide: **[docs/BUILDING-DESKTOP.md](docs/BUILDING-DESKTOP.md)** (build,
-sign, notarize, release, updates).
+codegen, verification, project layout, and troubleshooting. The desktop app has
+its own guide: **[docs/BUILDING-DESKTOP.md](docs/BUILDING-DESKTOP.md)** (build,
+sign, notarize, the Windows and Linux packages, updates).
 
 ```bash
 git clone --recursive https://github.com/cogwheel0/conduit.git
