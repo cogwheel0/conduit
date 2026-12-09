@@ -246,7 +246,7 @@
   "slovak": "Slovenčina",
   "polish": "Polnisch",
   "deleteMessagesTitle": "Nachrichten löschen",
-  "deleteMessagesMessage": "{count, plural, =1{1 Nachricht löschen?} other{{count} Nachrichten löschen?}}",
+  "deleteMessagesMessage": "{count, plural, one{1 Nachricht löschen?} other{{count} Nachrichten löschen?}}",
   "@deleteMessagesMessage": {
     "placeholders": {
       "count": {
@@ -5411,6 +5411,7 @@
   "nativeChatPageLoadFailed": "Dieser Chat konnte nicht geladen werden.",
   "nativeChatPageNotSent": "Nicht gesendet",
   "nativeChatPageOpensStandardPage": "Öffnet die normale Chatseite.",
+  "nativeChatPageEditing": "Bearbeitung",
   "chatListSectionExpanded": "Erweitert",
   "chatListSectionCollapsed": "Reduziert",
   "archivedChatsEmpty": "Keine archivierten Chats",

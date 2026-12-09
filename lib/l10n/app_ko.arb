@@ -5183,6 +5183,7 @@
   "nativeChatPageLoadFailed": "이 채팅을 불러오지 못했습니다.",
   "nativeChatPageNotSent": "전송되지 않음",
   "nativeChatPageOpensStandardPage": "일반 채팅 페이지를 엽니다.",
+  "nativeChatPageEditing": "편집 중",
   "chatListSectionExpanded": "펼쳐짐",
   "chatListSectionCollapsed": "접힘",
   "archivedChatsEmpty": "보관된 채팅이 없습니다",

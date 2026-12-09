@@ -184,6 +184,27 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Odpověď se ještě generuje. Zastavte ji a zkuste to znovu."),
         "finishDirectSetup": .text("Začít chatovat"),
         "libreChatTemporaryChatOff": .text("LibreChat ukládá každý chat. Pro odeslání vypněte dočasný chat."),
+        "edit": .text("Upravit"),
+        "nativeChatPageEditing": .text("Úprava"),
+        "deleteMessagesTitle": .text("Smazat zprávy"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Smazat 1 zprávu?", .few: "Smazat %1$ld zprávy?", .other: "Smazat %1$ld zpráv?"])]),
+        "ttsListen": .text("Poslechnout"),
+        "ttsStop": .text("Zastavit"),
+        "usageInfo": .text("Informace"),
+        "usageInfoTitle": .text("Statistiky odpovědi"),
+        "usageIncomplete": .text("Některé kroky nehlásily využití, takže tyto údaje mohou být nižší."),
+        "usageContextWindow": .text("Kontextové okno"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ z %3$@"),
+        "usageTokenGeneration": .text("Generování tokenů"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 token", .few: "%1$ld tokeny", .other: "%1$ld tokenů"])]),
+        "usagePromptEval": .text("Zpracování promptu"),
+        "usageReasoningTokens": .text("Tokeny uvažování"),
+        "usageTotalTokens": .text("Celkem tokenů"),
+        "usageTotalDuration": .text("Celková doba"),
+        "usageSecondsFormat": .format("%1$@ s"),
+        "usageQueueTime": .text("Čas ve frontě"),
+        "usageLoadDuration": .text("Čas načtení modelu"),
       ])
     case "de":
       return (.oneOther, [
@@ -358,6 +379,27 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Eine Antwort läuft noch. Stoppe sie und versuche es dann erneut."),
         "finishDirectSetup": .text("Chat starten"),
         "libreChatTemporaryChatOff": .text("LibreChat speichert jeden Chat. Schalte den temporären Chat aus, um zu senden."),
+        "edit": .text("Bearbeiten"),
+        "nativeChatPageEditing": .text("Bearbeitung"),
+        "deleteMessagesTitle": .text("Nachrichten löschen"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 Nachricht löschen?", .other: "%1$ld Nachrichten löschen?"])]),
+        "ttsListen": .text("Anhören"),
+        "ttsStop": .text("Stoppen"),
+        "usageInfo": .text("Info"),
+        "usageInfoTitle": .text("Antwortstatistiken"),
+        "usageIncomplete": .text("Einige Schritte haben keine Nutzung gemeldet, daher können diese Werte zu niedrig sein."),
+        "usageContextWindow": .text("Kontextfenster"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ von %3$@"),
+        "usageTokenGeneration": .text("Token-Generierung"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld Tokens"),
+        "usagePromptEval": .text("Prompt-Verarbeitung"),
+        "usageReasoningTokens": .text("Reasoning-Tokens"),
+        "usageTotalTokens": .text("Gesamte Tokens"),
+        "usageTotalDuration": .text("Gesamtdauer"),
+        "usageSecondsFormat": .format("%1$@s"),
+        "usageQueueTime": .text("Wartezeit"),
+        "usageLoadDuration": .text("Modellladezeit"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -532,6 +574,27 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Una respuesta sigue en curso. Detenla e inténtalo de nuevo."),
         "finishDirectSetup": .text("Empezar a chatear"),
         "libreChatTemporaryChatOff": .text("LibreChat guarda todos los chats. Desactiva el chat temporal para enviar."),
+        "edit": .text("Editar"),
+        "nativeChatPageEditing": .text("Editando"),
+        "deleteMessagesTitle": .text("Eliminar mensajes"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "¿Eliminar 1 mensaje?", .other: "¿Eliminar %1$ld mensajes?"])]),
+        "ttsListen": .text("Escuchar"),
+        "ttsStop": .text("Detener"),
+        "usageInfo": .text("Info"),
+        "usageInfoTitle": .text("Estadísticas de respuesta"),
+        "usageIncomplete": .text("Algunos pasos no informaron del uso, así que estas cifras pueden ser bajas."),
+        "usageContextWindow": .text("Ventana de contexto"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ de %3$@"),
+        "usageTokenGeneration": .text("Generación de tokens"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld tokens"),
+        "usagePromptEval": .text("Procesamiento del prompt"),
+        "usageReasoningTokens": .text("Tokens de razonamiento"),
+        "usageTotalTokens": .text("Tokens totales"),
+        "usageTotalDuration": .text("Duración total"),
+        "usageSecondsFormat": .format("%1$@s"),
+        "usageQueueTime": .text("Tiempo en cola"),
+        "usageLoadDuration": .text("Tiempo de carga del modelo"),
       ])
     case "fr":
       return (.french, [
@@ -706,6 +769,27 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Une réponse est encore en cours. Arrêtez-la, puis réessayez."),
         "finishDirectSetup": .text("Commencer à discuter"),
         "libreChatTemporaryChatOff": .text("LibreChat enregistre tous les chats. Désactivez le chat temporaire pour envoyer."),
+        "edit": .text("Modifier"),
+        "nativeChatPageEditing": .text("Modification"),
+        "deleteMessagesTitle": .text("Supprimer les messages"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Supprimer 1 message ?", .other: "Supprimer %1$ld messages ?"])]),
+        "ttsListen": .text("Écouter"),
+        "ttsStop": .text("Arrêter"),
+        "usageInfo": .text("Info"),
+        "usageInfoTitle": .text("Statistiques de réponse"),
+        "usageIncomplete": .text("Certaines étapes n'ont pas signalé leur utilisation, ces chiffres peuvent donc être sous-estimés."),
+        "usageContextWindow": .text("Fenêtre de contexte"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ sur %3$@"),
+        "usageTokenGeneration": .text("Génération de tokens"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld tokens"),
+        "usagePromptEval": .text("Traitement du prompt"),
+        "usageReasoningTokens": .text("Tokens de raisonnement"),
+        "usageTotalTokens": .text("Tokens totaux"),
+        "usageTotalDuration": .text("Durée totale"),
+        "usageSecondsFormat": .format("%1$@s"),
+        "usageQueueTime": .text("Temps d'attente"),
+        "usageLoadDuration": .text("Temps de chargement du modèle"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -880,6 +964,27 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Una risposta è ancora in corso. Interrompila, poi riprova."),
         "finishDirectSetup": .text("Inizia a chattare"),
         "libreChatTemporaryChatOff": .text("LibreChat salva ogni chat. Disattiva la chat temporanea per inviare."),
+        "edit": .text("Modifica"),
+        "nativeChatPageEditing": .text("Modifica in corso"),
+        "deleteMessagesTitle": .text("Elimina messaggi"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Eliminare 1 messaggio?", .other: "Eliminare %1$ld messaggi?"])]),
+        "ttsListen": .text("Ascolta"),
+        "ttsStop": .text("Interrompi"),
+        "usageInfo": .text("Info"),
+        "usageInfoTitle": .text("Statistiche risposta"),
+        "usageIncomplete": .text("Alcuni passaggi non hanno riportato l'utilizzo, quindi questi valori potrebbero essere bassi."),
+        "usageContextWindow": .text("Finestra di contesto"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ di %3$@"),
+        "usageTokenGeneration": .text("Generazione token"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld token"),
+        "usagePromptEval": .text("Elaborazione prompt"),
+        "usageReasoningTokens": .text("Token di ragionamento"),
+        "usageTotalTokens": .text("Token totali"),
+        "usageTotalDuration": .text("Durata totale"),
+        "usageSecondsFormat": .format("%1$@s"),
+        "usageQueueTime": .text("Tempo in coda"),
+        "usageLoadDuration": .text("Tempo di caricamento modello"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -1054,6 +1159,27 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("返信がまだ実行中です。停止してから、もう一度お試しください。"),
         "finishDirectSetup": .text("チャットを始める"),
         "libreChatTemporaryChatOff": .text("LibreChat はすべてのチャットを保存します。送信するには一時チャットをオフにしてください。"),
+        "edit": .text("編集"),
+        "nativeChatPageEditing": .text("編集中"),
+        "deleteMessagesTitle": .text("メッセージを削除"),
+        "deleteMessagesMessage": .format("%1$ld 件のメッセージを削除しますか？"),
+        "ttsListen": .text("聞く"),
+        "ttsStop": .text("停止"),
+        "usageInfo": .text("情報"),
+        "usageInfoTitle": .text("応答統計"),
+        "usageIncomplete": .text("一部のステップで使用量が報告されなかったため、これらの数値は実際より少ない可能性があります。"),
+        "usageContextWindow": .text("コンテキストウィンドウ"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ / %3$@"),
+        "usageTokenGeneration": .text("トークン生成"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld トークン"),
+        "usagePromptEval": .text("プロンプト処理"),
+        "usageReasoningTokens": .text("推論トークン"),
+        "usageTotalTokens": .text("合計トークン"),
+        "usageTotalDuration": .text("合計時間"),
+        "usageSecondsFormat": .format("%1$@秒"),
+        "usageQueueTime": .text("キュー時間"),
+        "usageLoadDuration": .text("モデル読み込み時間"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -1228,6 +1354,27 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("답변이 아직 진행 중입니다. 중지한 후 다시 시도하세요."),
         "finishDirectSetup": .text("채팅 시작"),
         "libreChatTemporaryChatOff": .text("LibreChat는 모든 채팅을 저장합니다. 보내려면 임시 채팅을 끄세요."),
+        "edit": .text("편집"),
+        "nativeChatPageEditing": .text("편집 중"),
+        "deleteMessagesTitle": .text("메시지 삭제"),
+        "deleteMessagesMessage": .format("%1$ld개의 메시지를 삭제하시겠습니까?"),
+        "ttsListen": .text("듣기"),
+        "ttsStop": .text("중지"),
+        "usageInfo": .text("정보"),
+        "usageInfoTitle": .text("응답 통계"),
+        "usageIncomplete": .text("일부 단계에서 사용량이 보고되지 않아 이 수치가 실제보다 낮을 수 있습니다."),
+        "usageContextWindow": .text("컨텍스트 창"),
+        "usageContextWindowValue": .format("%1$@ · %3$@ 중 %2$@"),
+        "usageTokenGeneration": .text("토큰 생성"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld개 토큰"),
+        "usagePromptEval": .text("프롬프트 처리"),
+        "usageReasoningTokens": .text("추론 토큰"),
+        "usageTotalTokens": .text("총 토큰"),
+        "usageTotalDuration": .text("총 소요 시간"),
+        "usageSecondsFormat": .format("%1$@초"),
+        "usageQueueTime": .text("대기 시간"),
+        "usageLoadDuration": .text("모델 로드 시간"),
       ])
     case "nl":
       return (.oneOther, [
@@ -1402,6 +1549,27 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Er loopt nog een reactie. Stop die en probeer het opnieuw."),
         "finishDirectSetup": .text("Beginnen met chatten"),
         "libreChatTemporaryChatOff": .text("LibreChat bewaart elke chat. Zet tijdelijke chat uit om te verzenden."),
+        "edit": .text("Bewerken"),
+        "nativeChatPageEditing": .text("Bewerken"),
+        "deleteMessagesTitle": .text("Berichten verwijderen"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 bericht verwijderen?", .other: "%1$ld berichten verwijderen?"])]),
+        "ttsListen": .text("Luisteren"),
+        "ttsStop": .text("Stoppen"),
+        "usageInfo": .text("Info"),
+        "usageInfoTitle": .text("Antwoordstatistieken"),
+        "usageIncomplete": .text("Sommige stappen hebben geen gebruik gemeld, dus deze cijfers kunnen te laag zijn."),
+        "usageContextWindow": .text("Contextvenster"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ van %3$@"),
+        "usageTokenGeneration": .text("Tokengeneratie"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld tokens"),
+        "usagePromptEval": .text("Promptverwerking"),
+        "usageReasoningTokens": .text("Redeneertokens"),
+        "usageTotalTokens": .text("Totaal tokens"),
+        "usageTotalDuration": .text("Totale duur"),
+        "usageSecondsFormat": .format("%1$@s"),
+        "usageQueueTime": .text("Wachttijd"),
+        "usageLoadDuration": .text("Modellaadtijd"),
       ])
     case "pl":
       return (.polish, [
@@ -1576,6 +1744,27 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Odpowiedź jest nadal generowana. Zatrzymaj ją i spróbuj ponownie."),
         "finishDirectSetup": .text("Rozpocznij czat"),
         "libreChatTemporaryChatOff": .text("LibreChat zapisuje każdy czat. Wyłącz czat tymczasowy, aby wysłać."),
+        "edit": .text("Edytuj"),
+        "nativeChatPageEditing": .text("Edycja"),
+        "deleteMessagesTitle": .text("Usuń wiadomości"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Usunąć 1 wiadomość?", .few: "Usunąć %1$ld wiadomości?", .many: "Usunąć %1$ld wiadomości?", .other: "Usunąć %1$ld wiadomości?"])]),
+        "ttsListen": .text("Odsłuchaj"),
+        "ttsStop": .text("Zatrzymaj"),
+        "usageInfo": .text("Informacje"),
+        "usageInfoTitle": .text("Statystyki odpowiedzi"),
+        "usageIncomplete": .text("Niektóre kroki nie zgłosiły użycia, więc te wartości mogą być zaniżone."),
+        "usageContextWindow": .text("Okno kontekstu"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ z %3$@"),
+        "usageTokenGeneration": .text("Generowanie tokenów"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld token", .few: "%1$ld tokeny", .many: "%1$ld tokenów", .other: "%1$ld tokena"])]),
+        "usagePromptEval": .text("Przetwarzanie promptu"),
+        "usageReasoningTokens": .text("Tokeny rozumowania"),
+        "usageTotalTokens": .text("Łączna liczba tokenów"),
+        "usageTotalDuration": .text("Łączny czas"),
+        "usageSecondsFormat": .format("%1$@s"),
+        "usageQueueTime": .text("Czas w kolejce"),
+        "usageLoadDuration": .text("Czas wczytywania modelu"),
       ])
     case "ru":
       return (.russian, [
@@ -1750,6 +1939,27 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Ответ ещё формируется. Остановите его и повторите попытку."),
         "finishDirectSetup": .text("Начать общение"),
         "libreChatTemporaryChatOff": .text("LibreChat сохраняет все чаты. Чтобы отправить сообщение, выключите временный чат."),
+        "edit": .text("Редактировать"),
+        "nativeChatPageEditing": .text("Редактирование"),
+        "deleteMessagesTitle": .text("Удалить сообщения"),
+        "deleteMessagesMessage": .plural("Удалить %1$#@count_1@?", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld сообщение", .few: "%1$ld сообщения", .other: "%1$ld сообщений"])]),
+        "ttsListen": .text("Прослушать"),
+        "ttsStop": .text("Остановить"),
+        "usageInfo": .text("Инфо"),
+        "usageInfoTitle": .text("Статистика ответа"),
+        "usageIncomplete": .text("Некоторые шаги не сообщили об использовании, поэтому эти значения могут быть занижены."),
+        "usageContextWindow": .text("Контекстное окно"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ из %3$@"),
+        "usageTokenGeneration": .text("Генерация токенов"),
+        "usageTokensPerSecond": .format("%1$@ т/с"),
+        "usageTokenCount": .format("%1$ld токенов"),
+        "usagePromptEval": .text("Обработка промпта"),
+        "usageReasoningTokens": .text("Токены рассуждений"),
+        "usageTotalTokens": .text("Всего токенов"),
+        "usageTotalDuration": .text("Общая длительность"),
+        "usageSecondsFormat": .format("%1$@с"),
+        "usageQueueTime": .text("Время в очереди"),
+        "usageLoadDuration": .text("Время загрузки модели"),
       ])
     case "sk":
       return (.czech, [
@@ -1924,6 +2134,27 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Odpoveď sa ešte generuje. Zastavte ju a skúste to znova."),
         "finishDirectSetup": .text("Začať chatovať"),
         "libreChatTemporaryChatOff": .text("LibreChat ukladá každý chat. Na odoslanie vypnite dočasný chat."),
+        "edit": .text("Upraviť"),
+        "nativeChatPageEditing": .text("Úprava"),
+        "deleteMessagesTitle": .text("Odstrániť správy"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Odstrániť 1 správu?", .few: "Odstrániť %1$ld správy?", .other: "Odstrániť %1$ld správ?"])]),
+        "ttsListen": .text("Vypočuť"),
+        "ttsStop": .text("Zastaviť"),
+        "usageInfo": .text("Informácie"),
+        "usageInfoTitle": .text("Štatistiky odpovede"),
+        "usageIncomplete": .text("Niektoré kroky nenahlásili využitie, takže tieto údaje môžu byť nižšie."),
+        "usageContextWindow": .text("Kontextové okno"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ z %3$@"),
+        "usageTokenGeneration": .text("Generovanie tokenov"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 token", .few: "%1$ld tokeny", .other: "%1$ld tokenov"])]),
+        "usagePromptEval": .text("Spracovanie promptu"),
+        "usageReasoningTokens": .text("Tokeny uvažovania"),
+        "usageTotalTokens": .text("Celkovo tokenov"),
+        "usageTotalDuration": .text("Celkové trvanie"),
+        "usageSecondsFormat": .format("%1$@ s"),
+        "usageQueueTime": .text("Čas vo fronte"),
+        "usageLoadDuration": .text("Čas načítania modelu"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -2098,6 +2329,27 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("仍有回复正在生成。请先停止，然后重试。"),
         "finishDirectSetup": .text("开始聊天"),
         "libreChatTemporaryChatOff": .text("LibreChat 会保存所有聊天。请关闭临时聊天后再发送。"),
+        "edit": .text("编辑"),
+        "nativeChatPageEditing": .text("正在编辑"),
+        "deleteMessagesTitle": .text("删除消息"),
+        "deleteMessagesMessage": .format("删除 %1$ld 条消息？"),
+        "ttsListen": .text("收听"),
+        "ttsStop": .text("停止"),
+        "usageInfo": .text("信息"),
+        "usageInfoTitle": .text("响应统计"),
+        "usageIncomplete": .text("部分步骤未报告用量，因此这些数值可能偏低。"),
+        "usageContextWindow": .text("上下文窗口"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ / %3$@"),
+        "usageTokenGeneration": .text("Token 生成"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld 个 token"),
+        "usagePromptEval": .text("提示处理"),
+        "usageReasoningTokens": .text("推理 token"),
+        "usageTotalTokens": .text("总 token"),
+        "usageTotalDuration": .text("总耗时"),
+        "usageSecondsFormat": .format("%1$@秒"),
+        "usageQueueTime": .text("排队时间"),
+        "usageLoadDuration": .text("模型加载时间"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -2272,6 +2524,27 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("仍有回覆正在產生。請先停止，然後再試一次。"),
         "finishDirectSetup": .text("開始聊天"),
         "libreChatTemporaryChatOff": .text("LibreChat 會儲存所有聊天。請關閉暫時聊天後再傳送。"),
+        "edit": .text("編輯"),
+        "nativeChatPageEditing": .text("正在編輯"),
+        "deleteMessagesTitle": .text("刪除消息"),
+        "deleteMessagesMessage": .format("刪除 %1$ld 條消息？"),
+        "ttsListen": .text("收聽"),
+        "ttsStop": .text("停止"),
+        "usageInfo": .text("資訊"),
+        "usageInfoTitle": .text("回應統計"),
+        "usageIncomplete": .text("部分步驟未回報用量，因此這些數值可能偏低。"),
+        "usageContextWindow": .text("上下文視窗"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ / %3$@"),
+        "usageTokenGeneration": .text("Token 生成"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld 個 token"),
+        "usagePromptEval": .text("提示處理"),
+        "usageReasoningTokens": .text("推理 token"),
+        "usageTotalTokens": .text("總 token"),
+        "usageTotalDuration": .text("總耗時"),
+        "usageSecondsFormat": .format("%1$@秒"),
+        "usageQueueTime": .text("排隊時間"),
+        "usageLoadDuration": .text("模型載入時間"),
       ])
     default:
       return (.oneOther, [
@@ -2446,6 +2719,27 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("A reply is still running. Stop it, then try again."),
         "finishDirectSetup": .text("Start Chatting"),
         "libreChatTemporaryChatOff": .text("LibreChat saves every chat. Turn off Temporary Chat to send."),
+        "edit": .text("Edit"),
+        "nativeChatPageEditing": .text("Editing"),
+        "deleteMessagesTitle": .text("Delete Messages"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Delete 1 message?", .other: "Delete %1$ld messages?"])]),
+        "ttsListen": .text("Listen"),
+        "ttsStop": .text("Stop"),
+        "usageInfo": .text("Info"),
+        "usageInfoTitle": .text("Response Statistics"),
+        "usageIncomplete": .text("Some steps did not report usage, so these figures may be low."),
+        "usageContextWindow": .text("Context Window"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ of %3$@"),
+        "usageTokenGeneration": .text("Token Generation"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld tokens"),
+        "usagePromptEval": .text("Prompt Processing"),
+        "usageReasoningTokens": .text("Reasoning Tokens"),
+        "usageTotalTokens": .text("Total Tokens"),
+        "usageTotalDuration": .text("Total Duration"),
+        "usageSecondsFormat": .format("%1$@s"),
+        "usageQueueTime": .text("Queue Time"),
+        "usageLoadDuration": .text("Model Load Time"),
       ])
     }
   }
@@ -2612,6 +2906,22 @@ extension ConduitStrings {
     ("chatDataControlsResponseRunning", \.chatDataControlsResponseRunning),
     ("finishDirectSetup", \.finishDirectSetup),
     ("libreChatTemporaryChatOff", \.libreChatTemporaryChatOff),
+    ("edit", \.edit),
+    ("nativeChatPageEditing", \.nativeChatPageEditing),
+    ("deleteMessagesTitle", \.deleteMessagesTitle),
+    ("ttsListen", \.ttsListen),
+    ("ttsStop", \.ttsStop),
+    ("usageInfo", \.usageInfo),
+    ("usageInfoTitle", \.usageInfoTitle),
+    ("usageIncomplete", \.usageIncomplete),
+    ("usageContextWindow", \.usageContextWindow),
+    ("usageTokenGeneration", \.usageTokenGeneration),
+    ("usagePromptEval", \.usagePromptEval),
+    ("usageReasoningTokens", \.usageReasoningTokens),
+    ("usageTotalTokens", \.usageTotalTokens),
+    ("usageTotalDuration", \.usageTotalDuration),
+    ("usageQueueTime", \.usageQueueTime),
+    ("usageLoadDuration", \.usageLoadDuration),
   ]
 
   /// Archived
@@ -3490,4 +3800,119 @@ extension ConduitStrings {
   ///
   /// Shown when a new LibreChat chat is not sent because temporary chat is on: LibreChat saves every chat.
   public var libreChatTemporaryChatOff: String { self.table.text("libreChatTemporaryChatOff") }
+
+  /// Edit
+  ///
+  /// Action to edit an item/message.
+  public var edit: String { self.table.text("edit") }
+
+  /// Editing
+  ///
+  /// Above the native iPhone chat page's message box while the person edits one of their own messages there: the box holds the message's text, and sending it sends the message again changed. Beside a Cancel button. One word.
+  public var nativeChatPageEditing: String { self.table.text("nativeChatPageEditing") }
+
+  /// Delete Messages
+  ///
+  /// Dialog title asking to confirm deletion of messages.
+  public var deleteMessagesTitle: String { self.table.text("deleteMessagesTitle") }
+
+  /// {count, plural, one{Delete 1 message?} other{Delete {count} messages?}}
+  ///
+  /// Confirmation prompt asking to delete a number of messages.
+  public func deleteMessagesMessage(count a1: Int) -> String {
+    self.table.format("deleteMessagesMessage", [a1])
+  }
+
+  /// Listen
+  ///
+  /// Action to play the assistant message using text to speech
+  public var ttsListen: String { self.table.text("ttsListen") }
+
+  /// Stop
+  ///
+  /// Action to stop text to speech playback
+  public var ttsStop: String { self.table.text("ttsStop") }
+
+  /// Info
+  ///
+  /// Action to show usage/performance statistics for a response
+  public var usageInfo: String { self.table.text("usageInfo") }
+
+  /// Response Statistics
+  ///
+  /// Title for the usage statistics dialog/sheet
+  public var usageInfoTitle: String { self.table.text("usageInfoTitle") }
+
+  /// Some steps did not report usage, so these figures may be low.
+  ///
+  /// Note under a reply's usage figures when the server marks its usage incomplete: some steps reported none
+  public var usageIncomplete: String { self.table.text("usageIncomplete") }
+
+  /// Context Window
+  ///
+  /// Label for how full the model's context window was at the end of a response: the tokens of its prompt and answer against the model's context length
+  public var usageContextWindow: String { self.table.text("usageContextWindow") }
+
+  /// {percent} · {used} of {total}
+  ///
+  /// How full the model's context window was at the end of a response: the share used, then the tokens used and the context length as compact numbers
+  public func usageContextWindowValue(percent a1: String, used a2: String, total a3: String) -> String {
+    self.table.format("usageContextWindowValue", [a1 as NSString, a2 as NSString, a3 as NSString])
+  }
+
+  /// Token Generation
+  ///
+  /// Label for token generation speed metric
+  public var usageTokenGeneration: String { self.table.text("usageTokenGeneration") }
+
+  /// {speed} t/s
+  ///
+  /// Tokens per second display format
+  public func usageTokensPerSecond(speed a1: String) -> String {
+    self.table.format("usageTokensPerSecond", [a1 as NSString])
+  }
+
+  /// {count} tokens
+  ///
+  /// Token count display format
+  public func usageTokenCount(count a1: Int) -> String {
+    self.table.format("usageTokenCount", [a1])
+  }
+
+  /// Prompt Processing
+  ///
+  /// Label for prompt evaluation/pre-processing speed metric
+  public var usagePromptEval: String { self.table.text("usagePromptEval") }
+
+  /// Reasoning Tokens
+  ///
+  /// Label for reasoning/thinking tokens count
+  public var usageReasoningTokens: String { self.table.text("usageReasoningTokens") }
+
+  /// Total Tokens
+  ///
+  /// Label for total token count
+  public var usageTotalTokens: String { self.table.text("usageTotalTokens") }
+
+  /// Total Duration
+  ///
+  /// Label for total response generation duration
+  public var usageTotalDuration: String { self.table.text("usageTotalDuration") }
+
+  /// {seconds}s
+  ///
+  /// Seconds duration format
+  public func usageSecondsFormat(seconds a1: String) -> String {
+    self.table.format("usageSecondsFormat", [a1 as NSString])
+  }
+
+  /// Queue Time
+  ///
+  /// Label for queue waiting time metric
+  public var usageQueueTime: String { self.table.text("usageQueueTime") }
+
+  /// Model Load Time
+  ///
+  /// Label for model loading duration metric
+  public var usageLoadDuration: String { self.table.text("usageLoadDuration") }
 }

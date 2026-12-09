@@ -244,7 +244,7 @@
   "slovak": "Slovenčina",
   "polish": "Pools",
   "deleteMessagesTitle": "Berichten verwijderen",
-  "deleteMessagesMessage": "{count, plural, =1{1 bericht verwijderen?} other{{count} berichten verwijderen?}}",
+  "deleteMessagesMessage": "{count, plural, one{1 bericht verwijderen?} other{{count} berichten verwijderen?}}",
   "@deleteMessagesMessage": {
     "placeholders": {
       "count": {
@@ -5410,6 +5410,7 @@
   "nativeChatPageLoadFailed": "Deze chat kon niet worden geladen.",
   "nativeChatPageNotSent": "Niet verzonden",
   "nativeChatPageOpensStandardPage": "Opent de standaard chatpagina.",
+  "nativeChatPageEditing": "Bewerken",
   "chatListSectionExpanded": "Uitgevouwen",
   "chatListSectionCollapsed": "Ingevouwen",
   "archivedChatsEmpty": "Geen gearchiveerde chats",

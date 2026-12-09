@@ -195,6 +195,15 @@
 
     func endEditing() { field.resignFirstResponder() }
 
+    /// Puts the caret in the field, its end.
+    func focus() {
+      field.becomeFirstResponder()
+      field.selectedRange = NSRange(location: (field.text ?? "").utf16.count, length: 0)
+    }
+
+    /// The field, for VoiceOver to land on.
+    var textField: UIView { field }
+
     func show(button: ComposerRules.Button, strings: ConduitStrings, ink: UIColor, paper: UIColor) {
       // Labels, words and colours are set only when one of them changed: a
       // button with an image always has a label (UIKit's, from the symbol).
