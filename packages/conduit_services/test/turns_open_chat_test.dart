@@ -488,7 +488,7 @@ void main() {
         throwsA(
           isA<RpcError>()
               .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
-              .having((e) => e.args['reason'], 'reason', isNull),
+              .having((e) => e.args['reason'], 'reason', 'generating'),
         ),
       );
       expect(provider.requests, hasLength(asked));
@@ -549,6 +549,25 @@ void main() {
             .map((a) => a.displayName),
         <String>['Tide notes'],
       );
+    });
+
+    test('a send in the app\'s open chat while the app\'s own answer runs '
+        'there is refused as a reply still running', () async {
+      final chatId = await chatOpenInApp('first');
+      show(<String>[chatId]);
+      final running = sendInApp('hold:app Still writing');
+      await hears(event(ConduitEvents.turnDelta, text: 'Still writing'));
+
+      await expectLater(
+        turns.send(SendTurn(chatId: chatId, text: 'Next', openChat: true)),
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+              .having((e) => e.args['reason'], 'reason', 'generating'),
+        ),
+      );
+      provider.release('app');
+      await running;
     });
 
     test('a send in the app\'s open chat is refused while the app\'s '

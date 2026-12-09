@@ -1596,6 +1596,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_continueAsks.containsKey(request.chatId)) {
       throw const RpcError(
         code: ConduitErrorCodes.conflict,
+        args: <String, String>{'reason': 'generating'},
         debugMessage: 'that chat is already generating',
       );
     }
@@ -1618,6 +1619,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             !identical(_continueAsks[request.chatId], ask)) {
           throw const RpcError(
             code: ConduitErrorCodes.conflict,
+            args: <String, String>{'reason': 'generating'},
             debugMessage: 'that chat is already generating',
           );
         }
@@ -3597,6 +3599,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (refuseIfBusy && running != null && !running.finished) {
         throw const RpcError(
           code: ConduitErrorCodes.conflict,
+          args: <String, String>{'reason': 'generating'},
           debugMessage: 'that chat is already generating',
         );
       }
@@ -5493,6 +5496,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         if (openChat) {
           throw const RpcError(
             code: ConduitErrorCodes.conflict,
+            args: <String, String>{'reason': 'generating'},
             debugMessage: 'that chat is already generating',
           );
         }
@@ -6411,6 +6415,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }) async {
     void refuse() => throw const RpcError(
       code: ConduitErrorCodes.conflict,
+      args: <String, String>{'reason': 'generating'},
       debugMessage: 'that chat is already generating',
     );
     // A temporary chat being saved takes nothing else meanwhile: the saved
@@ -6426,6 +6431,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (session.deleting && !deleting) {
         throw const RpcError(
           code: ConduitErrorCodes.conflict,
+          args: <String, String>{'reason': 'deleting'},
           debugMessage: 'messages in that chat are being deleted',
         );
       }
