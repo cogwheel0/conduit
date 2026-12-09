@@ -216,3 +216,25 @@ fn the_fade_under_the_header_leaves_clicks_to_the_transcript(cx: &mut TestAppCon
     vcx.run_until_parked();
     assert_eq!(clicks.get(), 1, "the fade swallowed a click");
 }
+
+/// Text scrolled under the header is never readable behind its controls:
+/// the fade is the page colour, fully opaque, from the top down past the
+/// title block's and the glass buttons' bottoms, and clear only at its end
+/// (64; Comfortable 80). SPEC's "solid to 40%" (55%) stopped at 25.6 (44)
+/// and left text behind the title block at up to ~40% strength.
+#[test]
+fn the_fade_is_solid_behind_the_header_controls() {
+    for density in [Density::Standard, Density::Comfortable] {
+        let m = crate::theme::Metrics::for_density(density);
+        let (height, solid) = header::fade(&m, density);
+        assert_eq!(height, if density == Density::Comfortable { 80. } else { 64. });
+        let solid_to = height * solid;
+        let title_bottom = header::title_top(density) + header::title_height(&m);
+        let glass_bottom = header::GLASS_TOP + m.glass_button;
+        assert!(
+            solid_to >= title_bottom && solid_to >= glass_bottom,
+            "{density:?}: solid to {solid_to}, title ends at {title_bottom}, glass at {glass_bottom}"
+        );
+        assert!(solid < 1., "{density:?}: the fade must still fade");
+    }
+}
