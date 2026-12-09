@@ -915,6 +915,10 @@
           return attributes
         }
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
+        // One line: a title that may wrap keeps the narrowest width it was
+        // ever laid out at, and a box reused for another answer showed one
+        // letter of it.
+        configuration.titleLineBreakMode = .byTruncatingTail
         button.configuration = configuration
         button.setContentHuggingPriority(.required, for: .horizontal)
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -962,7 +966,10 @@
       if body.text != text { body.text = text }
       self.onAside = onAside
       asideButton.isHidden = aside == nil
-      asideButton.configuration?.title = aside
+      if asideButton.configuration?.title != aside {
+        asideButton.configuration?.title = aside
+        asideButton.invalidateIntrinsicContentSize()
+      }
       copyButton.isHidden = copy == nil
       copied = false
       copyButton.configuration?.image = UIImage(systemName: "doc.on.doc")
