@@ -56,6 +56,11 @@
     /// Layout passes spent taking the question to the top: a bound, not a
     /// wait, should a layout never settle.
     private var pinPasses = 0
+    /// The question sits where the pin put it and nothing has scrolled the
+    /// list since: when the list's insets change (the keyboard goes, the
+    /// composer grows) UIKit pulls the list back before the room under the
+    /// end follows, so the pin takes the question there again.
+    private var pinStands = false
     static let maxPinPasses = 60
     /// While the last question sent from here is the list's last, the list
     /// keeps room under its end for that question to sit at its top.
@@ -168,6 +173,7 @@
         // Another chat: it opens at its end, hidden until it lands there.
         shownConversation = model.conversation
         pinning = false
+        pinStands = false
         pinned = false
         landingFallback?.cancel()
         landingFallback = nil
@@ -358,7 +364,14 @@
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
       following = false
+      endPin()
+    }
+
+    /// The person, or a scroll made for them, moved the list: the pin holds
+    /// no more.
+    private func endPin() {
       pinning = false
+      pinStands = false
     }
 
     // MARK: A turn started here
@@ -368,6 +381,7 @@
     /// follow the end meanwhile (the core's rule for a pinned turn).
     func pinSent() {
       pinning = true
+      pinStands = false
       pinPasses = 0
       pinned = true
       following = false
@@ -393,7 +407,9 @@
       let visible = collectionView.bounds.height - inset.top - (inset.bottom - endSpace)
       setEndSpace(
         CGFloat(PinnedTurn.endSpace(
-          visibleHeight: Double(visible), questionTop: Double(frame.minY),
+          visibleHeight: Double(visible),
+          // From where the pin puts it: the bubble, under the item's top gap.
+          questionTop: Double(frame.minY + PageItemCell.questionGap),
           contentEnd: Double(collectionView.contentSize.height))))
       guard pinning else { return }
       // The bubble's top 12 points under the bar: the item starts its top
@@ -407,7 +423,10 @@
         listTop: Double(collectionView.adjustedContentInset.top),
         maxOffset: Double(collectionView.bottomOffset))
       pinPasses += 1
-      if correction.done || pinPasses >= Self.maxPinPasses { pinning = false }
+      if correction.done || pinPasses >= Self.maxPinPasses {
+        pinning = false
+        pinStands = correction.done
+      }
       if let offset = correction.offset {
         collectionView.contentOffset.y = max(CGFloat(offset), -collectionView.adjustedContentInset.top)
         collectionView.setNeedsLayout()
@@ -456,12 +475,17 @@
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { settle() }
 
-    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { settle() }
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+      // The jump button's scroll, or VoiceOver's.
+      endPin()
+      settle()
+    }
 
     /// A status-bar tap begins no drag: the list stops following here, or
     /// its layout would hold it at the end.
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
       following = false
+      endPin()
       return true
     }
 
@@ -473,6 +497,10 @@
     override func viewSafeAreaInsetsDidChange() {
       super.viewSafeAreaInsetsDidChange()
       guard isViewLoaded, collectionView != nil else { return }
+      if pinStands {
+        pinning = true
+        pinPasses = 0
+      }
       collectionView.setNeedsLayout()
       updateJump()
     }
@@ -494,6 +522,7 @@
 
     private func jumpToLatest() {
       following = true
+      endPin()
       UISelectionFeedbackGenerator().selectionChanged()
       let end = CGPoint(x: collectionView.contentOffset.x, y: collectionView.bottomOffset)
       collectionView.setContentOffset(end, animated: !UIAccessibility.isReduceMotionEnabled)
