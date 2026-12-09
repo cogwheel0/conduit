@@ -743,6 +743,10 @@ final class ChatListModelTests: XCTestCase {
         list: list([chat("a")], folders: [kites, FolderSummary(id: "n", name: "Reels")])))
     host.hold(Methods.ChatsRefresh.self)
     host.answer(Methods.ChatsRefresh.self, list([chat("a")], folders: [kites]))
+    // An archive hides its chat while it is out.
+    host.hold(Methods.ChatsSetArchived.self)
+    host.fail(Methods.ChatsSetArchived.self, .internal)
+    let archiving = Task { await model.setArchived("a", true) }
     let renaming = Task { await model.rename("a", to: "Reel knots") }
     let moving = Task { await model.moveToNewFolder("a", named: "Reels") }
     let pulling = Task { await model.refresh() }
@@ -761,12 +765,19 @@ final class ChatListModelTests: XCTestCase {
     await settle()
     await model.settled()
     XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2)
+    XCTAssertEqual(
+      ids(model), ["header:folders", "folder:f", "chat:f/old", "header:recent", "chat:a"],
+      "the chat the old archive hid shows")
 
-    // The old pull's answer changes nothing of it.
+    // The old pull's and the old archive's answers change nothing of it.
     host.release(Methods.ChatsRefresh.self)
+    host.release(Methods.ChatsSetArchived.self)
     await pulling.value
+    await archiving.value
     await settle()
     XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2)
+    XCTAssertNil(model.failure)
+    XCTAssertEqual(ids(model), ["header:folders", "folder:f", "chat:f/old", "header:recent", "chat:a"])
   }
 
   func testABurstOfChangesListsOnce() async {

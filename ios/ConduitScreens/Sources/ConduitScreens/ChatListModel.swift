@@ -812,7 +812,7 @@ public final class ChatListModel: ObservableObject {
       fail(.createFolder, since: gone)
       return
     }
-    if let parentId { expandFolder(parentId, of: folders) }
+    if let parentId, gone == chatsGone { expandFolder(parentId, of: folders) }
   }
 
   public func renameFolder(_ id: String, to name: String) async {
@@ -826,11 +826,12 @@ public final class ChatListModel: ObservableObject {
   /// Into folder `parentId`, which opens to show it, or to the top level
   /// with nil. It keeps its own open state, and its chats.
   public func moveFolder(_ id: String, to parentId: String?) async {
+    let gone = chatsGone
     await changeFolder(failing: .moveFolder) { client in
       let answer = try await client.call(Methods.FoldersMove.self, MoveFolder(id: id, parentId: parentId))
       // Opened before the answer shows, so the folder never drops out of
       // view under a closed one, which would forget its chats' read.
-      if let parentId { expandFolder(parentId, of: answer.folders) }
+      if let parentId, gone == chatsGone { expandFolder(parentId, of: answer.folders) }
       return answer
     }
   }
@@ -845,11 +846,14 @@ public final class ChatListModel: ObservableObject {
     let kept = reads
     let filedThen = filed
     let pullsThen = pulls
+    let gone = chatsGone
     departingFolders.insert(id)
     republish()
     let deleted = await changeFolder(failing: .deleteFolder) {
       try await $0.call(Methods.FoldersDelete.self, FolderRef(folderId: id))
     }
+    // The chats went meanwhile: the reads kept here were theirs.
+    guard gone == chatsGone else { return }
     departingFolders.remove(id)
     if !deleted {
       for (folder, var read) in kept where reads[folder] == nil {
@@ -910,6 +914,7 @@ public final class ChatListModel: ObservableObject {
       fail(.generateTitle, since: gone)
       return
     }
+    guard gone == chatsGone else { return }
     // A chat the list does not hold changes title only in its folder's read.
     for folder in showing { makeStale(folder) }
     republish()
@@ -953,13 +958,17 @@ public final class ChatListModel: ObservableObject {
     do {
       answer = try await call(client)
     } catch {
+      guard gone == chatsGone else { return }
       if leaves {
         departing.remove(id)
         republish()
       }
-      fail(failing, since: gone)
+      failure = failing
       return
     }
+    // The chats went meanwhile: nothing of this action is theirs any more,
+    // nor the next account's.
+    guard gone == chatsGone else { return }
     var touched = showing
     if case .moves(let into?) = effect { touched.insert(into) }
     for folder in touched where reads[folder] != nil {
@@ -991,6 +1000,8 @@ public final class ChatListModel: ObservableObject {
   private func dropChats() {
     chatsGone += 1
     pulling = false
+    departing = []
+    departingFolders = []
     sent += 1
     shownAnswer = sent
     syncEvents += 1
