@@ -50,17 +50,12 @@
     /// text that already changed).
     private var linksCache: [String: (parts: [TranscriptRow.Part], links: [(name: String, url: URL)])] = [:]
     private var olderFailed = false
-    /// The question sent from the page is to sit at the list's top: done
-    /// once it is laid out.
+    /// The question sent from the page is held at the list's top, until the
+    /// person scrolls.
     private var pinning = false
-    /// Layout passes spent taking the question to the top: a bound, not a
-    /// wait, should a layout never settle.
+    /// Layout passes in a row that moved the list to hold it there: a bound,
+    /// not a wait, should a layout never settle.
     private var pinPasses = 0
-    /// The question sits where the pin put it and nothing has scrolled the
-    /// list since: when the list's insets change (the keyboard goes, the
-    /// composer grows) UIKit pulls the list back before the room under the
-    /// end follows, so the pin takes the question there again.
-    private var pinStands = false
     static let maxPinPasses = 60
     /// While the last question sent from here is the list's last, the list
     /// keeps room under its end for that question to sit at its top.
@@ -173,7 +168,6 @@
         // Another chat: it opens at its end, hidden until it lands there.
         shownConversation = model.conversation
         pinning = false
-        pinStands = false
         pinned = false
         landingFallback?.cancel()
         landingFallback = nil
@@ -369,10 +363,7 @@
 
     /// The person, or a scroll made for them, moved the list: the pin holds
     /// no more.
-    private func endPin() {
-      pinning = false
-      pinStands = false
-    }
+    private func endPin() { pinning = false }
 
     // MARK: A turn started here
 
@@ -381,7 +372,6 @@
     /// follow the end meanwhile (the core's rule for a pinned turn).
     func pinSent() {
       pinning = true
-      pinStands = false
       pinPasses = 0
       pinned = true
       following = false
@@ -422,14 +412,22 @@
         offset: Double(collectionView.contentOffset.y),
         listTop: Double(collectionView.adjustedContentInset.top),
         maxOffset: Double(collectionView.bottomOffset))
-      pinPasses += 1
-      if correction.done || pinPasses >= Self.maxPinPasses {
-        pinning = false
-        pinStands = correction.done
-      }
       if let offset = correction.offset {
+        // A bound on passes that move the list, should a layout never settle.
+        pinPasses += 1
+        guard pinPasses < Self.maxPinPasses else { return endPin() }
         collectionView.contentOffset.y = max(CGFloat(offset), -collectionView.adjustedContentInset.top)
         collectionView.setNeedsLayout()
+      } else {
+        pinPasses = 0
+        // There, the pin goes on holding until the person scrolls: the
+        // list's end moves under it (the pending question gives way to the
+        // stored one, the first words replace the thinking row, the keyboard
+        // goes) and UIKit pulls the list back to its end each time. A screen
+        // reader's own scrolls are not drags, so it is not held for one.
+        if correction.done, UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning {
+          pinning = false
+        }
       }
       updateJump()
     }
@@ -509,10 +507,6 @@
     override func viewSafeAreaInsetsDidChange() {
       super.viewSafeAreaInsetsDidChange()
       guard isViewLoaded, collectionView != nil else { return }
-      if pinStands {
-        pinning = true
-        pinPasses = 0
-      }
       collectionView.setNeedsLayout()
       updateJump()
     }
