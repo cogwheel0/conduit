@@ -866,19 +866,11 @@ impl RenderOnce for ChatColumn {
                             .flex()
                             .flex_col()
                             .gap(px(24.))
-                            .pt(px(28.))
+                            // Clear of the header floating over it.
+                            .pt(px(header::height_for(&t.metrics) - 4.))
                             .pb(px(16.))
                             .children(self.messages),
-                    )
-                    // Earlier messages slide under the toolbar through a
-                    // fade rather than a hard cut.
-                    .child(div().absolute().top_0().left_0().right_0().h(px(28.)).bg(
-                        linear_gradient(
-                            180.,
-                            linear_color_stop(content, 0.),
-                            linear_color_stop(with_alpha(content, 0.), 1.),
-                        ),
-                    )),
+                    ),
             )
             .child(
                 div()

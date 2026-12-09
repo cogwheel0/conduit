@@ -369,13 +369,15 @@ impl Render for MainScreen {
             }
             column.into_any_element()
         };
+        // The header floats over the transcript (drawn after it).
         let mut frame = MainWindowFrame::new(
             div()
+                .relative()
                 .size_full()
                 .flex()
                 .flex_col()
-                .child(toolbar)
-                .child(body),
+                .child(body)
+                .child(toolbar),
         )
         .sidebar(Sidebar::new(self.sidebar.clone()));
         let sidebar_w = t.metrics.sidebar_width;
@@ -423,9 +425,16 @@ impl Render for MainScreen {
             }
             Overlay::ModelPicker => {
                 let left = match t.prefs.toolbar {
-                    // Under the centred title capsule.
+                    // From the title block's leading edge (SPEC "Model
+                    // Picker").
                     ToolbarLayout::Pill => {
-                        sidebar_w + (super::MAIN_WINDOW_SIZE.0 - sidebar_w) / 2. - 150.
+                        sidebar_w
+                            + conduit_components::views::shell::header::picker_origin(
+                                conduit_components::views::shell::header::EDGE,
+                                &t.metrics,
+                                t.prefs.density,
+                            )
+                            .0
                     }
                     ToolbarLayout::Model => sidebar_w + 10.,
                     ToolbarLayout::Title => sidebar_w + 300.,
