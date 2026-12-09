@@ -338,5 +338,27 @@ final class ChatComposerRulesTests: XCTestCase {
       ReadingPlace.choose(rows: [ReadingPlace.Row(id: "a2", top: -900, bottom: 1_100)], listTop: 100, listBottom: 700, atEnd: false),
       .inside(id: "a2", fraction: 0.5), "measured from the list's top")
     XCTAssertNil(ReadingPlace.choose(rows: [], listTop: 0, listBottom: 700, atEnd: false))
+
+    // One long answer in chunks: only the chunk at the list's top is drawn,
+    // the others carry absurd estimated heights. How far through is read
+    // from the text: 1,000 units above, a tenth of the next 1,000, of 4,000.
+    let pieces = [
+      ReadingPlace.Piece(text: 1_000, top: -5_040, bottom: -40, measured: false),
+      ReadingPlace.Piece(text: 1_000, top: -40, bottom: 360, measured: true),
+      ReadingPlace.Piece(text: 2_000, top: 360, bottom: 100_360, measured: false),
+    ]
+    let long = ReadingPlace.Row(id: "a2", top: -5_040, bottom: 100_360, pieces: pieces)
+    guard
+      case .inside(let id, let fraction) = ReadingPlace.choose(
+        rows: [long], listTop: 0, listBottom: 700, atEnd: false)
+    else { return XCTFail("inside the answer") }
+    XCTAssertEqual(id, "a2")
+    XCTAssertEqual(fraction, 0.275, accuracy: 1e-9, "by its text, not its estimated heights")
+    // A message whose top shows still wins, in points (exact in both pages).
+    XCTAssertEqual(
+      ReadingPlace.choose(
+        rows: [long, ReadingPlace.Row(id: "q3", top: 650, bottom: 690)], listTop: 0, listBottom: 700,
+        atEnd: false),
+      .message(id: "q3", offset: 650))
   }
 }

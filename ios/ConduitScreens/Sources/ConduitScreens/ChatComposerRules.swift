@@ -247,16 +247,36 @@ public enum ReadingPlace: Equatable, Sendable {
   /// draw one message at different heights, so points would land elsewhere.
   case inside(id: String, fraction: Double)
 
-  /// A message on screen, top to bottom: where its row starts and ends.
+  /// A message on screen, top to bottom: where its row starts and ends,
+  /// and its items (`pieces`) in order.
   public struct Row: Equatable, Sendable {
     public var id: String
     public var top: Double
     public var bottom: Double
+    public var pieces: [Piece]
 
-    public init(id: String, top: Double, bottom: Double) {
+    public init(id: String, top: Double, bottom: Double, pieces: [Piece] = []) {
       self.id = id
       self.top = top
       self.bottom = bottom
+      self.pieces = pieces
+    }
+  }
+
+  /// One item of a row: how much text it draws (UTF-16 units, `weight`),
+  /// where the layout puts it, and whether that is measured (its cell is on
+  /// screen) or an estimate.
+  public struct Piece: Equatable, Sendable {
+    public var text: Int
+    public var top: Double
+    public var bottom: Double
+    public var measured: Bool
+
+    public init(text: Int, top: Double, bottom: Double, measured: Bool) {
+      self.text = text
+      self.top = top
+      self.bottom = bottom
+      self.measured = measured
     }
   }
 
@@ -264,6 +284,12 @@ public enum ReadingPlace: Equatable, Sendable {
   /// in another rendering; failing that (inside one long message), how far
   /// through the one the list's top is in. `listTop` and `listBottom` bound
   /// what shows.
+  ///
+  /// How far through is read from the text, not from heights: the items of
+  /// a long answer that never showed have estimated heights. It is the text
+  /// of the items above the one at the list's top, plus that item's text in
+  /// the share of its measured height above the list's top, over the row's
+  /// text. Without text (a row of blocks only), by item count the same way.
   public static func choose(
     rows: [Row], listTop: Double, listBottom: Double, atEnd: Bool
   ) -> ReadingPlace? {
@@ -271,10 +297,34 @@ public enum ReadingPlace: Equatable, Sendable {
     if let shown = rows.first(where: { $0.top >= listTop && $0.top < listBottom }) {
       return .message(id: shown.id, offset: shown.top - listTop)
     }
+    let atTop = { (piece: Piece) in piece.measured && piece.top <= listTop && piece.bottom > listTop }
+    if let holding = rows.first(where: { $0.pieces.contains(where: atTop) }),
+      let index = holding.pieces.firstIndex(where: atTop)
+    {
+      let piece = holding.pieces[index]
+      let within = (listTop - piece.top) / (piece.bottom - piece.top)
+      let total = holding.pieces.reduce(0) { $0 + $1.text }
+      let fraction =
+        total > 0
+        ? (Double(holding.pieces[..<index].reduce(0) { $0 + $1.text }) + Double(piece.text) * within)
+          / Double(total)
+        : (Double(index) + within) / Double(holding.pieces.count)
+      return .inside(id: holding.id, fraction: fraction)
+    }
     guard let holding = rows.first(where: { $0.top < listTop && $0.bottom > listTop }) else {
       return nil
     }
     return .inside(id: holding.id, fraction: (listTop - holding.top) / (holding.bottom - holding.top))
+  }
+
+  /// The text an item draws, in UTF-16 units: a question's and a chunk's
+  /// words and a header's name; nothing for a block's line, the bar and
+  /// the rest.
+  public static func weight(_ content: TranscriptItem.Content) -> Int {
+    switch content {
+    case .question(let text), .chunk(let text, _), .header(let text): text.utf16.count
+    default: 0
+    }
   }
 }
 

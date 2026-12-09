@@ -468,9 +468,18 @@
           let first = rowItems[item.row]?.first, let last = rowItems[item.row]?.last,
           let firstPath = dataSource.indexPath(for: first), let lastPath = dataSource.indexPath(for: last),
           let rowTop = collectionView.layoutAttributesForItem(at: firstPath)?.frame.minY,
-          let rowBottom = collectionView.layoutAttributesForItem(at: lastPath)?.frame.maxY
+          let rowBottom = collectionView.layoutAttributesForItem(at: lastPath)?.frame.maxY,
+          let ids = rowItems[item.row]
         else { continue }
-        rows.append(.init(id: item.row, top: Double(rowTop), bottom: Double(rowBottom)))
+        let pieces = ids.compactMap { id -> ReadingPlace.Piece? in
+          guard let item = items[id], let path = dataSource.indexPath(for: id),
+            let frame = collectionView.layoutAttributesForItem(at: path)?.frame
+          else { return nil }
+          return ReadingPlace.Piece(
+            text: ReadingPlace.weight(item.content), top: Double(frame.minY), bottom: Double(frame.maxY),
+            measured: collectionView.cellForItem(at: path) != nil)
+        }
+        rows.append(.init(id: item.row, top: Double(rowTop), bottom: Double(rowBottom), pieces: pieces))
       }
       return ReadingPlace.choose(
         rows: rows, listTop: Double(top), listBottom: Double(bottom), atEnd: atEnd)
