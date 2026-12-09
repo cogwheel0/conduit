@@ -167,21 +167,10 @@ public struct SharedDraft: Equatable, Sendable {
 }
 
 /// Whether an answer's bar offers Regenerate (Retry on an error answer),
-/// by the core's footer rule (`assistantFooterActions`, held to
-/// `footer_actions.json`) for the facts the page has.
+/// as the bar's actions say (`BarActions`).
 public enum RegenerateOffer: Equatable, Sendable {
   case hidden
   case offered(enabled: Bool, retry: Bool)
-
-  public static func choose(
-    readOnly: Bool, voiceReply: Bool = false, allowsRegenerate: Bool, regenerateAvailable: Bool,
-    chatStreaming: Bool, rowStreaming: Bool, responseCompleted: Bool, isError: Bool
-  ) -> Self {
-    guard !readOnly, !voiceReply, allowsRegenerate else { return .hidden }
-    let enabled =
-      regenerateAvailable && (!chatStreaming || (rowStreaming && responseCompleted))
-    return .offered(enabled: enabled, retry: isError)
-  }
 
   /// Not in a coding agent's chat, nor on an answer a coding agent wrote
   /// (`assistantAllowsRegenerate`).

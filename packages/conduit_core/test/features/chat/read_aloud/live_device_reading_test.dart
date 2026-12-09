@@ -6,6 +6,7 @@ import 'package:conduit_core/features/chat/read_aloud/device_speech_engine.dart'
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_service.dart';
 import 'package:conduit_core/features/chat/read_aloud/tts_manager.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -386,6 +387,46 @@ void main() {
         'The **lake** is [cold](https://example.com) today.';
     check(readAloudTextOf(raw)).equals('The lake is cold today.');
     check(readAloudTextOf('   ')).equals('');
+  });
+
+  test('read-aloud text of a message, a grouped response or a version', () {
+    final at = DateTime.utc(2026);
+    final messages = [
+      ChatMessage(
+        id: 'q1',
+        role: 'user',
+        content: 'How deep is the pond?',
+        timestamp: at,
+      ),
+      ChatMessage(
+        id: 'a1',
+        role: 'assistant',
+        content: 'About **two** metres.',
+        timestamp: at,
+        versions: [
+          ChatMessageVersion(
+            id: 'v1',
+            content: 'Roughly *three* metres.',
+            timestamp: at,
+          ),
+        ],
+      ),
+      ChatMessage(
+        id: 'a2',
+        role: 'assistant',
+        content: '  Measured at the [dock](https://example.com). ',
+        timestamp: at,
+      ),
+    ];
+    check(readAloudTextOfMessages(messages, ['a1']))
+        .equals('About two metres.');
+    check(readAloudTextOfMessages(messages, ['a1', 'a2']))
+        .equals('About two metres.\nMeasured at the dock.');
+    check(readAloudTextOfMessages(messages, ['a1'], version: 0))
+        .equals('Roughly three metres.');
+    check(readAloudTextOfMessages(messages, ['a1'], version: 3)).equals('');
+    check(readAloudTextOfMessages(messages, ['gone'])).equals('');
+    check(readAloudTextOfMessages(messages, const [])).equals('');
   });
 }
 

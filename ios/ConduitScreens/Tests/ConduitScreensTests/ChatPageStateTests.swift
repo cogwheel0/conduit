@@ -332,10 +332,13 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertTrue(draft.composerHolds, "a new chat is a chat too")
   }
 
-  func testRegenerateFollowsTheCoresFooterRule() throws {
-    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent()
-      .appendingPathComponent("footer_actions.json")
-    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+  private func sharedCases(_ name: String) throws -> [String: Any] {
+    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent().appendingPathComponent(name)
+    return try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+  }
+
+  func testTheBarFollowsTheCoresFooterRule() throws {
+    let file = try sharedCases("footer_actions.json")
     let base = file["base"] as! [String: Any]
     let cases = file["cases"] as! [[String: Any]]
     XCTAssertEqual(cases.count, 28)
@@ -343,23 +346,70 @@ final class ChatComposerRulesTests: XCTestCase {
       let name = testCase["name"] as! String
       let facts = base.merging(testCase["facts"] as! [String: Any]) { $1 }
       func fact(_ key: String) -> Bool { facts[key] as! Bool }
-      let expected = (testCase["expected"] as! [[String: Any]]).first {
-        ["regenerate", "retry"].contains($0["id"] as! String)
+      let chosen = FooterActions.choose(
+        FooterFacts(
+          responseCompleted: fact("responseCompleted"), uiStreaming: fact("uiStreaming"),
+          rowStreaming: fact("rowStreaming"), chatStreaming: fact("chatStreaming"),
+          readOnly: fact("readOnly"), voiceReply: fact("voiceReply"),
+          allowsRegenerate: fact("allowsRegenerate"), regenerateAvailable: fact("regenerateAvailable"),
+          copyAvailable: fact("copyAvailable"), deleteAvailable: fact("deleteAvailable"),
+          hasError: fact("hasError"), hasText: fact("hasText"),
+          textLooksLikeError: fact("textLooksLikeError"), hasMessageId: fact("hasMessageId"),
+          ttsInitialized: fact("ttsInitialized"), ttsAvailable: fact("ttsAvailable"),
+          ttsActiveHere: fact("ttsActiveHere"), ttsPlaying: fact("ttsPlaying"),
+          preparingTts: fact("preparingTts"), mergeRunningHere: fact("mergeRunningHere"),
+          canMerge: fact("canMerge"), hasUsageReport: fact("hasUsageReport"), canFork: fact("canFork"),
+          hermesBranch: fact("hermesBranch"), hermesUndo: fact("hermesUndo"),
+          previewingVersion: fact("previewingVersion"), hasShareableText: fact("hasShareableText")),
+        rejectsReasoningEffort: { fact("rejectsReasoningEffort") })
+      let expected = (testCase["expected"] as! [[String: Any]]).map {
+        AnswerActionState(
+          action: AnswerAction(rawValue: $0["id"] as! String)!, enabled: $0["enabled"] as! Bool,
+          showsStop: $0["stop"] as! Bool)
       }
-      let offer = RegenerateOffer.choose(
-        readOnly: fact("readOnly"), voiceReply: fact("voiceReply"),
-        allowsRegenerate: fact("allowsRegenerate"), regenerateAvailable: fact("regenerateAvailable"),
-        chatStreaming: fact("chatStreaming"), rowStreaming: fact("rowStreaming"),
-        responseCompleted: fact("responseCompleted"),
-        isError: fact("hasError") || fact("textLooksLikeError"))
-      if let expected {
-        XCTAssertEqual(
-          offer,
-          .offered(enabled: expected["enabled"] as! Bool, retry: expected["id"] as! String == "retry"),
-          name)
-      } else {
-        XCTAssertEqual(offer, .hidden, name)
-      }
+      XCTAssertEqual(chosen, expected, name)
+    }
+  }
+
+  func testAQuestionsMenuFollowsTheCoresRule() throws {
+    let cases = try sharedCases("message_gates.json")["userMenu"] as! [[String: Any]]
+    XCTAssertFalse(cases.isEmpty)
+    for testCase in cases {
+      XCTAssertEqual(
+        QuestionMenu.actions(
+          editing: testCase["editing"] as! Bool, readOnly: testCase["readOnly"] as! Bool,
+          allowsEdit: testCase["allowsEdit"] as! Bool, deletable: testCase["deletable"] as! Bool
+        ).map(\.rawValue),
+        testCase["expected"] as! [String], testCase["name"] as! String)
+    }
+  }
+
+  func testUsageListsWhatFlutterListsInItsOrder() {
+    let english = ConduitStrings(languageTag: "en", preferredLanguages: [])
+    let rows = UsageRows.rows(
+      ChatUsageDto(
+        generationPerSecond: 42.25, generationTokens: 300, promptTokens: 1_200, totalSeconds: 7.5,
+        contextLength: 131_072, contextTokens: 32_000),
+      strings: english)
+    XCTAssertEqual(
+      rows.map(\.label),
+      [english.usageContextWindow, english.usageTokenGeneration, english.usagePromptEval, english.usageTotalDuration])
+    XCTAssertEqual(rows[0].value, "24% · 32K of 128K", "131,072 tokens are named 128K, as models advertise them")
+    XCTAssertEqual(rows[1].value, "42.2 t/s")
+    XCTAssertEqual(rows[1].detail, "300 tokens", "a rate leads, its count under it")
+    XCTAssertEqual(rows[2].value, "1,200 tokens")
+    XCTAssertEqual(rows[3].value, "7.50s")
+  }
+
+  func testTheBarIsLaidOutByTheCoresRule() throws {
+    let cases = try sharedCases("message_action_layout.json")["cases"] as! [[String: Any]]
+    XCTAssertEqual(cases.count, 8)
+    for testCase in cases {
+      let layout = ActionLayout.layout(
+        testCase["available"] as! [String], preferred: testCase["preferred"] as? [String])
+      let name = testCase["name"] as! String
+      XCTAssertEqual(layout.inline, testCase["inline"] as! [String], name)
+      XCTAssertEqual(layout.more, testCase["more"] as! [String], name)
     }
   }
 

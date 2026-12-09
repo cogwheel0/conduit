@@ -1281,7 +1281,7 @@
   "@deleteMessagesTitle": {
     "description": "Dialog title asking to confirm deletion of messages."
   },
-  "deleteMessagesMessage": "{count, plural, =1{Delete 1 message?} other{Delete {count} messages?}}",
+  "deleteMessagesMessage": "{count, plural, one{Delete 1 message?} other{Delete {count} messages?}}",
   "@deleteMessagesMessage": {
     "description": "Confirmation prompt asking to delete a number of messages.",
     "placeholders": {
@@ -12278,6 +12278,10 @@
   "nativeChatPageOpensStandardPage": "Opens the standard chat page.",
   "@nativeChatPageOpensStandardPage": {
     "description": "Spoken by VoiceOver after a control on the native iPhone chat page that leaves it for the app's usual chat page (for content the native page cannot show yet). A short sentence."
+  },
+  "nativeChatPageEditing": "Editing",
+  "@nativeChatPageEditing": {
+    "description": "Above the native iPhone chat page's message box while the person edits one of their own messages there: the box holds the message's text, and sending it sends the message again changed. Beside a Cancel button. One word."
   },
   "chatListSectionExpanded": "Expanded",
   "@chatListSectionExpanded": {

@@ -34,6 +34,11 @@
       case attach
       /// Step aside, then start dictation.
       case dictate
+      /// Read the answer `messageIds` names aloud (a response's in order),
+      /// or the version `version` shown in its place; the page stays.
+      case readAloud(messageIds: [String], version: Int?)
+      /// Stop reading aloud; the page stays.
+      case stopReadAloud
     }
 
     /// The page's own drag toward the drawer, in points toward open.
@@ -80,10 +85,18 @@
       page.handOff = { [weak self] in self?.handOff($0) }
     }
 
-    /// Anything but a draft edit takes the page's keyboard away first: the
-    /// drawer, a sheet or the standard page comes next.
+    /// Anything but a draft edit or read-aloud takes the page's keyboard
+    /// away first: the drawer, a sheet or the standard page comes next. An
+    /// edit in the composer does not go to the standard page: it ends.
     private func handOff(_ request: HandOff) {
-      if case .draft = request {} else { view.endEditing(true) }
+      switch request {
+      case .draft, .readAloud, .stopReadAloud: break
+      case .stepAside, .attach, .dictate, .moreItem:
+        page.cancelEdit()
+        view.endEditing(true)
+      case .sidebar, .pickModel, .newChat, .openSettings:
+        view.endEditing(true)
+      }
       onHandOff?(request)
     }
 
@@ -335,6 +348,18 @@
     private let transcript: ChatTranscriptController?
     private let notice = UILabel()
     private let noticeBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+    /// Stops a reading of an answer the page does not show (another chat's,
+    /// or one deleted): the answer's own Stop is out of reach.
+    private let stopReading = UIButton(configuration: .gray())
+    /// Over the composer while a question is edited in it: "Editing" and
+    /// Cancel.
+    private let editingBar = UIStackView()
+    private let editingLabel = UILabel()
+    private let editingCancel = UIButton(type: .system)
+    /// The question edited in the composer, and its words when the edit
+    /// began. The field is the edit's own meanwhile: nothing typed goes to
+    /// Flutter's composer, whose draft comes back when the edit ends.
+    private var editingQuestion: (messageId: String, original: String, conversation: Int, sending: Bool)?
     private let composer = ChatComposerView()
     private let stack = UIStackView()
     private let titleButton = UIButton(type: .system)
@@ -353,7 +378,6 @@
     /// A refused send's text on its way back into the field, kept until
     /// Flutter's composer, which keeps the draft, has taken it.
     private var heldText: SendRecovery.HeldText?
-    private static let log = Logger(subsystem: "app.cogwheel.conduit", category: "native-chat-page")
 
     init(model: TranscriptModel?, strings: ConduitStrings) {
       self.model = model
@@ -379,6 +403,10 @@
         transcript.didMove(toParent: self)
         transcript.onFollowUp = { [weak self] text in self?.send(text, typed: nil) }
         transcript.onTapList = { [weak self] in self?.composer.endEditing() }
+        transcript.onEdit = { [weak self] id, text in self?.beginEdit(id, text: text) }
+        transcript.onRows = { [weak self] in self?.showReading() }
+        transcript.answering = { [weak self] in self?.answering ?? false }
+        transcript.temporaryChat = { [weak self] in self?.facts.temporary ?? false }
       }
       model?.onTextBack = { [weak self] text, chatId in self?.putBack(text, chatId: chatId) }
       notice.numberOfLines = 0
@@ -402,12 +430,45 @@
       composer.onAttach = { [weak self] in self?.handOff?(.attach) }
       composer.onDictate = { [weak self] in self?.handOff?(.dictate) }
 
+      stopReading.configuration?.image = UIImage(systemName: "speaker.wave.2")
+      stopReading.configuration?.imagePadding = 6
+      stopReading.configuration?.cornerStyle = .capsule
+      stopReading.isHidden = true
+      stopReading.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+      stopReading.addAction(
+        UIAction { [weak self] _ in self?.handOff?(.stopReadAloud) }, for: .primaryActionTriggered)
+
+      editingLabel.font = .preferredFont(forTextStyle: .footnote)
+      editingLabel.adjustsFontForContentSizeCategory = true
+      editingLabel.numberOfLines = 0
+      editingLabel.textColor = .secondaryLabel
+      let pencil = UIImageView(image: UIImage(systemName: "pencil"))
+      pencil.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .footnote)
+      pencil.tintColor = .secondaryLabel
+      pencil.setContentHuggingPriority(.required, for: .horizontal)
+      pencil.isAccessibilityElement = false
+      editingCancel.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
+      editingCancel.titleLabel?.adjustsFontForContentSizeCategory = true
+      editingCancel.setContentHuggingPriority(.required, for: .horizontal)
+      editingCancel.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+      editingCancel.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+      editingCancel.addAction(UIAction { [weak self] _ in self?.cancelEdit() }, for: .primaryActionTriggered)
+      for view in [pencil, editingLabel, editingCancel] as [UIView] { editingBar.addArrangedSubview(view) }
+      editingBar.axis = .horizontal
+      editingBar.spacing = 6
+      editingBar.alignment = .center
+      editingBar.isLayoutMarginsRelativeArrangement = true
+      editingBar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 8)
+      editingBar.isHidden = true
+
       // One stack: the capsule over the composer. T3 Code's 12 points each
       // side and 6 above the keyboard or the home indicator.
       stack.axis = .vertical
       stack.alignment = .center
       stack.spacing = 8
       stack.addArrangedSubview(noticeBar)
+      stack.addArrangedSubview(stopReading)
+      stack.addArrangedSubview(editingBar)
       stack.addArrangedSubview(composer)
       stack.translatesAutoresizingMaskIntoConstraints = false
       fade.translatesAutoresizingMaskIntoConstraints = false
@@ -434,7 +495,9 @@
         stack.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
         stack.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -6),
         composer.widthAnchor.constraint(equalTo: stack.widthAnchor),
+        editingBar.widthAnchor.constraint(equalTo: stack.widthAnchor),
         noticeBar.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
+        stopReading.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
       ])
       titleButton.titleLabel?.adjustsFontForContentSizeCategory = true
       titleButton.addAction(
@@ -442,7 +505,10 @@
       navigationItem.titleView = titleButton
     }
 
-    func stop() { transcript?.stop() }
+    func stop() {
+      cancelEdit()
+      transcript?.stop()
+    }
 
     func readingPlace() -> ReadingPlace? { transcript?.readingPlace() }
 
@@ -473,29 +539,161 @@
       composer.isHidden = facts.readOnly
       composer.sendOnEnter = facts.sendOnEnter
       model?.regenerates = facts.regenerates
+      editingLabel.text = strings.nativeChatPageEditing
+      editingCancel.setTitle(strings.cancel, for: .normal)
+      stopReading.configuration?.title = strings.ttsStop
+      stopReading.accessibilityLabel = strings.ttsStop
+      readAloudChanged(facts)
       showDraft(facts)
+      tellModel()
+      showReading()
       view.setNeedsLayout()
       transcript?.show(strings: strings)
       showBar(content, strings: strings, text: text)
     }
 
     /// What Flutter's composer holds, once it has every edit made here.
+    /// While a question is edited the field is the edit's: the draft waits.
     func showDraft(_ facts: ChatPageFacts) {
       if facts.answering != self.facts.answering || facts.chatId != self.facts.chatId {
         refusedAsRunning = false
         if !facts.answering { model?.appIsIdle() }
       }
       self.facts = facts
-      if draft.show(chat: facts.chatId) { composer.text = "" }
+      // Another chat: an edit of the last one's question ends.
+      if let editingQuestion, editingQuestion.conversation != model?.conversation || draft.chatId != facts.chatId {
+        cancelEdit()
+      }
+      if draft.show(chat: facts.chatId), editingQuestion == nil { composer.text = "" }
       if let shown = draft.told(
         draft: facts.draft, chatId: facts.draftChatId, revision: facts.draftRevision,
-        read: facts.draftRead)
+        read: facts.draftRead), editingQuestion == nil
       {
         composer.text = shown
       }
-      composer.takesTyping = draft.composerHolds
+      composer.takesTyping = editingQuestion != nil || draft.composerHolds
       putHeldTextBack()
       showButton()
+    }
+
+    /// What the app says about acting on the messages, for the model's
+    /// offers.
+    private func tellModel() {
+      model?.messageFacts = MessageFacts(
+        deletes: facts.deletes, inlineActions: facts.inlineActions,
+        readAloudMessageId: facts.readAloudMessageId, readAloud: facts.readAloud,
+        readAloudUsable: facts.readAloudUsable, editing: editingQuestion?.messageId)
+    }
+
+    /// The reading the app says failed, for an answer here: said once.
+    private var toldReadingFailed: String?
+
+    private func readAloudChanged(_ facts: ChatPageFacts) {
+      if facts.readAloud == .failed, let id = facts.readAloudMessageId, toldReadingFailed != id,
+        transcript?.shows(id) == true, presentedViewController == nil
+      {
+        toldReadingFailed = id
+        PageLog.log.notice("read-aloud-failed")
+        let alert = UIAlertController(title: nil, message: strings.errorMessage, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: strings.ok, style: .cancel))
+        present(alert, animated: true)
+      } else if facts.readAloud != .failed {
+        toldReadingFailed = nil
+      }
+    }
+
+    /// The capsule's Stop: while the app reads an answer this page does not
+    /// show.
+    private func showReading() {
+      let reading = [.preparing, .speaking].contains(facts.readAloud)
+      let hidden = !(reading && facts.readAloudMessageId.map { transcript?.shows($0) != true } == true)
+      guard stopReading.isHidden != hidden else { return }
+      stopReading.isHidden = hidden
+      view.setNeedsLayout()
+    }
+
+    // MARK: Edit in the composer
+
+    /// Edit on the question `messageId`: its words go into the field, under
+    /// an "Editing" line with Cancel. Flutter's composer keeps the draft.
+    private func beginEdit(_ messageId: String, text: String) {
+      guard let model, !facts.readOnly else { return }
+      // The services keep a temporary chat's transcript and refuse to cut
+      // it: the standard page edits there.
+      if facts.temporary {
+        handOff?(.stepAside)
+        return
+      }
+      editingQuestion = (messageId, text, model.conversation, false)
+      composer.text = text
+      composer.takesTyping = true
+      editingBar.isHidden = false
+      tellModel()
+      showButton()
+      view.setNeedsLayout()
+      composer.focus()
+      UIAccessibility.post(notification: .layoutChanged, argument: composer.textField)
+    }
+
+    /// Ends an edit without sending it: the draft comes back.
+    func cancelEdit() {
+      guard editingQuestion != nil else { return }
+      editingQuestion = nil
+      editingBar.isHidden = true
+      composer.text = draft.text
+      composer.takesTyping = draft.composerHolds
+      tellModel()
+      showButton()
+      view.setNeedsLayout()
+      UIAccessibility.post(notification: .layoutChanged, argument: nil)
+    }
+
+    /// Whether Send sends the edit: words that are not the question's own.
+    private var editSendable: Bool {
+      guard let editingQuestion, !editingQuestion.sending else { return false }
+      let words = ComposerRules.trimmed(composer.text)
+      return !words.isEmpty && words != ComposerRules.trimmed(editingQuestion.original)
+    }
+
+    /// Sends the edited question again through the app's own edit. Refused,
+    /// the edit stays, and the refusal says why in a send's words.
+    private func sendEdit() {
+      guard let model, let current = editingQuestion, editSendable else { return }
+      let words = ComposerRules.trimmed(composer.text)
+      editingQuestion?.sending = true
+      showButton()
+      composer.endEditing()
+      Task { [weak self] in
+        do {
+          try await model.edit(current.messageId, text: words)
+          guard let self, self.editingQuestion?.messageId == current.messageId else { return }
+          self.cancelEdit()
+          self.transcript?.followEnd()
+        } catch {
+          guard let self else { return }
+          PageLog.refused("edit", error, answering: self.answering)
+          guard self.editingQuestion?.messageId == current.messageId else { return }
+          self.editingQuestion?.sending = false
+          self.showButton()
+          self.editRefused(NotSent(error))
+        }
+      }
+    }
+
+    private func editRefused(_ reason: NotSent) {
+      guard reason != .chatClosed, reason != .stopped, presentedViewController == nil else { return }
+      let alert = UIAlertController(
+        title: nil, message: TranscriptWords(strings).refusal(reason), preferredStyle: .alert)
+      if reason == .notReady || reason == .composerHolds {
+        alert.message = strings.nativeChatPageNotSent
+        alert.addAction(
+          UIAlertAction(title: strings.nativeChatPageStepAside, style: .default) { [weak self] _ in
+            self?.cancelEdit()
+            self?.handOff?(.stepAside)
+          })
+      }
+      alert.addAction(UIAlertAction(title: strings.ok, style: .cancel))
+      present(alert, animated: true)
     }
 
     /// Puts a refused send's `text` back into the field of the chat
@@ -508,7 +706,8 @@
     }
 
     private func putHeldTextBack() {
-      guard var held = heldText, let model else { return }
+      // The field is the edit's: a refused message's text waits for it.
+      guard editingQuestion == nil, var held = heldText, let model else { return }
       switch held.now(
         shownChat: draft.chatId, flutterChat: facts.draftChatId, flutterRead: facts.draftRead,
         flutterDraft: facts.draft,
@@ -532,7 +731,8 @@
 
     private func showButton() {
       composer.show(
-        button: ComposerRules.button(text: composer.text, answering: answering),
+        button: editingQuestion != nil
+          ? .send(enabled: editSendable) : ComposerRules.button(text: composer.text, answering: answering),
         strings: strings, ink: ink, paper: paper)
     }
 
@@ -540,6 +740,11 @@
     /// The edit's number.
     @discardableResult
     private func edited(_ text: String) -> Int {
+      // An edit's words are the edit's own, not the draft's.
+      if editingQuestion != nil {
+        showButton()
+        return draft.revision
+      }
       let revision = draft.edit(text)
       handOff?(.draft(text: text, chatId: draft.chatId, revision: revision))
       showButton()
@@ -547,6 +752,10 @@
     }
 
     private func primary() {
+      if editingQuestion != nil {
+        sendEdit()
+        return
+      }
       switch ComposerRules.tap(text: composer.text, answering: answering) {
       case .none:
         break
@@ -584,11 +793,11 @@
         } catch let held as RefusalHeldAside {
           // Whose chat it was refused in cannot be told yet: the model holds
           // the text and gives it back once it can (`onTextBack`).
-          self?.logRefusal(held.refusal, heldAside: true)
+          if let self { PageLog.refused("send", held.refusal, answering: self.answering, heldAside: true) }
         } catch {
           guard let self else { return }
           let reason = NotSent(error)
-          self.logRefusal(error, heldAside: false)
+          PageLog.refused("send", error, answering: self.answering)
           if reason == .replyRunning, !self.answering, model.conversation == conversation {
             self.refusedAsRunning = true
             self.showButton()
@@ -603,15 +812,6 @@
           if SendRecovery.stepsAside(reason, sameConversation: same) { self.handOff?(.stepAside) }
         }
       }
-    }
-
-    /// What the services said, never the words: for the next time a refusal
-    /// and the page disagree.
-    private func logRefusal(_ error: Error, heldAside: Bool) {
-      let refusal = error as? RpcError
-      Self.log.notice(
-        "send-refused code=\(refusal.map { String(describing: $0.code) } ?? "none", privacy: .public) reason=\(refusal?.args["reason"] ?? "none", privacy: .public) detail=\(refusal?.debugMessage ?? String(describing: type(of: error)), privacy: .public) page-answering=\(self.answering, privacy: .public) held-aside=\(heldAside, privacy: .public)"
-      )
     }
 
     private func showBar(_ content: ChatPageContent, strings: ConduitStrings, text: UIColor) {

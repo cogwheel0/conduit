@@ -56,6 +56,9 @@ void main() {
         draftRevision: 0,
         sendOnEnter: false,
         regenerates: false,
+        deletes: false,
+        readAloud: PlatformNativeChatReadAloud.idle,
+        readAloudUsable: false,
       ),
     ),
   );
@@ -86,6 +89,8 @@ void main() {
       applyDraft: (_, _) => false,
       openAttachments: () {},
       startDictation: () {},
+      readAloud: (_, _) => false,
+      stopReadAloud: () {},
       keepReadingPosition: (_) {},
     ),
   );
@@ -112,6 +117,11 @@ void main() {
     pageTextColor: 0xFF000000,
     sendOnEnter: false,
     regenerates: true,
+    deletes: true,
+    inlineActions: null,
+    readAloudMessageId: null,
+    readAloud: PlatformNativeChatReadAloud.idle,
+    readAloudUsable: true,
   );
 
   PlatformNativeChatPageState told() =>

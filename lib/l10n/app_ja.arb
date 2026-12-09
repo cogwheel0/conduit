@@ -7233,6 +7233,7 @@
   "nativeChatPageLoadFailed": "このチャットを読み込めませんでした。",
   "nativeChatPageNotSent": "未送信",
   "nativeChatPageOpensStandardPage": "通常のチャットページを開きます。",
+  "nativeChatPageEditing": "編集中",
   "chatListSectionExpanded": "展開",
   "chatListSectionCollapsed": "折りたたみ",
   "archivedChatsEmpty": "アーカイブ済みのチャットはありません",

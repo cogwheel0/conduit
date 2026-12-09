@@ -27,7 +27,7 @@ public struct TranscriptItem: Equatable, Sendable, Identifiable {
     case thinking
     /// The action row, with what it shows of its row: drawn again when the
     /// version shown or its sources change.
-    case bar(TranscriptRow.Pager?, sources: [ChatSourceDto], regenerate: RegenerateOffer)
+    case bar(TranscriptRow.Pager?, sources: [ChatSourceDto], actions: BarActions)
     case followUps([String])
   }
 
@@ -86,7 +86,7 @@ public enum TranscriptItems {
       // No action row while the answer waits in the offline queue, as
       // Flutter's footer (and the follow-ups) have it.
       let queued = row.parts.contains { if case .aside(.queued) = $0 { true } else { false } }
-      if row.ownsBar && row.finished && !queued { add("bar", .bar(row.pager, sources: row.sources, regenerate: row.regenerate)) }
+      if row.ownsBar && row.finished && !queued { add("bar", .bar(row.pager, sources: row.sources, actions: row.bar)) }
       if !row.followUps.isEmpty { add("f", .followUps(row.followUps)) }
     }
     return items

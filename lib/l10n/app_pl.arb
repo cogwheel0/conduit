@@ -10025,6 +10025,7 @@
   "nativeChatPageLoadFailed": "Nie udało się wczytać tego czatu.",
   "nativeChatPageNotSent": "Nie wysłano",
   "nativeChatPageOpensStandardPage": "Otwiera zwykłą stronę czatu.",
+  "nativeChatPageEditing": "Edycja",
   "chatListSectionExpanded": "Rozwinięte",
   "chatListSectionCollapsed": "Zwinięte",
   "archivedChatsEmpty": "Brak zarchiwizowanych czatów",

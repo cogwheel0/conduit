@@ -4,6 +4,7 @@
   import QuickLook
   import SafariServices
   import UIKit
+  import os
 
   /// The native chat page's transcript: the app's open chat read through a
   /// `TranscriptModel`, drawn as M1's candidate 1 (a list whose item is one
@@ -20,6 +21,15 @@
     var onFollowUp: ((String) -> Void)?
     /// A tap on the list: the composer lets go of the keyboard.
     var onTapList: (() -> Void)?
+    /// Edit on a question: its id and words, for the composer.
+    var onEdit: ((String, String) -> Void)?
+    /// The rows changed (after the list took them).
+    var onRows: (() -> Void)?
+    /// Whether the page thinks a reply runs, for the refusal log.
+    var answering: () -> Bool = { false }
+    /// A temporary chat: its answers are regenerated in the standard page
+    /// (the services keep its transcript, and refuse to cut it).
+    var temporaryChat: () -> Bool = { false }
 
     private let model: TranscriptModel
     private var strings: ConduitStrings
@@ -196,6 +206,21 @@
       runFrames()
       applyItems { [weak self] in self?.land() }
       showStatus()
+      onRows?()
+    }
+
+    /// Whether `id` is a row the list shows.
+    func shows(_ id: String) -> Bool { rows[id] != nil }
+
+    /// After the page's own edit: the list follows its end, where the new
+    /// answer comes.
+    func followEnd() {
+      guard isViewLoaded else { return }
+      endPin()
+      pinned = false
+      setEndSpace(0)
+      following = true
+      collectionView.setNeedsLayout()
     }
 
     private func applyItems(completion: (() -> Void)? = nil) {
@@ -725,13 +750,101 @@
         openSource: { [weak self] url in _ = self?.openAllowed(url) },
         previewImage: { [weak self] file in self?.preview(file) },
         regenerate: { [weak self] in self?.regenerate(rowId) },
-        followUp: { [weak self] text in self?.onFollowUp?(text) })
+        followUp: { [weak self] text in self?.onFollowUp?(text) },
+        questionMenu: { [weak self] in self?.rows[rowId]?.menu ?? [] },
+        edit: { [weak self] in self?.edit(rowId) },
+        delete: { [weak self] in self?.delete(rowId) },
+        readAloud: { [weak self] in self?.readAloud(rowId) },
+        stopReadAloud: { [weak self] in self?.handOff?(.stopReadAloud) },
+        usage: { [weak self] view in self?.showUsage(rowId, from: view) })
+    }
+
+    /// Edit on a question: its words go into the composer.
+    private func edit(_ rowId: String) {
+      guard let row = rows[rowId], row.menu.contains(.edit) else { return }
+      onEdit?(rowId, row.text)
+    }
+
+    /// Read aloud: the app's speech reads what the answer's bar names.
+    private func readAloud(_ rowId: String) {
+      guard let ref = model.messageRef(of: rowId) else { return }
+      handOff?(.readAloud(messageIds: ref.messageIds, version: ref.version))
+    }
+
+    /// Delete, once the person confirms what goes: a question with its
+    /// answers, a response whole.
+    private func delete(_ rowId: String) {
+      let conversation = model.conversation
+      Task { [weak self] in
+        guard let self else { return }
+        do {
+          let count = try await self.model.deleteCount(of: rowId)
+          guard self.model.conversation == conversation, count > 0, self.presentedViewController == nil
+          else { return }
+          let alert = UIAlertController(
+            title: self.strings.deleteMessagesTitle, message: self.strings.deleteMessagesMessage(count: count),
+            preferredStyle: .alert)
+          alert.addAction(
+            UIAlertAction(title: self.strings.delete, style: .destructive) { [weak self] _ in
+              self?.confirmedDelete(rowId, conversation: conversation)
+            })
+          alert.addAction(UIAlertAction(title: self.strings.cancel, style: .cancel))
+          self.present(alert, animated: true)
+        } catch {
+          self.refused("delete", error, conversation: conversation)
+        }
+      }
+    }
+
+    private func confirmedDelete(_ rowId: String, conversation: Int) {
+      Task { [weak self] in
+        do {
+          try await self?.model.delete(rowId)
+        } catch {
+          self?.refused("delete", error, conversation: conversation)
+        }
+      }
+    }
+
+    /// An action the services refused: logged (codes, never the words), and
+    /// said in the words a refused send uses while the same chat shows.
+    private func refused(_ action: String, _ error: Error, conversation: Int) {
+      PageLog.refused(action, error, answering: answering())
+      guard model.conversation == conversation else { return }
+      let reason = NotSent(error)
+      guard reason != .chatClosed, reason != .stopped, presentedViewController == nil else { return }
+      let alert = UIAlertController(
+        title: nil,
+        message: reason == .replyRunning ? strings.chatDataControlsResponseRunning : strings.errorMessage,
+        preferredStyle: .alert)
+      alert.addAction(UIAlertAction(title: strings.ok, style: .cancel))
+      present(alert, animated: true)
+    }
+
+    /// The answer's usage in a popover at the control that asked.
+    private func showUsage(_ rowId: String, from source: UIView?) {
+      guard let usage = rows[rowId]?.usage, presentedViewController == nil else { return }
+      let popover = UsageController(
+        title: strings.usageInfoTitle,
+        rows: UsageRows.rows(usage, strings: strings),
+        note: usage.incomplete ? strings.usageIncomplete : nil)
+      popover.modalPresentationStyle = .popover
+      if let presentation = popover.popoverPresentationController {
+        presentation.sourceView = source ?? view
+        if source == nil { presentation.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0) }
+        presentation.delegate = popover
+      }
+      present(popover, animated: true)
     }
 
     /// Regenerate on a response's bar: the whole response from its first
     /// row, as Flutter's does.
     private func regenerate(_ rowId: String) {
       guard let row = rows[rowId] else { return }
+      if temporaryChat() {
+        handOff?(.stepAside)
+        return
+      }
       let first = row.group.first ?? rowId
       let conversation = model.conversation
       Task { [weak self] in
@@ -740,7 +853,9 @@
         } catch {
           // The answer stays as it was; the refusal says why, in the words
           // a refused send uses, while the same chat still shows.
-          guard let self, self.model.conversation == conversation else { return }
+          guard let self else { return }
+          PageLog.refused("regenerate", error, answering: self.answering())
+          guard self.model.conversation == conversation else { return }
           self.regenerateRefused(NotSent(error))
         }
       }
@@ -776,32 +891,40 @@
       }
     }
 
-    /// The words Copy, Share and Select Text take: a question's as typed, an
-    /// answer's as drawn (its markdown read into text), for the whole
-    /// response its bar acts on.
-    private func words(_ rowId: String) -> String {
-      guard let row = rows[rowId] else { return "" }
-      if row.kind == .question { return row.text }
-      let members = row.group.isEmpty ? [rowId] : row.group
-      return members.compactMap { rows[$0] }.map(drawnText).filter { !$0.isEmpty }.joined(separator: "\n\n")
-    }
-
-    private func drawnText(_ row: TranscriptRow) -> String {
-      row.parts.compactMap { part -> String? in
-        guard case .markdown(let text) = part else { return nil }
-        return ChunkView.plainText(TranscriptMarkdown.segments(text, style: renderer.style))
-      }.joined(separator: "\n\n")
-    }
-
+    /// Copy: the app's own text for the message (`messages.copyText`): a
+    /// question's words as typed, an answer's (a response's, the version
+    /// shown) cleaned as the app's clipboard takes them.
     private func copy(_ rowId: String) {
-      UIPasteboard.general.string = words(rowId)
-      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      let conversation = model.conversation
+      Task { [weak self] in
+        guard let self else { return }
+        do {
+          let text = try await self.model.copyText(of: rowId)
+          guard !text.isEmpty else { return }
+          UIPasteboard.general.string = text
+          UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        } catch {
+          self.refused("copy", error, conversation: conversation)
+        }
+      }
     }
 
-    private func share(_ rowId: String, from view: UIView?) {
-      let sheet = UIActivityViewController(activityItems: [words(rowId)], applicationActivities: nil)
-      sheet.popoverPresentationController?.sourceView = view ?? self.view
-      present(sheet, animated: true)
+    /// Share: the same text as Copy, in the share sheet.
+    private func share(_ rowId: String, from source: UIView?) {
+      let conversation = model.conversation
+      Task { [weak self, weak source] in
+        guard let self else { return }
+        do {
+          let text = try await self.model.copyText(of: rowId)
+          guard !text.isEmpty, self.model.conversation == conversation, self.presentedViewController == nil
+          else { return }
+          let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+          sheet.popoverPresentationController?.sourceView = source ?? self.view
+          self.present(sheet, animated: true)
+        } catch {
+          self.refused("share", error, conversation: conversation)
+        }
+      }
     }
 
     private func selectText(_ rowId: String) {
@@ -953,22 +1076,42 @@
       return links
     }
 
+    /// A message's actions for VoiceOver: a question's menu; an answer's
+    /// bar (its response's), Select Text, its links and the standard page.
     private func accessibilityActions(_ row: TranscriptRow) -> [UIAccessibilityCustomAction] {
-      let copy = UIAccessibilityCustomAction(name: strings.copy) { [weak self] _ in
-        self?.copy(row.id)
-        return true
-      }
       let aside = UIAccessibilityCustomAction(name: strings.nativeChatPageStepAside) { [weak self] _ in
         self?.handOff?(.stepAside)
         return true
       }
-      guard row.kind == .answer else { return [copy, aside] }
-      let select = UIAccessibilityCustomAction(name: strings.nativeChatPageSelectText) { [weak self] _ in
-        self?.selectText(row.id)
-        return true
+      if row.kind == .question {
+        return row.menu.map { action in
+          let name =
+            switch action {
+            case .edit: strings.edit
+            case .copy: strings.copy
+            case .delete: strings.delete
+            }
+          return UIAccessibilityCustomAction(name: name) { [weak self] _ in
+            switch action {
+            case .edit: self?.edit(row.id)
+            case .copy: self?.copy(row.id)
+            case .delete: self?.delete(row.id)
+            }
+            return true
+          }
+        }
       }
-      let share = UIAccessibilityCustomAction(name: strings.shareSystemSheet) { [weak self] _ in
-        self?.share(row.id, from: nil)
+      // Every item of a response speaks for it; its bar is on its last row.
+      let owner = rows.values.first { $0.group.contains(row.id) } ?? row
+      let cellActions = actions(for: owner.id)
+      let bar = (owner.bar.inline + owner.bar.more).filter(\.enabled).map { state in
+        UIAccessibilityCustomAction(name: ActionBarWords.title(state, strings: strings)) { _ in
+          ActionBarWords.run(state, actions: cellActions)
+          return true
+        }
+      }
+      let select = UIAccessibilityCustomAction(name: strings.nativeChatPageSelectText) { [weak self] _ in
+        self?.selectText(owner.id)
         return true
       }
       // The links inside the answer, whose text views VoiceOver does not
@@ -978,7 +1121,19 @@
           self?.openLink(link.url, row: row.id) ?? false
         }
       }
-      return [copy, select, share] + links + [aside]
+      return bar + [select] + links + [aside]
+    }
+  }
+
+  /// What the page logs of a refusal: codes and reasons, never the words.
+  enum PageLog {
+    static let log = Logger(subsystem: "app.cogwheel.conduit", category: "native-chat-page")
+
+    static func refused(_ action: String, _ error: Error, answering: Bool, heldAside: Bool = false) {
+      let refusal = (error as? RpcError) ?? (error as? RefusalHeldAside)?.refusal as? RpcError
+      log.notice(
+        "\(action, privacy: .public)-refused code=\(refusal.map { String(describing: $0.code) } ?? "none", privacy: .public) reason=\(refusal?.args["reason"] ?? "none", privacy: .public) detail=\(refusal?.debugMessage ?? String(describing: type(of: error)), privacy: .public) page-answering=\(answering, privacy: .public) held-aside=\(heldAside, privacy: .public)"
+      )
     }
   }
 
@@ -1063,4 +1218,89 @@
         title: done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
     }
   }
+  /// An answer's usage, as Flutter's popover shows it: a title, a line per
+  /// figure (label, value, and a detail under the value), and a note when
+  /// some steps reported none. A popover on the phone too.
+  final class UsageController: UIViewController, UIPopoverPresentationControllerDelegate {
+    private let heading: String
+    private let rows: [UsageRows.Row]
+    private let note: String?
+
+    init(title: String, rows: [UsageRows.Row], note: String?) {
+      heading = title
+      self.rows = rows
+      self.note = note
+      super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+      super.viewDidLoad()
+      let stack = UIStackView()
+      stack.axis = .vertical
+      stack.spacing = 10
+      stack.translatesAutoresizingMaskIntoConstraints = false
+      let title = PageItemCell.label(.headline, .label)
+      title.text = heading
+      title.accessibilityTraits = .header
+      stack.addArrangedSubview(title)
+      for row in rows {
+        let label = PageItemCell.label(.subheadline, .secondaryLabel)
+        label.text = row.label
+        let value = PageItemCell.label(.subheadline, .label)
+        value.text = row.value
+        value.textAlignment = .natural
+        let line = UIStackView(arrangedSubviews: [label, value])
+        line.axis = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? .vertical : .horizontal
+        line.spacing = 12
+        line.distribution = .fill
+        value.setContentHuggingPriority(.required, for: .horizontal)
+        let cell = UIStackView(arrangedSubviews: [line])
+        cell.axis = .vertical
+        cell.spacing = 2
+        if let detail = row.detail {
+          let small = PageItemCell.label(.caption1, .secondaryLabel)
+          small.text = detail
+          small.textAlignment = .right
+          cell.addArrangedSubview(small)
+        }
+        // One element per figure: its label, value and detail together.
+        cell.isAccessibilityElement = true
+        cell.accessibilityLabel = row.label
+        cell.accessibilityValue = [row.value, row.detail].compactMap { $0 }.joined(separator: ", ")
+        stack.addArrangedSubview(cell)
+      }
+      if let note {
+        let small = PageItemCell.label(.footnote, .secondaryLabel)
+        small.text = note
+        stack.addArrangedSubview(small)
+      }
+      let scroll = UIScrollView()
+      scroll.translatesAutoresizingMaskIntoConstraints = false
+      scroll.addSubview(stack)
+      view.addSubview(scroll)
+      NSLayoutConstraint.activate([
+        scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+        scroll.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+        scroll.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+        scroll.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+        stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 16),
+        stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -16),
+        stack.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 16),
+        stack.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -16),
+      ])
+      let width: CGFloat = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 360 : 300
+      let fits = stack.systemLayoutSizeFitting(
+        CGSize(width: width - 32, height: UIView.layoutFittingCompressedSize.height),
+        withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+      preferredContentSize = CGSize(width: width, height: min(fits.height + 32, 480))
+    }
+
+    func adaptivePresentationStyle(
+      for controller: UIPresentationController, traitCollection: UITraitCollection
+    ) -> UIModalPresentationStyle { .none }
+  }
+
 #endif

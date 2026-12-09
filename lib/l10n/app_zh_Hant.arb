@@ -5411,6 +5411,7 @@
   "nativeChatPageLoadFailed": "無法載入此聊天。",
   "nativeChatPageNotSent": "未傳送",
   "nativeChatPageOpensStandardPage": "開啟標準聊天頁面。",
+  "nativeChatPageEditing": "正在編輯",
   "chatListSectionExpanded": "已展開",
   "chatListSectionCollapsed": "已收合",
   "archivedChatsEmpty": "沒有已存檔的聊天",

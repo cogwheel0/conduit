@@ -1072,6 +1072,96 @@ final class TranscriptModelTests: XCTestCase {
       "no model and no switches: the app's stand")
   }
 
+  func testCopyDeleteAndEditActOnTheOpenChat() async throws {
+    let model = await started(
+      "chat-tide",
+      [
+        Self.question("q1", "Low?"), Self.answer("a1", "Noon."), Self.answer("a2", "Then dusk."),
+        Self.question("q2", "High?"),
+        ChatMessageDto(
+          id: "a3", role: "assistant", content: "Dawn.", timestampMs: 0, model: "tide-model",
+          versions: [ChatMessageVersionDto(id: "v1", content: "Late.", timestampMs: 0)],
+          blocks: [MessageBlockDto(kind: .text, markdown: "Dawn.")]),
+      ])
+    XCTAssertEqual(model.rows[2].group, ["a1", "a2"], "one response, its bar on the last row")
+    host.answer(Methods.MessagesCopyText.self, MessageCopyText(text: "Noon.\n\nThen dusk."))
+    host.answer(Methods.MessagesDelete.self, MessagesDeleted(count: 2))
+    host.answer(
+      Methods.TurnsEdit.self,
+      SendTurnAccepted(chatId: "chat-tide", userMessageId: "q3", assistantMessageId: "a4"))
+
+    let copied = try await model.copyText(of: "a2")
+    XCTAssertEqual(copied, "Noon.\n\nThen dusk.")
+    model.showVersion(of: "a3", step: -1)
+    XCTAssertEqual(model.rows[4].version, 0)
+    _ = try await model.copyText(of: "a3")
+    _ = try await model.copyText(of: "q1")
+    XCTAssertEqual(
+      host.params(Methods.MessagesCopyText.self),
+      [
+        MessageCopyRef(chatId: "chat-tide", messageIds: ["a1", "a2"]),
+        MessageCopyRef(chatId: "chat-tide", messageIds: ["a3"], version: 0),
+        MessageCopyRef(chatId: "chat-tide", messageIds: ["q1"]),
+      ], "a grouped response in order; the version shown by its index")
+    XCTAssertEqual(model.messageRef(of: "a3")?.messageIds, ["a3"])
+
+    let count = try await model.deleteCount(of: "a2")
+    XCTAssertEqual(count, 2)
+    try await model.delete("a2")
+    try await model.delete("q2")
+    XCTAssertEqual(
+      host.params(Methods.MessagesDelete.self),
+      [
+        DeleteMessages(chatId: "chat-tide", messageIds: ["a1", "a2"], dryRun: true),
+        DeleteMessages(chatId: "chat-tide", messageIds: ["a1", "a2"]),
+        DeleteMessages(chatId: "chat-tide", messageIds: ["q2"]),
+      ], "a response goes whole, whichever version shows")
+
+    try await model.edit("q2", text: " Higher? ")
+    XCTAssertEqual(
+      host.params(Methods.TurnsEdit.self), [EditTurn(chatId: "chat-tide", messageId: "q2", text: "Higher?")],
+      "no model and no switches: the app's stand")
+  }
+
+  func testTheBarAndTheMenuFollowTheCoresRulesForTheChat() async {
+    let usage = ChatUsageDto(generationTokens: 12)
+    let model = await started(
+      "chat-tide",
+      [
+        Self.question("q1", "Low?"),
+        ChatMessageDto(
+          id: "a1", role: "assistant", content: "Noon.", timestampMs: 0, model: "tide-model",
+          usage: usage, blocks: [MessageBlockDto(kind: .text, markdown: "Noon.")]),
+      ])
+    func bar() -> (inline: [AnswerAction], more: [AnswerAction]) {
+      (model.rows[1].bar.inline.map(\.action), model.rows[1].bar.more.map(\.action))
+    }
+    XCTAssertEqual(model.rows[0].menu, [.edit, .copy, .delete])
+    XCTAssertEqual(bar().inline, [.copy, .tts, .regenerate])
+    XCTAssertEqual(bar().more, [.usage, .share, .delete], "Share and Delete in More by themselves")
+    XCTAssertEqual(model.rows[1].usage, usage)
+
+    model.messageFacts.inlineActions = ["delete", "copy", "fork"]
+    XCTAssertEqual(bar().inline, [.delete, .copy], "the person's choice, what the page serves of it")
+    XCTAssertEqual(bar().more, [.tts, .regenerate, .usage, .share])
+    model.messageFacts.inlineActions = nil
+
+    model.messageFacts.deletes = false
+    XCTAssertEqual(model.rows[0].menu, [.edit, .copy], "LibreChat: no Delete")
+    XCTAssertFalse(bar().more.contains(.delete))
+    model.regenerates = false
+    XCTAssertEqual(model.rows[0].menu, [.copy], "a coding agent's chat: no Edit")
+    model.messageFacts = MessageFacts(editing: "q1")
+    XCTAssertEqual(model.rows[0].menu, [], "no menu on the question being edited")
+
+    model.messageFacts = MessageFacts(readAloudMessageId: "a1", readAloud: .speaking)
+    XCTAssertEqual(model.rows[1].bar.inline[1], AnswerActionState(action: .tts, enabled: true, showsStop: true))
+    model.messageFacts = MessageFacts(readAloudMessageId: "a1", readAloud: .failed)
+    XCTAssertEqual(model.rows[1].bar.inline[1], AnswerActionState(action: .tts, enabled: true, showsStop: false))
+    model.messageFacts = MessageFacts(readAloudUsable: false)
+    XCTAssertEqual(model.rows[1].bar.inline[1], AnswerActionState(action: .tts, enabled: false, showsStop: false))
+  }
+
   func testRegenerateIsOfferedOnAFinishedAnswerAndHeldWhileAnotherRuns() async {
     let model = await started(
       "chat-tide",

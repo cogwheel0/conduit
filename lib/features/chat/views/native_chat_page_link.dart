@@ -143,6 +143,11 @@ class NativeChatPageLink {
         draftRevision: 0,
         sendOnEnter: facts.sendOnEnter,
         regenerates: facts.regenerates,
+        deletes: facts.deletes,
+        inlineActions: facts.inlineActions,
+        readAloudMessageId: facts.readAloudMessageId,
+        readAloud: facts.readAloud,
+        readAloudUsable: facts.readAloudUsable,
       ),
     );
   }
@@ -180,6 +185,11 @@ final class NativeChatFacts {
     required this.pageTextColor,
     required this.sendOnEnter,
     required this.regenerates,
+    required this.deletes,
+    required this.inlineActions,
+    required this.readAloudMessageId,
+    required this.readAloud,
+    required this.readAloudUsable,
   });
 
   final String? chatId;
@@ -198,8 +208,23 @@ final class NativeChatFacts {
   /// Return on a hardware keyboard sends.
   final bool sendOnEnter;
 
-  /// Answers in the chat can be regenerated (not a coding agent's chat).
+  /// Answers in the chat can be regenerated, and its questions edited (not
+  /// a coding agent's chat).
   final bool regenerates;
+
+  /// Its messages can be deleted here (not a LibreChat chat's).
+  final bool deletes;
+
+  /// The answer actions the person put inline, in order; null for the
+  /// automatic layout.
+  final List<String>? inlineActions;
+
+  /// The answer the app reads aloud, and how.
+  final String? readAloudMessageId;
+  final PlatformNativeChatReadAloud readAloud;
+
+  /// The app's speech can read (or has not been asked to yet).
+  final bool readAloudUsable;
 }
 
 /// Flutter's chat composer as the native chat page reaches it: the draft

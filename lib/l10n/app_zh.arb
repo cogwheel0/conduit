@@ -5411,6 +5411,7 @@
   "nativeChatPageLoadFailed": "无法加载此聊天。",
   "nativeChatPageNotSent": "未发送",
   "nativeChatPageOpensStandardPage": "打开标准聊天页面。",
+  "nativeChatPageEditing": "正在编辑",
   "chatListSectionExpanded": "已展开",
   "chatListSectionCollapsed": "已折叠",
   "archivedChatsEmpty": "没有已存档的聊天",
