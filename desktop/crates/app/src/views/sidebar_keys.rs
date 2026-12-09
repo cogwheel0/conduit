@@ -1379,7 +1379,11 @@ mod tests {
                 ListMove::ToggleSection(yesterday),
                 "{more:?}"
             );
-            assert_eq!(navigate(&r, Some(2), ListKey::Left), ListMove::Stay, "{more:?}");
+            assert_eq!(
+                navigate(&r, Some(2), ListKey::Left),
+                ListMove::Stay,
+                "{more:?}"
+            );
             let archived = vec![SidebarItem::Header(Section::Archived), more.clone()];
             assert_eq!(
                 navigate(&archived, Some(0), ListKey::Right),
@@ -1388,8 +1392,15 @@ mod tests {
             );
         }
         // Open, its chats under it: ← closes, → steps in.
-        let r = vec![SidebarItem::Header(today), chat("c1", 0), SidebarItem::LoadMore];
-        assert_eq!(navigate(&r, Some(0), ListKey::Left), ListMove::ToggleSection(today));
+        let r = vec![
+            SidebarItem::Header(today),
+            chat("c1", 0),
+            SidebarItem::LoadMore,
+        ];
+        assert_eq!(
+            navigate(&r, Some(0), ListKey::Left),
+            ListMove::ToggleSection(today)
+        );
         assert_eq!(navigate(&r, Some(0), ListKey::Right), ListMove::Cursor(1));
     }
 
