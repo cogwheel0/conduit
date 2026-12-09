@@ -281,6 +281,16 @@ public enum SendRecovery {
   public static func stepsAside(_ reason: NotSent, sameConversation: Bool) -> Bool {
     sameConversation && reason == .composerHolds
   }
+
+  /// The text that goes back into the field: what was `typed`, or, when
+  /// the standard page takes the send (it draws no row for it), the `words`
+  /// of a follow-up, which were never typed.
+  public static func textBack(
+    _ reason: NotSent, typed: String?, words: String, sameConversation: Bool
+  ) -> String? {
+    guard putsTextBack(reason, sameConversation: sameConversation) else { return nil }
+    return typed ?? (reason == .composerHolds ? words : nil)
+  }
 }
 
 /// The composer field's height for its text.

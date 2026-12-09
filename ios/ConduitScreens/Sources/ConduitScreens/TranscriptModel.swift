@@ -1009,7 +1009,11 @@ public final class TranscriptModel {
         built[index].group = placement.group.map { built[$0].id }
         for member in placement.group { groups[built[member].id] = built[index].group }
         let row = built[index]
-        let model = stored.first { $0.id == row.id }.flatMap { Shown($0, version: activeVersions[row.id]).model }
+        // The answer drawn: its stored copy (the version shown), else the
+        // live one, which names its model from its start.
+        let model =
+          stored.first { $0.id == row.id }.flatMap { Shown($0, version: activeVersions[row.id]).model }
+          ?? live[row.id]?.model
         built[index].regenerate = RegenerateOffer.choose(
           readOnly: readOnly,
           allowsRegenerate: RegenerateOffer.allows(chatRegenerates: regenerates, answerModel: model),

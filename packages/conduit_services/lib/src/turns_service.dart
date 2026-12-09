@@ -6418,10 +6418,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
     bool deleting = false,
     bool refreshStale = true,
   }) async {
-    void refuse() => throw const RpcError(
+    // A merge in the way is not a reply running: a client that shows Stop
+    // for `generating` would offer to stop nothing.
+    void refuse({bool merging = false}) => throw RpcError(
       code: ConduitErrorCodes.conflict,
-      args: <String, String>{'reason': 'generating'},
-      debugMessage: 'that chat is already generating',
+      args: <String, String>{'reason': merging ? 'merging' : 'generating'},
+      debugMessage: merging
+          ? 'that chat is being merged'
+          : 'that chat is already generating',
     );
     // A temporary chat being saved takes nothing else meanwhile: the saved
     // chat would miss it, and the temporary one goes once it is saved.
@@ -6446,7 +6450,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // A merge writes into the transcript too: nothing else starts meanwhile.
     bool merging() =>
         session.merge != null && !identical(session.merge, admitting);
-    if (_busy(session) || merging()) refuse();
+    if (_busy(session)) refuse();
+    if (merging()) refuse(merging: true);
     final claim = _Claim(session);
     try {
       // A Hermes chat whose restore could not be read again: read it now,
@@ -6455,7 +6460,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (refreshStale && session.staleHermes != null) {
         await _refreshStaleHermes(session);
         refuseWhileReserved();
-        if (_busy(session) || merging()) refuse();
+        if (_busy(session)) refuse();
+        if (merging()) refuse(merging: true);
       }
       // The last turn's stored copy first: until it has the answer, the
       // pulls that bring it keep replacing the transcript a new turn reads.
@@ -6466,10 +6472,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         await _settleBeforeTurn(session);
       }
       refuseWhileReserved();
-      if ((!session.scope.isDisposed && session.scope.isStreaming) ||
-          merging()) {
-        refuse();
-      }
+      if (!session.scope.isDisposed && session.scope.isStreaming) refuse();
+      if (merging()) refuse(merging: true);
     } on Object {
       claim.end();
       rethrow;

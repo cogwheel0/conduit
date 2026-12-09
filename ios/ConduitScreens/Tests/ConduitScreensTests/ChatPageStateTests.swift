@@ -235,6 +235,16 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertFalse(SendRecovery.putsTextBack(.chatClosed, sameConversation: true))
     XCTAssertTrue(SendRecovery.stepsAside(.composerHolds, sameConversation: true))
     XCTAssertFalse(SendRecovery.stepsAside(.composerHolds, sameConversation: false))
+    XCTAssertEqual(
+      SendRecovery.textBack(.failed, typed: " Low? ", words: "Low?", sameConversation: true), " Low? ")
+    XCTAssertEqual(
+      SendRecovery.textBack(.composerHolds, typed: nil, words: "Explain the math", sameConversation: true),
+      "Explain the math", "a follow-up the standard page takes goes with it")
+    XCTAssertNil(
+      SendRecovery.textBack(.failed, typed: nil, words: "Explain the math", sameConversation: true),
+      "a follow-up refused otherwise is the not-sent row's")
+    XCTAssertNil(
+      SendRecovery.textBack(.composerHolds, typed: nil, words: "Explain the math", sameConversation: false))
   }
 
   func testTheSharedDraftTakesWhatFlutterHoldsOnlyOnceFlutterHasEveryEditMadeHere() {

@@ -1357,6 +1357,18 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertTrue(model.answering)
   }
 
+  func testACodingAgentsAnswerOffersNoRegenerateBeforeTheStoredCopyHoldsIt() async {
+    let model = await started("chat-tide", [Self.question("q1", "Low?")])
+    host.fail(Methods.ChatsGet.self, .internal)
+    send(
+      .turnStarted(TurnStarted(chatId: "chat-tide", messageId: "a1", model: "agent:box:codex:gpt")),
+      "turn.started")
+    send(.turnCompleted(TurnCompleted(chatId: "chat-tide", messageId: "a1", text: "Done.")), "turn.completed")
+    await settle()
+    XCTAssertEqual(model.rows.last?.id, "a1")
+    XCTAssertEqual(model.rows.last?.regenerate, .hidden, "known from the live answer's model")
+  }
+
   func testAnAnswersEndOffersRegenerateWithoutWaitingForTheStoredCopy() async {
     let model = await started("chat-tide", [Self.question("q1", "Low?")])
     host.answer(

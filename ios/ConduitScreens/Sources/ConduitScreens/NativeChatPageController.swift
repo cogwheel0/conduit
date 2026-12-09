@@ -559,11 +559,12 @@
             self.showButton()
           }
           let same = model.conversation == conversation
-          if let typed, self.composer.text.isEmpty,
-            SendRecovery.putsTextBack(reason, sameConversation: same)
+          if self.composer.text.isEmpty,
+            let back = SendRecovery.textBack(
+              reason, typed: typed, words: words, sameConversation: same)
           {
-            self.composer.text = typed
-            self.edited(typed)
+            self.composer.text = back
+            self.edited(back)
           }
           if SendRecovery.stepsAside(reason, sameConversation: same) { self.handOff?(.stepAside) }
         }
