@@ -2657,5 +2657,7 @@
   "desktopAdminPinnedModelsHelp": "Webová aplikácia Open WebUI ich pripne na bočný panel každému, kto si nepripol vlastné modely.",
   "desktopAdminModelsNone": "Žiadne",
   "desktopAdminGroupDefaultModelsHelp": "Členovia bez vlastného predvoleného modelu začínajú nové chaty s týmito. Pri členovi viacerých skupín s predvolenými modelmi, vrátane nadradených, platia modely najhlbšej skupiny; bez nich modely servera. Uloženie zmeny odpojí otvorené aplikácie všetkých členov.",
-  "desktopAdminGroupChangeUnassignsTasks": "Ľudia, ktorí kvôli tejto zmene už nemôžu upravovať priečinok, prestanú byť priradení k jeho úlohám a nedozvedia sa o tom."
+  "desktopAdminGroupChangeUnassignsTasks": "Ľudia, ktorí kvôli tejto zmene už nemôžu upravovať priečinok, prestanú byť priradení k jeho úlohám a nedozvedia sa o tom.",
+  "desktopSidebarHistory": "História",
+  "desktopKeyboardSwitchHistory": "Prepnúť históriu"
 }

@@ -700,6 +700,9 @@ pub fn warning_row(
 pub struct Segment {
     pub label: SharedString,
     pub icon: Option<IconName>,
+    /// A dot after the label, and what it says, spoken after the label
+    /// (a hidden history with something unread).
+    pub dot: Option<SharedString>,
 }
 
 impl Segment {
@@ -707,10 +710,16 @@ impl Segment {
         Self {
             label: label.into(),
             icon: None,
+            dot: None,
         }
     }
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
+        self
+    }
+    /// The dot, and the words VoiceOver hears for it.
+    pub fn dot(mut self, spoken: Option<impl Into<SharedString>>) -> Self {
+        self.dot = spoken.map(Into::into);
         self
     }
 }
@@ -775,10 +784,14 @@ impl RenderOnce for Segmented {
             .enumerate()
             .map(|(i, seg)| {
                 let on = i == self.selected;
+                let spoken: SharedString = match &seg.dot {
+                    Some(dot) => format!("{}, {dot}", seg.label).into(),
+                    None => seg.label.clone(),
+                };
                 div()
                     .id(ElementId::NamedInteger(self.id.clone(), i as u64))
                     .role(Role::RadioButton)
-                    .aria_label(seg.label.clone())
+                    .aria_label(spoken)
                     .aria_toggled(Toggled::from(on))
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
@@ -810,6 +823,16 @@ impl RenderOnce for Segmented {
                         d.child(icon(ic, 14., if on { r.text } else { r.text_subtle }))
                     })
                     .child(seg.label)
+                    .when(seg.dot.is_some(), |d| {
+                        d.child(
+                            div()
+                                .size(px(6.))
+                                .flex_none()
+                                .rounded_full()
+                                // As a row's unread dot: the text's ink.
+                                .bg(r.text),
+                        )
+                    })
                     .when(on && focused, |d| {
                         d.child(ring_overlay(Ring::Outset(5.), &t))
                     })

@@ -2657,5 +2657,7 @@
   "desktopAdminPinnedModelsHelp": "L’app web di Open WebUI li fissa nella barra laterale di chi non ha fissato modelli propri.",
   "desktopAdminModelsNone": "Nessuno",
   "desktopAdminGroupDefaultModelsHelp": "I membri senza un modello predefinito proprio iniziano le nuove chat con questi. Per un membro di più gruppi con modelli predefiniti, gruppi superiori compresi, valgono quelli del gruppo più interno; senza nessuno, quelli del server. Salvare una modifica disconnette le app aperte di ogni membro.",
-  "desktopAdminGroupChangeUnassignsTasks": "Le persone che per questa modifica non possono più modificare una cartella vengono tolte dalle sue attività, senza essere avvisate."
+  "desktopAdminGroupChangeUnassignsTasks": "Le persone che per questa modifica non possono più modificare una cartella vengono tolte dalle sue attività, senza essere avvisate.",
+  "desktopSidebarHistory": "Cronologia",
+  "desktopKeyboardSwitchHistory": "Cambia cronologia"
 }

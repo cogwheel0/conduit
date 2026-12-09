@@ -388,6 +388,7 @@ pub fn area_key_label(key: keymap::AreaKey, l10n: &L10n) -> String {
         K::SavePdf => l10n.desktop_preview_save(),
         K::SendInRoom => l10n.send(),
         K::SaveHermesJob => l10n.save(),
+        K::SwitchHistory => l10n.desktop_keyboard_switch_history(),
     }
 }
 

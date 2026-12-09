@@ -23,6 +23,7 @@
 //! | ⌘G, ⇧⌘G Find Next and Previous | F3 and Ctrl+G, Shift+F3 and Ctrl+Shift+G | Ctrl+G and F3, … | Windows' and KDE's F3, GNOME's Ctrl+G |
 //! | ⌘[, ⌘] Back and Forward | Alt+←, Alt+→ | the same | as browsers and file managers |
 //! | ⌥⌘\`, ⌥⌘~ Next and Previous Area | F6, Shift+F6 | the same | Windows' and GTK's pane keys |
+//! | ⇧⌘] Switch History, in the sidebar's list | Ctrl+PageDown | the same | the browsers' next tab |
 //! | ⌘⌫ Delete (a chat, an event, a task) | Delete | Delete | |
 //! | ⌘Q Quit | not bound | Ctrl+Q | Windows closes with Alt+F4 |
 //! | ⌘H, ⌥⌘H, ⌘M | not bound | not bound | hiding apps is the Mac's; Ctrl+M is KDE's Show Menubar |
@@ -751,6 +752,11 @@ pub enum AreaKey {
     SendInRoom,
     /// ⌘↩ in the scheduled agent sheet.
     SaveHermesJob,
+    /// ⇧⌘] in the sidebar's list, with two histories (Hermes beside the
+    /// account): the other history's list, as Safari's Show Next Tab
+    /// (GPUI reports ⇧] as `}`, as Zed binds it); Ctrl+PageDown elsewhere,
+    /// the browsers' next tab.
+    SwitchHistory,
 }
 
 impl AreaKey {
@@ -773,6 +779,7 @@ impl AreaKey {
             | A::SavePdf => KeyGroup::Terminal,
             A::SendInRoom => KeyGroup::HermesRooms,
             A::SaveHermesJob => KeyGroup::HermesJobs,
+            A::SwitchHistory => KeyGroup::Go,
             _ => KeyGroup::Notes,
         }
     }
@@ -800,6 +807,7 @@ pub fn area_shortcuts_on(os: KeyOs) -> Vec<(AreaKey, KeyStroke)> {
                 A::TerminalClearScrollback => *stroke = k("k").primary().shift(),
                 A::CodeBlock => *stroke = k("c").primary().shift(),
                 A::DeleteCalendarItem | A::DeleteScheduledTask => *stroke = k("delete"),
+                A::SwitchHistory => *stroke = k("pagedown").primary(),
                 _ => {}
             }
         }
@@ -843,7 +851,23 @@ fn mac_area_shortcuts() -> Vec<(AreaKey, KeyStroke)> {
         (A::SavePdf, k("s").primary()),
         (A::SendInRoom, k("enter").primary()),
         (A::SaveHermesJob, k("enter").primary()),
+        (A::SwitchHistory, k("}").primary()),
     ]
+}
+
+/// Whether `pressed` is `stroke`, Shift aside for a symbol the Mac reports
+/// shifted (⇧] comes as `}`).
+pub fn pressed_is(pressed: &gpui_kit::Keystroke, stroke: &KeyStroke) -> bool {
+    from_gpui(pressed).is_some_and(|p| {
+        p == *stroke
+            || (p.shift
+                && !stroke.shift
+                && !p.key.chars().all(|c| c.is_ascii_alphanumeric())
+                && KeyStroke {
+                    shift: false,
+                    ..p.clone()
+                } == *stroke)
+    })
 }
 
 /// The chord an area key has.
@@ -968,6 +992,7 @@ fn all_keyboard_groups() -> Vec<(KeyGroup, Vec<KeyRow>)> {
                 Fixed(F::GoToSection(1)),
                 Fixed(F::NextArea),
                 Fixed(F::PreviousArea),
+                KeyRow::Area(AreaKey::SwitchHistory),
             ],
         ),
         (
@@ -1701,8 +1726,9 @@ mod tests {
         // 15 rebindable (16 on the Mac, with the side pane's), 20 fixed
         // (⌘1…⌘8 as one row), Quick Ask, 16 in Notes, Workspace's Save, 6
         // in the terminal (its PDF window's Save among them), 5 in Calendar,
-        // 2 in Scheduled Tasks, a room's Send and a scheduled agent's Save.
-        assert_eq!(rows.len(), if KeyOs::CURRENT.is_mac() { 70 } else { 69 });
+        // 2 in Scheduled Tasks, a room's Send, a scheduled agent's Save and
+        // the sidebar's Switch History.
+        assert_eq!(rows.len(), if KeyOs::CURRENT.is_mac() { 71 } else { 70 });
         // One area's keys share no chord among themselves (areas may: only
         // the one in front takes its keys); where one is a fixed command's
         // too (⌘I Chat Settings), Notes takes it only in its own contexts.
@@ -1767,6 +1793,29 @@ mod tests {
         );
         assert_eq!(shown(AreaKey::SendInRoom), "⌘↩");
         assert_eq!(shown(AreaKey::SaveHermesJob), "⌘↩");
+        // Switch History: ⇧⌘] as the Mac reports it (`}`), the browsers'
+        // Ctrl+PageDown elsewhere; a chord nothing else has.
+        let switch = area_stroke_on(AreaKey::SwitchHistory, KeyOs::Mac);
+        assert_eq!(switch, KeyStroke::new("}").primary());
+        for os in [KeyOs::Windows, KeyOs::Linux] {
+            let stroke = area_stroke_on(AreaKey::SwitchHistory, os);
+            assert_eq!(stroke, KeyStroke::new("pagedown").primary());
+            assert_eq!(fixed_conflict_on(&stroke, None, os), None, "{os:?}");
+            assert!(default_shortcuts_on(os).iter().all(|s| s.stroke != stroke));
+        }
+        assert_eq!(fixed_conflict_on(&switch, None, KeyOs::Mac), None);
+        assert!(
+            default_shortcuts_on(KeyOs::Mac)
+                .iter()
+                .all(|s| s.stroke != switch)
+        );
+        if KeyOs::CURRENT.is_mac() {
+            let pressed = |s: &'static str| gpui_kit::Keystroke::parse(s).unwrap();
+            assert!(pressed_is(&pressed("cmd-shift-}"), &switch));
+            assert!(pressed_is(&pressed("cmd-}"), &switch));
+            assert!(!pressed_is(&pressed("cmd-]"), &switch), "⌘] is Forward");
+            assert!(!pressed_is(&pressed("cmd-alt-}"), &switch));
+        }
         // Start Voice Call takes no chord the menus have.
         let call = default_shortcuts_on(KeyOs::Mac)
             .into_iter()
