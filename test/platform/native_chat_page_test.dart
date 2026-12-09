@@ -258,10 +258,17 @@ void main() {
     test('leaving while the page is still on its way asks again once it '
         'has gone, if it is wanted by then', () {
       fakeAsync((async) {
+        final shown = Completer<bool>();
+        when(() => api.show(any())).thenAnswer((_) => shown.future);
         shownOn(page);
         async.flushMicrotasks();
         verify(() => api.show(any())).called(1);
+        // Not wanted any more before iOS has answered: nothing is asked
+        // until it does, and then the page it put up is taken down.
         page.pageVisible(false);
+        async.flushMicrotasks();
+        verifyNever(() => api.dismiss(any()));
+        shown.complete(true);
         async.flushMicrotasks();
         verify(() => api.dismiss(false)).called(1);
 
