@@ -53,7 +53,10 @@ pub enum KeyRow {
 
 /// Whether `section` heads a group of the account's chats (a keyboard stop).
 pub fn chats_section(section: &Section) -> bool {
-    matches!(section, Section::Pinned | Section::Date(_) | Section::Archived)
+    matches!(
+        section,
+        Section::Pinned | Section::Date(_) | Section::Archived
+    )
 }
 
 impl KeyRow {
@@ -390,7 +393,9 @@ pub fn navigate(rows: &[SidebarItem], at: Option<usize>, key: ListKey) -> ListMo
                 expanded: true,
                 ..
             } => ListMove::Toggle(folder.id.clone()),
-            row if is_heading(row) && heading_open(rows, at) => toggle_of(row).unwrap_or(ListMove::Stay),
+            row if is_heading(row) && heading_open(rows, at) => {
+                toggle_of(row).unwrap_or(ListMove::Stay)
+            }
             row if is_heading(row) => ListMove::Stay,
             row if depth(row) > 0 => {
                 let want = depth(row) - 1;

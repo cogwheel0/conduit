@@ -318,7 +318,11 @@ impl Render for SwitcherBench {
                     BackendSwitcher::new(
                         "history",
                         "History",
-                        vec![slot("OI", "Open WebUI"), slot("H", "Hermes"), slot("D", "Direct")],
+                        vec![
+                            slot("OI", "Open WebUI"),
+                            slot("H", "Hermes"),
+                            slot("D", "Direct"),
+                        ],
                         self.chosen.get(),
                     )
                     .on_select(Rc::new(move |i, _, _| chosen.set(i))),

@@ -3516,8 +3516,8 @@ impl SidebarView {
         // The chats' own headings are the list's stops (where the Chats
         // heading stood), drawn as its selection while the keyboard is on
         // one.
-        let stop = crate::views::sidebar_keys::chats_section(&section)
-            .then(|| KeyRow::Section(section));
+        let stop =
+            crate::views::sidebar_keys::chats_section(&section).then(|| KeyRow::Section(section));
         let state = stop.as_ref().map(|row| self.row_state(row, ""));
         let header = heading_row(&id, &label, expanded, turn, None, state, t)
             .when(stop.as_ref().is_some_and(|row| self.is_cursor(row)), |d| {
@@ -7087,7 +7087,10 @@ mod selection_tests {
         vcx.run_until_parked();
         view.update_in(vcx, |s, window, cx| s.escape_search(window, cx));
         vcx.run_until_parked();
-        assert!(left.get(), "Esc gave the keyboard to the name field that is gone");
+        assert!(
+            left.get(),
+            "Esc gave the keyboard to the name field that is gone"
+        );
     }
 
     /// Esc in a name field opened from the search field (File › New Folder
@@ -9205,7 +9208,10 @@ mod selection_tests {
             view.read_with(vcx, |s, cx| {
                 assert_eq!(s.shown_history(cx), Some(side), "{row:?}");
                 assert_eq!(s.cursor(), Some(&KeyRow::Top(row)), "{row:?}");
-                assert!(index_of(&s.rows, &KeyRow::Top(row)).is_some(), "{row:?} not drawn");
+                assert!(
+                    index_of(&s.rows, &KeyRow::Top(row)).is_some(),
+                    "{row:?} not drawn"
+                );
             });
         }
         // Go › Chats from Hermes's side: the account's side.
@@ -9244,8 +9250,14 @@ mod selection_tests {
             view.update_in(vcx, |s, window, cx| {
                 let field = gpui_kit::Focusable::focus_handle(s.search.read(cx), cx);
                 assert!(!s.search_shown(cx), "{row:?}: the field stayed");
-                assert!(!field.is_focused(window), "{row:?}: the keyboard is on the hidden field");
-                assert!(s.list_focus.is_focused(window), "{row:?}: the keyboard is not in the list");
+                assert!(
+                    !field.is_focused(window),
+                    "{row:?}: the keyboard is on the hidden field"
+                );
+                assert!(
+                    s.list_focus.is_focused(window),
+                    "{row:?}: the keyboard is not in the list"
+                );
             });
         }
     }
