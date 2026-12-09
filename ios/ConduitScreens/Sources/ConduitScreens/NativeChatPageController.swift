@@ -58,14 +58,12 @@
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    public override func loadView() {
-      let root = ChatPageRootView()
-      root.onEscape = { [weak self] in self?.onHandOff?(.sidebar) }
-      view = root
-    }
-
     public override func viewDidLoad() {
       super.viewDidLoad()
+      // The navigation controller's own view lays out its bars and content,
+      // so it stays. Modal for VoiceOver: the Flutter view under the page is
+      // out of reach.
+      view.accessibilityViewIsModal = true
       let pan = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
       pan.delegate = self
       view.addGestureRecognizer(pan)
@@ -90,6 +88,13 @@
     }
 
     public override var canBecomeFirstResponder: Bool { true }
+
+    /// The escape gesture opens the sidebar, as back does on Flutter's chat
+    /// page.
+    public override func accessibilityPerformEscape() -> Bool {
+      onHandOff?(.sidebar)
+      return true
+    }
 
     public override var keyCommands: [UIKeyCommand]? {
       let strings = ChatPageContentController.strings(facts)
@@ -227,26 +232,6 @@
       let fromStart = scroller.contentOffset.x + inset.left
       return ChatPagePanGate.Scroller(
         fingerRight: Double(max(fromStart, 0)), fingerLeft: Double(max(span - fromStart, 0)))
-    }
-  }
-
-  /// The page's root: modal for VoiceOver, so the Flutter view under it is
-  /// out of reach, and its escape gesture opens the sidebar, as back does on
-  /// Flutter's chat page.
-  private final class ChatPageRootView: UIView {
-    var onEscape: (() -> Void)?
-
-    override init(frame: CGRect) {
-      super.init(frame: frame)
-      accessibilityViewIsModal = true
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { nil }
-
-    override func accessibilityPerformEscape() -> Bool {
-      onEscape?()
-      return true
     }
   }
 
