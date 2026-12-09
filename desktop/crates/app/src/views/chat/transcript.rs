@@ -2271,6 +2271,136 @@ mod tests {
         );
     }
 
+    /// Answers are plain text with no model over them while one model
+    /// answers the chat (the header's model line says which); once a second
+    /// one has, the first answer and each change of model are named.
+    #[gpui_kit::test]
+    fn answers_carry_no_model_label_until_a_second_model_answers(cx: &mut TestAppContext) {
+        let by = |id: &str, model: &str| ChatMessageDto {
+            model: Some(model.into()),
+            ..answer(id, 1, &[])
+        };
+        let (_, transcript, cx, _) = open_with(
+            vec![
+                message("u1", "user", "Which glaze for stoneware?"),
+                by("a1", "pebble"),
+                message("u2", "user", "And for porcelain?"),
+                by("a2", "pebble"),
+            ],
+            cx,
+        );
+        draw(&transcript, cx);
+        for selector in ["answer-speaker-a1", "answer-speaker-a2"] {
+            assert!(
+                cx.debug_bounds(selector).is_none(),
+                "{selector}: labelled in a one-model chat"
+            );
+        }
+
+        let (_, transcript, cx, _) = open_with(
+            vec![
+                message("u1", "user", "Which glaze for stoneware?"),
+                by("a1", "pebble"),
+                message("u2", "user", "And for porcelain?"),
+                by("a2", "pebble"),
+                message("u3", "user", "Ask the other model."),
+                by("a3", "granite"),
+            ],
+            cx,
+        );
+        draw(&transcript, cx);
+        for (selector, named) in [
+            ("answer-speaker-a1", true),
+            ("answer-speaker-a2", false),
+            ("answer-speaker-a3", true),
+        ] {
+            assert_eq!(cx.debug_bounds(selector).is_some(), named, "{selector}");
+        }
+    }
+
+    /// The question's bubble is SPEC's: 12 × 8 round a line of 15 / 1.5
+    /// text, and never wider than 440 pt of text, so an unbreakable token
+    /// wraps inside it rather than running across the column.
+    #[gpui_kit::test]
+    fn the_bubble_is_spec_sized_and_wraps_a_long_token_inside_it(cx: &mut TestAppContext) {
+        let token = format!("build-{}", "7f3a9c0e1b5d4f8a2c6e0b9d".repeat(3));
+        let (_, transcript, cx, _) = open_with(
+            vec![
+                message("u1", "user", "code"),
+                answer("a1", 1, &[]),
+                message(
+                    "u2",
+                    "user",
+                    &format!("Why does this tag break it? {token}"),
+                ),
+                answer("a2", 1, &[]),
+            ],
+            cx,
+        );
+        draw(&transcript, cx);
+        let short = cx
+            .debug_bounds("question-bubble-u1")
+            .expect("the short question's bubble");
+        assert!(
+            (f32::from(short.size.height) - (15. * 1.5 + 2. * 8.)).abs() < 0.5,
+            "a one-line bubble is {:?} tall",
+            short.size.height
+        );
+        let long = cx
+            .debug_bounds("question-bubble-u2")
+            .expect("the long question's bubble");
+        assert!(
+            f32::from(long.size.width) <= 440. + 2. * 12. + 0.5,
+            "the bubble is {:?} wide",
+            long.size.width
+        );
+        assert!(
+            f32::from(long.size.height) > 2. * 15. * 1.5 + 16.,
+            "the token did not wrap: {:?} tall",
+            long.size.height
+        );
+    }
+
+    /// Follow-ups are plain "↳" rows 28 apart, their text on the column's
+    /// edge (the hover fill reaches past it), under no heading.
+    #[gpui_kit::test]
+    fn follow_ups_are_plain_rows_on_the_columns_edge(cx: &mut TestAppContext) {
+        let (_, transcript, cx, _) = open_with(
+            vec![
+                message("u1", "user", "Which glaze for stoneware?"),
+                answer("a1", 1, &["Match times as well", "Explain each group"]),
+            ],
+            cx,
+        );
+        draw(&transcript, cx);
+        // Their actions and suggestions arrive once the answer settles.
+        for _ in 0..20 {
+            frame(&transcript, 50, cx);
+        }
+        let first = cx
+            .debug_bounds("follow-up-a1-0")
+            .expect("the first follow-up");
+        let second = cx.debug_bounds("follow-up-a1-1").expect("the second");
+        assert!(
+            (f32::from(first.size.height) - 28.).abs() < 0.5,
+            "a follow-up is {:?} tall",
+            first.size.height
+        );
+        assert!(
+            (f32::from(second.origin.y - first.origin.y) - 28.).abs() < 0.5,
+            "follow-ups are {:?} apart",
+            second.origin.y - first.origin.y
+        );
+        let answer = cx
+            .debug_bounds("answer-text-a1")
+            .expect("the answer's text");
+        assert!(
+            (f32::from(first.origin.x - answer.origin.x) + 8.).abs() < 0.5,
+            "the row starts {:?} from the text's edge",
+            first.origin.x - answer.origin.x
+        );
+    }
+
     /// Messages Open WebUI's server wrote: one answered (drawn in its
     /// reply), one not yet (drawn in its own place). Each is drawn once,
     /// with none of a message's actions, and ↑ opens the user's last

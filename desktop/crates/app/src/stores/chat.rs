@@ -219,6 +219,31 @@ impl LiveTurn {
     }
 }
 
+/// Which of a chat's answers (by their models, oldest first) name who
+/// wrote them. In a chat one model answers, none do: the header's model
+/// line says who it is, as on the phone. Once two models have answered,
+/// the first answer and each one whose model is not the one before it's
+/// are named, so two speakers never read as one. An answer whose model is
+/// unknown is not named and does not count as a change.
+pub fn speakers_named(models: &[Option<&str>]) -> Vec<bool> {
+    let distinct: std::collections::HashSet<&str> = models.iter().flatten().copied().collect();
+    if distinct.len() < 2 {
+        return vec![false; models.len()];
+    }
+    let mut last: Option<&str> = None;
+    models
+        .iter()
+        .map(|m| match m {
+            Some(m) => {
+                let named = last != Some(*m);
+                last = Some(m);
+                named
+            }
+            None => false,
+        })
+        .collect()
+}
+
 /// A block with only its kind set.
 pub fn empty_block(kind: MessageBlockKind) -> MessageBlockDto {
     MessageBlockDto {
@@ -3021,6 +3046,31 @@ impl ChatStore {
     /// session of this app's (the read-only notice).
     pub fn hermes_read_only(&self) -> bool {
         self.hermes().is_some_and(|h| h.read_only)
+    }
+
+    /// Whether the answer `key`, written by `model`, names who wrote it
+    /// over its text (see [`speakers_named`]). The live answer counts after
+    /// the stored ones, and `model` stands for `key`'s own (a regenerate
+    /// with another model is named by the model writing it).
+    pub fn names_speaker(&self, key: &str, model: Option<&str>) -> bool {
+        let mut answers: Vec<(&str, Option<&str>)> = self
+            .messages()
+            .iter()
+            .filter(|m| m.role == "assistant" && !m.hidden)
+            .map(|m| (m.id.as_str(), m.model.as_deref()))
+            .collect();
+        if let Some(l) = &self.live
+            && !answers.iter().any(|(id, _)| *id == l.message_id)
+        {
+            answers.push((l.message_id.as_str(), l.model.as_deref()));
+        }
+        match answers.iter_mut().find(|(id, _)| *id == key) {
+            Some(answer) => answer.1 = model,
+            None => answers.push((key, model)),
+        }
+        let models: Vec<Option<&str>> = answers.iter().map(|(_, m)| *m).collect();
+        let at = answers.iter().position(|(id, _)| *id == key);
+        at.is_some_and(|at| speakers_named(&models)[at])
     }
 
     /// The newest stored answer's id (Chat › Regenerate).
@@ -7807,6 +7857,22 @@ mod tests {
             // A question has no model name to show.
             assert_eq!(s.item(Row::Stored(0)).unwrap().model_name, None);
         });
+    }
+
+    #[test]
+    fn answers_name_their_model_only_once_a_second_model_has_answered() {
+        // One model: no answer is named (the header says which).
+        assert_eq!(
+            speakers_named(&[Some("a"), Some("a"), None]),
+            vec![false; 3]
+        );
+        assert!(speakers_named(&[]).is_empty());
+        // Two: the first, and each change of model, so the two never read
+        // as one speaker; an unknown model is neither named nor a change.
+        assert_eq!(
+            speakers_named(&[Some("a"), Some("a"), Some("b"), None, Some("b"), Some("a")]),
+            vec![true, false, true, false, false, true]
+        );
     }
 
     #[gpui_kit::test]
