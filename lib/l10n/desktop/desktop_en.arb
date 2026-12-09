@@ -3184,6 +3184,10 @@
   "@desktopResizeSidePane": {
     "description": "Accessible name of the draggable divider between the conversation and the side pane."
   },
+  "desktopResizeSidebar": "Resize Sidebar",
+  "@desktopResizeSidebar": {
+    "description": "Accessible name of the sidebar's trailing edge, a splitter: dragging it, or the arrow keys on it with Full Keyboard Access, changes the sidebar's width; a double-click resets it."
+  },
   "desktopEarlier": "Earlier",
   "@desktopEarlier": {
     "description": "Sidebar group heading for conversations older than yesterday (after Today and Yesterday)."

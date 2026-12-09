@@ -82,6 +82,22 @@ impl SidebarReveal {
     }
 }
 
+/// The sidebar's width this frame, set by the main window before its
+/// content draws: the width its edge kept (else the density's), as far as
+/// the window leaves the content its room ([`crate::prefs::sidebar_width`]).
+#[derive(Clone, Copy, Debug)]
+pub struct SidebarWidth(pub f32);
+
+impl Global for SidebarWidth {}
+
+impl SidebarWidth {
+    /// This frame's width, or the density's when nothing set one.
+    pub fn of(cx: &App) -> f32 {
+        cx.try_global::<Self>()
+            .map_or(cx.conduit().metrics.sidebar_width, |w| w.0)
+    }
+}
+
 /// What the window shows. When it changes, focus leaves the page that went
 /// (as AppKit's first responder does when a window's content is swapped).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -640,9 +656,15 @@ impl MainWindow {
             self.release_side_pane(cx);
             self.area_pane.clone().into_any_element()
         };
-        let mut frame = MainWindowFrame::new(content).sidebar_reveal(reveal);
+        let mut frame = MainWindowFrame::new(content)
+            .sidebar_reveal(reveal)
+            .sidebar_width(SidebarWidth::of(cx));
         if reveal > 0. {
             frame = frame.sidebar(self.sidebar.clone());
+        }
+        // Its trailing edge, while it shows whole: drag, double-click, keys.
+        if reveal >= 1. {
+            frame = frame.overlay(self.sidebar_edge(window, cx));
         }
         // Always drawn: it fades out after it closes (and draws nothing
         // once gone).
@@ -652,6 +674,34 @@ impl MainWindow {
 }
 
 impl MainWindow {
+    /// The sidebar's trailing edge, over its border: it resizes the
+    /// sidebar between its range and what the window leaves the content.
+    fn sidebar_edge(&self, window: &Window, cx: &App) -> AnyElement {
+        use conduit_components::views::split_edge::{Sizes, SplitEdge};
+        let width = SidebarWidth::of(cx);
+        let max = crate::prefs::sidebar_max_width(f32::from(window.viewport_size().width));
+        let (resize, reset) = (self.layout.clone(), self.layout.clone());
+        div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px(width - 3.))
+            .child(SplitEdge::new(
+                "sidebar-edge",
+                cx.l10n().desktop_resize_sidebar(),
+                Sizes::Before,
+                0.,
+                width,
+                (crate::prefs::SIDEBAR_MIN_WIDTH, max),
+                crate::prefs::SIDEBAR_WIDTH_STEP,
+                std::rc::Rc::new(move |w, _, cx| {
+                    resize.update(cx, |l, cx| l.set_sidebar_width(w, cx))
+                }),
+                std::rc::Rc::new(move |_, cx| reset.update(cx, |l, cx| l.reset_sidebar_width(cx))),
+            ))
+            .into_any_element()
+    }
+
     /// The side pane beside the chat, when it is open and the window has
     /// room for it beside a chat column ([`crate::views::side_pane::fitted_width`]);
     /// otherwise its page is let go.
@@ -684,7 +734,7 @@ impl MainWindow {
     #[cfg(target_os = "macos")]
     fn side_pane_width(&self, reveal: f32, window: &Window, cx: &App) -> Option<f32> {
         let wanted = self.layout.read(cx).state.side_pane_width;
-        let sidebar = cx.conduit().metrics.sidebar_width * reveal;
+        let sidebar = SidebarWidth::of(cx) * reveal;
         let available = f32::from(window.viewport_size().width) - sidebar;
         crate::views::side_pane::fitted_width(available, wanted)
     }
@@ -754,6 +804,12 @@ impl Render for MainWindow {
             cx,
         );
         cx.set_global(SidebarReveal(reveal));
+        let sidebar_width = crate::prefs::sidebar_width(
+            self.layout.read(cx).state.sidebar_width,
+            t.metrics.sidebar_width,
+            f32::from(window.viewport_size().width),
+        );
+        cx.set_global(SidebarWidth(sidebar_width));
         let shows_sidebar = shows_main && reveal > 0.;
 
         // The material stays full width while any of the sidebar shows:
@@ -764,7 +820,7 @@ impl Render for MainWindow {
         #[cfg(target_os = "macos")]
         {
             let want = (shows_sidebar && t.prefs.sidebar == SidebarStyle::Material)
-                .then_some(f64::from(t.metrics.sidebar_width));
+                .then_some(f64::from(sidebar_width));
             match self.material_hold.step(want, self.material.is_shown()) {
                 MaterialStep::Sync(want) => self.material.sync(window, want),
                 MaterialStep::Hold => window.request_animation_frame(),
@@ -868,11 +924,7 @@ impl Render for MainWindow {
         };
         // Centred in the content pane, beside the sidebar (as far as it
         // has slid in).
-        let banner = banner.map(|b| {
-            b.when(shows_sidebar, |d| {
-                d.pl(px(t.metrics.sidebar_width * reveal))
-            })
-        });
+        let banner = banner.map(|b| b.when(shows_sidebar, |d| d.pl(px(sidebar_width * reveal))));
         // A window with nothing focused sends actions to its root only, past
         // these handlers (and the menus would read as unavailable): keep
         // focus somewhere.
@@ -1845,6 +1897,72 @@ mod chat_menu_tests {
                 .read_with(vcx, |n, _| n.selection().clone()),
             Selection::Area(AreaItem::Workspace(Models))
         );
+    }
+
+    /// The sidebar's trailing edge: a drag sets its width (kept, and the
+    /// content takes the rest), a double-click puts back the default, and
+    /// a window too narrow for the kept width shows less until it widens.
+    #[gpui_kit::test]
+    fn the_sidebars_edge_drags_resets_and_gives_way_to_a_narrow_window(cx: &mut TestAppContext) {
+        use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, point, size};
+        let daemon = chats();
+        let (_stores, view, vcx) = bench(&daemon, cx);
+        vcx.simulate_resize(size(px(1280.), px(860.)));
+        vcx.run_until_parked();
+        let layout = view.read_with(vcx, |v, _| v.layout.clone());
+        let shown = |vcx: &mut VisualTestContext| {
+            view.update(vcx, |_, cx| cx.notify());
+            vcx.run_until_parked();
+            vcx.update(|_, cx| SidebarWidth::of(cx))
+        };
+        let kept =
+            |vcx: &mut VisualTestContext| layout.read_with(vcx, |l, _| l.state.sidebar_width);
+        let default = vcx.update(|_, cx| cx.conduit().metrics.sidebar_width);
+        assert_eq!(shown(vcx), default);
+        let none = Modifiers::default();
+        let at = |x: f32| point(px(x), px(400.));
+        vcx.simulate_mouse_down(at(default), MouseButton::Left, none);
+        vcx.run_until_parked();
+        vcx.simulate_mouse_move(at(340.), MouseButton::Left, none);
+        vcx.run_until_parked();
+        vcx.simulate_mouse_up(at(340.), MouseButton::Left, none);
+        vcx.run_until_parked();
+        assert_eq!(kept(vcx), Some(340.));
+        assert_eq!(shown(vcx), 340.);
+        // Past the widest: stops there.
+        vcx.simulate_mouse_down(at(340.), MouseButton::Left, none);
+        vcx.run_until_parked();
+        vcx.simulate_mouse_move(at(900.), MouseButton::Left, none);
+        vcx.run_until_parked();
+        vcx.simulate_mouse_up(at(900.), MouseButton::Left, none);
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), crate::prefs::SIDEBAR_MAX_WIDTH);
+        // A narrow window shows less; the kept width comes back with room.
+        vcx.simulate_resize(size(px(720.), px(600.)));
+        assert_eq!(shown(vcx), 720. - crate::prefs::SIDEBAR_CONTENT_MIN_WIDTH);
+        assert_eq!(kept(vcx), Some(crate::prefs::SIDEBAR_MAX_WIDTH));
+        vcx.simulate_resize(size(px(1280.), px(860.)));
+        assert_eq!(shown(vcx), crate::prefs::SIDEBAR_MAX_WIDTH);
+        // A double-click on the edge: the default again.
+        let edge = crate::prefs::SIDEBAR_MAX_WIDTH;
+        for _ in 0..1 {
+            vcx.simulate_event(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at(edge),
+                modifiers: none,
+                click_count: 2,
+                first_mouse: false,
+            });
+            vcx.simulate_event(MouseUpEvent {
+                button: MouseButton::Left,
+                position: at(edge),
+                modifiers: none,
+                click_count: 2,
+            });
+        }
+        vcx.run_until_parked();
+        assert_eq!(kept(vcx), None);
+        assert_eq!(shown(vcx), default);
     }
 
     /// The main window going full screen (F11, View › Enter Full Screen)

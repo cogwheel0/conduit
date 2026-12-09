@@ -1063,6 +1063,8 @@ pub struct SidebarFrame {
     /// What the account row is, for its tooltip and description, when it
     /// is not an account (Hermes alone: the connection switcher).
     account_role: Option<SharedString>,
+    /// Its width (none: the theme's): the width its edge kept.
+    width: Option<f32>,
     on_sync: Option<ClickHandler>,
     on_settings: Option<ClickHandler>,
     /// Rows run under the footer (the list is taller than its space): the
@@ -1086,6 +1088,7 @@ impl SidebarFrame {
             on_clear_search: None,
             on_account: None,
             account_role: None,
+            width: None,
             on_sync: None,
             on_settings: None,
             overflows: false,
@@ -1123,6 +1126,11 @@ impl SidebarFrame {
         self.on_clear_search = h;
         self
     }
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = Some(width);
+        self
+    }
+
     pub fn account_role(mut self, role: Option<SharedString>) -> Self {
         self.account_role = role;
         self
@@ -1336,7 +1344,7 @@ impl RenderOnce for SidebarFrame {
             .id("sidebar")
             .role(Role::Navigation)
             .aria_label(st.sidebar.clone())
-            .w(px(m.sidebar_width))
+            .w(px(self.width.unwrap_or(m.sidebar_width)))
             .h_full()
             .flex_none()
             .flex()

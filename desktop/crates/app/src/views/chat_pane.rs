@@ -4445,7 +4445,7 @@ impl Render for ChatPane {
             == Some(conduit_components::chrome::ChromeStyle::Gnome);
         if reveal < 1. || gnome {
             if reveal < 1. {
-                let covered = t.metrics.sidebar_width * reveal;
+                let covered = crate::views::main_window::SidebarWidth::of(cx) * reveal;
                 let inset = (conduit_components::window::leading_room(cx) + 8. - covered).max(10.);
                 toolbar = toolbar.leading_reveal(inset, if gnome { 1. } else { shown });
             }
