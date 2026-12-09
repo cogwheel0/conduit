@@ -1996,6 +1996,13 @@ async fn mark_all_read_on_the_server(
         .is_some_and(|(status, _)| status == 200)
     });
     let mut pass = ok("Mark All as Read: two chats unread on the server", unread);
+    // A pull now (`chats.refresh`), past the list's own throttle, then the
+    // list again: the server's unread marks reach the rows.
+    let rpc = cx.update(|cx| cx.global::<AppState>().stores.connection.read(cx).rpc());
+    let pulled = rpc
+        .call::<conduit_protocol::methods::ChatsRefresh>(&conduit_protocol::NoParams)
+        .await;
+    pass &= ok("Mark All as Read: the list pulled again", pulled.is_ok());
     let s = cx.update(|cx| cx.global::<AppState>().stores.chat_list.clone());
     s.update(cx, |c, cx| c.refresh(cx));
     let dotted = wait_until(cx, Duration::from_secs(20), |cx| {
@@ -2355,7 +2362,9 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     // Mark All as Read, read back from the server: an active chat and an
     // archived one marked unread there first. Open WebUI's own reads the
     // active one through its date and leaves the archived one.
-    pass &= mark_all_read_on_the_server(inputs, &tomato.id, &jazz.id, cx).await;
+    // The chat renamed above: active, in no folder, so the server's list
+    // (`/chats/list`, folders left out) and the sidebar's rows hold it.
+    pass &= mark_all_read_on_the_server(inputs, &target.id, &jazz.id, cx).await;
 
     // Delete (the sheet is answered "Delete" in the E2E).
     let Some(gone) = cx.update(|cx| chat_titled("Trip budget for a city break", cx)) else {
