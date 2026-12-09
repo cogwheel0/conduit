@@ -52,7 +52,7 @@ impl Page {
             Page::Glass | Page::GlassOpaque => (980., 660.),
             Page::DiscAndTitle => (1080., 540.),
             Page::Settings => (1000., 860.),
-            Page::Sidebar => (980., 640.),
+            Page::Sidebar => (1380., 900.),
         }
     }
 
@@ -899,7 +899,9 @@ fn sidebar_page(cx: &App) -> Div {
         vec![
             div()
                 .flex()
-                .gap(px(40.))
+                .flex_wrap()
+                .gap_x(px(40.))
+                .gap_y(px(28.))
                 .child(
                     div()
                         .w(px(300.))
@@ -938,7 +940,7 @@ fn sidebar_page(cx: &App) -> Div {
                 ))
                 .child(section(
                     "Sidebar rows (R3)",
-                    "the app's rows, each mark; the top row's and bottom bar's controls",
+                    "each mark; the controls",
                     r3_rows(cx),
                     cx,
                 ))
