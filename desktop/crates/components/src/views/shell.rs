@@ -952,3 +952,6 @@ fn suggestion_pill(
         .child(label)
         .on_click(|_, _, _| {})
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,214 @@
+//! The main window's header (slice R2): where its pieces sit (SPEC.md
+//! "Header"), that the title block gives way before the trailing pair at
+//! the narrowest pane, and that the floating header leaves the transcript
+//! under its fade its own clicks.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    Bounds, Context, Modifiers, Pixels, TestAppContext, VisualTestContext, Window,
+    div, point, px, size,
+};
+
+use super::{MainHeader, header};
+use crate::assets::IconName;
+use crate::theme::{ConduitTheme, Density, DesignPrefs};
+use crate::views::primitives::{GlassButton, GlassPair, PairItem, TitleBlock};
+use crate::window::TRAFFIC_LIGHTS_WIDTH;
+
+const LONG_TITLE: &str = "Regex for ISO dates and timestamps in rotated server logs \
+     from the overnight batch, with time zones";
+const LONG_MODEL: &str = "Llama 4 Scout 17B 16E Instruct, Q4_K_M quant, local build 12";
+
+/// A header as the chat pane draws it, in a pane `width` wide, floating
+/// over a content area that counts its clicks.
+struct Bench {
+    title: &'static str,
+    model: &'static str,
+    /// How much of the sidebar covers the traffic lights' room (none: the
+    /// sidebar shows whole).
+    covered: Option<f32>,
+    clicks: Rc<Cell<usize>>,
+}
+
+impl Render for Bench {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let clicks = self.clicks.clone();
+        let mut header = MainHeader::new("chat-toolbar", "Chat")
+            .floating(true)
+            .leading(GlassButton::new(
+                "show-sidebar",
+                IconName::PanelLeft,
+                "Hide Sidebar",
+            ))
+            .title(TitleBlock::new("model-picker", self.title, self.model))
+            .trailing(GlassPair::new(
+                "chat-pair",
+                PairItem::new("new-chat-toolbar", IconName::SquarePen, "New Chat"),
+                PairItem::new("chat-more", IconName::Ellipsis, "More"),
+            ));
+        if let Some(covered) = self.covered {
+            header = header.sidebar_cover(covered);
+        }
+        div()
+            .relative()
+            .size_full()
+            .child(
+                div()
+                    .id("transcript")
+                    .size_full()
+                    .on_click(move |_, _, _| clicks.set(clicks.get() + 1)),
+            )
+            .child(header)
+    }
+}
+
+fn open(
+    cx: &mut TestAppContext,
+    density: Density,
+    width: f32,
+    bench: Bench,
+) -> &mut VisualTestContext {
+    cx.update(|cx| {
+        cx.set_global(ConduitTheme::new_on(
+            "conduit",
+            false,
+            DesignPrefs {
+                density,
+                ..DesignPrefs::default()
+            },
+            gpui_kit::blue(),
+            true,
+        ));
+        cx.set_global(crate::strings::Strings::default());
+    });
+    let (_, vcx) = cx.add_window_view(|_, _| bench);
+    vcx.simulate_resize(size(px(width), px(480.)));
+    vcx.run_until_parked();
+    vcx
+}
+
+fn bench(title: &'static str, model: &'static str) -> Bench {
+    Bench {
+        title,
+        model,
+        covered: None,
+        clicks: Rc::new(Cell::new(0)),
+    }
+}
+
+fn slot(vcx: &mut VisualTestContext, name: &'static str) -> Bounds<Pixels> {
+    vcx.debug_bounds(name)
+        .unwrap_or_else(|| panic!("{name} is drawn"))
+}
+
+fn approx(a: Pixels, b: f32) -> bool {
+    (f32::from(a) - b).abs() < 0.5
+}
+
+/// SPEC "Header": the toggle 14 in and 12 down, the title block 8 after
+/// it (10 down; Comfortable 11), the pair 14 from the trailing edge and 12
+/// down, 60 × 32 (Comfortable 68 × 36).
+#[gpui_kit::test]
+fn the_header_places_its_pieces_where_the_spec_does(cx: &mut TestAppContext) {
+    for (density, glass, title_top, pair_width) in [
+        (Density::Standard, 32., 10., 60.),
+        (Density::Comfortable, 36., 11., 68.),
+    ] {
+        let vcx = open(
+            &mut cx.clone(),
+            density,
+            1000.,
+            bench("Regex for ISO dates", "Llama 4 Scout"),
+        );
+        let lead = slot(vcx, "header-leading");
+        assert!(approx(lead.origin.x, 14.), "{density:?} toggle at {lead:?}");
+        assert!(approx(lead.origin.y, 12.), "{density:?} toggle at {lead:?}");
+        assert!(approx(lead.size.width, glass), "{density:?} toggle {lead:?}");
+        let title = slot(vcx, "header-title");
+        assert!(
+            approx(title.origin.x, 14. + glass + 8.),
+            "{density:?} title at {title:?}"
+        );
+        assert!(
+            approx(title.origin.y, title_top),
+            "{density:?} title at {title:?}"
+        );
+        let trail = slot(vcx, "header-trailing");
+        assert!(
+            approx(trail.right(), 1000. - 14.),
+            "{density:?} pair at {trail:?}"
+        );
+        assert!(approx(trail.origin.y, 12.), "{density:?} pair at {trail:?}");
+        assert!(
+            approx(trail.size.width, pair_width),
+            "{density:?} pair {trail:?}"
+        );
+        assert!(approx(trail.size.height, glass), "{density:?} pair {trail:?}");
+    }
+}
+
+/// The worst case (`v3-chat-worst-light`): at the window's minimum width
+/// (720) with the sidebar at its widest (480), the pane is 240 wide. The
+/// title block gives way (both lines end in an ellipsis); it never pushes
+/// the pair off the pane or runs under it.
+#[gpui_kit::test]
+fn a_long_title_gives_way_before_the_pair_at_the_narrowest_pane(cx: &mut TestAppContext) {
+    for density in [Density::Standard, Density::Comfortable] {
+        let vcx = open(&mut cx.clone(), density, 240., bench(LONG_TITLE, LONG_MODEL));
+        let title = slot(vcx, "header-title");
+        let trail = slot(vcx, "header-trailing");
+        assert!(
+            approx(trail.right(), 240. - 14.),
+            "{density:?}: the pair was pushed to {trail:?}"
+        );
+        assert!(
+            f32::from(title.right()) <= f32::from(trail.origin.x) - 8. + 0.5,
+            "{density:?}: the title {title:?} reaches the pair {trail:?}"
+        );
+        // It still shows something of the title.
+        assert!(f32::from(title.size.width) > 40., "{title:?}");
+    }
+}
+
+/// With the sidebar hidden, the toggle keeps the traffic lights' room on
+/// the Mac (`v3-sidebar-hidden-light`: 8 after it); while the sidebar
+/// slides in, the room it covers comes off, down to the 14 pt edge.
+#[gpui_kit::test]
+fn a_hidden_sidebar_leaves_the_traffic_lights_their_room(cx: &mut TestAppContext) {
+    for (covered, x) in [
+        (0., TRAFFIC_LIGHTS_WIDTH + 8.),
+        (40., TRAFFIC_LIGHTS_WIDTH + 8. - 40.),
+        (280., header::EDGE),
+    ] {
+        let mut b = bench("New Chat", "Llama 4 Scout");
+        b.covered = Some(covered);
+        let vcx = open(&mut cx.clone(), Density::Standard, 1000., b);
+        let lead = slot(vcx, "header-leading");
+        assert!(approx(lead.origin.x, x), "covered {covered}: {lead:?}");
+    }
+}
+
+/// The header floats over the transcript: its row (52) is the window's
+/// drag region between its controls, but the fade under it is paint only,
+/// so a click in the fade's lower part reaches the transcript.
+#[gpui_kit::test]
+fn the_fade_under_the_header_leaves_clicks_to_the_transcript(cx: &mut TestAppContext) {
+    let b = bench("Regex for ISO dates", "Llama 4 Scout");
+    let clicks = b.clicks.clone();
+    let vcx = open(cx, Density::Standard, 1000., b);
+    let click = |vcx: &mut VisualTestContext, x: f32, y: f32| {
+        let at = point(px(x), px(y));
+        vcx.simulate_click(at, Modifiers::default());
+        vcx.run_until_parked();
+    };
+    // Under the fade, below the row: the transcript's.
+    click(vcx, 500., header::height(32.) + 6.);
+    assert_eq!(clicks.get(), 1, "the fade swallowed a click");
+    // In the row, between the title and the pair: the window's drag
+    // region, not the transcript's.
+    click(vcx, 500., 26.);
+    assert_eq!(clicks.get(), 1, "a press in the header's row went through");
+}
