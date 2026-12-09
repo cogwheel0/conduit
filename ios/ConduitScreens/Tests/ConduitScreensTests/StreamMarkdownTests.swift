@@ -208,7 +208,9 @@ final class StreamPaceTests: XCTestCase {
     let frames = run(md, [(0, md.utf8.count)], doneMs: 0, endMs: 600)
     let at = frames.first { $0.1 == md.utf8.count }!.0
     XCTAssertLessThanOrEqual(at, StreamPace.drain * 1000 + 20)
-    XCTAssertGreaterThanOrEqual(frames.filter { $0.0 <= at }.count, 10)
+    // It moved on frame by frame: many frames released text, not one jump.
+    let releases = zip(frames, frames.dropFirst()).filter { $1.0 <= at && $1.1 > $0.1 }.count
+    XCTAssertGreaterThanOrEqual(releases, 10)
   }
 
   func testASpanTheStreamHasClosedGoesOutWholeNeverRaw() {

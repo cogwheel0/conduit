@@ -254,6 +254,22 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(model.live["a1"]?.text, "Tides rise")
   }
 
+  /// The host sends `turn.started` again on each subscribe of a session
+  /// that asked for new-only frames: an answer heard starting twice is one
+  /// row, and keeps what it had.
+  func testAnAnswerHeardStartingAgainIsStillOneRow() async {
+    let model = await started("chat-tide", [])
+    started("chat-tide", "a1")
+    append("chat-tide", "a1", 0, "Tides")
+    started("chat-tide", "a1")
+    XCTAssertEqual(model.rows.map(\.id), ["a1"])
+    XCTAssertEqual(model.live["a1"]?.text, "Tides", "kept until the reset frame comes")
+    append("chat-tide", "a1", 0, "Tides rise")
+    XCTAssertEqual(model.rows.map(\.id), ["a1"])
+    XCTAssertEqual(model.live["a1"]?.text, "Tides rise")
+    XCTAssertEqual(milestones.filter { $0 == .started("a1") }.count, 1)
+  }
+
   func testAnotherChatsFramesAreIgnored() async {
     let model = await started("chat-tide", [])
     started("chat-reef", "r1")
@@ -352,8 +368,10 @@ final class TranscriptModelTests: XCTestCase {
   }
 
   func testStoppingSubscribesToNothingAndHearsNoMore() async {
-    let model = await started("chat-tide", [])
+    let model = await started("chat-tide", [Self.question("q1", "Hello")])
+    XCTAssertEqual(model.stored.count, 1)
     await model.stop()
+    XCTAssertEqual(model.stored.count, 0, "no copy of the chat is kept")
     XCTAssertEqual(subscribed().last, [])
     started("chat-tide", "a1")
     append("chat-tide", "a1", 0, "Tides")
@@ -397,6 +415,22 @@ final class TranscriptModelTests: XCTestCase {
     await settle()
     XCTAssertEqual(gate.waiting, [.milliseconds(300)], "one window, not three")
     XCTAssertEqual(host.count(Methods.ChatsGet.self), 1, "nothing goes out before the window ends")
+    gate.open()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 2)
+    XCTAssertEqual(reads(), [["open"], ["changed"]])
+  }
+
+  func testNoReadGoesOutWithoutAReason() async {
+    let (model, gate) = await gated("chat-tide")
+    defer { withExtendedLifetime(model) {} }
+    // A second change inside the window folds into the first's read.
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    await settle()
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    await settle()
+    gate.open()
+    await settle()
     gate.open()
     await settle()
     XCTAssertEqual(host.count(Methods.ChatsGet.self), 2)

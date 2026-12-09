@@ -14,9 +14,12 @@ public enum StreamMarkdown {
   /// table rows, and never before an indented line. Every piece is at least
   /// `chunkMin` long (but the last). While an answer streams only the last
   /// piece changes.
-  public static func stableChunks(_ markdown: [UInt8]) -> [Int] {
+  ///
+  /// `shortcut: false` splits a short text too, as the rest of a longer one
+  /// is split: for the rest after a split kept earlier.
+  public static func stableChunks(_ markdown: [UInt8], shortcut: Bool = true) -> [Int] {
     let total = markdown.count
-    if total < chunkMin * 2 { return [total] }
+    if shortcut && total < chunkMin * 2 { return [total] }
     var chunks: [Int] = []
     var start = 0
     var fence: (UInt8, Int)?
@@ -30,6 +33,12 @@ public enum StreamMarkdown {
       lineStart = i + 1
     }
     if lineStart < total { lines.append(lineStart..<total) }
+    // The first line with something on it at or after each line, found once
+    // rather than searched again from every blank line (the same splits).
+    var nextContent = Array(repeating: lines.count, count: lines.count + 1)
+    for j in lines.indices.reversed() {
+      nextContent[j] = trim(markdown, lines[j]).isEmpty ? nextContent[j + 1] : j
+    }
     for (i, line) in lines.enumerated() {
       let trimmed = trim(markdown, line)
       if let (c, run) = fence {
@@ -48,7 +57,7 @@ public enum StreamMarkdown {
       let blank = trimmed.isEmpty
       if blank, fence == nil, !math, offset - start >= chunkMin,
         !isListOrTable(markdown, previous),
-        let next = lines[(i + 1)...].first(where: { !trim(markdown, $0).isEmpty }),
+        nextContent[i + 1] < lines.count, case let next = lines[nextContent[i + 1]],
         markdown[next.lowerBound] != space, markdown[next.lowerBound] != tab,
         !isListOrTable(markdown, next)
       {

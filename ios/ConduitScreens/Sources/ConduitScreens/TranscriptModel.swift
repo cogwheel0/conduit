@@ -102,7 +102,7 @@ public final class TranscriptModel {
   private var frames = TurnFrames()
   /// Answers out of step since a reset was last asked for: asked once.
   private var awaitingReset: Set<String> = []
-  private var stored: [ChatMessageDto] = []
+  private(set) var stored: [ChatMessageDto] = []
   private var hasOlder = false
   /// Live answers in the order they started, for those not stored yet.
   private var liveOrder: [String] = []
@@ -134,6 +134,7 @@ public final class TranscriptModel {
     stopped = true
     token = nil
     forget()
+    stored = []
     rows = []
     rowIndex = [:]
     revision += 1
@@ -254,8 +255,10 @@ public final class TranscriptModel {
     reading = true
     Task {
       repeat {
-        readAgain = false
         if !pendingReasons.contains(.open) { await sleep(foldDelay) }
+        // What asked during the wait goes out with this read; only what
+        // asks while it is out needs one more.
+        readAgain = false
         let asked = revision
         guard let id = chatId, !stopped else { break }
         let reasons = pendingReasons
@@ -316,11 +319,15 @@ public final class TranscriptModel {
     switch event {
     // Only the chat followed: another's events can still arrive until the
     // host has taken the new subscription.
+    // The host sends it again on every subscribe of a session that asked
+    // for new-only frames: the answer keeps what it has until the reset
+    // frames that follow, and its row stays one row.
     case .turnStarted(let e) where e.chatId == chatId:
       frames.forget([e.messageId] + e.companionIds)
       awaitingReset.subtract([e.messageId] + e.companionIds)
+      guard live[e.messageId] == nil || live[e.messageId]?.ended == true else { return }
       live[e.messageId] = Live(model: e.model)
-      liveOrder.append(e.messageId)
+      if !liveOrder.contains(e.messageId) { liveOrder.append(e.messageId) }
       onMilestone?(.started(e.messageId))
       rebuild()
       // The question is in the stored copy.

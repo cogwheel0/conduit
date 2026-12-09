@@ -80,12 +80,16 @@ public struct LivePace: Equatable, Sendable {
   /// Where each chunk of what is shown starts; the last is the growing one.
   var chunkStarts = [0]
   var caughtUp = false
+  /// Every split of the whole text is kept: the answer has ended.
+  var allKept = false
 
-  /// What changed in the paced part: its chunks, from `from` on.
+  /// What changed in the paced part: its chunks from `from` on (those
+  /// before it are as they were), and how many it has now.
   public struct Change: Equatable, Sendable {
     var part: Int
     var chunks: [String]
     var from: Int
+    var count: Int
   }
 
   init(row: TranscriptRow, now: Double) {
@@ -107,6 +111,19 @@ public struct LivePace: Equatable, Sendable {
     }
   }
 
+  /// Whether a live row's new state needs its items built again, rather
+  /// than its paced text growing on the display link.
+  static func needsRebuild(old: TranscriptRow?, new row: TranscriptRow, pace: LivePace?) -> Bool {
+    guard let old else { return true }
+    if old.parts.count != row.parts.count || !sameShape(old, row) || pace?.replaced(by: row) == true {
+      return true
+    }
+    // A part the pace does not draw changed (a correction rewrote it).
+    return zip(old.parts, row.parts).enumerated().contains { index, pair in
+      index != pace?.part && pair.0 != pair.1
+    }
+  }
+
   /// Whether `row`'s paced text no longer starts with what is shown.
   func replaced(by row: TranscriptRow) -> Bool {
     guard let (index, text) = Self.pacedPart(row), index == part else { return true }
@@ -124,37 +141,63 @@ public struct LivePace: Equatable, Sendable {
     pace = StreamPace(bytes, target: StreamMarkdown.streamingCut(bytes), now: now)
     shown = pace.shown
     chunkStarts = [0]
-    advanceChunks()
+    allKept = false
+    advanceChunks(final: false)
     caughtUp = false
   }
 
   /// Moves on to `now`; the change to draw, if anything moved.
   mutating func step(row: TranscriptRow?, done: Bool, now: Double) -> Change? {
     guard let row, let part, let (index, text) = Self.pacedPart(row), index == part else { return nil }
-    if text.utf8.count != bytes.count { bytes = Array(text.utf8) }
+    // A frame may rewrite text it has not shown yet, at the same length.
+    if !text.utf8.elementsEqual(bytes) { bytes = Array(text.utf8) }
     let target = pace.target(bytes, done: done)
     let next = pace.step(bytes, target: target, done: done, now: now)
     caughtUp = done && next >= bytes.count
-    guard next != shown else { return nil }
+    guard next != shown || (caughtUp && !allKept) else { return nil }
     shown = next
     let before = chunkStarts.count
-    advanceChunks()
-    return Change(part: part, chunks: chunks(), from: before - 1)
+    advanceChunks(final: caughtUp)
+    allKept = caughtUp
+    let from = before - 1
+    return Change(part: part, chunks: chunks(from: from), from: from, count: chunkStarts.count)
   }
 
-  /// Chunks only change at the end: only what follows the last start is
-  /// split again.
-  private mutating func advanceChunks() {
+  /// Chunks only change at the end: only what follows the last kept start
+  /// is split again, by the rule the whole settled answer is split by (the
+  /// short-text shortcut applies to the whole answer only). A split is kept
+  /// only once the line after it is whole: until then `1` may be prose or
+  /// the start of `1. item`, and the split depends on which. At the end
+  /// (`final`) every split of the whole text is kept.
+  private mutating func advanceChunks(final: Bool) {
     guard let last = chunkStarts.last, last < shown else { return }
     var start = last
-    for length in StreamMarkdown.stableChunks(Array(bytes[last..<shown])).dropLast() {
+    let tail = Array(bytes[last..<shown])
+    for length in StreamMarkdown.stableChunks(tail, shortcut: last == 0).dropLast() {
       start += length
+      guard final || Self.lineAfterIsWhole(bytes, start, shown) else { break }
       chunkStarts.append(start)
     }
   }
 
-  func chunks() -> [String] {
-    chunkStarts.indices.map { k in
+  /// Whether the first line with something on it at or after `at` ends
+  /// before `end`.
+  static func lineAfterIsWhole(_ bytes: [UInt8], _ at: Int, _ end: Int) -> Bool {
+    var i = at
+    var blank = true
+    while i < end {
+      if bytes[i] == StreamMarkdown.newline {
+        if !blank { return true }
+      } else if !StreamMarkdown.isWhitespaceStart(bytes, i) {
+        blank = false
+      }
+      i += 1
+    }
+    return false
+  }
+
+  func chunks(from: Int = 0) -> [String] {
+    chunkStarts.indices.dropFirst(max(0, from)).map { k in
       let end = k + 1 < chunkStarts.count ? chunkStarts[k + 1] : shown
       return String(decoding: bytes[chunkStarts[k]..<end], as: UTF8.self)
     }

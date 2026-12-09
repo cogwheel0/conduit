@@ -37,10 +37,11 @@ public struct FrameCounter: Equatable, Sendable {
   public static let thresholds = [0.024, 0.033, 0.050]
   /// A gap this long (seconds) is the display link paused (the app in the
   /// background), not a frame.
-  public static let pause = 1.0
+  public static let longestGap = 1.0
 
   public private(set) var totals: [Phase: Tally] = [:]
-  public private(set) var window = Tally()
+  /// What came since the windows were last taken, by phase.
+  public private(set) var windows: [Phase: Tally] = [:]
   private var last: Double?
 
   public init() {}
@@ -51,14 +52,21 @@ public struct FrameCounter: Equatable, Sendable {
     defer { last = timestamp }
     guard let last else { return }
     let interval = timestamp - last
-    guard interval > 0, interval < Self.pause else { return }
+    guard interval > 0, interval < Self.longestGap else { return }
     totals[phase, default: Tally()].add(interval)
-    window.add(interval)
+    windows[phase, default: Tally()].add(interval)
   }
 
-  /// What came since the window was last taken; it starts again empty.
-  public mutating func takeWindow() -> Tally {
-    defer { window = Tally() }
-    return window
+  /// The display link stopped: the next frame starts counting afresh, so
+  /// the time it was off is no frame.
+  public mutating func pause() {
+    last = nil
+  }
+
+  /// What came since the windows were last taken, by phase; they start
+  /// again empty.
+  public mutating func takeWindows() -> [Phase: Tally] {
+    defer { windows = [:] }
+    return windows
   }
 }

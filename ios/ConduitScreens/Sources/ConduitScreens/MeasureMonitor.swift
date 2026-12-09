@@ -68,6 +68,7 @@
       link?.invalidate()
       link = nil
       secondStarted = nil
+      counter.pause()
       Self.log("monitor off")
     }
 
@@ -93,16 +94,22 @@
       let phase = phase()
       counter.frame(at: now, phase: phase)
       if let started = secondStarted, now - started >= 1 {
-        let tally = counter.takeWindow()
-        var line = "tick " + Self.describe(tally, phase: phase) + String(format: " mb=%.1f", Self.footprintMB())
+        // One line for each phase the second held, each with its own
+        // frames: a fling that starts late in a second takes none of the
+        // stalls before it.
+        let windows = counter.takeWindows()
+        var tail = String(format: " mb=%.1f", Self.footprintMB())
         let more = extra()
-        if !more.isEmpty { line += " " + more }
-        Self.log(line)
-        onSecond?(line)
+        if !more.isEmpty { tail += " " + more }
+        let lines = FrameCounter.Phase.allCases.compactMap { phase in
+          windows[phase].map { "tick " + Self.describe($0, phase: phase) + tail }
+        }
+        lines.forEach(Self.log)
+        if !lines.isEmpty { onSecond?(lines.joined(separator: "\n")) }
         secondStarted = now
       } else if secondStarted == nil {
         secondStarted = now
-        _ = counter.takeWindow()
+        _ = counter.takeWindows()
       }
       onFrame?(now)
     }

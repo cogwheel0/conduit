@@ -56,7 +56,9 @@
     private var steps: [String: Double] = [:]
     private var firstRowsLogged = false
     private var topLogged = false
-    private var answerStart: [String: [String: WireMeter.Count]] = [:]
+    /// The monitor's counts when this screen opened: the readout's "since
+    /// open" leaves out what came before (Flutter's page, another screen).
+    private var openedWith: [FrameCounter.Phase: FrameCounter.Tally] = [:]
 
     init(model: TranscriptModel, meter: WireMeter?, signposter: OSSignposter) {
       self.model = model
@@ -98,6 +100,7 @@
       monitor.onSecond = { [weak self] in self?.readout.text = self?.readoutText($0) }
       monitor.extra = { TextViewCensus.line() }
       monitor.start()
+      openedWith = monitor.counter.totals
       started = CACurrentMediaTime()
       Task { await model.start() }
     }
@@ -186,8 +189,9 @@
       case .ready: status = "\(model.rows.count) rows"
       case .failed(let code): status = "failed \(code.rawValue)"
       }
-      let total = MeasureMonitor.shared.counter.totals.values.reduce(into: [0, 0, 0]) { sum, tally in
-        for k in 0..<3 { sum[k] += tally.over[k] }
+      var total = [0, 0, 0]
+      for (phase, tally) in MeasureMonitor.shared.counter.totals {
+        for k in 0..<3 { total[k] += tally.over[k] - (openedWith[phase]?.over[k] ?? 0) }
       }
       return "\(status), following \(following)\n\(tick.replacingOccurrences(of: "tick ", with: ""))\n"
         + "since open over24/33/50 \(total[0])/\(total[1])/\(total[2])"
@@ -257,11 +261,10 @@
       let old = rows[id]
       rows[id] = row
       if paces[id] == nil { paces[id] = LivePace(row: row, now: CACurrentMediaTime()) }
-      // Only a change of shape (a block came or went) builds the items
-      // again; the paced text grows on the display link.
-      if old?.parts.count != row.parts.count || old.map({ !LivePace.sameShape($0, row) }) ?? true
-        || paces[id]?.replaced(by: row) == true
-      {
+      // Only a change outside the paced text's growth (a block came or
+      // went, a part rewritten) builds the items again; the paced text
+      // grows on the display link.
+      if LivePace.needsRebuild(old: old, new: row, pace: paces[id]) {
         paces[id]?.restart(row: row, now: CACurrentMediaTime())
         applyItems()
       }
@@ -283,11 +286,16 @@
       }
     }
 
+    /// The paced part's chunks from `change.from` on: the one that grew is
+    /// drawn again in place (if in view), and new ones are inserted after
+    /// it. Chunks before `from` are not looked at.
     private func updateLive(_ row: TranscriptRow, _ change: LivePace.Change) {
-      let built = TranscriptItems.items([row], paced: paces, chunker: chunked)
-      let old = rowItems[row.id] ?? []
       var added: [String] = []
-      for item in built {
+      for (offset, text) in change.chunks.enumerated() {
+        let k = change.from + offset
+        let item = TranscriptItem(
+          id: TranscriptItems.chunkId(row.id, part: change.part, chunk: k), row: row.id,
+          content: .chunk(text, settled: k < change.count - 1))
         guard let previous = items[item.id] else {
           added.append(item.id)
           items[item.id] = item
@@ -302,7 +310,8 @@
         }
       }
       guard !added.isEmpty else { return }
-      rowItems[row.id] = built.map(\.id)
+      let old = rowItems[row.id] ?? []
+      rowItems[row.id] = old + added
       let prefix = "\(row.id)/p\(change.part)/c"
       var snapshot = dataSource.snapshot()
       guard let after = old.last(where: { $0.hasPrefix(prefix) && snapshot.indexOfItem($0) != nil })
@@ -346,24 +355,18 @@
       case .fetched(let messages):
         if steps["fetched"] == nil { steps["fetched"] = since }
         MeasureMonitor.log("get messages=\(messages)")
-      case .started(let id):
-        answerStart[id] = meter?.eventCounts ?? [:]
+      case .started:
         following = true
       case .ended(let id):
-        let before = answerStart.removeValue(forKey: id) ?? [:]
-        let after = meter?.eventCounts ?? [:]
-        func diff(_ name: String) -> WireMeter.Count {
-          let a = after[name] ?? .init()
-          let b = before[name] ?? .init()
-          return .init(frames: a.frames - b.frames, bytes: a.bytes - b.bytes)
+        // This answer's own frames, apart from any other answer streaming
+        // beside it.
+        let counts = meter?.messageCounts(id) ?? [:]
+        let all = counts.values.reduce(into: WireMeter.Count()) { sum, count in
+          sum.frames += count.frames
+          sum.bytes += count.bytes
         }
-        let all = after.keys.reduce(into: WireMeter.Count()) { sum, name in
-          let d = diff(name)
-          sum.frames += d.frames
-          sum.bytes += d.bytes
-        }
-        let delta = diff(EventNames.turnDelta)
-        let blocks = diff(EventNames.turnBlocks)
+        let delta = counts[EventNames.turnDelta] ?? .init()
+        let blocks = counts[EventNames.turnBlocks] ?? .init()
         let chars = model.live[id]?.finalText?.utf16.count ?? 0
         MeasureMonitor.log(
           "answer bytes=\(all.bytes) frames=\(all.frames) deltaBytes=\(delta.bytes) deltaFrames=\(delta.frames) blocksBytes=\(blocks.bytes) blocksFrames=\(blocks.frames) chars=\(chars)"

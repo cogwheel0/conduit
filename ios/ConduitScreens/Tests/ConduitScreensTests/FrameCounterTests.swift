@@ -51,15 +51,40 @@ final class FrameCounterTests: XCTestCase {
     XCTAssertNil(counter.totals[.idle])
   }
 
-  func testTheWindowHoldsWhatCameSinceItWasLastTaken() {
+  func testTheWindowsHoldWhatCameSinceTheyWereLastTaken() {
     var counter = counted([0.030, 1.0 / 120])
-    let window = counter.takeWindow()
-    XCTAssertEqual(window.frames, 2)
-    XCTAssertEqual(window.over, [1, 0, 0])
-    XCTAssertEqual(window.seconds, 0.030 + 1.0 / 120, accuracy: 1e-9)
-    XCTAssertEqual(counter.takeWindow(), FrameCounter.Tally())
+    let window = counter.takeWindows()[.stream]
+    XCTAssertEqual(window?.frames, 2)
+    XCTAssertEqual(window?.over, [1, 0, 0])
+    XCTAssertEqual(window?.seconds ?? 0, 0.030 + 1.0 / 120, accuracy: 1e-9)
+    XCTAssertEqual(counter.takeWindows(), [:])
     counter.frame(at: 10.05, phase: .idle)
-    XCTAssertEqual(counter.window.frames, 1)
+    XCTAssertEqual(counter.windows[.idle]?.frames, 1)
     XCTAssertEqual(counter.totals[.stream]?.frames, 2, "the totals are kept")
+  }
+
+  /// A second's line is per phase: a fling starting near its end does not
+  /// take the second's earlier stalls.
+  func testTheWindowIsKeptPerPhase() {
+    var counter = FrameCounter()
+    counter.frame(at: 0, phase: .stream)
+    counter.frame(at: 0.040, phase: .stream)
+    counter.frame(at: 0.070, phase: .fling)
+    let windows = counter.takeWindows()
+    XCTAssertEqual(windows[.stream]?.over, [1, 1, 0])
+    XCTAssertEqual(windows[.fling]?.over, [1, 0, 0])
+    XCTAssertEqual(counter.takeWindows(), [:])
+  }
+
+  /// A pause (the monitor stopped) leaves no frame behind: the first frame
+  /// after it starts counting afresh.
+  func testAPauseCountsNoFrameAcrossIt() {
+    var counter = FrameCounter()
+    counter.frame(at: 10, phase: .idle)
+    counter.pause()
+    counter.frame(at: 10.5, phase: .idle)
+    counter.frame(at: 10.5 + 1.0 / 120, phase: .idle)
+    XCTAssertEqual(counter.totals[.idle]?.frames, 1)
+    XCTAssertEqual(counter.totals[.idle]?.over, [0, 0, 0])
   }
 }

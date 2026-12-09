@@ -308,6 +308,53 @@ final class RpcClientTests: XCTestCase {
     await client.receive(try pong(.int(99), uptime: 1))
     XCTAssertEqual(meter.replyCount, .init())
   }
+
+  func testAMeterCountsEachAnswersFramesApart() async throws {
+    let meter = WireMeter()
+    let client = RpcClient(transport: MemoryTransport(), meter: meter)
+    func delta(_ id: String) throws -> Data {
+      try frame(
+        .object([
+          "jsonrpc": .string("2.0"), "method": .string("event"),
+          "params": .object([
+            "event": .string("turn.delta"), "seq": .int(1), "scope": .string("chat-1"),
+            "payload": .object([
+              "chatId": .string("chat-1"), "messageId": .string(id), "text": .string("Hel"),
+            ]),
+          ]),
+        ]))
+    }
+    let first = try delta("m1")
+    await client.receive(first)
+    await client.receive(try delta("m2"))
+    await client.receive(try delta("m2"))
+    XCTAssertEqual(meter.messageCounts("m1"), ["turn.delta": .init(frames: 1, bytes: first.count)])
+    XCTAssertEqual(meter.messageCounts("m2")["turn.delta"]?.frames, 2)
+    XCTAssertEqual(meter.messageCounts("m3"), [:])
+  }
+
+  func testAMeterCountsAnErrorReplyToACallThatWaits() async throws {
+    let transport = MemoryTransport()
+    let meter = WireMeter()
+    let replies = ReplyLog()
+    meter.onReply { replies.append($0) }
+    let client = RpcClient(transport: transport, meter: meter)
+    var sent = transport.sent.makeAsyncIterator()
+    async let call = client.call(Methods.SystemPing.self)
+    let request = try await nextSent(&sent)
+    let reply = try frame(
+      .object([
+        "jsonrpc": .string("2.0"), "id": request["id"]!,
+        "error": .object(["code": .int(-32000), "message": .string("refused")]),
+      ]))
+    await client.receive(reply)
+    do {
+      _ = try await call
+      XCTFail("the call succeeded")
+    } catch {}
+    XCTAssertEqual(meter.replyCount, .init(frames: 1, bytes: reply.count))
+    XCTAssertEqual(replies.all.map(\.method), ["system.ping"])
+  }
 }
 
 /// Collects the replies a meter is told of.

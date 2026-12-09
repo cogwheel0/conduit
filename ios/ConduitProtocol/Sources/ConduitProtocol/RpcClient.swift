@@ -153,26 +153,37 @@ public actor RpcClient {
     let frame = try JSONEncoder().encode(
       OutgoingRequest(jsonrpc: jsonRpcVersion, id: id, method: M.name, params: params)
     )
-    let result: JSONValue = try await withTaskCancellationHandler {
-      try await withCheckedThrowingContinuation { continuation in
-        // Cancelled before it was asked: nothing goes out.
-        if Task.isCancelled {
-          continuation.resume(throwing: CancellationError())
-          return
-        }
-        pending[id] = continuation
-        Task { [transport] in
-          do {
-            try await transport.send(frame)
-          } catch {
-            self.settle(id, with: .failure(error))
+    let result: JSONValue
+    do {
+      result = try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+          // Cancelled before it was asked: nothing goes out.
+          if Task.isCancelled {
+            continuation.resume(throwing: CancellationError())
+            return
+          }
+          pending[id] = continuation
+          Task { [transport] in
+            do {
+              try await transport.send(frame)
+            } catch {
+              self.settle(id, with: .failure(error))
+            }
           }
         }
+      } onCancel: {
+        // Settled through the actor, which resumes a call once: a reply that
+        // wins the race leaves nothing here to resume.
+        Task { await self.settle(id, with: .failure(CancellationError())) }
       }
-    } onCancel: {
-      // Settled through the actor, which resumes a call once: a reply that
-      // wins the race leaves nothing here to resume.
-      Task { await self.settle(id, with: .failure(CancellationError())) }
+    } catch {
+      // An error reply came in a frame too; a failed send or a cancel did not.
+      if let meter, let frame = replyFrames.removeValue(forKey: id) {
+        meter.replied(
+          WireMeter.Reply(
+            method: M.name, bytes: frame.bytes, parseSeconds: frame.parse.seconds, decodeSeconds: 0))
+      }
+      throw error
     }
     let decoding = signposter.beginInterval(
       "rpc.decode", id: signposter.makeSignpostID(), "\(M.name, privacy: .public)")
@@ -228,10 +239,10 @@ public actor RpcClient {
       let params = message["params"],
       let envelope = try? params.decode(EventEnvelope.self)
     else { return }
-    meter?.received(event: envelope.event, bytes: frame.count)
     let event = Result {
       try ConduitEvent.decode(name: envelope.event, payload: .object(envelope.payload))
     }
+    meter?.received(event: envelope.event, bytes: frame.count, message: event.answerId)
     onEvent?(envelope, event)
   }
 
@@ -248,10 +259,7 @@ public actor RpcClient {
   var waitingCalls: Int { pending.count }
 
   private func settle(_ id: Int64, with result: Result<JSONValue, Error>) {
-    guard let continuation = pending.removeValue(forKey: id) else { return }
-    // A call that fails takes no reply frame.
-    if case .failure = result { replyFrames[id] = nil }
-    continuation.resume(with: result)
+    pending.removeValue(forKey: id)?.resume(with: result)
   }
 }
 
@@ -266,5 +274,21 @@ extension Duration {
   fileprivate var seconds: Double {
     let (seconds, attoseconds) = components
     return Double(seconds) + Double(attoseconds) / 1e18
+  }
+}
+
+extension Result where Success == ConduitEvent {
+  /// The answer a `turn.*` event names, for counting its frames apart.
+  fileprivate var answerId: String? {
+    guard case .success(let event) = self else { return nil }
+    switch event {
+    case .turnStarted(let e): return e.messageId
+    case .turnDelta(let e): return e.messageId
+    case .turnBlocks(let e): return e.messageId
+    case .turnCompleted(let e): return e.messageId
+    case .turnFailed(let e): return e.messageId
+    case .turnFinished(let e): return e.messageId
+    default: return nil
+    }
   }
 }

@@ -26,6 +26,7 @@ public final class WireMeter: @unchecked Sendable {
 
   private let lock = NSLock()
   private var events: [String: Count] = [:]
+  private var messages: [String: [String: Count]] = [:]
   private var replies: Count = Count()
   private var replyHandler: (@Sendable (Reply) -> Void)?
 
@@ -39,13 +40,24 @@ public final class WireMeter: @unchecked Sendable {
   /// Every event frame received so far, by event name.
   public var eventCounts: [String: Count] { lock.withLock { events } }
 
+  /// The frames an answer's own events came in (`turn.*` naming it), by
+  /// event name: one answer's traffic apart from the others' (a Compare
+  /// Models turn streams several at once).
+  public func messageCounts(_ messageId: String) -> [String: Count] {
+    lock.withLock { messages[messageId] ?? [:] }
+  }
+
   /// Every reply frame received so far.
   public var replyCount: Count { lock.withLock { replies } }
 
-  func received(event: String, bytes: Int) {
+  func received(event: String, bytes: Int, message: String? = nil) {
     lock.withLock {
       events[event, default: Count()].frames += 1
       events[event, default: Count()].bytes += bytes
+      if let message {
+        messages[message, default: [:]][event, default: Count()].frames += 1
+        messages[message, default: [:]][event, default: Count()].bytes += bytes
+      }
     }
   }
 
