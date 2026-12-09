@@ -785,7 +785,24 @@
     }
 
     // A tapped link goes to the page, which opens only what the app's rule
-    // allows; without a page nothing opens.
+    // allows; without a page nothing opens. iOS 17 asks for an action.
+    @available(iOS 17.0, *)
+    func textView(
+      _ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction
+    ) -> UIAction? {
+      guard case .link(let url) = textItem.content else { return nil }
+      return UIAction { [weak self] _ in _ = self?.context?.openLink(url) }
+    }
+
+    /// No long-press menu on a link: its Open would go round the app's rule.
+    @available(iOS 17.0, *)
+    func textView(
+      _ textView: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu
+    ) -> UITextItem.MenuConfiguration? {
+      guard case .link = textItem.content else { return .init(menu: defaultMenu) }
+      return nil
+    }
+
     func textView(
       _ textView: UITextView, shouldInteractWith url: URL, in range: NSRange,
       interaction: UITextItemInteraction
@@ -808,6 +825,9 @@
       view.textContainerInset = .zero
       view.textContainer.lineFragmentPadding = 0
       view.adjustsFontForContentSizeCategory = false
+      // Links in the system's link colour, whatever tint the page sets for
+      // its bar (T3 Code colours them; it does not underline them).
+      view.linkTextAttributes = [.foregroundColor: UIColor.link]
       view.setContentCompressionResistancePriority(.required, for: .vertical)
       TextViewCensus.all.add(view)
       return view
@@ -855,9 +875,21 @@
       // The transcript alone answers a tap on the status bar.
       scroll.scrollsToTop = false
       title.alpha = 0.6
+      // Small, at the trailing edge: they keep their own size, and the
+      // title takes the rest of the header.
       for button in [asideButton, copyButton] {
-        button.titleLabel?.font = .preferredFont(forTextStyle: .caption1)
-        button.titleLabel?.adjustsFontForContentSizeCategory = true
+        var configuration = UIButton.Configuration.plain()
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
+          textStyle: .caption1)
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+          var attributes = $0
+          attributes.font = UIFont.preferredFont(forTextStyle: .caption1)
+          return attributes
+        }
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
+        button.configuration = configuration
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        button.setContentCompressionResistancePriority(.required, for: .horizontal)
         button.isHidden = true
       }
       asideButton.addAction(UIAction { [weak self] _ in self?.onAside?() }, for: .primaryActionTriggered)
@@ -874,7 +906,7 @@
       scroll.addSubview(body)
       NSLayoutConstraint.activate([
         header.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-        header.heightAnchor.constraint(greaterThanOrEqualToConstant: 28),
+        header.heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
         header.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
         header.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
         scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 2),
@@ -902,11 +934,10 @@
       if body.text != text { body.text = text }
       self.onAside = onAside
       asideButton.isHidden = aside == nil
-      asideButton.setTitle(aside, for: .normal)
+      asideButton.configuration?.title = aside
       copyButton.isHidden = copy == nil
       copied = false
-      copyButton.setTitle(nil, for: .normal)
-      copyButton.setImage(UIImage(systemName: "doc.on.doc"), for: .normal)
+      copyButton.configuration?.image = UIImage(systemName: "doc.on.doc")
       copyButton.accessibilityLabel = copy
       body.accessibilityLabel = [title, text].compactMap { $0 }.joined(separator: ", ")
     }
@@ -914,12 +945,12 @@
     private func copy() {
       UIPasteboard.general.string = body.text
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
-      copyButton.setImage(UIImage(systemName: "checkmark"), for: .normal)
+      copyButton.configuration?.image = UIImage(systemName: "checkmark")
       copied = true
       DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
         guard let self, self.copied else { return }
         self.copied = false
-        self.copyButton.setImage(UIImage(systemName: "doc.on.doc"), for: .normal)
+        self.copyButton.configuration?.image = UIImage(systemName: "doc.on.doc")
       }
     }
   }

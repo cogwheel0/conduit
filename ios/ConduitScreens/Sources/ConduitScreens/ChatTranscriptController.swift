@@ -396,6 +396,10 @@
       case .newChat:
         text = strings.nativeChatPageNewChatBody
         aside = true
+      case .ready where model.rows.isEmpty:
+        // A chat with nothing in it yet reads as a new one.
+        text = strings.nativeChatPageNewChatBody
+        aside = true
       case .failed:
         text = model.rows.isEmpty ? strings.nativeChatPageLoadFailed : nil
         retry = text != nil
@@ -713,7 +717,10 @@
       super.viewDidLoad()
       view.backgroundColor = .systemBackground
       let textView = UITextView(usingTextLayoutManager: true)
+      // Selectable, never editable: VoiceOver reads it as text, not a field.
       textView.isEditable = false
+      textView.isSelectable = true
+      textView.accessibilityTraits = .staticText
       textView.attributedText = text
       textView.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
       textView.frame = view.bounds

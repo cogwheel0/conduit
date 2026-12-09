@@ -1,3 +1,4 @@
+import ConduitProtocol
 import XCTest
 
 @testable import ConduitScreens
@@ -66,5 +67,87 @@ final class TranscriptRulesTests: XCTestCase {
           codeExecutions: message["codeExecutionCount"] as? Int ?? 0),
         testCase["expected"] as! Bool, name)
     }
+  }
+
+  func testHermesToolStatusesMoveOntoTheFirstToolRow() throws {
+    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent()
+      .appendingPathComponent("hermes_tool_statuses.json")
+    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+    let cases = file["cases"] as! [[String: Any]]
+    XCTAssertEqual(cases.count, 4)
+    // A line is given by its action alone, or whole.
+    func line(_ value: Any) -> MessageStatusDto {
+      if let action = value as? String { return MessageStatusDto(description: "", action: action) }
+      let whole = value as! [String: Any]
+      return MessageStatusDto(
+        description: whole["description"] as? String ?? "", action: whole["action"] as? String,
+        done: whole["done"] as? Bool ?? false)
+    }
+    for testCase in cases {
+      let name = testCase["name"] as! String
+      let histories = (testCase["histories"] as! [[Any]]).map { $0.map(line) }
+      let expected = (testCase["expected"] as! [[Any]]).map { $0.map(line) }
+      let grouped = TranscriptRules.groupHermesToolStatuses(histories, isTool: TranscriptRules.isHermesTool)
+      XCTAssertEqual(grouped ?? histories, expected, name)
+      XCTAssertEqual(grouped == nil, testCase["unchanged"] as? Bool ?? false, name)
+    }
+  }
+
+  func testAnEmptiedGroupedRowCollapses() throws {
+    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent()
+      .appendingPathComponent("hermes_tool_statuses.json")
+    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+    let cases = file["collapse"] as! [[String: Any]]
+    XCTAssertEqual(cases.count, 15)
+    for testCase in cases {
+      let name = testCase["name"] as! String
+      let message = testCase["message"] as! [String: Any]
+      func count(_ key: String) -> Int { message[key] as? Int ?? 0 }
+      // The wire has no raw output items or attachment ids: they reach a
+      // row as other blocks and as files.
+      XCTAssertEqual(
+        TranscriptRules.collapsesGroupedRow(
+          header: testCase["showModelHeader"] as! Bool, bar: testCase["showActionBar"] as! Bool,
+          content: message["content"] as? String ?? "", statuses: count("statusCount"),
+          files: count("fileCount") + count("attachmentIdCount"), followUps: count("followUpCount"),
+          error: message.keys.contains("errorContent"), sources: count("sourceCount"),
+          codeExecutions: count("codeExecutionCount"), other: count("outputCount"),
+          embeds: count("embedCount")),
+        testCase["expected"] as! Bool, name)
+    }
+  }
+
+  func testAHermesToolRunIsSummedUpByTool() {
+    let lines = [
+      MessageStatusDto(description: "terminal", action: "hermes_tool_terminal"),
+      MessageStatusDto(description: "web_search", action: "hermes_tool_web_search"),
+      MessageStatusDto(description: "terminal", action: "hermes_tool_terminal"),
+      MessageStatusDto(description: "Tide lookup · 2s", action: "hermes_tool_opaque_1"),
+      MessageStatusDto(description: "", action: "hermes_tool_opaque_2"),
+    ]
+    XCTAssertEqual(
+      TranscriptRules.hermesToolSummary(lines, unnamedTool: "tool"),
+      "terminal (2), web_search, Tide lookup, tool",
+      "the wire's empty description stands for none")
+  }
+
+  func testAnAnswerIsNamedByItsListedModelThenItsKeptName() {
+    let models = ModelList(
+      models: [ModelSummary(id: "hermes:agent:default", name: "Harbour host")],
+      agentNames: ["agent:t1:codex:gpt-5-1": "Codex · gpt-5.1"])
+    XCTAssertEqual(
+      TranscriptRules.answerName(model: "hermes:agent:default", modelName: nil, models: models, botTitle: nil),
+      "Harbour host")
+    XCTAssertEqual(
+      TranscriptRules.answerName(model: "agent:t1:codex:gpt-5-1", modelName: nil, models: models, botTitle: nil),
+      "Codex · gpt-5.1")
+    XCTAssertEqual(
+      TranscriptRules.answerName(model: "tide-model", modelName: "Tide Model", models: models, botTitle: nil),
+      "Tide Model", "not listed: the name it kept")
+    XCTAssertEqual(
+      TranscriptRules.answerName(model: "tide-model", modelName: nil, models: nil, botTitle: nil), "tide-model")
+    XCTAssertEqual(
+      TranscriptRules.answerName(model: "hermes:agent:default", modelName: nil, models: models, botTitle: "Pilot"),
+      "Pilot", "a bot chat names every answer by its bot")
   }
 }

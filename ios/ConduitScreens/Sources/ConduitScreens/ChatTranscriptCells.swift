@@ -401,15 +401,39 @@
     }
   }
 
+  /// A row that acts on a tap. A plain `UIControl` sends no
+  /// `.primaryActionTriggered` (only buttons and the like do), and answers
+  /// no VoiceOver activation by itself: both are wired here.
+  private class TapRow: UIControl {
+    var tap: (() -> Void)?
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      addAction(UIAction { [weak self] _ in self?.tap?() }, for: .touchUpInside)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func accessibilityActivate() -> Bool {
+      guard isEnabled, let tap else { return false }
+      tap()
+      return true
+    }
+
+    /// Down and up show the tap.
+    override var isHighlighted: Bool {
+      didSet { alpha = isHighlighted ? 0.5 : 1 }
+    }
+  }
+
   /// T3 Code's 28 pt one-line row: reasoning, tools, status, code runs; a
-  /// tap opens it in place.
-  private final class DisclosureLine: UIControl {
+  /// tap opens it in place. At the largest text sizes it wraps rather than
+  /// cut its words short.
+  private final class DisclosureLine: TapRow {
     private let symbol = UIImageView()
     private let text = PageItemCell.label(.subheadline, .secondaryLabel)
     private let chevron = UIImageView()
-    private var tap: (() -> Void)?
-    private var opens = false
-    private var isOpen = false
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -418,7 +442,8 @@
         view.tintColor = .secondaryLabel
         view.setContentHuggingPriority(.required, for: .horizontal)
       }
-      text.numberOfLines = 1
+      text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      wrapForTextSize()
       let stack = UIStackView(arrangedSubviews: [symbol, text, chevron])
       stack.axis = .horizontal
       stack.spacing = 6
@@ -434,24 +459,35 @@
         stack.leadingAnchor.constraint(equalTo: leadingAnchor),
         stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
       ])
-      addAction(UIAction { [weak self] _ in self?.tap?() }, for: .primaryActionTriggered)
       isAccessibilityElement = true
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { nil }
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      wrapForTextSize()
+    }
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      wrapForTextSize()
+    }
+
+    private func wrapForTextSize() {
+      let large = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+      let lines = large ? 0 : 1
+      guard text.numberOfLines != lines else { return }
+      text.numberOfLines = lines
+      invalidateIntrinsicContentSize()
+    }
 
     func show(
       title: String, symbol name: String, opens: Bool, open: Bool, pending: Bool,
       strings: ConduitStrings, tap: @escaping () -> Void
     ) {
       self.tap = tap
-      self.opens = opens
-      isOpen = open
       symbol.image = UIImage(systemName: name)
       text.text = title
-      // Wraps at the largest sizes rather than cut the line short.
-      text.numberOfLines = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 0 : 1
+      wrapForTextSize()
       chevron.image = UIImage(systemName: open ? "chevron.down" : "chevron.forward")
       chevron.isHidden = !opens
       isEnabled = opens
@@ -466,10 +502,9 @@
   }
 
   /// Something the page does not draw, named, opening the standard page.
-  private final class AsideLine: UIControl {
+  private final class AsideLine: TapRow {
     private let text = PageItemCell.label(.subheadline, .secondaryLabel)
     private let symbol = UIImageView(image: UIImage(systemName: "arrow.up.forward.app"))
-    private var tap: (() -> Void)?
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -495,7 +530,6 @@
         stack.leadingAnchor.constraint(equalTo: leadingAnchor),
         stack.trailingAnchor.constraint(equalTo: trailingAnchor),
       ])
-      addAction(UIAction { [weak self] _ in self?.tap?() }, for: .primaryActionTriggered)
       isAccessibilityElement = true
       accessibilityTraits = .button
     }

@@ -6,13 +6,103 @@ import Foundation
 /// `packages/conduit_core/lib/features/chat/views/transcript_rows.dart` and
 /// held to the core's own cases in `test/fixtures/transcript/`.
 public enum TranscriptRules {
-  /// Whether the transcript leaves `message` out, as Flutter's page does
-  /// for the answer a Regenerate is replacing and for a restored Hermes
-  /// decision (whose card, while pending, is drawn over Flutter's composer,
-  /// which steps the page aside). The core's verdict is coming as
-  /// `ChatMessageDto.hidden`; until this build has the field, nothing is
-  /// left out. The one place that decides it.
-  public static func hidden(_ message: ChatMessageDto) -> Bool { false }
+  /// Whether the transcript draws no row for `message`: the core's verdict
+  /// (`ChatMessageDto.hidden`), for the answer a Regenerate is replacing and
+  /// a restored Hermes decision (whose card, while pending, is drawn over
+  /// Flutter's composer, which steps the page aside). The one place that
+  /// decides it.
+  public static func hidden(_ message: ChatMessageDto) -> Bool { message.hidden }
+
+  // MARK: Model names
+
+  /// The name an answer's header shows for `model`: in a Hermes bot chat
+  /// the bot's title; else the model's name among the account's models
+  /// (`models.list`), then a coding agent's name; else the name the answer
+  /// kept; else the id. As the Mac names it (`answer_model_name`), which is
+  /// what Flutter's `transcriptRowModelPresentation` shows for a listed
+  /// model. Its own cases (`model_names.json`) need the app's model list and
+  /// Direct profiles, which no native screen holds.
+  public static func answerName(
+    model: String?, modelName: String?, models: ModelList?, botTitle: String?
+  ) -> String? {
+    if let botTitle { return botTitle }
+    if let model, let models {
+      if let listed = (models.models + models.agents).first(where: { $0.id == model }) {
+        return listed.name
+      }
+      if let agent = models.agentNames[model] { return agent }
+    }
+    if let kept = modelName?.trimmingCharacters(in: .whitespacesAndNewlines), !kept.isEmpty {
+      return kept
+    }
+    return model
+  }
+
+  // MARK: Hermes tool statuses (`hermes_tool_statuses.json`)
+
+  /// A grouped response's status lines, each row's, with the Hermes tool
+  /// lines of all its rows moved onto the first row that has one, after
+  /// that row's other lines; nil when nothing moves (fewer than two tool
+  /// lines). (`groupHermesToolStatuses`)
+  public static func groupHermesToolStatuses<S>(
+    _ histories: [[S]], isTool: (S) -> Bool
+  ) -> [[S]]? {
+    var tools: [S] = []
+    var owner: Int?
+    for (index, lines) in histories.enumerated() {
+      let rowTools = lines.filter(isTool)
+      if owner == nil, !rowTools.isEmpty { owner = index }
+      tools += rowTools
+    }
+    guard tools.count > 1, let owner else { return nil }
+    return histories.enumerated().map { index, lines in
+      let others = lines.filter { !isTool($0) }
+      return index == owner ? others + tools : others
+    }
+  }
+
+  /// Whether a row of a grouped response, its tool lines moved away, has
+  /// nothing left to show and is drawn as nothing.
+  /// (`canCollapseGroupedAssistantRow`; `other` counts what the wire turns
+  /// a stored answer's output items into: reasoning, tool calls and other
+  /// blocks.)
+  public static func collapsesGroupedRow(
+    header: Bool, bar: Bool, content: String, statuses: Int, files: Int, followUps: Int,
+    error: Bool, sources: Int, codeExecutions: Int, other: Int, embeds: Int
+  ) -> Bool {
+    !header && !bar && content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      && statuses == 0 && files == 0 && followUps == 0 && !error && sources == 0
+      && codeExecutions == 0 && other == 0 && embeds == 0
+  }
+
+  /// What a run of Hermes tool lines did, as a status row names it: each
+  /// tool once, with a count when it ran more than once (`terminal (2),
+  /// web_search`). (`hermesToolGroupSummary`)
+  public static func hermesToolSummary(_ statuses: [MessageStatusDto], unnamedTool: String) -> String {
+    var order: [String] = []
+    var counts: [String: Int] = [:]
+    for status in statuses {
+      let action = String((status.action ?? "").dropFirst("hermes_tool_".count))
+      var name = action
+      if action.hasPrefix("opaque") {
+        // An opaque tool goes by the start of its description. The wire
+        // sends an empty one where the core has none.
+        var description = status.description.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let cut = description.range(of: #"\s(?:·|failed)"#, options: .regularExpression) {
+          description = String(description[..<cut.lowerBound])
+        }
+        description = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        name = description.isEmpty ? unnamedTool : description
+      }
+      if counts[name] == nil { order.append(name) }
+      counts[name, default: 0] += 1
+    }
+    return order.map { counts[$0]! > 1 ? "\($0) (\(counts[$0]!))" : $0 }.joined(separator: ", ")
+  }
+
+  static func isHermesTool(_ status: MessageStatusDto) -> Bool {
+    status.action?.hasPrefix("hermes_tool_") ?? false
+  }
 
   // MARK: Versions (`version_pager.json`)
 

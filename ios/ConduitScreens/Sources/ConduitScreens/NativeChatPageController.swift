@@ -45,14 +45,21 @@
     /// The app's open chat, from the page's first view until it has gone.
     private let model: TranscriptModel?
     private var dragging = false
+    /// Flutter's scrollers that answer the status bar (its hidden one): off
+    /// while the page is up, so the transcript is the only one and UIKit
+    /// gives it the tap (with two it gives neither).
+    private var underScrollers: [UIScrollView] = []
 
     /// `client` is the app's client of the in-app host; without one the
     /// page shows no transcript.
     public init(facts: ChatPageFacts, client: ScreenHostClient?) {
       self.facts = facts
-      model = client.map { TranscriptModel(client: $0) }
-      page = ChatPageContentController(
-        model: model, strings: ChatPageContentController.strings(facts))
+      let strings = ChatPageContentController.strings(facts)
+      model = client.map {
+        TranscriptModel(
+          client: $0, namesModels: true, unnamedTool: strings.markdownDetailsGroupUnnamedTool)
+      }
+      page = ChatPageContentController(model: model, strings: strings)
       super.init(nibName: nil, bundle: nil)
       viewControllers = [page]
       modalPresentationStyle = .overFullScreen
@@ -78,6 +85,14 @@
       if let model { Task { await model.start() } }
     }
 
+    public override func viewWillAppear(_ animated: Bool) {
+      super.viewWillAppear(animated)
+      if underScrollers.isEmpty, let under = presentingViewController?.view {
+        underScrollers = NativeDrawerController.scrollingToTop(in: under)
+        for scrollView in underScrollers { scrollView.scrollsToTop = false }
+      }
+    }
+
     public override func viewDidAppear(_ animated: Bool) {
       super.viewDidAppear(animated)
       // Its keys, not the app's under it.
@@ -91,6 +106,8 @@
       // is gone only once dismissed, or with no presenter left.
       guard isBeingDismissed || presentingViewController == nil else { return }
       page.stop()
+      for scrollView in underScrollers { scrollView.scrollsToTop = true }
+      underScrollers = []
       if let model { Task { await model.stop() } }
       let onGone = self.onGone
       self.onGone = nil

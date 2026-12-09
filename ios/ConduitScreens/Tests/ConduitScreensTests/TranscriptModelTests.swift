@@ -187,6 +187,92 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(model.rows[1].followUps, [], "a queued answer shows no footer")
   }
 
+  // MARK: Hidden messages, names, Hermes turns
+
+  func testAMessageTheCoreHidesDrawsNoRowAndBreaksNoGroup() async {
+    var replaced = Self.answer("a1", "First try.")
+    replaced.hidden = true
+    let model = await started(
+      "chat-tide", [Self.question("q1", "Low?"), replaced, Self.answer("a2", "Second try.")])
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a2"])
+    XCTAssertEqual(model.rows[1].header, "tide-model", "the shown answer carries the header")
+    XCTAssertTrue(model.rows[1].ownsBar)
+
+    // Frames that still name it draw no row of their own.
+    started("chat-tide", "a1")
+    append("chat-tide", "a1", 0, "Fir")
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a2"])
+  }
+
+  func testAnswersAreNamedFromTheAccountsModelsWhenAsked() async {
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "chat-tide"))
+    host.answer(
+      Methods.ChatsGet.self,
+      Self.chat("chat-tide", [Self.question("q1", "Low?"), Self.answer("a1", "Noon.", model: "hermes:agent:default")]))
+    host.answer(
+      Methods.ModelsList.self,
+      ModelList(models: [ModelSummary(id: "hermes:agent:default", name: "Harbour host")]))
+    let model = TranscriptModel(client: host, namesModels: true) { _ in }
+    await model.start()
+    await settle()
+    XCTAssertEqual(host.params(Methods.ModelsList.self).map(\.chatId), ["chat-tide"])
+    XCTAssertEqual(model.rows[1].header, "Harbour host")
+
+    // Read again: the list is not asked again until the models change.
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    await settle()
+    XCTAssertEqual(host.count(Methods.ModelsList.self), 1)
+    host.answer(
+      Methods.ModelsList.self,
+      ModelList(models: [ModelSummary(id: "hermes:agent:default", name: "Quay host")]))
+    send(.modelsChanged, "models.changed")
+    await settle()
+    XCTAssertEqual(model.rows[1].header, "Quay host")
+  }
+
+  func testABotChatNamesEveryAnswerByItsBot() async {
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "local:hermes_s1"))
+    host.answer(
+      Methods.ChatsGet.self,
+      ChatResult(
+        chat: ChatDetail(
+          summary: ChatSummary(id: "local:hermes_s1", title: "Pilot", updatedAtMs: 0),
+          messages: [Self.question("q1", "Low?"), Self.answer("a1", "Noon.", model: "hermes:agent:pilot")],
+          hermes: HermesChatDto(sessionId: "s1", bot: HermesBotDto(name: "pilot", title: "Pilot")))))
+    let model = model()
+    await model.start()
+    await settle()
+    XCTAssertEqual(model.rows[1].header, "Pilot")
+  }
+
+  func testAHermesTurnOfSeveralMessagesShowsItsToolsOnOneRow() async {
+    func status(_ tool: String) -> MessageStatusDto {
+      MessageStatusDto(description: tool, action: "hermes_tool_\(tool)", done: true)
+    }
+    func answer(_ id: String, _ statuses: [MessageStatusDto], text: String = "") -> ChatMessageDto {
+      var blocks = [MessageBlockDto(kind: .status, statuses: statuses)]
+      if !text.isEmpty { blocks.append(MessageBlockDto(kind: .text, markdown: text)) }
+      return ChatMessageDto(
+        id: id, role: "assistant", content: text, timestampMs: 0, model: "hermes", blocks: blocks)
+    }
+    let model = await started(
+      "chat-tide",
+      [
+        Self.question("q1", "Check the tide gauge"),
+        answer("a1", [status("terminal")]),
+        answer("a2", [status("web_search")]),
+        answer("a3", [status("terminal")], text: "The gauge reads 2.1 m."),
+      ])
+    let tools = [status("terminal"), status("web_search"), status("terminal")]
+    XCTAssertEqual(
+      model.rows[1].parts,
+      [.block(MessageBlockDto(kind: .status, summary: "terminal (2), web_search", pending: false, statuses: tools))])
+    XCTAssertEqual(model.rows[2].parts, [], "emptied, it draws nothing")
+    XCTAssertEqual(model.rows[3].parts, [.markdown("The gauge reads 2.1 m.")])
+    XCTAssertEqual(TranscriptItems.items(model.rows).filter { $0.row == "a2" }, [])
+  }
+
   // MARK: Versions
 
   static func versioned() -> ChatMessageDto {

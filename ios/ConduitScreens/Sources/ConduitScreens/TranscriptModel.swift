@@ -120,6 +120,8 @@ public final class TranscriptModel {
   public var onMilestone: ((Milestone) -> Void)?
 
   private let client: ScreenHostClient
+  private let namesModels: Bool
+  private let unnamedTool: String
   private let retryDelay: Duration
   private let foldDelay: Duration
   private let sleep: @Sendable (Duration) async -> Void
@@ -160,17 +162,31 @@ public final class TranscriptModel {
   /// The chat is another's (shared) or another app's: no follow-up is
   /// offered.
   public private(set) var readOnly = false
+  /// A Hermes Bot Chat's bot, whose title every answer shows.
+  private var botTitle: String?
+  /// The account's models, for answers' names, and the chat they were
+  /// asked for.
+  private var models: ModelList?
+  private var modelsChat: String?
   /// Older messages remain before the first row (Hermes).
   public var olderRemain: Bool { hasOlder }
   public private(set) var loadingOlder = false
   private static let tries = 3
 
+  /// `namesModels` asks the account's models for each chat, so an answer's
+  /// header names its model as the picker does (the chat page); without it
+  /// the header shows the name the answer kept, or its id.
+  /// `unnamedTool` is the word a Hermes tool without a name goes by.
   public init(
     client: ScreenHostClient,
+    namesModels: Bool = false,
+    unnamedTool: String = "tool",
     retryDelay: Duration = .milliseconds(500),
     foldDelay: Duration = .milliseconds(300),
     sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
   ) {
+    self.namesModels = namesModels
+    self.unnamedTool = unnamedTool
     self.client = client
     self.retryDelay = retryDelay
     self.foldDelay = foldDelay
@@ -246,6 +262,20 @@ public final class TranscriptModel {
     rebuild()
   }
 
+  /// Asks the account's models for the chat followed, to name its answers.
+  private func askModels() {
+    guard let id = chatId else { return }
+    modelsChat = id
+    let asked = revision
+    Task {
+      guard let list = try? await client.call(Methods.ModelsList.self, ModelListQuery(chatId: id)),
+        asked == revision, !stopped, id == chatId
+      else { return }
+      models = list
+      rebuild()
+    }
+  }
+
   // MARK: Following
 
   private func follow() async {
@@ -268,6 +298,9 @@ public final class TranscriptModel {
           forget()
           stored = []
           activeVersions = [:]
+          models = nil
+          modelsChat = nil
+          botTitle = nil
           hasOlder = false
           self.chatId = chatId
           status = chatId == nil ? .newChat : .loading
@@ -298,6 +331,9 @@ public final class TranscriptModel {
     forget()
     stored = []
     activeVersions = [:]
+    models = nil
+    modelsChat = nil
+    botTitle = nil
     hasOlder = false
     self.chatId = chatId
     status = chatId == nil ? .newChat : .loading
@@ -426,16 +462,18 @@ public final class TranscriptModel {
     }
   }
 
-  /// Messages the transcript draws: the user's and the answers, less any
-  /// the core's rule leaves out.
+  /// Messages the transcript keeps: the user's and the answers. One the
+  /// core hides stays known (frames may still name it) and draws no row.
   static func drawn(_ message: ChatMessageDto) -> Bool {
-    (message.role == "user" || message.role == "assistant") && !TranscriptRules.hidden(message)
+    message.role == "user" || message.role == "assistant"
   }
 
   private func apply(_ detail: ChatDetail?) {
     stored = detail?.messages.filter(Self.drawn) ?? []
     hasOlder = detail?.hasOlder ?? false
     readOnly = detail?.readOnly ?? false
+    botTitle = detail?.hermes?.bot?.title
+    if namesModels, let id = chatId, modelsChat != id { askModels() }
     // An ended answer the stored copy holds finished is drawn from it.
     for message in stored where !message.streaming && live[message.id]?.ended == true {
       live[message.id] = nil
@@ -526,6 +564,8 @@ public final class TranscriptModel {
       read(.changed)
     case .chatsOpenChanged(let open):
       move(to: open.chatId)
+    case .modelsChanged where namesModels && chatId != nil && status == .ready:
+      askModels()
     // While `chats.open` is out its reply decides the chat followed: a
     // server id given meanwhile is kept for it.
     case .routeRemap(let remap) where remapsWhileAsking != nil:
@@ -608,6 +648,7 @@ public final class TranscriptModel {
     var storedIds = Set<String>()
     for message in stored {
       storedIds.insert(message.id)
+      if TranscriptRules.hidden(message) { continue }
       if message.role == "user" {
         var row = TranscriptRow(
           id: message.id, kind: .question, parts: [.plain(message.content)], header: nil,
@@ -634,15 +675,17 @@ public final class TranscriptModel {
         }
       }
       built.append(row)
-      names.append(shown.name)
+      let name = name(shown.model, shown.modelName)
+      names.append(name)
       groupRows.append(
-        .init(isUser: false, hasVersions: !message.versions.isEmpty, displayModelName: shown.name))
+        .init(isUser: false, hasVersions: !message.versions.isEmpty, displayModelName: name))
     }
     for id in liveOrder where !storedIds.contains(id) {
       guard let answer = live[id] else { continue }
       built.append(answerRow(id, shown: nil, live: answer))
-      names.append(answer.model)
-      groupRows.append(.init(isUser: false, displayModelName: answer.model))
+      let name = name(answer.model, nil)
+      names.append(name)
+      groupRows.append(.init(isUser: false, displayModelName: name))
     }
     let placements = TranscriptGrouping.resolve(groupRows, followsUnloadedRows: hasOlder)
     for index in built.indices where built[index].kind == .answer {
@@ -661,16 +704,84 @@ public final class TranscriptModel {
           responseCompleted: finished, readOnly: readOnly, followUps: suggestions
         ).offered
     }
+    for placement in placements where placement.bar && placement.group.count > 1 {
+      mergeHermesTools(&built, placements, placement.group)
+    }
     rows = built
     rowIndex = Dictionary(built.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
     onRows?()
+  }
+
+  private func name(_ model: String?, _ modelName: String?) -> String? {
+    TranscriptRules.answerName(model: model, modelName: modelName, models: models, botTitle: botTitle)
+  }
+
+  /// One grouped response's Hermes tool lines on its first row that has
+  /// one, as Flutter's page shows them (`groupHermesToolStatuses`), and the
+  /// rows left with nothing drawn as nothing.
+  private func mergeHermesTools(
+    _ rows: inout [TranscriptRow], _ placements: [TranscriptGrouping.Placement], _ group: [Int]
+  ) {
+    func statusPart(_ row: TranscriptRow) -> Int? {
+      row.parts.firstIndex { if case .block(let b) = $0 { b.kind == .status } else { false } }
+    }
+    func statusBlock(_ row: TranscriptRow) -> MessageBlockDto? {
+      guard let index = statusPart(row), case .block(let block) = row.parts[index] else { return nil }
+      return block
+    }
+    let histories = group.map { statusBlock(rows[$0])?.statuses ?? [] }
+    guard
+      let grouped = TranscriptRules.groupHermesToolStatuses(histories, isTool: TranscriptRules.isHermesTool)
+    else { return }
+    let pending = group.contains { statusBlock(rows[$0])?.pending == true }
+    for (member, lines) in zip(group, grouped) {
+      guard let index = statusPart(rows[member]), case .block(var block) = rows[member].parts[index]
+      else { continue }
+      if lines.isEmpty {
+        rows[member].parts.remove(at: index)
+      } else {
+        let tools = lines.filter(TranscriptRules.isHermesTool)
+        block.statuses = lines
+        block.summary =
+          tools.count > 1 ? TranscriptRules.hermesToolSummary(tools, unnamedTool: unnamedTool) : nil
+        block.pending = pending
+        rows[member].parts[index] = .block(block)
+      }
+      let row = rows[member]
+      var content = ""
+      var counts = (statuses: 0, files: 0, error: false, code: 0, other: 0, embeds: 0)
+      for part in row.parts {
+        switch part {
+        case .markdown(let text), .plain(let text): content += text
+        case .block(let block):
+          switch block.kind {
+          case .status: counts.statuses += block.statuses?.count ?? 0
+          case .files: counts.files += block.files?.count ?? 0
+          case .error: counts.error = true
+          case .codeExecution: counts.code += 1
+          default: counts.other += 1
+          }
+        case .aside(.embeds): counts.embeds += 1
+        case .aside, .thinking: counts.other += 1
+        }
+      }
+      if TranscriptRules.collapsesGroupedRow(
+        header: placements[member].header, bar: placements[member].bar, content: content,
+        statuses: counts.statuses, files: counts.files, followUps: row.followUps.count,
+        error: counts.error, sources: row.sources.count, codeExecutions: counts.code,
+        other: counts.other, embeds: counts.embeds)
+      {
+        rows[member].parts = []
+      }
+    }
   }
 
   /// What an answer shows: the message, or the version chosen.
   struct Shown {
     var blocks: [MessageBlockDto]
     var content: String
-    var name: String?
+    var model: String?
+    var modelName: String?
     var sources: [ChatSourceDto]
     var streaming: Bool
 
@@ -679,13 +790,15 @@ public final class TranscriptModel {
         let shown = message.versions[version]
         blocks = shown.blocks
         content = shown.content
-        name = shown.modelName ?? shown.model
+        model = shown.model
+        modelName = shown.modelName
         sources = shown.sources
         streaming = shown.streaming
       } else {
         blocks = message.blocks
         content = message.content
-        name = message.modelName ?? message.model
+        model = message.model
+        modelName = message.modelName
         sources = message.sources
         streaming = message.streaming
       }
