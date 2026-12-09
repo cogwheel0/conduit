@@ -347,9 +347,11 @@ class OpenWebUiAccountsController {
         ? await _backendWithoutOpenWebUi(stillActive: accountId)
         : null;
     final handedOver = carryOn != null && carryOn != backendBefore;
-    if (handedOver) await _preferBackend(carryOn);
     var leftOpenWebUi = false;
     try {
+      // Inside: the backend is in charge before its write lands, and one that
+      // fails is put back too.
+      if (handedOver) await _preferBackend(carryOn);
       final signedIn = await _ref
           .read(authStateManagerProvider.notifier)
           .signOutAccount(accountId, thenActivate: next);
@@ -554,10 +556,11 @@ class OpenWebUiAccountsController {
     // Hermes-only mode hides every Direct provider.
     // The synchronous view can still be loading with no value, which would
     // send a user who has usable Direct profiles back to backend selection.
+    // Only the device's count: those the account's server stores go with it.
     var hasUsableDirect = false;
     try {
       final direct = await _ref.read(
-        effectiveDirectConnectionProfilesFutureProvider.future,
+        deviceDirectConnectionProfilesFutureProvider.future,
       );
       hasUsableDirect = direct.any((profile) => profile.isUsable);
     } catch (error) {
