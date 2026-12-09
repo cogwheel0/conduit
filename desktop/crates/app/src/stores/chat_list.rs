@@ -24,7 +24,7 @@
 //! branch overview asks for it.
 
 use std::cell::Cell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -1431,11 +1431,20 @@ impl ChatListStore {
     }
 
     /// Whether Mark All as Read is offered: the account can
-    /// (`ChatList::mark_all_read`), some row is unread, and none is out.
+    /// (`ChatList::mark_all_read`), a row it reads is unread
+    /// ([`Self::read_by_mark_all`]), and none is out.
     pub fn offers_mark_all_read(&self) -> bool {
         !self.marking_all
             && self.list.as_ref().is_some_and(|l| l.mark_all_read)
-            && self.row_chats().any(|c| c.unread)
+            && self
+                .row_chats()
+                .any(|c| c.unread && Self::read_by_mark_all(c))
+    }
+
+    /// Whether Mark All as Read reads `chat`: the account's own and not
+    /// archived, as Open WebUI's own command reads.
+    fn read_by_mark_all(chat: &ChatSummary) -> bool {
+        !chat.archived && !chat.read_only
     }
 
     /// Mark All as Read (`chats.markAllRead`), for this list only: the list
@@ -1466,10 +1475,25 @@ impl ChatListStore {
                 s.marking_all = false;
                 match result {
                     Ok(list) => {
+                        // A chat the command left (archived, another
+                        // person's) keeps its mark: by the answered list,
+                        // else by the copy here.
+                        let left: HashSet<String> = s
+                            .marked_unread_here
+                            .iter()
+                            .filter(|id| {
+                                list.chats
+                                    .iter()
+                                    .find(|c| &c.id == *id)
+                                    .or_else(|| s.find(id))
+                                    .is_some_and(|c| !Self::read_by_mark_all(c))
+                            })
+                            .cloned()
+                            .collect();
                         if s.generation == generation {
                             s.adopt(list, cx);
                         }
-                        s.end_unread_marks_before(pressed);
+                        s.end_unread_marks_before(pressed, &left);
                     }
                     Err(error) => {
                         log::warn!("{}: {error}", methods::ChatsMarkAllRead::NAME);
@@ -1497,11 +1521,12 @@ impl ChatListStore {
     }
 
     /// Ends the marks of unread made here up to `pressed`
-    /// ([`Self::unread_marks`]); a mark with no count is older than any.
-    fn end_unread_marks_before(&mut self, pressed: u64) {
+    /// ([`Self::unread_marks`]; a mark with no count is older than any),
+    /// but not those of the chats in `left`, which the command did not read.
+    fn end_unread_marks_before(&mut self, pressed: u64, left: &HashSet<String>) {
         let marked_at = &self.unread_marked_at;
         self.marked_unread_here
-            .retain(|id| marked_at.get(id).is_some_and(|at| *at > pressed));
+            .retain(|id| left.contains(id) || marked_at.get(id).is_some_and(|at| *at > pressed));
         let kept = &self.marked_unread_here;
         self.unread_marked_at.retain(|id, _| kept.contains(id));
     }
@@ -2976,6 +3001,99 @@ mod tests {
         store.update(cx, |s, cx| s.refresh(cx));
         cx.run_until_parked();
         store.read_with(cx, |s, _| assert!(!s.offers_mark_all_read()));
+    }
+
+    /// Mark All as Read ends only the marks of chats it reads: an archived
+    /// chat's mark, or another person's chat's, stays, and leaving it sends
+    /// no read (Capy 4860150258).
+    #[gpui_kit::test]
+    fn mark_all_as_read_keeps_the_marks_of_chats_it_leaves(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let archived = ChatSummary {
+            unread: true,
+            archived: true,
+            ..chat("old", None)
+        };
+        let theirs = ChatSummary {
+            unread: true,
+            read_only: true,
+            ..chat("theirs", None)
+        };
+        let listed = |unread: bool| ChatList {
+            mark_all_read: true,
+            archived_visible: true,
+            ..list(
+                vec![
+                    ChatSummary {
+                        unread,
+                        ..chat("a", None)
+                    },
+                    archived.clone(),
+                    theirs.clone(),
+                ],
+                vec![],
+            )
+        };
+        daemon.returns::<methods::ChatsList>(listed(true));
+        daemon.returns::<methods::ChatsMarkAllRead>(listed(false));
+        daemon.returns::<methods::ChatsMarkUnread>(listed(false));
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, _| {
+            for id in ["a", "old", "theirs"] {
+                s.note_marked_unread_here(id);
+            }
+        });
+
+        store.update(cx, |s, cx| s.mark_all_read(cx));
+        cx.run_until_parked();
+
+        store.read_with(cx, |s, _| {
+            assert!(!s.marked_unread_here.contains("a"));
+            assert!(s.marked_unread_here.contains("old"));
+            assert!(s.marked_unread_here.contains("theirs"));
+        });
+        store.update(cx, |s, cx| s.mark_left("old", cx));
+        cx.run_until_parked();
+        assert!(daemon.calls::<methods::ChatsMarkUnread>().is_empty());
+    }
+
+    /// Mark All as Read is offered only for an unread chat it reads: not an
+    /// archived one (read in under Archived or All Chats), nor another
+    /// person's (Greptile 4860223076).
+    #[gpui_kit::test]
+    fn mark_all_as_read_is_offered_only_for_chats_it_reads(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        let offered = |chats: Vec<ChatSummary>, archived_visible: bool, cx: &mut TestAppContext| {
+            daemon.returns::<methods::ChatsList>(ChatList {
+                mark_all_read: true,
+                archived_visible,
+                ..list(chats, vec![])
+            });
+            store.update(cx, |s, cx| s.refresh(cx));
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| s.offers_mark_all_read())
+        };
+        let unread = |id: &str| ChatSummary {
+            unread: true,
+            ..chat(id, None)
+        };
+        let archived = ChatSummary {
+            archived: true,
+            ..unread("old")
+        };
+        let theirs = ChatSummary {
+            read_only: true,
+            ..unread("theirs")
+        };
+        // Active Chats: the archived ones not read in.
+        assert!(!offered(vec![chat("a", None), theirs.clone()], false, cx));
+        assert!(offered(vec![unread("a")], false, cx));
+        // Archived or All Chats: read in.
+        assert!(!offered(vec![chat("a", None), archived.clone()], true, cx));
+        assert!(offered(vec![unread("a"), archived], true, cx));
     }
 
     /// A Mark All as Read answered after another account came into use
