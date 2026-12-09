@@ -4810,6 +4810,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         _handleImageAttachment(fromCamera: true),
                     onWebAttachment: _promptAttachWebpage,
                     onPastedAttachments: _handlePastedAttachments,
+                    nativePage: _nativePage,
                   );
                 },
               ),
@@ -5122,6 +5123,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       languageTag: Localizations.maybeLocaleOf(context)?.toLanguageTag(),
       pageColor: theme.surfaceBackground.toARGB32(),
       pageTextColor: theme.textPrimary.toARGB32(),
+      sendOnEnter: ref.watch(appSettingsProvider.select((s) => s.sendOnEnter)),
+      regenerates: !ref.watch(activeChatUsesTerminalAgentProvider),
     );
   }
 
@@ -5150,7 +5153,27 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if (mounted) openAppSettings(ref);
         },
         runMoreItem: link.runMoreItem,
+        applyDraft: (chatId, text) =>
+            link.composer?.applyDraft(chatId, text) ?? false,
+        openAttachments: () => link.composer?.openAttachments(),
+        startDictation: () => link.composer?.startDictation(),
+        keepReadingPosition: _keepNativeReadingPosition,
       );
+
+  /// The native page steps aside while the person reads [messageId]: the
+  /// transcript, built again as the page goes, opens there rather than at
+  /// the latest message.
+  void _keepNativeReadingPosition(String messageId, double offset) {
+    if (!mounted) return;
+    final anchor = ChatScrollAnchor(
+      messageId: messageId,
+      offsetWithinMessage: offset,
+    );
+    _bottomAnchorController.detachByUser();
+    _timelineScrollMode = _ChatTimelineScrollMode.freeScrolling;
+    _initialScrollAnchor = anchor;
+    if (_lastConversationId case final id?) _savedScrollAnchors[id] = anchor;
+  }
 
   void _toggleResponsiveDrawer(BuildContext context) {
     final layout = SidebarDrawerControllerScope.maybeOf(context);

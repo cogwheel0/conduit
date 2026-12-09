@@ -52,6 +52,10 @@ class NativeChatPageHandOffs {
     required this.newChat,
     required this.openSettings,
     required this.runMoreItem,
+    required this.applyDraft,
+    required this.openAttachments,
+    required this.startDictation,
+    required this.keepReadingPosition,
   });
 
   /// Opens the sidebar, as the top bar's button does.
@@ -69,6 +73,21 @@ class NativeChatPageHandOffs {
   /// Flutter's top bar would. A menu listed since (another chat's, or other
   /// items) runs nothing.
   final void Function(int index, int revision) runMoreItem;
+
+  /// Puts [text], typed on the native page for the chat [chatId] (null: a
+  /// new chat), into Flutter's composer, which keeps the draft; false when
+  /// the composer holds another chat's draft by now.
+  final bool Function(String? chatId, String text) applyDraft;
+
+  /// Opens the composer's attach menu, as its plus does.
+  final void Function() openAttachments;
+
+  /// Starts dictation, as the composer's microphone does.
+  final void Function() startDictation;
+
+  /// Opens Flutter's transcript at [messageId], whose top stands [offset]
+  /// points below the list's top, once it shows again.
+  final void Function(String messageId, double offset) keepReadingPosition;
 }
 
 /// The native chat page over the live Flutter view
@@ -98,7 +117,16 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   bool _visible = false;
   bool _onChatRoute = true;
   bool _aside = false;
+
+  /// What Flutter's chat page says the page shows; the draft is merged in
+  /// as it is sent ([_current]).
   PlatformNativeChatPageState? _state;
+
+  /// The draft both composers share: what Flutter's composer holds, for
+  /// the chat it holds it for, and the last of the page's own edits it took.
+  String _draft = '';
+  String? _draftChatId;
+  int _draftRevision = 0;
 
   /// What iOS has the page show: shown with it, or an update it answered.
   PlatformNativeChatPageState? _told;
@@ -111,6 +139,11 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   /// A More item to run once the page has gone: where it stood in which
   /// menu, and whose menu that was.
   ({int index, int revision, NativeChatPageHandOffs owner})? _pendingMore;
+
+  /// The composer's plus or microphone to press once the page has gone,
+  /// and whose composer that is.
+  ({void Function(NativeChatPageHandOffs) press, NativeChatPageHandOffs owner})?
+  _pendingComposer;
 
   /// Flutter's page said it was needed while the page was on its way: it
   /// steps aside once it is up.
@@ -149,11 +182,50 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   /// failed is sent again the next time the chat page builds.
   void show(PlatformNativeChatPageState state) {
     if (state == _state &&
-        (_phase != _Phase.showing || state == _told || state == _sending)) {
+        (_phase != _Phase.showing ||
+            _current == _told ||
+            _current == _sending)) {
       return;
     }
     _state = state;
     _scheduleSync();
+  }
+
+  /// What Flutter's composer holds now, for the chat [chatId] (null: a new
+  /// chat), changed by anything but the page: a chat's draft loaded, a
+  /// prefill, a dictation, its own send.
+  void composerDraft(String? chatId, String text) {
+    if (text == _draft && chatId == _draftChatId) return;
+    _draft = text;
+    _draftChatId = chatId;
+    _scheduleSync();
+  }
+
+  /// [_state] with the shared draft.
+  PlatformNativeChatPageState? get _current {
+    final state = _state;
+    if (state == null) return null;
+    return PlatformNativeChatPageState(
+      chatId: state.chatId,
+      title: state.title,
+      model: state.model,
+      showsModel: state.showsModel,
+      readOnly: state.readOnly,
+      temporary: state.temporary,
+      hermes: state.hermes,
+      answering: state.answering,
+      moreItems: state.moreItems,
+      moreRevision: state.moreRevision,
+      rightToLeft: state.rightToLeft,
+      languageTag: state.languageTag,
+      pageColor: state.pageColor,
+      pageTextColor: state.pageTextColor,
+      draft: _draft,
+      draftChatId: _draftChatId,
+      draftRevision: _draftRevision,
+      sendOnEnter: state.sendOnEnter,
+      regenerates: state.regenerates,
+    );
   }
 
   /// Flutter's chat page holds something only it can show: a prompt or an
@@ -221,7 +293,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   }
 
   void _sync() {
-    final state = _state;
+    final state = _current;
     switch (_phase) {
       case _Phase.idle:
         if (_wanted) unawaited(_present(state!));
@@ -311,6 +383,11 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     if (more != null && identical(handOffs, more.owner)) {
       more.owner.runMoreItem(more.index, more.revision);
     }
+    final composer = _pendingComposer;
+    _pendingComposer = null;
+    if (composer != null && identical(handOffs, composer.owner)) {
+      composer.press(composer.owner);
+    }
     // Gone by itself (its window went) while still wanted: ask again.
     _scheduleSync();
   }
@@ -327,6 +404,9 @@ class NativeChatPage implements NativeChatPageFlutterApi {
       return false;
     }
     try {
+      if (request.anchorMessageId case final messageId?) {
+        handOffs.keepReadingPosition(messageId, request.anchorOffset ?? 0);
+      }
       switch (request.kind) {
         case PlatformNativeChatPageHandOffKind.sidebar:
           handOffs.openSidebar();
@@ -363,12 +443,42 @@ class NativeChatPage implements NativeChatPageFlutterApi {
           }
         case PlatformNativeChatPageHandOffKind.stepAside:
           _stepAside();
+        case PlatformNativeChatPageHandOffKind.draft:
+          final text = request.text ?? '';
+          final applied = handOffs.applyDraft(request.chatId, text);
+          if (applied) {
+            _draft = text;
+            _draftChatId = request.chatId;
+          }
+          // Taken either way: the page shows what the composer holds once
+          // the composer has seen every edit it made.
+          _draftRevision = request.revision ?? _draftRevision;
+          _scheduleSync();
+          return applied;
+        case PlatformNativeChatPageHandOffKind.attach:
+          _pressAfterLeaving(handOffs, (owner) => owner.openAttachments());
+        case PlatformNativeChatPageHandOffKind.dictate:
+          _pressAfterLeaving(handOffs, (owner) => owner.startDictation());
       }
       return true;
     } on Object catch (error, stackTrace) {
       _logFailure('hand-off', error, stackTrace);
       return false;
     }
+  }
+
+  /// Steps aside, then presses the composer's [press]: what it opens is
+  /// drawn in Flutter's view, which the page would hide.
+  void _pressAfterLeaving(
+    NativeChatPageHandOffs owner,
+    void Function(NativeChatPageHandOffs) press,
+  ) {
+    if (_phase == _Phase.idle) {
+      press(owner);
+      return;
+    }
+    _pendingComposer = (press: press, owner: owner);
+    _stepAside();
   }
 
   void _logFailure(String event, Object error, StackTrace stackTrace) {

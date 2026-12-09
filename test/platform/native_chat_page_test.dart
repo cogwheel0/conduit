@@ -34,6 +34,10 @@ void main() {
     did = [];
   });
 
+  /// The chat Flutter's composer holds a draft for: an edit for another is
+  /// not taken.
+  String? composerChat = 'chat-ebb';
+
   NativeChatPageHandOffs handOffs({bool drags = true}) =>
       NativeChatPageHandOffs(
         openSidebar: () => did.add('sidebar'),
@@ -45,6 +49,15 @@ void main() {
         newChat: () => did.add('new chat'),
         openSettings: () => did.add('settings'),
         runMoreItem: (index, revision) => did.add('more $index of $revision'),
+        applyDraft: (chatId, text) {
+          if (chatId != composerChat) return false;
+          did.add('draft $text');
+          return true;
+        },
+        openAttachments: () => did.add('attach'),
+        startDictation: () => did.add('dictate'),
+        keepReadingPosition: (messageId, offset) =>
+            did.add('read at $messageId $offset'),
       );
 
   /// The page as Flutter's chat page has it once it has drawn: chosen,
@@ -357,6 +370,152 @@ void main() {
     });
   });
 
+  group('the shared draft', () {
+    test('what Flutter\'s composer holds is told to the page, and what is '
+        'typed on the page goes into the composer, with its edit counted', () {
+      fakeAsync((async) {
+        page.composerDraft('chat-ebb', 'Tide');
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        verify(
+          () => api.show(
+            _state(chatId: 'chat-ebb', draft: 'Tide', draftChatId: 'chat-ebb'),
+          ),
+        ).called(1);
+
+        bool? taken;
+        page
+            .handOff(
+              PlatformNativeChatPageHandOff(
+                kind: _Kind.draft,
+                chatId: 'chat-ebb',
+                text: 'Tide tables',
+                revision: 1,
+              ),
+            )
+            .then((value) => taken = value);
+        // The composer hears its own new text: nothing new to tell.
+        page.composerDraft('chat-ebb', 'Tide tables');
+        async.flushMicrotasks();
+        check(taken).equals(true);
+        check(did).deepEquals(['draft Tide tables']);
+        verify(
+          () => api.update(
+            _state(
+              chatId: 'chat-ebb',
+              draft: 'Tide tables',
+              draftChatId: 'chat-ebb',
+              draftRevision: 1,
+            ),
+          ),
+        ).called(1);
+
+        // Another chat opened: the composer holds that chat's draft.
+        page
+          ..show(_state(chatId: 'chat-flood'))
+          ..composerDraft('chat-flood', 'Flood notes');
+        async.flushMicrotasks();
+        verify(
+          () => api.update(
+            _state(
+              chatId: 'chat-flood',
+              draft: 'Flood notes',
+              draftChatId: 'chat-flood',
+              draftRevision: 1,
+            ),
+          ),
+        ).called(1);
+      });
+    });
+
+    test('an edit made for a chat the composer no longer holds is not '
+        'taken, and still counts, so the page shows the composer\'s draft', () {
+      fakeAsync((async) {
+        composerChat = 'chat-flood';
+        page.composerDraft('chat-flood', 'Flood notes');
+        shownOn(page, _state(chatId: 'chat-flood'));
+        async.flushMicrotasks();
+
+        bool? taken;
+        page
+            .handOff(
+              PlatformNativeChatPageHandOff(
+                kind: _Kind.draft,
+                chatId: 'chat-ebb',
+                text: 'Late words',
+                revision: 4,
+              ),
+            )
+            .then((value) => taken = value);
+        async.flushMicrotasks();
+
+        check(taken).equals(false);
+        check(did).isEmpty();
+        verify(
+          () => api.update(
+            _state(
+              chatId: 'chat-flood',
+              draft: 'Flood notes',
+              draftChatId: 'chat-flood',
+              draftRevision: 4,
+            ),
+          ),
+        ).called(1);
+      });
+    });
+
+    test('the page\'s plus and microphone step aside, then press the '
+        'composer\'s own once the page has gone', () {
+      fakeAsync((async) {
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+
+        page.handOff(PlatformNativeChatPageHandOff(kind: _Kind.attach));
+        async.flushMicrotasks();
+        verify(() => api.dismiss(true)).called(1);
+        check(did).isEmpty();
+        page.gone();
+        check(did).deepEquals(['attach']);
+
+        did.clear();
+        page.show(_state(chatId: 'chat-ebb'));
+        page.handOff(PlatformNativeChatPageHandOff(kind: _Kind.dictate));
+        async.flushMicrotasks();
+        check(
+          because: 'the page is away already: pressed at once',
+          did,
+        ).deepEquals(['dictate']);
+      });
+    });
+
+    test('a step aside carries where the person was reading to Flutter\'s '
+        'page; one at the end carries nothing', () {
+      fakeAsync((async) {
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+
+        page.handOff(
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.stepAside,
+            anchorMessageId: 'msg-reef',
+            anchorOffset: -40,
+          ),
+        );
+        async.flushMicrotasks();
+        check(did).deepEquals(['read at msg-reef -40.0']);
+        verify(() => api.dismiss(true)).called(1);
+
+        page.gone();
+        did.clear();
+        page
+          ..handOff(PlatformNativeChatPageHandOff(kind: _Kind.stepAside))
+          ..show(_state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        check(did).isEmpty();
+      });
+    });
+  });
+
   group('hand-offs', () {
     test('a drag the drawer cannot follow is refused, and so is anything '
         'with no chat page to answer', () async {
@@ -508,6 +667,9 @@ PlatformNativeChatPageState _state({
   String? chatId,
   String? title,
   int moreRevision = 0,
+  String draft = '',
+  String? draftChatId,
+  int draftRevision = 0,
 }) => PlatformNativeChatPageState(
   chatId: chatId,
   title: title,
@@ -529,4 +691,9 @@ PlatformNativeChatPageState _state({
   rightToLeft: false,
   pageColor: 0xFFFFFFFF,
   pageTextColor: 0xFF000000,
+  draft: draft,
+  draftChatId: draftChatId,
+  draftRevision: draftRevision,
+  sendOnEnter: false,
+  regenerates: true,
 );

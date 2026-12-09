@@ -65,6 +65,10 @@ class ComposerDraftBinding {
     });
   }
 
+  /// The chat and account the input is bound to now; null before the first
+  /// bind.
+  ComposerDraftContext? get context => _context;
+
   bool _current(ComposerDraftContext context, int version) =>
       !_disposed && version == _version && context == _requested;
 

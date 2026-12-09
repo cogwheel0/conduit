@@ -37,6 +37,10 @@ void main() {
         rightToLeft: false,
         pageColor: 0,
         pageTextColor: 0,
+        draft: '',
+        draftRevision: 0,
+        sendOnEnter: false,
+        regenerates: false,
       ),
     ),
   );
@@ -64,6 +68,10 @@ void main() {
       newChat: () {},
       openSettings: () {},
       runMoreItem: link.runMoreItem,
+      applyDraft: (_, _) => false,
+      openAttachments: () {},
+      startDictation: () {},
+      keepReadingPosition: (_, _) {},
     ),
   );
 
@@ -87,6 +95,8 @@ void main() {
     languageTag: 'en',
     pageColor: 0xFFFFFFFF,
     pageTextColor: 0xFF000000,
+    sendOnEnter: false,
+    regenerates: true,
   );
 
   PlatformNativeChatPageState told() =>
