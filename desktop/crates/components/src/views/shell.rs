@@ -25,6 +25,7 @@ pub struct MainWindowFrame {
     sidebar: Option<AnyElement>,
     /// How much of the sidebar shows (0…1) while it slides in or out.
     sidebar_reveal: f32,
+    sidebar_width: Option<f32>,
     content: AnyElement,
     overlays: Vec<AnyElement>,
 }
@@ -34,6 +35,7 @@ impl MainWindowFrame {
         Self {
             sidebar: None,
             sidebar_reveal: 1.,
+            sidebar_width: None,
             content: content.into_any_element(),
             overlays: vec![],
         }
@@ -46,6 +48,11 @@ impl MainWindowFrame {
     /// leading edge, and the content beside it reflows into the room.
     pub fn sidebar_reveal(mut self, reveal: f32) -> Self {
         self.sidebar_reveal = reveal.clamp(0., 1.);
+        self
+    }
+    /// The sidebar's width (none: the theme's): the width its edge kept.
+    pub fn sidebar_width(mut self, width: f32) -> Self {
+        self.sidebar_width = Some(width);
         self
     }
     pub fn overlay(mut self, overlay: impl IntoElement) -> Self {
@@ -62,7 +69,7 @@ impl RenderOnce for MainWindowFrame {
         let st = cx.strings().clone();
         let r = t.roles;
         let has_sidebar = self.sidebar.is_some();
-        let width = t.metrics.sidebar_width;
+        let width = self.sidebar_width.unwrap_or(t.metrics.sidebar_width);
         let shown = width * self.sidebar_reveal;
         let sidebar = self.sidebar.map(|sidebar| {
             if self.sidebar_reveal >= 1. {

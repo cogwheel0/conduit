@@ -484,7 +484,7 @@ impl Render for AreaPane {
         let sidebar_visible = self.layout.read(cx).state.sidebar_visible;
         let reveal = SidebarReveal::of(sidebar_visible, cx);
         let shown = ((0.3 - reveal) / 0.25).clamp(0., 1.);
-        let covered = t.metrics.sidebar_width * reveal;
+        let covered = crate::views::main_window::SidebarWidth::of(cx) * reveal;
         let inset = if reveal < 1. {
             (leading_room(cx) + 8. - covered).max(10.)
         } else {
