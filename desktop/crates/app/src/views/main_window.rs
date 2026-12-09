@@ -3595,4 +3595,33 @@ mod chat_menu_tests {
             "the window's command went past its handlers"
         );
     }
+
+    /// New Chat from another user's (read-only) chat, with the sidebar's
+    /// search field focused: the command asks for the message box, and gets
+    /// the new chat's, not the read-only chat's it left.
+    #[gpui_kit::test]
+    fn new_chat_from_a_read_only_chat_puts_the_keyboard_in_the_new_message_box(
+        cx: &mut TestAppContext,
+    ) {
+        let daemon = chats();
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        stores.navigation.update(vcx, |n, cx| n.open("chat-e", cx));
+        redraw(vcx);
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| s.focus_search(window, cx));
+        vcx.run_until_parked();
+        send(&NewChat, Sent::Row, &view, vcx);
+        redraw(vcx);
+        assert_eq!(selection(&stores, vcx), Selection::New { temporary: false });
+        assert!(
+            composer_focused(&view, vcx),
+            "New Chat left the keyboard where it was"
+        );
+        let pane = view.read_with(vcx, |v, _| v.chat_pane.clone());
+        vcx.simulate_input("q");
+        assert!(
+            composer_text(&pane, vcx).ends_with('q'),
+            "the typed key went elsewhere"
+        );
+    }
 }

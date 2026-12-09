@@ -170,6 +170,11 @@ pub struct ChatPane {
     /// Where the keyboard goes when the message box gives way while it has
     /// it: the main window's own focus ([`Self::set_home`]), else the dock.
     home: Option<gpui_kit::FocusHandle>,
+    /// A command asked for the message box (New Chat, New Chat in Folder,
+    /// Focus Message Field…) while the navigation showed this selection:
+    /// honoured at the next draw, for the chat the pane has followed to by
+    /// then, if it is still the one shown and its message box is drawn.
+    keyboard_asked: Option<Selection>,
     /// The toolbar's title as last drawn (with its chat), and the one it
     /// is crossfading from (a chat named after its first answer).
     title_shown: Option<(String, String)>,
@@ -636,6 +641,7 @@ impl ChatPane {
             find_open: false,
             dock_focus: cx.focus_handle(),
             home: None,
+            keyboard_asked: None,
             title_shown: None,
             title_change: None,
             queue_edit: None,
@@ -3078,6 +3084,10 @@ impl ChatPane {
         if self.composer_drawn(cx) {
             self.composer.update(cx, |c, cx| c.focus_input(window, cx));
         }
+        // The pane may not have followed the selection yet (New Chat from
+        // a read-only chat): asked again once it has.
+        self.keyboard_asked = Some(self.stores.navigation.read(cx).selection().clone());
+        cx.notify();
     }
 
     /// What is handed to the new chat just selected (a share's words and
@@ -4721,6 +4731,13 @@ impl Render for ChatPane {
         if place != ComposerPlace::Composer && self.composer.read(cx).has_keyboard(window, cx) {
             let home = self.home.clone().unwrap_or_else(|| self.dock_focus.clone());
             window.focus(&home, cx);
+        }
+        if let Some(asked) = self.keyboard_asked.take()
+            && place == ComposerPlace::Composer
+            && *self.stores.navigation.read(cx).selection() == asked
+            && !self.composer.read(cx).has_keyboard(window, cx)
+        {
+            self.composer.update(cx, |c, cx| c.focus_input(window, cx));
         }
         let mut call_strip = (place == ComposerPlace::CallStrip)
             .then(|| crate::views::chat::call::strip(&self.stores.call, cx));
