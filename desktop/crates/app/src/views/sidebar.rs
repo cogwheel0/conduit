@@ -92,11 +92,11 @@ use super::sidebar_keys::{
     navigate_all, pick, row_of_selection, selection_row,
 };
 use super::sidebar_model::{
-    AreaHint, AreaLists, AreaRow, ChatParts, DateBucket, HermesGroup, Hint, History, ListGroup,
-    Section, SidebarItem, TerminalRow, TopRow, area_rows, beside_new_folder, build_sidebar,
-    collapse, compose, flatten, folder_path_to, folder_rows, hermes_dated, histories,
-    history_areas, list_areas, list_now, model_rows, parse_snippet, section_of, shown_history,
-    terminal_row, top_rows, with_new_folder, workspace_target,
+    AreaHint, AreaLists, AreaRow, ChatParts, ChatsShown, DateBucket, HermesGroup, Hint, History,
+    ListGroup, Section, SidebarItem, TerminalRow, TopRow, area_rows, beside_new_folder,
+    build_sidebar, collapse, compose, flatten, folder_path_to, folder_rows, hermes_dated,
+    histories, history_areas, list_areas, list_now, model_rows, parse_snippet, section_of,
+    shown_history, terminal_row, top_rows, with_new_folder, workspace_target,
 };
 use crate::actions::{DeleteChat, FocusComposer, NewChat, OpenSettings, ToggleSidebar};
 
@@ -108,6 +108,39 @@ pub enum HermesFilter {
     /// Scheduled agents' runs among the conversations (the app's setting,
     /// as Settings › Hermes Agent and the phone have it).
     ScheduledRuns,
+}
+
+/// A choice of the Chats heading's menu: which chats the account's Chats
+/// section shows.
+#[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
+#[action(namespace = conduit_sidebar, no_json)]
+pub struct ShowChats {
+    pub shown: ChatsShown,
+}
+
+/// Mark All as Read, from the Chats heading's menu.
+#[derive(Clone, Debug, PartialEq, Default, gpui_kit::Action)]
+#[action(namespace = conduit_sidebar, no_json)]
+pub struct MarkAllChatsRead;
+
+/// Select Chats…, from the Chats heading's menu.
+#[derive(Clone, Debug, PartialEq, Default, gpui_kit::Action)]
+#[action(namespace = conduit_sidebar, no_json)]
+pub struct SelectChats;
+
+/// Mark All as Read, first in Hermes's filter menu.
+#[derive(Clone, Debug, PartialEq, Default, gpui_kit::Action)]
+#[action(namespace = conduit_sidebar, no_json)]
+pub struct MarkAllHermesRead;
+
+/// An item of the Chats heading's menu, in its order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatsMenuItem {
+    /// A choice of which chats show, ticked while in force.
+    Shown(ChatsShown, bool),
+    Separator,
+    MarkAllRead,
+    SelectChats,
 }
 
 /// A Hermes filter menu item: `filter` on or off.
@@ -718,6 +751,10 @@ pub struct SidebarView {
     anchor: Option<String>,
     /// A chat to scroll to once the rows hold it.
     pending_reveal: Option<String>,
+    /// The archived chats' window last asked of the daemon for the account
+    /// whose sections these are, until the list shows it: the Chats
+    /// section's filter follows it ([`Self::follow_chats_shown`]).
+    archived_asked: Option<(String, bool)>,
     /// A folder just made, to scroll to once the rows hold it.
     pending_reveal_folder: Option<String>,
     /// The new-folder row, to scroll to once the rows hold it.
@@ -965,6 +1002,7 @@ impl SidebarView {
             checkboxes: false,
             anchor: None,
             pending_reveal: None,
+            archived_asked: None,
             pending_reveal_folder: None,
             pending_new_folder: false,
             list_focus,
@@ -1120,6 +1158,139 @@ impl SidebarView {
         cx.notify();
     }
 
+    /// Which chats the account's Chats section shows (its heading's menu).
+    pub fn chats_shown(&self, cx: &App) -> ChatsShown {
+        self.stores.sections.read(cx).chats_shown()
+    }
+
+    /// Shows `shown` in the account's Chats section, kept for the account.
+    pub fn set_chats_shown(&mut self, shown: ChatsShown, cx: &mut Context<Self>) {
+        self.stores
+            .sections
+            .update(cx, |s, cx| s.set_chats_shown(shown, cx));
+        self.follow_chats_shown(cx);
+        cx.notify();
+    }
+
+    /// Has the daemon read the archived chats in, or leave them out, as
+    /// the Chats section's filter needs: once per account and choice until
+    /// the list shows it (a refused one says so, with Try Again).
+    fn follow_chats_shown(&mut self, cx: &mut Context<Self>) {
+        let sections = self.stores.sections.read(cx);
+        let (scope, want) = (
+            sections.scope().to_string(),
+            sections.chats_shown().archived(),
+        );
+        let Some(visible) = self
+            .stores
+            .chat_list
+            .read(cx)
+            .list
+            .as_ref()
+            .map(|l| l.archived_visible)
+        else {
+            return;
+        };
+        if visible == want {
+            self.archived_asked = None;
+            return;
+        }
+        let asked = Some((scope, want));
+        if self.archived_asked == asked {
+            return;
+        }
+        self.archived_asked = asked;
+        let task = self
+            .stores
+            .chat_list
+            .update(cx, |c, cx| c.set_archived_visible(want, cx));
+        task.detach();
+    }
+
+    /// The Chats heading's menu, in its order: which chats show; Mark All
+    /// as Read while the account can and something is unread; Select
+    /// Chats….
+    pub fn chats_menu_items(&self, cx: &App) -> Vec<ChatsMenuItem> {
+        let shown = self.chats_shown(cx);
+        let mut items: Vec<ChatsMenuItem> = ChatsShown::ALL
+            .into_iter()
+            .map(|c| ChatsMenuItem::Shown(c, c == shown))
+            .collect();
+        items.push(ChatsMenuItem::Separator);
+        if self.stores.chat_list.read(cx).offers_mark_all_read() {
+            items.push(ChatsMenuItem::MarkAllRead);
+        }
+        items.push(ChatsMenuItem::SelectChats);
+        items
+    }
+
+    /// The Chats heading's menu, at `position`.
+    fn chats_menu(&self, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
+        let l = cx.l10n().clone();
+        let mut menu = NativeMenu::new();
+        for item in self.chats_menu_items(cx) {
+            menu = match item {
+                ChatsMenuItem::Shown(shown, on) => {
+                    let label = match shown {
+                        ChatsShown::Active => l.desktop_chats_show_active(),
+                        ChatsShown::Archived => l.desktop_chats_show_archived(),
+                        ChatsShown::All => l.desktop_chats_show_all(),
+                    };
+                    menu.menu_with_check(label, on, Box::new(ShowChats { shown }))
+                }
+                ChatsMenuItem::Separator => menu.separator(),
+                ChatsMenuItem::MarkAllRead => {
+                    menu.menu(l.desktop_mark_all_read(), Box::new(MarkAllChatsRead))
+                }
+                ChatsMenuItem::SelectChats => {
+                    menu.menu(l.desktop_select_chats(), Box::new(SelectChats))
+                }
+            };
+        }
+        menu.show(position, window, cx);
+    }
+
+    /// Mark All as Read: every chat of the account read.
+    pub fn mark_all_chats_read(&mut self, cx: &mut Context<Self>) {
+        self.stores
+            .chat_list
+            .update(cx, |c, cx| c.mark_all_read(cx))
+            .detach();
+    }
+
+    /// Select Chats… from the Chats heading: what Chat › Select Chats…
+    /// does, the open chat chosen when it has a row; with none open, the
+    /// checkboxes with nothing chosen.
+    pub fn select_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self
+            .stores
+            .navigation
+            .read(cx)
+            .selected_chat()
+            .map(str::to_string)
+        {
+            Some(id) => self.run(&id, ChatCommand::Select, window, cx),
+            None => {
+                self.show_history(History::Chats, cx);
+                self.selecting = Some(BTreeSet::new());
+                self.checkboxes = true;
+                cx.notify();
+            }
+        }
+    }
+
+    /// Whether Hermes's filter menu offers Mark All as Read: a listed
+    /// session has news (only a gateway that keeps read state says so).
+    pub fn hermes_offers_mark_all_read(&self, cx: &App) -> bool {
+        let archived_shown = self.hermes_archived(cx);
+        self.stores.areas.read(cx).hermes.iter().any(|h| {
+            h.sessions
+                .iter()
+                .chain(h.archived.iter().filter(|_| archived_shown))
+                .any(|s| s.unread == Some(true))
+        })
+    }
+
     /// The sections' store follows the account in use.
     fn sync_scope(&mut self, cx: &mut Context<Self>) {
         let scope = sections_scope(&self.stores, cx);
@@ -1129,6 +1300,7 @@ impl SidebarView {
     }
 
     fn rebuild_if_needed(&mut self, cx: &mut Context<Self>) {
+        self.follow_chats_shown(cx);
         let t = cx.conduit().clone();
         let has_account = self.has_server(cx);
         let shown = self.shown_history(cx);
@@ -1159,7 +1331,8 @@ impl SidebarView {
             return;
         }
         let sections = self.stores.sections.read(cx);
-        let (mut folders, chats) = build_rows(store, has_account, shown, &now);
+        let (mut folders, chats) =
+            build_rows(store, has_account, shown, sections.chats_shown(), &now);
         let mut chats = collapse(chats, |s| sections.is_collapsed(&s.key()));
         // A folder being made shows where it will go (its parent is open).
         if let Some(parent) = &new_folder
@@ -1721,6 +1894,7 @@ impl SidebarView {
             self.stores.chat_list.read(cx),
             self.has_server(cx),
             self.shown_history(cx),
+            self.stores.sections.read(cx).chats_shown(),
             &Local::now(),
         );
         if let Some(section) = section_of(&chats, chat_id) {
@@ -1983,29 +2157,6 @@ impl SidebarView {
                 }))
                 .into_any_element()
             }
-            SidebarItem::Archived { count, visible } => {
-                let visible = *visible;
-                footer_button(
-                    "archived",
-                    l.archived(),
-                    Some(visible),
-                    Some(count.to_string()),
-                    self.is_selection(&KeyRow::Archived),
-                    self.list_focused,
-                    t,
-                )
-                .when(self.areas_shown, |d| {
-                    d.pl(px(ROW_CONTENT_INSET + ROW_STATUS_GUTTER))
-                })
-                .aria_description(SharedString::from(l.desktop_chat_count(*count)))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.stores
-                        .chat_list
-                        .update(cx, |c, cx| c.set_archived_visible(!visible, cx))
-                        .detach();
-                }))
-                .into_any_element()
-            }
             SidebarItem::Hint(hint) => div()
                 .id(ElementId::Name(format!("hint-{hint:?}").into()))
                 .role(Role::Status)
@@ -2065,13 +2216,39 @@ impl SidebarView {
                         window.dispatch_action(Box::new(crate::views::channels::NewChannel), cx);
                     }))
             });
+        // Chats carries its menu ("…", and a right-click on the heading):
+        // which chats show, Mark All as Read, Select Chats…, as Open
+        // WebUI's chat list heading does.
+        let chats = area == Area::Chats;
+        let more = chats.then(|| {
+            let this = cx.entity().downgrade();
+            IconButton::new("chats-menu", IconName::Ellipsis, l.more())
+                .size(20., 13.)
+                .on_click(Rc::new(move |e: &ClickEvent, window, cx| {
+                    // The heading under it would close the section.
+                    cx.stop_propagation();
+                    let position = e.position();
+                    this.update(cx, |s, cx| s.chats_menu(position, window, cx))
+                        .ok();
+                }))
+        });
         area_header(area.id(), &label, expanded, self.row_state(&row, ""), t)
             .children(add)
+            .children(more)
             .when(self.is_cursor(&row), |d| d.aria_active_descendant())
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.cursor = Some(KeyRow::Area(area));
                 this.toggle_area(area, cx);
             }))
+            .when(chats, |d| {
+                d.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.chats_menu(ev.position, window, cx);
+                    }),
+                )
+            })
             .into_any_element()
     }
 
@@ -2944,6 +3121,11 @@ impl SidebarView {
     fn hermes_filter_menu(&self, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
         let l = cx.l10n().clone();
         let mut menu = NativeMenu::new();
+        if self.hermes_offers_mark_all_read(cx) {
+            menu = menu
+                .menu(l.desktop_mark_all_read(), Box::new(MarkAllHermesRead))
+                .separator();
+        }
         for (filter, on) in self.hermes_filters(cx) {
             let label = match filter {
                 HermesFilter::Archived => l.desktop_hermes_show_archived(),
@@ -3006,6 +3188,7 @@ impl SidebarView {
         let l = cx.l10n();
         let label: SharedString = match section {
             Section::Pinned | Section::HermesPinned => l.pinned(),
+            Section::Archived => l.archived(),
             Section::Date(DateBucket::Today) | Section::HermesDate(DateBucket::Today) => l.today(),
             Section::Date(DateBucket::Yesterday) | Section::HermesDate(DateBucket::Yesterday) => {
                 l.yesterday()
@@ -4004,19 +4187,6 @@ impl SidebarView {
                 self.stores
                     .chat_list
                     .update(cx, |c, cx| c.load_more_archived(cx));
-            }
-            Some(KeyRow::Archived) => {
-                let visible = self
-                    .stores
-                    .chat_list
-                    .read(cx)
-                    .list
-                    .as_ref()
-                    .is_some_and(|l| l.archived_visible);
-                self.stores
-                    .chat_list
-                    .update(cx, |c, cx| c.set_archived_visible(!visible, cx))
-                    .detach();
             }
             Some(KeyRow::Area(area)) => self.toggle_area(area, cx),
             Some(KeyRow::Group(group)) => self.toggle_group(group, cx),
@@ -5727,6 +5897,7 @@ fn hint_text(hint: Hint, l: &L10n) -> String {
         Hint::SearchIncomplete => l.desktop_search_incomplete(),
         Hint::HermesSearchFailed => l.desktop_hermes_sessions_failed(),
         Hint::Failed => l.desktop_action_failed(),
+        Hint::NoArchived => l.archived_chats_empty(),
     }
 }
 
@@ -5915,6 +6086,7 @@ fn build_rows(
     store: &ChatListStore,
     has_account: bool,
     shown: Option<History>,
+    chats_shown: ChatsShown,
     now: &DateTime<Local>,
 ) -> (Vec<SidebarItem>, Vec<SidebarItem>) {
     if store.is_searching() {
@@ -5998,7 +6170,7 @@ fn build_rows(
     };
     let sections = build_sidebar(&list, now);
     let folders = folder_rows(&sections, &store.expanded());
-    let chats = flatten(&sections, &list);
+    let chats = flatten(&sections, &list, chats_shown);
     if chats.is_empty() && folders.is_empty() {
         // "No conversations yet" is only true once a sync has finished, or
         // when there is no server to sync with (direct or Hermes only).
@@ -6717,18 +6889,8 @@ mod selection_tests {
                 "{:?}",
                 s.rows
             );
-            assert!(
-                !s.rows.iter().any(|r| *r == empty
-                    || matches!(
-                        r,
-                        SidebarItem::AreaHeader {
-                            area: Area::Chats,
-                            ..
-                        }
-                    )),
-                "{:?}",
-                s.rows
-            );
+            // The Chats heading stays, for its menu, with nothing under it.
+            assert!(!s.rows.contains(&empty), "{:?}", s.rows);
         });
     }
 
@@ -7317,6 +7479,137 @@ mod selection_tests {
         })
     }
 
+    /// The Chats heading's menu: which chats show (Active, ticked, at
+    /// first), Mark All as Read while the account can and a row is unread,
+    /// Select Chats…. Each choice changes the rows and has the daemon read
+    /// the archived chats in or leave them out, once, and is kept for the
+    /// account; Mark All as Read asks once and takes the switcher's dot
+    /// with it.
+    #[gpui_kit::test]
+    fn the_chats_menu_filters_the_list_and_marks_all_read(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        use serde_json::json;
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        let now = Local::now().timestamp_millis();
+        let listed = |archived: bool, unread: bool| -> conduit_protocol::ChatList {
+            let mut chats = vec![json!({"id": "c0", "title": "Chat 0", "updatedAtMs": now,
+                                        "unread": unread})];
+            if archived {
+                chats.push(
+                    json!({"id": "old", "title": "Old notes", "updatedAtMs": now - 9,
+                                  "archived": true}),
+                );
+            }
+            serde_json::from_value(json!({"chats": chats, "archivedCount": 1,
+                                          "archivedVisible": archived, "markAllRead": true}))
+            .unwrap()
+        };
+        daemon.returns::<methods::ChatsList>(listed(false, true));
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        let ids = |vcx: &mut VisualTestContext| -> Vec<String> {
+            drawn(&view, vcx);
+            view.read_with(vcx, |s, _| {
+                s.rows
+                    .iter()
+                    .filter_map(|r| r.chat_id().map(String::from))
+                    .collect()
+            })
+        };
+        let items =
+            |vcx: &mut VisualTestContext| view.read_with(vcx, |s, cx| s.chats_menu_items(cx));
+        let shown_ticked = |shown: ChatsShown| -> Vec<ChatsMenuItem> {
+            ChatsShown::ALL
+                .into_iter()
+                .map(|c| ChatsMenuItem::Shown(c, c == shown))
+                .collect()
+        };
+        use ChatsMenuItem::{MarkAllRead, SelectChats, Separator};
+        assert_eq!(
+            items(vcx),
+            [
+                shown_ticked(ChatsShown::Active),
+                vec![Separator, MarkAllRead, SelectChats]
+            ]
+            .concat()
+        );
+        assert_eq!(ids(vcx), ["c0"]);
+
+        daemon.returns::<methods::ChatsSetArchivedVisible>(listed(true, true));
+        view.update(vcx, |s, cx| s.set_chats_shown(ChatsShown::Archived, cx));
+        vcx.run_until_parked();
+        assert_eq!(ids(vcx), ["old"]);
+        assert_eq!(items(vcx)[..3], shown_ticked(ChatsShown::Archived)[..]);
+        view.update(vcx, |s, cx| s.set_chats_shown(ChatsShown::All, cx));
+        assert_eq!(ids(vcx), ["c0", "old"]);
+        assert_eq!(
+            daemon.calls::<methods::ChatsSetArchivedVisible>(),
+            vec![json!({"visible": true})],
+            "read in once, for Archived and All alike"
+        );
+        stores
+            .sections
+            .read_with(vcx, |s, _| assert_eq!(s.chats_shown(), ChatsShown::All));
+        daemon.returns::<methods::ChatsSetArchivedVisible>(listed(false, true));
+        view.update(vcx, |s, cx| s.set_chats_shown(ChatsShown::Active, cx));
+        assert_eq!(ids(vcx), ["c0"]);
+        assert_eq!(
+            daemon.calls::<methods::ChatsSetArchivedVisible>().last(),
+            Some(&json!({"visible": false}))
+        );
+
+        // From Hermes's side, the account's unread chat dots its name.
+        view.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
+        let dot = |vcx: &mut VisualTestContext| {
+            view.read_with(vcx, |s, cx| s.history_dot(History::Chats, cx))
+        };
+        assert_eq!(dot(vcx).as_deref(), Some("Unread"));
+        daemon.returns::<methods::ChatsMarkAllRead>(listed(false, false));
+        view.update(vcx, |s, cx| s.mark_all_chats_read(cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChatsMarkAllRead>().len(), 1);
+        assert_eq!(dot(vcx), None);
+        assert!(!items(vcx).contains(&MarkAllRead), "nothing unread");
+    }
+
+    /// Hermes's filter menu leads with Mark All as Read while a listed
+    /// session has news; it asks the daemon once, and the sessions it
+    /// answers with are the list's.
+    #[gpui_kit::test]
+    fn hermes_mark_all_as_read_is_offered_for_news_and_asks_once(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        use serde_json::json;
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        let sessions = |unread: Option<bool>| -> conduit_protocol::HermesSessions {
+            serde_json::from_value(json!({"sessions": [
+                {"id": "s1", "chatId": "local:hermes_s1", "title": "Ferry times",
+                 "unread": unread},
+            ]}))
+            .unwrap()
+        };
+        let offered = |vcx: &mut VisualTestContext| {
+            view.read_with(vcx, |s, cx| s.hermes_offers_mark_all_read(cx))
+        };
+        for (unread, want) in [(None, false), (Some(false), false), (Some(true), true)] {
+            stores
+                .areas
+                .update(vcx, |a, cx| a.adopt_hermes(sessions(unread), cx));
+            assert_eq!(offered(vcx), want, "{unread:?}");
+        }
+        daemon.returns::<methods::HermesSessionsMarkAllRead>(
+            serde_json::from_value(json!({"sessions": sessions(Some(false))})).unwrap(),
+        );
+        vcx.update(|_, cx| crate::views::hermes_sessions::mark_all_read(&stores, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::HermesSessionsMarkAllRead>().len(),
+            1
+        );
+        assert!(!offered(vcx));
+    }
+
     /// With Hermes beside the account the list shows one history: the
     /// account's (no Hermes heading after the chats), and opening a Hermes
     /// session from elsewhere shows Hermes's, bare, its row in it.
@@ -7396,7 +7689,7 @@ mod selection_tests {
         };
         let shown = |h: History, vcx: &mut VisualTestContext| -> Vec<String> {
             stores.chat_list.read_with(vcx, |c, _| {
-                build_rows(c, true, Some(h), &Local::now()).1[1..]
+                build_rows(c, true, Some(h), ChatsShown::Active, &Local::now()).1[1..]
                     .iter()
                     .map(|r| match r {
                         SidebarItem::SearchHit(hit) => hit.chat_id.clone(),
@@ -9207,7 +9500,9 @@ mod selection_tests {
             ],
             complete: true,
         });
-        let hint = |store: &ChatListStore| build_rows(store, true, None, &now).1[1..].to_vec();
+        let hint = |store: &ChatListStore| {
+            build_rows(store, true, None, ChatsShown::Active, &now).1[1..].to_vec()
+        };
         // The Hermes sessions could not be searched: not "nothing matched".
         store.set_query_for_test("bread", "bread");
         let found = store.results.clone();
@@ -9233,7 +9528,7 @@ mod selection_tests {
         store.set_query_for_test("", "");
         store.load_error = Some(conduit_daemon::protocol::error("rpc.timeout", "slow"));
         assert_eq!(
-            build_rows(&store, true, None, &now),
+            build_rows(&store, true, None, ChatsShown::Active, &now),
             (vec![], vec![SidebarItem::Hint(Hint::Failed)])
         );
     }

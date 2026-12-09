@@ -27,6 +27,7 @@ use conduit_protocol::{
 };
 
 use crate::stores::navigation::{Area, AreaItem, Selection, WorkspaceSection};
+pub use crate::stores::sections::ChatsShown;
 
 /// The date section a chat sits under, as the phone groups its chats (and
 /// Notes its notes): Today, Yesterday, Previous 7 Days, Previous 30 Days,
@@ -278,6 +279,8 @@ pub enum Section {
     Date(DateBucket),
     /// Search hits, replacing the list while a query is typed.
     Results,
+    /// The archived chats, after the active ones (Show All Chats).
+    Archived,
     /// Hermes's pinned sessions, atop its list.
     HermesPinned,
     /// A date section of Hermes's conversations, as the chats' are dated.
@@ -303,6 +306,7 @@ impl Section {
             Self::Pinned => "chats.pinned".into(),
             Self::Date(bucket) => format!("chats.date.{}", date_key(*bucket)),
             Self::Results => "chats.results".into(),
+            Self::Archived => "chats.archived".into(),
             Self::HermesPinned => "hermes.pinned".into(),
             Self::HermesDate(bucket) => format!("hermes.date.{}", date_key(*bucket)),
         }
@@ -365,6 +369,8 @@ pub enum Hint {
     SearchIncomplete,
     /// The Hermes sessions could not be searched.
     HermesSearchFailed,
+    /// Show Archived Chats, with none archived.
+    NoArchived,
     /// The list or the search could not be had.
     Failed,
 }
@@ -855,13 +861,8 @@ pub enum SidebarItem {
         depth: usize,
     },
     LoadMore,
-    /// The next page of archived chats, under the open Archived section.
+    /// The next page of archived chats, while they show.
     LoadMoreArchived,
-    /// The Archived toggle, with how many there are.
-    Archived {
-        count: i64,
-        visible: bool,
-    },
     SearchHit(ChatSearchHit),
     Hint(Hint),
     /// A folder being made: its name field, in `parent` (`None`: the top
@@ -1266,11 +1267,10 @@ enum Part {
 /// The sidebar's rows: the sections in Open WebUI's order (Models, Notes,
 /// Channels, Folders, Chats), then Hermes; with more than one, each under
 /// its heading, a closed one's rows left out (as Finder's sidebar closes
-/// a section); with one, its rows alone, as the list was before sections
-/// (a Direct setup has Chats only, Hermes alone its sessions). A section
-/// with nothing to list (no pinned model, no folder) is left out; Chats
-/// too, when it holds nothing and there are folders. `collapsed` answers
-/// by key.
+/// a section); with one, its rows alone (Hermes alone its sessions),
+/// except Chats, whose heading carries its menu. A section with nothing to
+/// list (no pinned model, no folder) is left out. `collapsed` answers by
+/// key.
 pub fn compose(
     areas: &[Area],
     parts: ChatParts,
@@ -1296,7 +1296,9 @@ pub fn compose(
     if with_chats && !folders.is_empty() {
         order.push(Part::Group(ListGroup::Folders));
     }
-    if with_chats && (!chats.is_empty() || folders.is_empty()) {
+    // Always, under its heading: the heading carries the menu that shows
+    // the archived chats, which an empty active list would otherwise hide.
+    if with_chats {
         order.push(Part::Area(Area::Chats));
     }
     if has(Area::Hermes) {
@@ -1311,7 +1313,7 @@ pub fn compose(
     };
     match order.as_slice() {
         [] => chats.take().unwrap_or_default(),
-        [only] => rows(*only),
+        [only] if *only != Part::Area(Area::Chats) => rows(*only),
         _ => {
             let mut out = vec![];
             for &part in &order {
@@ -1369,10 +1371,49 @@ pub fn folder_rows(sections: &SidebarSections, expanded: &BTreeSet<String>) -> V
     out
 }
 
-/// The Chats section's rows for `sections`: Pinned, the dates, Load More,
-/// Archived (the folders are [`folder_rows`]').
-pub fn flatten(sections: &SidebarSections, list: &ChatList) -> Vec<SidebarItem> {
+/// The Chats section's rows for `sections`, as its menu's choice `shown`
+/// says: the active chats (Pinned, the dates, Load More), the archived
+/// ones (Load More while more remain), or both, the archived under a
+/// heading of their own (the folders are [`folder_rows`]'). Open WebUI
+/// lists All by date in one list; here each part pages on its own, so an
+/// archived chat would land in the wrong place until both were read.
+pub fn flatten(sections: &SidebarSections, list: &ChatList, shown: ChatsShown) -> Vec<SidebarItem> {
     let mut out = vec![];
+    if shown != ChatsShown::Archived {
+        active_rows(sections, list, &mut out);
+    }
+    if !shown.archived() {
+        return out;
+    }
+    let chats = sections.archived.iter().map(|c| SidebarItem::Chat {
+        chat: c.clone(),
+        depth: 0,
+    });
+    let more = list.archived_visible && more_archived(list);
+    match shown {
+        // None read yet, or none at all.
+        _ if !list.archived_visible && shown == ChatsShown::Archived => {
+            out.push(SidebarItem::Hint(Hint::Loading))
+        }
+        _ if sections.archived.is_empty() && !more => {
+            if shown == ChatsShown::Archived {
+                out.push(SidebarItem::Hint(Hint::NoArchived));
+            }
+        }
+        ChatsShown::All => {
+            out.push(SidebarItem::Header(Section::Archived));
+            out.extend(chats);
+        }
+        _ => out.extend(chats),
+    }
+    if more {
+        out.push(SidebarItem::LoadMoreArchived);
+    }
+    out
+}
+
+/// The active chats' rows: Pinned, the dates, Load More.
+fn active_rows(sections: &SidebarSections, list: &ChatList, out: &mut Vec<SidebarItem>) {
     if !sections.pinned.is_empty() {
         out.push(SidebarItem::Header(Section::Pinned));
         out.extend(sections.pinned.iter().map(|c| SidebarItem::Chat {
@@ -1390,22 +1431,6 @@ pub fn flatten(sections: &SidebarSections, list: &ChatList) -> Vec<SidebarItem> 
     if list.has_more {
         out.push(SidebarItem::LoadMore);
     }
-    if list.archived_count > 0 {
-        out.push(SidebarItem::Archived {
-            count: list.archived_count,
-            visible: list.archived_visible,
-        });
-        if list.archived_visible {
-            out.extend(sections.archived.iter().map(|c| SidebarItem::Chat {
-                chat: c.clone(),
-                depth: 0,
-            }));
-            if more_archived(list) {
-                out.push(SidebarItem::LoadMoreArchived);
-            }
-        }
-    }
-    out
 }
 
 /// Whether archived chats remain beyond those `list` holds: its count
@@ -1429,11 +1454,9 @@ pub fn collapse(rows: Vec<SidebarItem>, collapsed: impl Fn(&Section) -> bool) ->
                 hidden = collapsed(section);
                 true
             }
-            // The archived toggle and paging close the dated list; they
-            // belong to no section.
-            SidebarItem::LoadMore
-            | SidebarItem::LoadMoreArchived
-            | SidebarItem::Archived { .. } => {
+            // The dated list's paging belongs to no section; the archived
+            // chats' is under their heading.
+            SidebarItem::LoadMore => {
                 hidden = false;
                 true
             }
@@ -1451,9 +1474,7 @@ pub fn section_of(rows: &[SidebarItem], chat_id: &str) -> Option<Section> {
     for item in rows {
         match item {
             SidebarItem::Header(s) => section = Some(*s),
-            SidebarItem::LoadMore
-            | SidebarItem::LoadMoreArchived
-            | SidebarItem::Archived { .. } => section = None,
+            SidebarItem::LoadMore => section = None,
             SidebarItem::Chat { chat, .. } if chat.id == chat_id => return section,
             _ => {}
         }
@@ -1575,6 +1596,7 @@ mod tests {
             has_more: false,
             archived_count: 0,
             archived_visible: false,
+            mark_all_read: false,
             folders,
             folders_enabled: true,
         }
@@ -1815,7 +1837,7 @@ mod tests {
         pinned.pinned = true;
         let l = list(vec![pinned, chat("now")], vec![]);
         let sections = build_sidebar(&l, &now());
-        let rows = flatten(&sections, &l);
+        let rows = flatten(&sections, &l, ChatsShown::Active);
         let closed = collapse(rows, |s| *s == Section::Pinned);
         let shown: Vec<String> = closed
             .iter()
@@ -1834,7 +1856,7 @@ mod tests {
         pinned.pinned = true;
         let l = list(vec![pinned, chat("now")], vec![]);
         let sections = build_sidebar(&l, &now());
-        let rows = flatten(&sections, &l);
+        let rows = flatten(&sections, &l, ChatsShown::Active);
         let today = Section::Date(DateBucket::Today);
         let closed = collapse(rows, |s| *s == today);
         let chats: Vec<&str> = closed
@@ -1899,7 +1921,7 @@ mod tests {
         l.archived_count = 1;
         let sections = build_sidebar(&l, &now());
 
-        let closed = flatten(&sections, &l);
+        let closed = flatten(&sections, &l, ChatsShown::Active);
         assert_eq!(
             closed
                 .iter()
@@ -1910,19 +1932,10 @@ mod tests {
                     }
                     SidebarItem::Chat { chat, depth } => format!("{}@{depth}", chat.id),
                     SidebarItem::LoadMore => "more".into(),
-                    SidebarItem::Archived { count, visible } =>
-                        format!("archived {count} {visible}"),
                     other => format!("{other:?}"),
                 })
                 .collect::<Vec<_>>(),
-            [
-                "[Pinned]",
-                "p@0",
-                "[Date(Today)]",
-                "today@0",
-                "more",
-                "archived 1 false",
-            ]
+            ["[Pinned]", "p@0", "[Date(Today)]", "today@0", "more"]
         );
 
         // The folders are a section of their own: closed, the top level.
@@ -1948,7 +1961,7 @@ mod tests {
             folder_ids(&open),
             ["outer#0 (2)", "inner#1 (1)", "deep@2", "top@1"]
         );
-        let rows = flatten(&sections, &l);
+        let rows = flatten(&sections, &l, ChatsShown::Active);
         let ids: Vec<String> = rows
             .iter()
             .filter_map(|i| match i {
@@ -1961,13 +1974,83 @@ mod tests {
 
         l.archived_visible = true;
         let sections = build_sidebar(&l, &now());
-        let rows = flatten(&sections, &l);
+        let rows = flatten(&sections, &l, ChatsShown::All);
         assert_eq!(rows.last().and_then(SidebarItem::chat_id), Some("old"));
+    }
+
+    /// What the Chats section lists for each choice of its menu: the active
+    /// chats (pinned, dated, then Load More); the archived ones alone, paged
+    /// (a hint while none is read yet, or there is none); or both, the
+    /// archived under a heading of their own after the active ones.
+    #[test]
+    fn each_filter_lists_its_chats() {
+        let shown = |l: &ChatList, filter: ChatsShown| -> Vec<String> {
+            flatten(&build_sidebar(l, &now()), l, filter)
+                .iter()
+                .map(|i| match i {
+                    SidebarItem::Header(s) => format!("[{s:?}]"),
+                    SidebarItem::Chat { chat, .. } => chat.id.clone(),
+                    SidebarItem::LoadMore => "more".into(),
+                    SidebarItem::LoadMoreArchived => "more archived".into(),
+                    SidebarItem::Hint(h) => format!("({h:?})"),
+                    other => format!("{other:?}"),
+                })
+                .collect()
+        };
+        let mut pinned = chat("p");
+        pinned.pinned = true;
+        let mut old = chat("old");
+        old.archived = true;
+        let mut l = list(vec![pinned, chat("today"), old], vec![]);
+        l.has_more = true;
+        l.archived_count = 2;
+
+        let active = ["[Pinned]", "p", "[Date(Today)]", "today", "more"];
+        assert_eq!(shown(&l, ChatsShown::Active), active);
+        // Archived chats are not read until a filter shows them.
+        let mut unread = l.clone();
+        unread.chats.retain(|c| !c.archived);
+        assert_eq!(shown(&unread, ChatsShown::Archived), ["(Loading)"]);
+        assert_eq!(shown(&unread, ChatsShown::All), active);
+
+        l.archived_visible = true;
+        assert_eq!(shown(&l, ChatsShown::Active), active);
+        assert_eq!(shown(&l, ChatsShown::Archived), ["old", "more archived"]);
+        assert_eq!(
+            shown(&l, ChatsShown::All),
+            [&active[..], &["[Archived]", "old", "more archived"]].concat()
+        );
+        l.archived_count = 1;
+        assert_eq!(shown(&l, ChatsShown::Archived), ["old"]);
+
+        let mut none = list(vec![chat("today")], vec![]);
+        none.archived_visible = true;
+        assert_eq!(shown(&none, ChatsShown::Archived), ["(NoArchived)"]);
+        assert_eq!(shown(&none, ChatsShown::All), ["[Date(Today)]", "today"]);
+    }
+
+    /// A closed Archived heading (All) hides its chats and their Load More;
+    /// the active chats' Load More stays.
+    #[test]
+    fn a_closed_archived_heading_hides_its_paging_too() {
+        let mut old = chat("old");
+        old.archived = true;
+        let mut l = list(vec![chat("today"), old], vec![]);
+        l.has_more = true;
+        l.archived_visible = true;
+        l.archived_count = 5;
+        let rows = flatten(&build_sidebar(&l, &now()), &l, ChatsShown::All);
+        let closed = collapse(rows, |s| *s == Section::Archived);
+        assert!(closed.contains(&SidebarItem::LoadMore));
+        assert!(closed.contains(&SidebarItem::Header(Section::Archived)));
+        assert!(!closed.iter().any(|r| r.chat_id() == Some("old")));
+        assert!(!closed.contains(&SidebarItem::LoadMoreArchived));
+        assert_eq!(Section::Archived.key(), "chats.archived");
     }
 
     /// More archived chats remain while the count is above the listed
     /// archived chats that are not pinned (a pinned one is never counted),
-    /// and only the open section offers them.
+    /// and only once they are read.
     #[test]
     fn archived_chats_beyond_the_page_are_offered_under_the_open_section() {
         let mut old = chat("old");
@@ -1978,7 +2061,7 @@ mod tests {
         let mut l = list(vec![chat("today"), old, kept], vec![]);
         l.archived_visible = true;
         let last = |l: &ChatList| {
-            let rows = flatten(&build_sidebar(l, &now()), l);
+            let rows = flatten(&build_sidebar(l, &now()), l, ChatsShown::Archived);
             rows.last().cloned()
         };
 
@@ -1987,10 +2070,10 @@ mod tests {
         // Every archived chat listed: nothing more, whatever is pinned.
         l.archived_count = 1;
         assert!(!matches!(last(&l), Some(SidebarItem::LoadMoreArchived)));
-        // A closed section offers none.
+        // Not read yet: none offered.
         l.archived_count = 2;
         l.archived_visible = false;
-        assert!(matches!(last(&l), Some(SidebarItem::Archived { .. })));
+        assert!(!matches!(last(&l), Some(SidebarItem::LoadMoreArchived)));
     }
 
     #[test]
@@ -2860,7 +2943,7 @@ mod tests {
                 &plain,
                 &unpinned,
                 parts(false, false, true),
-                vec!["<Pinned>", "c1"],
+                vec!["[chats]", "<Pinned>", "c1"],
             ),
             (
                 "LibreChat with a pinned model",
@@ -2874,7 +2957,7 @@ mod tests {
                 &chats_only,
                 &[],
                 parts(false, false, true),
-                vec!["<Pinned>", "c1"],
+                vec!["[chats]", "<Pinned>", "c1"],
             ),
             (
                 "both, with Hermes",
@@ -2899,7 +2982,7 @@ mod tests {
                 &plain,
                 &unpinned,
                 parts(false, true, false),
-                vec!["folder garden"],
+                vec!["[folders]", "folder garden", "[chats]"],
             ),
         ];
         for (setup, caps, notes, parts, want) in table {

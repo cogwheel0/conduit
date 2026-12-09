@@ -28,8 +28,6 @@ pub enum KeyRow {
     LoadMore,
     /// "Load more" at the end of the archived chats.
     LoadMoreArchived,
-    /// The Archived toggle.
-    Archived,
     /// An area's heading.
     Area(Area),
     /// The Models or Folders heading.
@@ -58,7 +56,6 @@ impl KeyRow {
             SidebarItem::Folder { folder, .. } => Some(Self::Folder(folder.id.clone())),
             SidebarItem::LoadMore => Some(Self::LoadMore),
             SidebarItem::LoadMoreArchived => Some(Self::LoadMoreArchived),
-            SidebarItem::Archived { .. } => Some(Self::Archived),
             SidebarItem::AreaHeader { area, .. } => Some(Self::Area(*area)),
             SidebarItem::GroupHeader { group, .. } => Some(Self::Group(*group)),
             SidebarItem::HermesGroup { group, .. } => Some(Self::HermesGroup(*group)),
@@ -99,7 +96,6 @@ impl KeyRow {
             (Self::Folder(id), SidebarItem::Folder { folder, .. }) => folder.id == *id,
             (Self::LoadMore, SidebarItem::LoadMore) => true,
             (Self::LoadMoreArchived, SidebarItem::LoadMoreArchived) => true,
-            (Self::Archived, SidebarItem::Archived { .. }) => true,
             (Self::Area(a), SidebarItem::AreaHeader { area, .. }) => a == area,
             (Self::Group(g), SidebarItem::GroupHeader { group, .. }) => g == group,
             (Self::HermesGroup(g), SidebarItem::HermesGroup { group, .. }) => g == group,
@@ -201,7 +197,13 @@ pub fn index_of(rows: &[SidebarItem], cursor: &KeyRow) -> Option<usize> {
 /// when the area has no place in the list.
 pub fn go_landing(rows: &[SidebarItem], area: Area) -> Option<usize> {
     if let Some(ix) = index_of(rows, &KeyRow::Area(area)) {
-        return Some(ix);
+        // Chats with nothing under its heading (every chat filed): its
+        // folders, where the chats are.
+        let empty = area == Area::Chats && rows.get(ix + 1).is_none_or(heads_a_section);
+        match index_of(rows, &KeyRow::Group(ListGroup::Folders)) {
+            Some(folders) if empty => return Some(folders),
+            _ => return Some(ix),
+        }
     }
     if area == Area::Chats
         && let Some(ix) = index_of(rows, &KeyRow::Group(ListGroup::Folders))

@@ -2223,10 +2223,11 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     .await;
     settle(cx, 600).await;
     shoot_main(dir, "sidebar-after-edits", cx).await;
-    cx.update(|cx| {
-        let s = cx.global::<AppState>().stores.chat_list.clone();
-        s.update(cx, |c, cx| c.set_archived_visible(true, cx))
-            .detach();
+    // The Chats heading's menu: All Chats.
+    in_main(cx, |mw, _, cx| {
+        mw.sidebar.update(cx, |s, cx| {
+            s.set_chats_shown(crate::views::sidebar_model::ChatsShown::All, cx)
+        })
     });
     let shown = wait_until(cx, Duration::from_secs(20), |cx| {
         let s = cx.global::<AppState>().stores.chat_list.read(cx);
@@ -2244,11 +2245,28 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     });
     settle(cx, 400).await;
     shoot_main(dir, "sidebar-archived", cx).await;
-    cx.update(|cx| {
-        let s = cx.global::<AppState>().stores.chat_list.clone();
-        s.update(cx, |c, cx| c.set_archived_visible(false, cx))
-            .detach();
+    in_main(cx, |mw, _, cx| {
+        mw.sidebar.update(cx, |s, cx| {
+            s.set_chats_shown(crate::views::sidebar_model::ChatsShown::Active, cx)
+        })
     });
+    let hidden = wait_until(cx, Duration::from_secs(20), |cx| {
+        let s = cx.global::<AppState>().stores.chat_list.read(cx);
+        s.list.as_ref().is_some_and(|l| !l.archived_visible)
+    })
+    .await;
+    pass &= ok("Active Chats leaves the archived chats out again", hidden);
+
+    // Mark All as Read, on the server: no chat is left unread.
+    in_main(cx, |mw, _, cx| {
+        mw.sidebar.update(cx, |s, cx| s.mark_all_chats_read(cx))
+    });
+    let read = wait_until(cx, Duration::from_secs(20), |cx| {
+        let s = cx.global::<AppState>().stores.chat_list.read(cx);
+        s.list.as_ref().is_some_and(|l| l.mark_all_read) && !s.row_chats().any(|c| c.unread)
+    })
+    .await;
+    pass &= ok("Mark All as Read leaves no chat unread", read);
 
     // Delete (the sheet is answered "Delete" in the E2E).
     let Some(gone) = cx.update(|cx| chat_titled("Trip budget for a city break", cx)) else {

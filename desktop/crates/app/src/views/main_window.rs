@@ -1102,6 +1102,29 @@ impl Render for MainWindow {
                 this.sidebar
                     .update(cx, |s, cx| s.bulk(action, None, window, cx));
             }))
+            // The Chats heading's menu, and Mark All as Read in Hermes's.
+            .on_action(
+                cx.listener(|this, a: &crate::views::sidebar::ShowChats, _, cx| {
+                    let shown = a.shown;
+                    this.sidebar
+                        .update(cx, |s, cx| s.set_chats_shown(shown, cx));
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::views::sidebar::MarkAllChatsRead, _, cx| {
+                    this.sidebar.update(cx, |s, cx| s.mark_all_chats_read(cx));
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::views::sidebar::SelectChats, window, cx| {
+                    this.sidebar.update(cx, |s, cx| s.select_chats(window, cx));
+                }),
+            )
+            .on_action(cx.listener(
+                |this, _: &crate::views::sidebar::MarkAllHermesRead, _, cx| {
+                    crate::views::hermes_sessions::mark_all_read(&this.stores, cx);
+                },
+            ))
             // Hermes's filter menu (the sidebar's Conversations heading).
             .on_action(
                 cx.listener(|this, a: &crate::views::sidebar::HermesListFilter, _, cx| {

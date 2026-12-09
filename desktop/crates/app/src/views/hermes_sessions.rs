@@ -215,6 +215,45 @@ pub fn mark_read(stores: &Stores, id: &str, cx: &mut App) {
     );
 }
 
+/// Mark All as Read on Hermes's list: each listed session with news read
+/// on the gateway. One it would not mark keeps its dot, and the list says
+/// so as a refused mark does.
+pub fn mark_all_read(stores: &Stores, cx: &mut App) {
+    let call = stores
+        .connection
+        .read(cx)
+        .rpc()
+        .call::<methods::HermesSessionsMarkAllRead>(&conduit_protocol::NoParams);
+    let stores = stores.clone();
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let result = call.await;
+        cx.update(|cx| {
+            let refused = match result {
+                Ok(read) => {
+                    stores.areas.update(cx, |a, cx| {
+                        for s in &read.sessions.sessions {
+                            if s.unread == Some(false) {
+                                a.hermes_marked_unread_here(&s.id, false);
+                            }
+                        }
+                        a.adopt_hermes(read.sessions, cx);
+                    });
+                    read.not_marked > 0
+                }
+                Err(e) => {
+                    log::warn!("hermes.sessions.markAllRead: {e}");
+                    true
+                }
+            };
+            if refused {
+                let text = cx.l10n().hermes_session_update_failed();
+                toast(&stores, NoticeLevel::Warning, text, cx);
+            }
+        });
+    })
+    .detach();
+}
+
 /// Pins, archives, hides or marks a session, or undoes one of them. A mark
 /// counts here once the gateway kept it: a refused one leaves the session
 /// as it was.

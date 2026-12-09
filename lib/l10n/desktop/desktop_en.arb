@@ -5573,6 +5573,22 @@
   "@desktopHermesShowArchived": {
     "description": "Checkmark item in the Hermes sidebar list's filter menu: lists the archived Hermes sessions in their own section after the conversations."
   },
+  "desktopChatsShowActive": "Active Chats",
+  "@desktopChatsShowActive": {
+    "description": "Checkmark item in the menu of the sidebar's Chats heading (its \"…\" button, or a right-click on the heading): the Chats section lists the active chats, not the archived ones. One of three choices with Archived Chats and All Chats, as Open WebUI's chat list menu has them."
+  },
+  "desktopChatsShowArchived": "Archived Chats",
+  "@desktopChatsShowArchived": {
+    "description": "Checkmark item in the menu of the sidebar's Chats heading: the Chats section lists only the archived chats."
+  },
+  "desktopChatsShowAll": "All Chats",
+  "@desktopChatsShowAll": {
+    "description": "Checkmark item in the menu of the sidebar's Chats heading: the Chats section lists the active chats, then the archived ones under their own Archived heading."
+  },
+  "desktopMarkAllRead": "Mark All as Read",
+  "@desktopMarkAllRead": {
+    "description": "Item in the menu of the sidebar's Chats heading, and first in the Hermes list's filter menu: marks every chat (or every listed Hermes conversation) read, so no unread dot is left. Offered only while something is unread."
+  },
   "desktopMenuHermesShowArchived": "Show Archived Hermes Chats",
   "@desktopMenuHermesShowArchived": {
     "description": "Checkmark item in the View menu (and its counterpart off the Mac), shown while Hermes is set up: lists the archived Hermes sessions in their own section of the sidebar. The menu bar's way to the Hermes list's Show Archived filter."
