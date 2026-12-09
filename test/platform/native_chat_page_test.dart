@@ -1,0 +1,445 @@
+import 'dart:async';
+
+import 'package:checks/checks.dart';
+import 'package:conduit/platform/conduit_platform_apis.g.dart';
+import 'package:conduit/platform/native_chat_page.dart';
+import 'package:conduit/platform/native_drawer.dart'
+    show nativeDrawerChosenProvider;
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter/widgets.dart'
+    show Color, RouteInformation, SizedBox, WidgetsApp;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _MockPageApi extends Mock implements NativeChatPageHostApi {}
+
+typedef _Kind = PlatformNativeChatPageHandOffKind;
+
+void main() {
+  setUpAll(() => registerFallbackValue(_state()));
+
+  late _MockPageApi api;
+  late NativeChatPage page;
+  late List<String> did;
+
+  setUp(() {
+    api = _MockPageApi();
+    when(() => api.show(any())).thenAnswer((_) async => true);
+    when(() => api.update(any())).thenAnswer((_) async {});
+    when(() => api.dismiss(any())).thenAnswer((_) async {});
+    page = NativeChatPage(api: api);
+    did = [];
+  });
+
+  NativeChatPageHandOffs handOffs({bool drags = true}) =>
+      NativeChatPageHandOffs(
+        openSidebar: () => did.add('sidebar'),
+        dragSidebar: () {
+          did.add('drag');
+          return drags;
+        },
+        pickModel: () => did.add('model'),
+        newChat: () => did.add('new chat'),
+        openSettings: () => did.add('settings'),
+        runMoreItem: (index) => did.add('more $index'),
+      );
+
+  /// The page as Flutter's chat page has it once it has drawn: chosen,
+  /// visible, told the open chat.
+  void shownOn(NativeChatPage page, [PlatformNativeChatPageState? state]) {
+    page
+      ..handOffs = handOffs()
+      ..choose(true)
+      ..pageVisible(true)
+      ..show(state ?? _state());
+  }
+
+  group('the choice', () {
+    test('it applies only to a build that is not a release build, where '
+        'the chat list is native and the switch is on', () {
+      check(nativeChatPageApplies(release: false, chatList: true, chosen: true))
+          .isTrue();
+      check(
+        because: 'offered in debug and profile builds only for now',
+        nativeChatPageApplies(release: true, chatList: true, chosen: true),
+      ).isFalse();
+      check(
+        because: 'Flutter\'s sidebar would be drawn under the page',
+        nativeChatPageApplies(release: false, chatList: false, chosen: true),
+      ).isFalse();
+      check(
+        nativeChatPageApplies(release: false, chatList: true, chosen: false),
+      ).isFalse();
+    });
+
+    test('the provider follows the chat list and the switch', () {
+      bool chosenWith({required bool chatList, required bool chosen}) {
+        final container = ProviderContainer(
+          overrides: [
+            nativeDrawerChosenProvider.overrideWithValue(chatList),
+            nativeScreenChosenProvider(chatPageScreen)
+                .overrideWithValue(chosen),
+          ],
+        );
+        addTearDown(container.dispose);
+        return container.read(nativeChatPageChosenProvider);
+      }
+
+      check(chosenWith(chatList: true, chosen: true)).isTrue();
+      check(chosenWith(chatList: true, chosen: false)).isFalse();
+      check(chosenWith(chatList: false, chosen: true)).isFalse();
+    });
+  });
+
+  test('the router rule: a navigation to the chat page opens a chat, '
+      'anything else, or the router redrawing its pages, does not', () {
+    RouteInformation to(String location, [Object? state]) =>
+        RouteInformation(uri: Uri.parse(location), state: state);
+    final restore = RouteInformationState<void>(
+      type: NavigatingType.restore,
+      baseRouteMatchList: RouteMatchList.empty,
+    );
+
+    check(routeChangeOpensChatPage(to('/chat', RouteInformationState.go())))
+        .isTrue();
+    check(
+      because: 'a link the platform delivers',
+      routeChangeOpensChatPage(to('/chat')),
+    ).isTrue();
+    check(routeChangeOpensChatPage(to('/notes', RouteInformationState.go())))
+        .isFalse();
+    check(routeChangeOpensChatPage(to('/folder/f1'))).isFalse();
+    check(routeChangeOpensChatPage(to('/chat', restore))).isFalse();
+    check(
+      because: 'the router reporting the page it shows',
+      routeChangeOpensChatPage(to('/chat', <Object?, Object?>{})),
+    ).isFalse();
+  });
+
+  group('showing', () {
+    test('asks for the page once chosen, visible and told the open chat, and '
+        'covers Flutter\'s page from the request until iOS says it went', () {
+      fakeAsync((async) {
+        page
+          ..handOffs = handOffs()
+          ..choose(true)
+          ..pageVisible(true);
+        async.flushMicrotasks();
+        verifyNever(() => api.show(any()));
+
+        page.show(_state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        verify(() => api.show(_state(chatId: 'chat-ebb'))).called(1);
+        check(page.covering.value).isTrue();
+
+        page.choose(false);
+        async.flushMicrotasks();
+        verify(() => api.dismiss(false)).called(1);
+        check(
+          because: 'it is still on screen until iOS says it went',
+          page.covering.value,
+        ).isTrue();
+        page.gone();
+        check(page.covering.value).isFalse();
+      });
+    });
+
+    test('tells the page each change of the open chat once, and nothing '
+        'while it is not up', () {
+      fakeAsync((async) {
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+
+        page.show(_state(chatId: 'chat-ebb'));
+        page.show(_state(chatId: 'chat-ebb', title: 'Tide tables'));
+        page.show(_state(chatId: 'chat-ebb', title: 'Tide tables'));
+        async.flushMicrotasks();
+        verify(
+          () => api.update(_state(chatId: 'chat-ebb', title: 'Tide tables')),
+        ).called(1);
+
+        // A new chat: no id, no title.
+        page.show(_state());
+        async.flushMicrotasks();
+        verify(() => api.update(_state())).called(1);
+
+        page.pageVisible(false);
+        async.flushMicrotasks();
+        page.gone();
+        page.show(_state(chatId: 'chat-flood'));
+        async.flushMicrotasks();
+        verifyNever(() => api.update(_state(chatId: 'chat-flood')));
+        verifyNever(() => api.show(_state(chatId: 'chat-flood')));
+      });
+    });
+
+    test('a page iOS cannot show leaves Flutter\'s page uncovered, and is '
+        'asked for again on the next change', () {
+      fakeAsync((async) {
+        when(() => api.show(any())).thenAnswer((_) async => false);
+        shownOn(page);
+        async.flushMicrotasks();
+        check(page.covering.value).isFalse();
+
+        when(() => api.show(any())).thenAnswer((_) async => true);
+        page.show(_state(title: 'Tide tables'));
+        async.flushMicrotasks();
+        check(page.covering.value).isTrue();
+      });
+    });
+
+    test('a page gone by itself (its window went) is asked for again while '
+        'it is still wanted', () {
+      fakeAsync((async) {
+        shownOn(page);
+        async.flushMicrotasks();
+        verify(() => api.show(any())).called(1);
+
+        page.gone();
+        async.flushMicrotasks();
+        verify(() => api.show(any())).called(1);
+      });
+    });
+
+    test('leaving while the page is still on its way asks again once it '
+        'has gone, if it is wanted by then', () {
+      fakeAsync((async) {
+        shownOn(page);
+        async.flushMicrotasks();
+        verify(() => api.show(any())).called(1);
+        page.pageVisible(false);
+        async.flushMicrotasks();
+        verify(() => api.dismiss(false)).called(1);
+
+        page.pageVisible(true);
+        async.flushMicrotasks();
+        verifyNever(() => api.show(any()));
+        page.gone();
+        async.flushMicrotasks();
+        verify(() => api.show(any())).called(1);
+      });
+    });
+  });
+
+  group('the router', () {
+    testWidgets('a chat opened while the page is up updates it; a page pushed '
+        'over the chat takes it away and its pop brings it back; another '
+        'destination takes it away', (tester) async {
+      final router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        WidgetsApp.router(routerConfig: router, color: const Color(0xFF000000)),
+      );
+      page.followRouter(router);
+      shownOn(page, _state(chatId: 'chat-ebb'));
+      await tester.pump();
+      verify(() => api.show(any())).called(1);
+
+      // A notification opens another chat.
+      router.go('/chat');
+      page.show(_state(chatId: 'chat-flood'));
+      await tester.pump();
+      verifyNever(() => api.dismiss(any()));
+      verify(() => api.update(_state(chatId: 'chat-flood'))).called(1);
+
+      // The router checks its redirects again.
+      router.refresh();
+      await tester.pump();
+      verifyNever(() => api.dismiss(any()));
+
+      unawaited(router.push('/settings'));
+      await tester.pumpAndSettle();
+      verify(() => api.dismiss(false)).called(1);
+      page.gone();
+
+      router.pop();
+      await tester.pump();
+      verify(() => api.show(any())).called(1);
+
+      router.go('/notes');
+      await tester.pump();
+      verify(() => api.dismiss(false)).called(1);
+    });
+
+    testWidgets('a step aside lasts through a pop and a refresh, and ends at '
+        'the next chat opened', (tester) async {
+      final router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        WidgetsApp.router(routerConfig: router, color: const Color(0xFF000000)),
+      );
+      page.followRouter(router);
+      shownOn(page);
+      await tester.pump();
+      verify(() => api.show(any())).called(1);
+
+      check(
+        await page.handOff(
+          PlatformNativeChatPageHandOff(kind: _Kind.stepAside),
+        ),
+      ).isTrue();
+      await tester.pump();
+      verify(() => api.dismiss(true)).called(1);
+      page.gone();
+      check(page.covering.value).isFalse();
+
+      unawaited(router.push('/settings'));
+      await tester.pumpAndSettle();
+      router.pop();
+      router.refresh();
+      await tester.pumpAndSettle();
+      verifyNever(() => api.show(any()));
+
+      router.go('/chat');
+      await tester.pump();
+      verify(() => api.show(any())).called(1);
+    });
+  });
+
+  group('hand-offs', () {
+    test('the bar\'s buttons and the pan reach Flutter, and nothing does '
+        'with no chat page to answer', () async {
+      page.handOffs = handOffs();
+      for (final kind in [
+        _Kind.sidebar,
+        _Kind.sidebarDrag,
+        _Kind.pickModel,
+        _Kind.newChat,
+        _Kind.openSettings,
+      ]) {
+        check(await page.handOff(PlatformNativeChatPageHandOff(kind: kind)))
+            .isTrue();
+      }
+      check(did)
+          .deepEquals(['sidebar', 'drag', 'model', 'new chat', 'settings']);
+
+      page.handOffs = handOffs(drags: false);
+      check(
+        because: 'the drawer could not show',
+        await page.handOff(
+          PlatformNativeChatPageHandOff(kind: _Kind.sidebarDrag),
+        ),
+      ).isFalse();
+
+      page.handOffs = null;
+      check(
+        await page.handOff(PlatformNativeChatPageHandOff(kind: _Kind.sidebar)),
+      ).isFalse();
+    });
+
+    test('a More item runs once the page has stepped aside, and one from a '
+        'menu that has changed since does not', () {
+      fakeAsync((async) {
+        shownOn(page, _state(moreRevision: 3));
+        async.flushMicrotasks();
+
+        bool? stale;
+        page
+            .handOff(
+              PlatformNativeChatPageHandOff(
+                kind: _Kind.moreItem,
+                index: 0,
+                revision: 2,
+              ),
+            )
+            .then((taken) => stale = taken);
+        async.flushMicrotasks();
+        check(stale).equals(false);
+        verifyNever(() => api.dismiss(any()));
+
+        bool? taken;
+        page
+            .handOff(
+              PlatformNativeChatPageHandOff(
+                kind: _Kind.moreItem,
+                index: 1,
+                revision: 3,
+              ),
+            )
+            .then((value) => taken = value);
+        async.flushMicrotasks();
+        check(taken).equals(true);
+        verify(() => api.dismiss(true)).called(1);
+        check(did).isEmpty();
+
+        page.gone();
+        check(did).deepEquals(['more 1']);
+      });
+    });
+
+    test('Flutter\'s page holding what only it can show (a prompt, files) '
+        'steps the page aside, and nothing while it is not up', () {
+      fakeAsync((async) {
+        shownOn(page);
+        async.flushMicrotasks();
+
+        page.flutterPageNeeded();
+        page.flutterPageNeeded();
+        async.flushMicrotasks();
+        verify(() => api.dismiss(true)).called(1);
+        page.gone();
+        async.flushMicrotasks();
+
+        page.flutterPageNeeded();
+        async.flushMicrotasks();
+        verifyNever(() => api.dismiss(any()));
+        verify(() => api.show(any())).called(1);
+      });
+    });
+
+    test('turning the switch off takes the page away at once and forgets a '
+        'step aside', () {
+      fakeAsync((async) {
+        shownOn(page);
+        async.flushMicrotasks();
+        page.handOff(PlatformNativeChatPageHandOff(kind: _Kind.stepAside));
+        async.flushMicrotasks();
+        page.gone();
+
+        page.choose(false);
+        async.flushMicrotasks();
+        page.choose(true);
+        async.flushMicrotasks();
+        verify(() => api.show(any())).called(2);
+      });
+    });
+  });
+}
+
+GoRouter _router() => GoRouter(
+  initialLocation: '/chat',
+  routes: [
+    for (final path in ['/chat', '/notes', '/settings'])
+      GoRoute(path: path, builder: (_, _) => const SizedBox()),
+  ],
+);
+
+PlatformNativeChatPageState _state({
+  String? chatId,
+  String? title,
+  int moreRevision = 0,
+}) => PlatformNativeChatPageState(
+  chatId: chatId,
+  title: title,
+  model: 'Gull 4',
+  showsModel: true,
+  readOnly: false,
+  temporary: false,
+  hermes: false,
+  answering: false,
+  moreItems: [
+    for (final label in ['Pin', 'Rename'])
+      PlatformNativeChatPageMoreItem(
+        label: label,
+        destructive: false,
+        enabled: true,
+      ),
+  ],
+  moreRevision: moreRevision,
+  rightToLeft: false,
+  pageColor: 0xFFFFFFFF,
+  pageTextColor: 0xFF000000,
+);

@@ -12230,6 +12230,28 @@
   "@labsChatListFooter": {
     "description": "Footer under the Labs page's Native Chat List switch: the native chat list is new; its Hermes history does not yet have the Rooms section (named by its own label: hermesRoomsTitle), which turning the switch off brings back; and with Hermes as the only backend the app's own sidebar is kept. 'Hermes' is a product name; keep it."
   },
+  "labsChatPage": "Native Chat Page",
+  "@labsChatPage": {
+    "description": "Switch on the Labs page in Settings, offered only in debug and profile builds for now, that shows the chat page as a native iPhone page over the app. 'Native' means built with the iPhone's own controls."
+  },
+  "labsChatPageFooter": "A first look at the native chat page: it shows the open chat's name, its model and the sidebar, and opens the chat in the standard chat page to read and send. Needs the Native Chat List.",
+  "@labsChatPageFooter": {
+    "description": "Footer under the Labs page's Native Chat Page switch: the page is an early version that shows only the open chat's name, its model and the sidebar; reading and sending happen in the app's usual chat page, which it opens; and it works only with the Native Chat List switch (labsChatList) on."
+  },
+  "nativeChatPageBody": "This is the native chat page, showing “{title}”. Its messages and composer are not here yet.",
+  "@nativeChatPageBody": {
+    "description": "Text in the middle of the early native iPhone chat page, which shows no messages yet: what the page is, the open chat's title (or 'New Chat' for a chat not started), and that its messages and message field come later.",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "Tide tables"
+      }
+    }
+  },
+  "nativeChatPageStepAside": "Open in the standard chat page",
+  "@nativeChatPageStepAside": {
+    "description": "Button at the bottom of the native iPhone chat page that shows the same chat in the app's usual chat page, where everything the native page lacks works."
+  },
   "chatListSectionExpanded": "Expanded",
   "@chatListSectionExpanded": {
     "description": "Spoken by VoiceOver after the name of a section or folder in the native chat list (iOS 17 and earlier) when it is open and shows its chats. One word."

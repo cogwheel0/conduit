@@ -27,6 +27,8 @@ import '../../../shared/widgets/sidebar_layout_constants.dart'
 import 'dart:async';
 
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show kNativeScreensBuilt;
 import 'package:conduit_core/features/chat/services/url_context.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
@@ -108,6 +110,10 @@ import '../../../shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 
 import '../../../platform/android_assistant_handler.dart';
+import '../../../platform/native_chat_page.dart';
+import '../../../platform/native_drawer.dart' show NativeDrawer;
+import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
+import 'native_chat_page_link.dart';
 import '../widgets/chat_backend_not_ready_notice.dart';
 import '../widgets/hermes_files_refused_notice.dart';
 import '../widgets/chat_branch_actions.dart';
@@ -675,6 +681,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   StreamSubscription<AppLifecyclePhase>? _appLifecycleSub;
   bool _appResumed = true;
   bool _pageVisible = false;
+
+  /// The native chat page over this one, in a build with native screens.
+  NativeChatPageLink? _nativePage;
   ProviderSubscription<Object>? _authEpochSub;
   ProviderSubscription<ApiService?>? _apiOwnerSub;
   ProviderSubscription<AppDatabase?>? _databaseOwnerSub;
@@ -971,6 +980,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     super.initState();
     _livePromptNotifier = ref.read(openWebUiLivePromptProvider.notifier);
     _shownChats = ref.read(shownChatsProvider.notifier);
+    if (kNativeScreensBuilt) {
+      _nativePage = NativeChatPageLink(
+        handOffs: _nativeChatPageHandOffs,
+        onCoveredChanged: () {
+          if (mounted) setState(() {});
+        },
+      );
+    }
     _providers = ProviderScope.containerOf(context, listen: false);
     // The view's: a native screen over this page hides the chat, although
     // the app stays in front.
@@ -1089,6 +1106,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // A page pushed over this one, or another sidebar section, mutes its
     // tickers. A dialog or sheet over it doesn't: the chat still shows.
     final visible = TickerMode.valuesOf(context).enabled;
+    // The native chat page shows over this one only in the phone layout.
+    _nativePage?.pageVisible(visible && !usesPersistentTabletSidebar(context));
     if (visible != _pageVisible) {
       _pageVisible = visible;
       // Providers can't change while the tree builds.
@@ -1154,6 +1173,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _timelineViewportController.dispose();
     _headerShowsTitle.dispose();
     _newChatActionsHoldTimer?.cancel();
+    _nativePage?.dispose();
     super.dispose();
   }
 
@@ -4503,6 +4523,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             (attachments) => attachments.isNotEmpty,
           ),
         );
+    // Files in the tray, from a share or an intent, show only here.
+    if (hasAttachments) _nativePage?.flutterPageNeeded();
     return RepaintBoundary(
       child: MeasureSize(
         onChange: (size) {
@@ -4698,6 +4720,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     );
                   } else {
                     attachedOverlay = null;
+                  }
+                  // A prompt or an approval holds its turn until answered,
+                  // and only this page shows it.
+                  if (attachedOverlay != null) {
+                    _nativePage?.flutterPageNeeded();
                   }
                   if (isReadOnlySharedConversation(
                     activeConversation,
@@ -4937,13 +4964,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       left: MediaQuery.viewPaddingOf(context).left,
                       right: MediaQuery.viewPaddingOf(context).right,
                     ),
-                    child: Consumer(
-                      builder: (context, listRef, _) {
-                        return RepaintBoundary(
-                          child: _buildMessagesList(theme, listRef),
-                        );
-                      },
-                    ),
+                    // Under the native chat page the chat is not laid out
+                    // twice: the transcript is built again when it goes.
+                    child: (_nativePage?.covered ?? false)
+                        ? const SizedBox.shrink()
+                        : Consumer(
+                            builder: (context, listRef, _) {
+                              return RepaintBoundary(
+                                child: _buildMessagesList(theme, listRef),
+                              );
+                            },
+                          ),
                   ),
                 ),
               ),
@@ -5018,8 +5049,93 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
     }
 
+    if (_nativePage case final nativePage?) {
+      final chosen = ref.watch(nativeChatPageChosenProvider);
+      nativePage.update(
+        chosen: chosen,
+        facts: chosen
+            ? _nativeChatFacts(
+                context,
+                activeConversation: activeConversation,
+                selectedModel: selectedModel,
+                modelLabel: modelLabel,
+                hermesBot: hermesBot,
+              )
+            : null,
+      );
+      page = NativeChatPageCover(
+        covered: nativePage.covered,
+        color: context.conduitTheme.surfaceBackground,
+        child: page,
+      );
+    }
+
     return page;
   }
+
+  /// What the native chat page shows, as this page's top bar works it out.
+  NativeChatFacts _nativeChatFacts(
+    BuildContext context, {
+    required Conversation? activeConversation,
+    required Model? selectedModel,
+    required String modelLabel,
+    required HermesBotChatPresentation? hermesBot,
+  }) {
+    final theme = context.conduitTheme;
+    final title = activeConversation?.title.trim();
+    return NativeChatFacts(
+      chatId: activeConversation?.id,
+      title: title == null || title.isEmpty ? null : title,
+      model: modelLabel,
+      showsModel: shouldShowChatModelDropdown(
+        selectedModel: selectedModel,
+        isHermesOnly: ref.watch(hermesOnlyModeProvider),
+        isHermesBot: hermesBot != null,
+      ),
+      readOnly:
+          isReadOnlySharedConversation(
+            activeConversation,
+            ref.watch(currentUserProvider2.select((user) => user?.id)),
+          ) ||
+          watchHermesReadOnlySessionSource(ref, activeConversation) != null,
+      temporary: ref.watch(temporaryChatEnabledProvider),
+      hermes:
+          (selectedModel != null && isHermesModel(selectedModel)) ||
+          isNativeHermesConversation(activeConversation),
+      answering: ref.watch(isChatStreamingProvider),
+      rightToLeft: Directionality.of(context) == TextDirection.rtl,
+      languageTag: Localizations.maybeLocaleOf(context)?.toLanguageTag(),
+      pageColor: theme.surfaceBackground.toARGB32(),
+      pageTextColor: theme.textPrimary.toARGB32(),
+    );
+  }
+
+  /// What this page does when the native chat page over it hands off: as
+  /// its own top bar's buttons do.
+  NativeChatPageHandOffs _nativeChatPageHandOffs(NativeChatPageLink link) =>
+      NativeChatPageHandOffs(
+        openSidebar: () {
+          if (!mounted) return;
+          final layout = SidebarDrawerControllerScope.maybeOf(context);
+          if (layout != null && !layout.isOpen) layout.open();
+        },
+        dragSidebar: () {
+          final drawer = NativeDrawer.instance;
+          if (!mounted || drawer.isOpen) return false;
+          drawer.dragStarted(Directionality.of(context));
+          return true;
+        },
+        pickModel: () {
+          if (mounted) unawaited(_openModelSelector(context));
+        },
+        newChat: () {
+          if (mounted) _handleNewChat();
+        },
+        openSettings: () {
+          if (mounted) openAppSettings(ref);
+        },
+        runMoreItem: link.runMoreItem,
+      );
 
   void _toggleResponsiveDrawer(BuildContext context) {
     final layout = SidebarDrawerControllerScope.maybeOf(context);
@@ -5834,6 +5950,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     for (final action in conversationActions) {
       if (action.destructive) addConversationAction(action);
     }
+
+    _nativePage?.moreListed(nativeItems, activeConversation?.id);
 
     if (items.isEmpty) {
       return null;

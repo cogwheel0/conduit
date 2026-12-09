@@ -1581,6 +1581,141 @@ abstract class NativeDrawerFlutterApi {
   void historySelected(String history);
 }
 
+/// An item of the chat page's More menu, as Flutter's top bar lists it.
+class PlatformNativeChatPageMoreItem {
+  PlatformNativeChatPageMoreItem({
+    required this.label,
+    this.symbol,
+    required this.destructive,
+    required this.enabled,
+  });
+
+  String label;
+
+  /// An SF Symbol name.
+  String? symbol;
+  bool destructive;
+  bool enabled;
+}
+
+/// What the native chat page shows of the app's open chat: what Flutter's
+/// top bar works out, and how the page looks.
+class PlatformNativeChatPageState {
+  PlatformNativeChatPageState({
+    this.chatId,
+    this.title,
+    required this.model,
+    required this.showsModel,
+    required this.readOnly,
+    required this.temporary,
+    required this.hermes,
+    required this.answering,
+    required this.moreItems,
+    required this.moreRevision,
+    required this.rightToLeft,
+    this.languageTag,
+    required this.pageColor,
+    required this.pageTextColor,
+  });
+
+  /// The app's open chat, as the protocol's `chats.list` names it; null on
+  /// a new chat.
+  String? chatId;
+
+  /// The chat's title; null when it has none yet.
+  String? title;
+
+  /// The model pill's label, as Flutter's top bar shows it.
+  String model;
+
+  /// Whether the top bar shows the model pill.
+  bool showsModel;
+  bool readOnly;
+  bool temporary;
+
+  /// A Hermes chat.
+  bool hermes;
+
+  /// An answer is streaming in the chat.
+  bool answering;
+
+  /// The More menu's items, in order.
+  List<PlatformNativeChatPageMoreItem> moreItems;
+
+  /// Changes whenever [moreItems] may name other actions: a pick names the
+  /// item by its index and this revision.
+  int moreRevision;
+
+  /// Flutter's layout direction.
+  bool rightToLeft;
+
+  /// The app's language, as a BCP 47 tag.
+  String? languageTag;
+
+  /// The page's and its text's colours (ARGB).
+  int pageColor;
+  int pageTextColor;
+}
+
+/// What the native chat page asks Flutter to do.
+enum PlatformNativeChatPageHandOffKind {
+  /// Open the sidebar, as the top bar's button does.
+  sidebar,
+
+  /// The page's sideways pan began: show the drawer to follow it.
+  sidebarDrag,
+
+  /// Show the model picker.
+  pickModel,
+  newChat,
+  openSettings,
+
+  /// Run the More menu's item named by `index` and `revision`, once the page
+  /// has stepped aside.
+  moreItem,
+
+  /// Show Flutter's chat page for the same chat until the next chat opens.
+  stepAside,
+}
+
+class PlatformNativeChatPageHandOff {
+  PlatformNativeChatPageHandOff({required this.kind, this.index, this.revision});
+
+  PlatformNativeChatPageHandOffKind kind;
+  int? index;
+  int? revision;
+}
+
+/// The native chat page, iOS only: a page that owns the screen over the live
+/// Flutter view and shows the app's open chat. Flutter keeps its view in the
+/// window and keeps drawing (a plain page while this one is up). Builds
+/// without native screens and Android answer `false` to `show` and ignore
+/// the rest.
+@HostApi()
+abstract class NativeChatPageHostApi {
+  /// Presents the page, or keeps it presented and shows [state]. True when
+  /// it is up or will be once nothing else is presented over Flutter; false
+  /// when it cannot show.
+  bool show(PlatformNativeChatPageState state);
+
+  /// What the page shows changed while it is up.
+  void update(PlatformNativeChatPageState state);
+
+  /// Takes the page away: sliding out when [stepAside], at once otherwise.
+  /// It goes once nothing is presented over it any more.
+  void dismiss(bool stepAside);
+}
+
+@FlutterApi()
+abstract class NativeChatPageFlutterApi {
+  /// Asks Flutter to act; false when it did not.
+  @async
+  bool handOff(PlatformNativeChatPageHandOff request);
+
+  /// The page has gone, or did not show after all.
+  void gone();
+}
+
 /// Android only. Writes images to the shared Pictures collection.
 @HostApi()
 abstract class ImageGalleryHostApi {
