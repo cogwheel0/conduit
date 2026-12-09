@@ -18,8 +18,8 @@ use crate::chrome::{self, ChromeStyle, MainMenuButton};
 use crate::strings::{ActiveStrings as _, Strings, fill};
 use crate::theme::{ActiveConduitTheme, ConduitTheme, with_alpha};
 use crate::views::focus::{
-    ControlExt as _, Ring, hints, on_selection, pressed_fill, ring_overlay, selection_fill,
-    selection_ink,
+    ControlExt as _, Ring, hints, key_selection_ring, on_selection, pressed_fill, ring_overlay,
+    selection_fill, selection_ink,
 };
 use crate::views::kit::{ClickHandler, IconButton, on_click_or_noop};
 use crate::views::model::{Account, ChatRow, FolderRow, SidebarModel, SyncState};
@@ -368,6 +368,10 @@ pub fn chat_row(
         .gap(px(8.))
         .rounded(t.row_radius())
         .bg(row_bg(state, t))
+        .when(state.selected && state.keyboard, |d| {
+            d.relative()
+                .child(key_selection_ring(f32::from(t.row_radius()), t))
+        })
         .active(|s| s.bg(pressed_fill(row_bg_hovered(state, t), t)))
         .when(state.context, |d| d.border_2().border_color(r.focus))
         .relative()
@@ -397,17 +401,7 @@ pub fn chat_row(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .when(on, |d| {
-                        d.child(icon(
-                            IconName::Check,
-                            10.,
-                            if key {
-                                selection_fill(t, true)
-                            } else {
-                                r.content
-                            },
-                        ))
-                    }),
+                    .when(on, |d| d.child(icon(IconName::Check, 10., r.content))),
             )
         })
         .when(state.checked.is_none(), |d| d.child(status))
@@ -488,6 +482,10 @@ pub fn folder_row(
         .gap(px(FOLDER_GLYPH_GAP))
         .rounded(t.row_radius())
         .bg(row_bg(state, t))
+        .when(state.selected && state.keyboard, |d| {
+            d.relative()
+                .child(key_selection_ring(f32::from(t.row_radius()), t))
+        })
         .relative()
         // Where a dragged chat would go: outlined, as Finder and Mail
         // outline a drop target (drawn over the row, so nothing moves).
@@ -610,6 +608,10 @@ pub fn keyed_section_header(
             d.aria_selected(spoken_selection(s.selected, s.keyboard))
         })
         .when(selected, |d| d.bg(selection_fill(t, key)))
+        .when(key, |d| {
+            d.relative()
+                .child(key_selection_ring(f32::from(t.row_radius()), t))
+        })
         .when_some(expanded, |d, e| d.aria_expanded(e).cursor_pointer())
         .h(px(SECTION_HEADER_HEIGHT))
         .pl(px(ROW_CONTENT_INSET))
@@ -724,6 +726,10 @@ pub fn area_header(
         .rounded(t.row_radius())
         .cursor_pointer()
         .when(state.selected, |d| d.bg(selection_fill(t, key)))
+        .when(key, |d| {
+            d.relative()
+                .child(key_selection_ring(f32::from(t.row_radius()), t))
+        })
         .child(
             div()
                 .flex_1()
@@ -786,6 +792,10 @@ pub fn item_row(line: &ItemLine, state: RowState, t: &ConduitTheme) -> Stateful<
         .gap(px(FOLDER_GLYPH_GAP))
         .rounded(t.row_radius())
         .bg(row_bg(state, t))
+        .when(state.selected && state.keyboard, |d| {
+            d.relative()
+                .child(key_selection_ring(f32::from(t.row_radius()), t))
+        })
         .when(!state.selected, |d| d.hover(|s| s.bg(r.hover)))
         .active(|s| s.bg(pressed_fill(row_bg_hovered(state, t), t)))
         .cursor_pointer()
@@ -955,6 +965,10 @@ pub fn face_row(
         .gap(px(FOLDER_GLYPH_GAP))
         .rounded(t.row_radius())
         .bg(row_bg(state, t))
+        .when(state.selected && state.keyboard, |d| {
+            d.relative()
+                .child(key_selection_ring(f32::from(t.row_radius()), t))
+        })
         .when(!state.selected, |d| d.hover(|s| s.bg(r.hover)))
         .active(|s| s.bg(pressed_fill(row_bg_hovered(state, t), t)))
         .when(state.context, |d| d.border_2().border_color(r.focus))
@@ -1004,6 +1018,10 @@ pub fn more_row(
         .items_center()
         .rounded(t.row_radius())
         .bg(row_bg(state, t))
+        .when(state.selected && state.keyboard, |d| {
+            d.relative()
+                .child(key_selection_ring(f32::from(t.row_radius()), t))
+        })
         .when(!state.selected, |d| d.hover(|s| s.bg(r.hover)))
         .active(|s| s.bg(pressed_fill(row_bg_hovered(state, t), t)))
         .cursor_pointer()

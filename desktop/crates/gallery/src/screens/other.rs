@@ -238,8 +238,8 @@ impl Render for SettingsScreen {
                             Segmented::new(
                                 "density",
                                 "Density",
-                                vec![Segment::new("Compact"), Segment::new("Comfortable")],
-                                if t.prefs.density == Density::Compact {
+                                vec![Segment::new("Standard"), Segment::new("Comfortable")],
+                                if t.prefs.density == Density::Standard {
                                     0
                                 } else {
                                     1

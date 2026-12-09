@@ -22,6 +22,9 @@ pub fn build(screen: Screen, window: &mut Window, cx: &mut App) -> gpui_kit::Ent
             cx.new(|cx| QuickAskScreen::new(screen, window, cx)).into()
         }
         Screen::MenuBar => cx.new(|_| MenuBarScene).into(),
+        Screen::Primitives(page) => cx
+            .new(|_| crate::screens::primitives::PrimitivesScreen::new(page))
+            .into(),
         Screen::Chrome(shot) => cx
             .new(|cx| crate::screens::chrome::ChromeScreen::new(shot, window, cx))
             .into(),
