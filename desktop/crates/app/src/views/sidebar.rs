@@ -611,23 +611,29 @@ pub fn footer_role(stores: &Stores, cx: &App) -> Option<String> {
 /// first letter on a plate; the app's mark where there is no account
 /// (Direct alone, Demo Mode, nothing set up yet).
 pub fn account_badge(stores: &Stores, cx: &App) -> AccountBadge {
-    use crate::views::account_menu::{MenuSetup, setup};
-    match setup(stores, cx) {
+    badge_for(
+        crate::views::account_menu::setup(stores, cx),
+        &footer_account(stores, cx),
+    )
+}
+
+/// [`account_badge`] for `setup`, the account button standing for
+/// `account`.
+pub fn badge_for(setup: crate::views::account_menu::MenuSetup, account: &Account) -> AccountBadge {
+    use crate::views::account_menu::MenuSetup;
+    match setup {
         MenuSetup::OpenWebUi | MenuSetup::LibreChat => {
-            let initials = footer_account(stores, cx).initials();
+            let initials = account.initials();
             if initials.is_empty() {
                 AccountBadge::App
             } else {
                 AccountBadge::Initials(initials.into())
             }
         }
-        MenuSetup::Hermes => {
-            let name = footer_account(stores, cx).name;
-            match name.chars().find(|c| c.is_alphanumeric()) {
-                Some(c) => AccountBadge::Plate(c.to_uppercase().collect::<String>().into()),
-                None => AccountBadge::App,
-            }
-        }
+        MenuSetup::Hermes => match account.name.chars().find(|c| c.is_alphanumeric()) {
+            Some(c) => AccountBadge::Plate(c.to_uppercase().collect::<String>().into()),
+            None => AccountBadge::App,
+        },
         MenuSetup::Direct | MenuSetup::Other => AccountBadge::App,
     }
 }
@@ -6918,6 +6924,52 @@ mod selection_tests {
         );
     }
 
+    /// The search field opens in place (the search button, or Find) and
+    /// remembers where the keyboard was: Esc with a query clears it and
+    /// stays; Esc in the empty field closes it and gives the keyboard back
+    /// there (here the list), and the button closes an open field too.
+    #[gpui_kit::test]
+    fn the_search_field_opens_in_place_and_esc_gives_the_keyboard_back(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        let state = |vcx: &mut VisualTestContext| {
+            view.update_in(vcx, |s, window, cx| {
+                let field = gpui_kit::Focusable::focus_handle(s.search.read(cx), cx);
+                (
+                    s.search_shown(cx),
+                    field.is_focused(window),
+                    s.list_focus.is_focused(window),
+                )
+            })
+        };
+        assert_eq!(state(vcx).0, false, "the field shows before it is opened");
+        view.update_in(vcx, |s, window, cx| window.focus(&s.list_focus, cx));
+        view.update_in(vcx, |s, window, cx| s.toggle_search(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(state(vcx), (true, true, false), "the button opens it");
+        view.update_in(vcx, |s, window, cx| s.search_for("tide", window, cx));
+        view.update_in(vcx, |s, window, cx| s.escape_search(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(state(vcx), (true, true, false), "Esc with a query left");
+        view.update_in(vcx, |s, window, cx| s.escape_search(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            state(vcx),
+            (false, false, true),
+            "Esc in the empty field: closed, the keyboard back in the list"
+        );
+        // The button closes an open field, its query cleared.
+        view.update_in(vcx, |s, window, cx| {
+            s.toggle_search(window, cx);
+            s.search_for("bread", window, cx);
+            s.toggle_search(window, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(state(vcx), (false, false, true));
+        assert!(!stores.chat_list.read_with(vcx, |c, _| c.is_searching()));
+    }
+
     /// Esc in a name field opened from the search field (File › New Folder
     /// with the keyboard in it) leaves the name field and gives the
     /// keyboard back to the search field: that one Esc is not the search
@@ -10137,6 +10189,45 @@ mod tests {
         assert_eq!(
             offset_holding(&after[..2], [0.; 2].into_iter(), &anchor),
             None
+        );
+    }
+
+    /// The account button's face for each setup: an account's initials,
+    /// a lone Hermes connection's letter on a plate, the app's mark where
+    /// there is no account.
+    #[test]
+    fn the_monogram_shows_whose_menu_it_opens() {
+        use crate::views::account_menu::MenuSetup;
+        let named = |name: &str| Account {
+            id: "a".into(),
+            name: name.to_string().into(),
+            email: SharedString::default(),
+            server: "chat.example.org".into(),
+            backend: Backend::OpenWebUi,
+            active: true,
+            needs_sign_in: false,
+        };
+        let initials = |s: &str| AccountBadge::Initials(s.to_string().into());
+        assert_eq!(
+            badge_for(MenuSetup::OpenWebUi, &named("Avery Tide")),
+            initials("AT")
+        );
+        assert_eq!(badge_for(MenuSetup::LibreChat, &named("j")), initials("J"));
+        assert_eq!(
+            badge_for(MenuSetup::Hermes, &named("harbour box")),
+            AccountBadge::Plate("H".into())
+        );
+        for setup in [MenuSetup::Direct, MenuSetup::Other] {
+            assert_eq!(
+                badge_for(setup, &named("Lab")),
+                AccountBadge::App,
+                "{setup:?}"
+            );
+        }
+        // Nothing to draw initials from: the mark.
+        assert_eq!(
+            badge_for(MenuSetup::OpenWebUi, &named("")),
+            AccountBadge::App
         );
     }
 
