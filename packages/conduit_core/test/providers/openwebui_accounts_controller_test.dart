@@ -732,6 +732,27 @@ void main() {
         ),
       ).equals(PreferredBackend.owui);
 
+      // A switch to LibreChat lands while the server is asked: its choice
+      // stands over the one put back.
+      late ProviderContainer switched;
+      await check(
+        _signOutOfLastAccount(
+          () async => const [],
+          hermesUsable: true,
+          preferred: PreferredBackend.owui,
+          onContainer: (created) => switched = created,
+          duringSignOut: (container) async {
+            await container
+                .read(preferredBackendProvider.notifier)
+                .set(PreferredBackend.libreChat);
+            throw StateError('storage');
+          },
+        ),
+      ).throws<StateError>();
+      check(
+        switched.read(preferredBackendProvider),
+      ).equals(PreferredBackend.libreChat);
+
       // Handing over fails to reach disk, so the sign-out never starts.
       PreferencesStore.debugOverride(
         PreferencesStore.instance,

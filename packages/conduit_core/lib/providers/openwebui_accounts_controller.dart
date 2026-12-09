@@ -400,7 +400,12 @@ class OpenWebUiAccountsController {
           ? OpenWebUiAccountChangeResult.done
           : OpenWebUiAccountChangeResult.needsSignIn;
     } finally {
-      if (handedOver && !leftOpenWebUi) await _preferBackend(backendBefore);
+      // Only over the hand-over: a backend chosen meanwhile stands.
+      if (handedOver &&
+          !leftOpenWebUi &&
+          _ref.read(preferredBackendProvider) == carryOn) {
+        await _preferBackend(backendBefore);
+      }
     }
   }
 
