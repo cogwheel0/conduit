@@ -1091,11 +1091,18 @@ impl Transcript {
             self.at_top = at_top;
             cx.notify();
         }
-        let away = self.is_away_from_end();
-        if away != self.away_from_end {
-            self.away_from_end = away;
-            cx.notify();
-        }
+        // This runs inside the list's own scroll handling, which holds the
+        // list's state: read where the view is once that is over.
+        let weak = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let _ = weak.update(cx, |t, cx| {
+                let away = t.is_away_from_end();
+                if away != t.away_from_end {
+                    t.away_from_end = away;
+                    cx.notify();
+                }
+            });
+        });
         let store = self.store.read(cx);
         if at_top && store.has_older() && !store.loading_older() {
             self.load_older(cx);
@@ -2589,6 +2596,36 @@ mod tests {
             f32::from(code.size.height) < 13. * 1.45 * 2.,
             "the line wrapped: {:?} tall",
             code.size.height
+        );
+    }
+
+    /// Scrolling away from the end with the wheel (the list's own scroll
+    /// handler, which runs while the list holds its state) shows the
+    /// scroll-to-bottom button, and reads nothing of the list from inside
+    /// that handler.
+    #[gpui_kit::test]
+    fn a_wheel_scroll_away_from_the_end_shows_the_button(cx: &mut TestAppContext) {
+        let mut messages = vec![];
+        for i in 0..12 {
+            messages.push(message(&format!("u{i}"), "user", "Which glaze?"));
+            messages.push(answer(&format!("a{i}"), 4, &[]));
+        }
+        let (_, transcript, cx, _) = open_with(messages, cx);
+        draw(&transcript, cx);
+        for _ in 0..10 {
+            frame(&transcript, 16, cx);
+        }
+        cx.simulate_event(gpui_kit::ScrollEvent {
+            position: point(px(400.), px(200.)),
+            delta: gpui_kit::ScrollDelta::Pixels(point(px(0.), px(600.))),
+            ..Default::default()
+        });
+        for _ in 0..20 {
+            frame(&transcript, 16, cx);
+        }
+        assert!(
+            cx.debug_bounds("scroll-to-bottom").is_some(),
+            "not shown after scrolling away"
         );
     }
 
