@@ -197,9 +197,21 @@ public final class ChatListModel: ObservableObject {
   public var shown: DrawerShown {
     didSet {
       if shown.profileImage != profileImage { profileImage = shown.profileImage }
-      if shown != oldValue { republish() }
+      if hasChats != SidebarHistory.hasChats(oldValue) {
+        if hasChats {
+          if connection == .connected { load() }
+        } else {
+          dropChats()
+        }
+      } else if shown != oldValue {
+        republish()
+      }
     }
   }
+
+  /// Whether there is a chats history: with Hermes as the only backend
+  /// there is no chats list, and nothing here asks for one.
+  private var hasChats: Bool { SidebarHistory.hasChats(shown) }
 
   /// The profile button's image, as Flutter's own button draws it.
   @Published public private(set) var profileImage: Data?
@@ -340,6 +352,7 @@ public final class ChatListModel: ObservableObject {
     case .event(_, .success(.settingsChanged)):
       Task { await loadPreferences() }
     case .event(_, .success(.syncStatus(let state))):
+      guard hasChats else { break }
       syncEvents += 1
       // A sync that has just ended may have filled what a search reads.
       if sync?.running == true, !state.running { searchAgainSoon() }
@@ -355,6 +368,7 @@ public final class ChatListModel: ObservableObject {
   private func load() {
     Task {
       await loadPreferences()
+      guard hasChats else { return }
       relist()
       await loadSync()
     }
@@ -395,7 +409,7 @@ public final class ChatListModel: ObservableObject {
 
   private func loadSync() async {
     let events = syncEvents
-    guard let client, let state = try? await client.call(Methods.SyncGet.self) else { return }
+    guard let client, hasChats, let state = try? await client.call(Methods.SyncGet.self) else { return }
     if events == syncEvents, sync != state { sync = state }
   }
 
@@ -404,7 +418,7 @@ public final class ChatListModel: ObservableObject {
   /// Lists once the changes that arrive now have all arrived, or once more
   /// after the list on its way.
   private func relist() {
-    guard client != nil else { return }
+    guard client != nil, hasChats else { return }
     listAgain = true
     guard listing == nil else { return }
     listing = Task {
@@ -422,7 +436,7 @@ public final class ChatListModel: ObservableObject {
   }
 
   private func listOnce() async {
-    guard let client else { return }
+    guard let client, hasChats else { return }
     sent += 1
     let request = sent
     do {
@@ -439,7 +453,7 @@ public final class ChatListModel: ObservableObject {
   /// gone (`chats.refresh`), and each open folder's chats asked for again.
   /// Offline, or with no account, the list comes back as this device has it.
   public func refresh() async {
-    guard let client else { return }
+    guard let client, hasChats else { return }
     switch connection {
     case .disconnected(.refused), .disconnected(.handshakeFailed):
       client.reconnect()
@@ -641,6 +655,7 @@ public final class ChatListModel: ObservableObject {
   /// one search (`chats.search`), shown flat in place of the list. An empty
   /// query brings the list back.
   public func search(_ text: String) {
+    guard hasChats else { return }
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard trimmed != query else { return }
     query = trimmed
@@ -956,6 +971,37 @@ public final class ChatListModel: ObservableObject {
   }
 
   // MARK: Publishing
+
+  /// The chats history went (the last account signed out): nothing of the
+  /// list stays to show should it come back, and every answer on its way,
+  /// a failure too, is dropped.
+  private func dropChats() {
+    sent += 1
+    shownAnswer = sent
+    syncEvents += 1
+    searches += 1
+    searching?.cancel()
+    searching = nil
+    pagingRun += 1
+    list = nil
+    reads = [:]
+    filed = [:]
+    folderOpen = [:]
+    folderToggled = [:]
+    opening = nil
+    query = ""
+    hits = []
+    hasMore = false
+    if searchState != .idle { searchState = .idle }
+    if loadError != nil { loadError = nil }
+    if sync != nil { sync = nil }
+    if !sections.isEmpty {
+      changedRows = []
+      rowsByID = [:]
+      sections = []
+    }
+    if loaded { loaded = false }
+  }
 
   /// Shows `answer` unless a newer one is shown; says whether it did.
   @discardableResult

@@ -654,6 +654,75 @@ final class ChatListModelTests: XCTestCase {
     XCTAssertEqual(model.sync, SyncState(everCompleted: true))
   }
 
+  func testWithHermesAloneTheChatsAreNeverAsked() async {
+    let clock = FakeClock()
+    host.answer(Methods.ChatsList.self, list([chat("a")]))
+    host.answer(Methods.SyncGet.self, SyncState(running: true))
+    let model = ChatListModel(
+      client: host, shown: DrawerShown(destinations: ["hermes"], histories: ["hermes"]),
+      wait: clock.wait)
+    await settle()
+    XCTAssertEqual(host.count(Methods.SettingsGetApp.self), 1, "the look and language still")
+
+    changed()
+    host.send(.syncStatus(SyncState(running: true)), named: "sync.status")
+    host.emit(.connected(Self.handshake))
+    model.search("kite")
+    clock.advance()
+    await model.refresh()
+    await model.rowAppeared("chat:a")
+    await settle()
+    await model.settled()
+
+    for method in [
+      Methods.ChatsList.name, Methods.SyncGet.name, Methods.ChatsSearch.name,
+      Methods.ChatsRefresh.name, Methods.ChatsLoadMore.name,
+    ] {
+      XCTAssertFalse(host.calls.contains { $0.method == method }, method)
+    }
+    XCTAssertNil(model.sync, "no sync bar")
+    XCTAssertEqual(model.sections, [])
+    XCTAssertNil(model.loadError)
+  }
+
+  func testTheChatsLoadWhenTheirHistoryComesAndAreDroppedWhenItGoes() async {
+    let alone = DrawerShown(destinations: ["hermes"], histories: ["hermes"])
+    let both = DrawerShown(destinations: ["hermes"], histories: ["chats", "hermes"])
+    host.answer(Methods.ChatsList.self, list([chat("a")]))
+    host.answer(Methods.SyncGet.self, SyncState(running: true))
+    let model = ChatListModel(client: host, shown: alone)
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsList.self), 0)
+
+    // An account signs in while the drawer is up.
+    model.shown = both
+    await settle()
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.ChatsList.self), 1)
+    XCTAssertEqual(ids(model), ["header:recent", "chat:a"])
+    XCTAssertEqual(model.sync, SyncState(running: true))
+
+    // It signs out with a list on its way, which fails late.
+    host.hold(Methods.ChatsList.self)
+    host.fail(Methods.ChatsList.self, .internal)
+    changed()
+    await settle()
+    model.shown = alone
+    XCTAssertEqual(model.sections, [], "no stale list")
+    XCTAssertNil(model.sync)
+    host.release(Methods.ChatsList.self)
+    await model.settled()
+    XCTAssertNil(model.loadError, "a read for chats that went says nothing")
+    XCTAssertEqual(model.sections, [])
+
+    // In again: listed afresh.
+    host.answer(Methods.ChatsList.self, list([chat("b")]))
+    model.shown = both
+    await settle()
+    await model.settled()
+    XCTAssertEqual(ids(model), ["header:recent", "chat:b"])
+  }
+
   func testABurstOfChangesListsOnce() async {
     let model = await opened(list([chat("a")]))
     XCTAssertEqual(host.count(Methods.ChatsList.self), 1)
