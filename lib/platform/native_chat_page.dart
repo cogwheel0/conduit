@@ -106,6 +106,10 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   /// A More item to run once the page has gone.
   int? _pendingMore;
 
+  /// Flutter's page said it was needed while the page was on its way: it
+  /// steps aside once it is up.
+  bool _neededOnTheWay = false;
+
   bool _syncScheduled = false;
 
   GoRouter? _router;
@@ -147,6 +151,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   /// Said from Flutter's page's build: the page acts once the frame is done.
   void flutterPageNeeded() {
     scheduleMicrotask(() {
+      if (_phase == _Phase.presenting) _neededOnTheWay = true;
       if (_aside || _phase != _Phase.showing) return;
       DebugLogger.log('step-aside-needed', scope: 'platform/native-chat-page');
       _stepAside();
@@ -228,6 +233,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   Future<void> _present(PlatformNativeChatPageState state) async {
     _phase = _Phase.presenting;
     _told = state;
+    _neededOnTheWay = false;
     covering.value = true;
     var shown = false;
     try {
@@ -244,6 +250,12 @@ class NativeChatPage implements NativeChatPageFlutterApi {
       return;
     }
     _phase = _Phase.showing;
+    if (_neededOnTheWay) {
+      _neededOnTheWay = false;
+      DebugLogger.log('step-aside-needed', scope: 'platform/native-chat-page');
+      _stepAside();
+      return;
+    }
     _sync();
   }
 

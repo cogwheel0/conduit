@@ -390,6 +390,26 @@ void main() {
       });
     });
 
+    test('a prompt Flutter\'s page draws while the page is still on its way '
+        'steps it aside once it is up', () {
+      fakeAsync((async) {
+        final shown = Completer<bool>();
+        when(() => api.show(any())).thenAnswer((_) => shown.future);
+        shownOn(page);
+        async.flushMicrotasks();
+        verify(() => api.show(any())).called(1);
+
+        // Flutter's page rebuilds as it is covered, and finds a prompt.
+        page.flutterPageNeeded();
+        async.flushMicrotasks();
+        verifyNever(() => api.dismiss(any()));
+
+        shown.complete(true);
+        async.flushMicrotasks();
+        verify(() => api.dismiss(true)).called(1);
+      });
+    });
+
     test('turning the switch off takes the page away at once and forgets a '
         'step aside', () {
       fakeAsync((async) {
