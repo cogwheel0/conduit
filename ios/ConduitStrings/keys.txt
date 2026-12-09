@@ -153,3 +153,15 @@ hermesRoomNew
 hermesRoomBotCount
 hermesRoomWorking
 hermesRoomNeedsYou
+
+# The native chat page's placeholder (ios/ConduitScreens/NativeChatPageController.swift,
+# standing for lib/features/chat/views/chat_page.dart's top bar): its bar,
+# what it says of the open chat, and the way to Flutter's page. It also uses
+# newChat, settingsTitle and chatComparisonSlotResponding above.
+sidebarButtonLabel
+chooseModel
+more
+readOnly
+temporaryChat
+nativeChatPageBody
+nativeChatPageStepAside

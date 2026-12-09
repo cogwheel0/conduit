@@ -374,6 +374,38 @@ session, such as the Group Chats list (`hermes.rooms.list` re-reads it every
 as long as the app: a screen that shows such a list says when it no longer
 does (`hermes.rooms.unlist`).
 
+**The chat page.** The native chat page is a third presentation
+(`NativeChatPageHostApi`, [`native_chat_page.dart`](../../lib/platform/native_chat_page.dart),
+`NativeChatPageController` in `ios/ConduitScreens`): a page that owns the
+screen, presented over full screen like the drawer, and showing the app's
+own open chat. It is up while it is chosen, Flutter's chat page is the
+router's top-most page (read from the router's delegate, which also hears
+pops, where the route information does not) with its tickers on, and the
+person has not stepped aside since the last chat opened. A navigation to the
+chat page by the cover's rule (`routeChangeOpensChatPage`) is how every way
+into a chat ends, so it updates the page instead of closing it, and ends a
+step aside; anything else moves the top-most page and the page goes.
+Under it Flutter's chat page keeps its state, listeners and composer but
+draws a plain page: inside `ChatPage`'s build the transcript is not built and
+the rest is offstage, unfocusable and muted. It must be inside: muting the
+page from outside would mute its own tickers, and the chat it shows would
+stop counting as shown, so it would turn unread under the page that shows it.
+What Flutter draws over its page (a snack bar, a dialog, the composer's
+prompts and tray) is hidden under the native page, so a More item runs only
+once the page has stepped aside, and a prompt or files in Flutter's composer
+step it aside by themselves.
+The drawer is presented from the page while it is up, and pushes the page
+aside as it pushes Flutter's view. The page's own drag, which UIKit gives a
+scroller inside the page first while that scroller can still scroll that
+way, asks Flutter for the drawer (`NativeDrawer.dragStarted`, so Flutter
+builds the request as for its own drag) and feeds the drawer its moves once
+it arrives. The page never goes with something presented over it: the drawer
+would be dismissed without telling Flutter it had gone, and a sheet without
+answering. It hides at once and goes once nothing is over it; UIKit does not
+tell a presenter that a sheet over it went, so the bridge looks four times a
+second while it waits, as it does for a page asked for while a sheet is over
+Flutter.
+
 **No state restoration.** The app restores none of its own screens: after
 iOS ends it in the background, a launch starts at the splash route. A native
 screen saves nothing either, so it does not come back; the person returns to

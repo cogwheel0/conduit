@@ -1,0 +1,154 @@
+import ConduitStrings
+import Foundation
+
+/// What Flutter tells the native chat page of the app's open chat: what its
+/// own top bar works out, and how the page looks.
+public struct ChatPageFacts: Equatable, Sendable {
+  /// An item of the More menu, as Flutter's top bar lists it.
+  public struct MoreItem: Equatable, Sendable {
+    public var label: String
+    /// An SF Symbol name.
+    public var symbol: String?
+    public var destructive: Bool
+    public var enabled: Bool
+
+    public init(label: String, symbol: String? = nil, destructive: Bool = false, enabled: Bool = true) {
+      self.label = label
+      self.symbol = symbol
+      self.destructive = destructive
+      self.enabled = enabled
+    }
+  }
+
+  /// Nil on a new chat.
+  public var chatId: String?
+  /// Nil while the chat has none.
+  public var title: String?
+  /// The model pill's label.
+  public var model: String
+  public var showsModel: Bool
+  public var readOnly: Bool
+  public var temporary: Bool
+  public var hermes: Bool
+  /// An answer is streaming.
+  public var answering: Bool
+  public var moreItems: [MoreItem]
+  /// Names the menu `moreItems` lists: a pick is handed back with it.
+  public var moreRevision: Int
+  public var rightToLeft: Bool
+  public var languageTag: String?
+  /// ARGB.
+  public var pageColor: UInt32
+  public var pageTextColor: UInt32
+
+  public init(
+    chatId: String? = nil, title: String? = nil, model: String = "", showsModel: Bool = true,
+    readOnly: Bool = false, temporary: Bool = false, hermes: Bool = false,
+    answering: Bool = false, moreItems: [MoreItem] = [], moreRevision: Int = 0,
+    rightToLeft: Bool = false, languageTag: String? = nil,
+    pageColor: UInt32 = 0xFFFF_FFFF, pageTextColor: UInt32 = 0xFF00_0000
+  ) {
+    self.chatId = chatId
+    self.title = title
+    self.model = model
+    self.showsModel = showsModel
+    self.readOnly = readOnly
+    self.temporary = temporary
+    self.hermes = hermes
+    self.answering = answering
+    self.moreItems = moreItems
+    self.moreRevision = moreRevision
+    self.rightToLeft = rightToLeft
+    self.languageTag = languageTag
+    self.pageColor = pageColor
+    self.pageTextColor = pageTextColor
+  }
+}
+
+/// What the native chat page shows, worked out from its facts: the words
+/// and the choices its view puts on screen.
+public struct ChatPageContent: Equatable, Sendable {
+  /// The bar's title: the chat's, "New Chat" before one starts, "Untitled"
+  /// for a chat without one.
+  public var title: String
+  /// The model the bar shows and lets the person change; nil where Flutter's
+  /// bar hides the pill (a Hermes bot, a single-agent Hermes-only setup).
+  public var model: String?
+  /// What VoiceOver says of the model button.
+  public var modelAccessibilityLabel: String?
+  /// What the page says it is, naming the chat.
+  public var body: String
+  /// The chat's state in words (temporary, read-only, Hermes, answering),
+  /// or nil when none applies.
+  public var status: String?
+  public var moreItems: [ChatPageFacts.MoreItem]
+  public var moreRevision: Int
+  public var stepAside: String
+  public var rightToLeft: Bool
+  /// The page is dark: its colour is nearer black than white.
+  public var dark: Bool
+
+  public init(_ facts: ChatPageFacts, strings: ConduitStrings) {
+    let title = facts.title.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+    if let title, !title.isEmpty {
+      self.title = title
+    } else {
+      self.title = facts.chatId == nil ? strings.newChat : strings.untitled
+    }
+    model = facts.showsModel && !facts.model.isEmpty ? facts.model : nil
+    modelAccessibilityLabel = model.map { "\(strings.chooseModel): \($0)" }
+    body = strings.nativeChatPageBody(title: self.title)
+    let states = [
+      facts.temporary ? strings.temporaryChat : nil,
+      facts.readOnly ? strings.readOnly : nil,
+      facts.hermes ? strings.sidebarHermesTab : nil,
+      facts.answering ? strings.chatComparisonSlotResponding : nil,
+    ].compactMap { $0 }
+    status = states.isEmpty ? nil : states.joined(separator: " · ")
+    moreItems = facts.moreItems
+    moreRevision = facts.moreRevision
+    stepAside = strings.nativeChatPageStepAside
+    rightToLeft = facts.rightToLeft
+    dark = Self.luminance(facts.pageColor) < 0.5
+  }
+
+  /// Relative luminance of an ARGB colour, by the sRGB rule.
+  static func luminance(_ argb: UInt32) -> Double {
+    func channel(_ shift: UInt32) -> Double {
+      let value = Double((argb >> shift) & 0xFF) / 255
+      return value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+  }
+}
+
+/// Whether a drag on the native chat page opens the drawer, as a drag from
+/// anywhere opens Flutter's sidebar: a sideways drag toward open (to the
+/// right, or to the left right to left), not in a text field, and not where
+/// something under the finger still scrolls that way, which keeps it.
+public enum ChatPagePanGate {
+  /// A scroller under the finger that scrolls sideways: how far it can still
+  /// move its content as a finger moving right, and one moving left, would.
+  public struct Scroller: Equatable, Sendable {
+    public var fingerRight: Double
+    public var fingerLeft: Double
+
+    public init(fingerRight: Double, fingerLeft: Double) {
+      self.fingerRight = fingerRight
+      self.fingerLeft = fingerLeft
+    }
+  }
+
+  /// Less room than this is a scroller at its end.
+  static let room = 0.5
+
+  public static func opensDrawer(
+    velocityX: Double, velocityY: Double, rightToLeft: Bool, inTextField: Bool,
+    scrollers: [Scroller]
+  ) -> Bool {
+    guard !inTextField, abs(velocityX) > abs(velocityY) else { return false }
+    let fingerRight = velocityX > 0
+    guard fingerRight != rightToLeft else { return false }
+    return !scrollers.contains { (fingerRight ? $0.fingerRight : $0.fingerLeft) > room }
+  }
+}
