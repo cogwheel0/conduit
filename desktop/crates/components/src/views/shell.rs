@@ -665,7 +665,12 @@ impl RenderOnce for ChatToolbar {
                         .open(self.picker_open),
                 );
             header = match self.leading_reveal {
-                Some((inset, opacity)) => header.inset(inset).leading_opacity(opacity),
+                // The sidebar is sliding or hidden: the trailing end keeps the
+                // room the window's controls and ☰ take then.
+                Some((inset, opacity)) => header
+                    .sidebar_cover(0.)
+                    .inset(inset)
+                    .leading_opacity(opacity),
                 None if self.inset_for_traffic_lights => header.sidebar_cover(0.),
                 None => header,
             };
