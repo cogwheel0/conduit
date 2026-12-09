@@ -510,28 +510,32 @@ impl RenderOnce for CodeBlock {
         let header_fg = r.text_subtle;
         let preview = shows_preview(self.lang.as_deref(), self.on_preview.is_some());
         let id = format!("code-{}-{}", lang, self.code.len());
-        let small = t.metrics.small;
         let hover = r.hover;
         let pressed = crate::views::focus::pressed_fill(r.hover, &t);
+        // SPEC's Code Card head: an action is its label alone (11/500 in the
+        // secondary tone); Copy is a 24 icon button with a 14 glyph, named
+        // in its tooltip.
         let header_button = move |id: String, label: SharedString, ic: IconName, shown: bool| {
             div()
                 .id(ElementId::Name(id.into()))
                 .role(Role::Button)
                 .aria_label(label.clone())
-                .h(px(22.))
-                .px(px(6.))
+                .h(px(CODE_HEAD_BUTTON))
+                .when(shown, |d| d.px(px(6.)))
+                .when(!shown, |d| d.w(px(CODE_HEAD_BUTTON)).justify_center())
                 .flex()
                 .items_center()
-                .gap(px(4.))
                 .rounded(px(5.))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(pressed))
-                .text_size(px(small))
+                .text_size(px(CODE_HEAD_TEXT))
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(header_fg)
-                .child(icon(ic, 13., header_fg))
                 // An icon alone names itself in a tooltip.
-                .when(!shown, |d| d.tip(label.clone(), None))
+                .when(!shown, |d| {
+                    d.child(icon(ic, 14., header_fg)).tip(label.clone(), None)
+                })
                 .when(shown, |d| d.child(label))
         };
         let on_preview = self.on_preview.clone();
@@ -560,12 +564,22 @@ impl RenderOnce for CodeBlock {
             } else {
                 strings.expand.clone()
             };
+            let fold_id = ElementId::Name(format!("{id}-fold").into());
+            // Not in the drawn card at rest (`v3-chat-light` has Copy
+            // alone): shown while the pointer is on the block, while Tab
+            // has it, and on a folded block, which it opens.
+            let reached =
+                crate::views::focus::control_focus_handle(&fold_id, window, cx).is_focused(window);
+            let at_rest = open && !reached;
             div()
-                .id(ElementId::Name(format!("{id}-fold").into()))
+                .id(fold_id)
                 .role(Role::Button)
                 .aria_label(label.clone())
                 .aria_expanded(open)
-                .size(px(22.))
+                .when(at_rest, |d| {
+                    d.opacity(0.).group_hover(CODE_GROUP, |s| s.opacity(1.))
+                })
+                .size(px(CODE_HEAD_BUTTON))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -580,7 +594,7 @@ impl RenderOnce for CodeBlock {
                     } else {
                         IconName::ChevronRight
                     },
-                    13.,
+                    14.,
                     header_fg,
                 ))
                 .on_click(move |_, _, cx| {
@@ -598,33 +612,35 @@ impl RenderOnce for CodeBlock {
                 &strings.code_block,
                 &[("name", &language_name(&lang))],
             ))
+            .group(CODE_GROUP)
+            .debug_selector(|| "code-card".into())
             .w_full()
             .my(px(4.))
             .flex()
             .flex_col()
-            .rounded(t.card_radius())
-            .border_1()
-            .border_color(r.border)
-            .bg(crate::theme::composite(r.raised, t.surfaces.panel))
+            // SPEC's Code Card: the code-card fill, radius 10, no border.
+            .rounded(px(t.radii().code))
+            .bg(t.colors.card)
             .overflow_hidden()
             .child(
                 div()
-                    .h(px(32.))
-                    .pl(px(12.))
+                    .pt(px(6.))
                     .pr(px(6.))
+                    .pl(px(12.))
+                    .when(!open, |d| d.pb(px(6.)))
                     .flex()
                     .items_center()
-                    .gap(px(4.))
-                    .when(open, |d| d.border_b_1())
-                    .border_color(with_alpha(r.border, 0.8))
-                    .child(fold)
-                    // The language by its name, as the phone heads a block.
+                    .gap(px(2.))
+                    // The language as the fence wrote it, as the phone heads
+                    // a block (VoiceOver hears its name on the group).
                     .child(
                         div()
                             .flex_1()
-                            .text_size(px(small))
-                            .text_color(header_fg)
-                            .child(SharedString::from(language_name(&lang))),
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(CODE_HEAD_TEXT))
+                            .text_color(r.text_faint)
+                            .child(SharedString::from(lang.clone())),
                     )
                     .when_some(self.run, |d, run| {
                         let button =
@@ -658,6 +674,7 @@ impl RenderOnce for CodeBlock {
                             ),
                         )
                     })
+                    .child(fold)
                     .child(
                         header_button(
                             format!("{id}-copy"),
@@ -676,17 +693,30 @@ impl RenderOnce for CodeBlock {
                     ),
             )
             .when(open, |d| {
+                // Long lines scroll sideways inside the card (SPEC), never
+                // wrap; a vertical wheel goes on to the transcript.
                 d.child(
                     div()
-                        .px(px(14.))
-                        .py(px(11.))
+                        .id(ElementId::Name(format!("{id}-body").into()))
+                        .overflow_x_scroll()
+                        .restrict_scroll_to_axis()
+                        .pt(px(2.))
+                        .px(px(12.))
+                        .pb(px(12.))
                         .font_family(mono_font())
                         .text_size(px(t.metrics.code))
-                        .line_height(relative(1.55))
+                        .line_height(relative(CODE_LEADING))
                         .text_color(r.text)
+                        .whitespace_nowrap()
+                        // A row, so the text takes its own width: the
+                        // longest line sets how far the card scrolls.
                         .flex()
-                        .flex_col()
-                        .children(code_lines(&self.code, &styles)),
+                        .child(
+                            div()
+                                .debug_selector(|| "code-card-text".into())
+                                .flex_none()
+                                .child(code_text(&self.code, &styles)),
+                        ),
                 )
             })
             // Folded, the block is its header alone, its output too (as
@@ -701,6 +731,30 @@ impl RenderOnce for CodeBlock {
             })
     }
 }
+
+/// The code as one text whose lines never wrap (the card scrolls them):
+/// an empty last line still takes a line's height.
+pub fn code_text(code: &str, styles: &[(std::ops::Range<usize>, HighlightStyle)]) -> StyledText {
+    let mut content = code.to_string();
+    if content.is_empty() || content.ends_with('\n') {
+        content.push(' ');
+    }
+    let highlights: Highlights = styles
+        .iter()
+        .filter(|(r, _)| r.start < r.end && r.end <= code.len())
+        .cloned()
+        .collect();
+    StyledText::new(SharedString::from(content)).with_highlights(highlights)
+}
+
+/// The code card's group (its fold button shows on hover).
+const CODE_GROUP: &str = "conduit-code-card";
+/// The card head's buttons and its text (SPEC: Copy 24; language and
+/// action labels 11).
+const CODE_HEAD_BUTTON: f32 = 24.;
+const CODE_HEAD_TEXT: f32 = 11.;
+/// Code's line height (SPEC: 1.45).
+const CODE_LEADING: f32 = 1.45;
 
 /// A line this long may wrap in the column; shorter ones never do.
 const WRAP_RISK: usize = 60;

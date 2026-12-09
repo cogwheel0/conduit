@@ -1123,7 +1123,8 @@ impl AssistantRow {
     /// The disclosure's chevron, turned a quarter as it opens.
     pub(super) fn chevron_for(&self, key: &str, t: &ConduitTheme, cx: &App) -> gpui_kit::Svg {
         let p = self.open_progress(key, cx.background_executor().now());
-        icon(IconName::ChevronRight, 11., t.roles.text_subtle)
+        // SPEC's Disclosure Row: a 12 chevron.
+        icon(IconName::ChevronRight, 12., t.roles.text_subtle)
             .with_transformation(Transformation::rotate(percentage(0.25 * p)))
     }
 

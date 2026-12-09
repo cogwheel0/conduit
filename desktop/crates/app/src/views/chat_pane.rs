@@ -1143,46 +1143,30 @@ impl ChatPane {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let l10n = cx.l10n().clone();
-        let r = t.roles;
-        let notice = l10n.read_only_shared_chat();
-        let mut row = div()
-            .id("shared-link-notice")
-            .role(Role::Group)
-            .aria_label(SharedString::from(notice.clone()))
-            .w_full()
-            .px(px(14.))
-            .py(px(10.))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .child(conduit_components::assets::icon(
-                IconName::Eye,
-                15.,
-                r.text_subtle,
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(t.metrics.small))
-                    .text_color(r.text_subtle)
-                    .child(SharedString::from(notice)),
-            );
-        if shared.can_clone {
+        // SPEC's Read-only Notice in the composer's place, with Clone Chat
+        // as its action when the link allows a copy.
+        let clone = shared.can_clone.then(|| {
             let pane = cx.entity().downgrade();
-            row = row.child(
-                conduit_components::views::kit::Button::new(
-                    "shared-link-clone",
-                    l10n.desktop_clone_chat(),
-                )
-                .primary()
-                .disabled(self.cloning_shared)
-                .on_click(Rc::new(move |_, _, cx| {
-                    let _ = pane.update(cx, |p, cx| p.clone_shared(cx));
-                })),
-            );
-        }
-        row.into_any_element()
+            conduit_components::views::kit::Button::new(
+                "shared-link-clone",
+                l10n.desktop_clone_chat(),
+            )
+            .primary()
+            .radius(14.)
+            .disabled(self.cloning_shared)
+            .on_click(Rc::new(move |_, _, cx| {
+                let _ = pane.update(cx, |p, cx| p.clone_shared(cx));
+            }))
+            .into_any_element()
+        });
+        conduit_components::views::composer::composer_notice(
+            "shared-link-notice",
+            IconName::Lock,
+            l10n.read_only_shared_chat(),
+            clone,
+            t,
+        )
+        .into_any_element()
     }
 
     /// Clone Chat on the open shared chat: the copy opens. One request at
@@ -4058,20 +4042,10 @@ impl ChatPane {
             .into_any_element()
     }
 
+    /// What an empty chat says: the phone's quiet "Start Chatting" (its
+    /// own string for the empty chat page), not a greeting by name.
     fn greeting(&self, cx: &App) -> String {
-        let l10n = cx.l10n().clone();
-        let name = self
-            .stores
-            .accounts
-            .read(cx)
-            .active()
-            .and_then(|a| a.user.as_ref())
-            .and_then(|u| u.name.clone())
-            .and_then(|n| n.split_whitespace().next().map(str::to_string));
-        match name {
-            Some(n) => l10n.greeting_title(&crate::views::privacy::name(&n, cx)),
-            None => l10n.desktop_new_conversation(),
-        }
+        cx.l10n().finish_direct_setup()
     }
 
     /// The approval card's dock: always drawn, since the card opens and
@@ -4111,21 +4085,16 @@ impl ChatPane {
                 .justify_center()
                 .gap(px(10.))
                 .px(px(32.))
+                .pb(px(EMPTY_LIFT))
                 .opacity(greeting)
-                .child(
-                    div()
-                        .text_size(px(28.))
-                        .font_weight(gpui_kit::FontWeight::BOLD)
-                        .text_color(r.text)
-                        .child(SharedString::from(h.greeting.clone())),
-                )
+                .child(empty_chat_words(h.greeting.clone(), t))
                 .when(h.temporary, |d| {
                     d.child(
                         div()
                             .max_w(px(420.))
                             .text_center()
                             .text_size(px(t.metrics.control))
-                            .text_color(r.text_subtle)
+                            .text_color(r.text_faint)
                             .child(SharedString::from(l10n.desktop_temporary_hint())),
                     )
                 })
@@ -4769,21 +4738,16 @@ impl Render for ChatPane {
                         .justify_center()
                         .gap(px(10.))
                         .px(px(32.))
-                        .child(conduit_components::views::kit::heading(
-                            "greeting",
-                            self.greeting(cx),
-                            1,
-                            28.,
-                            gpui_kit::FontWeight::BOLD,
-                            r.text,
-                        ))
+                        // At the optical centre: a little above the middle.
+                        .pb(px(EMPTY_LIFT))
+                        .child(empty_chat_words(self.greeting(cx), &t))
                         .when(temporary, |d| {
                             d.child(
                                 div()
                                     .max_w(px(420.))
                                     .text_center()
                                     .text_size(px(t.metrics.control))
-                                    .text_color(r.text_subtle)
+                                    .text_color(r.text_faint)
                                     .child(SharedString::from(l10n.desktop_temporary_hint())),
                             )
                         }),
@@ -4828,18 +4792,14 @@ impl Render for ChatPane {
                     {
                         self.shared_link_notice(shared, &t, cx)
                     } else if place == ComposerPlace::ReadOnlyNotice {
-                        div()
-                            .id("read-only-notice")
-                            .role(Role::Status)
-                            .aria_label(SharedString::from(l10n.read_only_shared_chat()))
-                            .w_full()
-                            .py(px(10.))
-                            .flex()
-                            .justify_center()
-                            .text_size(px(t.metrics.small))
-                            .text_color(r.text_subtle)
-                            .child(SharedString::from(l10n.read_only_shared_chat()))
-                            .into_any_element()
+                        conduit_components::views::composer::composer_notice(
+                            "read-only-notice",
+                            IconName::Lock,
+                            l10n.read_only_shared_chat(),
+                            None,
+                            &t,
+                        )
+                        .into_any_element()
                     } else {
                         call_strip
                             .take()
@@ -5103,6 +5063,30 @@ struct Waiting {
 
 /// The composer's place at the bottom of the chat column, with toasts and
 /// a card (an approval) docked above it.
+/// How far above the middle of the empty chat its words sit (its optical
+/// centre, as `v3-new-chat-light` places them).
+const EMPTY_LIFT: f32 = 24.;
+
+/// An empty chat's words (SPEC: "Start Chatting" at body size in the
+/// tertiary tone), a heading for VoiceOver as the greeting was.
+fn empty_chat_words(text: String, t: &conduit_components::theme::ConduitTheme) -> AnyElement {
+    conduit_components::views::kit::heading(
+        "greeting",
+        text,
+        1,
+        t.metrics.body,
+        gpui_kit::FontWeight::NORMAL,
+        t.roles.text_faint,
+    )
+    .debug_selector(|| "empty-chat".into())
+    .text_center()
+    .into_any_element()
+}
+
+/// How much wider than the transcript's column the composer capsule is
+/// (SPEC: 728 against 720).
+const COMPOSER_OVERHANG: f32 = 8.;
+
 fn composer_dock(
     toasts: Option<AnyElement>,
     docked: Option<AnyElement>,
@@ -5120,7 +5104,9 @@ fn composer_dock(
         .child(
             div()
                 .w_full()
-                .max_w(px(column + 40.))
+                // SPEC: the capsule is 728 wide (the 760 composer column
+                // less 16 a side), centred; 8 wider than the transcript.
+                .max_w(px(column + COMPOSER_OVERHANG))
                 .flex()
                 .flex_col()
                 // The card brings its own gap (it opens and closes with it),
@@ -5275,6 +5261,17 @@ mod tests {
                 ChatPane::new(s, layout, approvals, window, cx)
             });
             (daemon, stores, pane, vcx)
+        }
+
+        /// A new chat says only "Start Chatting" (the phone's empty chat),
+        /// not a greeting by the account's name.
+        #[gpui_kit::test]
+        fn a_new_chat_says_start_chatting(cx: &mut TestAppContext) {
+            let (_daemon, _stores, pane, vcx) = bench(cx);
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            assert!(vcx.debug_bounds("empty-chat").is_some(), "nothing drawn");
+            let said = pane.read_with(vcx, |p, cx| p.greeting(cx));
+            assert_eq!(said, "Start Chatting");
         }
 
         fn uploaded(name: &str) -> Attachment {

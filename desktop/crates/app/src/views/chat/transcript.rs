@@ -161,6 +161,9 @@ pub struct Transcript {
     /// citation popover stays inside the chat column.
     bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     at_top: bool,
+    /// The view is well above the chat's end, not following it: the
+    /// scroll-to-bottom button shows.
+    away_from_end: bool,
     /// Easing toward the end (see the module doc), with its last frame.
     chase: Option<(Chase, std::time::Instant)>,
     /// The end moved since the list last laid out: its new place is known
@@ -251,6 +254,10 @@ const ROW_CACHE: usize = 400;
 
 /// The fade at the top that earlier messages slide under.
 const TOP_FADE: f32 = 20.;
+/// How far above the chat's end the view goes before the scroll-to-bottom
+/// button shows, and where it sits over the transcript's bottom edge.
+const SCROLL_BUTTON_AFTER: f32 = 120.;
+const SCROLL_BUTTON_INSET: f32 = 12.;
 /// How long a pointer rests on a citation before its preview opens, and how
 /// long a preview opened that way stays once the pointer has left.
 const CITATION_HOVER_MS: u64 = 450;
@@ -424,6 +431,7 @@ impl Transcript {
             citation_preview_hovered: false,
             bounds: Default::default(),
             at_top: false,
+            away_from_end: false,
             chase: None,
             chase_fresh: false,
             chase_quiet: 0,
@@ -1062,10 +1070,80 @@ impl Transcript {
             self.at_top = at_top;
             cx.notify();
         }
+        let away = self.is_away_from_end();
+        if away != self.away_from_end {
+            self.away_from_end = away;
+            cx.notify();
+        }
         let store = self.store.read(cx);
         if at_top && store.has_older() && !store.loading_older() {
             self.load_older(cx);
         }
+    }
+
+    /// Whether the view is more than [`SCROLL_BUTTON_AFTER`] above the
+    /// chat's end and not following it (as last laid out).
+    fn is_away_from_end(&self) -> bool {
+        if self.list.is_following_tail() {
+            return false;
+        }
+        let max = self.list.max_offset_for_scrollbar().y;
+        let at = -self.list.scroll_px_offset_for_scrollbar().y;
+        max - at > px(SCROLL_BUTTON_AFTER)
+    }
+
+    /// The scroll-to-bottom button (SPEC: a 32 glass button with an arrow,
+    /// centred over the composer): it fades in and grows from 0.9 as the
+    /// view leaves the end (opacity only under Reduce Motion), and fades
+    /// as it gets back.
+    fn scroll_button(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let away = self.is_away_from_end();
+        self.away_from_end = away;
+        let shown = motion::tween(
+            "scroll-to-bottom-motion",
+            if away { 1. } else { 0. },
+            specs::SCROLL_BUTTON,
+            motion::Reduced::Keep,
+            window,
+            cx,
+        );
+        if shown < 0.01 {
+            return None;
+        }
+        let appear = if cx.reduce_motion() {
+            1.
+        } else {
+            0.9 + 0.1 * shown
+        };
+        let weak = cx.entity().downgrade();
+        Some(
+            div()
+                .absolute()
+                .bottom(px(SCROLL_BUTTON_INSET))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .debug_selector(|| "scroll-to-bottom".into())
+                        .opacity(shown)
+                        .child(
+                            conduit_components::views::primitives::GlassButton::new(
+                                "scroll-to-bottom",
+                                conduit_components::assets::IconName::ArrowDown,
+                                cx.l10n().scroll_to_bottom(),
+                            )
+                            .appear(appear)
+                            .on_click(std::rc::Rc::new(
+                                move |_, _, cx| {
+                                    let _ = weak.update(cx, |t, cx| t.scroll_to_end(cx));
+                                },
+                            )),
+                        ),
+                )
+                .into_any_element(),
+        )
     }
 
     /// Shows another page of older messages above, keeping the view still.
@@ -1907,6 +1985,7 @@ impl Render for Transcript {
         });
         let popover = self.citation_popover(window, cx);
         let row_popover = self.row_popover_card(window, cx);
+        let scroll_button = self.scroll_button(window, cx);
         let bounds = self.bounds.clone();
         let (list_state, newest_height) = (self.list.clone(), self.newest_height.clone());
         let pinned = self.answer_pin.is_some();
@@ -2025,6 +2104,7 @@ impl Render for Transcript {
                 .size_full(),
             )
             .children(older)
+            .children(scroll_button)
             .children(popover)
             .children(row_popover)
     }
@@ -2401,6 +2481,89 @@ mod tests {
         );
     }
 
+    /// Well above the chat's end, a scroll-to-bottom button shows over the
+    /// transcript's bottom edge; back at the end, it goes.
+    #[gpui_kit::test]
+    fn a_scroll_to_bottom_button_shows_away_from_the_end(cx: &mut TestAppContext) {
+        let mut messages = vec![];
+        for i in 0..12 {
+            messages.push(message(&format!("u{i}"), "user", "Which glaze?"));
+            messages.push(answer(&format!("a{i}"), 4, &[]));
+        }
+        let (_, transcript, cx, _) = open_with(messages, cx);
+        draw(&transcript, cx);
+        frame(&transcript, 200, cx);
+        assert!(
+            cx.debug_bounds("scroll-to-bottom").is_none(),
+            "shown at the end"
+        );
+
+        transcript.update(cx, |t, _| {
+            t.stop_following();
+            t.list.scroll_to(ListOffset {
+                item_ix: 0,
+                offset_in_item: px(0.),
+            });
+        });
+        draw(&transcript, cx);
+        for _ in 0..20 {
+            frame(&transcript, 16, cx);
+        }
+        assert!(
+            cx.debug_bounds("scroll-to-bottom").is_some(),
+            "not shown away from the end"
+        );
+
+        transcript.update(cx, |t, cx| t.scroll_to_end(cx));
+        draw(&transcript, cx);
+        // Its fade runs only while frames are drawn.
+        for _ in 0..20 {
+            frame(&transcript, 16, cx);
+        }
+        assert!(
+            cx.debug_bounds("scroll-to-bottom").is_none(),
+            "still shown back at the end"
+        );
+    }
+
+    /// A code line longer than the column stays one line and scrolls
+    /// sideways inside its card, which keeps to the answer's width.
+    #[gpui_kit::test]
+    fn a_long_code_line_scrolls_inside_its_card(cx: &mut TestAppContext) {
+        let long = format!("let tide = \"{}\";", "high-water-".repeat(30));
+        let text = format!("Here it is:\n\n```rust\n{long}\n```\n");
+        let reply = ChatMessageDto {
+            blocks: vec![MessageBlockDto {
+                markdown: Some(text.clone()),
+                ..empty_block(MessageBlockKind::Text)
+            }],
+            ..message("a1", "assistant", &text)
+        };
+        let (_, transcript, cx, _) =
+            open_with(vec![message("u1", "user", "Show me the line."), reply], cx);
+        draw(&transcript, cx);
+        let answer = cx.debug_bounds("answer-text-a1").expect("the answer");
+        let card = cx.debug_bounds("code-card").expect("the code card");
+        let code = cx.debug_bounds("code-card-text").expect("the code");
+        assert!(
+            card.size.width <= answer.size.width + px(0.5),
+            "the card is {:?} wide in a {:?} answer",
+            card.size.width,
+            answer.size.width
+        );
+        assert!(
+            code.size.width > card.size.width,
+            "the line wrapped: {:?} in a {:?} card",
+            code.size.width,
+            card.size.width
+        );
+        assert!(
+            f32::from(code.size.height) < 13. * 1.45 * 2.,
+            "the line wrapped: {:?} tall",
+            code.size.height
+        );
+    }
+
     /// Messages Open WebUI's server wrote: one answered (drawn in its
     /// reply), one not yet (drawn in its own place). Each is drawn once,
     /// with none of a message's actions, and ↑ opens the user's last
@@ -2767,7 +2930,7 @@ mod tests {
         // The suggestions, 300 ms after the turn.
         let mut with = finished;
         with.blocks.push(MessageBlockDto {
-            follow_ups: Some(vec!["Why?".into(), "How?".into(), "When?".into()]),
+            follow_ups: Some(SUGGESTIONS.iter().map(|s| s.to_string()).collect()),
             ..empty_block(MessageBlockKind::FollowUps)
         });
         daemon.returns::<methods::ChatsGet>(detail(with));
@@ -3087,6 +3250,12 @@ mod tests {
     /// are taller than it.
     const QUICK_ASK_VIEWPORT: f32 = 187.;
 
+    /// Suggestions that take most of Quick Ask's area under a one-line
+    /// answer (five: since the redesign each is a 28 pt row with no heading
+    /// over them, where three took as much before), and one more.
+    const SUGGESTIONS: &[&str] = &["Why?", "How?", "When?", "Where?", "Who?"];
+    const MORE_SUGGESTIONS: &[&str] = &["Why?", "How?", "When?", "Where?", "Who?", "Which?"];
+
     /// Draws Quick Ask's message area for half a second of frames.
     fn quick_ask_frames(transcript: &Entity<Transcript>, cx: &mut VisualTestContext) {
         frames_in(transcript, QUICK_ASK_VIEWPORT, cx);
@@ -3112,7 +3281,7 @@ mod tests {
     ) {
         daemon.returns::<methods::ChatsGet>(chat_result(vec![
             message("u1", "user", "How far is the moon?"),
-            answer("a1", lines, &["Why?", "How?", "When?"]),
+            answer("a1", lines, SUGGESTIONS),
         ]));
         store.update(cx, |s, cx| s.fetch(cx));
         cx.run_until_parked();
@@ -3209,7 +3378,9 @@ mod tests {
         let (store, transcript, cx, daemon) =
             open_with(vec![question.clone(), message("a1", "assistant", "")], cx);
         let list = transcript.read_with(cx, |t, _| t.list_state().clone());
-        finish_in_quick_ask(&store, &transcript, &daemon, &question, 4, cx);
+        // Five paragraphs: since the redesign an answer has no header over
+        // it, and four no longer outgrow the view.
+        finish_in_quick_ask(&store, &transcript, &daemon, &question, 5, cx);
         let top = f32::from(list.viewport_bounds().top());
         let (start, _) = painted(&list, 1).expect("the answer is on screen");
         let answer = answer_end(&transcript, &list, 1, cx) - start;
@@ -3276,7 +3447,7 @@ mod tests {
 
         daemon.returns::<methods::ChatsGet>(chat_result(vec![
             question,
-            answer("a1", 10, &["Why?", "How?", "When?"]),
+            answer("a1", 10, SUGGESTIONS),
         ]));
         store.update(cx, |s, cx| s.fetch(cx));
         cx.run_until_parked();
@@ -3307,7 +3478,7 @@ mod tests {
 
         daemon.returns::<methods::ChatsGet>(chat_result(vec![
             question,
-            answer("a1", 12, &["Why?", "How?", "When?", "Where?"]),
+            answer("a1", 12, MORE_SUGGESTIONS),
         ]));
         store.update(cx, |s, cx| s.fetch(cx));
         cx.run_until_parked();
@@ -3379,7 +3550,7 @@ mod tests {
 
         daemon.returns::<methods::ChatsGet>(chat_result(vec![
             question,
-            answer("a1", 12, &["Why?", "How?", "When?"]),
+            answer("a1", 12, SUGGESTIONS),
             message("u2", "user", "And the sun?"),
             answer("a2", 6, &[]),
         ]));
@@ -3516,7 +3687,7 @@ mod tests {
         lines: usize,
         cx: &mut VisualTestContext,
     ) {
-        let done = answer("a1", lines, &["Why?", "How?", "When?"]);
+        let done = answer("a1", lines, SUGGESTIONS);
         complete_turn_with(store, daemon, question, done, cx);
     }
 
@@ -3610,7 +3781,7 @@ mod tests {
 
         daemon.returns::<methods::ChatsGet>(chat_result(vec![
             question,
-            answer("a1", 1, &["Why?", "How?", "When?"]),
+            answer("a1", 1, SUGGESTIONS),
             message("u2", "user", "And the sun?"),
             answer("a2", 6, &[]),
         ]));
@@ -3703,7 +3874,7 @@ mod tests {
     fn a_refetch_that_changes_no_answer_leaves_the_view_following(cx: &mut TestAppContext) {
         let messages = vec![
             message("u1", "user", "How far is the moon?"),
-            answer("a1", 1, &["Why?", "How?", "When?"]),
+            answer("a1", 1, SUGGESTIONS),
         ];
         let (store, transcript, cx, daemon) = open_with(messages.clone(), cx);
         let list = transcript.read_with(cx, |t, _| t.list_state().clone());
@@ -3790,7 +3961,7 @@ mod tests {
 
         daemon.returns::<methods::ChatsGet>(chat_result(vec![
             question,
-            answer("a1", 1, &["Why?", "How?", "When?"]),
+            answer("a1", 1, SUGGESTIONS),
             message("u2", "user", "And the sun?"),
             answer("a2", 6, &[]),
         ]));
@@ -3933,7 +4104,7 @@ mod tests {
                     ..empty_block(MessageBlockKind::Text)
                 },
                 MessageBlockDto {
-                    follow_ups: Some(vec!["Why?".into(), "How?".into(), "When?".into()]),
+                    follow_ups: Some(SUGGESTIONS.iter().map(|s| s.to_string()).collect()),
                     ..empty_block(MessageBlockKind::FollowUps)
                 },
             ],
@@ -4088,7 +4259,7 @@ mod tests {
                     ..empty_block(MessageBlockKind::Text)
                 },
                 MessageBlockDto {
-                    follow_ups: Some(vec!["Why?".into(), "How?".into(), "When?".into()]),
+                    follow_ups: Some(SUGGESTIONS.iter().map(|s| s.to_string()).collect()),
                     ..empty_block(MessageBlockKind::FollowUps)
                 },
             ],
@@ -4134,7 +4305,7 @@ mod tests {
         quick_ask_frames(&transcript, cx);
         let top = f32::from(list.viewport_bounds().top());
         let bottom = top + QUICK_ASK_VIEWPORT - BOTTOM_INSET;
-        let done = answer("a1", 1, &["Why?", "How?", "When?"]);
+        let done = answer("a1", 1, SUGGESTIONS);
         complete_turn_with(&store, &daemon, &question, done.clone(), cx);
         // Drawn until the frame the hold begins in (its text is paced out
         // first), and no further.
