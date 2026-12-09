@@ -527,8 +527,13 @@ class TailscaleSettingsPages extends SettingsPageModule {
 
       case tailscaleSignOutRowId:
         await notifier.logout();
-        _draftsDirty = false;
-        _syncDrafts(_ref.read(tailscaleControllerProvider).config);
+        final after = _ref.read(tailscaleControllerProvider);
+        // A local reset that failed keeps what was typed, and says so in
+        // the status.
+        if (after.status.state != TailscaleConnectionState.error) {
+          _draftsDirty = false;
+          _syncDrafts(after.config);
+        }
         _authUrlNotice = null;
         _saveNotice = null;
         _peerNotice = null;

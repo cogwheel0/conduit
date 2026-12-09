@@ -145,6 +145,15 @@ hermesDesktopGateway
 hermesModeResponsesApi
 hermesNotEncrypted
 
+# The Hermes list's Rooms section (hermes_rooms_section.dart): its header and
+# "+", each room's "N bots", and what VoiceOver says of a room's marks, in the
+# Mac's words for them.
+hermesRoomsTitle
+hermesRoomNew
+hermesRoomBotCount
+hermesRoomWorking
+hermesRoomNeedsYou
+
 # The native chat page's placeholder (ios/ConduitScreens/NativeChatPageController.swift,
 # standing for lib/features/chat/views/chat_page.dart's top bar): its bar,
 # what it says of the open chat, and the way to Flutter's page. It also uses

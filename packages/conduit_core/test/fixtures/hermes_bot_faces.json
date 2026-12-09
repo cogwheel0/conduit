@@ -28,5 +28,17 @@
     {"name": "a signed number is the violet", "shape": "circle", "color": "#+12345", "face": "circle", "rgb": "8b5cf6", "dark": true},
     {"name": "a letter past f is the violet", "shape": "circle", "color": "#12345g", "face": "circle", "rgb": "8b5cf6", "dark": true},
     {"name": "no colour is the violet", "shape": "circle", "color": "", "face": "circle", "rgb": "8b5cf6", "dark": true}
+  ],
+  "memberAbout": "A room member that is not a bot of the connection's roster: a squircle in one of six colours, picked by the sum of its profile's UTF-16 code units, so it keeps one. Read by hermes_bot_face_test.dart (hermesRoomMemberFaceColor); the native list runs the same cases.",
+  "members": [
+    {"name": "the sum a multiple of six", "profile": "elm", "rgb": "8b5cf6"},
+    {"name": "one past", "profile": "fern", "rgb": "0ea5e9"},
+    {"name": "two past", "profile": "kelp", "rgb": "f97316"},
+    {"name": "three past", "profile": "oak", "rgb": "10b981"},
+    {"name": "four past", "profile": "fig", "rgb": "ec4899"},
+    {"name": "five past", "profile": "yew", "rgb": "eab308"},
+    {"name": "no profile", "profile": "", "rgb": "8b5cf6"},
+    {"name": "Cyrillic counts its code units", "profile": "\u041c\u043e\u0445", "rgb": "10b981"},
+    {"name": "an emoji counts both halves of its pair", "profile": "\ud83c\udf3fsprout", "rgb": "f97316"}
   ]
 }

@@ -32,6 +32,7 @@
       let history = SidebarHistory(shown: drawer.shown)
       history.onChoose = { [weak drawer] kind in drawer?.historyChosen(kind.rawValue) }
       let hermes = HermesSessionsModel(client: client, shownChatId: drawer.shown.chatId)
+      hermes.shownRoomId = drawer.shown.roomId
       hermes.handOff = model.handOff
       // The pill that switches Hermes connections; a switch lists anew.
       let connections = HermesConnectionsModel(client: client)
@@ -40,6 +41,7 @@
       drawer.onShown = { [weak model, weak hermes, weak history] shown in
         model?.shown = shown
         hermes?.shownChatId = shown.chatId
+        hermes?.shownRoomId = shown.roomId
         history?.show(shown)
       }
       let list = ChatListViewController(
@@ -224,10 +226,34 @@
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
+    override func viewIsAppearing(_ animated: Bool) {
+      super.viewIsAppearing(animated)
+      appeared = true
+      tellOnScreen()
+    }
+
     override func viewDidDisappear(_ animated: Bool) {
       super.viewDidDisappear(animated)
       // The drawer went: a run of hidden pages under way asks for no more.
       model.stopPaging()
+      appeared = false
+      tellOnScreen()
+    }
+
+    /// In a window, and the scene it is in not in the background.
+    private var appeared = false
+    private var inFront = true
+
+    @objc private func sceneChanged(_ note: Notification) {
+      guard let scene = note.object as? UIScene, scene === view.window?.windowScene else { return }
+      inFront = note.name != UIScene.didEnterBackgroundNotification
+      tellOnScreen()
+    }
+
+    /// The Hermes history is on screen while the drawer is up, it shows and
+    /// the app is in front: the rooms are followed only meanwhile.
+    private func tellOnScreen() {
+      hermes.model.onScreen = appeared && inFront && hermesShowing
     }
 
     /// How much of this view's end the keyboard covers.
@@ -248,6 +274,10 @@
       NotificationCenter.default.addObserver(
         self, selector: #selector(keyboardChanged(_:)),
         name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+      for name in [UIScene.didEnterBackgroundNotification, UIScene.willEnterForegroundNotification] {
+        NotificationCenter.default.addObserver(
+          self, selector: #selector(sceneChanged(_:)), name: name, object: nil)
+      }
       // A list layout; its cells would keep a least height of their own
       // (52 pt on iOS 26), which the row cell overrides to be as tall as its
       // content and no taller. No swipes: the drawer's sideways drag closes
@@ -769,6 +799,7 @@
         hermes.model.activate()
         connections.activate()
       }
+      tellOnScreen()
       showConnection()
       showContent()
       pickStatusBarList()
@@ -1690,7 +1721,7 @@
   }
 
   /// An element VoiceOver activates by calling `onActivate`.
-  private final class ActivatingElement: UIAccessibilityElement {
+  final class ActivatingElement: UIAccessibilityElement {
     var onActivate: (() -> Void)?
     /// Its custom actions, made when VoiceOver asks for them.
     var actions: (() -> [UIAccessibilityCustomAction]?)?

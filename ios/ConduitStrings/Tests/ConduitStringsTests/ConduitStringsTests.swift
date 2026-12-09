@@ -22,7 +22,8 @@ final class ConduitStringsTests: XCTestCase {
     // Every listed key is a property but the ones with counts or text to
     // fill in.
     let withArguments: Set = [
-      "hermesScheduledRunsHidden", "hermesSchedulesSummary", "nativeChatPageBody",
+      "hermesScheduledRunsHidden", "hermesSchedulesSummary", "hermesRoomBotCount",
+      "nativeChatPageBody",
     ]
     XCTAssertEqual(
       ConduitStrings.textAccessors.map(\.key),
@@ -37,9 +38,14 @@ final class ConduitStringsTests: XCTestCase {
       "Скрыт 21 запланированный запуск")
     XCTAssertEqual(strings.hermesSchedulesSummary(active: 2, total: 1), "2 active · 1 schedule")
     XCTAssertEqual(strings.hermesSchedulesSummary(active: 1, total: 3), "1 active · 3 schedules")
+    XCTAssertEqual(strings.hermesRoomBotCount(count: 1), "1 bot")
+    XCTAssertEqual(strings.hermesRoomBotCount(count: 3), "3 bots")
+    XCTAssertEqual(ConduitStrings(languageTag: "fr").hermesRoomBotCount(count: 0), "0 bot")
     let polish = ConduitStrings(languageTag: "pl")
     XCTAssertEqual(polish.hermesSchedulesSummary(active: 1, total: 1), "1 aktywny · 1 harmonogram")
     XCTAssertEqual(polish.hermesSchedulesSummary(active: 5, total: 22), "5 aktywnych · 22 harmonogramy")
+    XCTAssertEqual(polish.hermesRoomBotCount(count: 1), "1 bot")
+    XCTAssertEqual(polish.hermesRoomBotCount(count: 5), "5 botów")
     for (key, accessor) in ConduitStrings.textAccessors {
       XCTAssertEqual(strings[keyPath: accessor], english[key], key)
     }

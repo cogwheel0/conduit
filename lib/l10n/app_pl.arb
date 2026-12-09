@@ -7150,7 +7150,7 @@
   "hermesRoomMessageHint": "Wiadomość do pokoju, @ wspomina bota",
   "hermesRoomScheduled": "Zaplanowane",
   "hermesRoomEveryone": "Wszyscy",
-  "hermesRoomBotCount": "{count, plural, =1{1 bot} few{{count} boty} many{{count} botów} other{{count} bota}}",
+  "hermesRoomBotCount": "{count, plural, one{{count} bot} few{{count} boty} many{{count} botów} other{{count} bota}}",
   "@hermesRoomBotCount": {
     "placeholders": {
       "count": {
@@ -10005,7 +10005,7 @@
   "labsArchivedChats": "Natywne zarchiwizowane czaty",
   "labsFooter": "Wypróbuj natywne wersje niektórych ekranów. Mogą się zmienić lub zniknąć. Sesje Hermes mają własną listę Archiwum.",
   "labsChatList": "Natywna lista czatów",
-  "labsChatListFooter": "Ta lista czatów jest nowa. W jej historii Hermes nie ma jeszcze „Pokoje”; wyłącz ją, aby je przywrócić. Dopóki Hermes jest jedynym backendem, pasek boczny pozostaje bez zmian.",
+  "labsChatListFooter": "Ta lista czatów jest nowa. Dopóki Hermes jest jedynym backendem, pasek boczny pozostaje bez zmian.",
   "labsChatPage": "Natywna strona czatu",
   "labsChatPageFooter": "Pierwsze spojrzenie na natywną stronę czatu: pokazuje nazwę otwartego czatu, jego model i pasek boczny, a do czytania i wysyłania otwiera czat na zwykłej stronie czatu. Wymaga natywnej listy czatów.",
   "nativeChatPageBody": "To jest natywna strona czatu „{title}”. Wiadomości i pola do pisania jeszcze tu nie ma.",

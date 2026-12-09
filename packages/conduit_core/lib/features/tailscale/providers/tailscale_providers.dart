@@ -177,22 +177,22 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     try {
       await storage.saveConfig(next);
     } catch (_) {
-      // Off is saved first: once it has landed, this process turns off
-      // with it, though the rest of the save was refused.
-      if (previous.enabled &&
-          !next.enabled &&
-          !storage.savedEnabled &&
-          !_disposed) {
+      if (!_disposed) {
+        // Off is saved first: once it has landed, this process turns off
+        // with it, though the rest of the save was refused. A key saved or
+        // cleared before the refusal stays so.
+        final turnedOff =
+            previous.enabled && !next.enabled && !storage.savedEnabled;
         _setSnapshot(
           state.copyWith(
             config: previous.copyWith(
-              enabled: false,
+              enabled: previous.enabled && !turnedOff,
               hasAuthKey: hasAuthKey,
               hasSavedNode: state.config.hasSavedNode,
             ),
           ),
         );
-        await _stopNode();
+        if (turnedOff) await _stopNode();
       }
       rethrow;
     }
@@ -292,15 +292,21 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
       await runtime.stop();
     }
 
+    var nodeCleared = false;
     try {
       await storage.clearStateStore();
+      nodeCleared = true;
       await storage.saveAuthKey(null);
     } catch (error) {
-      // The node is stopped, but its keys may still be stored: settings stay
-      // as they were, so signing out again tries the removal again.
+      // The node is stopped and Off is saved, but a key may still be stored:
+      // Sign out stays, and signing out again tries the removal again.
       if (_disposed) return;
       _setSnapshot(
         state.copyWith(
+          config: state.config.copyWith(
+            enabled: false,
+            hasSavedNode: state.config.hasSavedNode && !nodeCleared,
+          ),
           status: const TailscaleStatus().copyWith(
             state: TailscaleConnectionState.error,
             errorMessage: error.toString(),
@@ -309,13 +315,12 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
       );
       return;
     }
+    if (_disposed) return;
     final nextConfig = state.config.copyWith(
       enabled: false,
       hasAuthKey: false,
       hasSavedNode: false,
     );
-    await storage.saveConfig(nextConfig);
-    if (_disposed) return;
 
     final stopped = runtime.isAvailable
         ? const TailscaleStatus()
@@ -532,11 +537,9 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
             state.copyWith(config: state.config.copyWith(hasSavedNode: true)),
           );
         }
+      // Sign-out reports the keys gone once storage has removed them.
       case TailscaleStateClearEvent():
         storage.clearStateStore().ignore();
-        _setSnapshot(
-          state.copyWith(config: state.config.copyWith(hasSavedNode: false)),
-        );
     }
   }
 
