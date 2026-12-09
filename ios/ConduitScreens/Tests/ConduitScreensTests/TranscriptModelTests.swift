@@ -180,11 +180,19 @@ final class TranscriptModelTests: XCTestCase {
     var answer = Self.answer("a1", "Noon.")
     answer.comparison = [ComparisonSlotDto(index: 0, answerIds: ["a1"]), ComparisonSlotDto(index: 1)]
     answer.queued = QueuedCompletionDto(offline: true)
+    answer.blocks.append(MessageBlockDto(kind: .followUps, followUps: ["Why?"]))
     let model = await started("chat-tide", [Self.question("q1", "Low?"), answer])
     XCTAssertEqual(
       model.rows[1].parts,
       [.markdown("Noon."), .aside(.comparison), .aside(.queued(QueuedCompletionDto(offline: true)))])
     XCTAssertEqual(model.rows[1].followUps, [], "a queued answer shows no footer")
+
+    // Out of the queue and nothing else changed: its suggestions show.
+    answer.queued = nil
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-tide", [Self.question("q1", "Low?"), answer]))
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    await settle()
+    XCTAssertEqual(model.rows[1].followUps, ["Why?"])
   }
 
   // MARK: Hidden messages, names, Hermes turns
