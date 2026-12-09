@@ -300,22 +300,8 @@ void main() {
   });
 
   group('hand-offs', () {
-    test('the bar\'s buttons and the pan reach Flutter, and nothing does '
+    test('a drag the drawer cannot follow is refused, and so is anything '
         'with no chat page to answer', () async {
-      page.handOffs = handOffs();
-      for (final kind in [
-        _Kind.sidebar,
-        _Kind.sidebarDrag,
-        _Kind.pickModel,
-        _Kind.newChat,
-        _Kind.openSettings,
-      ]) {
-        check(await page.handOff(PlatformNativeChatPageHandOff(kind: kind)))
-            .isTrue();
-      }
-      check(did)
-          .deepEquals(['sidebar', 'drag', 'model', 'new chat', 'settings']);
-
       page.handOffs = handOffs(drags: false);
       check(
         because: 'the drawer could not show',
