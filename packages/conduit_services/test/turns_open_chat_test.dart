@@ -633,6 +633,128 @@ void main() {
       }
     });
 
+    test('messages.copyText gives the text Copy and Share give, from the '
+        'transcript chats.get reads', () async {
+      final chatId = await chatOpenInApp('first');
+      final chats = ChatsService(runtime.container, events: events)
+        ..turns = turns;
+      addTearDown(chats.dispose);
+      const toolCall =
+          '<details type="tool_calls" done="true">\n'
+          '<summary>Tool call</summary>\n'
+          '<div>lookup payload</div>\n'
+          '</details>';
+      DateTime at(int minute) => DateTime.utc(2026, 12, 9, 10, minute);
+      final messages = [
+        ChatMessage(
+          id: 'copy-q',
+          role: 'user',
+          content: 'How big is &lt;the pond&gt;?  ',
+          timestamp: at(0),
+        ),
+        // A grouped response, as Hermes writes one: a row per step.
+        ChatMessage(
+          id: 'copy-a1',
+          role: 'assistant',
+          content: '  Measuring it now.\n\n$toolCall\n',
+          timestamp: at(1),
+        ),
+        ChatMessage(
+          id: 'copy-a2',
+          role: 'assistant',
+          content: 'It is 2 m &amp; round.',
+          timestamp: at(2),
+          versions: [
+            ChatMessageVersion(
+              id: 'copy-v1',
+              content: 'An earlier &quot;guess&quot;.',
+              timestamp: at(2),
+            ),
+          ],
+        ),
+        ChatMessage(
+          id: 'copy-hidden',
+          role: 'assistant',
+          content: 'Replaced.',
+          timestamp: at(3),
+          metadata: const <String, dynamic>{'archivedVariant': true},
+        ),
+      ];
+      final pipe = StreamChannelController<String>(sync: true);
+      final session = RpcSession(
+        sessionId: 'page',
+        channel: pipe.local,
+        system: SystemService(
+          paths: testDaemonPaths,
+          platform: 'ios',
+          daemonVersion: '0.0.0-test',
+          requestStop: (_) => fail('nothing here stops the host'),
+        ),
+        events: events,
+        services: () => CoreServices(turns: turns, chats: chats),
+      );
+      unawaited(session.listen());
+      final client = json_rpc.Peer(pipe.foreign);
+      unawaited(client.listen());
+      addTearDown(() async {
+        await client.close();
+        await session.close();
+      });
+      await client.sendRequest(
+        ConduitMethods.systemHandshake,
+        const HandshakeRequest(
+          protocolVersion: kConduitProtocolVersion,
+          clientName: 'test',
+          clientVersion: '0.0.0',
+          windowKind: WindowKind.headless,
+          locale: 'en',
+        ).toJson(),
+      );
+      // The app's transcript, put in place for each ask: stored nowhere, so
+      // a read of the stored chats puts the stored one back.
+      Future<Object?> copy(List<String> ids) {
+        runtime.container
+            .read(chatMessagesProvider.notifier)
+            .setMessages(messages);
+        return client.sendRequest(
+          ConduitMethods.messagesCopyText,
+          MessageCopyRef(chatId: chatId, messageIds: ids).toJson(),
+        );
+      }
+
+      Future<String> text(List<String> ids) async => MessageCopyText.fromJson(
+        ((await copy(ids)) as Map).cast<String, dynamic>(),
+      ).text;
+      Matcher refused(String code) => throwsA(
+        isA<json_rpc.RpcException>().having(
+          (e) => RpcError.fromException(e).code,
+          'code',
+          code,
+        ),
+      );
+
+      expect(await text(['copy-q']), 'How big is &lt;the pond&gt;?  ');
+      expect(
+        await text(['copy-a1', 'copy-a2']),
+        'Measuring it now.\n\nIt is 2 m & round.',
+      );
+      expect(await text(['copy-a2']), 'It is 2 m & round.');
+      expect(await text(['copy-v1']), 'An earlier "guess".');
+      await expectLater(
+        copy(['copy-gone']),
+        refused(ConduitErrorCodes.notFound),
+      );
+      await expectLater(
+        copy(['copy-hidden']),
+        refused(ConduitErrorCodes.notFound),
+      );
+      await expectLater(copy([]), refused(ConduitErrorCodes.invalidParams));
+      await expectLater(
+        copy(['copy-q', 'copy-a1']),
+        refused(ConduitErrorCodes.invalidParams),
+      );
+    });
+
     test('the app\'s open chat is not held for its agent cards: the app shows '
         'them itself', () async {
       final chatId = await chatOpenInApp('first');

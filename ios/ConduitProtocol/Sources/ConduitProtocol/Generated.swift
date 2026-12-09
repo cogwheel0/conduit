@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.134.0"
+public let protocolVersion = "1.135.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -31826,6 +31826,68 @@ public struct AnswerText: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `messages.copyText`: what a page copies or shares as one
+/// thing.
+public struct MessageCopyRef: Codable, Equatable, Sendable {
+  public var chatId: String
+  /// One message (a version's id while another version is shown), or a
+  /// grouped response's answers in the order they are drawn.
+  public var messageIds: [String]
+
+  public init(
+    chatId: String,
+    messageIds: [String]
+  ) {
+    self.chatId = chatId
+    self.messageIds = messageIds
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case messageIds
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.messageIds = try container.decode([String].self, forKey: .messageIds)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.messageIds, forKey: .messageIds)
+  }
+}
+
+/// Reply to `messages.copyText`: the text Copy and Share give, read from the
+/// transcript `chats.get` answers with. A question's words as typed; an
+/// answer's, or a grouped response's joined, cleaned for the clipboard (no
+/// reasoning or tool calls, entities decoded). Empty when nothing is left.
+public struct MessageCopyText: Codable, Equatable, Sendable {
+  public var text: String
+
+  public init(
+    text: String
+  ) {
+    self.text = text
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case text
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.text = try container.decode(String.self, forKey: .text)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.text, forKey: .text)
+  }
+}
+
 /// Params for `messages.addPair`: Generate Message Pair, Open WebUI's
 /// ⌘⇧↩. [text] becomes a message after the one shown last, with an empty
 /// answer to it from [model], and no model is asked; the answer is then
@@ -47791,6 +47853,15 @@ public enum Methods {
     public typealias Result = ConduitProtocol.AnswerText
   }
 
+  /// The text Copy and Share give for a message or a grouped response.
+  ///
+  /// `messages.copyText`: MessageCopyRef -> MessageCopyText.
+  public enum MessagesCopyText: ConduitMethod {
+    public static let name = "messages.copyText"
+    public typealias Params = ConduitProtocol.MessageCopyRef
+    public typealias Result = ConduitProtocol.MessageCopyText
+  }
+
   /// Saves an edited answer in place, or as another version of it.
   ///
   /// `messages.editAnswer`: EditAnswer -> ChatResult.
@@ -51199,6 +51270,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chats.runCode", params: "RunCode", result: "CodeRunResult"),
   MethodSpec(name: "messages.delete", params: "DeleteMessages", result: "MessagesDeleted"),
   MethodSpec(name: "messages.answerText", params: "AnswerRef", result: "AnswerText"),
+  MethodSpec(name: "messages.copyText", params: "MessageCopyRef", result: "MessageCopyText"),
   MethodSpec(name: "messages.editAnswer", params: "EditAnswer", result: "ChatResult"),
   MethodSpec(name: "messages.addPair", params: "AddMessagePair", result: "MessagePairAdded"),
   MethodSpec(name: "models.list", params: "ModelListQuery", result: "ModelList"),
@@ -52791,6 +52863,8 @@ public enum Conformance {
     "MergeStarted",
     "MergeTurn",
     "MessageBlockDto",
+    "MessageCopyRef",
+    "MessageCopyText",
     "MessagePairAdded",
     "MessageStatusDto",
     "MessagesDeleted",
@@ -53602,6 +53676,8 @@ public enum Conformance {
     case "MergeStarted": return try json.roundTrip(MergeStarted.self)
     case "MergeTurn": return try json.roundTrip(MergeTurn.self)
     case "MessageBlockDto": return try json.roundTrip(MessageBlockDto.self)
+    case "MessageCopyRef": return try json.roundTrip(MessageCopyRef.self)
+    case "MessageCopyText": return try json.roundTrip(MessageCopyText.self)
     case "MessagePairAdded": return try json.roundTrip(MessagePairAdded.self)
     case "MessageStatusDto": return try json.roundTrip(MessageStatusDto.self)
     case "MessagesDeleted": return try json.roundTrip(MessagesDeleted.self)

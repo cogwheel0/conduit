@@ -4902,6 +4902,13 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     text: r'A 3 m liner ($40) covers the 2 m pond, see [1].',
   ),
   'answerTextNone': const AnswerText(),
+  'messageCopyRef': const MessageCopyRef(
+    chatId: 'chat-9a2e4d1b',
+    messageIds: <String>['msg-a1', 'msg-a2'],
+  ),
+  'messageCopyText': const MessageCopyText(
+    text: 'Measure the pond first, then buy a 3 m liner.',
+  ),
   'editAnswer': const EditAnswer(
     chatId: 'chat-9a2e4d1b',
     messageId: 'msg-a1',
@@ -7114,6 +7121,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'answerRef': AnswerRef.fromJson,
       'answerText': AnswerText.fromJson,
       'answerTextNone': AnswerText.fromJson,
+      'messageCopyRef': MessageCopyRef.fromJson,
+      'messageCopyText': MessageCopyText.fromJson,
       'editAnswer': EditAnswer.fromJson,
       'editAnswerAsCopy': EditAnswer.fromJson,
       'addMessagePair': AddMessagePair.fromJson,

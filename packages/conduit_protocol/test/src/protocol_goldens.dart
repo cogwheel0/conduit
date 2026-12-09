@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.134.0",
+  "protocolVersion": "1.135.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeRequestFeatures': r'''
 {
-  "protocolVersion": "1.134.0",
+  "protocolVersion": "1.135.0",
   "clientName": "protocol-probe",
   "clientVersion": "1",
   "windowKind": "main",
@@ -30,7 +30,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponseFeatures': r'''
 {
-  "protocolVersion": "1.134.0",
+  "protocolVersion": "1.135.0",
   "daemonVersion": "0.0.0",
   "sessionId": "phone-1",
   "capabilities": {
@@ -87,7 +87,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.134.0",
+  "protocolVersion": "1.135.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -9930,6 +9930,20 @@ const Map<String, String> protocolGoldens = <String, String>{
   'answerTextNone': r'''
 {
   "text": null
+}''',
+
+  'messageCopyRef': r'''
+{
+  "chatId": "chat-9a2e4d1b",
+  "messageIds": [
+    "msg-a1",
+    "msg-a2"
+  ]
+}''',
+
+  'messageCopyText': r'''
+{
+  "text": "Measure the pond first, then buy a 3 m liner."
 }''',
 
   'editAnswer': r'''

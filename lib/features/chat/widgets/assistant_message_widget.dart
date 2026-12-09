@@ -3084,9 +3084,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
   /// The version on screen, or the whole grouped answer, cleaned like Copy.
   String _shareableResponseText() =>
-      ConduitMarkdownPreprocessor.sanitizeForClipboard(
-        _rawResponseTextForShare,
-      );
+      messageCopyText([_rawResponseTextForShare]);
 
   /// The parent copies the stored answer. A version being previewed exists
   /// only on screen, so copy it here, as the text Share would send.

@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.134.0",
+  "protocolVersion": "1.135.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -770,6 +770,11 @@
       "name": "messages.answerText",
       "params": "AnswerRef",
       "result": "AnswerText"
+    },
+    {
+      "name": "messages.copyText",
+      "params": "MessageCopyRef",
+      "result": "MessageCopyText"
     },
     {
       "name": "messages.editAnswer",

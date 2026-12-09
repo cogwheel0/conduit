@@ -50,6 +50,10 @@ import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
         serverWrittenRows,
         serverWrittenRowsOf;
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
+import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
+    show stripAssistantContentPlaceholders;
+import 'package:conduit_core/features/chat/views/transcript_actions.dart'
+    show messageCopyText;
 import 'package:conduit_core/features/chat/views/transcript_rows.dart'
     show transcriptRowIsSkipped;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
@@ -2119,6 +2123,72 @@ final class ChatsService {
     } on ChatBranchException catch (error) {
       throw branchError(error);
     }
+  }
+
+  /// What Copy and Share give for a message, a version shown in an
+  /// answer's place, or a grouped response's answers in order: the core's
+  /// [messageCopyText] over the transcript [get] answers with, so a page
+  /// copies what it was given to draw.
+  Future<MessageCopyText> copyText(MessageCopyRef request) async {
+    final ids = request.messageIds;
+    if (ids.isEmpty) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'messages.copyText needs a message id',
+      );
+    }
+    final chat = await get(request.chatId);
+    if (chat == null) {
+      throw const RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: 'no chat under that id',
+      );
+    }
+    final shown = <String, ChatMessageDto>{
+      for (final message in chat.messages)
+        if (!message.hidden) message.id: message,
+    };
+    if (ids.length == 1) {
+      final id = ids.single;
+      if (shown[id] case final message?) {
+        final question = message.role == 'user';
+        return MessageCopyText(
+          text: messageCopyText([
+            question
+                ? message.content
+                : stripAssistantContentPlaceholders(message.content),
+          ], question: question),
+        );
+      }
+      for (final message in shown.values) {
+        for (final version in message.versions) {
+          if (version.id != id) continue;
+          return MessageCopyText(
+            text: messageCopyText([
+              stripAssistantContentPlaceholders(version.content),
+            ]),
+          );
+        }
+      }
+    }
+    final rows = <String>[];
+    for (final id in ids) {
+      final message = shown[id];
+      if (message == null) {
+        throw const RpcError(
+          code: ConduitErrorCodes.notFound,
+          debugMessage: 'no shown message under that id',
+        );
+      }
+      if (message.role != 'assistant') {
+        throw const RpcError(
+          code: ConduitErrorCodes.invalidParams,
+          debugMessage: 'a grouped response holds answers only',
+        );
+      }
+      rows.add(message.content);
+    }
+    return MessageCopyText(text: messageCopyText(rows));
   }
 
   /// Save, or Save as Copy, on an answer edited in place: the core's

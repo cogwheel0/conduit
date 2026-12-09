@@ -112,6 +112,35 @@ void main() {
     }
   });
 
+  group('copy text', () {
+    const toolCall =
+        '<details type="tool_calls" done="true">\n'
+        '<summary>Tool call</summary>\n'
+        '<div>lookup payload</div>\n'
+        '</details>';
+    test('an answer is cleaned as the clipboard takes it', () {
+      const answer = 'Fill it to &quot;full&quot;.\n\n$toolCall\n\nDone.';
+      check(messageCopyText([answer])).equals('Fill it to "full".\n\nDone.');
+    });
+    test('a grouped response joins its rows, then cleans them', () {
+      final rows = [
+        '  Measure the pond. ',
+        '',
+        null,
+        '$toolCall\n',
+        'Then the liner.',
+      ];
+      check(joinGroupedResponseText(rows))
+          .equals('Measure the pond.\n\n$toolCall\n\nThen the liner.');
+      check(messageCopyText(rows))
+          .equals('Measure the pond.\n\nThen the liner.');
+    });
+    test('a question is copied exactly as typed', () {
+      const typed = '  Is &lt;b&gt; bold?\n\n\n';
+      check(messageCopyText([typed], question: true)).equals(typed);
+    });
+  });
+
   group('send route', () {
     final file = _file('send_route.json');
     for (final testCase in _list(file['cases'])) {

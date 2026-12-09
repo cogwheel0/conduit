@@ -374,6 +374,9 @@ abstract final class ConduitMethods {
   /// The words an edit of an answer starts from, as stored.
   static const String messagesAnswerText = 'messages.answerText';
 
+  /// The text Copy and Share give for a message or a grouped response.
+  static const String messagesCopyText = 'messages.copyText';
+
   /// Saves an edited answer in place, or as another version of it.
   static const String messagesEditAnswer = 'messages.editAnswer';
 
