@@ -2050,7 +2050,6 @@ impl SidebarView {
                 // A stop for the arrows (Return shows the runs), drawn
                 // selected as the other footer rows are.
                 let selected = self.is_selection(&KeyRow::HermesScheduledHidden);
-                let fill = selection_fill(t, self.list_focused);
                 div()
                     .id("hermes-scheduled-hidden")
                     .role(Role::Status)
@@ -2347,7 +2346,6 @@ impl SidebarView {
         let selected = self.is_selection(&key);
         let hover_id = format!("model-{}", model.id);
         let hovered = self.hovered.as_deref() == Some(hover_id.as_str());
-        let fill = selection_fill(t, self.list_focused);
         // Under the keyboard the selection is the label colour, so the name
         // and the mark take its ink, as every other row's do.
         let key_selected = selected && self.list_focused;
