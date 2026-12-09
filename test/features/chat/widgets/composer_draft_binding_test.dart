@@ -193,6 +193,32 @@ void main() {
       binding.bind(context('cove')),
     ]);
     expect(bound, ['reef', 'lagoon', 'atoll', 'cove']);
+    // A new chat is no different: until its saved draft is read the binding
+    // is not settled and says nothing, so the native page's message box
+    // (which takes typing only on that report) stays closed meanwhile.
+    final newChat = (
+      owner: context('reef').owner,
+      scope: 'new:',
+      chatId: '',
+      store: store as ComposerDraftStore?,
+      temporary: false,
+    );
+    store.values[''] = snapshot('Unsent first words');
+    store.pendingRead = Completer<String?>();
+    store.readStarted = Completer<void>();
+    final opened = binding.bind(newChat);
+    await store.readStarted!.future;
+    expect(binding.context?.chatId, '');
+    expect(binding.settled, isFalse);
+    expect(binding.isLoading, isTrue);
+    expect(bound, ['reef', 'lagoon', 'atoll', 'cove']);
+    store.pendingRead!.complete(store.values['']);
+    store.pendingRead = null;
+    await opened;
+    expect(binding.settled, isTrue);
+    expect(binding.readFailed, isFalse);
+    expect(controller.text, 'Unsent first words');
+    expect(bound, ['reef', 'lagoon', 'atoll', 'cove', '']);
   });
 
   test('a disposed editor cannot clear a newer stored draft', () async {
