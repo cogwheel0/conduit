@@ -32,6 +32,27 @@ HermesBotFace hermesBotFace(String shape) {
   return HermesBotFace.values.asNameMap()[shape] ?? HermesBotFace.circle;
 }
 
+/// The colours of a room member's face when the connection's roster has no
+/// bot for it (`0xrrggbb`); its shape is the squircle.
+const List<int> kHermesRoomMemberFaceColors = [
+  0x8b5cf6,
+  0x0ea5e9,
+  0xf97316,
+  0x10b981,
+  0xec4899,
+  0xeab308,
+];
+
+/// The colour of room member [profile]'s face when the roster has no bot for
+/// it: one of [kHermesRoomMemberFaceColors] by the sum of its UTF-16 code
+/// units, so it keeps one. The Mac picks it the same way.
+int hermesRoomMemberFaceColor(String profile) =>
+    kHermesRoomMemberFaceColors[profile.codeUnits.fold<int>(
+          0,
+          (sum, unit) => sum + unit,
+        ) %
+        kHermesRoomMemberFaceColors.length];
+
 /// [hex], `#rrggbb`, as `0xrrggbb`; the bots' violet for anything else.
 int hermesBotFaceColor(String hex) => _hexColor.hasMatch(hex)
     ? int.parse(hex.substring(1), radix: 16)

@@ -265,6 +265,15 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     host.answer(Methods.HermesStatus.self, status(jobs: false, connection: "first"))
     // And without bots, unless a test gives some.
     host.answer(Methods.HermesBotsList.self, HermesBots())
+    // Nor rooms.
+    host.answer(Methods.HermesRoomsList.self, HermesRooms(connection: "first"))
+    host.answer(Methods.HermesRoomsUnlist.self, OkResult(ok: true))
+  }
+
+  private func rooms(_ ids: String..., connection: String) -> HermesRooms {
+    HermesRooms(
+      available: true, canCreate: true,
+      rooms: ids.map { HermesRoomDto(id: $0, name: "Potting shed \($0)") }, connection: connection)
   }
 
   private func roster(_ names: String..., connection: String) -> HermesBots {
@@ -292,7 +301,7 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
   private func opened(_ ids: String...) async -> HermesSessionsModel {
     host.answer(Methods.HermesSessions.self, HermesSessions(sessions: ids.map(session)))
     let model = HermesSessionsModel(client: host, wait: { [clock] in await clock!.wait($0) })
-    model.activate()
+    model.onScreen = true
     await model.settled()
     return model
   }
@@ -364,28 +373,35 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     host.hold(Methods.HermesJobs.self)
     host.answer(Methods.HermesBotsList.self, roster("a", connection: "first"))
     host.hold(Methods.HermesBotsList.self)
+    host.answer(Methods.HermesRoomsList.self, rooms("r1", connection: "first"))
+    host.hold(Methods.HermesRoomsList.self)
     host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("a")]))
     let model = HermesSessionsModel(client: host, wait: { [clock] in await clock!.wait($0) })
-    model.activate()
+    model.onScreen = true
     await settle()
 
     host.answer(Methods.HermesStatus.self, status(jobs: true, connection: "second"))
     host.hold(Methods.HermesStatus.self)
     host.answer(Methods.HermesBotsList.self, roster("x", connection: "second"))
+    host.answer(Methods.HermesRoomsList.self, rooms("r9", connection: "second"))
     model.connectionChanged()
     await settle()
-    // The first connection's jobs and bots land after the switch.
+    // The first connection's jobs, bots and rooms land after the switch.
     host.release(Methods.HermesJobs.self)
     host.release(Methods.HermesBotsList.self)
+    host.release(Methods.HermesRoomsList.self)
     await settle()
+    XCTAssertNil(model.row("room:r1"), "the last connection's room")
     guard case .scheduledAgents(let shown)? = model.row("scheduledAgents") else {
       return XCTFail("no Scheduled Agents row")
     }
     XCTAssertEqual(shown.kind, .loading)
     XCTAssertNil(model.row("bot:a"), "the last connection's bot")
     host.release(Methods.HermesBotsList.self)
+    host.release(Methods.HermesRoomsList.self)
     await settle()
     XCTAssertNotNil(model.row("bot:x"))
+    XCTAssertNotNil(model.row("room:r9"))
 
     host.answer(Methods.HermesJobs.self, HermesJobs())
     host.release(Methods.HermesStatus.self)
@@ -399,8 +415,10 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     host.answer(
       Methods.HermesBotsAvatar.self,
       HermesBotAvatar(name: "a", image: HermesSessionsModelTests.picture))
+    host.answer(Methods.HermesRoomsList.self, rooms("r1", connection: "first"))
     let model = await opened("a")
     XCTAssertNotNil(model.picture("a"))
+    XCTAssertNotNil(model.row("room:r1"))
     // A bot opening as the switch begins.
     var answer: CheckedContinuation<DrawerHandOffOutcome, Never>?
     model.handOff = { _ in await withCheckedContinuation { answer = $0 } }
@@ -408,6 +426,7 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     await settle()
     host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("x")]))
     host.answer(Methods.HermesBotsList.self, roster("a", connection: "second"))
+    host.answer(Methods.HermesRoomsList.self, rooms("r2", connection: "second"))
     let asked = host.calls.count
 
     model.connectionSwitching()
@@ -416,21 +435,31 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     XCTAssertEqual(ids(model), [])
     XCTAssertNil(model.picture("a"), "the last connection's picture")
 
-    // What Hermes announces as it switches reads nothing either.
+    // What Hermes announces as it switches reads nothing either, and the
+    // rooms it announces are not shown; a pull or a reconnect reads nothing.
     host.send(.hermesChanged(HermesChanged(connection: "second")), named: "hermes.changed")
+    host.send(
+      .hermesRoomsListChanged(rooms("r2", connection: "second")), named: "hermes.rooms.listChanged")
+    host.emit(.connected(ChatListModelTests.handshake))
+    await model.refresh()
     await settle()
-    XCTAssertEqual(host.calls.count, asked, "nothing is read while it switches")
+    XCTAssertEqual(
+      host.calls.dropFirst(asked).map(\.method).filter { $0 != "hermes.sessions" }, [],
+      "nothing is read while it switches")
     XCTAssertEqual(ids(model), [])
+    XCTAssertEqual(host.count(Methods.HermesRoomsUnlist.self), 0, "still followed, for after")
 
     host.hold(Methods.HermesBotsList.self)
     model.connectionChanged()
     await settle()
     XCTAssertEqual(
-      ids(model), ["header:conversations", "session:x"], "no bot of the last connection's")
+      ids(model), ["header:rooms", "room:r2", "header:conversations", "session:x"],
+      "no bot of the last connection's")
     host.release(Methods.HermesBotsList.self)
     await model.settled()
     XCTAssertEqual(
-      ids(model), ["header:bots", "bot:a", "header:conversations", "session:x"])
+      ids(model),
+      ["header:bots", "bot:a", "header:rooms", "room:r2", "header:conversations", "session:x"])
     guard case .bot(let line)? = model.row("bot:a") else { return XCTFail("no bot row") }
     XCTAssertFalse(line.opening, "the open from before the switch")
     XCTAssertEqual(
@@ -443,6 +472,7 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     let model = await opened("a")
     host.hold(Methods.HermesSessions.self)
     host.hold(Methods.HermesStatus.self)
+    host.hold(Methods.HermesRoomsList.self)
     // A read of each on its way, and another of each queued behind it.
     host.send(.hermesChanged(HermesChanged(connection: "other")), named: "hermes.changed")
     await settle()
@@ -453,6 +483,7 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     model.connectionSwitching()
     host.release(Methods.HermesSessions.self)
     host.release(Methods.HermesStatus.self)
+    host.release(Methods.HermesRoomsList.self)
     await settle()
     XCTAssertEqual(host.calls.count, asked, "the queued reads wait for the switch to end")
     XCTAssertEqual(ids(model), [], "the last connection's rows do not come back")

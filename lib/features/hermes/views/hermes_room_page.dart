@@ -62,7 +62,7 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
     WidgetsBinding.instance.addObserver(this);
     _openRoom = ref.read(hermesOpenRoomProvider.notifier);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _openRoom.set(widget.roomId);
+      if (mounted && _inView) _openRoom.set(widget.roomId);
     });
     _startPolling();
   }
@@ -85,14 +85,19 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
     final inView = TickerMode.valuesOf(context).enabled;
     if (inView == _inView) return;
     _inView = inView;
-    if (!inView) {
-      _stopTimers();
-    } else {
-      // Providers may not change while the tree builds.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _inView && _foreground) _startPolling();
-      });
-    }
+    if (!inView) _stopTimers();
+    // Providers may not change while the tree builds. Out of sight, it is
+    // not the room showing: the sidebars do not tint it, and the services
+    // count its news as unread.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!_inView) {
+        _openRoom.clear(widget.roomId);
+        return;
+      }
+      _openRoom.set(widget.roomId);
+      if (_foreground) _startPolling();
+    });
   }
 
   @override

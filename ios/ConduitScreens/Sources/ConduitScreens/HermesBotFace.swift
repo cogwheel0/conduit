@@ -51,6 +51,50 @@ func hermesBotFaceIsDark(_ rgb: UInt32) -> Bool {
   return luminance < 0.22
 }
 
+/// The colour of room member `profile`'s face when the roster has no bot for
+/// it, a squircle: the core's `hermesRoomMemberFaceColor`, by the sum of its
+/// UTF-16 code units, kept in step by the `members` cases in
+/// `hermes_bot_faces.json`.
+func hermesRoomMemberFaceColor(_ profile: String) -> UInt32 {
+  let colors: [UInt32] = [0x8b5cf6, 0x0ea5e9, 0xf97316, 0x10b981, 0xec4899, 0xeab308]
+  return colors[profile.utf16.reduce(0) { $0 + Int($1) } % colors.count]
+}
+
+/// A face as a row draws it: a shape in a colour, or the picture of the bot
+/// named `picture` once it is read.
+public struct HermesFace: Equatable, Sendable {
+  public let shape: HermesBotFaceShape
+  /// `0xrrggbb`.
+  public let color: UInt32
+  public let picture: String?
+
+  public init(shape: HermesBotFaceShape, color: UInt32, picture: String? = nil) {
+    self.shape = shape
+    self.color = color
+    self.picture = picture
+  }
+}
+
+/// How a room's row says when it was last active: the core's
+/// `HermesRoomActivity`.
+public enum HermesRoomActivity: String, Equatable, Sendable {
+  /// The time: it was today.
+  case time
+  /// The weekday: less than six whole days before today began.
+  case weekday
+  /// The date: longer ago.
+  case date
+}
+
+/// How a room last active `at` is dated `now`, in `calendar`'s time zone: the
+/// core's `hermesRoomActivity`, mirrored, and kept in step with it by the
+/// shared cases in `hermes_room_activity.json`.
+func hermesRoomActivity(_ at: Date, now: Date, calendar: Calendar = .current) -> HermesRoomActivity {
+  let today = calendar.startOfDay(for: now)
+  if at >= today { return .time }
+  return today.timeIntervalSince(at) < 6 * 24 * 60 * 60 ? .weekday : .date
+}
+
 /// The largest side a bot's picture is decoded at, in pixels: its 32 pt
 /// face at 3×, so a large picture costs no more than a small one.
 let hermesBotPicturePixels = 96

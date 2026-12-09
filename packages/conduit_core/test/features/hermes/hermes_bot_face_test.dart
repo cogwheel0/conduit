@@ -27,4 +27,22 @@ void main() {
       ));
     }
   });
+
+  test('a room member that is no bot of the roster keeps one colour', () {
+    final file =
+        jsonDecode(
+              File('test/fixtures/hermes_bot_faces.json').readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    final cases = (file['members'] as List).cast<Map<String, dynamic>>();
+    check(cases.length).isGreaterThan(6);
+    for (final testCase in cases) {
+      check(
+        because: testCase['name'] as String,
+        hermesRoomMemberFaceColor(
+          testCase['profile'] as String,
+        ).toRadixString(16).padLeft(6, '0'),
+      ).equals(testCase['rgb'] as String);
+    }
+  });
 }
