@@ -312,7 +312,7 @@ impl Render for Composer {
             })
             .bg(bg)
             .shadow(shadows)
-            .p(px(m.composer_padding))
+            .p(px(m.composer_padding - crate::theme::HAIRLINE))
             .when(!self.attachments.is_empty(), |d| {
                 d.child(
                     div()
@@ -357,19 +357,22 @@ impl Render for Composer {
                             .min_w_0()
                             .min_h(px(32.))
                             .px(px(4.))
-                            .py(px(6.))
+                            .py(px(4.))
                             .flex()
                             .flex_col()
                             .justify_center()
                             .text_size(px(m.body))
                             .text_color(r.text)
                             .child(
-                                Textarea::new(&self.input)
-                                    .appearance(false)
-                                    .bordered(false)
-                                    .text_size(px(m.body))
-                                    .aria_label(st.message_field.clone())
-                                    .accessibility_id("composer-input"),
+                                gpui_kit::component::Sizable::with_size(
+                                    Textarea::new(&self.input),
+                                    gpui_kit::component::Size::Small,
+                                )
+                                .appearance(false)
+                                .bordered(false)
+                                .text_size(px(m.body))
+                                .aria_label(st.message_field.clone())
+                                .accessibility_id("composer-input"),
                             ),
                     )
                     .when(show_model, |d| {
