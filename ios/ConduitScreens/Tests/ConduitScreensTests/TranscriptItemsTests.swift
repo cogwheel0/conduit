@@ -143,6 +143,16 @@ final class TranscriptItemsTests: XCTestCase {
     assertSettlesUnderTheSameIds(text, items)
   }
 
+  /// A line holding only a non-breaking space is blank to the chunker, so
+  /// it is blank to the keeping of splits too: the line after it decides.
+  func testALineOfOnlyANonBreakingSpaceDoesNotDecideASplit() {
+    let prose = Self.paragraph(bytes: 2_100)
+    let text = prose + "\u{00A0}\n1. first item\n2. second item\n\nMore words after the list.\n"
+    let paused = prose.utf8.count + "\u{00A0}\n1".utf8.count
+    let (items, _) = stream(text, pauses: [paused])
+    assertSettlesUnderTheSameIds(text, items)
+  }
+
   /// After a split is kept, the rest is split by the same rule the whole
   /// settled answer is: a short rest is not left in one piece.
   func testTheRestAfterAKeptSplitIsSplitAsTheSettledAnswerIs() {

@@ -38,6 +38,8 @@
     private var collectionView: TranscriptCollectionView!
     private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
     private let readout = UILabel()
+    private let readoutBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+    private var traffic = AnswerTraffic()
     private let renderer = ChunkRenderer()
     /// The rows as last told, by id, and the items the list shows: each
     /// row's pieces, every stable chunk its own item (`TranscriptItems`).
@@ -161,9 +163,10 @@
 
     private func setUpReadout() {
       readout.font = .monospacedSystemFont(ofSize: 10, weight: .regular)
-      readout.numberOfLines = 3
+      // A second with several phases has a line for each.
+      readout.numberOfLines = 0
       readout.text = "starting"
-      let bar = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+      let bar = readoutBar
       bar.translatesAutoresizingMaskIntoConstraints = false
       readout.translatesAutoresizingMaskIntoConstraints = false
       bar.contentView.addSubview(readout)
@@ -177,7 +180,13 @@
         readout.leadingAnchor.constraint(equalTo: bar.contentView.layoutMarginsGuide.leadingAnchor),
         readout.trailingAnchor.constraint(equalTo: bar.contentView.layoutMarginsGuide.trailingAnchor),
       ])
-      collectionView.contentInset.top = 44
+    }
+
+    override func viewDidLayoutSubviews() {
+      super.viewDidLayoutSubviews()
+      // The readout grows with its lines: the list starts under it.
+      let height = readoutBar.frame.height
+      if collectionView.contentInset.top != height { collectionView.contentInset.top = height }
     }
 
     private func readoutText(_ tick: String) -> String {
@@ -355,12 +364,13 @@
       case .fetched(let messages):
         if steps["fetched"] == nil { steps["fetched"] = since }
         MeasureMonitor.log("get messages=\(messages)")
-      case .started:
+      case .started(let id):
         following = true
+        traffic.started(id, counts: meter?.messageCounts(id) ?? [:])
       case .ended(let id):
-        // This answer's own frames, apart from any other answer streaming
-        // beside it.
-        let counts = meter?.messageCounts(id) ?? [:]
+        // This run of this answer: its own frames, apart from any other
+        // answer streaming beside it and from an earlier run under its id.
+        let counts = traffic.ended(id, counts: meter?.messageCounts(id) ?? [:])
         let all = counts.values.reduce(into: WireMeter.Count()) { sum, count in
           sum.frames += count.frames
           sum.bytes += count.bytes

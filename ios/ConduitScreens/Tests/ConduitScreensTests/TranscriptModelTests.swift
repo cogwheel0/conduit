@@ -166,7 +166,8 @@ final class TranscriptModelTests: XCTestCase {
     host.answer(Methods.ChatsGet.self, Self.chat("chat-tide", [Self.question("q1", "Hello")]))
     let model = model()
     Task { await model.start() }
-    await settle()
+    let held = await host.untilHeld(Methods.ChatsOpen.self)
+    XCTAssertTrue(held)
     send(.routeRemap(RouteRemap(fromId: "local:tide", toId: "chat-tide")), "route.remap")
     host.release(Methods.ChatsOpen.self)
     await settle()
@@ -180,7 +181,8 @@ final class TranscriptModelTests: XCTestCase {
     host.answer(Methods.ChatsGet.self, Self.chat("chat-moon", []))
     host.hold(Methods.EventsSubscribe.self)
     send(.chatsOpenChanged(OpenChat(chatId: "chat-reef")), "chats.openChanged")
-    await settle()
+    let held = await host.untilHeld(Methods.EventsSubscribe.self)
+    XCTAssertTrue(held)
     send(.chatsOpenChanged(OpenChat(chatId: "chat-moon")), "chats.openChanged")
     await settle()
     XCTAssertEqual(subscribed(), [["chat-tide"], ["chat-reef"]], "one out at a time")
@@ -358,7 +360,8 @@ final class TranscriptModelTests: XCTestCase {
     defer { withExtendedLifetime(model) {} }
     host.hold(Methods.ChatsGet.self)
     send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
-    await settle()
+    let held = await host.untilHeld(Methods.ChatsGet.self)
+    XCTAssertTrue(held)
     // Three more while that read is out: one more read, after it.
     for _ in 0..<3 { send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed") }
     await settle()
@@ -404,6 +407,87 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(sent.map(\.chatId), ["chat-tide"])
     XCTAssertEqual(sent.map(\.openChat), [true])
     XCTAssertEqual(sent.map(\.text), ["A long survey, please"])
+  }
+
+  // MARK: Lifetime across stops, sessions, switches and new ids
+
+  func testStoppingReturnsOnceNothingIsSubscribed() async {
+    let model = await started("chat-tide", [])
+    host.hold(Methods.EventsSubscribe.self)
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-reef")), "chats.openChanged")
+    let held = await host.untilHeld(Methods.EventsSubscribe.self)
+    XCTAssertTrue(held)
+    let done = Flag()
+    let stopping = Task {
+      await model.stop()
+      done.set = true
+    }
+    await settle()
+    XCTAssertFalse(done.set, "stop() returned with the empty subscription only queued")
+    host.release(Methods.EventsSubscribe.self)
+    await stopping.value
+    XCTAssertTrue(done.set)
+    XCTAssertEqual(subscribed().last, [])
+  }
+
+  func testANewSessionThatFindsAnotherChatShowsNoneOfTheOldOne() async {
+    let model = await started("chat-tide", [Self.question("q1", "Hello")])
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "chat-reef"))
+    host.fail(Methods.ChatsGet.self, .daemonUnavailable)
+    host.emit(.connected(ChatListModelTests.handshake))
+    await settle()
+    XCTAssertEqual(model.chatId, "chat-reef")
+    XCTAssertEqual(model.rows, [], "the old chat's rows are gone, even when the read fails")
+    XCTAssertEqual(model.status, .failed(.daemonUnavailable))
+  }
+
+  func testANewSessionThatFindsTheSameChatKeepsItsRowsWhileItReads() async {
+    let model = await started("chat-tide", [Self.question("q1", "Hello")])
+    host.hold(Methods.ChatsGet.self)
+    host.emit(.connected(ChatListModelTests.handshake))
+    let held = await host.untilHeld(Methods.ChatsGet.self)
+    XCTAssertTrue(held)
+    XCTAssertEqual(model.rows.map(\.id), ["q1"])
+    host.release(Methods.ChatsGet.self)
+  }
+
+  func testAFoldedReadThatSleepsThroughAChatSwitchNeverGoesOut() async {
+    let (model, gate) = await gated("chat-tide")
+    defer { withExtendedLifetime(model) {} }
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    await settle()
+    XCTAssertEqual(gate.waiting, [.milliseconds(300)])
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-reef", [Self.question("r1", "Coral?")]))
+    host.hold(Methods.EventsSubscribe.self)
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-reef")), "chats.openChanged")
+    let held = await host.untilHeld(Methods.EventsSubscribe.self)
+    XCTAssertTrue(held)
+    gate.open()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 1, "nothing read for the new chat before its subscription")
+    host.release(Methods.EventsSubscribe.self)
+    await settle()
+    XCTAssertEqual(host.params(Methods.ChatsGet.self).map(\.id), ["chat-tide", "chat-reef"])
+    XCTAssertEqual(reads(), [["open"], ["open"]])
+  }
+
+  func testANewIdWhileAReadIsOutKeepsTheRowsAndReadsTheNewId() async {
+    let model = await started("local:tide", [Self.question("q1", "Hello")])
+    host.answers[Methods.ChatsGet.name] = [
+      .success(ChatResult(chat: nil)),
+      .success(Self.chat("chat-tide", [Self.question("q1", "Hello"), Self.answer("a1", "Hi.")])),
+    ]
+    host.hold(Methods.ChatsGet.self)
+    send(.chatsChanged(ChatsChanged(chatId: "local:tide")), "chats.changed")
+    let held = await host.untilHeld(Methods.ChatsGet.self)
+    XCTAssertTrue(held)
+    send(.routeRemap(RouteRemap(fromId: "local:tide", toId: "chat-tide")), "route.remap")
+    await settle()
+    host.release(Methods.ChatsGet.self)
+    await settle()
+    XCTAssertEqual(host.params(Methods.ChatsGet.self).map(\.id), ["local:tide", "local:tide", "chat-tide"])
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1"], "the old id's empty answer never blanked the rows")
+    XCTAssertEqual(milestones.compactMap { if case .reading(let r) = $0 { r } else { nil } }.last, ["remap"])
   }
 
   // MARK: Folded reads
@@ -492,4 +576,9 @@ final class SleepGate {
     held = []
     for (_, continuation) in all { continuation.resume() }
   }
+}
+
+@MainActor
+final class Flag {
+  var set = false
 }

@@ -75,6 +75,8 @@ public struct LivePace: Equatable, Sendable {
   /// Which part is paced (the row's last, when it is markdown).
   var part: Int?
   var bytes: [UInt8] = []
+  /// The paced part's text `bytes` were taken from.
+  var lastText = ""
   var pace: StreamPace
   var shown = 0
   /// Where each chunk of what is shown starts; the last is the growing one.
@@ -137,6 +139,7 @@ public struct LivePace: Equatable, Sendable {
       return
     }
     part = index
+    lastText = text
     bytes = Array(text.utf8)
     pace = StreamPace(bytes, target: StreamMarkdown.streamingCut(bytes), now: now)
     shown = pace.shown
@@ -149,8 +152,14 @@ public struct LivePace: Equatable, Sendable {
   /// Moves on to `now`; the change to draw, if anything moved.
   mutating func step(row: TranscriptRow?, done: Bool, now: Double) -> Change? {
     guard let row, let part, let (index, text) = Self.pacedPart(row), index == part else { return nil }
-    // A frame may rewrite text it has not shown yet, at the same length.
-    if !text.utf8.elementsEqual(bytes) { bytes = Array(text.utf8) }
+    // The row's text is read again only when the row changed: an unchanged
+    // string compares by its storage at once. A frame may rewrite text it
+    // has not shown yet, at the same length, so any change takes the new
+    // bytes.
+    if text != lastText {
+      lastText = text
+      bytes = Array(text.utf8)
+    }
     let target = pace.target(bytes, done: done)
     let next = pace.step(bytes, target: target, done: done, now: now)
     caughtUp = done && next >= bytes.count
@@ -181,7 +190,8 @@ public struct LivePace: Equatable, Sendable {
   }
 
   /// Whether the first line with something on it at or after `at` ends
-  /// before `end`.
+  /// before `end`. Steps by scalar, as the chunker's `trim` does, so a line
+  /// of only a non-breaking space is blank to both.
   static func lineAfterIsWhole(_ bytes: [UInt8], _ at: Int, _ end: Int) -> Bool {
     var i = at
     var blank = true
@@ -191,7 +201,7 @@ public struct LivePace: Equatable, Sendable {
       } else if !StreamMarkdown.isWhitespaceStart(bytes, i) {
         blank = false
       }
-      i += 1
+      i = StreamMarkdown.scalarEnd(bytes, i)
     }
     return false
   }

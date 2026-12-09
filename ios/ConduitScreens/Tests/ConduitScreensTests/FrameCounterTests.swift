@@ -35,10 +35,29 @@ final class FrameCounterTests: XCTestCase {
     XCTAssertEqual(FrameCounter.Tally().perSecond(0), 0)
   }
 
-  func testAGapOverASecondIsAPauseNotAFrame() {
-    let counter = counted([1.0 / 120, 5.0, 1.0 / 120])
-    XCTAssertEqual(counter.totals[.stream]?.frames, 2)
-    XCTAssertEqual(counter.totals[.stream]?.over, [0, 0, 0])
+  /// A stall of more than a second while the app is in front is the
+  /// longest frame there is: only a pause (the monitor stopped, the app in
+  /// the background) is left out.
+  func testALongStallIsCountedAndOnlyAPauseIsNot() {
+    let counter = counted([1.0 / 120, 1.2, 1.0 / 120])
+    XCTAssertEqual(counter.totals[.stream]?.frames, 3)
+    XCTAssertEqual(counter.totals[.stream]?.over, [1, 1, 1])
+  }
+
+  /// An answer resumed under the same id (a queued one) is a run of its
+  /// own: its line does not carry the first run's frames.
+  func testEachRunOfAnAnswerCountsItsOwnFrames() {
+    var traffic = AnswerTraffic()
+    traffic.started("a1", counts: [:])
+    XCTAssertEqual(
+      traffic.ended("a1", counts: ["turn.delta": .init(frames: 3, bytes: 300)]),
+      ["turn.delta": .init(frames: 3, bytes: 300)])
+    traffic.started("a1", counts: ["turn.delta": .init(frames: 3, bytes: 300)])
+    XCTAssertEqual(
+      traffic.ended(
+        "a1",
+        counts: ["turn.delta": .init(frames: 5, bytes: 500), "turn.blocks": .init(frames: 1, bytes: 40)]),
+      ["turn.delta": .init(frames: 2, bytes: 200), "turn.blocks": .init(frames: 1, bytes: 40)])
   }
 
   func testEachFrameGoesToThePhaseItEndsIn() {

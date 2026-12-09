@@ -30,6 +30,7 @@
 
     private var link: CADisplayLink?
     private var secondStarted: Double?
+    private var backgroundObserver: NSObjectProtocol?
 
     /// Logs `line` to the device log under the fixed prefix.
     public nonisolated static func log(_ line: String) {
@@ -61,6 +62,16 @@
       link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
       link.add(to: .main, forMode: .common)
       self.link = link
+      // In the background the link does not fire: the time away is a pause,
+      // not one long frame.
+      backgroundObserver = NotificationCenter.default.addObserver(
+        forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+      ) { [weak self] _ in
+        MainActor.assumeIsolated {
+          self?.counter.pause()
+          self?.secondStarted = nil
+        }
+      }
       Self.log("monitor on")
     }
 
@@ -69,6 +80,8 @@
       link = nil
       secondStarted = nil
       counter.pause()
+      backgroundObserver.map(NotificationCenter.default.removeObserver)
+      backgroundObserver = nil
       Self.log("monitor off")
     }
 

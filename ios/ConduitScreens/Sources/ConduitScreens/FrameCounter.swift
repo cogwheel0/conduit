@@ -35,10 +35,6 @@ public struct FrameCounter: Equatable, Sendable {
   }
 
   public static let thresholds = [0.024, 0.033, 0.050]
-  /// A gap this long (seconds) is the display link paused (the app in the
-  /// background), not a frame.
-  public static let longestGap = 1.0
-
   public private(set) var totals: [Phase: Tally] = [:]
   /// What came since the windows were last taken, by phase.
   public private(set) var windows: [Phase: Tally] = [:]
@@ -52,13 +48,15 @@ public struct FrameCounter: Equatable, Sendable {
     defer { last = timestamp }
     guard let last else { return }
     let interval = timestamp - last
-    guard interval > 0, interval < Self.longestGap else { return }
+    guard interval > 0 else { return }
     totals[phase, default: Tally()].add(interval)
     windows[phase, default: Tally()].add(interval)
   }
 
-  /// The display link stopped: the next frame starts counting afresh, so
-  /// the time it was off is no frame.
+  /// The display link stopped (the monitor stopped, the app went to the
+  /// background): the next frame starts counting afresh, so the time it was
+  /// off is no frame. Every other interval counts, however long: a stall of
+  /// a second or more in front of the person is the worst frame there is.
   public mutating func pause() {
     last = nil
   }

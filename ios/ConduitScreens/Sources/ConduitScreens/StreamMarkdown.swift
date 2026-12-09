@@ -24,7 +24,10 @@ public enum StreamMarkdown {
     var start = 0
     var fence: (UInt8, Int)?
     var math = false
-    var previous: Range<Int> = 0..<0
+    // Whether the last line with something on it is a list item or a table
+    // row, found once per line rather than again for every blank line after
+    // it (the same splits).
+    var previousIsListOrTable = false
     var offset = 0
     var lines: [Range<Int>] = []
     var lineStart = 0
@@ -56,7 +59,7 @@ public enum StreamMarkdown {
       offset += line.count
       let blank = trimmed.isEmpty
       if blank, fence == nil, !math, offset - start >= chunkMin,
-        !isListOrTable(markdown, previous),
+        !previousIsListOrTable,
         nextContent[i + 1] < lines.count, case let next = lines[nextContent[i + 1]],
         markdown[next.lowerBound] != space, markdown[next.lowerBound] != tab,
         !isListOrTable(markdown, next)
@@ -64,7 +67,7 @@ public enum StreamMarkdown {
         chunks.append(offset - start)
         start = offset
       }
-      if !blank { previous = line }
+      if !blank { previousIsListOrTable = isListOrTable(markdown, line) }
     }
     chunks.append(total - start)
     return chunks

@@ -93,8 +93,11 @@ public final class TranscriptModel {
   /// time, the next after its reply.
   private var subscriptionsWanted = 0
   private var subscribing = false
-  /// The chat changed since it was last read: read it after subscribing.
-  private var readAfterSubscribing = false
+  /// The chat changed since it was last read: read it after subscribing,
+  /// for this reason.
+  private var readAfterSubscribing: ReadReason?
+  /// Callers waiting for the subscription they asked for to have gone out.
+  private var subscribeWaiters: [CheckedContinuation<Void, Never>] = []
   private var reading = false
   private var readAgain = false
   /// The reasons asked since the last read went out, in order.
@@ -165,11 +168,17 @@ public final class TranscriptModel {
         remapsWhileAsking = nil
         onMilestone?(.opened)
         if chatId != self.chatId {
+          // Another chat: none of the old one is shown while it loads, nor
+          // if its read fails. The same chat keeps its rows meanwhile.
           forget()
           stored = []
+          hasOlder = false
+          self.chatId = chatId
+          status = chatId == nil ? .newChat : .loading
+          rebuild()
         }
         self.chatId = chatId
-        readAfterSubscribing = true
+        readAfterSubscribing = .open
         await subscribe(revision: asked)
         return
       } catch {
@@ -195,17 +204,22 @@ public final class TranscriptModel {
     self.chatId = chatId
     status = chatId == nil ? .newChat : .loading
     rebuild()
-    readAfterSubscribing = true
+    readAfterSubscribing = .open
     let asked = revision
     Task { await self.subscribe(revision: asked) }
   }
 
-  /// Subscribes to the chat followed now (nothing once stopped). Only the
-  /// latest change subscribes: tasks need not run in order.
+  /// Subscribes to the chat followed now (nothing once stopped), and
+  /// returns once that subscription has gone out. Only the latest change
+  /// subscribes: tasks need not run in order.
   private func subscribe(revision asked: Int) async {
     guard asked == revision else { return }
     subscriptionsWanted += 1
-    guard !subscribing else { return }
+    guard !subscribing else {
+      // The one out sends again for this want before it ends.
+      await withCheckedContinuation { subscribeWaiters.append($0) }
+      return
+    }
     subscribing = true
     var sent: Int
     repeat {
@@ -214,16 +228,19 @@ public final class TranscriptModel {
       _ = try? await client.call(Methods.EventsSubscribe.self, EventSubscription(scopes: scopes))
     } while sent != subscriptionsWanted
     subscribing = false
-    guard !stopped, readAfterSubscribing else { return }
-    readAfterSubscribing = false
-    onMilestone?(.subscribed)
+    let waiters = subscribeWaiters
+    subscribeWaiters = []
+    waiters.forEach { $0.resume() }
+    guard !stopped, let reason = readAfterSubscribing else { return }
+    readAfterSubscribing = nil
+    if reason == .open { onMilestone?(.subscribed) }
     if chatId == nil {
       status = .newChat
       rebuild()
     } else {
       // Read after subscribing: an answer that ends in between is in the
       // stored copy.
-      read(.open)
+      read(reason)
     }
   }
 
@@ -237,6 +254,8 @@ public final class TranscriptModel {
     case turnEnd = "turn-end"
     /// The host said the chat changed (`chats.changed`).
     case changed
+    /// The chat got a new id (`route.remap`): read under it at once.
+    case remap
   }
 
   /// Reads the stored copy. Every read but the open waits `foldDelay`, and
@@ -255,7 +274,17 @@ public final class TranscriptModel {
     reading = true
     Task {
       repeat {
-        if !pendingReasons.contains(.open) { await sleep(foldDelay) }
+        let before = revision
+        if !pendingReasons.contains(.open) && !pendingReasons.contains(.remap) {
+          await sleep(foldDelay)
+        }
+        // Another chat opened during the wait: what asked was for the old
+        // one, and the new one reads once subscribed. Go on only if it has
+        // asked by now.
+        if revision != before || pendingReasons.isEmpty {
+          readAgain = !pendingReasons.isEmpty
+          continue
+        }
         // What asked during the wait goes out with this read; only what
         // asks while it is out needs one more.
         readAgain = false
@@ -266,10 +295,12 @@ public final class TranscriptModel {
         onMilestone?(.reading(reasons.map(\.rawValue)))
         do {
           let result = try await client.call(Methods.ChatsGet.self, ChatRef(id: id))
-          guard asked == revision, !stopped else { continue }
+          // A reply for an id the chat no longer has (it got its server id
+          // meanwhile) may be empty: the read under the new id replaces it.
+          guard asked == revision, !stopped, id == chatId else { continue }
           apply(result.chat)
         } catch {
-          guard asked == revision, !stopped, stored.isEmpty else { continue }
+          guard asked == revision, !stopped, id == chatId, stored.isEmpty else { continue }
           status = .failed((error as? RpcError)?.code ?? .internal)
           onRows?()
         }
@@ -369,7 +400,10 @@ public final class TranscriptModel {
     // The app's chat got a new id: the app keeps it open (no
     // `chats.openChanged`), and its events come under the new id.
     case .routeRemap(let remap) where chatId != nil && remap.fromId == chatId:
+      // The rows stay as they are; the chat is read under its new id once
+      // that is subscribed, and a read out for the old id is dropped.
       chatId = remap.toId
+      if readAfterSubscribing == nil { readAfterSubscribing = .remap }
       let asked = revision
       Task { await self.subscribe(revision: asked) }
     default:
