@@ -16,6 +16,7 @@ pub struct Strings {
     // Sidebar
     pub sidebar: SharedString,
     pub hide_sidebar: SharedString,
+    pub show_sidebar: SharedString,
     pub search: SharedString,
     pub search_chats: SharedString,
     pub settings: SharedString,
@@ -162,6 +163,7 @@ impl Default for Strings {
         Self {
             sidebar: s("Sidebar"),
             hide_sidebar: s("Hide Sidebar"),
+            show_sidebar: s("Show Sidebar"),
             search: s("Search"),
             search_chats: s("Search chats"),
             settings: s("Settings"),

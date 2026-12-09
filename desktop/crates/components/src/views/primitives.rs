@@ -220,6 +220,8 @@ pub struct GlassButton {
     size: Option<f32>,
     tooltip: Option<SharedString>,
     shortcut: Option<SharedString>,
+    toggled: Option<bool>,
+    tint: Option<Hsla>,
     demo: Demo,
     disabled: bool,
     on_click: Option<ClickHandler>,
@@ -234,10 +236,23 @@ impl GlassButton {
             size: None,
             tooltip: None,
             shortcut: None,
+            toggled: None,
+            tint: None,
             demo: Demo::Live,
             disabled: false,
             on_click: None,
         }
+    }
+    /// A button that shows a state (the side pane's): read as a toggle,
+    /// and drawn with the selection wash over its glass while on.
+    pub fn toggled(mut self, on: bool) -> Self {
+        self.toggled = Some(on);
+        self
+    }
+    /// The glyph in another tone (a warning's danger red).
+    pub fn tint(mut self, color: Hsla) -> Self {
+        self.tint = Some(color);
+        self
     }
     /// The phone's 44 pt size.
     pub fn large(mut self) -> Self {
@@ -271,6 +286,12 @@ impl RenderOnce for GlassButton {
         let t = cx.conduit().clone();
         let g = t.glass();
         let size = self.size.unwrap_or(t.metrics.glass_button);
+        let on = self.toggled == Some(true);
+        let fill = if on {
+            composite(t.roles.selected, g.fill)
+        } else {
+            g.fill
+        };
         round(
             Round {
                 id: self.id,
@@ -279,16 +300,16 @@ impl RenderOnce for GlassButton {
                 size,
                 glyph: glyph_for(size),
                 face: Face {
-                    fill: g.fill,
-                    hover: g.hover,
+                    fill,
+                    hover: if on { fill } else { g.hover },
                     pressed: composite(t.roles.pressed, g.fill),
                     border: Some(g.border),
                     shadow: g.shadow,
-                    glyph: t.roles.text,
+                    glyph: self.tint.unwrap_or(t.roles.text),
                 },
                 tooltip: self.tooltip,
                 shortcut: self.shortcut,
-                toggled: None,
+                toggled: self.toggled,
                 demo: self.demo,
                 disabled: self.disabled,
                 keep_colours: false,
@@ -306,6 +327,7 @@ pub struct PairItem {
     pub icon: IconName,
     pub label: SharedString,
     pub shortcut: Option<SharedString>,
+    pub disabled: bool,
     pub on_click: Option<ClickHandler>,
 }
 
@@ -316,11 +338,17 @@ impl PairItem {
             icon,
             label: label.into(),
             shortcut: None,
+            disabled: false,
             on_click: None,
         }
     }
     pub fn shortcut(mut self, keys: Option<SharedString>) -> Self {
         self.shortcut = keys.filter(|k| !k.is_empty());
+        self
+    }
+    /// Unavailable for now (Save Chat before the chat has an answer).
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
         self
     }
     pub fn on_click(mut self, handler: ClickHandler) -> Self {
@@ -383,7 +411,7 @@ impl RenderOnce for GlassPair {
                     shortcut: item.shortcut,
                     toggled: None,
                     demo: if i == 0 { self.demo } else { Demo::Live },
-                    disabled: false,
+                    disabled: item.disabled,
                     keep_colours: false,
                     on_click: item.on_click,
                 },
@@ -395,7 +423,9 @@ impl RenderOnce for GlassPair {
             div()
                 .id(self.id)
                 .h(px(height))
-                .p(px(2.))
+                // The hairline is inside the 2 pt padding: 60 × 32 overall
+                // (SPEC), not 61.
+                .p(px(2. - HAIRLINE))
                 .flex()
                 .flex_none()
                 .items_center()
@@ -512,12 +542,23 @@ impl RenderOnce for SendDisc {
 /// button that opens the model picker. It opens a menu-like popover, so
 /// it shows the pressed fill but does not scale (MOTION.md: menu buttons
 /// press as AppKit's pull-downs do).
+///
+/// It gives way before its neighbours: up to 360 wide, narrower when the
+/// header has less room, both lines ending in an ellipsis. A page's header
+/// uses it without a picker ([`TitleBlock::pickable`]): a heading with no
+/// chevron.
 #[derive(IntoElement)]
 pub struct TitleBlock {
     id: ElementId,
     title: SharedString,
+    /// The title it had, fading out (with how far the new one is in, 0…1).
+    previous: Option<(SharedString, f32)>,
     model_line: SharedString,
+    label: Option<SharedString>,
+    shortcut: Option<SharedString>,
+    leading: Option<AnyElement>,
     read_only: bool,
+    pickable: bool,
     open: bool,
     demo: Demo,
     on_click: Option<ClickHandler>,
@@ -537,8 +578,13 @@ impl TitleBlock {
         Self {
             id: id.into(),
             title: title.into(),
+            previous: None,
             model_line: model_line.into(),
+            label: None,
+            shortcut: None,
+            leading: None,
             read_only: false,
+            pickable: true,
             open: false,
             demo: Demo::Live,
             on_click: None,
@@ -552,6 +598,34 @@ impl TitleBlock {
     /// The picker it opens is showing.
     pub fn open(mut self, open: bool) -> Self {
         self.open = open;
+        self
+    }
+    /// Whether it opens a picker (the default). Without one it is the
+    /// page's heading: no chevron, no hover, nothing to press.
+    pub fn pickable(mut self, pickable: bool) -> Self {
+        self.pickable = pickable;
+        self
+    }
+    /// What VoiceOver reads (default "{title}, {model line}").
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+    /// The keys that open its picker, read with it.
+    pub fn shortcut(mut self, keys: Option<SharedString>) -> Self {
+        self.shortcut = keys.filter(|k| !k.is_empty());
+        self
+    }
+    /// Drawn before the lines in place of the lock (a bot's face).
+    pub fn leading(mut self, el: impl IntoElement) -> Self {
+        self.leading = Some(el.into_any_element());
+        self
+    }
+    /// The title it showed until now, `progress` (0…1) of the way through a
+    /// crossfade into the new one (MOTION.md: the old text fades out, the
+    /// new fades in; the block does not move).
+    pub fn previous(mut self, previous: Option<(SharedString, f32)>) -> Self {
+        self.previous = previous.filter(|(t, p)| !t.is_empty() && *p < 1.);
         self
     }
     pub fn demo(mut self, demo: Demo) -> Self {
@@ -577,19 +651,58 @@ impl RenderOnce for TitleBlock {
             with_alpha(r.text, 0.)
         };
         let forced = match self.demo {
-            Demo::Hover => Some(r.hover),
-            Demo::Pressed => Some(r.pressed),
+            Demo::Hover if self.pickable => Some(r.hover),
+            Demo::Pressed if self.pickable => Some(r.pressed),
             _ => None,
         };
-        let label: SharedString = format!("{}, {}", self.title, self.model_line).into();
+        let label = self
+            .label
+            .unwrap_or_else(|| format!("{}, {}", self.title, self.model_line).into());
+        let line = |text: SharedString| {
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(m.title))
+                .line_height(relative(1.25))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(r.text)
+                .child(text)
+        };
+        let title_line = match self.previous {
+            // The new title fades in where the old one fades out, on the
+            // same line; the block takes the new one's width.
+            Some((old, p)) => div()
+                .relative()
+                .min_w_0()
+                .flex()
+                .child(line(self.title).opacity(p))
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .opacity(1. - p)
+                        .child(line(old)),
+                ),
+            None => div().min_w_0().flex().child(line(self.title)),
+        };
         let el = div()
             .id(self.id)
-            .role(Role::Button)
+            .role(if self.pickable {
+                Role::Button
+            } else {
+                Role::Heading
+            })
             .aria_label(label)
-            .aria_expanded(self.open)
+            .when(self.pickable, |d| d.aria_expanded(self.open))
+            .when(!self.pickable, |d| d.aria_level(1))
+            .when_some(self.shortcut, |d, k| d.aria_keyshortcuts(k))
             .relative()
             .flex()
-            .flex_none()
+            .flex_shrink(1.)
+            .min_w_0()
             .items_center()
             .gap(px(5.))
             .px(px(8.))
@@ -598,25 +711,22 @@ impl RenderOnce for TitleBlock {
             .rounded(px(radius))
             .bg(forced.unwrap_or(rest))
             .when(disabled, |d| d.opacity(0.4))
-            .when(self.read_only, |d| {
-                d.child(icon(IconName::Lock, 11., r.text_subtle))
+            .map(|d| match self.leading {
+                Some(el) => d.child(div().flex_none().child(el)),
+                None => d.when(self.read_only, |d| {
+                    d.child(icon(IconName::Lock, 11., r.text_subtle))
+                }),
             })
             .child(
                 div()
                     .min_w_0()
+                    .overflow_hidden()
                     .flex()
                     .flex_col()
+                    .child(title_line)
                     .child(
                         div()
-                            .truncate()
-                            .text_size(px(m.title))
-                            .line_height(relative(1.25))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(r.text)
-                            .child(self.title),
-                    )
-                    .child(
-                        div()
+                            .min_w_0()
                             .truncate()
                             .text_size(px(m.model_line))
                             .line_height(relative(1.25))
@@ -624,11 +734,17 @@ impl RenderOnce for TitleBlock {
                             .child(self.model_line),
                     ),
             )
-            .child(icon(IconName::ChevronDown, 10., r.text_subtle))
+            .when(self.pickable, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .child(icon(IconName::ChevronDown, 10., r.text_subtle)),
+                )
+            })
             .when(self.demo == Demo::Focused, |d| {
                 d.child(ring_overlay(Ring::Outset(radius), &t))
             });
-        if disabled {
+        if disabled || !self.pickable {
             return el;
         }
         let pressed = r.pressed;
