@@ -13,6 +13,7 @@ pub mod model_picker;
 pub mod onboarding;
 pub mod overlays;
 pub mod palette;
+pub mod primitives;
 pub mod quick_ask;
 pub mod settings;
 pub mod shell;

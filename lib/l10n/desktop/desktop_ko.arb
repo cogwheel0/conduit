@@ -1185,7 +1185,7 @@
   "desktopSidebarTranslucent": "반투명",
   "desktopSidebarSolid": "불투명",
   "desktopDensity": "밀도",
-  "desktopDensityCompact": "좁게",
+  "desktopDensityStandard": "표준",
   "desktopDensityComfortable": "넓게",
   "desktopLanguageSystem": "시스템 ({language})",
   "desktopShortcutOpenSettings": "설정 열기",

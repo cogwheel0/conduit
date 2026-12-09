@@ -1185,7 +1185,7 @@
   "desktopSidebarTranslucent": "Průsvitný",
   "desktopSidebarSolid": "Plný",
   "desktopDensity": "Hustota",
-  "desktopDensityCompact": "Kompaktní",
+  "desktopDensityStandard": "Standardní",
   "desktopDensityComfortable": "Pohodlná",
   "desktopLanguageSystem": "Systém ({language})",
   "desktopShortcutOpenSettings": "Otevřít nastavení",

@@ -2565,7 +2565,7 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     cx.update(|cx| {
         let s = cx.global::<AppState>().settings.clone();
         s.update(cx, |s, cx| {
-            s.set_appearance(|a| a.density = crate::prefs::DensityChoice::Compact, cx)
+            s.set_appearance(|a| a.density = crate::prefs::DensityChoice::Standard, cx)
         });
     });
     pass
