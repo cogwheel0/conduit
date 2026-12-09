@@ -1210,6 +1210,25 @@ void main() {
       check((await db.chatsDao.getChat('srv-marked'))!.lastReadAt).equals(0);
     });
 
+    test('Mark All as Read reads a chat whose Mark as Unread was pressed '
+        'before it and settled after its boundary', () async {
+      await db.chatsDao.upsertEnvelopeStub(
+        id: 'earlier',
+        title: 'earlier',
+        createdAt: 1,
+        updatedAt: 500,
+        lastReadAt: 100,
+      );
+      // Pressed first; the server takes it first, then the bulk read.
+      await db.chatsDao.markUnread('earlier');
+      final boundary = await db.chatsDao.allReadBoundary(ownerId: 'me');
+      await db.chatsDao.finishUnread('earlier', refused: false, previous: 100);
+
+      await db.chatsDao.markAllRead(boundary);
+
+      check((await db.chatsDao.getChat('earlier'))!.lastReadAt).equals(500);
+    });
+
     test('serverChatLastReadAts skips local and tombstoned chats', () async {
       for (final id in ['server-chat', 'local:draft', 'gone']) {
         await db.chatsDao.upsertEnvelopeStub(
