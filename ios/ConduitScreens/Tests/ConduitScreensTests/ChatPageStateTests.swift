@@ -470,6 +470,20 @@ final class ChatComposerRulesTests: XCTestCase {
       if fit.inline < 6 { XCTAssertGreaterThan(used + six[fit.inline], available, "kept as many as fit") }
       XCTAssertEqual(fit.sourcesInline, available >= 262, "the sources go only when they cannot fit at all")
     }
+    // The version pager counts at its label's one-line width (SF at the
+    // footnote style): ‹, the label, › and More. On a 402-point iPhone, five
+    // actions beside "2 / 2" (27 points) do not all fit: one goes into More.
+    XCTAssertEqual(
+      ActionFit.fit(inline: [Double](repeating: 44, count: 5), sources: nil, fixed: 44 + 27 + 44 + 44, available: 370),
+      ActionFit.Fit(inline: 4, sourcesInline: false))
+    // At the largest text size "12 / 12" is 122 points and More 61: the
+    // pager and More still fit the smallest iPhone (320 points, 288 inside).
+    for available in [288.0, 343, 370, 408] {
+      let fixed = 44 + 122 + 44 + 61.0
+      let fit = ActionFit.fit(inline: [Double](repeating: 72, count: 5), sources: 60, fixed: fixed, available: available)
+      let used = Double(fit.inline) * 72 + (fit.sourcesInline ? 60 : 0) + fixed
+      XCTAssertLessThanOrEqual(used, available, "\(available)")
+    }
   }
 
   func testUsageListsWhatFlutterListsInItsOrder() {

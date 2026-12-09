@@ -700,6 +700,8 @@
         configuration.cornerStyle = .capsule
         configuration.title = strings.nativeChatPageSources(count: sources.count)
         configuration.buttonSize = .mini
+        // One line too, so it measures at its whole width.
+        configuration.titleLineBreakMode = .byTruncatingTail
         let button = UIButton(configuration: configuration)
         button.showsMenuAsPrimaryAction = true
         button.menu = UIMenu(children: sourceActions)
@@ -715,6 +717,10 @@
         let label = PageItemCell.label(.footnote, .secondaryLabel)
         label.text = "\(pager.position + 1) / \(pager.count)"
         label.isAccessibilityElement = false
+        // One line at its whole width: a label that may wrap measures at its
+        // narrowest, so the fit left it too little room and it broke.
+        label.numberOfLines = 1
+        label.setContentCompressionResistancePriority(.required, for: .horizontal)
         paging = [previous, label, next]
       }
       let more = icon("ellipsis", strings.more) { _ in }
