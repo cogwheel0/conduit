@@ -50,9 +50,9 @@ class NativeChatPageLink {
   /// A draft with a model or a skill picked into it is the standard
   /// composer's: the page mirrors text only, and an edit or a send from it
   /// would lose what was picked.
-  void composerDraft(String? chatId, String text) {
+  void composerDraft(String? chatId, String text, {bool read = true}) {
     if (!_owns) return;
-    _page.composerDraft(chatId, text);
+    _page.composerDraft(chatId, text, read: read);
     if (composer?.holdsMentions ?? false) _page.flutterPageNeeded();
   }
 
@@ -138,6 +138,8 @@ class NativeChatPageLink {
         pageTextColor: facts.pageTextColor,
         // The draft is the composer's; the page merges it in.
         draft: '',
+        // The page merges in what the composer knows of it.
+        draftRead: PlatformNativeChatDraftRead.unknown,
         draftRevision: 0,
         sendOnEnter: facts.sendOnEnter,
         regenerates: facts.regenerates,

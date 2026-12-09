@@ -171,6 +171,7 @@ void main() {
     store.pendingRead = null;
     await lagoon;
     expect(binding.settled, isTrue);
+    expect(binding.readFailed, isFalse);
     expect(controller.text, 'Saved notes');
     expect(bound, ['reef', 'lagoon']);
     // A read that fails still settles: the input is the composer's own
@@ -178,6 +179,7 @@ void main() {
     store.failRead = true;
     await binding.bind(context('atoll'));
     expect(binding.settled, isTrue);
+    expect(binding.readFailed, isTrue, reason: 'its saved draft is unknown');
     expect(bound, ['reef', 'lagoon', 'atoll']);
     store.failRead = false;
     await Future.wait([

@@ -1602,6 +1602,21 @@ class PlatformNativeChatPageMoreItem {
 
 /// What the native chat page shows of the app's open chat: what Flutter's
 /// top bar works out, and how the page looks.
+/// What Flutter's composer knows of the draft it names
+/// ([PlatformNativeChatPageState.draftChatId]).
+enum PlatformNativeChatDraftRead {
+  /// Nothing told yet for the chat shown: its saved draft may still be
+  /// read, and would replace anything typed for it before.
+  unknown,
+
+  /// Its saved draft was read: [PlatformNativeChatPageState.draft] is it.
+  read,
+
+  /// Its read failed: the field is the person's own, as Flutter's field
+  /// goes on after a failed read; a stored draft may still exist.
+  unread,
+}
+
 class PlatformNativeChatPageState {
   PlatformNativeChatPageState({
     this.chatId,
@@ -1620,6 +1635,7 @@ class PlatformNativeChatPageState {
     required this.pageTextColor,
     required this.draft,
     this.draftChatId,
+    required this.draftRead,
     required this.draftRevision,
     required this.sendOnEnter,
     required this.regenerates,
@@ -1667,6 +1683,11 @@ class PlatformNativeChatPageState {
   /// draft both composers share; Flutter's composer keeps it.
   String draft;
   String? draftChatId;
+
+  /// What Flutter's composer knows of [draftChatId]'s draft: the page's
+  /// field takes typing, and a refused message's text, only once it is
+  /// read.
+  PlatformNativeChatDraftRead draftRead;
 
   /// The last of the page's own draft edits ([PlatformNativeChatPageHandOff]
   /// `draft`, by its `revision`) Flutter has taken: the page shows [draft]

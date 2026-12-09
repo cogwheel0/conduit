@@ -488,7 +488,8 @@
       self.facts = facts
       if draft.show(chat: facts.chatId) { composer.text = "" }
       if let shown = draft.told(
-        draft: facts.draft, chatId: facts.draftChatId, revision: facts.draftRevision)
+        draft: facts.draft, chatId: facts.draftChatId, revision: facts.draftRevision,
+        read: facts.draftRead)
       {
         composer.text = shown
       }
@@ -509,7 +510,8 @@
     private func putHeldTextBack() {
       guard var held = heldText, let model else { return }
       switch held.now(
-        shownChat: draft.chatId, flutterChat: facts.draftChatId, flutterDraft: facts.draft,
+        shownChat: draft.chatId, flutterChat: facts.draftChatId, flutterRead: facts.draftRead,
+        flutterDraft: facts.draft,
         flutterRevision: facts.draftRevision, pageRevision: draft.revision,
         conversation: model.conversation, field: composer.text)
       {

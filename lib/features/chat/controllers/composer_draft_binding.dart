@@ -84,6 +84,10 @@ class ComposerDraftBinding {
   /// Bound to [context] with nothing on its way: the input holds that
   /// chat's saved draft, or, when its read failed, is the input's own, as
   /// the field goes on after a failed read.
+  /// The read of [context]'s saved draft failed: the input is its own,
+  /// and a stored draft may still exist.
+  bool get readFailed => _loadFailed;
+
   bool get settled => !_disposed && _context != null && !isLoading;
 
   bool _current(ComposerDraftContext context, int version) =>

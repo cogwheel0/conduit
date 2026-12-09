@@ -1069,7 +1069,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   void _tellNativePageDraft() {
     final chat = _draftChat;
     if (chat == null || !(_draftBinding?.settled ?? false)) return;
-    widget.nativePage?.composerDraft(chat.chatId, _controller.text);
+    widget.nativePage?.composerDraft(
+      chat.chatId,
+      _controller.text,
+      read: !(_draftBinding?.readFailed ?? false),
+    );
   }
 
   /// Text typed on the native page for [chatId]: taken as typed here, so

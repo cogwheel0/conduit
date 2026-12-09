@@ -252,13 +252,21 @@ final class ChatComposerRulesTests: XCTestCase {
     var held = SendRecovery.HeldText(text: "First words", chatId: nil, conversation: 4)
     func now(
       _ flutterChat: String?, _ flutterDraft: String, _ revision: Int, field: String = "", conversation: Int = 4,
-      page: Int? = nil
+      page: Int? = nil, read: ChatPageFacts.DraftRead = .read
     ) -> SendRecovery.HeldText.Now {
       held.now(
-        shownChat: nil, flutterChat: flutterChat, flutterDraft: flutterDraft, flutterRevision: revision,
-        pageRevision: page ?? held.sentAt ?? revision, conversation: conversation, field: field)
+        shownChat: nil, flutterChat: flutterChat, flutterRead: read, flutterDraft: flutterDraft,
+        flutterRevision: revision, pageRevision: page ?? held.sentAt ?? revision, conversation: conversation,
+        field: field)
     }
     XCTAssertEqual(now("chat-reef", "", 3), .wait, "Flutter's composer still holds the chat shown before")
+    XCTAssertEqual(now(nil, "", 3, read: .unknown), .wait, "a cold new chat: its draft is still being read")
+    XCTAssertEqual(
+      now(nil, "", 3, read: .unread), .wait,
+      "its read failed: a stored draft may exist, so the text stays held")
+    XCTAssertEqual(
+      now(nil, "", 3, field: "Low tide?", read: .unread), .wait,
+      "the field is the person's own meanwhile; the text waits for a read that succeeds")
     XCTAssertEqual(now(nil, "", 3), .put("First words"), "bound to the new chat")
     held.sentAt = 4
     XCTAssertEqual(now(nil, "", 3, field: "First words"), .wait, "the edit's answer is not back")
@@ -297,6 +305,17 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertTrue(draft.show(chat: "chat-reef"), "another chat clears what showed")
     XCTAssertEqual(draft.text, "")
     XCTAssertEqual(draft.told(draft: "Reef draft", chatId: "chat-reef", revision: 2), "Reef draft")
+
+    // Named, but its draft not read yet: a cold new chat's id is nil, as is
+    // the draft's chat before the composer has told anything.
+    var cold = SharedDraft()
+    XCTAssertFalse(cold.show(chat: nil))
+    XCTAssertNil(cold.told(draft: "", chatId: nil, revision: 0, read: .unknown))
+    XCTAssertFalse(cold.composerHolds, "unknown: the field takes no typing")
+    XCTAssertNil(cold.told(draft: "", chatId: nil, revision: 0, read: .unread))
+    XCTAssertTrue(cold.composerHolds, "its read failed: the field is the person's own")
+    XCTAssertNil(cold.told(draft: "", chatId: nil, revision: 0, read: .read))
+    XCTAssertTrue(cold.composerHolds)
 
     // The field takes typing only while Flutter's composer holds its chat's
     // draft: until then a saved draft may still arrive, and an edit for it

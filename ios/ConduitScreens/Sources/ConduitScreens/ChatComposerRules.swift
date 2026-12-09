@@ -128,9 +128,10 @@ public struct SharedDraft: Equatable, Sendable {
   public private(set) var text = ""
   public private(set) var chatId: String?
   public private(set) var revision = 0
-  /// Flutter's composer holds the shown chat's draft, read from its store:
-  /// only then does the field take typing. Before, a saved draft may still
-  /// arrive, and an edit made for it would be refused, then replaced by it.
+  /// Flutter's composer holds the shown chat's draft, read from its store
+  /// (or its read failed, and the field is the person's own): only then
+  /// does the field take typing. Before, a saved draft may still arrive,
+  /// and an edit made for it would be refused, then replaced by it.
   public private(set) var composerHolds = false
 
   public init() {}
@@ -155,8 +156,10 @@ public struct SharedDraft: Equatable, Sendable {
 
   /// What Flutter's composer holds now. The text the page shows from now
   /// on, or nil to keep what it shows.
-  public mutating func told(draft: String, chatId draftChat: String?, revision taken: Int) -> String? {
-    composerHolds = draftChat == chatId
+  public mutating func told(
+    draft: String, chatId draftChat: String?, revision taken: Int, read: ChatPageFacts.DraftRead = .read
+  ) -> String? {
+    composerHolds = draftChat == chatId && read != .unknown
     guard taken == revision, draftChat == chatId, draft != text else { return nil }
     text = draft
     return draft
@@ -398,7 +401,8 @@ public enum SendRecovery {
     }
 
     public func now(
-      shownChat: String?, flutterChat: String?, flutterDraft: String, flutterRevision: Int,
+      shownChat: String?, flutterChat: String?, flutterRead: ChatPageFacts.DraftRead,
+      flutterDraft: String, flutterRevision: Int,
       pageRevision: Int, conversation shown: Int, field: String
     ) -> Now {
       guard shown == conversation else { return .drop }
@@ -410,7 +414,9 @@ public enum SendRecovery {
         if flutterChat == chatId, flutterDraft == text { return .taken }
       }
       // Flutter's composer names a chat only once its saved draft is read.
-      guard shownChat == chatId, flutterChat == chatId else { return .wait }
+      // Only into a draft that was read: a read that failed may hide a
+      // stored draft, so the text waits for one that succeeds.
+      guard shownChat == chatId, flutterChat == chatId, flutterRead == .read else { return .wait }
       // Into an empty draft only: the field holds nothing, or this text
       // still from a put Flutter refused.
       let empty = { (draft: String) in draft.isEmpty || draft == text }
