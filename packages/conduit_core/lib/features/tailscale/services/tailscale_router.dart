@@ -97,8 +97,11 @@ final class TailscaleRouter {
       if (entry.routing == ServerTailscaleRouting.auto) continue;
       final uri = _parseServerUri(entry.url);
       if (uri == null || uri.host.isEmpty) continue;
+      // When connections saved for one origin disagree, Direct only wins.
       final originKey = _originKey(uri);
-      _originOverrides[originKey] = entry.routing;
+      if (_originOverrides[originKey] != ServerTailscaleRouting.never) {
+        _originOverrides[originKey] = entry.routing;
+      }
       // Web view rules name hosts, not ports: when servers on one host
       // disagree, Direct only wins.
       final host = _normalizeHost(uri.host);

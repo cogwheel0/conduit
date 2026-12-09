@@ -250,6 +250,27 @@ void main() {
       ).isNull();
     });
 
+    test('Direct only wins between routes saved for one address, in either '
+        'order', () {
+      const direct = (
+        url: 'http://[fd7a:115c:a1e0::20]',
+        routing: ServerTailscaleRouting.never,
+      );
+      const always = (
+        url: 'http://[fd7a:115c:a1e0:0::20]',
+        routing: ServerTailscaleRouting.always,
+      );
+      for (final saved in [
+        [direct, always],
+        [always, direct],
+      ]) {
+        router.setServerOverrides(saved);
+        check(
+          router.decide(Uri.parse('http://[fd7a:115c:a1e0::20]/api')),
+        ).isA<TailscaleDirectRoute>();
+      }
+    });
+
     test('Direct only keeps a shared host out of web view rules', () {
       router.setServerOverrides([
         (
