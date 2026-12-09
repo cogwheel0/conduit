@@ -37,16 +37,9 @@
     private var landingFallback: DispatchWorkItem?
     private var shownChat: String??
     private var displayLink: CADisplayLink?
-    /// Messages' text for VoiceOver, by row id and the text it came from.
-    private var spokenCache: [String: Spoken] = [:]
-
-    /// A message as VoiceOver hears it, and what it was made from.
-    private struct Spoken {
-      var key: TranscriptWords.SpokenKey
-      var words: String
-      /// Its links, by their words: each a custom action.
-      var links: [(name: String, url: URL)]
-    }
+    /// Each answer's links, for VoiceOver's actions, by row id and the text
+    /// they were read from.
+    private var linksCache: [String: (text: String, links: [(name: String, url: URL)])] = [:]
     private var olderFailed = false
 
     private let status = UIStackView()
@@ -144,7 +137,7 @@
         landed = false
         following = true
         open = []
-        spokenCache = [:]
+        linksCache = [:]
         olderFailed = false
         collectionView.alpha = 0
       }
@@ -169,16 +162,12 @@
       }
       var next: [String: TranscriptItem] = [:]
       var byRow: [String: [String]] = [:]
-      var speakers: [String: String] = [:]
       var changed: [String] = []
       for item in built {
         next[item.id] = item
-        if item.id != Self.olderItem {
-          if speakers[item.row] == nil, PageItemCell.hasWords(item.content) { speakers[item.row] = item.id }
-          byRow[item.row, default: []].append(item.id)
-        }
+        if item.id != Self.olderItem { byRow[item.row, default: []].append(item.id) }
       }
-      let first = Set(speakers.values)
+      let first = TranscriptWords.leads(built.filter { $0.id != Self.olderItem })
       for item in built {
         if let old = items[item.id], old != item || firstItems.contains(item.id) != first.contains(item.id) {
           changed.append(item.id)
@@ -324,6 +313,14 @@
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) { updateJump() }
 
+    /// The page's notice came or went: the end moved.
+    override func viewSafeAreaInsetsDidChange() {
+      super.viewSafeAreaInsetsDidChange()
+      guard isViewLoaded, collectionView != nil else { return }
+      collectionView.setNeedsLayout()
+      updateJump()
+    }
+
     private func settle() {
       following = collectionView.contentOffset.y >= collectionView.bottomOffset - 40
     }
@@ -453,13 +450,19 @@
       cell.show(
         item, row: row, renderer: renderer, context: context, open: open.contains(id),
         actions: actions(for: item.row))
-      // One element per message: its first item speaks for all of it, the
-      // rest of its words are hidden; its controls stay their own.
-      if firstItems.contains(id), let row {
-        // Read only when VoiceOver asks: the whole message's text.
+      // Each item with words of its own is an element, so a message is
+      // heard from whatever of it is on screen (`TranscriptWords.spoken`);
+      // every one carries its message's actions. Controls stay their own.
+      let leads = firstItems.contains(id)
+      if let row, Self.speaks(item.content, leads: leads) {
+        // Worked out only when VoiceOver asks.
         cell.speak(
-          as: { [weak self] in self?.rows[row.id].map { self?.spoken($0).words ?? "" } ?? "" },
-          header: row.header != nil,
+          as: { [weak self] in
+            guard let self, let row = self.rows[item.row], let item = self.items[id] else { return "" }
+            return TranscriptWords(self.strings).spoken(
+              item, header: row.header, leads: leads, held: row.held, style: self.renderer.style) ?? ""
+          },
+          header: leads && row.header != nil,
           actions: { [weak self] in self?.rows[row.id].map { self?.accessibilityActions($0) ?? [] } ?? [] })
       } else {
         cell.speakControlsOnly()
@@ -647,19 +650,19 @@
 
     // MARK: VoiceOver
 
-    /// Kept by everything the words are made from (`SpokenKey`).
-    private func spoken(_ row: TranscriptRow) -> Spoken {
-      let key = TranscriptWords.spokenKey(row, language: strings.localization)
-      if let cached = spokenCache[row.id], cached.key == key { return cached }
-      var body = row.kind == .question ? row.text : drawnText(row)
-      if body.isEmpty, row.parts.contains(.thinking) { body = strings.thinking }
-      let words: String
-      if row.kind == .question {
-        words = [strings.you, body, row.held ? strings.chatHeldMessageWaiting : ""]
-          .filter { !$0.isEmpty }.joined(separator: ", ")
-      } else {
-        words = [row.header, body].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    /// Whether an item is an element with words of its own: a question, a
+    /// chunk, a Thinking row, and a header that leads (no chunk follows).
+    static func speaks(_ content: TranscriptItem.Content, leads: Bool) -> Bool {
+      switch content {
+      case .question, .chunk, .thinking: true
+      case .header: leads
+      default: false
       }
+    }
+
+    /// An answer's links, read once per text of it.
+    private func links(_ row: TranscriptRow) -> [(name: String, url: URL)] {
+      if let cached = linksCache[row.id], cached.text == row.text { return cached.links }
       var links: [(name: String, url: URL)] = []
       if row.kind == .answer {
         for part in row.parts {
@@ -674,9 +677,8 @@
           }
         }
       }
-      let made = Spoken(key: key, words: words, links: links)
-      spokenCache[row.id] = made
-      return made
+      linksCache[row.id] = (row.text, links)
+      return links
     }
 
     private func accessibilityActions(_ row: TranscriptRow) -> [UIAccessibilityCustomAction] {
@@ -698,8 +700,8 @@
         return true
       }
       // The links inside the answer, whose text views VoiceOver does not
-      // reach (the message speaks for them): each opens by the app's rule.
-      let links = spoken(row).links.map { link in
+      // reach (each chunk speaks for its own): each opens by the app's rule.
+      let links = links(row).map { link in
         UIAccessibilityCustomAction(name: link.name) { [weak self] _ in
           self?.openLink(link.url, row: row.id) ?? false
         }

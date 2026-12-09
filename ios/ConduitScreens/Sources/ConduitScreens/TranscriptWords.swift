@@ -9,20 +9,53 @@ public struct TranscriptWords {
 
   public init(_ strings: ConduitStrings) { self.strings = strings }
 
-  /// Everything a message's spoken words are made from: its words, its
-  /// header, its held state, the language, whether it is thinking.
-  public struct SpokenKey: Hashable, Sendable {
-    var text: String
-    var header: String?
-    var held: Bool
-    var language: String
-    var thinking: Bool
+  /// The item that opens each message's words: a question's own item; an
+  /// answer's first chunk or Thinking row, or its header when it has
+  /// neither.
+  public static func leads(_ items: [TranscriptItem]) -> Set<String> {
+    var lead: [String: String] = [:]
+    var header: [String: String] = [:]
+    for item in items {
+      switch item.content {
+      case .question, .chunk, .thinking:
+        if lead[item.row] == nil { lead[item.row] = item.id }
+      case .header:
+        if header[item.row] == nil { header[item.row] = item.id }
+      default:
+        break
+      }
+    }
+    for (row, id) in header where lead[row] == nil { lead[row] = id }
+    return Set(lead.values)
   }
 
-  public static func spokenKey(_ row: TranscriptRow, language: String) -> SpokenKey {
-    SpokenKey(
-      text: row.text, header: row.header, held: row.held, language: language,
-      thinking: row.parts.contains(.thinking))
+  /// What one item says to VoiceOver, its own element; nil for an item
+  /// that says nothing of its own (its words are another's, or it holds
+  /// only controls). A list recycles items, so each chunk says its own
+  /// prose: a message is heard from whatever of it is on screen. The lead
+  /// of an answer also says the model's name when the header shows; a
+  /// question is one element, with its held state.
+  public func spoken(
+    _ item: TranscriptItem, header: String?, leads: Bool, held: Bool,
+    style: TranscriptMarkdown.Style
+  ) -> String? {
+    func named(_ words: String) -> String {
+      guard leads, let header, !header.isEmpty else { return words }
+      return words.isEmpty ? header : "\(header), \(words)"
+    }
+    switch item.content {
+    case .question(let text):
+      return [strings.you, text, held ? strings.chatHeldMessageWaiting : ""]
+        .filter { !$0.isEmpty }.joined(separator: ", ")
+    case .chunk(let text, _):
+      return named(TranscriptMarkdown.plainText(TranscriptMarkdown.segments(text, style: style)))
+    case .thinking:
+      return named(strings.thinking)
+    case .header(let name):
+      return leads ? name : nil
+    default:
+      return nil
+    }
   }
 
   /// A block's one-line row.

@@ -86,6 +86,31 @@ public enum TranscriptMarkdown {
     }
   }
 
+  /// Every text of `segments`, as plain text: for VoiceOver and the
+  /// whole-answer sheet.
+  public static func plainText(_ segments: [Segment]) -> String {
+    segments.map { segment in
+      switch segment {
+      case .text(let text): text.string
+      case .code(_, let code): code
+      case .table(let rows): grid(rows)
+      case .math(let formula): formula
+      }
+    }.joined(separator: "\n\n")
+  }
+
+  /// A table's cells as a monospace grid.
+  public static func grid(_ rows: [[String]]) -> String {
+    let columns = rows.map(\.count).max() ?? 0
+    let widths = (0..<columns).map { c in rows.map { c < $0.count ? $0[c].count : 0 }.max() ?? 0 }
+    return rows.map { row in
+      (0..<columns).map { c in
+        let cell = c < row.count ? row[c] : ""
+        return cell + String(repeating: " ", count: widths[c] - cell.count)
+      }.joined(separator: "  ")
+    }.joined(separator: "\n")
+  }
+
   /// `markdown` cut around its display formulas: a line that starts with
   /// `$$` outside a code fence opens one, which runs to the line that ends
   /// with `$$` (the same line for a one-line formula). The wire writes maths

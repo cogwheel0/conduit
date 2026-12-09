@@ -807,14 +807,7 @@
 
     /// Every text of the chunk, for VoiceOver and the whole-answer sheet.
     static func plainText(_ segments: [TranscriptMarkdown.Segment]) -> String {
-      segments.map { segment in
-        switch segment {
-        case .text(let text): text.string
-        case .code(_, let code): code
-        case .table(let rows): grid(rows)
-        case .math(let formula): formula
-        }
-      }.joined(separator: "\n\n")
+      TranscriptMarkdown.plainText(segments)
     }
 
     // A tapped link goes to the page, which opens only what the app's rule
@@ -866,16 +859,7 @@
       return view
     }
 
-    static func grid(_ rows: [[String]]) -> String {
-      let columns = rows.map(\.count).max() ?? 0
-      let widths = (0..<columns).map { c in rows.map { c < $0.count ? $0[c].count : 0 }.max() ?? 0 }
-      return rows.map { row in
-        (0..<columns).map { c in
-          let cell = c < row.count ? row[c] : ""
-          return cell + String(repeating: " ", count: widths[c] - cell.count)
-        }.joined(separator: "  ")
-      }.joined(separator: "\n")
-    }
+    static func grid(_ rows: [[String]]) -> String { TranscriptMarkdown.grid(rows) }
   }
 
   /// Code or a table: a monospace block that scrolls sideways, under a

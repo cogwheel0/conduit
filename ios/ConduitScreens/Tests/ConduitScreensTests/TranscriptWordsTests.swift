@@ -3,36 +3,44 @@ import XCTest
 
 @testable import ConduitScreens
 
-/// What a message's spoken words are kept by: everything they are made of.
+/// What each item of the transcript says to VoiceOver. A list recycles its
+/// items, so every chunk says its own prose; the lead of an answer also
+/// names its model.
 final class TranscriptWordsTests: XCTestCase {
-  func testTheSpokenWordsAreKeptByEverythingTheyRead() {
-    var question = TranscriptRow(
-      id: "q1", kind: .question, parts: [.plain("Low?")], header: nil, ownsBar: false, live: false)
-    question.text = "Low?"
-    var held = question
-    held.held = true
-    XCTAssertNotEqual(
-      TranscriptWords.spokenKey(question, language: "en"), TranscriptWords.spokenKey(held, language: "en"))
-    XCTAssertNotEqual(
-      TranscriptWords.spokenKey(question, language: "en"), TranscriptWords.spokenKey(question, language: "de"))
+  private let words = TranscriptWords(ConduitStrings(languageTag: "en"))
 
-    var answer = TranscriptRow(
-      id: "a1", kind: .answer, parts: [.thinking], header: nil, ownsBar: true, live: true)
-    var named = answer
-    named.header = "Harbour host"
-    XCTAssertNotEqual(
-      TranscriptWords.spokenKey(answer, language: "en"), TranscriptWords.spokenKey(named, language: "en"))
-    answer.parts = []
-    XCTAssertNotEqual(
-      TranscriptWords.spokenKey(answer, language: "en"),
-      TranscriptWords.spokenKey(named, language: "en").withHeader(nil))
+  private func item(_ id: String, _ row: String, _ content: TranscriptItem.Content) -> TranscriptItem {
+    TranscriptItem(id: id, row: row, content: content)
   }
-}
 
-extension TranscriptWords.SpokenKey {
-  fileprivate func withHeader(_ header: String?) -> Self {
-    var key = self
-    key.header = header
-    return key
+  func testEachChunkSaysItsOwnProseAndTheLeadNamesTheModel() {
+    let items = [
+      item("q1/p0", "q1", .question("When is high tide?")),
+      item("q1/held", "q1", .held),
+      item("a1/h", "a1", .header("Harbour host")),
+      item("a1/p0", "a1", .block(.init(kind: .reasoning, body: "Moon"), open: false)),
+      item("a1/p1/c0", "a1", .chunk("High tide is at **six**.\n\n", settled: true)),
+      item("a1/p1/c1", "a1", .chunk("Low tide is at noon.", settled: true)),
+      item("a1/bar", "a1", .bar(nil, sources: [])),
+      item("a2/h", "a2", .header("Quay host")),
+      item("a2/p0", "a2", .block(.init(kind: .toolCalls), open: false)),
+      item("a3/p0", "a3", .thinking),
+    ]
+    let leads = TranscriptWords.leads(items)
+    XCTAssertEqual(leads, ["q1/p0", "a1/p1/c0", "a2/h", "a3/p0"])
+    func said(_ index: Int, header: String? = nil, held: Bool = false) -> String? {
+      words.spoken(
+        items[index], header: header, leads: leads.contains(items[index].id), held: held,
+        style: .standard)
+    }
+    XCTAssertEqual(said(0, held: true), "You, When is high tide?, Waiting for the current reply to finish")
+    XCTAssertNil(said(1), "the held caption is the question's")
+    XCTAssertNil(said(2, header: "Harbour host"), "the first chunk names the model")
+    XCTAssertNil(said(3), "a block row is a control of its own")
+    XCTAssertEqual(said(4, header: "Harbour host"), "Harbour host, High tide is at six.")
+    XCTAssertEqual(said(5, header: "Harbour host"), "Low tide is at noon.", "a later chunk says its own prose")
+    XCTAssertEqual(said(4), "High tide is at six.", "no header shown: no name")
+    XCTAssertEqual(said(7, header: "Quay host"), "Quay host", "no chunk: the header says the name")
+    XCTAssertEqual(said(9, header: nil), "Thinking…")
   }
 }

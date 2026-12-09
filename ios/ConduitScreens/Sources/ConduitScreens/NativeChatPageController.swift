@@ -325,12 +325,27 @@
 
     func stop() { transcript?.stop() }
 
+    /// While the notice shows, the transcript's safe area ends above it, so
+    /// the list's last row and its jump button clear it at any text size.
+    /// The list's own layout keeps its end in view through the change while
+    /// it follows the end.
+    override func viewDidLayoutSubviews() {
+      super.viewDidLayoutSubviews()
+      guard let transcript else { return }
+      let clearance =
+        noticeBar.isHidden ? 0 : view.safeAreaLayoutGuide.layoutFrame.maxY - noticeBar.frame.minY
+      if transcript.additionalSafeAreaInsets.bottom != clearance {
+        transcript.additionalSafeAreaInsets.bottom = clearance
+      }
+    }
+
     func show(_ facts: ChatPageFacts, content: ChatPageContent, page: UIColor, text: UIColor) {
       loadViewIfNeeded()
       view.backgroundColor = page
       notice.textColor = text.withAlphaComponent(0.7)
       notice.text = content.status
       noticeBar.isHidden = content.status == nil
+      view.setNeedsLayout()
       transcript?.show(strings: Self.strings(facts))
       showBar(content, strings: Self.strings(facts), text: text)
     }
