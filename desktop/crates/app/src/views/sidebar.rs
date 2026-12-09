@@ -718,6 +718,10 @@ pub struct SidebarView {
     /// Time spent building rows since the last [`Self::take_work`] (the
     /// perf fixture reads it).
     work: std::cell::Cell<Duration>,
+    /// Set while a press of the Esc key is being dispatched. Stop
+    /// Generating is a field's Esc only then: chosen from the Chat menu
+    /// (or from another key bound to it) it stops the reply.
+    esc_key: Rc<std::cell::Cell<bool>>,
     /// The list's faded ends on the translucent sidebar (a mask on the
     /// window's content), made once the window is known.
     #[cfg(target_os = "macos")]
@@ -733,7 +737,20 @@ impl SidebarView {
         // leaves it, as NSSearchField's.
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let list_focus = cx.focus_handle().tab_stop(true);
+        let esc_key = Rc::new(std::cell::Cell::new(false));
+        let esc_seen = cx.intercept_keystrokes({
+            let esc_key = esc_key.clone();
+            move |ev, _, cx| {
+                if ev.keystroke.key == "escape" {
+                    esc_key.set(true);
+                    // Until this key's dispatch is over.
+                    let esc_key = esc_key.clone();
+                    cx.defer(move |_| esc_key.set(false));
+                }
+            }
+        });
         let subscriptions = vec![
+            esc_seen,
             // Coming into the list (Tab from the search field, Previous
             // Area from the pane) with the cursor up on a top row: the
             // cursor comes down into the list, on the open item's row or
@@ -924,6 +941,7 @@ impl SidebarView {
             #[cfg(target_os = "macos")]
             edges: Rc::default(),
             _ticker: ticker,
+            esc_key,
             _subscriptions: subscriptions,
         }
     }
@@ -4833,14 +4851,25 @@ impl SidebarView {
     }
 
     /// Esc while a name field has focus: leaves it without saving, and the
-    /// key goes no further.
-    fn leave_name_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// key goes no further. Whether it was a name field's.
+    fn leave_name_field(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let focused = self.renaming.as_ref().is_some_and(|r| {
             gpui_kit::Focusable::focus_handle(r.input.read(cx), cx).is_focused(window)
         });
         if focused {
             self.cancel_rename(window, cx);
             cx.stop_propagation();
+        }
+        focused
+    }
+
+    /// Esc in one of the sidebar's fields: a name field's, else the search
+    /// field's. One field per key: leaving a name field gives the keyboard
+    /// back to where it was, which can be the search field, and that Esc
+    /// is not the search field's too.
+    fn escape_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.leave_name_field(window, cx) {
+            self.escape_search_field(window, cx);
         }
     }
 
@@ -5975,14 +6004,16 @@ impl Render for SidebarView {
             // the capture phase reaches the sidebar before either.
             .capture_action(cx.listener(
                 |this, _: &gpui_kit::component::input::Escape, window, cx| {
-                    this.leave_name_field(window, cx);
-                    this.escape_search_field(window, cx)
+                    this.escape_field(window, cx)
                 },
             ))
             .capture_action(
                 cx.listener(|this, _: &crate::actions::StopGenerating, window, cx| {
-                    this.leave_name_field(window, cx);
-                    this.escape_search_field(window, cx)
+                    // As the Esc key only. Chat › Stop Generating, or
+                    // another key bound to it, goes on to stop the reply.
+                    if this.esc_key.get() {
+                        this.escape_field(window, cx)
+                    }
                 }),
             )
             // Esc leaves a rename without saving, then selection mode.
@@ -6289,6 +6320,92 @@ mod selection_tests {
             !stopped.get(),
             "Esc in the empty search field stopped a reply"
         );
+    }
+
+    /// Esc in a name field opened from the search field (File › New Folder
+    /// with the keyboard in it) leaves the name field and gives the
+    /// keyboard back to the search field: that one Esc is not the search
+    /// field's as well, sending the keyboard on to the message field.
+    #[gpui_kit::test]
+    fn esc_in_a_name_field_is_not_the_search_fields_too(cx: &mut TestAppContext) {
+        use crate::actions::StopGenerating;
+        let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        let left = Rc::new(std::cell::Cell::new(false));
+        vcx.update(|_, cx| {
+            cx.bind_keys([gpui_kit::KeyBinding::new("escape", StopGenerating, None)]);
+            cx.on_action(|_: &StopGenerating, _| {});
+            let left = left.clone();
+            cx.on_action(move |_: &FocusComposer, _| left.set(true));
+        });
+        view.update_in(vcx, |s, window, cx| {
+            s.focus_search(window, cx);
+            s.start_new_folder(None, window, cx);
+        });
+        vcx.run_until_parked();
+        view.read_with(vcx, |s, _| {
+            assert!(matches!(
+                s.name_target(),
+                Some(NameTarget::NewFolder { .. })
+            ))
+        });
+        vcx.simulate_keystrokes("escape");
+        view.read_with(vcx, |s, _| assert_eq!(s.name_target(), None));
+        assert!(
+            !left.get(),
+            "the name field's Esc left the search field too"
+        );
+        view.update_in(vcx, |s, window, cx| {
+            assert!(
+                gpui_kit::Focusable::focus_handle(s.search.read(cx), cx).is_focused(window),
+                "the keyboard did not go back to the search field"
+            );
+        });
+    }
+
+    /// Chat › Stop Generating chosen from the menu while the search field
+    /// or a name field has the keyboard stops the reply and leaves the
+    /// field as it is: only the Esc key is a field's Esc.
+    #[gpui_kit::test]
+    fn stop_generating_from_the_menu_stops_the_reply_from_a_field(cx: &mut TestAppContext) {
+        use crate::actions::StopGenerating;
+        let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        let stopped = Rc::new(std::cell::Cell::new(false));
+        vcx.update(|window, cx| {
+            window.activate_window();
+            cx.bind_keys([gpui_kit::KeyBinding::new("escape", StopGenerating, None)]);
+            let stopped = stopped.clone();
+            cx.on_action(move |_: &StopGenerating, _| stopped.set(true));
+        });
+        view.update_in(vcx, |s, window, cx| {
+            s.search_for("tide", window, cx);
+            s.focus_search(window, cx);
+        });
+        vcx.run_until_parked();
+        vcx.dispatch_action(StopGenerating);
+        assert!(
+            stopped.get(),
+            "the menu's Stop Generating was the search field's Esc"
+        );
+        view.read_with(vcx, |s, cx| {
+            assert_eq!(s.search.read(cx).value().as_ref(), "tide");
+        });
+        // An Esc press before it does not make the next menu pick an Esc.
+        vcx.simulate_keystrokes("escape");
+        stopped.set(false);
+        view.update_in(vcx, |s, window, cx| s.start_rename("chat-a", window, cx));
+        vcx.run_until_parked();
+        vcx.dispatch_action(StopGenerating);
+        assert!(
+            stopped.get(),
+            "the menu's Stop Generating was the name field's Esc"
+        );
+        view.read_with(vcx, |s, _| {
+            assert_eq!(s.name_target(), Some(&NameTarget::Chat("chat-a".into())));
+        });
     }
 
     /// The pinned models are the list's first section, Models, under its
