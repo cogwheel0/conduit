@@ -1204,7 +1204,19 @@ impl SidebarView {
             .stores
             .chat_list
             .update(cx, |c, cx| c.set_archived_visible(want, cx));
-        task.detach();
+        // A refused read: a command waiting for it goes, so a later Try
+        // Again shows the chats and renames or selects nothing by itself.
+        cx.spawn(async move |this: WeakEntity<Self>, cx| {
+            if task.await.is_err() {
+                this.update(cx, |s, _| {
+                    if s.hidden_command.as_ref().is_some_and(|c| c.0 == account) {
+                        s.hidden_command = None;
+                    }
+                })
+                .ok();
+            }
+        })
+        .detach();
     }
 
     /// The Chats heading's menu, in its order: which chats show; Select
@@ -8148,6 +8160,41 @@ mod selection_tests {
         // Read in, and still no row: nothing.
         view.update_in(vcx, |s, window, cx| s.start_rename("ghost", window, cx));
         assert_eq!(renaming(vcx), None);
+    }
+
+    /// A refused read of the archived chats drops the Rename that waited
+    /// for it: a later read (Try Again) shows them and opens no field.
+    #[gpui_kit::test]
+    fn a_refused_archived_read_drops_the_command_that_waited(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        daemon.returns::<methods::ChatsList>(filter_list(false));
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        daemon.once::<methods::ChatsSetArchivedVisible>(Err(conduit_daemon::protocol::error(
+            "rpc.daemonUnavailable",
+            "busy",
+        )));
+        daemon.returns::<methods::ChatsSetArchivedVisible>(filter_list(true));
+        view.update_in(vcx, |s, window, cx| s.start_rename("old", window, cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |s, cx| {
+            assert_eq!(s.chats_shown(cx), ChatsShown::All);
+            assert_eq!(s.hidden_command, None, "the refused read took it");
+        });
+        // The read again, as Try Again asks it: the chats, and no field.
+        stores
+            .chat_list
+            .update(vcx, |c, cx| c.set_archived_visible(true, cx))
+            .detach();
+        vcx.run_until_parked();
+        drawn(&view, vcx);
+        view.read_with(vcx, |s, cx| {
+            let list = s.stores.chat_list.read(cx).list.as_ref().unwrap();
+            assert!(list.archived_visible);
+            assert!(s.renaming.is_none());
+        });
     }
 
     /// The archived chats read in for a filter are asked for again for the
