@@ -1358,6 +1358,40 @@ mod tests {
         assert_eq!(navigate(&r, Some(4), ListKey::Down), ListMove::Cursor(5));
     }
 
+    /// A closed last group with Load More (or the archived chats' Load
+    /// More) after it reads as closed: → opens it, ← leaves it closed.
+    /// Load More stays listed outside a closed group, so it is no sign of
+    /// an open one.
+    #[test]
+    fn a_closed_last_group_before_load_more_reads_as_closed() {
+        let today = Section::Date(DateBucket::Today);
+        let yesterday = Section::Date(DateBucket::Yesterday);
+        for more in [SidebarItem::LoadMore, SidebarItem::LoadMoreArchived] {
+            let r = vec![
+                SidebarItem::Header(today),
+                chat("c1", 0),
+                SidebarItem::Header(yesterday),
+                more.clone(),
+            ];
+            assert_eq!(
+                navigate(&r, Some(2), ListKey::Right),
+                ListMove::ToggleSection(yesterday),
+                "{more:?}"
+            );
+            assert_eq!(navigate(&r, Some(2), ListKey::Left), ListMove::Stay, "{more:?}");
+            let archived = vec![SidebarItem::Header(Section::Archived), more.clone()];
+            assert_eq!(
+                navigate(&archived, Some(0), ListKey::Right),
+                ListMove::ToggleSection(Section::Archived),
+                "{more:?}"
+            );
+        }
+        // Open, its chats under it: ← closes, → steps in.
+        let r = vec![SidebarItem::Header(today), chat("c1", 0), SidebarItem::LoadMore];
+        assert_eq!(navigate(&r, Some(0), ListKey::Left), ListMove::ToggleSection(today));
+        assert_eq!(navigate(&r, Some(0), ListKey::Right), ListMove::Cursor(1));
+    }
+
     /// Channels opens and closes as a folder does: → opens it or steps
     /// into its channels, ← closes it, and ← from a channel goes back up
     /// to it; the destination rows drawn in the list are no stops of the
