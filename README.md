@@ -361,6 +361,8 @@ Releases are tagged `desktop-v<version>` on
 - Credentials use platform secure storage: Keychain on iOS, Keystore on
   Android. The desktop app keeps them in an encrypted store whose key sits in
   the macOS Keychain, Windows Credential Manager or the Linux Secret Service.
+  On Linux with no Secret Service running, you can choose to keep the key in a
+  file instead, which any program running as your user can read.
 - No third-party analytics or advertising SDKs.
 - Diagnostic logging is local and transient. On the desktop, logs stay on
   your computer (`~/Library/Logs/Conduit` on the Mac,
