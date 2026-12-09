@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong>A native iOS and Android client for Open WebUI, LibreChat, your own model endpoints, and self-hosted agents, with a desktop app for macOS, Windows and Linux.</strong>
+  <strong>A native iOS and Android client for Open WebUI, LibreChat, your own model endpoints, and Hermes agents, with a desktop app for macOS, Windows and Linux.</strong>
 </p>
 
 <p align="center">
@@ -379,13 +379,13 @@ Releases are tagged `desktop-v<version>` on
 - Diagnostic logging is local and transient. On the desktop, logs stay on
   your computer (`~/Library/Logs/Conduit` on the Mac,
   `<Local AppData>\Conduit\Logs` on Windows, `$XDG_STATE_HOME/conduit/logs`
-  on Linux) and are never uploaded. Besides your servers and
-  providers, the Mac app contacts other hosts only for updates (the daily
-  automatic check, which you can turn off; Check for Updates when you choose
-  it; and the download of an update you accept, from GitHub Releases) and
-  for what you ask for: a speech model you download, pictures and PDFs from
-  other sites you choose to load, or on-device web search for a direct
-  model (its queries go to a public search engine).
+  on Linux) and are never uploaded. Besides your servers and providers, the
+  desktop app contacts other hosts only for updates (the daily automatic
+  check, which you can turn off; Check for Updates when you choose it; and, on
+  the Mac and Windows, the download of an update you accept, from GitHub
+  Releases) and for what you ask for: pictures and PDFs from other sites you
+  choose to load, on-device web search for a direct model (its queries go to a
+  public search engine), or, on the Mac, a speech model you download.
 - No developer-operated backend receives your chats or other content. Traffic
   goes from your device to the server or provider you configured. The one
   developer-operated service is for optional push notifications on the phone:
