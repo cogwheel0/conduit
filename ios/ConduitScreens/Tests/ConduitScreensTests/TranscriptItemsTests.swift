@@ -58,6 +58,19 @@ final class TranscriptItemsTests: XCTestCase {
       [.block(empty, open: false)])
   }
 
+  func testTheBarChangesWithThePagerAndTheSourcesItShows() {
+    var shown = row("a1", .answer, [.markdown("Third try.")], bar: true)
+    shown.pager = .init(position: 2, count: 3)
+    var earlier = shown
+    earlier.pager = .init(position: 1, count: 3)
+    var cited = shown
+    cited.sources = [ChatSourceDto(label: "Tide almanac", url: "https://tides.invalid/almanac")]
+    let bar = { (row: TranscriptRow) in TranscriptItems.items([row]).last }
+    XCTAssertEqual(bar(shown)?.id, "a1/bar")
+    XCTAssertNotEqual(bar(shown), bar(earlier), "another version: the bar is drawn again")
+    XCTAssertNotEqual(bar(shown), bar(cited), "other sources: the bar is drawn again")
+  }
+
   /// Streams `text` into a live row at 16 bytes a frame, waiting at each
   /// of `pauses` (byte offsets) until the pace has shown all it may, and
   /// checks every tick: ids only grow, only the live answer's last chunk

@@ -150,4 +150,19 @@ final class TranscriptRulesTests: XCTestCase {
       TranscriptRules.answerName(model: "hermes:agent:default", modelName: nil, models: models, botTitle: "Pilot"),
       "Pilot", "a bot chat names every answer by its bot")
   }
+
+  func testACitationNamesOnlyASourceTheAnswerHas() {
+    func cited(_ link: String, _ count: Int = 2) -> Int? {
+      TranscriptRules.citedSource(URL(string: link)!, sources: count)
+    }
+    XCTAssertEqual(cited("conduit-cite:1"), 0)
+    XCTAssertEqual(cited("conduit-cite:2"), 1)
+    XCTAssertNil(cited("conduit-cite:3"))
+    XCTAssertNil(cited("conduit-cite:0"))
+    XCTAssertNil(cited("conduit-cite:-1"))
+    XCTAssertNil(cited("conduit-cite:tide"))
+    XCTAssertNil(cited("conduit-cite:9223372036854775807"))
+    XCTAssertNil(cited("conduit-cite:-9223372036854775808"), "model text: no arithmetic before the check")
+    XCTAssertNil(cited("https://tides.invalid/1"))
+  }
 }

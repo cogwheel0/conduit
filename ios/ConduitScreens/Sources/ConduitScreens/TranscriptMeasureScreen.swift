@@ -772,6 +772,39 @@
       }
     }
 
+    /// Whether a code, table or formula box is among its pieces.
+    var hasBoxes: Bool { arrangedSubviews.contains { $0 is CodeBox } }
+
+    /// Its prose is said by the message it belongs to: hidden from
+    /// VoiceOver. Its boxes say only their buttons.
+    func hideProse() {
+      for view in arrangedSubviews {
+        if let box = view as? CodeBox {
+          box.speaksBody = false
+        } else {
+          view.accessibilityElementsHidden = true
+        }
+      }
+    }
+
+    /// When the chunk speaks for its message but holds boxes, the message's
+    /// words and actions sit on an element over its first text, before the
+    /// boxes; nil takes it away.
+    func speak(_ message: (words: () -> String, actions: () -> [UIAccessibilityCustomAction], header: Bool)?) {
+      guard let message, let first = arrangedSubviews.first else {
+        accessibilityElements = nil
+        return
+      }
+      let element = MessageElement(accessibilityContainer: self)
+      element.words = message.words
+      element.actions = message.actions
+      element.accessibilityTraits = message.header ? .header : .staticText
+      element.frameView = first
+      var elements: [Any] = [element]
+      for case let box as CodeBox in arrangedSubviews { elements.append(box) }
+      accessibilityElements = elements
+    }
+
     /// Every text of the chunk, for VoiceOver and the whole-answer sheet.
     static func plainText(_ segments: [TranscriptMarkdown.Segment]) -> String {
       segments.map { segment in
@@ -857,6 +890,14 @@
     private let body = UILabel()
     private var onAside: (() -> Void)?
     private var copied = false
+    /// Whether VoiceOver hears its title and text, or only its buttons
+    /// (inside an answer, whose words the message says).
+    var speaksBody = true {
+      didSet {
+        title.accessibilityElementsHidden = !speaksBody
+        scroll.accessibilityElementsHidden = !speaksBody
+      }
+    }
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -952,6 +993,32 @@
         self.copied = false
         self.copyButton.configuration?.image = UIImage(systemName: "doc.on.doc")
       }
+    }
+  }
+
+  /// A message's one VoiceOver element over its first text, when its chunk
+  /// also holds boxes whose buttons stay their own elements.
+  final class MessageElement: UIAccessibilityElement {
+    var words: (() -> String)?
+    var actions: (() -> [UIAccessibilityCustomAction])?
+    weak var frameView: UIView?
+
+    override var accessibilityLabel: String? {
+      get { words?() }
+      set {}
+    }
+
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+      get { actions?() }
+      set {}
+    }
+
+    override var accessibilityFrame: CGRect {
+      get {
+        guard let view = frameView else { return .zero }
+        return UIAccessibility.convertToScreenCoordinates(view.bounds, in: view)
+      }
+      set {}
     }
   }
 #endif

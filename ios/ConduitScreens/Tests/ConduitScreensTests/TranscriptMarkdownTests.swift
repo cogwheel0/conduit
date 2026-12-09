@@ -29,4 +29,14 @@ final class TranscriptMarkdownTests: XCTestCase {
     let segments = TranscriptMarkdown.segments("$$\nh = 2\n$$", style: .standard)
     XCTAssertEqual(segments, [.math("h = 2")])
   }
+
+  func testAFenceClosesOnlyOnItsOwnKindAndLength() {
+    // The port's fence rule (`StreamMarkdown.stableChunks`).
+    let longer = "````md\n```\n$$\nh = 2\n$$\n```\n````"
+    XCTAssertEqual(split(longer), ["text: " + longer])
+    let tilde = "~~~\n```\n$$\nh = 2\n$$\n~~~"
+    XCTAssertEqual(split(tilde), ["text: " + tilde])
+    XCTAssertEqual(
+      split("```\nx\n```\n$$\nh = 2\n$$"), ["text: ```\nx\n```", "math: h = 2"], "a closed fence")
+  }
 }

@@ -38,7 +38,15 @@
     private var shownChat: String??
     private var displayLink: CADisplayLink?
     /// Messages' text for VoiceOver, by row id and the text it came from.
-    private var spoken: [String: (text: String, words: String)] = [:]
+    private var spokenCache: [String: Spoken] = [:]
+
+    /// A message as VoiceOver hears it, and what it was made from.
+    private struct Spoken {
+      var key: TranscriptWords.SpokenKey
+      var words: String
+      /// Its links, by their words: each a custom action.
+      var links: [(name: String, url: URL)]
+    }
     private var olderFailed = false
 
     private let status = UIStackView()
@@ -75,6 +83,7 @@
       guard strings.localization != self.strings.localization else { return }
       self.strings = strings
       guard isViewLoaded else { return }
+      jump.accessibilityLabel = strings.scrollToBottom
       reconfigureAll()
       showStatus()
     }
@@ -135,7 +144,7 @@
         landed = false
         following = true
         open = []
-        spoken = [:]
+        spokenCache = [:]
         olderFailed = false
         collectionView.alpha = 0
       }
@@ -304,6 +313,13 @@
 
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { settle() }
 
+    /// A status-bar tap begins no drag: the list stops following here, or
+    /// its layout would hold it at the end.
+    func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+      following = false
+      return true
+    }
+
     func scrollViewDidScrollToTop(_ scrollView: UIScrollView) { settle() }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) { updateJump() }
@@ -342,6 +358,7 @@
       jump.layer.shadowRadius = 8
       jump.layer.shadowOffset = CGSize(width: 0, height: 3)
       jump.alpha = 0
+      jump.accessibilityLabel = strings.scrollToBottom
       jump.isAccessibilityElement = false
       jump.isUserInteractionEnabled = false
       jump.addAction(UIAction { [weak self] _ in self?.jumpToLatest() }, for: .primaryActionTriggered)
@@ -441,8 +458,9 @@
       if firstItems.contains(id), let row {
         // Read only when VoiceOver asks: the whole message's text.
         cell.speak(
-          as: { [weak self] in self?.rows[row.id].map { self?.spokenWords($0) ?? "" } ?? "" },
-          header: row.header != nil, actions: accessibilityActions(row))
+          as: { [weak self] in self?.rows[row.id].map { self?.spoken($0).words ?? "" } ?? "" },
+          header: row.header != nil,
+          actions: { [weak self] in self?.rows[row.id].map { self?.accessibilityActions($0) ?? [] } ?? [] })
       } else {
         cell.speakControlsOnly()
       }
@@ -542,6 +560,9 @@
           }
         }
       }
+      // For selecting only: its links would open by UIKit's own actions,
+      // round the app's rule.
+      text.removeAttribute(.link, range: NSRange(location: 0, length: text.length))
       let sheet = SelectTextController(text: text, done: strings.done, title: strings.nativeChatPageSelectText)
       let navigation = UINavigationController(rootViewController: sheet)
       navigation.overrideUserInterfaceStyle = overrideUserInterfaceStyle
@@ -574,9 +595,9 @@
     /// opens only by the app's rule (`kAllowedExternalLinkSchemes`).
     private func openLink(_ url: URL, row: String) -> Bool {
       if url.scheme == "conduit-cite" {
-        let number = Int(url.absoluteString.dropFirst("conduit-cite:".count)) ?? 0
-        guard let sources = rows[row]?.sources, sources.indices.contains(number - 1),
-          let address = sources[number - 1].url, let target = URL(string: address)
+        guard let sources = rows[row]?.sources,
+          let index = TranscriptRules.citedSource(url, sources: sources.count),
+          let address = sources[index].url, let target = URL(string: address)
         else { return false }
         return openAllowed(target)
       }
@@ -599,6 +620,7 @@
       }
     }
 
+    /// The one preview up, which owns its file until it goes.
     private var previewSource: PreviewSource?
 
     /// An image stored inline in the chat, in Quick Look.
@@ -607,6 +629,8 @@
         handOff?(.stepAside)
         return
       }
+      // Something is up already: nothing is written that could not show.
+      guard presentedViewController == nil else { return }
       let name = file.name.isEmpty ? "image" : (file.name as NSString).lastPathComponent
       let url = FileManager.default.temporaryDirectory.appendingPathComponent("conduit-preview-\(UUID().uuidString)-\(name)")
       do { try data.write(to: url, options: .completeFileProtection) } catch { return }
@@ -614,13 +638,19 @@
       previewSource = source
       let preview = QLPreviewController()
       preview.dataSource = source
+      source.onDismiss = { [weak self, weak source] in
+        if self?.previewSource === source { self?.previewSource = nil }
+      }
+      preview.delegate = source
       present(preview, animated: true)
     }
 
     // MARK: VoiceOver
 
-    private func spokenWords(_ row: TranscriptRow) -> String {
-      if let cached = spoken[row.id], cached.text == row.text { return cached.words }
+    /// Kept by everything the words are made from (`SpokenKey`).
+    private func spoken(_ row: TranscriptRow) -> Spoken {
+      let key = TranscriptWords.spokenKey(row, language: strings.localization)
+      if let cached = spokenCache[row.id], cached.key == key { return cached }
       var body = row.kind == .question ? row.text : drawnText(row)
       if body.isEmpty, row.parts.contains(.thinking) { body = strings.thinking }
       let words: String
@@ -630,8 +660,23 @@
       } else {
         words = [row.header, body].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
       }
-      spoken[row.id] = (row.text, words)
-      return words
+      var links: [(name: String, url: URL)] = []
+      if row.kind == .answer {
+        for part in row.parts {
+          guard case .markdown(let markdown) = part else { continue }
+          for case .text(let text) in TranscriptMarkdown.segments(markdown, style: renderer.style) {
+            text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+              guard let url = value as? URL ?? (value as? String).flatMap(URL.init(string:)) else { return }
+              let name = text.attributedSubstring(from: range).string
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+              links.append((name.isEmpty ? url.absoluteString : name, url))
+            }
+          }
+        }
+      }
+      let made = Spoken(key: key, words: words, links: links)
+      spokenCache[row.id] = made
+      return made
     }
 
     private func accessibilityActions(_ row: TranscriptRow) -> [UIAccessibilityCustomAction] {
@@ -652,7 +697,14 @@
         self?.share(row.id, from: nil)
         return true
       }
-      return [copy, select, share, aside]
+      // The links inside the answer, whose text views VoiceOver does not
+      // reach (the message speaks for them): each opens by the app's rule.
+      let links = spoken(row).links.map { link in
+        UIAccessibilityCustomAction(name: link.name) { [weak self] _ in
+          self?.openLink(link.url, row: row.id) ?? false
+        }
+      }
+      return [copy, select, share] + links + [aside]
     }
   }
 
@@ -663,9 +715,16 @@
     @objc func frame(_ link: CADisplayLink) { onFrame(link.timestamp) }
   }
 
-  private final class PreviewSource: NSObject, QLPreviewControllerDataSource {
+  /// A Quick Look preview's one item, a file it owns: removed when the
+  /// preview goes, or with the source if it never showed.
+  private final class PreviewSource: NSObject, QLPreviewControllerDataSource,
+    QLPreviewControllerDelegate
+  {
     let url: URL
+    var onDismiss: (() -> Void)?
     init(url: URL) { self.url = url }
+    deinit { try? FileManager.default.removeItem(at: url) }
+    func previewControllerDidDismiss(_ controller: QLPreviewController) { onDismiss?() }
     func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
     func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
       url as NSURL

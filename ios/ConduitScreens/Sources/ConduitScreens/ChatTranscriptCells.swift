@@ -145,19 +145,33 @@
     /// What the cell says when it speaks for its message, worked out when
     /// VoiceOver asks.
     private var words: (() -> String)?
+    private var actions: (() -> [UIAccessibilityCustomAction])?
 
     override var accessibilityLabel: String? {
       get { words?() ?? super.accessibilityLabel }
       set { super.accessibilityLabel = newValue }
     }
 
-    /// The cell speaks for its whole message, as one element.
-    func speak(as words: @escaping () -> String, header: Bool, actions: [UIAccessibilityCustomAction]) {
-      isAccessibilityElement = true
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+      get { actions?() ?? super.accessibilityCustomActions }
+      set { super.accessibilityCustomActions = newValue }
+    }
+
+    /// The cell speaks for its whole message, as one element, its links as
+    /// its actions. A chunk's code and formula boxes stay their own: their
+    /// buttons are reachable.
+    func speak(
+      as words: @escaping () -> String, header: Bool,
+      actions: @escaping () -> [UIAccessibilityCustomAction]
+    ) {
       self.words = words
+      self.actions = actions
       accessibilityTraits = header ? .header : .staticText
-      accessibilityCustomActions = actions
-      body?.accessibilityElementsHidden = true
+      hideWords()
+      // With a box inside, the cell is a container: the message's words
+      // and actions go on its first text, and the boxes follow.
+      isAccessibilityElement = !((body as? ChunkView)?.hasBoxes ?? false)
+      (body as? ChunkView)?.speak(isAccessibilityElement ? nil : (words, actions, header))
     }
 
     /// Only the cell's controls speak: its words, if it has any, were said
@@ -165,9 +179,26 @@
     func speakControlsOnly() {
       isAccessibilityElement = false
       words = nil
+      actions = nil
       accessibilityLabel = nil
       accessibilityCustomActions = nil
-      body?.accessibilityElementsHidden = item.map { Self.hasWords($0.content) } ?? false
+      (body as? ChunkView)?.speak(nil)
+      hideWords()
+    }
+
+    /// A message's words are said once, by its speaking item: here they are
+    /// hidden. A chunk hides only its prose, so its boxes' buttons stay.
+    private func hideWords() {
+      guard let item, Self.hasWords(item.content) else {
+        body?.accessibilityElementsHidden = false
+        return
+      }
+      if let chunk = body as? ChunkView {
+        chunk.accessibilityElementsHidden = false
+        chunk.hideProse()
+      } else {
+        body?.accessibilityElementsHidden = true
+      }
     }
 
     /// Items that hold a message's words rather than controls: one of them

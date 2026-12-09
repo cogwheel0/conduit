@@ -23,7 +23,9 @@ public struct TranscriptItem: Equatable, Sendable, Identifiable {
     case blockBody(MessageBlockDto)
     case aside(TranscriptRow.Aside)
     case thinking
-    case bar
+    /// The action row, with what it shows of its row: drawn again when the
+    /// version shown or its sources change.
+    case bar(TranscriptRow.Pager?, sources: [ChatSourceDto])
     case followUps([String])
   }
 
@@ -78,7 +80,7 @@ public enum TranscriptItems {
         }
       }
       if row.held { add("held", .held) }
-      if row.ownsBar && row.finished { add("bar", .bar) }
+      if row.ownsBar && row.finished { add("bar", .bar(row.pager, sources: row.sources)) }
       if !row.followUps.isEmpty { add("f", .followUps(row.followUps)) }
     }
     return items

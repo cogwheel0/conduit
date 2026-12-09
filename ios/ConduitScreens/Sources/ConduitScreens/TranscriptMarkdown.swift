@@ -95,7 +95,10 @@ public enum TranscriptMarkdown {
     var pieces: [(math: Bool, text: String)] = []
     var prose: [Substring] = []
     var formula: [Substring]?
-    var fence: Substring?
+    // The port's fence rule (`StreamMarkdown.stableChunks`): a fence is its
+    // character and run, and closes only on a line of at least that many of
+    // that character and nothing else.
+    var fence: (UInt8, Int)?
     let lines = markdown.split(separator: "\n", omittingEmptySubsequences: false)
     func flushProse() {
       guard !prose.isEmpty else { return }
@@ -115,13 +118,18 @@ public enum TranscriptMarkdown {
         }
         continue
       }
-      if let marker = fence {
-        if trimmed.hasPrefix(marker) { fence = nil }
+      let bytes = Array(line.utf8)
+      let body = StreamMarkdown.trim(bytes, 0..<bytes.count)
+      if let (c, run) = fence {
+        let n = StreamMarkdown.leading(bytes, body, c)
+        if n >= run && n == body.count { fence = nil }
         prose.append(line)
         continue
       }
-      if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
-        fence = trimmed.prefix(3)
+      if let first = body.first.map({ bytes[$0] }), first == UInt8(ascii: "`") || first == UInt8(ascii: "~"),
+        case let run = StreamMarkdown.leading(bytes, body, first), run >= 3
+      {
+        fence = (first, run)
         prose.append(line)
         continue
       }

@@ -13,6 +13,19 @@ public enum TranscriptRules {
   /// decides it.
   public static func hidden(_ message: ChatMessageDto) -> Bool { message.hidden }
 
+  // MARK: Citations
+
+  /// Which of an answer's `count` sources a `conduit-cite:m` link names, as
+  /// an index; nil when it names none. The number is model text.
+  public static func citedSource(_ url: URL, sources count: Int) -> Int? {
+    guard url.scheme == "conduit-cite" else { return nil }
+    // In range before any arithmetic: `Int.min - 1` traps.
+    guard let number = Int(url.absoluteString.dropFirst("conduit-cite:".count)), number >= 1,
+      number <= count
+    else { return nil }
+    return number - 1
+  }
+
   // MARK: Model names
 
   /// The name an answer's header shows for `model`: in a Hermes bot chat

@@ -9,13 +9,29 @@ public struct TranscriptWords {
 
   public init(_ strings: ConduitStrings) { self.strings = strings }
 
+  /// Everything a message's spoken words are made from: its words, its
+  /// header, its held state, the language, whether it is thinking.
+  public struct SpokenKey: Hashable, Sendable {
+    var text: String
+    var header: String?
+    var held: Bool
+    var language: String
+    var thinking: Bool
+  }
+
+  public static func spokenKey(_ row: TranscriptRow, language: String) -> SpokenKey {
+    SpokenKey(
+      text: row.text, header: row.header, held: row.held, language: language,
+      thinking: row.parts.contains(.thinking))
+  }
+
   /// A block's one-line row.
   public func title(_ block: MessageBlockDto) -> String {
     switch block.kind {
     case .reasoning:
       switch block.title {
       case .thinking: return strings.thinking
-      case .thoughtFor: return strings.thoughtForDuration(duration: duration(block.durationSeconds ?? 0))
+      case .thoughtFor: return strings.thoughtForDuration(duration: duration(max(block.durationSeconds ?? 0, 0)))
       case .summary:
         let summary = block.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return summary.isEmpty ? strings.thoughts : summary
