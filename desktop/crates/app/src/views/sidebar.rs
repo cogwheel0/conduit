@@ -123,12 +123,18 @@ pub struct ShowChats {
 #[action(namespace = conduit_sidebar, no_json)]
 pub struct SelectChats;
 
+/// Mark All as Read, from the Chats heading's menu.
+#[derive(Clone, Debug, PartialEq, Default, gpui_kit::Action)]
+#[action(namespace = conduit_sidebar, no_json)]
+pub struct MarkAllChatsRead;
+
 /// An item of the Chats heading's menu, in its order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatsMenuItem {
     /// A choice of which chats show, ticked while in force.
     Shown(ChatsShown, bool),
     Separator,
+    MarkAllRead,
     SelectChats,
 }
 
@@ -1202,6 +1208,9 @@ impl SidebarView {
             .map(|c| ChatsMenuItem::Shown(c, c == shown))
             .collect();
         items.push(ChatsMenuItem::Separator);
+        if self.stores.chat_list.read(cx).offers_mark_all_read() {
+            items.push(ChatsMenuItem::MarkAllRead);
+        }
         items.push(ChatsMenuItem::SelectChats);
         items
     }
@@ -1221,12 +1230,22 @@ impl SidebarView {
                     menu.menu_with_check(label, on, Box::new(ShowChats { shown }))
                 }
                 ChatsMenuItem::Separator => menu.separator(),
+                ChatsMenuItem::MarkAllRead => {
+                    menu.menu(l.desktop_mark_all_read(), Box::new(MarkAllChatsRead))
+                }
                 ChatsMenuItem::SelectChats => {
                     menu.menu(l.desktop_select_chats(), Box::new(SelectChats))
                 }
             };
         }
         menu.show(position, window, cx);
+    }
+
+    /// Mark All as Read: the account's active chats read.
+    pub fn mark_all_chats_read(&mut self, cx: &mut Context<Self>) {
+        self.stores
+            .chat_list
+            .update(cx, |c, cx| c.mark_all_read(cx));
     }
 
     /// Select Chats… from the Chats heading: what Chat › Select Chats…
@@ -4780,7 +4799,7 @@ impl SidebarView {
                 let unread = command == ChatCommand::MarkUnread;
                 list.update(cx, |c, cx| {
                     if unread {
-                        c.marked_unread_here.insert(id.clone());
+                        c.note_marked_unread_here(&id);
                     }
                     c.mark_unread(&id, unread, cx)
                 })
@@ -8014,6 +8033,50 @@ mod selection_tests {
         serde_json::from_value(serde_json::json!({"chats": chats, "archivedCount": 1,
                                                   "archivedVisible": archived}))
         .unwrap()
+    }
+
+    /// Mark All as Read in the Chats heading's menu, after the filter and
+    /// before Select Chats…, while the account can and a chat is unread;
+    /// pressed, it asks once and takes the switcher's dot with it.
+    #[gpui_kit::test]
+    fn mark_all_as_read_is_offered_after_the_filter_and_clears_the_dot(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        use serde_json::json;
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        let now = Local::now().timestamp_millis();
+        let listed = |unread: bool| -> conduit_protocol::ChatList {
+            serde_json::from_value(json!({
+                "chats": [{"id": "c0", "title": "Chat 0", "updatedAtMs": now, "unread": unread}],
+                "markAllRead": true,
+            }))
+            .unwrap()
+        };
+        daemon.returns::<methods::ChatsList>(listed(true));
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        let items =
+            |vcx: &mut VisualTestContext| view.read_with(vcx, |s, cx| s.chats_menu_items(cx));
+        assert_eq!(
+            items(vcx)[3..],
+            [
+                ChatsMenuItem::Separator,
+                ChatsMenuItem::MarkAllRead,
+                ChatsMenuItem::SelectChats
+            ]
+        );
+
+        view.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
+        let dot = |vcx: &mut VisualTestContext| {
+            view.read_with(vcx, |s, cx| s.history_dot(History::Chats, cx))
+        };
+        assert_eq!(dot(vcx).as_deref(), Some("Unread"));
+        daemon.returns::<methods::ChatsMarkAllRead>(listed(false));
+        view.update(vcx, |s, cx| s.mark_all_chats_read(cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChatsMarkAllRead>().len(), 1);
+        assert_eq!(dot(vcx), None);
+        assert!(!items(vcx).contains(&ChatsMenuItem::MarkAllRead));
     }
 
     /// Select Chats… from the heading with another person's chat open: the

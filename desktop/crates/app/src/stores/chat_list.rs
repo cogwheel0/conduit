@@ -136,6 +136,8 @@ pub enum ChatAction {
     DeleteFolder,
     /// Mark as Unread (or read, `false`).
     MarkUnread(bool),
+    /// Mark All as Read.
+    MarkAllRead,
     GenerateTitle,
     Export,
     /// Tagging a chat, or taking a tag off.
@@ -216,6 +218,15 @@ pub struct ChatListStore {
     /// any view, keeps the dot until they are shown again
     /// ([`Self::mark_read`]).
     pub marked_unread_here: std::collections::HashSet<String>,
+    /// When each of [`Self::marked_unread_here`] was marked, by
+    /// [`Self::unread_marks`]: Mark All as Read ends only the marks from
+    /// before it was pressed.
+    unread_marked_at: HashMap<String, u64>,
+    /// Counts the marks of unread made here ([`Self::note_marked_unread_here`]).
+    unread_marks: u64,
+    /// A Mark All as Read is out for this list: it is not offered again
+    /// until it is answered.
+    marking_all: bool,
     /// [`Self::note_answered`].
     answered_here: std::collections::HashSet<String>,
     /// Reads on leaving still on their way for chats answered here, by each
@@ -284,6 +295,9 @@ impl ChatListStore {
     pub fn new(rpc: Rpc) -> Self {
         Self {
             marked_unread_here: Default::default(),
+            unread_marked_at: Default::default(),
+            unread_marks: 0,
+            marking_all: false,
             answered_here: Default::default(),
             answered_reads: Default::default(),
             reads_sent: 0,
@@ -388,6 +402,8 @@ impl ChatListStore {
         self.answered_here.clear();
         self.answered_reads.clear();
         self.marked_unread_here.clear();
+        self.unread_marked_at.clear();
+        self.marking_all = false;
         self._sync = None;
         self.generation += 1;
         self.search_generation += 1;
@@ -1405,6 +1421,91 @@ impl ChatListStore {
     /// (`unread` false), which also ends a hold on the chat for the server's
     /// text not stored yet: the reads made on opening or leaving a chat
     /// leave that hold.
+    /// Chat `id` was marked unread while it shows here: it keeps its dot
+    /// until it is read here again.
+    pub fn note_marked_unread_here(&mut self, id: &str) {
+        self.unread_marks += 1;
+        self.marked_unread_here.insert(id.to_string());
+        self.unread_marked_at
+            .insert(id.to_string(), self.unread_marks);
+    }
+
+    /// Whether Mark All as Read is offered: the account can
+    /// (`ChatList::mark_all_read`), some row is unread, and none is out.
+    pub fn offers_mark_all_read(&self) -> bool {
+        !self.marking_all
+            && self.list.as_ref().is_some_and(|l| l.mark_all_read)
+            && self.row_chats().any(|c| c.unread)
+    }
+
+    /// Mark All as Read (`chats.markAllRead`), for this list only: the list
+    /// it answers with is shown, and the marks of unread made here before
+    /// it was pressed end (one made since stays). Answered after another
+    /// account came into use, it changes nothing here. A refused one says
+    /// so as the list's other changes do; its Try Again is the same command
+    /// again, clean-up and all.
+    pub fn mark_all_read(&mut self, cx: &mut Context<Self>) {
+        if self.marking_all {
+            return;
+        }
+        self.marking_all = true;
+        let (account, pressed) = (self.account, self.unread_marks);
+        let call = self.rpc.call::<methods::ChatsMarkAllRead>(&NoParams);
+        self.generation += 1;
+        let generation = self.generation;
+        let out = ChangeOut::begin(&self.changes_out);
+        cx.notify();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                drop(out);
+                // Another account since: nothing of this one's to show.
+                if s.account != account {
+                    return;
+                }
+                s.marking_all = false;
+                match result {
+                    Ok(list) => {
+                        if s.generation == generation {
+                            s.adopt(list, cx);
+                        }
+                        s.end_unread_marks_before(pressed);
+                    }
+                    Err(error) => {
+                        log::warn!("{}: {error}", methods::ChatsMarkAllRead::NAME);
+                        let retry = error.retryable.then(|| {
+                            let store = cx.weak_entity();
+                            Retry::new(move |cx: &mut App| {
+                                let _ = store.update(cx, |s, cx| {
+                                    if s.account == account {
+                                        s.mark_all_read(cx);
+                                    }
+                                });
+                            })
+                        });
+                        cx.emit(ChatListEvent::Failed {
+                            action: ChatAction::MarkAllRead,
+                            error,
+                            retry,
+                        });
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Ends the marks of unread made here up to `pressed`
+    /// ([`Self::unread_marks`]); a mark with no count is older than any.
+    fn end_unread_marks_before(&mut self, pressed: u64) {
+        let marked_at = &self.unread_marked_at;
+        self.marked_unread_here
+            .retain(|id| marked_at.get(id).is_some_and(|at| *at > pressed));
+        let kept = &self.marked_unread_here;
+        self.unread_marked_at.retain(|id, _| kept.contains(id));
+    }
+
     pub fn mark_unread(
         &mut self,
         id: &str,
@@ -1445,6 +1546,7 @@ impl ChatListStore {
     /// on the server, and a mark of unread made here before ends. Nothing
     /// is asked of the daemon for a chat that has no dot.
     pub fn mark_read(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.unread_marked_at.remove(id);
         self.marked_unread_here.remove(id);
         if self.find(id).is_some_and(|c| c.unread) {
             self.set_unread(id, false, false, cx).detach();
@@ -1783,6 +1885,7 @@ mod tests {
             has_more: false,
             archived_count: 0,
             archived_visible: false,
+            mark_all_read: false,
             folders,
             folders_enabled: true,
         }
@@ -2479,6 +2582,7 @@ mod tests {
         let shown = |chats: Vec<ChatSummary>, visible: bool| ChatList {
             archived_count: 3,
             archived_visible: visible,
+            mark_all_read: false,
             ..list(chats, vec![])
         };
         let daemon = FakeDaemon::new();
@@ -2639,6 +2743,7 @@ mod tests {
             has_more: true,
             archived_count: 3,
             archived_visible: visible,
+            mark_all_read: false,
             ..list(chats, vec![])
         };
         let daemon = FakeDaemon::new();
@@ -2815,6 +2920,184 @@ mod tests {
             store.read_with(cx, |s, _| s.expanded().contains("f1")),
             open_after_reset
         );
+    }
+
+    /// The account's list for the Mark All as Read tests: "a" and "b",
+    /// each `unread`, with the account able to.
+    fn mark_all_list(unread: bool) -> ChatList {
+        let dotted = |id: &str| ChatSummary {
+            unread,
+            ..chat(id, None)
+        };
+        ChatList {
+            mark_all_read: true,
+            ..list(vec![dotted("a"), dotted("b")], vec![])
+        }
+    }
+
+    /// Mark All as Read is offered while the account can and some row is
+    /// unread, and not again while one is out; it asks once, and its
+    /// answer clears every dot, and the marks of unread made here before
+    /// it.
+    #[gpui_kit::test]
+    fn mark_all_as_read_asks_once_and_clears_every_mark(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(mark_all_list(true));
+        daemon.returns::<methods::ChatsMarkAllRead>(mark_all_list(false));
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, _| {
+            s.note_marked_unread_here("a");
+            assert!(s.offers_mark_all_read());
+        });
+
+        let held = daemon.hold::<methods::ChatsMarkAllRead>();
+        store.update(cx, |s, cx| {
+            s.mark_all_read(cx);
+            assert!(!s.offers_mark_all_read(), "one is out");
+            s.mark_all_read(cx);
+        });
+        cx.run_until_parked();
+        held.release();
+        cx.run_until_parked();
+
+        assert_eq!(daemon.calls::<methods::ChatsMarkAllRead>().len(), 1);
+        store.read_with(cx, |s, _| {
+            assert!(!s.row_chats().any(|c| c.unread));
+            assert!(s.marked_unread_here.is_empty());
+            assert!(!s.offers_mark_all_read(), "nothing unread");
+        });
+        // An account that cannot: not offered, whatever is unread.
+        daemon.returns::<methods::ChatsList>(ChatList {
+            mark_all_read: false,
+            ..mark_all_list(true)
+        });
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(!s.offers_mark_all_read()));
+    }
+
+    /// A Mark All as Read answered after another account came into use
+    /// changes nothing of that account's: a mark of unread made there
+    /// meanwhile keeps its dot (Capy 4857556280).
+    #[gpui_kit::test]
+    fn a_late_mark_all_as_read_leaves_the_next_accounts_marks(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(mark_all_list(true));
+        daemon.returns::<methods::ChatsMarkAllRead>(mark_all_list(false));
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+
+        let held = daemon.hold::<methods::ChatsMarkAllRead>();
+        store.update(cx, |s, cx| s.mark_all_read(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.reset(cx);
+            s.refresh(cx);
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, _| s.note_marked_unread_here("b"));
+        held.release();
+        cx.run_until_parked();
+
+        store.read_with(cx, |s, _| {
+            assert!(s.marked_unread_here.contains("b"));
+            assert!(s.row_chats().any(|c| c.unread), "the next account's list");
+        });
+
+        // Refused after the switch: no notice of it on the next account.
+        let seen = events(&store, cx);
+        daemon.once::<methods::ChatsMarkAllRead>(Err({
+            use conduit_daemon::protocol::RpcErrorExt as _;
+            conduit_daemon::protocol::error("rpc.timeout", "slow").retryable()
+        }));
+        let held = daemon.hold::<methods::ChatsMarkAllRead>();
+        store.update(cx, |s, cx| s.mark_all_read(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.reset(cx);
+            s.refresh(cx);
+        });
+        cx.run_until_parked();
+        held.release();
+        cx.run_until_parked();
+        assert!(
+            !seen
+                .borrow()
+                .iter()
+                .any(|e| matches!(e, ChatListEvent::Failed { .. })),
+            "{:?}",
+            seen.borrow()
+        );
+    }
+
+    /// A chat marked unread here after Mark All as Read was pressed keeps
+    /// its mark when the command ends: only marks from before it end
+    /// (CodeRabbit 4857675265).
+    #[gpui_kit::test]
+    fn mark_all_as_read_ends_only_marks_from_before_it(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(mark_all_list(true));
+        daemon.returns::<methods::ChatsMarkAllRead>(mark_all_list(false));
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, _| s.note_marked_unread_here("a"));
+
+        let held = daemon.hold::<methods::ChatsMarkAllRead>();
+        store.update(cx, |s, cx| s.mark_all_read(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            // "a" read, then marked unread again, and "b" marked, meanwhile.
+            s.mark_read("a", cx);
+            s.note_marked_unread_here("a");
+            s.note_marked_unread_here("b");
+        });
+        held.release();
+        cx.run_until_parked();
+
+        store.read_with(cx, |s, _| {
+            assert!(s.marked_unread_here.contains("a"));
+            assert!(s.marked_unread_here.contains("b"));
+        });
+    }
+
+    /// A Mark All as Read refused for a reason that may pass offers Try
+    /// Again, which is the command again: its answer ends the marks made
+    /// before the first press too (CodeRabbit 4857675235).
+    #[gpui_kit::test]
+    fn try_again_on_mark_all_as_read_ends_the_marks_too(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(mark_all_list(true));
+        daemon.once::<methods::ChatsMarkAllRead>(Err({
+            use conduit_daemon::protocol::RpcErrorExt as _;
+            conduit_daemon::protocol::error("rpc.timeout", "slow").retryable()
+        }));
+        daemon.returns::<methods::ChatsMarkAllRead>(mark_all_list(false));
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        let seen = events(&store, cx);
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.note_marked_unread_here("a");
+            s.mark_all_read(cx);
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(s.marked_unread_here.contains("a")));
+        let retry = match seen.borrow().as_slice() {
+            [ChatListEvent::Failed { retry: Some(r), .. }] => r.clone(),
+            other => panic!("{other:?}"),
+        };
+        cx.update(|cx| (retry.0)(cx));
+        cx.run_until_parked();
+
+        assert_eq!(daemon.calls::<methods::ChatsMarkAllRead>().len(), 2);
+        store.read_with(cx, |s, _| {
+            assert!(s.marked_unread_here.is_empty());
+            assert!(!s.row_chats().any(|c| c.unread));
+        });
     }
 
     #[gpui_kit::test]

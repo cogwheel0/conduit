@@ -1968,6 +1968,83 @@ async fn sidebar_folders(
     pass
 }
 
+/// Mark All as Read against the local Open WebUI: chats `active` and
+/// `archived` marked unread on the server, the list showing the active one's
+/// dot, then the command from the Chats heading. The server's own lists say
+/// the active chat is read through its date and the archived one is left
+/// unread, as Open WebUI's own command leaves them.
+async fn mark_all_read_on_the_server(
+    inputs: &E2eInputs,
+    active: &str,
+    archived: &str,
+    cx: &mut AsyncApp,
+) -> bool {
+    let Some((url, email, password)) = inputs.owui() else {
+        return ok("Mark All as Read: the seeded account", false);
+    };
+    let base = url.trim_end_matches('/').to_string();
+    let Some(token) = direct::owui_token(&base, &email, &password) else {
+        return ok("Mark All as Read: signed in to the server", false);
+    };
+    let unread = [active, archived].iter().all(|id| {
+        direct::http_request(
+            "POST",
+            &format!("{base}/api/v1/chats/{id}/unread"),
+            Some(&token),
+            None,
+        )
+        .is_some_and(|(status, _)| status == 200)
+    });
+    let mut pass = ok("Mark All as Read: two chats unread on the server", unread);
+    let s = cx.update(|cx| cx.global::<AppState>().stores.chat_list.clone());
+    s.update(cx, |c, cx| c.refresh(cx));
+    let dotted = wait_until(cx, Duration::from_secs(20), |cx| {
+        let c = cx.global::<AppState>().stores.chat_list.read(cx);
+        c.offers_mark_all_read() && c.row_chats().any(|r| r.id == active && r.unread)
+    })
+    .await;
+    pass &= ok(
+        "Mark All as Read: offered, the active chat's dot shown",
+        dotted,
+    );
+    in_main(cx, |mw, _, cx| {
+        mw.sidebar.update(cx, |s, cx| s.mark_all_chats_read(cx))
+    });
+    let done = wait_until(cx, Duration::from_secs(20), |cx| {
+        let c = cx.global::<AppState>().stores.chat_list.read(cx);
+        !c.row_chats().any(|r| r.id == active && r.unread)
+    })
+    .await;
+    pass &= ok("Mark All as Read: the active chat's dot goes", done);
+    // The server's own lists: `last_read_at` against `updated_at`.
+    let row = |query: &str, id: &str| -> Option<(i64, i64)> {
+        let (status, body) = direct::http_request(
+            "GET",
+            &format!("{base}/api/v1/chats/list?page=1{query}"),
+            Some(&token),
+            None,
+        )?;
+        if status != 200 {
+            return None;
+        }
+        let rows: serde_json::Value = serde_json::from_str(&body).ok()?;
+        let row = rows.as_array()?.iter().find(|r| r["id"] == id)?;
+        Some((
+            row["last_read_at"].as_i64().unwrap_or(0),
+            row["updated_at"].as_i64()?,
+        ))
+    };
+    pass &= ok(
+        "Mark All as Read: the server reads the active chat through its date",
+        row("", active).is_some_and(|(read, updated)| read >= updated),
+    );
+    pass &= ok(
+        "Mark All as Read: the server leaves the archived chat unread",
+        row("&status=archived", archived).is_some_and(|(read, updated)| read < updated),
+    );
+    pass
+}
+
 async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     let Some((url, email, password)) = inputs.owui() else {
         return ok(NO_SERVER, false);
@@ -2274,6 +2351,11 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     })
     .await;
     pass &= ok("Active Chats leaves the archived chats out again", hidden);
+
+    // Mark All as Read, read back from the server: an active chat and an
+    // archived one marked unread there first. Open WebUI's own reads the
+    // active one through its date and leaves the archived one.
+    pass &= mark_all_read_on_the_server(inputs, &tomato.id, &jazz.id, cx).await;
 
     // Delete (the sheet is answered "Delete" in the E2E).
     let Some(gone) = cx.update(|cx| chat_titled("Trip budget for a city break", cx)) else {
