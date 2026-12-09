@@ -30,6 +30,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -288,6 +289,8 @@ final class _MutationApi extends ApiService {
 
   @override
   Future<void> markConversationUnread(String id) async {
+    // As the real client's closed Dio: refused before anything is sent.
+    if (isDisposed) throw StateError('client closed');
     unreadCalls.add(id);
     serverWrites.add('unread $id');
     await _admit();
@@ -1943,12 +1946,9 @@ void main() {
       );
       await seedServer('dated', title: 'Dated', updatedAt: 100);
 
-      await expectLater(
-        markAllConversationsRead(container),
-        throwsA(isA<StateError>()),
-      );
-      expect(api.markAllReadCalls, 0);
-      expect(await storedReadAt(serverDb, 'dated'), isNull);
+      await check(markAllConversationsRead(container)).throws<StateError>();
+      check(api.markAllReadCalls).equals(0);
+      check(await storedReadAt(serverDb, 'dated')).isNull();
     });
 
     test("with LibreChat in charge, its chats here alone, and nothing sent "
@@ -1973,9 +1973,9 @@ void main() {
 
       await markAllConversationsRead(container);
 
-      expect(api.markAllReadCalls, 0);
-      expect(await storedReadAt(libreChat, 'lc'), 80);
-      expect(await storedReadAt(serverDb, 'dated'), isNull);
+      check(api.markAllReadCalls).equals(0);
+      check(await storedReadAt(libreChat, 'lc')).equals(80);
+      check(await storedReadAt(serverDb, 'dated')).isNull();
     });
     test("reads the account's active chats after the server has, as the "
         'server reads them', () async {
@@ -1991,12 +1991,12 @@ void main() {
 
       await markAllConversationsRead(container);
 
-      expect(api.markAllReadCalls, 1);
-      expect(await storedReadAt(serverDb, 'dated'), 100);
+      check(api.markAllReadCalls).equals(1);
+      check(await storedReadAt(serverDb, 'dated')).equals(100);
       // Open WebUI's own leaves archived chats as they were.
-      expect(await storedReadAt(serverDb, 'old'), isNull);
+      check(await storedReadAt(serverDb, 'old')).isNull();
       // Only the account in charge: the on-device chats are another store.
-      expect(await storedReadAt(directDb, 'device'), isNull);
+      check(await storedReadAt(directDb, 'device')).isNull();
     });
 
     test('a Mark as Unread pressed while it is out reaches the server after '
@@ -2018,12 +2018,12 @@ void main() {
       );
       await pumpEventQueue();
       // Behind the bulk read, still out.
-      expect(api.serverWrites, ['mark all']);
+      check(api.serverWrites).deepEquals(['mark all']);
 
       api.markAllGate!.complete();
       await all;
       await unread;
-      expect(api.serverWrites, ['mark all', 'unread dated']);
+      check(api.serverWrites).deepEquals(['mark all', 'unread dated']);
     });
 
     test("the account's client replaced while it is out: a Mark as Unread "
@@ -2052,12 +2052,50 @@ void main() {
         _openWebUiScoped('dated'),
       );
       await pumpEventQueue();
-      expect(after.serverWrites, isEmpty, reason: 'behind the bulk read');
+      check(after.serverWrites, because: 'behind the bulk read').isEmpty();
 
       before.markAllGate!.complete();
       await all;
       await unread;
-      expect(after.serverWrites, ['unread dated']);
+      check(after.serverWrites).deepEquals(['unread dated']);
+    });
+
+    test("the account's client retired while a Mark as Unread waits: it "
+        'is sent on the client the account has when its turn comes', () async {
+      final before = _MutationApi()..markAllGate = Completer<void>();
+      final after = _MutationApi();
+      // As the app's provider: a renewed token builds another client and
+      // closes the old one to new requests.
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWith((ref) {
+          final api = ref.watch(apiAuthTokenMirrorProvider) == 'renewed'
+              ? after
+              : before;
+          ref.onDispose(api.dispose);
+          return api;
+        }),
+        extraOverrides: [signedIn],
+      );
+      await seedServer('dated', title: 'Dated', updatedAt: 100);
+      await listShows(container, (l) => l.any((c) => c.id == 'dated'));
+
+      final all = markAllConversationsRead(container);
+      await before.markAllArrived.future;
+      final unread = markConversationUnread(
+        container,
+        _openWebUiScoped('dated'),
+      );
+      await pumpEventQueue();
+      container.read(apiAuthTokenMirrorProvider.notifier).set('renewed');
+      check(container.read(apiServiceProvider)).identicalTo(after);
+      check(before.isDisposed).isTrue();
+
+      before.markAllGate!.complete();
+      await all;
+      await unread;
+      check(before.serverWrites).deepEquals(['mark all']);
+      check(after.serverWrites).deepEquals(['unread dated']);
     });
 
     test('a refused one marks nothing here', () async {
@@ -2069,21 +2107,18 @@ void main() {
       );
       await seedServer('dated', title: 'Dated', updatedAt: 100);
 
-      await expectLater(
-        markAllConversationsRead(container),
-        throwsA(isA<StateError>()),
-      );
-      expect(await storedReadAt(serverDb, 'dated'), isNull);
+      await check(markAllConversationsRead(container)).throws<StateError>();
+      check(await storedReadAt(serverDb, 'dated')).isNull();
     });
 
     test('on-device chats, with no server, are read here', () async {
       final container = containerWith(pulls: <String>[]);
       await seedDirect('device', title: 'On this device', updatedAt: 120);
 
-      expect(markAllConversationsReadOffered(container), isTrue);
+      check(markAllConversationsReadOffered(container)).isTrue();
       await markAllConversationsRead(container);
 
-      expect(await storedReadAt(directDb, 'device'), 120);
+      check(await storedReadAt(directDb, 'device')).equals(120);
     });
   });
 
