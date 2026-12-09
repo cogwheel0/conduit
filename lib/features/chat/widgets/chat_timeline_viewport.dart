@@ -1396,7 +1396,9 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       return;
     }
     final desired =
-        viewport.top + widget.topContentInset + saved.offsetWithinMessage;
+        viewport.top +
+        widget.topContentInset +
+        saved.offsetForRowHeight(rect.height);
     final delta = rect.top - desired;
     if (delta.abs() <= _geometryEpsilon ||
         _initialPositionAttempts >= _maxInitialPositionAttempts) {

@@ -1720,6 +1720,7 @@ class PlatformNativeChatPageHandOff {
     this.chatId,
     this.anchorMessageId,
     this.anchorOffset,
+    this.anchorFraction,
     this.anchorAtEnd,
   });
 
@@ -1734,6 +1735,11 @@ class PlatformNativeChatPageHandOff {
   /// top stands below the list's top (negative: above). Null at the end.
   String? anchorMessageId;
   double? anchorOffset;
+
+  /// Instead of [anchorOffset], when the list's top is inside one message
+  /// whose top is above it: how far through the message's height the list's
+  /// top is (0 at its top). The two pages draw it at different heights.
+  double? anchorFraction;
 
   /// The person was at the latest message: Flutter's page opens there too,
   /// wherever its own list was left.

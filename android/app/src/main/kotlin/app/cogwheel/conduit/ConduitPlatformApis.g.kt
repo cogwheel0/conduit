@@ -4551,6 +4551,12 @@ data class PlatformNativeChatPageHandOff (
   val anchorMessageId: String? = null,
   val anchorOffset: Double? = null,
   /**
+   * Instead of [anchorOffset], when the list's top is inside one message
+   * whose top is above it: how far through the message's height the list's
+   * top is (0 at its top). The two pages draw it at different heights.
+   */
+  val anchorFraction: Double? = null,
+  /**
    * The person was at the latest message: Flutter's page opens there too,
    * wherever its own list was left.
    */
@@ -4566,8 +4572,9 @@ data class PlatformNativeChatPageHandOff (
       val chatId = pigeonVar_list[4] as String?
       val anchorMessageId = pigeonVar_list[5] as String?
       val anchorOffset = pigeonVar_list[6] as Double?
-      val anchorAtEnd = pigeonVar_list[7] as Boolean?
-      return PlatformNativeChatPageHandOff(kind, index, revision, text, chatId, anchorMessageId, anchorOffset, anchorAtEnd)
+      val anchorFraction = pigeonVar_list[7] as Double?
+      val anchorAtEnd = pigeonVar_list[8] as Boolean?
+      return PlatformNativeChatPageHandOff(kind, index, revision, text, chatId, anchorMessageId, anchorOffset, anchorFraction, anchorAtEnd)
     }
   }
   fun toList(): List<Any?> {
@@ -4579,6 +4586,7 @@ data class PlatformNativeChatPageHandOff (
       chatId,
       anchorMessageId,
       anchorOffset,
+      anchorFraction,
       anchorAtEnd,
     )
   }
@@ -4590,7 +4598,7 @@ data class PlatformNativeChatPageHandOff (
       return true
     }
     val other = other as PlatformNativeChatPageHandOff
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.kind, other.kind) && ConduitPlatformApisPigeonUtils.deepEquals(this.index, other.index) && ConduitPlatformApisPigeonUtils.deepEquals(this.revision, other.revision) && ConduitPlatformApisPigeonUtils.deepEquals(this.text, other.text) && ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorMessageId, other.anchorMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorOffset, other.anchorOffset) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorAtEnd, other.anchorAtEnd)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.kind, other.kind) && ConduitPlatformApisPigeonUtils.deepEquals(this.index, other.index) && ConduitPlatformApisPigeonUtils.deepEquals(this.revision, other.revision) && ConduitPlatformApisPigeonUtils.deepEquals(this.text, other.text) && ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorMessageId, other.anchorMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorOffset, other.anchorOffset) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorFraction, other.anchorFraction) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorAtEnd, other.anchorAtEnd)
   }
 
   override fun hashCode(): Int {
@@ -4602,11 +4610,12 @@ data class PlatformNativeChatPageHandOff (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.chatId)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.anchorMessageId)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.anchorOffset)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.anchorFraction)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.anchorAtEnd)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeChatPageHandOff(kind=$kind, index=$index, revision=$revision, text=$text, chatId=$chatId, anchorMessageId=$anchorMessageId, anchorOffset=$anchorOffset, anchorAtEnd=$anchorAtEnd)"
+    return "PlatformNativeChatPageHandOff(kind=$kind, index=$index, revision=$revision, text=$text, chatId=$chatId, anchorMessageId=$anchorMessageId, anchorOffset=$anchorOffset, anchorFraction=$anchorFraction, anchorAtEnd=$anchorAtEnd)"
   }
 }
 

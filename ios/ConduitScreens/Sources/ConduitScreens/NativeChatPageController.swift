@@ -350,6 +350,9 @@
     /// app nor the page knew of one: the button is Stop until they agree
     /// again, so the person can end whatever the services see running.
     private var refusedAsRunning = false
+    /// A refused send's text the model gave back, waiting for the field to
+    /// hold its chat's draft.
+    private var heldText: SendRecovery.HeldText?
     private static let log = Logger(subsystem: "app.cogwheel.conduit", category: "native-chat-page")
 
     init(model: TranscriptModel?, strings: ConduitStrings) {
@@ -376,6 +379,11 @@
         transcript.didMove(toParent: self)
         transcript.onFollowUp = { [weak self] text in self?.send(text, typed: nil) }
         transcript.onTapList = { [weak self] in self?.composer.endEditing() }
+      }
+      model?.onTextBack = { [weak self] text, chatId in
+        guard let self, let model = self.model else { return }
+        self.heldText = .init(text: text, chatId: chatId, conversation: model.conversation)
+        self.putHeldTextBack()
       }
       notice.numberOfLines = 0
       notice.textAlignment = .center
@@ -488,7 +496,24 @@
       {
         composer.text = shown
       }
+      putHeldTextBack()
       showButton()
+    }
+
+    /// A refused send's text given back goes into the field once the field
+    /// holds its chat's draft, so the edit reaches Flutter for that chat.
+    private func putHeldTextBack() {
+      guard let held = heldText, let model else { return }
+      switch held.now(
+        fieldChat: draft.chatId, conversation: model.conversation, fieldEmpty: composer.text.isEmpty)
+      {
+      case .wait: return
+      case .drop: heldText = nil
+      case .put(let text):
+        heldText = nil
+        composer.text = text
+        edited(text)
+      }
     }
 
     /// A reply runs: the app says so (its own transcript, by the core's
@@ -544,16 +569,15 @@
       let conversation = model.conversation
       Task { [weak self] in
         do {
-          try await model.send(words)
+          try await model.send(words, typed: typed)
+        } catch let held as RefusalHeldAside {
+          // Whose chat it was refused in cannot be told yet: the model holds
+          // the text and gives it back once it can (`onTextBack`).
+          self?.logRefusal(held.refusal, heldAside: true)
         } catch {
           guard let self else { return }
           let reason = NotSent(error)
-          // What the services said, never the words: for the next time a
-          // refusal and the page disagree.
-          let refusal = error as? RpcError
-          Self.log.notice(
-            "send-refused code=\(refusal.map { String(describing: $0.code) } ?? "none", privacy: .public) reason=\(refusal?.args["reason"] ?? "none", privacy: .public) detail=\(refusal?.debugMessage ?? String(describing: type(of: error)), privacy: .public) page-answering=\(self.answering, privacy: .public)"
-          )
+          self.logRefusal(error, heldAside: false)
           if reason == .replyRunning, !self.answering, model.conversation == conversation {
             self.refusedAsRunning = true
             self.showButton()
@@ -569,6 +593,15 @@
           if SendRecovery.stepsAside(reason, sameConversation: same) { self.handOff?(.stepAside) }
         }
       }
+    }
+
+    /// What the services said, never the words: for the next time a refusal
+    /// and the page disagree.
+    private func logRefusal(_ error: Error, heldAside: Bool) {
+      let refusal = error as? RpcError
+      Self.log.notice(
+        "send-refused code=\(refusal.map { String(describing: $0.code) } ?? "none", privacy: .public) reason=\(refusal?.args["reason"] ?? "none", privacy: .public) detail=\(refusal?.debugMessage ?? String(describing: type(of: error)), privacy: .public) page-answering=\(self.answering, privacy: .public) held-aside=\(heldAside, privacy: .public)"
+      )
     }
 
     private func showBar(_ content: ChatPageContent, strings: ConduitStrings, text: UIColor) {

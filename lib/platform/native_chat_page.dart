@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/database/models/chat_transcript_window.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -85,10 +86,9 @@ class NativeChatPageHandOffs {
   /// Starts dictation, as the composer's microphone does.
   final void Function() startDictation;
 
-  /// Opens Flutter's transcript at [messageId], whose top stands [offset]
-  /// points below the list's top, once it shows again; at the latest
-  /// message when [messageId] is null.
-  final void Function(String? messageId, double offset) keepReadingPosition;
+  /// Opens Flutter's transcript at [anchor] once it shows again; at the
+  /// latest message when it is null.
+  final void Function(ChatScrollAnchor? anchor) keepReadingPosition;
 }
 
 /// The native chat page over the live Flutter view
@@ -408,9 +408,15 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     }
     try {
       if (request.anchorAtEnd ?? false) {
-        handOffs.keepReadingPosition(null, 0);
+        handOffs.keepReadingPosition(null);
       } else if (request.anchorMessageId case final messageId?) {
-        handOffs.keepReadingPosition(messageId, request.anchorOffset ?? 0);
+        handOffs.keepReadingPosition(
+          ChatScrollAnchor(
+            messageId: messageId,
+            offsetWithinMessage: request.anchorOffset ?? 0,
+            fractionWithinMessage: request.anchorFraction,
+          ),
+        );
       }
       switch (request.kind) {
         case PlatformNativeChatPageHandOffKind.sidebar:

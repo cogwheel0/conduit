@@ -573,6 +573,9 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         case .message(let id, let offset):
           platform.anchorMessageId = id
           platform.anchorOffset = offset
+        case .inside(let id, let fraction):
+          platform.anchorMessageId = id
+          platform.anchorFraction = fraction
         case nil:
           break
         }

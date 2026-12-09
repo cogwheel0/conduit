@@ -85,7 +85,7 @@ void main() {
       applyDraft: (_, _) => false,
       openAttachments: () {},
       startDictation: () {},
-      keepReadingPosition: (_, _) {},
+      keepReadingPosition: (_) {},
     ),
   );
 

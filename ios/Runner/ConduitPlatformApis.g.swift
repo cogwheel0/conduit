@@ -4523,6 +4523,10 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
   /// top stands below the list's top (negative: above). Null at the end.
   var anchorMessageId: String? = nil
   var anchorOffset: Double? = nil
+  /// Instead of [anchorOffset], when the list's top is inside one message
+  /// whose top is above it: how far through the message's height the list's
+  /// top is (0 at its top). The two pages draw it at different heights.
+  var anchorFraction: Double? = nil
   /// The person was at the latest message: Flutter's page opens there too,
   /// wherever its own list was left.
   var anchorAtEnd: Bool? = nil
@@ -4537,7 +4541,8 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
     let chatId: String? = nilOrValue(pigeonVar_list[4])
     let anchorMessageId: String? = nilOrValue(pigeonVar_list[5])
     let anchorOffset: Double? = nilOrValue(pigeonVar_list[6])
-    let anchorAtEnd: Bool? = nilOrValue(pigeonVar_list[7])
+    let anchorFraction: Double? = nilOrValue(pigeonVar_list[7])
+    let anchorAtEnd: Bool? = nilOrValue(pigeonVar_list[8])
 
     return PlatformNativeChatPageHandOff(
       kind: kind,
@@ -4547,6 +4552,7 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
       chatId: chatId,
       anchorMessageId: anchorMessageId,
       anchorOffset: anchorOffset,
+      anchorFraction: anchorFraction,
       anchorAtEnd: anchorAtEnd
     )
   }
@@ -4559,6 +4565,7 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
       chatId,
       anchorMessageId,
       anchorOffset,
+      anchorFraction,
       anchorAtEnd,
     ]
   }
@@ -4566,7 +4573,7 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.kind, rhs.kind) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.index, rhs.index) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.revision, rhs.revision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.text, rhs.text) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorMessageId, rhs.anchorMessageId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorOffset, rhs.anchorOffset) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorAtEnd, rhs.anchorAtEnd)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.kind, rhs.kind) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.index, rhs.index) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.revision, rhs.revision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.text, rhs.text) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorMessageId, rhs.anchorMessageId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorOffset, rhs.anchorOffset) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorFraction, rhs.anchorFraction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorAtEnd, rhs.anchorAtEnd)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -4578,11 +4585,12 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: chatId, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: anchorMessageId, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: anchorOffset, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: anchorFraction, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: anchorAtEnd, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeChatPageHandOff(kind: \(String(describing: kind)), index: \(String(describing: index)), revision: \(String(describing: revision)), text: \(String(describing: text)), chatId: \(String(describing: chatId)), anchorMessageId: \(String(describing: anchorMessageId)), anchorOffset: \(String(describing: anchorOffset)), anchorAtEnd: \(String(describing: anchorAtEnd)))"
+    return "PlatformNativeChatPageHandOff(kind: \(String(describing: kind)), index: \(String(describing: index)), revision: \(String(describing: revision)), text: \(String(describing: text)), chatId: \(String(describing: chatId)), anchorMessageId: \(String(describing: anchorMessageId)), anchorOffset: \(String(describing: anchorOffset)), anchorFraction: \(String(describing: anchorFraction)), anchorAtEnd: \(String(describing: anchorAtEnd)))"
   }
 }
 

@@ -87,6 +87,10 @@ public enum NotSent: Equatable, Sendable {
   case failed
 
   public init(_ error: Error) {
+    if let held = error as? RefusalHeldAside {
+      self.init(held.refusal)
+      return
+    }
     guard let error = error as? RpcError else {
       self = .failed
       return
@@ -238,6 +242,10 @@ public enum ReadingPlace: Equatable, Sendable {
   /// The message `id`, its top `offset` points below the list's top
   /// (negative: above it).
   case message(id: String, offset: Double)
+  /// Inside the message `id`, whose top is above the list's top: how far
+  /// through its height the list's top is, from 0 at its top. The two pages
+  /// draw one message at different heights, so points would land elsewhere.
+  case inside(id: String, fraction: Double)
 
   /// A message on screen, top to bottom: where its row starts and ends.
   public struct Row: Equatable, Sendable {
@@ -253,8 +261,9 @@ public enum ReadingPlace: Equatable, Sendable {
   }
 
   /// The first message whose top is on screen, whose place lands the same
-  /// in another rendering; failing that (inside one long message), the one
-  /// the list's top is in. `listTop` and `listBottom` bound what shows.
+  /// in another rendering; failing that (inside one long message), how far
+  /// through the one the list's top is in. `listTop` and `listBottom` bound
+  /// what shows.
   public static func choose(
     rows: [Row], listTop: Double, listBottom: Double, atEnd: Bool
   ) -> ReadingPlace? {
@@ -265,7 +274,7 @@ public enum ReadingPlace: Equatable, Sendable {
     guard let holding = rows.first(where: { $0.top < listTop && $0.bottom > listTop }) else {
       return nil
     }
-    return .message(id: holding.id, offset: holding.top - listTop)
+    return .inside(id: holding.id, fraction: (listTop - holding.top) / (holding.bottom - holding.top))
   }
 }
 
@@ -291,6 +300,48 @@ public enum SendRecovery {
     guard putsTextBack(reason, sameConversation: sameConversation) else { return nil }
     return typed ?? (reason == .composerHolds ? words : nil)
   }
+
+  /// A refused send's text the model gave back once the chat it was refused
+  /// in turned out to be its own (`TranscriptModel.onTextBack`), for the
+  /// chat `chatId` (nil: a new chat). It goes into the field once the field
+  /// holds that chat's draft, never over anything typed since, and not at
+  /// all once another conversation shows.
+  public struct HeldText: Equatable, Sendable {
+    public var text: String
+    public var chatId: String?
+    /// The model's conversation when it was given back.
+    public var conversation: Int
+
+    public enum Now: Equatable, Sendable {
+      case wait
+      case put(String)
+      case drop
+    }
+
+    public init(text: String, chatId: String?, conversation: Int) {
+      self.text = text
+      self.chatId = chatId
+      self.conversation = conversation
+    }
+
+    /// `fieldChat` is the chat whose draft the field holds now.
+    public func now(fieldChat: String?, conversation shown: Int, fieldEmpty: Bool) -> Now {
+      guard shown == conversation else { return .drop }
+      guard fieldChat == chatId else { return .wait }
+      return fieldEmpty ? .put(text) : .drop
+    }
+  }
+}
+
+/// A send refused while the chat that opened meanwhile could not be read,
+/// so whose chat it is cannot be told yet: the model holds its question and
+/// text aside, and gives the text back (`TranscriptModel.onTextBack`) only
+/// once that chat reads as the send's own, or a new chat shows again.
+public struct RefusalHeldAside: Error {
+  /// What the services said.
+  public let refusal: Error
+
+  public init(_ refusal: Error) { self.refusal = refusal }
 }
 
 /// The composer field's height for its text.

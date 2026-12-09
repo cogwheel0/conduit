@@ -1222,18 +1222,52 @@ final class TranscriptModelTests: XCTestCase {
       SendTurnAccepted(chatId: "chat-new", userMessageId: "q1", assistantMessageId: "a1"))
     host.answer(Methods.ChatsGet.self, Self.chat("chat-reef", [Self.question("r1", "Reef?")]))
     host.hold(Methods.TurnsSend.self)
+    host.hold(Methods.ChatsGet.self)
     let sending = Task { try await model.send("First words") }
     _ = await host.untilHeld(Methods.TurnsSend.self)
     // The person opens an existing chat from the sidebar meanwhile.
     send(.chatsOpenChanged(OpenChat(chatId: "chat-reef")), "chats.openChanged")
+    _ = await host.untilHeld(Methods.ChatsGet.self)
+    XCTAssertEqual(model.rows.map(\.id), [], "not drawn in a chat still being read")
+    XCTAssertEqual(model.conversation, first, "not decided before the chat is read")
+    host.release(Methods.ChatsGet.self)
     await settle()
+    XCTAssertTrue(host.holding(Methods.TurnsSend.self), "the send is still out")
+    XCTAssertEqual(model.rows.map(\.id), ["r1"], "decided at the chat's read: it holds its own messages")
+    XCTAssertNil(model.sentQuestionId)
+    XCTAssertNotEqual(model.conversation, first, "another conversation: it lands at its end")
+    let decided = model.conversation
     host.release(Methods.TurnsSend.self)
     _ = try await sending.value
     await settle()
     XCTAssertEqual(model.chatId, "chat-reef")
     XCTAssertEqual(model.rows.map(\.id), ["r1"], "not the new chat's question")
     XCTAssertNil(model.sentQuestionId)
-    XCTAssertNotEqual(model.conversation, first, "another conversation: it lands at its end")
+    XCTAssertEqual(model.conversation, decided)
+  }
+
+  func testTheChatAFirstSendMadeIsItsOwnWhenItsReadHoldsTheQuestionAndItsAnswer() async throws {
+    let model = await started(nil)
+    let first = model.conversation
+    host.answer(
+      Methods.TurnsSend.self,
+      SendTurnAccepted(chatId: "chat-new", userMessageId: "q1", assistantMessageId: "a1"))
+    host.answer(
+      Methods.ChatsGet.self,
+      Self.chat("chat-new", [Self.question("q1", "First words"), Self.answer("a1", "", streaming: true)]))
+    host.hold(Methods.TurnsSend.self)
+    let sending = Task { try await model.send("First words") }
+    _ = await host.untilHeld(Methods.TurnsSend.self)
+    // The services open the chat the send made before they accept it.
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-new")), "chats.openChanged")
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1"], "its question, the stored one, and its answer")
+    XCTAssertEqual(model.sentQuestionId, "q1", "the pin follows it")
+    XCTAssertEqual(model.conversation, first, "the same conversation")
+    host.release(Methods.TurnsSend.self)
+    _ = try await sending.value
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1"])
+    XCTAssertEqual(model.conversation, first)
   }
 
   func testAFirstSendRefusedAfterAnotherChatOpenedLeavesNothingInThatChat() async {
@@ -1317,6 +1351,83 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(model.rows.map(\.id), ["r1"])
     XCTAssertNil(model.sentQuestionId)
     XCTAssertNotEqual(model.conversation, first)
+  }
+
+  /// A first send refused while the chat that opened meanwhile cannot be
+  /// read: whose chat it is cannot be told, so its question and its text
+  /// wait aside until it can.
+  private func refusedWhileTheOpenedChatCannotBeRead(
+    texts: TextsBack
+  ) async -> (TranscriptModel, first: Int) {
+    let model = await started(nil)
+    let first = model.conversation
+    model.onTextBack = { texts.told.append(.init(text: $0, chatId: $1)) }
+    host.fail(Methods.TurnsSend.self, .daemonUnavailable)
+    host.fail(Methods.ChatsGet.self, .daemonUnavailable)
+    host.hold(Methods.TurnsSend.self)
+    let sending = Task { try await model.send("First words", typed: " First words ") }
+    _ = await host.untilHeld(Methods.TurnsSend.self)
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "local:tide"))
+    send(.chatsOpenChanged(OpenChat(chatId: "local:tide")), "chats.openChanged")
+    await settle()
+    XCTAssertEqual(model.status, .failed(.daemonUnavailable))
+    host.release(Methods.TurnsSend.self)
+    do {
+      try await sending.value
+      XCTFail("refused")
+    } catch {
+      XCTAssertTrue(error is RefusalHeldAside, "the page leaves its field alone")
+      XCTAssertEqual(NotSent(error), .failed, "why, as the services said")
+    }
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), [], "not drawn in a chat that cannot be told")
+    XCTAssertNil(model.sentQuestionId)
+    XCTAssertEqual(model.conversation, first, "still shown as it was")
+    XCTAssertEqual(texts.told, [], "no text back into a chat that may be another's")
+    return (model, first)
+  }
+
+  func testARefusedFirstSendWhoseChatCannotBeReadGoesBackOnceItsChatReadsAsItsOwn() async {
+    let texts = TextsBack()
+    let (model, first) = await refusedWhileTheOpenedChatCannotBeRead(texts: texts)
+    host.answer(Methods.ChatsGet.self, Self.chat("local:tide", []))
+    await model.retry()
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["sent/1"])
+    XCTAssertEqual(model.rows.first?.notSent, .failed)
+    XCTAssertEqual(model.conversation, first)
+    XCTAssertEqual(texts.told, [.init(text: " First words ", chatId: "local:tide")], "as typed, once")
+    send(.chatsChanged(ChatsChanged(chatId: "local:tide")), "chats.changed")
+    await settle()
+    XCTAssertEqual(texts.told.count, 1)
+  }
+
+  func testARefusedFirstSendWhoseChatCannotBeReadIsDroppedOnceItsChatReadsAsAnothers() async {
+    let texts = TextsBack()
+    let (model, first) = await refusedWhileTheOpenedChatCannotBeRead(texts: texts)
+    host.answer(Methods.ChatsGet.self, Self.chat("local:tide", [Self.question("r1", "Reef?")]))
+    await model.retry()
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["r1"])
+    XCTAssertNotEqual(model.conversation, first, "another conversation: it lands at its end")
+    XCTAssertEqual(texts.told, [], "never into another's chat")
+  }
+
+  func testARefusedFirstSendWhoseChatCannotBeReadGoesBackWhenANewChatShowsAgain() async {
+    let texts = TextsBack()
+    let (model, first) = await refusedWhileTheOpenedChatCannotBeRead(texts: texts)
+    // Another chat first: still unknown, the text still waits.
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-reef", [Self.question("r1", "Reef?")]))
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-reef")), "chats.openChanged")
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["r1"])
+    XCTAssertEqual(texts.told, [])
+    send(.chatsOpenChanged(OpenChat(chatId: nil)), "chats.openChanged")
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["sent/1"], "the new chat it was typed in")
+    XCTAssertEqual(model.rows.first?.notSent, .failed)
+    XCTAssertNotEqual(model.conversation, first)
+    XCTAssertEqual(texts.told, [.init(text: " First words ", chatId: nil)])
   }
 
   func testTheChatAFirstSendMadeKeepsItsQuestionWhicheverComesFirst() async throws {
@@ -1719,4 +1830,14 @@ final class SleepGate {
 @MainActor
 final class Flag {
   var set = false
+}
+
+/// What the model gave back to put into the field, and for which chat.
+@MainActor
+final class TextsBack {
+  struct Told: Equatable {
+    var text: String
+    var chatId: String?
+  }
+  var told: [Told] = []
 }

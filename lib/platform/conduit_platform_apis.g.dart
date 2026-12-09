@@ -5362,6 +5362,7 @@ class PlatformNativeChatPageHandOff {
     this.chatId,
     this.anchorMessageId,
     this.anchorOffset,
+    this.anchorFraction,
     this.anchorAtEnd,
   });
 
@@ -5382,6 +5383,11 @@ class PlatformNativeChatPageHandOff {
 
   double? anchorOffset;
 
+  /// Instead of [anchorOffset], when the list's top is inside one message
+  /// whose top is above it: how far through the message's height the list's
+  /// top is (0 at its top). The two pages draw it at different heights.
+  double? anchorFraction;
+
   /// The person was at the latest message: Flutter's page opens there too,
   /// wherever its own list was left.
   bool? anchorAtEnd;
@@ -5395,6 +5401,7 @@ class PlatformNativeChatPageHandOff {
       chatId,
       anchorMessageId,
       anchorOffset,
+      anchorFraction,
       anchorAtEnd,
     ];
   }
@@ -5413,7 +5420,8 @@ class PlatformNativeChatPageHandOff {
       chatId: result[4] as String?,
       anchorMessageId: result[5] as String?,
       anchorOffset: result[6] as double?,
-      anchorAtEnd: result[7] as bool?,
+      anchorFraction: result[7] as double?,
+      anchorAtEnd: result[8] as bool?,
     );
   }
 
@@ -5434,6 +5442,7 @@ class PlatformNativeChatPageHandOff {
         _deepEquals(chatId, other.chatId) &&
         _deepEquals(anchorMessageId, other.anchorMessageId) &&
         _deepEquals(anchorOffset, other.anchorOffset) &&
+        _deepEquals(anchorFraction, other.anchorFraction) &&
         _deepEquals(anchorAtEnd, other.anchorAtEnd);
   }
 
@@ -5443,7 +5452,7 @@ class PlatformNativeChatPageHandOff {
 
   @override
   String toString() {
-    return 'PlatformNativeChatPageHandOff(kind: $kind, index: $index, revision: $revision, text: $text, chatId: $chatId, anchorMessageId: $anchorMessageId, anchorOffset: $anchorOffset, anchorAtEnd: $anchorAtEnd)';
+    return 'PlatformNativeChatPageHandOff(kind: $kind, index: $index, revision: $revision, text: $text, chatId: $chatId, anchorMessageId: $anchorMessageId, anchorOffset: $anchorOffset, anchorFraction: $anchorFraction, anchorAtEnd: $anchorAtEnd)';
   }
 }
 

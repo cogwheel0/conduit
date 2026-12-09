@@ -5,6 +5,7 @@ import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/native_chat_page.dart';
 import 'package:conduit/platform/native_drawer.dart'
     show nativeDrawerChosenProvider;
+import 'package:conduit_core/database/models/chat_transcript_window.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart'
@@ -57,8 +58,13 @@ void main() {
         },
         openAttachments: () => did.add('attach'),
         startDictation: () => did.add('dictate'),
-        keepReadingPosition: (messageId, offset) =>
-            did.add('read at ${messageId ?? 'latest'} $offset'),
+        keepReadingPosition: (anchor) => did.add(switch (anchor) {
+          null => 'read at latest',
+          ChatScrollAnchor(:final messageId, fractionWithinMessage: final f?) =>
+            'read $f through $messageId',
+          ChatScrollAnchor(:final messageId, :final offsetWithinMessage) =>
+            'read at $messageId $offsetWithinMessage',
+        }),
       );
 
   /// The page as Flutter's chat page has it once it has drawn: chosen,
@@ -539,6 +545,23 @@ void main() {
           ..handOff(
             PlatformNativeChatPageHandOff(
               kind: _Kind.stepAside,
+              anchorMessageId: 'msg-reef',
+              anchorFraction: 0.25,
+            ),
+          )
+          ..show(_state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        check(
+          because: 'inside one long answer: how far through it, not points',
+          did,
+        ).deepEquals(['read 0.25 through msg-reef']);
+
+        page.gone();
+        did.clear();
+        page
+          ..handOff(
+            PlatformNativeChatPageHandOff(
+              kind: _Kind.stepAside,
               anchorAtEnd: true,
             ),
           )
@@ -547,7 +570,7 @@ void main() {
         check(
           because: 'at the end both pages open at the latest message',
           did,
-        ).deepEquals(['read at latest 0.0']);
+        ).deepEquals(['read at latest']);
       });
     });
   });

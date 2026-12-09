@@ -245,6 +245,18 @@ final class ChatComposerRulesTests: XCTestCase {
       "a follow-up refused otherwise is the not-sent row's")
     XCTAssertNil(
       SendRecovery.textBack(.composerHolds, typed: nil, words: "Explain the math", sameConversation: false))
+
+    // Given back once its chat was known: into the field only once the
+    // field holds that chat's draft.
+    let held = SendRecovery.HeldText(text: "First words", chatId: nil, conversation: 4)
+    XCTAssertEqual(
+      held.now(fieldChat: "chat-reef", conversation: 4, fieldEmpty: true), .wait,
+      "the field still holds the chat shown before")
+    XCTAssertEqual(held.now(fieldChat: nil, conversation: 4, fieldEmpty: true), .put("First words"))
+    XCTAssertEqual(
+      held.now(fieldChat: nil, conversation: 4, fieldEmpty: false), .drop, "never over what was typed since")
+    XCTAssertEqual(
+      held.now(fieldChat: nil, conversation: 5, fieldEmpty: true), .drop, "another conversation shows by now")
   }
 
   func testTheSharedDraftTakesWhatFlutterHoldsOnlyOnceFlutterHasEveryEditMadeHere() {
@@ -321,7 +333,10 @@ final class ChatComposerRulesTests: XCTestCase {
       .message(id: "q2", offset: 40), "not the long answer above it, cut at the top")
     XCTAssertEqual(
       ReadingPlace.choose(rows: [ReadingPlace.Row(id: "a2", top: -800, bottom: 1_600)], listTop: 0, listBottom: 700, atEnd: false),
-      .message(id: "a2", offset: -800), "inside one long answer")
+      .inside(id: "a2", fraction: 800.0 / 2_400), "inside one long answer: how far through it, not points")
+    XCTAssertEqual(
+      ReadingPlace.choose(rows: [ReadingPlace.Row(id: "a2", top: -900, bottom: 1_100)], listTop: 100, listBottom: 700, atEnd: false),
+      .inside(id: "a2", fraction: 0.5), "measured from the list's top")
     XCTAssertNil(ReadingPlace.choose(rows: [], listTop: 0, listBottom: 700, atEnd: false))
   }
 }

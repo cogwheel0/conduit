@@ -2696,33 +2696,52 @@ void main() {
     ).isCloseTo(controller.metrics!.viewportDimension, 1);
   });
 
-  _viewportTest('saved intra-row pixel anchor restores exactly', (
-    tester,
-  ) async {
-    final controller = _controller(tester);
-    final ids = List<String>.generate(20, (index) => 'message-$index');
-
-    await tester.pumpWidget(
-      _viewportHost(
-        _viewport(
-          controller: controller,
-          ids: ids,
-          initialAnchor: const ChatScrollAnchor(
-            messageId: 'message-10',
-            offsetWithinMessage: -23,
-          ),
-          followLatest: false,
-          rowHeight: (_) => 96,
-        ),
+  for (final (name, anchor, top) in [
+    (
+      'pixel',
+      const ChatScrollAnchor(messageId: 'message-10', offsetWithinMessage: -23),
+      -23.0,
+    ),
+    // Carried from the native page, which drew the row at another height:
+    // half way through the row as drawn here, its points ignored.
+    (
+      'fraction',
+      const ChatScrollAnchor(
+        messageId: 'message-10',
+        offsetWithinMessage: -23,
+        fractionWithinMessage: .5,
       ),
-    );
-    await tester.pumpAndSettle();
+      -48.0,
+    ),
+  ]) {
+    _viewportTest('saved intra-row $name anchor restores exactly', (
+      tester,
+    ) async {
+      final controller = _controller(tester);
+      final ids = List<String>.generate(20, (index) => 'message-$index');
 
-    final viewportTop = tester.getTopLeft(find.byType(ChatTimelineViewport)).dy;
-    check(
-      controller.rowRect('message-10')!.top - (viewportTop + _topContentInset),
-    ).isCloseTo(-23, 1);
-  });
+      await tester.pumpWidget(
+        _viewportHost(
+          _viewport(
+            controller: controller,
+            ids: ids,
+            initialAnchor: anchor,
+            followLatest: false,
+            rowHeight: (_) => 96,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final viewportTop = tester
+          .getTopLeft(find.byType(ChatTimelineViewport))
+          .dy;
+      check(
+        controller.rowRect('message-10')!.top -
+            (viewportTop + _topContentInset),
+      ).isCloseTo(top, 1);
+    });
+  }
 
   _viewportTest(
     'saved anchor restores after its empty fallback becomes visible',
