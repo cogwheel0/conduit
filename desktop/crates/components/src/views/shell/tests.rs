@@ -166,7 +166,9 @@ fn a_long_title_gives_way_before_the_pair_at_the_narrowest_pane(cx: &mut TestApp
     for density in [Density::Standard, Density::Comfortable] {
         let mut cx = cx.clone();
         let vcx = open(&mut cx, density, 240., bench(LONG_TITLE, LONG_MODEL));
-        let title = slot(vcx, "header-title");
+        // The block itself, not its slot: a block that will not shrink
+        // spills out of its slot over the pair.
+        let title = slot(vcx, "title-block");
         let trail = slot(vcx, "header-trailing");
         assert!(
             approx(trail.right(), 240. - 14.),

@@ -720,6 +720,7 @@ impl RenderOnce for TitleBlock {
         };
         let el = div()
             .id(self.id)
+            .debug_selector(|| "title-block".into())
             .role(if self.pickable {
                 Role::Button
             } else {
