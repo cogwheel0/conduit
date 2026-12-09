@@ -113,15 +113,28 @@ pub enum Ring {
     Inset(f32),
 }
 
-/// The ring's colour (SPEC `focus`, #8E8E93), never an accent: kept at
-/// 3:1 on the page and the window backdrop in every palette.
+/// The ring's colour (SPEC `focus`, #8E8E93), never an accent: its
+/// lightness moved (darker in light mode, lighter in dark) until it reads
+/// at 3:1 on everything it is drawn over or inside: the page, the window,
+/// the sidebar's surface or material, and a selected row's wash on each,
+/// since a key list rings its selected row inside the wash.
 pub fn ring_color(t: &ConduitTheme) -> Hsla {
-    crate::theme::legible_lightness(
-        gpui_kit::rgb(0x8E8E93).into(),
-        &[t.roles.content, t.roles.window],
-        t.dark,
-        3.0,
-    )
+    let r = &t.roles;
+    let mut under = vec![r.content, r.window, t.colors.sidebar_background];
+    if t.prefs.sidebar == crate::theme::SidebarStyle::Material {
+        under.push(crate::theme::material_backdrop(t.dark));
+    }
+    let layers: Vec<Hsla> = under
+        .iter()
+        .flat_map(|bg| {
+            [
+                *bg,
+                composite(r.selected, *bg),
+                composite(r.selected_material, *bg),
+            ]
+        })
+        .collect();
+    crate::theme::legible_lightness(gpui_kit::rgb(0x8E8E93).into(), &layers, t.dark, 3.0)
 }
 
 /// The ring itself, as an overlay of the control (which must be

@@ -59,8 +59,19 @@ public struct ChatPageFacts: Equatable, Sendable {
   }
   /// Return on a hardware keyboard sends.
   public var sendOnEnter: Bool
-  /// Answers can be regenerated: not a coding agent's chat.
+  /// Answers can be regenerated and questions edited: not a coding
+  /// agent's chat.
   public var regenerates: Bool
+  /// Messages can be deleted here: not a LibreChat chat's.
+  public var deletes: Bool
+  /// The answer actions the person put inline, in order; nil for the
+  /// automatic layout.
+  public var inlineActions: [String]?
+  /// The answer the app reads aloud, and how.
+  public var readAloudMessageId: String?
+  public var readAloud: MessageFacts.ReadAloud
+  /// The app's speech can read (or has not been asked to yet).
+  public var readAloudUsable: Bool
 
   public init(
     chatId: String? = nil, title: String? = nil, model: String = "", showsModel: Bool = true,
@@ -69,7 +80,9 @@ public struct ChatPageFacts: Equatable, Sendable {
     rightToLeft: Bool = false, languageTag: String? = nil,
     pageColor: UInt32 = 0xFFFF_FFFF, pageTextColor: UInt32 = 0xFF00_0000,
     draft: String = "", draftChatId: String? = nil, draftRead: DraftRead = .unknown, draftRevision: Int = 0,
-    sendOnEnter: Bool = false, regenerates: Bool = true
+    sendOnEnter: Bool = false, regenerates: Bool = true, deletes: Bool = true,
+    inlineActions: [String]? = nil, readAloudMessageId: String? = nil,
+    readAloud: MessageFacts.ReadAloud = .idle, readAloudUsable: Bool = true
   ) {
     self.chatId = chatId
     self.title = title
@@ -91,6 +104,11 @@ public struct ChatPageFacts: Equatable, Sendable {
     self.draftRevision = draftRevision
     self.sendOnEnter = sendOnEnter
     self.regenerates = regenerates
+    self.deletes = deletes
+    self.inlineActions = inlineActions
+    self.readAloudMessageId = readAloudMessageId
+    self.readAloud = readAloud
+    self.readAloudUsable = readAloudUsable
   }
 }
 

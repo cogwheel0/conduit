@@ -7539,6 +7539,7 @@
   "nativeChatPageLoadFailed": "Tento chat sa nepodarilo načítať.",
   "nativeChatPageNotSent": "Neodoslané",
   "nativeChatPageOpensStandardPage": "Otvorí bežnú stránku chatu.",
+  "nativeChatPageEditing": "Úprava",
   "chatListSectionExpanded": "Rozbalené",
   "chatListSectionCollapsed": "Zbalené",
   "archivedChatsEmpty": "Žiadne archivované chaty",
