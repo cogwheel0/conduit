@@ -15,6 +15,10 @@ class _Store extends ComposerDraftStore {
   final values = <String, String>{};
   final aliases = <String, String>{};
   Completer<String?>? pendingRead;
+
+  /// Completed as a read begins, for a test that waits for the bind to
+  /// reach it.
+  Completer<void>? readStarted;
   Completer<void>? pendingClear;
   bool failRead = false;
   bool failWrite = false;
@@ -28,6 +32,7 @@ class _Store extends ComposerDraftStore {
 
   @override
   Future<String?> read(String scope, String chatId) async {
+    if (readStarted?.isCompleted == false) readStarted!.complete();
     if (failRead) throw StateError('Synthetic disk failure');
     return pendingRead?.future ?? values[chatId];
   }
@@ -161,8 +166,9 @@ void main() {
     // Loaded once the chat's saved draft has been read, not before.
     store.values['lagoon'] = snapshot('Saved notes');
     store.pendingRead = Completer<String?>();
+    store.readStarted = Completer<void>();
     final lagoon = binding.bind(context('lagoon'));
-    await tick();
+    await store.readStarted!.future;
     expect(binding.context?.chatId, 'lagoon');
     expect(binding.settled, isFalse);
     expect(binding.isLoading, isTrue);
