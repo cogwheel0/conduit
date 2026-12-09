@@ -789,11 +789,13 @@
 
     /// The switcher picked a history, or Flutter reported another: the
     /// panel shows it, and a search open is closed, as the sliding sidebar
-    /// closes its search on a switch.
+    /// closes its search on a switch. The archived chats are the chats': they
+    /// go too (the chats themselves may have, with the last account).
     private func historyChanged() {
       let showing = hermesShowing
       guard hermes.panel.view.isHidden == showing else { return }
       if searchOpen { toggleSearch() }
+      if showing { hideArchived() }
       hermes.panel.view.isHidden = !showing
       if showing {
         hermes.model.activate()

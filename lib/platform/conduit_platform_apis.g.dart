@@ -173,7 +173,8 @@ enum PlatformKeyboardAttachmentActionKind { toggle, command }
 
 /// A native screen Flutter can open: one value per screen moved to native.
 enum PlatformNativeScreen {
-  /// Debug builds only: proves the way in and out.
+  /// Debug and profile builds only: proves the way in and out, and opens the
+  /// measuring transcript.
   placeholder,
 
   /// The sidebar's archived chats, as a screen of their own.

@@ -1,8 +1,9 @@
-// Debug builds with native screens only: a placeholder that proves the way
-// into a native screen and back to Flutter, and follows the app's open chat
-// (`OpenChatProbe`). Its English labels are debug text, not app strings, and
-// chat titles are shown, never logged.
-#if DEBUG && CONDUIT_NATIVE_SCREENS
+// Debug and profile builds with native screens only: a placeholder that
+// proves the way into a native screen and back to Flutter, follows the app's
+// open chat (`OpenChatProbe`, debug builds only), and opens the measuring
+// transcript (`TranscriptMeasureScreen`). Its English labels are debug text,
+// not app strings, and chat titles are shown, never logged.
+#if (DEBUG || CONDUIT_PROFILE) && CONDUIT_NATIVE_SCREENS
   import ConduitProtocol
   import ConduitScreens
   import ConduitStrings
@@ -16,9 +17,23 @@
     /// picked goes to `openChat` by its id.
     static func make(openChat: @escaping (String) -> Void) -> UIViewController {
       let model = NativePlaceholderModel(connection: ProtocolProbeBridge.shared.connection)
+      var openMeasure: () -> Void = {}
       let controller = UIHostingController(
-        rootView: NativePlaceholderView(model: model, openChat: openChat)
+        rootView: NativePlaceholderView(model: model, openChat: openChat, openMeasure: { openMeasure() })
       )
+      openMeasure = { [weak controller] in
+        guard let connection = model.connection else { return }
+        #if DEBUG
+          // The session has one subscription and the transcript takes it:
+          // the probe stops following (its button can start it again).
+          model.probe?.stopFollowing()
+        #endif
+        controller?.navigationController?.pushViewController(
+          TranscriptMeasureScreen.make(
+            client: connection, meter: ProtocolProbeBridge.meter,
+            signposter: ProtocolProbeBridge.signposter),
+          animated: true)
+      }
       // The app may be set to light or dark whatever the system is: the
       // screen and the bar above it follow the app.
       model.onAppearance = { [weak controller] style in
@@ -31,6 +46,7 @@
     }
   }
 
+  #if DEBUG
   /// One open-chat probe per client of the host: it outlives the screen, so
   /// it goes on following while Flutter's page sends, and writes each row to
   /// the debug log as `[open-chat-probe] …`.
@@ -46,13 +62,19 @@
       return probe
     }
   }
+  #endif
 
   @MainActor
   private final class NativePlaceholderModel: ObservableObject {
     let connection: HostConnection?
-    let probe: OpenChatProbe?
-    @Published private(set) var probeRows: [OpenChatProbe.Row] = []
-    @Published private(set) var probeFollowing = false
+    #if DEBUG
+      let probe: OpenChatProbe?
+      @Published private(set) var probeRows: [OpenChatProbe.Row] = []
+      @Published private(set) var probeFollowing = false
+    #endif
+    /// The process-wide frame and footprint log (`MeasureMonitor`), which
+    /// keeps running after the screens close so it reads Flutter's page too.
+    @Published private(set) var monitoring = MeasureMonitor.shared.isRunning
     @Published private(set) var state: HostConnectionState
     /// Nil until a list has loaded.
     @Published private(set) var chats: [ChatSummary]?
@@ -74,17 +96,26 @@
 
     init(connection: HostConnection?) {
       self.connection = connection
-      probe = OpenChatProbes.probe(for: connection)
-      probeRows = probe?.rows ?? []
-      probeFollowing = probe?.following ?? false
+      #if DEBUG
+        probe = OpenChatProbes.probe(for: connection)
+        probeRows = probe?.rows ?? []
+        probeFollowing = probe?.following ?? false
+      #endif
       state = connection?.state ?? .idle
       observation = connection?.observe { [weak self] event in self?.take(event) }
       if state == .connected { Task { await self.load() } }
-      probe?.onChange = { [weak self] in
-        guard let self, let probe = self.probe else { return }
-        self.probeRows = probe.rows
-        self.probeFollowing = probe.following
-      }
+      #if DEBUG
+        probe?.onChange = { [weak self] in
+          guard let self, let probe = self.probe else { return }
+          self.probeRows = probe.rows
+          self.probeFollowing = probe.following
+        }
+      #endif
+    }
+
+    func setMonitoring(_ on: Bool) {
+      if on { MeasureMonitor.shared.start() } else { MeasureMonitor.shared.stop() }
+      monitoring = MeasureMonitor.shared.isRunning
     }
 
     private func take(_ event: HostConnectionEvent) {
@@ -133,6 +164,7 @@
       }
     }
 
+    #if DEBUG
     func followOpenChat() async {
       await probe?.start()
       probeFollowing = probe?.following ?? false
@@ -150,6 +182,7 @@
       if let failure = row.failure { parts.append(failure) }
       return parts.joined(separator: " ")
     }
+    #endif
 
     var stateLabel: String {
       guard connection != nil else { return "No client: the protocol probe is not attached" }
@@ -191,6 +224,7 @@
   private struct NativePlaceholderView: View {
     @ObservedObject var model: NativePlaceholderModel
     let openChat: (String) -> Void
+    let openMeasure: () -> Void
 
     var body: some View {
       List {
@@ -202,6 +236,21 @@
           }
         }
         .listRowBackground(model.palette.color(.card))
+        Section {
+          Button("Measure the open chat's transcript", action: openMeasure)
+            .disabled(model.connection == nil)
+          Toggle(
+            "Log frames and footprint every second",
+            isOn: Binding(get: { model.monitoring }, set: { model.setMonitoring($0) }))
+          Button("Mark footprint") { MeasureMonitor.log(MeasureMonitor.footprintLine("mark")) }
+        } header: {
+          Text("Measuring")
+        } footer: {
+          Text("Each number goes to the device log as [chat-measure]. The log keeps running on Flutter's page.")
+            .foregroundStyle(model.palette.color(.textSecondaryTone))
+        }
+        .listRowBackground(model.palette.color(.card))
+        #if DEBUG
         Section {
           Button(
             model.probeFollowing ? "Following the app's open chat" : "Follow the app's open chat"
@@ -223,6 +272,7 @@
           .foregroundStyle(model.palette.color(.textSecondaryTone))
         }
         .listRowBackground(model.palette.color(.card))
+        #endif
         Section {
           chatRows
         } header: {

@@ -5398,7 +5398,7 @@
   "labsArchivedChats": "Native gearchiveerde chats",
   "labsFooter": "Probeer native versies van sommige schermen. Ze kunnen veranderen of verdwijnen. Hermes-sessies houden hun eigen lijst Gearchiveerd.",
   "labsChatList": "Native chatlijst",
-  "labsChatListFooter": "Deze chatlijst is nieuw. Zolang Hermes je enige backend is, blijft de zijbalk zoals hij is.",
+  "labsChatListFooter": "Deze chatlijst is nieuw.",
   "labsChatPage": "Native chatpagina",
   "labsChatPageFooter": "Een eerste blik op de native chatpagina: die toont de naam van de open chat, het model en de zijbalk, en opent de chat in de standaard chatpagina om te lezen en te versturen. Vereist de native chatlijst.",
   "nativeChatPageBody": "Dit is de native chatpagina voor ‘{title}’. Berichten en het invoerveld staan hier nog niet.",

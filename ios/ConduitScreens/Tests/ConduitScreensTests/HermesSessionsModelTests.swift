@@ -1334,6 +1334,58 @@ final class SidebarHistoryTests: XCTestCase {
     XCTAssertNil(act(.tab(2)))
   }
 
+  func testHermesAloneShowsTheHermesHistoryWithNoSwitcher() {
+    let alone = DrawerShown(destinations: ["hermes"], histories: ["hermes"])
+    let history = SidebarHistory(shown: alone)
+    var told: [SidebarHistory.Kind] = []
+    history.onChoose = { told.append($0) }
+    XCTAssertFalse(history.offered, "one history: no switcher")
+    XCTAssertEqual(history.selected, .hermes, "whatever Flutter last chose between two")
+    history.choose(.chats)
+    XCTAssertEqual(history.selected, .hermes)
+    XCTAssertEqual(told, [], "no chats to choose")
+
+    func act(_ key: DrawerShortcut) -> DrawerShortcutAction? {
+      history.shortcut(key, searchOpen: false, archivedShown: false)
+    }
+    XCTAssertEqual(history.tabs, ["hermes"])
+    XCTAssertEqual(act(.tab(0)), .history(.hermes), "Command-1 is Hermes, the only tab")
+    XCTAssertNil(act(.tab(1)))
+    XCTAssertEqual(act(.newChat), .newChat(.hermes))
+    XCTAssertEqual(SidebarHistory.statusBarList(showing: history.selected, archivedShown: false), .hermes)
+  }
+
+  func testTheHistoriesFollowAChangeOfModeWhileTheDrawerIsUp() {
+    let history = SidebarHistory(
+      shown: DrawerShown(destinations: ["hermes"], histories: ["hermes"]))
+
+    // An account signs in: both histories, and Flutter's choice shows.
+    history.show(
+      DrawerShown(destinations: ["hermes", "notes"], histories: ["chats", "hermes"], history: "chats"))
+    XCTAssertTrue(history.offered)
+    XCTAssertEqual(history.selected, .chats)
+    XCTAssertEqual(history.tabs, ["chats", "hermes", "notes"])
+
+    // Hermes chosen here, and the account signs out before Flutter reports
+    // the choice: Hermes alone, and the choice is not held for later.
+    history.choose(.chats)
+    history.choose(.hermes)
+    history.show(DrawerShown(destinations: ["hermes"], histories: ["hermes"], history: "chats"))
+    XCTAssertFalse(history.offered)
+    XCTAssertEqual(history.selected, .hermes)
+    XCTAssertEqual(history.tabs, ["hermes"])
+    history.show(
+      DrawerShown(destinations: ["hermes"], histories: ["chats", "hermes"], history: "chats"))
+    XCTAssertEqual(history.selected, .chats, "Flutter's report stands, not the old choice")
+
+    // Hermes goes (its last connection removed beside an account): the
+    // chats, with nothing left showing Hermes.
+    history.show(DrawerShown(destinations: [], histories: ["chats"], history: "hermes"))
+    XCTAssertFalse(history.offered)
+    XCTAssertEqual(history.selected, .chats)
+    XCTAssertEqual(history.tabs, ["chats"])
+  }
+
   func testEscapeClosesTheTopLayerFirst() {
     let history = SidebarHistory(shown: DrawerShown())
     XCTAssertEqual(history.shortcut(.escape, searchOpen: true, archivedShown: true), .leaveArchived)

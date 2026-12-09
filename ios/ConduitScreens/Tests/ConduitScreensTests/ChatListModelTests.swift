@@ -654,6 +654,132 @@ final class ChatListModelTests: XCTestCase {
     XCTAssertEqual(model.sync, SyncState(everCompleted: true))
   }
 
+  func testWithHermesAloneTheChatsAreNeverAsked() async {
+    let clock = FakeClock()
+    host.answer(Methods.ChatsList.self, list([chat("a")]))
+    host.answer(Methods.SyncGet.self, SyncState(running: true))
+    let model = ChatListModel(
+      client: host, shown: DrawerShown(destinations: ["hermes"], histories: ["hermes"]),
+      wait: clock.wait)
+    await settle()
+    XCTAssertEqual(host.count(Methods.SettingsGetApp.self), 1, "the look and language still")
+
+    changed()
+    host.send(.syncStatus(SyncState(running: true)), named: "sync.status")
+    host.emit(.connected(Self.handshake))
+    model.search("kite")
+    clock.advance()
+    await model.refresh()
+    await model.rowAppeared("chat:a")
+    await settle()
+    await model.settled()
+
+    for method in [
+      Methods.ChatsList.name, Methods.SyncGet.name, Methods.ChatsSearch.name,
+      Methods.ChatsRefresh.name, Methods.ChatsLoadMore.name,
+    ] {
+      XCTAssertFalse(host.calls.contains { $0.method == method }, method)
+    }
+    XCTAssertNil(model.sync, "no sync bar")
+    XCTAssertEqual(model.sections, [])
+    XCTAssertNil(model.loadError)
+  }
+
+  func testTheChatsLoadWhenTheirHistoryComesAndAreDroppedWhenItGoes() async {
+    let alone = DrawerShown(destinations: ["hermes"], histories: ["hermes"])
+    let both = DrawerShown(destinations: ["hermes"], histories: ["chats", "hermes"])
+    host.answer(Methods.ChatsList.self, list([chat("a")]))
+    host.answer(Methods.SyncGet.self, SyncState(running: true))
+    let model = ChatListModel(client: host, shown: alone)
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsList.self), 0)
+
+    // An account signs in while the drawer is up.
+    model.shown = both
+    await settle()
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.ChatsList.self), 1)
+    XCTAssertEqual(ids(model), ["header:recent", "chat:a"])
+    XCTAssertEqual(model.sync, SyncState(running: true))
+
+    // It signs out with a list on its way, which fails late.
+    host.hold(Methods.ChatsList.self)
+    host.fail(Methods.ChatsList.self, .internal)
+    changed()
+    await settle()
+    model.shown = alone
+    XCTAssertEqual(model.sections, [], "no stale list")
+    XCTAssertNil(model.sync)
+    host.release(Methods.ChatsList.self)
+    await model.settled()
+    XCTAssertNil(model.loadError, "a read for chats that went says nothing")
+    XCTAssertEqual(model.sections, [])
+
+    // In again: listed afresh.
+    host.answer(Methods.ChatsList.self, list([chat("b")]))
+    model.shown = both
+    await settle()
+    await model.settled()
+    XCTAssertEqual(ids(model), ["header:recent", "chat:b"])
+  }
+
+  func testAnActionAndAPullOfChatsThatWentSayNothingToWhatComesAfter() async {
+    let alone = DrawerShown(destinations: ["hermes"], histories: ["hermes"])
+    let both = DrawerShown(destinations: ["hermes"], histories: ["chats", "hermes"])
+    let kites = FolderSummary(id: "f", name: "Kites", expanded: true)
+    host.answer(Methods.ChatsFolder.self, FolderContents(folder: kites, chats: [chat("old", folderId: "f")]))
+    let model = await opened(list([chat("a")], folders: [kites]), shown: both)
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 1)
+
+    // A rename, a move into a new folder and a pull are out when the last
+    // account signs out; the actions then fail.
+    host.hold(Methods.ChatsRename.self)
+    host.fail(Methods.ChatsRename.self, .internal)
+    host.hold(Methods.FoldersCreate.self)
+    host.answer(
+      Methods.FoldersCreate.self,
+      FolderCreated(
+        folder: FolderSummary(id: "n", name: "Reels"),
+        list: list([chat("a")], folders: [kites, FolderSummary(id: "n", name: "Reels")])))
+    host.hold(Methods.ChatsRefresh.self)
+    host.answer(Methods.ChatsRefresh.self, list([chat("a")], folders: [kites]))
+    // An archive hides its chat while it is out.
+    host.hold(Methods.ChatsSetArchived.self)
+    host.fail(Methods.ChatsSetArchived.self, .internal)
+    let archiving = Task { await model.setArchived("a", true) }
+    let renaming = Task { await model.rename("a", to: "Reel knots") }
+    let moving = Task { await model.moveToNewFolder("a", named: "Reels") }
+    let pulling = Task { await model.refresh() }
+    await settle()
+    model.shown = alone
+    host.release(Methods.ChatsRename.self)
+    host.release(Methods.FoldersCreate.self)
+    await renaming.value
+    await moving.value
+    XCTAssertNil(model.failure, "no failure of a gone account's action over the Hermes history")
+    XCTAssertEqual(host.count(Methods.ChatsMove.self), 0, "nor the rest of it")
+
+    // An account signs in again while the old pull is still out: its
+    // folders are read without waiting for that pull.
+    model.shown = both
+    await settle()
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2)
+    XCTAssertEqual(
+      ids(model), ["header:folders", "folder:f", "chat:f/old", "header:recent", "chat:a"],
+      "the chat the old archive hid shows")
+
+    // The old pull's and the old archive's answers change nothing of it.
+    host.release(Methods.ChatsRefresh.self)
+    host.release(Methods.ChatsSetArchived.self)
+    await pulling.value
+    await archiving.value
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2)
+    XCTAssertNil(model.failure)
+    XCTAssertEqual(ids(model), ["header:folders", "folder:f", "chat:f/old", "header:recent", "chat:a"])
+  }
+
   func testABurstOfChangesListsOnce() async {
     let model = await opened(list([chat("a")]))
     XCTAssertEqual(host.count(Methods.ChatsList.self), 1)

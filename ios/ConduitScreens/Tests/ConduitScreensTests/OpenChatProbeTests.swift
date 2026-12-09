@@ -32,6 +32,24 @@
       host.params(Methods.EventsSubscribe.self).map(\.scopes)
     }
 
+    /// The session has one subscription: when another screen takes it (the
+    /// measuring transcript), the probe stops following and says so, and
+    /// records nothing more until it is started again.
+    func testStoppingLeavesTheProbeNotFollowingAndDeaf() async {
+      let probe = await started(OpenChat(chatId: "chat-kettle"))
+      XCTAssertTrue(probe.following)
+      let before = probe.rows.count
+      probe.stopFollowing()
+      XCTAssertFalse(probe.following)
+      host.send(
+        .turnStarted(TurnStarted(chatId: "chat-kettle", messageId: "answer-1", model: "m")),
+        named: "turn.started")
+      XCTAssertEqual(probe.rows.count, before)
+      await probe.start()
+      await settle()
+      XCTAssertTrue(probe.following)
+    }
+
     func testFollowsTheAppsOpenChatAndRecordsEachEventNewestLast() async {
       let probe = await started(OpenChat(chatId: "chat-kettle"))
       XCTAssertEqual(subscribed(), [["chat-kettle"]])

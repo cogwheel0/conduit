@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesOnlyModeProvider;
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart'
     show SidebarTabId;
@@ -20,12 +18,11 @@ import 'native_screens.dart' show routeChangeClosesNativeScreen;
 
 /// Whether the phone's sidebar is the native drawer with the native chat
 /// list: in a build with native screens, on an iPhone where the person chose
-/// it in Labs, and not while Hermes is the only backend, which has no Chats
-/// list and keeps Flutter's sidebar.
+/// it in Labs. With Hermes as the only backend it shows the Hermes history
+/// alone (`histories`).
 final nativeDrawerChosenProvider = Provider<bool>(
   (ref) =>
       kNativeScreensBuilt &&
-      !ref.watch(hermesOnlyModeProvider) &&
       ref.watch(nativeScreenChosenProvider(chatListScreen)),
 );
 

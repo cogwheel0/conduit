@@ -180,10 +180,11 @@ and Profile configurations use, therefore turns the setting into two: without
 it each package's object is left out of the link
 (`EXCLUDED_SOURCE_FILE_NAMES`), and with it the Swift condition
 `CONDUIT_NATIVE_SCREENS` is on, which every Swift user of the packages in
-`ios/Runner` is behind. The debug placeholder is behind `DEBUG` as well, so
-a TestFlight build answers it `unavailable`, and the chat list's signposts
-record only under `DEBUG` or `CONDUIT_PROFILE` (which `Release.xcconfig` sets
-for the Profile configuration only). Excluding an object does not stop
+`ios/Runner` is behind. The debug placeholder, and the measuring transcript
+it opens, are behind `DEBUG` or `CONDUIT_PROFILE` (which `Release.xcconfig`
+sets for the Profile configuration only) as well, so a TestFlight build
+answers it `unavailable`, and the signposts and the wire meter record only
+under them. Excluding an object does not stop
 Xcode copying a package's resource bundle into the app, so the packages have
 no resources: the strings are generated as Swift tables, not `.lproj` files.
 What an App Store build does hold is the native-screen Pigeon call, which

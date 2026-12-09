@@ -5399,7 +5399,7 @@
   "labsArchivedChats": "原生已存档聊天",
   "labsFooter": "试用部分界面的原生版本。它们可能会更改或移除。Hermes 会话有自己的“已存档”列表。",
   "labsChatList": "原生聊天列表",
-  "labsChatListFooter": "这个聊天列表是新功能。当 Hermes 是你唯一的后端时，侧边栏保持不变。",
+  "labsChatListFooter": "这个聊天列表是新功能。",
   "labsChatPage": "原生聊天页面",
   "labsChatPageFooter": "抢先体验原生聊天页面：它显示当前聊天的名称、模型和侧边栏；如需阅读和发送，请在标准聊天页面中打开该聊天。需要启用原生聊天列表。",
   "nativeChatPageBody": "这是“{title}”的原生聊天页面。消息和输入框暂未提供。",

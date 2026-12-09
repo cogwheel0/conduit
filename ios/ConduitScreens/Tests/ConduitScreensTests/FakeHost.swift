@@ -63,6 +63,17 @@ final class FakeHost: ScreenHostClient {
     first.resume()
   }
 
+  /// Lets the caller's tasks run until a call of `method` is held, at most
+  /// `limit` turns: true once one is, false if none came. A condition, not a
+  /// count of turns to hope through.
+  func untilHeld<M: ConduitMethod>(_ method: M.Type, limit: Int = 1_000) async -> Bool {
+    for _ in 0..<limit {
+      if holding(method) { return true }
+      await Task.yield()
+    }
+    return holding(method)
+  }
+
   /// Whether a call of `method` is held.
   func holding<M: ConduitMethod>(_ method: M.Type) -> Bool { !(waiting[M.name] ?? []).isEmpty }
 
