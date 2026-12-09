@@ -364,3 +364,21 @@ fn with_the_sidebar_hidden_the_pair_keeps_clear_of_gnomes_menu(cx: &mut TestAppC
         );
     }
 }
+
+/// How many collapsible trailing controls fold into the overflow button:
+/// none while everything fits beside the title's minimum; else the fewest
+/// (earliest added first) that make the rest and the overflow button fit;
+/// all of them when even that is not enough.
+#[test]
+fn collapsible_controls_fold_away_earliest_first_once_the_title_is_at_its_least() {
+    use super::header::collapse_count;
+    // room 300: fixed 60 + two collapsible (100, 120) + gaps 8 each.
+    assert_eq!(collapse_count(300., 60., &[100., 120.], 32.), 0);
+    // room 250: 60 + 100 + 120 + 16 = 296 > 250; folding the first leaves
+    // 60 + 120 + overflow 32 + 16 = 228.
+    assert_eq!(collapse_count(250., 60., &[100., 120.], 32.), 1);
+    // room 150: both fold: 60 + 32 + 8 = 100.
+    assert_eq!(collapse_count(150., 60., &[100., 120.], 32.), 2);
+    // Nothing collapsible: nothing folds.
+    assert_eq!(collapse_count(10., 60., &[], 32.), 0);
+}
