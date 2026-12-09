@@ -895,13 +895,14 @@ impl Render for MainWindow {
         // Connect; the composer, for another area's pane) would keep focus
         // out of sight. Keys and actions would then start at no element
         // under this one, past the window's own handlers, and Tab would
-        // find no way into the new page. Once that page is drawn, focus
-        // left on the window itself, or on nothing drawn, goes to the
-        // chat's message box when the page is a chat that has one, else to
-        // the window. Focus somewhere on the page (the sidebar's list or
-        // search field, a name field, the find bar) stays where it is.
+        // find no way into the new page. Once that page (or the window's
+        // first) is drawn, focus left on the window itself, or on nothing
+        // drawn, goes to the chat's message box when the page is a chat that
+        // has one, else to the window. Focus somewhere on the page (the
+        // sidebar's list or search field, a name field, the find bar) stays
+        // where it is. Focus is the window's own: it activates nothing.
         let shown = (page, self.stores.navigation.read(cx).selection().clone());
-        if self.page.as_ref().is_some_and(|p| *p != shown) {
+        if self.page.as_ref().is_none_or(|p| *p != shown) {
             let root = self.focus.clone();
             let chat =
                 (shown.0 == Page::Main && shown.1.is_chat()).then(|| self.chat_pane.downgrade());
@@ -3622,6 +3623,20 @@ mod chat_menu_tests {
         assert!(
             composer_text(&pane, vcx).ends_with('q'),
             "the typed key went elsewhere"
+        );
+    }
+
+    /// A chat on screen as the window opens (a relaunch, signed in): the
+    /// message box has the keyboard once the first frame is drawn, so
+    /// typing goes into it instead of nowhere.
+    #[gpui_kit::test]
+    fn a_chat_shown_at_launch_has_the_keyboard_in_its_message_box(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (_, main, vcx) = bench(&daemon, cx);
+        redraw(vcx);
+        assert!(
+            composer_focused(&main, vcx),
+            "the window kept the keyboard at launch"
         );
     }
 }
