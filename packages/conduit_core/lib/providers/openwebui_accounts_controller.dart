@@ -338,46 +338,75 @@ class OpenWebUiAccountsController {
     // removed from its server with its own token. Bounded; never throws.
     final pushHook = _ref.read(pushSignOutHookProvider);
     if (pushHook.inUse) await pushHook.beforeOpenWebUiSignOut(accountId);
-    final signedIn = await _ref
-        .read(authStateManagerProvider.notifier)
-        .signOutAccount(accountId, thenActivate: next);
-    notifyHostSignedOut(_ref, accountId);
-    // Read again: the sign-out waited on the server, and what is active now
-    // is what it left, or what a sign-in made active meanwhile.
-    final String? now;
+    // Leaving the last account, the backend that carries on takes over
+    // before it goes: routing reads again as soon as auth publishes the
+    // sign-out, and Open WebUI in charge with no account opens a sign-in for
+    // the account just left. Anything but a clean exit puts Open WebUI back.
+    final backendBefore = _ref.read(preferredBackendProvider);
+    final carryOn = isActive && next == null
+        ? await _backendWithoutOpenWebUi(stillActive: accountId)
+        : null;
+    final handedOver = carryOn != null && carryOn != backendBefore;
+    var leftOpenWebUi = false;
     try {
-      now = await _activeAccountId();
-    } catch (error, stackTrace) {
-      // The sign-out is done; with the account now in use unknown, nothing
-      // else changes on its behalf, the backend least of all.
-      DebugLogger.error(
-        'active-account-read-failed',
-        scope: 'auth/accounts',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      _ref.invalidate(openWebUiAccountsProvider);
+      // Inside: the backend is in charge before its write lands, and one that
+      // fails is put back too.
+      if (handedOver) await _preferBackend(carryOn);
+      final signedIn = await _ref
+          .read(authStateManagerProvider.notifier)
+          .signOutAccount(accountId, thenActivate: next);
+      notifyHostSignedOut(_ref, accountId);
+      // Read again: the sign-out waited on the server, and what is active
+      // now is what it left, or what a sign-in made active meanwhile.
+      final String? now;
+      try {
+        now = await _activeAccountId();
+      } catch (error, stackTrace) {
+        // The sign-out is done; with the account now in use unknown, nothing
+        // else changes on its behalf, the backend least of all.
+        DebugLogger.error(
+          'active-account-read-failed',
+          scope: 'auth/accounts',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        _ref.invalidate(openWebUiAccountsProvider);
+        return signedIn
+            ? OpenWebUiAccountChangeResult.done
+            : OpenWebUiAccountChangeResult.needsSignIn;
+      }
+      if (now == activeId) {
+        _ref.invalidate(openWebUiAccountsProvider);
+        return OpenWebUiAccountChangeResult.done;
+      }
+      if (now == null) {
+        leftOpenWebUi = true;
+        // Not known to be the last account before: decided now.
+        if (carryOn == null) {
+          final fallback = await _backendWithoutOpenWebUi(stillActive: null);
+          if (fallback != null) await _preferBackend(fallback);
+        }
+        _afterActiveAccountChanged(null);
+      } else if (now == next) {
+        await _ref
+            .read(openWebUiAccountSummariesProvider.notifier)
+            .touch(next!);
+        _afterActiveAccountChanged(next);
+      } else {
+        // Another account became active on its own; it is left alone.
+        _ref.invalidate(openWebUiAccountsProvider);
+      }
       return signedIn
           ? OpenWebUiAccountChangeResult.done
           : OpenWebUiAccountChangeResult.needsSignIn;
+    } finally {
+      // Only over the hand-over: a backend chosen meanwhile stands.
+      if (handedOver &&
+          !leftOpenWebUi &&
+          _ref.read(preferredBackendProvider) == carryOn) {
+        await _preferBackend(backendBefore);
+      }
     }
-    if (now == activeId) {
-      _ref.invalidate(openWebUiAccountsProvider);
-      return OpenWebUiAccountChangeResult.done;
-    }
-    if (now == null) {
-      await _fallBackWithoutOpenWebUi();
-      _afterActiveAccountChanged(null);
-    } else if (now == next) {
-      await _ref.read(openWebUiAccountSummariesProvider.notifier).touch(next!);
-      _afterActiveAccountChanged(next);
-    } else {
-      // Another account became active on its own; it is left alone.
-      _ref.invalidate(openWebUiAccountsProvider);
-    }
-    return signedIn
-        ? OpenWebUiAccountChangeResult.done
-        : OpenWebUiAccountChangeResult.needsSignIn;
   }
 
   /// Leaves a sign-in started for an added account without finishing it.
@@ -517,20 +546,26 @@ class OpenWebUiAccountsController {
     return candidates.firstOrNull?.id;
   }
 
-  Future<void> _fallBackWithoutOpenWebUi() async {
+  /// The backend that carries on once Open WebUI has no account, or null to
+  /// leave the one in use: decided only while [stillActive] is the active
+  /// account.
+  Future<PreferredBackend?> _backendWithoutOpenWebUi({
+    required String? stillActive,
+  }) async {
     // With LibreChat owning the Chats tab, Open WebUI was parked, not left:
     // losing its last account changes nothing about which backend is in use.
     if (_ref.read(preferredBackendProvider) == PreferredBackend.libreChat) {
-      return;
+      return null;
     }
     // Direct comes before Hermes: Hermes joins a Direct primary, while
     // Hermes-only mode hides every Direct provider.
     // The synchronous view can still be loading with no value, which would
     // send a user who has usable Direct profiles back to backend selection.
+    // Only the device's count: those the account's server stores go with it.
     var hasUsableDirect = false;
     try {
       final direct = await _ref.read(
-        effectiveDirectConnectionProfilesFutureProvider.future,
+        deviceDirectConnectionProfilesFutureProvider.future,
       );
       hasUsableDirect = direct.any((profile) => profile.isUsable);
     } catch (error) {
@@ -545,10 +580,10 @@ class OpenWebUiAccountsController {
         : _ref.read(hermesConfigProvider).isUsable
         ? PreferredBackend.hermes
         : PreferredBackend.unset;
-    // A sign-in can have made an account active while this waited; the app
-    // stays on Open WebUI then, and when that cannot be read.
+    // A sign-in can have made another account active while this waited; the
+    // app stays on Open WebUI then, and when that cannot be read.
     try {
-      if (await _activeAccountId() != null) return;
+      if (await _activeAccountId() != stillActive) return null;
     } catch (error, stackTrace) {
       DebugLogger.error(
         'active-account-read-failed',
@@ -556,10 +591,13 @@ class OpenWebUiAccountsController {
         error: error,
         stackTrace: stackTrace,
       );
-      return;
+      return null;
     }
-    await _ref.read(preferredBackendProvider.notifier).set(fallback);
+    return fallback;
   }
+
+  Future<void> _preferBackend(PreferredBackend backend) =>
+      _ref.read(preferredBackendProvider.notifier).set(backend);
 
   void _afterActiveAccountChanged(String? accountId) {
     _ref.invalidate(openWebUiAccountsProvider);
