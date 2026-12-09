@@ -5168,6 +5168,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// wherever this page's own list was left.
   void _keepNativeReadingPosition(String? messageId, double offset) {
     if (!mounted) return;
+    // The native page had the scroll: a pin this page set before it came is
+    // over, and would otherwise keep the list from following.
+    _clearPinToTopAnchor(
+      nextMode: messageId == null
+          ? _ChatTimelineScrollMode.followingLatest
+          : _ChatTimelineScrollMode.freeScrolling,
+    );
     if (messageId == null) {
       _bottomAnchorController.resetForDetachedScroll();
       _timelineScrollMode = _ChatTimelineScrollMode.followingLatest;

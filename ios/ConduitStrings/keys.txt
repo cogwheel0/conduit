@@ -227,3 +227,4 @@ regenerate
 noModelsAvailable
 chatDataControlsResponseRunning
 finishDirectSetup
+libreChatTemporaryChatOff

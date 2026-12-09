@@ -539,6 +539,9 @@
       }
       composer.endEditing()
       transcript.pinSent()
+      // The conversation the words were typed in: once another shows, a
+      // refusal leaves its field and the standard page alone.
+      let conversation = model.conversation
       Task { [weak self] in
         do {
           try await model.send(words)
@@ -551,17 +554,18 @@
           Self.log.notice(
             "send-refused code=\(refusal.map { String(describing: $0.code) } ?? "none", privacy: .public) reason=\(refusal?.args["reason"] ?? "none", privacy: .public) detail=\(refusal?.debugMessage ?? String(describing: type(of: error)), privacy: .public) page-answering=\(self.answering, privacy: .public)"
           )
-          if reason == .replyRunning, !self.answering {
+          if reason == .replyRunning, !self.answering, model.conversation == conversation {
             self.refusedAsRunning = true
             self.showButton()
           }
-          // Another chat opened meanwhile: the words were that chat's.
-          guard reason != .chatClosed else { return }
-          if let typed, self.composer.text.isEmpty {
+          let same = model.conversation == conversation
+          if let typed, self.composer.text.isEmpty,
+            SendRecovery.putsTextBack(reason, sameConversation: same)
+          {
             self.composer.text = typed
             self.edited(typed)
           }
-          if reason == .composerHolds { self.handOff?(.stepAside) }
+          if SendRecovery.stepsAside(reason, sameConversation: same) { self.handOff?(.stepAside) }
         }
       }
     }

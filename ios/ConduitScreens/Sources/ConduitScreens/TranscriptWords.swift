@@ -63,14 +63,18 @@ public struct TranscriptWords {
 
   /// Why a question sent from the page did not go, in the app's words.
   public func notSent(_ reason: NotSent) -> String {
-    let why =
-      switch reason {
-      case .noModels: strings.noModelsAvailable
-      case .replyRunning: strings.chatDataControlsResponseRunning
-      case .notReady, .composerHolds, .chatClosed: strings.nativeChatPageStepAside
-      case .failed, .stopped: strings.errorMessage
-      }
-    return "\(strings.nativeChatPageNotSent) · \(why)"
+    "\(strings.nativeChatPageNotSent) · \(refusal(reason))"
+  }
+
+  /// Why a send or a Regenerate did not go, in the app's words.
+  public func refusal(_ reason: NotSent) -> String {
+    switch reason {
+    case .noModels: strings.noModelsAvailable
+    case .replyRunning: strings.chatDataControlsResponseRunning
+    case .libreChatTemporary: strings.libreChatTemporaryChatOff
+    case .notReady, .composerHolds, .chatClosed: strings.nativeChatPageStepAside
+    case .failed, .stopped: strings.errorMessage
+    }
   }
 
   /// A block's one-line row.

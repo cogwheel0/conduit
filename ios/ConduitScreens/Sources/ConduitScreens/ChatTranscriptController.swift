@@ -711,7 +711,32 @@
     private func regenerate(_ rowId: String) {
       guard let row = rows[rowId] else { return }
       let first = row.group.first ?? rowId
-      Task { try? await model.regenerate(first) }
+      let conversation = model.conversation
+      Task { [weak self] in
+        do {
+          try await self?.model.regenerate(first)
+        } catch {
+          // The answer stays as it was; the refusal says why, in the words
+          // a refused send uses, while the same chat still shows.
+          guard let self, self.model.conversation == conversation else { return }
+          self.regenerateRefused(NotSent(error))
+        }
+      }
+    }
+
+    private func regenerateRefused(_ reason: NotSent) {
+      guard reason != .chatClosed, reason != .stopped, presentedViewController == nil else { return }
+      let alert = UIAlertController(
+        title: nil, message: TranscriptWords(strings).refusal(reason), preferredStyle: .alert)
+      if reason == .notReady || reason == .composerHolds {
+        alert.message = strings.nativeChatPageNotSent
+        alert.addAction(
+          UIAlertAction(title: strings.nativeChatPageStepAside, style: .default) { [weak self] _ in
+            self?.handOff?(.stepAside)
+          })
+      }
+      alert.addAction(UIAlertAction(title: strings.ok, style: .cancel))
+      present(alert, animated: true)
     }
 
     private func toggle(_ id: String) {

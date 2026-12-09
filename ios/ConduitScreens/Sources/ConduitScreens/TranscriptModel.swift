@@ -102,6 +102,9 @@ public final class TranscriptModel {
   /// An answer while it streams, and after its end until the stored copy
   /// holds it finished.
   public struct Live: Equatable, Sendable {
+    /// The reads sent before this answer started: a read no newer says
+    /// nothing of how it ends.
+    public var since = 0
     public var model: String?
     public var blocks: [MessageBlockDto]?
     public var text: String?
@@ -189,6 +192,13 @@ public final class TranscriptModel {
     var id: String
     var text: String
     var userMessageId: String?
+    /// The chat the send made or went to, once it was accepted, and every
+    /// id that chat has gone by since.
+    var chats: Set<String> = []
+    /// A new chat opened while the send was out, before it was accepted:
+    /// its question is kept there only if the send turns out to have made
+    /// it (`chats`).
+    var opened: Set<String> = []
     var refused: NotSent?
     /// The questions stored before it went: a new one with its words is
     /// this one, before its id is known.
@@ -219,6 +229,8 @@ public final class TranscriptModel {
   /// Reads applied, so a reset page an applied read has overtaken is
   /// dropped.
   private var readsApplied = 0
+  /// Reads sent so far, numbering each.
+  private var readsSent = 0
   public private(set) var loadingOlder = false {
     didSet { if loadingOlder != oldValue { onOlderLoading?(loadingOlder) } }
   }
@@ -286,6 +298,14 @@ public final class TranscriptModel {
         Methods.TurnsSend.self, SendTurn(chatId: chatId, text: text, openChat: true))
       if sent?.id == id {
         sent?.userMessageId = accepted.userMessageId
+        sent?.chats.insert(accepted.chatId)
+        // A chat opened meanwhile that this send did not make: the question
+        // was never that chat's, which opens as itself.
+        if let sent, !sent.opened.isEmpty, sent.opened.isDisjoint(with: sent.chats) {
+          self.sent = nil
+          sentQuestionId = nil
+          conversation += 1
+        }
         rebuild()
       }
       return accepted
@@ -488,7 +508,16 @@ public final class TranscriptModel {
   /// The question sent from here belongs to the chat it was sent in: gone
   /// with it, except when a new chat it made opens under its id.
   private func forgetSent(movingTo next: String?) {
-    if let sent, self.chatId == nil, next != nil, sent.refused == nil { return }
+    // From a new chat to the one its first send made: the same conversation.
+    // Before the send is answered that cannot be told from another chat
+    // opened meanwhile, so the question stays on trial until it is.
+    if let held = sent, self.chatId == nil, let next, held.refused == nil {
+      if held.chats.contains(next) { return }
+      if held.chats.isEmpty {
+        sent?.opened.insert(next)
+        return
+      }
+    }
     sent = nil
     sentQuestionId = nil
     conversation += 1
@@ -597,12 +626,14 @@ public final class TranscriptModel {
         let reasons = pendingReasons
         pendingReasons = []
         onMilestone?(.reading(reasons.map(\.rawValue)))
+        readsSent += 1
+        let number = readsSent
         do {
           let result = try await client.call(Methods.ChatsGet.self, ChatRef(id: id))
           // A reply for an id the chat no longer has (it got its server id
           // meanwhile) may be empty: the read under the new id replaces it.
           guard asked == revision, !stopped, id == chatId else { continue }
-          apply(result.chat)
+          apply(result.chat, read: number)
         } catch {
           guard asked == revision, !stopped, id == chatId, stored.isEmpty else { continue }
           status = .failed((error as? RpcError)?.code ?? .internal)
@@ -619,7 +650,7 @@ public final class TranscriptModel {
     message.role == "user" || message.role == "assistant"
   }
 
-  private func apply(_ detail: ChatDetail?) {
+  private func apply(_ detail: ChatDetail?, read number: Int) {
     stored = detail?.messages.filter(Self.drawn) ?? []
     readsApplied += 1
     hasOlder = detail?.hasOlder ?? false
@@ -629,8 +660,11 @@ public final class TranscriptModel {
     // An answer the stored copy holds finished is drawn from it: ended, or
     // not (a turn stopped before it showed anything sends the page no end;
     // the app's own transcript, which this copy is, says it is done).
-    for message in stored where !message.streaming && live[message.id] != nil {
-      if live[message.id]?.ended == false { frames.forget([message.id]) }
+    // Only a read sent after the answer started: an older one (a Direct
+    // regeneration keeps the answer's id) holds the answer it replaces.
+    for message in stored where !message.streaming {
+      guard let answer = live[message.id], number > answer.since else { continue }
+      if !answer.ended { frames.forget([message.id]) }
       live[message.id] = nil
     }
     status = .ready
@@ -677,7 +711,7 @@ public final class TranscriptModel {
       frames.forget([e.messageId] + e.companionIds)
       awaitingReset.subtract([e.messageId] + e.companionIds)
       guard live[e.messageId] == nil || live[e.messageId]?.ended == true else { return }
-      live[e.messageId] = Live(model: e.model)
+      live[e.messageId] = Live(since: readsSent, model: e.model)
       if !liveOrder.contains(e.messageId) { liveOrder.append(e.messageId) }
       onMilestone?(.started(e.messageId))
       // A Compare Models turn's other answers start with it: each has its
@@ -691,11 +725,11 @@ public final class TranscriptModel {
       read(.turnStart)
     case .turnDelta(let e) where e.chatId == chatId:
       guard took(frames.apply(e), e.messageId) else { return }
-      live[e.messageId, default: Live()].text = frames.text(e.messageId)
+      live[e.messageId, default: Live(since: readsSent)].text = frames.text(e.messageId)
       changed(e.messageId)
     case .turnBlocks(let e) where e.chatId == chatId:
       guard took(frames.apply(e), e.messageId) else { return }
-      live[e.messageId, default: Live()].blocks = frames.blocks(e.messageId)
+      live[e.messageId, default: Live(since: readsSent)].blocks = frames.blocks(e.messageId)
       changed(e.messageId)
     case .turnCompleted(let e) where e.chatId == chatId:
       end(e.messageId) { $0.finalText = e.text }
@@ -734,6 +768,8 @@ public final class TranscriptModel {
       // waiting to fold never goes: the new id's read covers what it asked.
       revision += 1
       pendingReasons = []
+      if sent?.chats.contains(remap.fromId) == true { sent?.chats.insert(remap.toId) }
+      if sent?.opened.contains(remap.fromId) == true { sent?.opened.insert(remap.toId) }
       chatId = remap.toId
       if readAfterSubscribing == nil { readAfterSubscribing = .remap }
       let want = wantSubscription()
@@ -758,7 +794,7 @@ public final class TranscriptModel {
   }
 
   private func end(_ id: String, _ update: (inout Live) -> Void) {
-    var answer = live[id] ?? Live()
+    var answer = live[id] ?? Live(since: readsSent)
     // Out of step and not reset since: what its frames gave is not the
     // answer, and the end's own text stands until the stored copy is read.
     if awaitingReset.contains(id) {
@@ -773,7 +809,10 @@ public final class TranscriptModel {
     awaitingReset.remove(id)
     answering = Self.answering(stored, live: live)
     if first { onMilestone?(.ended(id)) }
-    changed(id)
+    // Drawn again whole: its bar and every bar's Regenerate change with it.
+    if !liveOrder.contains(id) { liveOrder.append(id) }
+    rebuild()
+    onLive?(id)
     read(.turnEnd)
   }
 
@@ -934,7 +973,8 @@ public final class TranscriptModel {
           allowsRegenerate: RegenerateOffer.allows(chatRegenerates: regenerates, answerModel: model),
           regenerateAvailable: true, chatStreaming: chatStreaming, rowStreaming: row.live,
           responseCompleted: row.finished,
-          isError: row.parts.contains { if case .block(let b) = $0 { b.kind == .error } else { false } })
+          isError: row.parts.contains { if case .block(let b) = $0 { b.kind == .error } else { false } }
+            || TranscriptRules.contentLooksLikeError(row.text))
       }
       // Only the last answer can offer them.
       guard placement.followUps else { continue }

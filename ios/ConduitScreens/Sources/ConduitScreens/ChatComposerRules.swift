@@ -81,12 +81,20 @@ public enum NotSent: Equatable, Sendable {
   case chatClosed
   /// Stopped before it went out: the text goes back, no row says so.
   case stopped
+  /// A LibreChat chat in temporary mode, which LibreChat cannot send.
+  case libreChatTemporary
   /// Anything else, a conflict that does not say a reply runs included.
   case failed
 
   public init(_ error: Error) {
     guard let error = error as? RpcError else {
       self = .failed
+      return
+    }
+    // The app opened another chat while it waited, whichever code says so
+    // (a conflict, or the turn's chat closed before it started).
+    if error.args["reason"] == "closed" {
+      self = .chatClosed
       return
     }
     switch error.code {
@@ -100,7 +108,8 @@ public enum NotSent: Equatable, Sendable {
       // know: never a reply said to run.
       default: self = .failed
       }
-    case .unsupported: self = .noModels
+    case .unsupported:
+      self = error.args["reason"] == "libreChatTemporaryChat" ? .libreChatTemporary : .noModels
     case .unauthenticated, .notFound, .sessionExpired: self = .notReady
     default: self = .failed
     }
@@ -257,5 +266,38 @@ public enum ReadingPlace: Equatable, Sendable {
       return nil
     }
     return .message(id: holding.id, offset: holding.top - listTop)
+  }
+}
+
+/// What the page does with a refused send's text and the standard page.
+/// Only while the conversation the send was typed in still shows: after a
+/// switch the field holds another chat's draft, and the standard page would
+/// open that other chat.
+public enum SendRecovery {
+  public static func putsTextBack(_ reason: NotSent, sameConversation: Bool) -> Bool {
+    sameConversation && reason != .chatClosed
+  }
+
+  public static func stepsAside(_ reason: NotSent, sameConversation: Bool) -> Bool {
+    sameConversation && reason == .composerHolds
+  }
+}
+
+/// The composer field's height for its text.
+public enum ComposerLayout {
+  /// The pill's least height (T3 Code's radius 27, twice).
+  public static let pillHeight = 54.0
+  /// The field's gap to the pill above and below.
+  public static let fieldGap = 7.0
+
+  /// `fits` is the text's own height. At least one line, and never less
+  /// than fills the pill between its gaps; at most `maxLines`, past which
+  /// the field scrolls.
+  public static func fieldHeight(
+    fits: Double, lineHeight: Double, insets: Double, maxLines: Double
+  ) -> (height: Double, scrolls: Bool) {
+    let most = (lineHeight * maxLines + insets).rounded(.up)
+    let least = max((lineHeight + insets).rounded(.up), pillHeight - 2 * fieldGap)
+    return (min(max(fits, least), most), fits > most)
   }
 }

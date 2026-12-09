@@ -1212,6 +1212,88 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertNil(model.live["a1"])
   }
 
+  // MARK: Review round 1 (#1524)
+
+  func testOpeningAnotherChatWhileANewChatsFirstSendWaitsDropsTheQuestion() async throws {
+    let model = await started(nil)
+    let first = model.conversation
+    host.answer(
+      Methods.TurnsSend.self,
+      SendTurnAccepted(chatId: "chat-new", userMessageId: "q1", assistantMessageId: "a1"))
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-reef", [Self.question("r1", "Reef?")]))
+    host.hold(Methods.TurnsSend.self)
+    let sending = Task { try await model.send("First words") }
+    _ = await host.untilHeld(Methods.TurnsSend.self)
+    // The person opens an existing chat from the sidebar meanwhile.
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-reef")), "chats.openChanged")
+    await settle()
+    host.release(Methods.TurnsSend.self)
+    _ = try await sending.value
+    await settle()
+    XCTAssertEqual(model.chatId, "chat-reef")
+    XCTAssertEqual(model.rows.map(\.id), ["r1"], "not the new chat's question")
+    XCTAssertNil(model.sentQuestionId)
+    XCTAssertNotEqual(model.conversation, first, "another conversation: it lands at its end")
+  }
+
+  func testTheChatAFirstSendMadeKeepsItsQuestionWhicheverComesFirst() async throws {
+    let model = await started(nil)
+    let first = model.conversation
+    host.answer(
+      Methods.TurnsSend.self,
+      SendTurnAccepted(chatId: "local:tide", userMessageId: "q1", assistantMessageId: "a1"))
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-tide", []))
+    // Accepted first, then the chat opens and gets its server id.
+    try await model.send("First words")
+    send(.chatsOpenChanged(OpenChat(chatId: "local:tide")), "chats.openChanged")
+    await settle()
+    send(.routeRemap(RouteRemap(fromId: "local:tide", toId: "chat-tide")), "route.remap")
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["sent/1"])
+    XCTAssertEqual(model.conversation, first)
+  }
+
+  func testAReadAskedBeforeARegenerationStartedDoesNotEraseItsLiveAnswer() async {
+    let model = await started(
+      "chat-tide", [Self.question("q1", "Low?"), Self.answer("a1", "Old noon.")])
+    host.answer(
+      Methods.ChatsGet.self,
+      Self.chat("chat-tide", [Self.question("q1", "Low?"), Self.answer("a1", "Old noon.")]),
+      Self.chat("chat-tide", [Self.question("q1", "Low?"), Self.answer("a1", "New", streaming: true)]))
+    host.hold(Methods.ChatsGet.self)
+    // A read goes out, then a Direct regeneration starts under the same id.
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    _ = await host.untilHeld(Methods.ChatsGet.self)
+    started("chat-tide", "a1")
+    append("chat-tide", "a1", 0, "New noon")
+    await settle()
+    // The old snapshot lands: the answer finished, as it was.
+    host.release(Methods.ChatsGet.self)
+    await settle()
+    XCTAssertEqual(model.live["a1"]?.text, "New noon", "an older read says nothing of this turn")
+    XCTAssertTrue(model.answering)
+  }
+
+  func testAnAnswersEndOffersRegenerateWithoutWaitingForTheStoredCopy() async {
+    let model = await started("chat-tide", [Self.question("q1", "Low?")])
+    host.answer(
+      Methods.ChatsGet.self,
+      Self.chat("chat-tide", [Self.question("q1", "Low?"), Self.answer("a1", "", streaming: true)]))
+    started("chat-tide", "a1")
+    await settle()
+    XCTAssertEqual(model.rows[1].regenerate, .offered(enabled: false, retry: false))
+    host.fail(Methods.ChatsGet.self, .internal)
+    send(.turnCompleted(TurnCompleted(chatId: "chat-tide", messageId: "a1", text: "Noon.")), "turn.completed")
+    await settle()
+    XCTAssertEqual(model.rows[1].regenerate, .offered(enabled: true, retry: false))
+  }
+
+  func testAnAnswerThatReadsAsAnErrorOffersRetry() async {
+    let model = await started(
+      "chat-tide", [Self.question("q1", "Low?"), Self.answer("a1", "Error: the model is unavailable.")])
+    XCTAssertEqual(model.rows[1].regenerate, .offered(enabled: true, retry: true))
+  }
+
   // MARK: Lifetime across stops, sessions, switches and new ids
 
   func testStoppingReturnsOnceNothingIsSubscribed() async {

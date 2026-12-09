@@ -20,6 +20,7 @@
     private let plus = UIButton(type: .system)
     private let microphone = UIButton(type: .system)
     private let primary = UIButton(type: .system)
+    private let disc = UIView()
     private var fieldHeight: NSLayoutConstraint!
     private var targets: [NSLayoutConstraint] = []
     private var button: ComposerRules.Button = .send(enabled: false)
@@ -83,15 +84,18 @@
       for control in [plus, microphone] {
         control.tintColor = .secondaryLabel
       }
-      primary.layer.cornerRadius = Self.buttonSide / 2
-      primary.clipsToBounds = true
+      // A 30-point disc in a 44-point target: the disc is drawn behind the
+      // button's image and takes no touches of its own.
+      disc.layer.cornerRadius = Self.buttonSide / 2
+      disc.layer.cornerCurve = .circular
+      disc.isUserInteractionEnabled = false
       primary.addAction(UIAction { [weak self] _ in self?.onPrimary?() }, for: .primaryActionTriggered)
 
-      for view in [pill, field, placeholder, plus, microphone, primary] as [UIView] {
+      for view in [pill, field, placeholder, plus, microphone, primary, disc] as [UIView] {
         view.translatesAutoresizingMaskIntoConstraints = false
       }
       addSubview(pill)
-      for view in [plus, field, placeholder, microphone, primary] as [UIView] {
+      for view in [plus, field, placeholder, microphone, disc, primary] as [UIView] {
         pill.contentView.addSubview(view)
       }
       let content = pill.contentView
@@ -118,11 +122,15 @@
         microphone.leadingAnchor.constraint(equalTo: field.trailingAnchor, constant: 2),
         microphone.bottomAnchor.constraint(equalTo: plus.bottomAnchor),
 
-        primary.leadingAnchor.constraint(equalTo: microphone.trailingAnchor, constant: 0),
-        primary.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-        primary.centerYAnchor.constraint(equalTo: plus.centerYAnchor),
-        primary.widthAnchor.constraint(equalToConstant: Self.buttonSide),
-        primary.heightAnchor.constraint(equalToConstant: Self.buttonSide),
+        disc.leadingAnchor.constraint(equalTo: microphone.trailingAnchor),
+        disc.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+        disc.centerYAnchor.constraint(equalTo: plus.centerYAnchor),
+        disc.widthAnchor.constraint(equalToConstant: Self.buttonSide),
+        disc.heightAnchor.constraint(equalToConstant: Self.buttonSide),
+        primary.centerXAnchor.constraint(equalTo: disc.centerXAnchor),
+        primary.centerYAnchor.constraint(equalTo: disc.centerYAnchor),
+        primary.widthAnchor.constraint(equalToConstant: Self.target),
+        primary.heightAnchor.constraint(equalToConstant: Self.target),
       ])
       targets = [plus, microphone].flatMap { control in
         [
@@ -220,7 +228,7 @@
         .withTintColor(glyph, renderingMode: .alwaysOriginal)
       primary.setImage(image, for: .normal)
       primary.setImage(image, for: .disabled)
-      primary.backgroundColor = fill
+      disc.backgroundColor = fill
     }
 
     /// The field's height: its text, up to `maxLines`, then it scrolls. Its
@@ -229,12 +237,13 @@
       placeholder.isHidden = !(field.text ?? "").isEmpty
       let width = Self.fieldWidth(composer: bounds.width)
       guard width > 0 else { return }
-      let lineHeight = field.font?.lineHeight ?? 20
-      let insets = field.textContainerInset.top + field.textContainerInset.bottom
-      let most = ceil(lineHeight * Self.maxLines + insets)
       let fits = ceil(field.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
-      let height = min(max(fits, ceil(lineHeight + insets)), most)
-      field.isScrollEnabled = fits > most
+      let fitted = ComposerLayout.fieldHeight(
+        fits: Double(fits), lineHeight: Double(field.font?.lineHeight ?? 20),
+        insets: Double(field.textContainerInset.top + field.textContainerInset.bottom),
+        maxLines: Double(Self.maxLines))
+      let height = CGFloat(fitted.height)
+      field.isScrollEnabled = fitted.scrolls
       if fieldHeight.constant != height {
         fieldHeight.constant = height
         // The page's stack and the list's inset follow it.

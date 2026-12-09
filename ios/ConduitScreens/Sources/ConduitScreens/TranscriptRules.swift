@@ -193,4 +193,12 @@ public enum TranscriptRules {
     else { return false }
     return visibleStatuses == 0 && files == 0 && codeExecutions == 0
   }
+
+  /// The core's `assistantContentLooksLikeError`: an answer's text that
+  /// reads as an error names its Regenerate button Retry (held to
+  /// `error_wording.json`'s `looksLikeError`).
+  public static func contentLooksLikeError(_ content: String) -> Bool {
+    content.contains("⚠️") || content.contains("Error") || content.contains("timeout")
+      || content.contains("retry options")
+  }
 }

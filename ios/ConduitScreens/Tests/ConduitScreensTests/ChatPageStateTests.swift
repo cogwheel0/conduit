@@ -201,11 +201,40 @@ final class ChatComposerRulesTests: XCTestCase {
       reason(.conflict), .failed, "a conflict that does not say a reply runs never claims one does")
     XCTAssertEqual(reason(.conflict, ["reason": "saving"]), .failed)
     XCTAssertEqual(reason(.conflict, ["reason": "deleting"]), .failed)
+    XCTAssertEqual(
+      reason(.sessionExpired, ["reason": "closed"]), .chatClosed, "the app left the chat while it waited")
+    XCTAssertEqual(reason(.daemonUnavailable), .failed)
+    XCTAssertEqual(
+      reason(.unsupported, ["reason": "libreChatTemporaryChat"]), .libreChatTemporary,
+      "not a missing model")
     XCTAssertEqual(reason(.unsupported), .noModels)
     XCTAssertEqual(reason(.unauthenticated), .notReady)
     XCTAssertEqual(reason(.notFound), .notReady)
     XCTAssertEqual(reason(.serverError), .failed)
     XCTAssertEqual(NotSent(CancellationError()), .failed)
+  }
+
+  func testTheFieldNeverAsksLessThanThePillAndScrollsPastFiveLines() {
+    // The body text at the default size: a 20.3 pt line and 8 + 8 insets.
+    let one = ComposerLayout.fieldHeight(fits: 37, lineHeight: 20.3, insets: 16, maxLines: 5)
+    XCTAssertEqual(one.height, ComposerLayout.pillHeight - 2 * ComposerLayout.fieldGap)
+    XCTAssertFalse(one.scrolls)
+    let many = ComposerLayout.fieldHeight(fits: 300, lineHeight: 20.3, insets: 16, maxLines: 5)
+    XCTAssertEqual(many.height, 118)
+    XCTAssertTrue(many.scrolls)
+    let large = ComposerLayout.fieldHeight(fits: 50, lineHeight: 34, insets: 16, maxLines: 5)
+    XCTAssertEqual(large.height, 50, "a larger line sets its own floor")
+  }
+
+  func testARefusedSendsTextGoesBackOnlyToTheConversationItWasTypedIn() {
+    XCTAssertTrue(SendRecovery.putsTextBack(.failed, sameConversation: true))
+    XCTAssertTrue(SendRecovery.putsTextBack(.noModels, sameConversation: true))
+    XCTAssertFalse(
+      SendRecovery.putsTextBack(.failed, sameConversation: false),
+      "another chat shows now: its field is not this text's")
+    XCTAssertFalse(SendRecovery.putsTextBack(.chatClosed, sameConversation: true))
+    XCTAssertTrue(SendRecovery.stepsAside(.composerHolds, sameConversation: true))
+    XCTAssertFalse(SendRecovery.stepsAside(.composerHolds, sameConversation: false))
   }
 
   func testTheSharedDraftTakesWhatFlutterHoldsOnlyOnceFlutterHasEveryEditMadeHere() {

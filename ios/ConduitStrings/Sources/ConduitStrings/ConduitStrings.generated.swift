@@ -183,6 +183,7 @@ extension ConduitStrings {
         "noModelsAvailable": .text("Nejsou dostupné žádné modely"),
         "chatDataControlsResponseRunning": .text("Odpověď se ještě generuje. Zastavte ji a zkuste to znovu."),
         "finishDirectSetup": .text("Začít chatovat"),
+        "libreChatTemporaryChatOff": .text("LibreChat ukládá každý chat. Pro odeslání vypněte dočasný chat."),
       ])
     case "de":
       return (.oneOther, [
@@ -356,6 +357,7 @@ extension ConduitStrings {
         "noModelsAvailable": .text("Keine Modelle verfügbar"),
         "chatDataControlsResponseRunning": .text("Eine Antwort läuft noch. Stoppe sie und versuche es dann erneut."),
         "finishDirectSetup": .text("Chat starten"),
+        "libreChatTemporaryChatOff": .text("LibreChat speichert jeden Chat. Schalte den temporären Chat aus, um zu senden."),
       ])
     case "es":
       return (.oneManyOther, [
@@ -529,6 +531,7 @@ extension ConduitStrings {
         "noModelsAvailable": .text("No hay modelos disponibles"),
         "chatDataControlsResponseRunning": .text("Una respuesta sigue en curso. Detenla e inténtalo de nuevo."),
         "finishDirectSetup": .text("Empezar a chatear"),
+        "libreChatTemporaryChatOff": .text("LibreChat guarda todos los chats. Desactiva el chat temporal para enviar."),
       ])
     case "fr":
       return (.french, [
@@ -702,6 +705,7 @@ extension ConduitStrings {
         "noModelsAvailable": .text("Aucun modèle disponible"),
         "chatDataControlsResponseRunning": .text("Une réponse est encore en cours. Arrêtez-la, puis réessayez."),
         "finishDirectSetup": .text("Commencer à discuter"),
+        "libreChatTemporaryChatOff": .text("LibreChat enregistre tous les chats. Désactivez le chat temporaire pour envoyer."),
       ])
     case "it":
       return (.oneManyOther, [
@@ -875,6 +879,7 @@ extension ConduitStrings {
         "noModelsAvailable": .text("Nessun modello disponibile"),
         "chatDataControlsResponseRunning": .text("Una risposta è ancora in corso. Interrompila, poi riprova."),
         "finishDirectSetup": .text("Inizia a chattare"),
+        "libreChatTemporaryChatOff": .text("LibreChat salva ogni chat. Disattiva la chat temporanea per inviare."),
       ])
     case "ja":
       return (.otherOnly, [
@@ -1048,6 +1053,7 @@ extension ConduitStrings {
         "noModelsAvailable": .text("利用可能なモデルがありません"),
         "chatDataControlsResponseRunning": .text("返信がまだ実行中です。停止してから、もう一度お試しください。"),
         "finishDirectSetup": .text("チャットを始める"),
+        "libreChatTemporaryChatOff": .text("LibreChat はすべてのチャットを保存します。送信するには一時チャットをオフにしてください。"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -1221,6 +1227,7 @@ extension ConduitStrings {
         "noModelsAvailable": .text("사용 가능한 모델 없음"),
         "chatDataControlsResponseRunning": .text("답변이 아직 진행 중입니다. 중지한 후 다시 시도하세요."),
         "finishDirectSetup": .text("채팅 시작"),
+        "libreChatTemporaryChatOff": .text("LibreChat는 모든 채팅을 저장합니다. 보내려면 임시 채팅을 끄세요."),
       ])
     case "nl":
       return (.oneOther, [
@@ -1394,6 +1401,7 @@ extension ConduitStrings {
         "noModelsAvailable": .text("Geen modellen beschikbaar"),
         "chatDataControlsResponseRunning": .text("Er loopt nog een reactie. Stop die en probeer het opnieuw."),
         "finishDirectSetup": .text("Beginnen met chatten"),
+        "libreChatTemporaryChatOff": .text("LibreChat bewaart elke chat. Zet tijdelijke chat uit om te verzenden."),
       ])
     case "pl":
       return (.polish, [
@@ -1567,6 +1575,7 @@ extension ConduitStrings {
         "noModelsAvailable": .text("Brak dostępnych modeli"),
         "chatDataControlsResponseRunning": .text("Odpowiedź jest nadal generowana. Zatrzymaj ją i spróbuj ponownie."),
         "finishDirectSetup": .text("Rozpocznij czat"),
+        "libreChatTemporaryChatOff": .text("LibreChat zapisuje każdy czat. Wyłącz czat tymczasowy, aby wysłać."),
       ])
     case "ru":
       return (.russian, [
@@ -1740,6 +1749,7 @@ extension ConduitStrings {
         "noModelsAvailable": .text("Нет доступных моделей"),
         "chatDataControlsResponseRunning": .text("Ответ ещё формируется. Остановите его и повторите попытку."),
         "finishDirectSetup": .text("Начать общение"),
+        "libreChatTemporaryChatOff": .text("LibreChat сохраняет все чаты. Чтобы отправить сообщение, выключите временный чат."),
       ])
     case "sk":
       return (.czech, [
@@ -1913,6 +1923,7 @@ extension ConduitStrings {
         "noModelsAvailable": .text("Nie sú dostupné žiadne modely"),
         "chatDataControlsResponseRunning": .text("Odpoveď sa ešte generuje. Zastavte ju a skúste to znova."),
         "finishDirectSetup": .text("Začať chatovať"),
+        "libreChatTemporaryChatOff": .text("LibreChat ukladá každý chat. Na odoslanie vypnite dočasný chat."),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -2086,6 +2097,7 @@ extension ConduitStrings {
         "noModelsAvailable": .text("无可用模型"),
         "chatDataControlsResponseRunning": .text("仍有回复正在生成。请先停止，然后重试。"),
         "finishDirectSetup": .text("开始聊天"),
+        "libreChatTemporaryChatOff": .text("LibreChat 会保存所有聊天。请关闭临时聊天后再发送。"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -2259,6 +2271,7 @@ extension ConduitStrings {
         "noModelsAvailable": .text("無可用模型"),
         "chatDataControlsResponseRunning": .text("仍有回覆正在產生。請先停止，然後再試一次。"),
         "finishDirectSetup": .text("開始聊天"),
+        "libreChatTemporaryChatOff": .text("LibreChat 會儲存所有聊天。請關閉暫時聊天後再傳送。"),
       ])
     default:
       return (.oneOther, [
@@ -2432,6 +2445,7 @@ extension ConduitStrings {
         "noModelsAvailable": .text("No models available"),
         "chatDataControlsResponseRunning": .text("A reply is still running. Stop it, then try again."),
         "finishDirectSetup": .text("Start Chatting"),
+        "libreChatTemporaryChatOff": .text("LibreChat saves every chat. Turn off Temporary Chat to send."),
       ])
     }
   }
@@ -2597,6 +2611,7 @@ extension ConduitStrings {
     ("noModelsAvailable", \.noModelsAvailable),
     ("chatDataControlsResponseRunning", \.chatDataControlsResponseRunning),
     ("finishDirectSetup", \.finishDirectSetup),
+    ("libreChatTemporaryChatOff", \.libreChatTemporaryChatOff),
   ]
 
   /// Archived
@@ -3470,4 +3485,9 @@ extension ConduitStrings {
   ///
   /// Button that completes direct provider onboarding.
   public var finishDirectSetup: String { self.table.text("finishDirectSetup") }
+
+  /// LibreChat saves every chat. Turn off Temporary Chat to send.
+  ///
+  /// Shown when a new LibreChat chat is not sent because temporary chat is on: LibreChat saves every chat.
+  public var libreChatTemporaryChatOff: String { self.table.text("libreChatTemporaryChatOff") }
 }
