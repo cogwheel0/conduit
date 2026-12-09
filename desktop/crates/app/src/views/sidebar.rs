@@ -3486,10 +3486,23 @@ impl SidebarView {
                 }
             )
         });
+        // The first of them shows it always, so it can be found and tabbed
+        // to (Full Keyboard Access); the others on hover.
+        let first = chats_side
+            && self
+                .rows
+                .iter()
+                .find(|r| {
+                    matches!(
+                        r,
+                        SidebarItem::Header(Section::Pinned | Section::Date(_) | Section::Archived)
+                    )
+                })
+                .is_some_and(|r| matches!(r, SidebarItem::Header(s) if *s == section));
         let header = if chats_side {
             header
                 .group(CHATS_HEADING_GROUP)
-                .child(self.chats_menu_button(false, cx))
+                .child(self.chats_menu_button(first, cx))
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(|this, ev: &MouseDownEvent, window, cx| {
@@ -6943,7 +6956,7 @@ mod selection_tests {
                 )
             })
         };
-        assert_eq!(state(vcx).0, false, "the field shows before it is opened");
+        assert!(!state(vcx).0, "the field shows before it is opened");
         view.update_in(vcx, |s, window, cx| window.focus(&s.list_focus, cx));
         view.update_in(vcx, |s, window, cx| s.toggle_search(window, cx));
         vcx.run_until_parked();
