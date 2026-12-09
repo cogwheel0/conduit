@@ -27,7 +27,8 @@ use std::sync::{Arc, Mutex};
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::IconName;
 use conduit_components::views::kit::{Button, IconButton, bare_input};
-use conduit_components::views::shell::{ChatToolbar, TitlePill};
+use conduit_components::views::primitives::{GlassButton, GlassPair, PairItem, TitleBlock};
+use conduit_components::views::shell::{MainHeader, header};
 use conduit_protocol::{
     ChatView, ComposerMentionDto, Event, NoteSave, NoticeLevel, events, methods,
 };
@@ -4448,21 +4449,29 @@ impl Render for ChatPane {
             .chat
             .as_ref()
             .and_then(|c| c.store.read(cx).shared_link().cloned());
-        // The phone's header: a capsule with the chat's title over the
-        // model, which opens the model picker.
+        // The header (SPEC "Header"): the title block (title over model)
+        // beside the sidebar's glass toggle, the glass pair at the trailing
+        // edge, floating over the transcript. The title block opens the
+        // model picker, as the pill did.
         let model_name = self.composer.read(cx).model_name(cx);
         let picker_open = self.composer.read(cx).picker_open();
         let pill_title = self
             .chat
             .as_ref()
             .map(|_| SharedString::from(title.clone()));
-        let pill_label = l10n.desktop_model_chip(&model_name);
+        let shown_title = pill_title
+            .clone()
+            .unwrap_or_else(|| SharedString::from(l10n.new_chat()));
+        let keys = conduit_components::views::focus::hints(cx);
         let composer = self.composer.downgrade();
         let previous = self.title_crossfade(pill_title.as_ref(), window, cx);
-        let pill = match hermes.as_ref().and_then(|h| h.bot.clone()) {
+        // Another user's chat, shared through a folder: read, never answered.
+        // So is a Hermes session another Hermes app owns, until continued.
+        let locked = read_only || hermes_read_only;
+        let title_block = match hermes.as_ref().and_then(|h| h.bot.clone()) {
             // A Bot Chat runs as its bot, on the bot's own model: the
-            // header names the bot, with its face (it bobs while it
-            // answers), as the phone's does.
+            // block names the bot under the title, with its face (it bobs
+            // while it answers), and has no picker.
             Some(bot) => {
                 let streaming = self
                     .chat
@@ -4477,159 +4486,156 @@ impl Render for ChatPane {
                         cx,
                     );
                 }
-                TitlePill::new(bot.title.clone(), bot.title.clone()).face(
-                    crate::views::hermes_faces::face(
+                TitleBlock::new("bot-title", shown_title.clone(), bot.title.clone())
+                    .pickable(false)
+                    .previous(previous)
+                    .leading(crate::views::hermes_faces::face(
                         "bot-title-face",
                         &face,
                         22.,
                         streaming,
                         cx.reduce_motion(),
-                    ),
-                )
+                    ))
             }
-            None => TitlePill::new(model_name.clone(), pill_label)
-                .title(pill_title)
-                .previous(previous)
-                .open(picker_open)
-                .on_click(Rc::new(move |_, window, cx| {
-                    let _ = composer.update(cx, |c, cx| c.toggle_picker(window, cx));
-                })),
+            None => {
+                let model_line: SharedString = if locked {
+                    format!("{} \u{b7} {model_name}", l10n.read_only()).into()
+                } else {
+                    model_name.clone().into()
+                };
+                TitleBlock::new("model-picker", shown_title.clone(), model_line)
+                    .label(format!(
+                        "{shown_title}, {}",
+                        l10n.desktop_model_chip(&model_name)
+                    ))
+                    .read_only(locked)
+                    .shortcut(keys.model_picker.clone())
+                    .previous(previous)
+                    .open(picker_open)
+                    .on_click(Rc::new(move |_, window, cx| {
+                        let _ = composer.update(cx, |c, cx| c.toggle_picker(window, cx));
+                    }))
+            }
         };
+        // The sidebar's toggle leads the header whether or not the sidebar
+        // shows (`v3-chat-light`, `v3-sidebar-hidden-light`). With the
+        // sidebar hidden the header starts after the traffic lights; while
+        // the sidebar slides, the room follows it (the toggle moves with
+        // the sidebar as one).
         let sidebar_visible = self.layout.read(cx).state.sidebar_visible;
-        let mut toolbar = ChatToolbar::new(title, SharedString::default())
-            .temporary(temporary)
-            .bare()
-            .pill(pill);
-        // Another user's chat, shared through a folder: read, never answered.
-        // So is a Hermes session another Hermes app owns, until continued.
-        if read_only || hermes_read_only {
-            toolbar = toolbar.note(l10n.read_only());
-        }
-        // With the sidebar hidden the toolbar starts under the traffic
-        // lights, so it makes room for them, and offers the sidebar back
-        // (View › Show Sidebar and ⌃⌘S do too) and New Chat, which the
-        // sidebar's header has otherwise: one New Chat button on screen.
-        // While the sidebar slides, the room follows it; the button comes
-        // in over the last stretch, once the sidebar's own toggle has gone
-        // under the traffic lights (never two on screen at once).
-        let keys = conduit_components::views::focus::hints(cx);
         let reveal = SidebarReveal::of(sidebar_visible, cx);
-        let shown = ((0.3 - reveal) / 0.25).clamp(0., 1.);
-        // GNOME's content header bar leads with the toggle whether or not
-        // the sidebar shows.
+        let covered =
+            (reveal < 1.).then(|| crate::views::main_window::SidebarWidth::of(cx) * reveal);
+        let inset = match covered {
+            Some(covered) => header::leading_inset(
+                conduit_components::window::leading_room(cx),
+                covered,
+            ),
+            None => header::EDGE,
+        };
+        let mut toolbar = MainHeader::new(
+            "chat-toolbar",
+            conduit_components::strings::ActiveStrings::strings(&**cx)
+                .chat_toolbar
+                .clone(),
+        )
+        .floating(true)
+        .leading(
+            GlassButton::new(
+                "show-sidebar",
+                IconName::PanelLeft,
+                if sidebar_visible {
+                    l10n.desktop_menu_hide_sidebar()
+                } else {
+                    l10n.desktop_menu_show_sidebar()
+                },
+            )
+            .shortcut(keys.toggle_sidebar.clone())
+            .on_click(Rc::new(|_, window, cx| {
+                window.dispatch_action(Box::new(ToggleSidebar), cx)
+            })),
+        )
+        .title(title_block);
+        if let Some(covered) = covered {
+            toolbar = toolbar.sidebar_cover(covered);
+        }
         let gnome = conduit_components::chrome::style(cx)
             == Some(conduit_components::chrome::ChromeStyle::Gnome);
-        if reveal < 1. || gnome {
-            if reveal < 1. {
-                let covered = crate::views::main_window::SidebarWidth::of(cx) * reveal;
-                let inset = (conduit_components::window::leading_room(cx) + 8. - covered).max(10.);
-                toolbar = toolbar.leading_reveal(inset, if gnome { 1. } else { shown });
-            }
-            toolbar = toolbar.leading(
-                IconButton::new(
-                    "show-sidebar",
-                    IconName::PanelLeft,
-                    if sidebar_visible {
-                        l10n.desktop_menu_hide_sidebar()
-                    } else {
-                        l10n.desktop_menu_show_sidebar()
-                    },
-                )
-                .size(30., 16.)
-                .round()
-                .shortcut(keys.toggle_sidebar.clone())
-                .on_click(Rc::new(|_, window, cx| {
-                    window.dispatch_action(Box::new(ToggleSidebar), cx)
-                })),
-            );
-        }
-        // New Chat joins the toolbar the same way, once the sidebar's own
-        // New Chat has slid away.
-        if !sidebar_visible && shown > 0. {
-            toolbar = toolbar.trailing(
-                div().opacity(shown).child(
-                    IconButton::new("toolbar-new-chat", IconName::SquarePen, l10n.new_chat())
-                        .size(30., 16.)
-                        .round()
-                        .shortcut(keys.new_chat.clone())
-                        .on_click(Rc::new(|_, window, cx| {
-                            window.dispatch_action(Box::new(crate::actions::NewChat), cx)
-                        })),
-                ),
-            );
-        }
         // Live Updates, while the realtime socket is down (never in a
         // Hermes chat, which does not use it).
         let health = self.stores.app_settings.read(cx).health.clone();
         let live_down =
             hermes.is_none() && health.as_ref().is_some_and(|h| h.available && !h.connected);
         let live_shown = self.track_live(live_down, cx);
-        if live_shown {
-            let pane = cx.entity().downgrade();
-            toolbar = toolbar.trailing(
-                div()
-                    .flex()
-                    .child(
-                        IconButton::new(
-                            "live-connection",
-                            IconName::CloudOff,
-                            l10n.live_connection_details(),
-                        )
-                        .size(30., 16.)
-                        .round()
-                        .color(r.danger)
-                        .tooltip(l10n.live_connection_details_title())
-                        .active(self.live_anchor.is_some())
-                        .on_click(Rc::new(move |e, _, cx| {
-                            let at = e.position();
-                            let _ = pane.update(cx, |p, cx| p.toggle_live(at, cx));
-                        })),
-                    )
-                    // Heard as it appears: the connection went down.
-                    .child(conduit_components::announce::live_text(
-                        "live-connection-down",
-                        Some(l10n.live_connection_details_message().into()),
-                        conduit_components::announce::Priority::Medium,
-                    )),
-            );
-        }
         let live_popover = self.live_popover(live_shown, health.as_ref(), cx);
         let saveable = self.can_save_temporary(cx);
-        match &self.chat {
-            // A temporary chat (as opened, or as the server says it is):
-            // Save Chat in place of More, as on the phone.
-            Some(chat)
-                if {
-                    let s = chat.store.read(cx);
-                    s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary)
-                } =>
-            {
-                let pane = cx.entity().downgrade();
-                toolbar = toolbar.trailing(
-                    IconButton::new("save-chat", IconName::Save, l10n.save_chat())
-                        .size(30., 16.)
-                        .round()
-                        .disabled(!saveable)
-                        .on_click(Rc::new(move |_, window, cx| {
-                            let _ = pane.update(cx, |p, cx| p.save_temporary(window, cx));
-                        })),
-                );
-            }
-            // The chat's commands, as the sidebar's context menu has them;
-            // Computer before them when the chat's terminal has one.
-            Some(chat) if !read_only => {
-                let chat_id = chat.store.read(cx).chat_id().to_string();
-                if self
-                    .computer
+        let chat_id = self
+            .chat
+            .as_ref()
+            .map(|c| c.store.read(cx).chat_id().to_string());
+        let state = HeaderState {
+            chat_open: self.chat.is_some(),
+            // A temporary chat (as opened, or as the server says it is).
+            temporary: self.chat.as_ref().is_some_and(|chat| {
+                let s = chat.store.read(cx);
+                s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary)
+            }),
+            read_only,
+            live_down: live_shown,
+            computer: chat_id.as_ref().is_some_and(|id| {
+                self.computer
                     .as_ref()
-                    .is_some_and(|c| c.available() && c.chat_id == chat_id)
-                {
+                    .is_some_and(|c| c.available() && &c.chat_id == id)
+            }),
+            side_pane: crate::views::side_pane::OFFERED,
+        };
+        let new_chat = || {
+            PairItem::new("new-chat-toolbar", IconName::SquarePen, l10n.new_chat())
+                .shortcut(keys.new_chat.clone())
+                .on_click(Rc::new(|_, window, cx| {
+                    window.dispatch_action(Box::new(crate::actions::NewChat), cx)
+                }))
+        };
+        // GNOME's chat menu is ⋮, beside its window controls.
+        let more_glyph = if gnome {
+            IconName::EllipsisVertical
+        } else {
+            IconName::Ellipsis
+        };
+        for item in header_items(&state) {
+            toolbar = match item {
+                HeaderItem::LiveConnection => {
+                    let pane = cx.entity().downgrade();
+                    toolbar.trailing(
+                        div()
+                            .flex()
+                            .child(
+                                GlassButton::new(
+                                    "live-connection",
+                                    IconName::CloudOff,
+                                    l10n.live_connection_details(),
+                                )
+                                .tint(r.danger)
+                                .tooltip(l10n.live_connection_details_title())
+                                .toggled(self.live_anchor.is_some())
+                                .on_click(Rc::new(move |e, _, cx| {
+                                    let at = e.position();
+                                    let _ = pane.update(cx, |p, cx| p.toggle_live(at, cx));
+                                })),
+                            )
+                            // Heard as it appears: the connection went down.
+                            .child(conduit_components::announce::live_text(
+                                "live-connection-down",
+                                Some(l10n.live_connection_details_message().into()),
+                                conduit_components::announce::Priority::Medium,
+                            )),
+                    )
+                }
+                HeaderItem::Computer => {
                     let offer = self.computer.clone();
                     let stores = self.stores.clone();
-                    toolbar = toolbar.trailing(
-                        IconButton::new("chat-computer", IconName::Monitor, l10n.computer_title())
-                            .size(30., 16.)
-                            .round()
+                    toolbar.trailing(
+                        GlassButton::new("chat-computer", IconName::Monitor, l10n.computer_title())
                             .on_click(Rc::new(move |_, _, cx| {
                                 if let Some(offer) = &offer {
                                     crate::views::terminal::computer::open(
@@ -4640,93 +4646,107 @@ impl Render for ChatPane {
                                     );
                                 }
                             })),
-                    );
+                    )
                 }
-                toolbar = toolbar.trailing(
-                    IconButton::new(
-                        "chat-more",
-                        // GNOME's chat menu is ⋮, beside its window controls.
-                        if gnome {
-                            IconName::EllipsisVertical
-                        } else {
-                            IconName::Ellipsis
-                        },
-                        l10n.more(),
+                HeaderItem::SidePane => {
+                    let open = cx
+                        .try_global::<crate::AppState>()
+                        .is_some_and(|s| s.layout.read(cx).state.side_pane_open);
+                    toolbar.trailing(
+                        GlassButton::new(
+                            "toggle-side-pane",
+                            IconName::PanelRight,
+                            if open {
+                                l10n.desktop_menu_hide_side_pane()
+                            } else {
+                                l10n.desktop_menu_show_side_pane()
+                            },
+                        )
+                        .toggled(open)
+                        .on_click(Rc::new(|_, window, cx| {
+                            window.dispatch_action(Box::new(crate::actions::ToggleSidePane), cx)
+                        })),
                     )
-                    .size(30., 16.)
-                    .round()
-                    .on_click(Rc::new(move |e, window, cx| {
-                        let position = e.position();
-                        let id = chat_id.clone();
-                        show_chat_menu(id, position, window, cx);
-                    })),
-                );
-            }
-            Some(_) => {}
-            // A new chat: the phone's temporary-chat switch in place of
-            // More. The phone's dashed circle reads as nothing at 16 pt on
-            // a Mac; a clock with a dashed rim (Lucide clock-fading) keeps
-            // the dashes and says "for a while".
-            None => {
-                let composer = self.composer.downgrade();
-                toolbar = toolbar.trailing(
-                    IconButton::new(
-                        "temporary-chat",
-                        IconName::ClockFading,
-                        l10n.temporary_chat(),
-                    )
-                    .size(30., 16.)
-                    .round()
-                    .shortcut(keys.temporary_chat.clone())
-                    .active(temporary)
-                    .on_click(Rc::new(move |_, _, cx| {
-                        let _ = composer.update(cx, |c, cx| {
-                            c.temporary = !c.temporary;
-                            cx.emit(ChatComposerEvent::Temporary(c.temporary));
-                            cx.notify();
-                        });
-                    })),
-                );
-            }
+                }
+                HeaderItem::NewChat => toolbar.trailing(
+                    GlassButton::new("new-chat-toolbar", IconName::SquarePen, l10n.new_chat())
+                        .shortcut(keys.new_chat.clone())
+                        .on_click(Rc::new(|_, window, cx| {
+                            window.dispatch_action(Box::new(crate::actions::NewChat), cx)
+                        })),
+                ),
+                // The chat's commands, as the sidebar's context menu has
+                // them.
+                HeaderItem::Pair(PairSecond::More) => {
+                    let id = chat_id.clone().unwrap_or_default();
+                    toolbar.trailing(GlassPair::new(
+                        "chat-pair",
+                        new_chat(),
+                        PairItem::new("chat-more", more_glyph, l10n.more()).on_click(Rc::new(
+                            move |e, window, cx| {
+                                show_chat_menu(id.clone(), e.position(), window, cx);
+                            },
+                        )),
+                    ))
+                }
+                // Save Chat in place of More, as on the phone.
+                HeaderItem::Pair(PairSecond::SaveChat) => {
+                    let pane = cx.entity().downgrade();
+                    toolbar.trailing(GlassPair::new(
+                        "chat-pair",
+                        new_chat(),
+                        PairItem::new("save-chat", IconName::Save, l10n.save_chat())
+                            .disabled(!saveable)
+                            .on_click(Rc::new(move |_, window, cx| {
+                                let _ = pane.update(cx, |p, cx| p.save_temporary(window, cx));
+                            })),
+                    ))
+                }
+                // A new chat's More: the phone's temporary-chat switch, as a
+                // checked item (on: back to a kept chat).
+                HeaderItem::Pair(PairSecond::NewChatMenu) => {
+                    let label = l10n.temporary_chat();
+                    toolbar.trailing(GlassPair::new(
+                        "chat-pair",
+                        new_chat(),
+                        PairItem::new("chat-more", more_glyph, l10n.more()).on_click(Rc::new(
+                            move |e, window, cx| {
+                                let action: Box<dyn gpui_kit::Action> = if temporary {
+                                    Box::new(crate::actions::NewChat)
+                                } else {
+                                    Box::new(crate::actions::NewTemporaryChat)
+                                };
+                                gpui_kit::component::native_menu::NativeMenu::new()
+                                    .menu_with_check(label.clone(), temporary, action)
+                                    .show(e.position(), window, cx);
+                            },
+                        )),
+                    ))
+                }
+            };
         }
-        // The side pane's button, last (the Mac only, for now).
-        if crate::views::side_pane::OFFERED {
-            let open = cx
-                .try_global::<crate::AppState>()
-                .is_some_and(|s| s.layout.read(cx).state.side_pane_open);
-            toolbar = toolbar.trailing(
-                IconButton::new(
-                    "toggle-side-pane",
-                    IconName::PanelRight,
-                    if open {
-                        l10n.desktop_menu_hide_side_pane()
-                    } else {
-                        l10n.desktop_menu_show_side_pane()
-                    },
-                )
-                .size(30., 16.)
-                .round()
-                .active(open)
-                .on_click(Rc::new(|_, window, cx| {
-                    window.dispatch_action(Box::new(crate::actions::ToggleSidePane), cx)
-                })),
-            );
-        }
-        // The picker hangs under the title capsule.
+        // The picker hangs from the title block's leading edge, 7 below it,
+        // and grows from that corner (SPEC "Model Picker").
+        let (picker_x, picker_y) =
+            header::picker_origin(inset, &t.metrics, t.prefs.density);
         let picker = self
             .composer
             .update(cx, |c, cx| c.picker_view(&t, window, cx))
             .map(|p| {
                 div()
                     .absolute()
-                    .top(px(conduit_components::window::TOOLBAR_HEIGHT - 2.))
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .justify_center()
+                    .top(px(picker_y))
+                    .left(px(picker_x))
                     .child(p)
                     .into_any_element()
             });
+        // The transcript runs under the header: its first row starts below
+        // the header's row, and keyboard focus is brought clear of it.
+        let header_height = header::height_for(&t.metrics);
+        if let Some(chat) = &self.chat {
+            chat.transcript
+                .update(cx, |tr, cx| tr.set_top_inset(header_height - 4., cx));
+        }
         let docked = self.docked(window, cx);
         let column = crate::views::chat::column_width(cx);
         let toasts = crate::views::toasts::toast_dock(&self.stores.toasts, window, cx)
@@ -4871,12 +4891,102 @@ impl Render for ChatPane {
             .size_full()
             .flex()
             .flex_col()
-            .child(toolbar)
-            .children(find_bar)
             .child(body)
+            // Over the transcript (drawn after it, so it takes its own
+            // clicks and paints over what scrolls under it), but first in
+            // Tab order after the sidebar: the header, then the find bar
+            // under it (see `MainWindowFrame`'s tab groups).
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .tab_group()
+                    .tab_index(HEADER_TAB_GROUP)
+                    .child(toolbar)
+                    .children(find_bar.map(|bar| {
+                        div()
+                            .absolute()
+                            .top(px(header_height))
+                            .left_0()
+                            .right_0()
+                            .bg(r.content)
+                            .child(bar)
+                    })),
+            )
             .children(picker)
             .children(live_popover)
     }
+}
+
+/// The chat pane's header (and its find bar) in Tab order: after the
+/// sidebar's group, before the transcript and composer.
+const HEADER_TAB_GROUP: isize = conduit_components::views::shell::SIDEBAR_TAB_GROUP + 1;
+
+/// What the chat header's trailing edge shows, given its chat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct HeaderState {
+    /// A chat is open (not a new chat).
+    chat_open: bool,
+    /// The open chat is temporary (as opened, or as the server says).
+    temporary: bool,
+    /// Another user's chat: no menu to offer.
+    read_only: bool,
+    /// Live Updates is down long enough to say so.
+    live_down: bool,
+    /// The chat's terminal offers its Computer.
+    computer: bool,
+    /// The side pane can be shown (the Mac).
+    side_pane: bool,
+}
+
+/// The second button of the header's glass pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PairSecond {
+    /// The chat's menu.
+    More,
+    /// A temporary chat's Save Chat, in More's place (as on the phone).
+    SaveChat,
+    /// A new chat's More: Temporary Chat.
+    NewChatMenu,
+}
+
+/// One control at the header's trailing edge, leading to trailing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HeaderItem {
+    LiveConnection,
+    Computer,
+    SidePane,
+    /// New Chat alone (another user's chat: no menu).
+    NewChat,
+    /// The glass pair: New Chat and the second button.
+    Pair(PairSecond),
+}
+
+/// The header's trailing controls for `s` (`v3-chat-light`): the
+/// situational buttons, then the glass pair 14 from the edge.
+fn header_items(s: &HeaderState) -> Vec<HeaderItem> {
+    let mut items = vec![];
+    if s.live_down {
+        items.push(HeaderItem::LiveConnection);
+    }
+    if s.chat_open && !s.read_only && s.computer {
+        items.push(HeaderItem::Computer);
+    }
+    if s.side_pane {
+        items.push(HeaderItem::SidePane);
+    }
+    items.push(if !s.chat_open {
+        HeaderItem::Pair(PairSecond::NewChatMenu)
+    } else if s.temporary {
+        HeaderItem::Pair(PairSecond::SaveChat)
+    } else if s.read_only {
+        HeaderItem::NewChat
+    } else {
+        HeaderItem::Pair(PairSecond::More)
+    });
+    items
 }
 
 impl ChatPane {

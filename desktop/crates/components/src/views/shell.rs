@@ -19,6 +19,11 @@ use crate::window::{TOOLBAR_HEIGHT, leading_room, trailing_room};
 /// Width of the chat column's text.
 pub const CHAT_COLUMN: f32 = 720.;
 
+/// The sidebar's place in Tab order: first. The content's own header can
+/// then float over the content (drawn after it, for its clicks and paint)
+/// and still come before it in Tab order, in a group after this one.
+pub const SIDEBAR_TAB_GROUP: isize = -2;
+
 /// The window frame: an optional sidebar beside a content column. Overlays
 /// (palette, menus, toasts) are drawn above both.
 #[derive(IntoElement)]
@@ -107,7 +112,14 @@ impl RenderOnce for MainWindowFrame {
             .font_family(ui_font())
             .text_size(px(t.metrics.body))
             .text_color(r.text)
-            .children(sidebar)
+            .children(sidebar.map(|sidebar| {
+                div()
+                    .flex_none()
+                    .h_full()
+                    .tab_group()
+                    .tab_index(SIDEBAR_TAB_GROUP)
+                    .child(sidebar)
+            }))
             .child(
                 div()
                     .id("content")

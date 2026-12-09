@@ -189,6 +189,9 @@ pub struct Transcript {
     /// surface is translucent and the window masks GPUI's layer instead
     /// (Quick Ask).
     painted_fades: bool,
+    /// The room above the first row ([`TOP_INSET`] by default; under the
+    /// main window's floating header, its height and a little more).
+    top_inset: f32,
     /// Find in Chat, while its bar is open.
     find: Option<find::Finder>,
     /// A row's Usage or Versions popover, and the one fading out.
@@ -326,8 +329,8 @@ const ANSWER_ACTIONS: f32 = super::rows::rhythm::ACTIONS_GAP + super::rows::rhyt
 /// start, its row begins `TOP_INSET` down and its text ends an action row
 /// above the row's end: it does when that last line ends inside the view,
 /// under the bottom fade at worst, the actions and suggestions below.
-fn shows_from_start(answer: Pixels, viewport: Pixels) -> bool {
-    f32::from(answer) - ANSWER_ACTIONS + TOP_INSET <= f32::from(viewport)
+fn shows_from_start(answer: Pixels, viewport: Pixels, top_inset: f32) -> bool {
+    f32::from(answer) - ANSWER_ACTIONS + top_inset <= f32::from(viewport)
 }
 
 impl Transcript {
@@ -434,6 +437,7 @@ impl Transcript {
             focus: cx.focus_handle(),
             last_focus: None,
             painted_fades: true,
+            top_inset: TOP_INSET,
             find: None,
             row_popover: None,
             leaving_row_popover: None,
@@ -540,6 +544,16 @@ impl Transcript {
 
     /// The fade at each edge, in points.
     pub const EDGE_FADE: f32 = TOP_FADE;
+
+    /// Leaves `inset` points above the first row: the room a header
+    /// floating over the list takes. The list runs under it; a row that
+    /// takes keyboard focus is brought clear of it.
+    pub fn set_top_inset(&mut self, inset: f32, cx: &mut Context<Self>) {
+        if self.top_inset != inset {
+            self.top_inset = inset;
+            cx.notify();
+        }
+    }
 
     pub fn list_state(&self) -> &ListState {
         &self.list
@@ -726,7 +740,7 @@ impl Transcript {
                 self.answer_pin = None;
                 return;
             }
-            let at = if shows_from_start(answer, viewport) {
+            let at = if shows_from_start(answer, viewport, self.top_inset) {
                 PinAt::Start
             } else {
                 PinAt::End
@@ -782,7 +796,7 @@ impl Transcript {
             return;
         }
         match answer {
-            Some(answer) if at == PinAt::Start && !shows_from_start(answer, viewport) => {
+            Some(answer) if at == PinAt::Start && !shows_from_start(answer, viewport, self.top_inset) => {
                 self.release_pin(now, window, cx);
                 if !cx.reduce_motion() {
                     return;
@@ -910,13 +924,13 @@ impl Transcript {
             &self.newest,
             NewestAnswer::Done { key, suggestions: true } if *key == pin.key
         );
-        let room = viewport - px(TOP_INSET + BOTTOM_INSET);
+        let room = viewport - px(self.top_inset + BOTTOM_INSET);
         let crowds = if suggestions > px(0.) {
             suggestions > room / 2.
         } else {
             coming
         };
-        crowds.then(|| (answer + px(TOP_INSET + BOTTOM_INSET) - viewport).max(px(0.)))
+        crowds.then(|| (answer + px(self.top_inset + BOTTOM_INSET) - viewport).max(px(0.)))
     }
 
     /// Where the eased follow stops short of the list's end: the scroll
@@ -1025,7 +1039,8 @@ impl Transcript {
         // below them (the end stays clear of the fade over the composer),
         // the viewport.
         let mut end =
-            (f32::from(self.list.max_offset_for_scrollbar().y) + TOP_INSET + BOTTOM_INSET).max(0.);
+            (f32::from(self.list.max_offset_for_scrollbar().y) + self.top_inset + BOTTOM_INSET)
+                .max(0.);
         // A pinned tall answer's own end, when that comes first.
         let stop = self.chase_stop(cx).filter(|(at, ..)| *at < end);
         if let Some((at, ..)) = stop {
@@ -1950,12 +1965,13 @@ impl Render for Transcript {
                     cx.processor(|this, ix, _, cx| this.render_row(ix, cx)),
                 )
                 .size_full()
-                .pt(px(TOP_INSET))
+                .pt(px(self.top_inset))
                 .pb(px(BOTTOM_INSET)),
             )
-            // Earlier messages slide under the toolbar through a fade.
+            // Earlier messages slide under the toolbar through a fade (a
+            // floating header draws its own, taller one).
             .when(self.painted_fades, |d| {
-                d.child(
+                d.when(self.top_inset <= TOP_INSET, |d| d.child(
                     div()
                         .absolute()
                         .top_0()
@@ -1970,7 +1986,7 @@ impl Render for Transcript {
                                 1.,
                             ),
                         )),
-                )
+                ))
                 // ...and later ones under the composer the same way, so the
                 // column's two edges match.
                 .child(
