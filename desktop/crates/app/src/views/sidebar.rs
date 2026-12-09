@@ -1207,11 +1207,20 @@ impl SidebarView {
             .into_iter()
             .map(|c| ChatsMenuItem::Shown(c, c == shown))
             .collect();
-        items.push(ChatsMenuItem::Separator);
-        if self.stores.chat_list.read(cx).offers_mark_all_read() {
+        // Mark All as Read wherever the account keeps read state (on-device
+        // chats too); Select Chats… only where chats can be chosen
+        // together, as each chat's menu has it.
+        let mark = self.stores.chat_list.read(cx).offers_mark_all_read();
+        let select = self.bulk_supported(cx);
+        if mark || select {
+            items.push(ChatsMenuItem::Separator);
+        }
+        if mark {
             items.push(ChatsMenuItem::MarkAllRead);
         }
-        items.push(ChatsMenuItem::SelectChats);
+        if select {
+            items.push(ChatsMenuItem::SelectChats);
+        }
         items
     }
 
@@ -1252,6 +1261,9 @@ impl SidebarView {
     /// does, the open chat chosen when it has a row; with none open, the
     /// checkboxes with nothing chosen.
     pub fn select_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.bulk_supported(cx) {
+            return;
+        }
         // Another person's chat (a shared folder's) is never chosen: the
         // checkboxes, with nothing chosen, as with no chat open.
         let open = self
@@ -7496,6 +7508,7 @@ mod selection_tests {
         use serde_json::json;
         let daemon = FakeDaemon::new();
         let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        choose_together(&stores, true, vcx);
         let now = Local::now().timestamp_millis();
         let listed = |archived: bool, unread: bool| -> conduit_protocol::ChatList {
             let mut chats = vec![json!({"id": "c0", "title": "Chat 0", "updatedAtMs": now,
@@ -8035,6 +8048,74 @@ mod selection_tests {
         .unwrap()
     }
 
+    /// Whether the account's chats can be chosen together (an account's
+    /// capability; Direct connections alone have none).
+    fn choose_together(stores: &Stores, on: bool, vcx: &mut VisualTestContext) {
+        stores.session.update(vcx, |s, cx| {
+            let mut caps = s.capabilities();
+            caps.bulk_selection = on;
+            s.system_capabilities = Some(caps);
+            cx.notify();
+        });
+    }
+
+    /// Select Chats… is offered only where chats can be chosen together:
+    /// with Direct connections alone (no bulk selection) the heading's menu
+    /// leaves it out, and its separator with nothing after it, and Select
+    /// Chats… does nothing; with an account it is there (CodeRabbit
+    /// 4859338111). Mark All as Read stays for on-device chats, which keep
+    /// their read state here.
+    #[gpui_kit::test]
+    fn select_chats_is_offered_only_where_chats_can_be_chosen_together(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        use serde_json::json;
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        let now = Local::now().timestamp_millis();
+        let listed = |unread: bool| -> conduit_protocol::ChatList {
+            serde_json::from_value(json!({
+                "chats": [{"id": "c0", "title": "Chat 0", "updatedAtMs": now, "unread": unread}],
+                "markAllRead": true,
+            }))
+            .unwrap()
+        };
+        let items =
+            |vcx: &mut VisualTestContext| view.read_with(vcx, |s, cx| s.chats_menu_items(cx));
+        let shown: Vec<ChatsMenuItem> = ChatsShown::ALL
+            .into_iter()
+            .map(|c| ChatsMenuItem::Shown(c, c == ChatsShown::Active))
+            .collect();
+
+        choose_together(&stores, false, vcx);
+        daemon.returns::<methods::ChatsList>(listed(true));
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            items(vcx),
+            [
+                shown.clone(),
+                vec![ChatsMenuItem::Separator, ChatsMenuItem::MarkAllRead]
+            ]
+            .concat()
+        );
+        view.update_in(vcx, |s, window, cx| s.select_chats(window, cx));
+        view.read_with(vcx, |s, _| assert_eq!(s.selecting, None));
+        daemon.returns::<methods::ChatsList>(listed(false));
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        assert_eq!(items(vcx), shown, "nothing after the choices: no separator");
+
+        choose_together(&stores, true, vcx);
+        assert_eq!(
+            items(vcx),
+            [
+                shown,
+                vec![ChatsMenuItem::Separator, ChatsMenuItem::SelectChats]
+            ]
+            .concat()
+        );
+    }
+
     /// Mark All as Read in the Chats heading's menu, after the filter and
     /// before Select Chats…, while the account can and a chat is unread;
     /// pressed, it asks once and takes the switcher's dot with it.
@@ -8044,6 +8125,7 @@ mod selection_tests {
         use serde_json::json;
         let daemon = FakeDaemon::new();
         let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        choose_together(&stores, true, vcx);
         let now = Local::now().timestamp_millis();
         let listed = |unread: bool| -> conduit_protocol::ChatList {
             serde_json::from_value(json!({
@@ -8087,6 +8169,7 @@ mod selection_tests {
         use conduit_protocol::methods;
         let daemon = FakeDaemon::new();
         let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        choose_together(&stores, true, vcx);
         daemon.returns::<methods::ChatsList>(filter_list(false));
         stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
         vcx.run_until_parked();
