@@ -11,9 +11,8 @@ use conduit_components::window::{TOOLBAR_HEIGHT, drag_region};
 use conduit_protocol::ArtifactKindDto;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, CursorStyle, Entity, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Role, SharedString, Subscription, Task, WeakEntity, Window,
-    canvas, div, px,
+    AnyElement, App, ClipboardItem, Context, Entity, Role, SharedString, Subscription, Task,
+    WeakEntity, Window, div, px,
 };
 
 use super::artifacts::{Block, Selection, Showing};
@@ -632,54 +631,46 @@ impl SidePane {
                 .child(SharedString::from(l10n.desktop_preview_save_failed()))
         });
 
-        // The leading edge: drag to resize. While it is held, the window
-        // follows the mouse (the page is down, so moves reach GPUI).
-        let edge = div()
-            .id("side-pane-edge")
-            .role(Role::Splitter)
-            .aria_label(SharedString::from(l10n.desktop_resize_side_pane()))
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .left(px(-3.))
-            .w(px(6.))
-            .cursor(CursorStyle::ResizeLeftRight)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                    this.resizing = true;
-                    cx.notify();
-                }),
-            );
-        let tracker = self.resizing.then(|| {
+        // The leading edge: drag to resize, double-click for the default
+        // width, keys with Full Keyboard Access. While it is held the page
+        // is down, so the moves reach GPUI.
+        let edge = {
+            use conduit_components::views::split_edge::{Sizes, SplitEdge};
+            let content = crate::views::main_window::ContentWidth::of(window, cx);
+            let sidebar = crate::views::main_window::SidebarWidth::of(cx)
+                * crate::views::main_window::SidebarReveal::of(
+                    self.layout.read(cx).state.sidebar_visible,
+                    cx,
+                );
+            let max = content - sidebar - super::CHAT_MIN_WIDTH;
+            let (resize, reset) = (self.layout.clone(), self.layout.clone());
             let pane = cx.entity().downgrade();
-            let layout = self.layout.clone();
-            canvas(
-                |_, _, _| {},
-                move |_, _, window, _| {
-                    let (pane, layout) = (pane.clone(), layout.clone());
-                    window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                        if !phase.bubble() {
-                            return;
-                        }
-                        let right = f32::from(window.viewport_size().width);
-                        let width = right - f32::from(e.position.x);
-                        layout.update(cx, |l, cx| l.set_side_pane_width(width, cx));
-                    });
-                    window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
-                        if phase.bubble() {
-                            pane.update(cx, |p, cx| {
-                                p.resizing = false;
-                                cx.notify();
-                            })
-                            .ok();
-                        }
-                    });
-                },
+            div().absolute().top_0().bottom_0().left(px(-3.)).child(
+                SplitEdge::new(
+                    "side-pane-edge",
+                    l10n.desktop_resize_side_pane(),
+                    Sizes::After,
+                    width,
+                    (crate::prefs::SIDE_PANE_MIN_WIDTH, max),
+                    crate::prefs::SIDEBAR_WIDTH_STEP,
+                    Rc::new(move |w, _, cx| {
+                        resize.update(cx, |l, cx| l.set_side_pane_width(w, cx))
+                    }),
+                    Rc::new(move |_, cx| {
+                        reset.update(cx, |l, cx| {
+                            l.set_side_pane_width(crate::prefs::SIDE_PANE_WIDTH, cx)
+                        })
+                    }),
+                )
+                .on_hold(Rc::new(move |held, _, cx| {
+                    pane.update(cx, |p, cx| {
+                        p.resizing = held;
+                        cx.notify();
+                    })
+                    .ok();
+                })),
             )
-            .absolute()
-            .size_0()
-        });
+        };
 
         div()
             .id("side-pane")
@@ -702,7 +693,6 @@ impl SidePane {
             .children(save_failed)
             .child(div().flex_1().min_h_0().child(body))
             .child(edge)
-            .children(tracker)
             .into_any_element()
     }
 }
