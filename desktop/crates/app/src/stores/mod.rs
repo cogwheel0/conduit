@@ -332,6 +332,19 @@ impl Stores {
         }
     }
 
+    /// The sidebar footer's Sync Now: one read of every list the sidebar
+    /// shows, each setup's (the chats and the sync's state; the shown
+    /// areas' lists, Hermes's and Hidden Chats among them; Hermes's bots and
+    /// rooms), whether its last read failed or not. No retry follows.
+    pub fn sync_now(&self, cx: &mut App) {
+        self.chat_list.update(cx, |c, cx| {
+            c.refresh(cx);
+            c.refresh_sync(cx);
+        });
+        self.areas.update(cx, |a, cx| a.refresh_all(cx));
+        self.hermes_rooms.update(cx, |h, cx| h.refresh(cx));
+    }
+
     /// The network came back, or the machine woke: every list whose last
     /// read failed is read once more, and nothing else. Each store decides
     /// what of its own failed (and is not being read already); a store

@@ -1305,6 +1305,7 @@
   "desktopDirectKeyRequired": "Gib einen API-Schlüssel ein oder wähle „Keine Authentifizierung“.",
   "desktopDirectHeaderNameRequired": "Gib diesem Header einen Namen oder entferne ihn.",
   "desktopDirectOllamaUrlHelp": "Ollama auf diesem Mac ist unter http://localhost:11434 erreichbar. Für Ollama Cloud verwende https://ollama.com mit einem API-Schlüssel.",
+  "desktopDirectOllamaUrlHelpPc": "Ollama auf diesem Computer ist unter http://localhost:11434 erreichbar. Für Ollama Cloud verwende https://ollama.com mit einem API-Schlüssel.",
   "desktopDirectSecretsStayBehind": "Das ist ein anderer Server: Der gespeicherte Schlüssel und die Header bleiben beim alten. Gib sie erneut ein, um sie hier zu verwenden.",
   "desktopDirectAuthentication": "Authentifizierung",
   "desktopCompletionApi": "Vervollständigungs-API",

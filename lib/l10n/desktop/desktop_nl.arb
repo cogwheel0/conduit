@@ -1305,6 +1305,7 @@
   "desktopDirectKeyRequired": "Voer een API-sleutel in of kies ‘Geen authenticatie’.",
   "desktopDirectHeaderNameRequired": "Geef deze header een naam of verwijder hem.",
   "desktopDirectOllamaUrlHelp": "Ollama op deze Mac luistert op http://localhost:11434. Gebruik voor Ollama Cloud https://ollama.com met een API-sleutel.",
+  "desktopDirectOllamaUrlHelpPc": "Ollama op deze computer luistert op http://localhost:11434. Gebruik voor Ollama Cloud https://ollama.com met een API-sleutel.",
   "desktopDirectSecretsStayBehind": "Dit is een andere server: de bewaarde sleutel en headers blijven bij de oude. Voer ze opnieuw in om ze hier te gebruiken.",
   "desktopDirectAuthentication": "Authenticatie",
   "desktopCompletionApi": "Aanvullings-API",

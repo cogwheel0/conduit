@@ -1305,6 +1305,7 @@
   "desktopDirectKeyRequired": "Saisissez une clé API ou choisissez « Sans authentification ».",
   "desktopDirectHeaderNameRequired": "Donnez un nom à cet en-tête ou supprimez-le.",
   "desktopDirectOllamaUrlHelp": "Sur ce Mac, Ollama écoute à l’adresse http://localhost:11434. Pour Ollama Cloud, utilisez https://ollama.com avec une clé API.",
+  "desktopDirectOllamaUrlHelpPc": "Sur cet ordinateur, Ollama écoute à l’adresse http://localhost:11434. Pour Ollama Cloud, utilisez https://ollama.com avec une clé API.",
   "desktopDirectSecretsStayBehind": "Il s’agit d’un autre serveur : la clé et les en-têtes enregistrés restent associés à l’ancien. Saisissez-les à nouveau pour les utiliser ici.",
   "desktopDirectAuthentication": "Authentification",
   "desktopCompletionApi": "API de complétion",
