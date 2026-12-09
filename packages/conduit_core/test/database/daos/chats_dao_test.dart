@@ -1229,6 +1229,26 @@ void main() {
       check((await db.chatsDao.getChat('earlier'))!.lastReadAt).equals(500);
     });
 
+    test('two overlapping Mark All as Read commands read through the later '
+        "one's date when the earlier one settles first", () async {
+      Future<void> stored(int updatedAt) => db.chatsDao.upsertEnvelopeStub(
+        id: 'news',
+        title: 'news',
+        createdAt: 1,
+        updatedAt: updatedAt,
+        lastReadAt: 100,
+      );
+      await stored(500);
+      final first = await db.chatsDao.allReadBoundary(ownerId: 'me');
+      await stored(600);
+      final second = await db.chatsDao.allReadBoundary(ownerId: 'me');
+
+      await db.chatsDao.markAllRead(first);
+      await db.chatsDao.markAllRead(second);
+
+      check((await db.chatsDao.getChat('news'))!.lastReadAt).equals(600);
+    });
+
     test('serverChatLastReadAts skips local and tombstoned chats', () async {
       for (final id in ['server-chat', 'local:draft', 'gone']) {
         await db.chatsDao.upsertEnvelopeStub(

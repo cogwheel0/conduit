@@ -408,8 +408,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
 
   /// [_readStateClock] when chat [chatId]'s read state was last asked to
   /// change here (a read, a Mark as Unread pressed), not when an unread
-  /// mark's request settled: Mark All as Read leaves only the chats changed
-  /// by something pressed after its boundary.
+  /// mark's request or a Mark All as Read settled: Mark All as Read leaves
+  /// only the chats changed by something pressed after its boundary.
   final _readStatePressedAt = <String, int>{};
 
   int _readStatesStored = 0;
@@ -3736,7 +3736,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
             (_readStatePressedAt[id] ?? 0) > boundary.began) {
           continue;
         }
-        _touchReadState(id);
+        // Not a press: a later bulk read pressed before this settled still
+        // reads through its own date.
+        _touchReadState(id, pressed: false);
         // `IS` compares NULL as a value: the hold as it was seen.
         const same = 'held_unread = ?3 AND held_text_at IS ?4';
         await customUpdate(
