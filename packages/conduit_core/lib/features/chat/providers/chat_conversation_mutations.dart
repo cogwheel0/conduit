@@ -915,7 +915,7 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
     try {
       shown = conversations.showConversationUnread(conversationId);
       conversations.refreshFolderConversations();
-      await _inReadStateOrder(api, () => api.markConversationUnread(rawId));
+      await _inReadStateOrder(db, () => api.markConversationUnread(rawId));
       refused = false;
     } catch (e) {
       DebugLogger.log(
@@ -951,16 +951,21 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
 }
 
 /// Each account's read-state writes to its server (Mark All as Read, Mark
-/// as Unread), by its client: each runs once the one before it has settled,
-/// whatever its outcome, so the server takes them in the order they were
-/// pressed (an unread mark sent after a bulk read can't land first and be
-/// read over).
+/// as Unread): each runs once the one before it has settled, whatever its
+/// outcome, so the server takes them in the order they were pressed (an
+/// unread mark sent after a bulk read can't land first and be read over).
+/// Kept by the account's database, which stays the same while the account
+/// is signed in; its client does not (a renewed token or a changed header
+/// builds another).
 final _readStateWrites = Expando<Future<void>>('readStateWrites');
 
-Future<T> _inReadStateOrder<T>(ApiService api, Future<T> Function() write) {
-  final before = _readStateWrites[api] ?? Future<void>.value();
+Future<T> _inReadStateOrder<T>(
+  AppDatabase account,
+  Future<T> Function() write,
+) {
+  final before = _readStateWrites[account] ?? Future<void>.value();
   final run = before.then((_) => write());
-  _readStateWrites[api] = run.then<void>((_) {}, onError: (_) {});
+  _readStateWrites[account] = run.then<void>((_) {}, onError: (_) {});
   return run;
 }
 
@@ -1014,7 +1019,7 @@ Future<void> markAllConversationsRead(dynamic ref) async {
   ).tryAcquireLease(db);
   try {
     final boundary = await db.chatsDao.allReadBoundary(ownerId: ownerId);
-    await _inReadStateOrder(api, api.markAllConversationsRead);
+    await _inReadStateOrder(db, api.markAllConversationsRead);
     await db.chatsDao.markAllRead(boundary);
   } finally {
     await lease?.release();

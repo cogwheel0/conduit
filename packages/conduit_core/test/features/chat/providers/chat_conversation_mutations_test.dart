@@ -2025,6 +2025,41 @@ void main() {
       expect(api.serverWrites, ['mark all', 'unread dated']);
     });
 
+    test("the account's client replaced while it is out: a Mark as Unread "
+        'sent on the new one still reaches the server after it', () async {
+      final before = _MutationApi()..markAllGate = Completer<void>();
+      final after = _MutationApi();
+      // The same account (one database), its client rebuilt between the
+      // two presses, as a renewed token rebuilds it.
+      final first = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(before),
+        extraOverrides: [signedIn],
+      );
+      final second = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(after),
+        extraOverrides: [signedIn],
+      );
+      await seedServer('dated', title: 'Dated', updatedAt: 100);
+      await second.read(conversationsProvider.future);
+      await waitUntil(() => listed(second).any((c) => c.id == 'dated'));
+
+      final all = markAllConversationsRead(first);
+      await waitUntil(() => before.markAllReadCalls == 1);
+      final unread = markConversationUnread(
+        second,
+        _openWebUiScoped('dated'),
+      );
+      await pumpEventQueue();
+      expect(after.serverWrites, isEmpty, reason: 'behind the bulk read');
+
+      before.markAllGate!.complete();
+      await all;
+      await unread;
+      expect(after.serverWrites, ['unread dated']);
+    });
+
     test('a refused one marks nothing here', () async {
       final api = _MutationApi()..failure = StateError('refused');
       final container = containerWith(
