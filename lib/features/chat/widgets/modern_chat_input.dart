@@ -1076,8 +1076,19 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     return true;
   }
 
+  /// Runs [press] after the frame that shows this composer again: until
+  /// then it is under the native page's cover, unfocusable.
+  void _afterUncovered(void Function() press) {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => press())
+      ..scheduleFrame();
+  }
+
   /// The plus, pressed for the native page once Flutter's page shows.
-  void _openAttachmentsForNativePage() {
+  void _openAttachmentsForNativePage() =>
+      _afterUncovered(_openAttachmentsNow);
+
+  void _openAttachmentsNow() {
     if (!mounted || _isDeactivated || !widget.enabled) return;
     final l10n = AppLocalizations.of(context);
     if (l10n == null) return;
@@ -1094,10 +1105,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   }
 
   /// The microphone, pressed for the native page once Flutter's page shows.
-  void _startDictationForNativePage() {
+  void _startDictationForNativePage() => _afterUncovered(() {
     if (!mounted || _isDeactivated || _isRecording) return;
     unawaited(_startVoice());
-  }
+  });
 
   /// Whether this composer sends to a Hermes Desktop Gateway.
   bool get _isDesktopHermesComposer =>

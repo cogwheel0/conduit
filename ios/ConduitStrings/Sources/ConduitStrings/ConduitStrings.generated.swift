@@ -130,8 +130,8 @@ extension ConduitStrings {
         "nativeChatPageDiagram": .text("Diagram"),
         "nativeChatPageChangedFiles": .text("Změněné soubory"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld zdroj", .few: "%1$ld zdroje", .many: "%1$ld zdroje", .other: "%1$ld zdrojů"])]),
-        "nativeChatPageNewChatBody": .text("Chcete-li napsat zprávu, otevřete běžnou stránku chatu."),
         "nativeChatPageLoadFailed": .text("Tento chat se nepodařilo načíst."),
+        "nativeChatPageNotSent": .text("Neodesláno"),
         "nativeChatPageOpensStandardPage": .text("Otevře běžnou stránku chatu."),
         "done": .text("Hotovo"),
         "markdownDetailsGroupUnnamedTool": .text("nástroj"),
@@ -174,6 +174,15 @@ extension ConduitStrings {
         "file": .text("Soubor"),
         "unableToLoadImage": .text("Obrázek nelze načíst"),
         "you": .text("Vy"),
+        "messageHintText": .text("Zeptat se Conduitu"),
+        "send": .text("Odeslat"),
+        "stopGenerating": .text("Zastavit generování"),
+        "attachments": .text("Přílohy"),
+        "dictation": .text("Diktování"),
+        "regenerate": .text("Znovu vygenerovat"),
+        "noModelsAvailable": .text("Nejsou dostupné žádné modely"),
+        "chatDataControlsResponseRunning": .text("Odpověď se ještě generuje. Zastavte ji a zkuste to znovu."),
+        "finishDirectSetup": .text("Začít chatovat"),
       ])
     case "de":
       return (.oneOther, [
@@ -294,8 +303,8 @@ extension ConduitStrings {
         "nativeChatPageDiagram": .text("Diagramm"),
         "nativeChatPageChangedFiles": .text("Geänderte Dateien"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld Quelle", .other: "%1$ld Quellen"])]),
-        "nativeChatPageNewChatBody": .text("Öffne die normale Chatseite, um eine Nachricht zu schreiben."),
         "nativeChatPageLoadFailed": .text("Dieser Chat konnte nicht geladen werden."),
+        "nativeChatPageNotSent": .text("Nicht gesendet"),
         "nativeChatPageOpensStandardPage": .text("Öffnet die normale Chatseite."),
         "done": .text("Fertig"),
         "markdownDetailsGroupUnnamedTool": .text("Tool"),
@@ -338,6 +347,15 @@ extension ConduitStrings {
         "file": .text("Datei"),
         "unableToLoadImage": .text("Bild kann nicht geladen werden"),
         "you": .text("Du"),
+        "messageHintText": .text("Frag Conduit"),
+        "send": .text("Senden"),
+        "stopGenerating": .text("Generierung stoppen"),
+        "attachments": .text("Anhänge"),
+        "dictation": .text("Diktat"),
+        "regenerate": .text("Neu generieren"),
+        "noModelsAvailable": .text("Keine Modelle verfügbar"),
+        "chatDataControlsResponseRunning": .text("Eine Antwort läuft noch. Stoppe sie und versuche es dann erneut."),
+        "finishDirectSetup": .text("Chat starten"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -458,8 +476,8 @@ extension ConduitStrings {
         "nativeChatPageDiagram": .text("Diagrama"),
         "nativeChatPageChangedFiles": .text("Archivos modificados"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld fuente", .other: "%1$ld fuentes"])]),
-        "nativeChatPageNewChatBody": .text("Para escribir un mensaje, abre la página de chat estándar."),
         "nativeChatPageLoadFailed": .text("No se pudo cargar este chat."),
+        "nativeChatPageNotSent": .text("No enviado"),
         "nativeChatPageOpensStandardPage": .text("Abre la página de chat estándar."),
         "done": .text("Listo"),
         "markdownDetailsGroupUnnamedTool": .text("herramienta"),
@@ -502,6 +520,15 @@ extension ConduitStrings {
         "file": .text("Archivo"),
         "unableToLoadImage": .text("No se puede cargar la imagen"),
         "you": .text("Tú"),
+        "messageHintText": .text("Pregunta a Conduit"),
+        "send": .text("Enviar"),
+        "stopGenerating": .text("Detener generación"),
+        "attachments": .text("Adjuntos"),
+        "dictation": .text("Dictado"),
+        "regenerate": .text("Regenerar"),
+        "noModelsAvailable": .text("No hay modelos disponibles"),
+        "chatDataControlsResponseRunning": .text("Una respuesta sigue en curso. Detenla e inténtalo de nuevo."),
+        "finishDirectSetup": .text("Empezar a chatear"),
       ])
     case "fr":
       return (.french, [
@@ -622,8 +649,8 @@ extension ConduitStrings {
         "nativeChatPageDiagram": .text("Diagramme"),
         "nativeChatPageChangedFiles": .text("Fichiers modifiés"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld source", .other: "%1$ld sources"])]),
-        "nativeChatPageNewChatBody": .text("Pour écrire un message, ouvrez la page de discussion standard."),
         "nativeChatPageLoadFailed": .text("Impossible de charger cette discussion."),
+        "nativeChatPageNotSent": .text("Non envoyé"),
         "nativeChatPageOpensStandardPage": .text("Ouvre la page de discussion standard."),
         "done": .text("Terminé"),
         "markdownDetailsGroupUnnamedTool": .text("outil"),
@@ -666,6 +693,15 @@ extension ConduitStrings {
         "file": .text("Fichier"),
         "unableToLoadImage": .text("Impossible de charger l'image"),
         "you": .text("Vous"),
+        "messageHintText": .text("Demander à Conduit"),
+        "send": .text("Envoyer"),
+        "stopGenerating": .text("Arrêter la génération"),
+        "attachments": .text("Pièces jointes"),
+        "dictation": .text("Dictée"),
+        "regenerate": .text("Régénérer"),
+        "noModelsAvailable": .text("Aucun modèle disponible"),
+        "chatDataControlsResponseRunning": .text("Une réponse est encore en cours. Arrêtez-la, puis réessayez."),
+        "finishDirectSetup": .text("Commencer à discuter"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -786,8 +822,8 @@ extension ConduitStrings {
         "nativeChatPageDiagram": .text("Diagramma"),
         "nativeChatPageChangedFiles": .text("File modificati"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld fonte", .other: "%1$ld fonti"])]),
-        "nativeChatPageNewChatBody": .text("Per scrivere un messaggio, apri la pagina chat standard."),
         "nativeChatPageLoadFailed": .text("Impossibile caricare questa chat."),
+        "nativeChatPageNotSent": .text("Non inviato"),
         "nativeChatPageOpensStandardPage": .text("Apre la pagina chat standard."),
         "done": .text("Fatto"),
         "markdownDetailsGroupUnnamedTool": .text("strumento"),
@@ -830,6 +866,15 @@ extension ConduitStrings {
         "file": .text("File"),
         "unableToLoadImage": .text("Impossibile caricare l'immagine"),
         "you": .text("Tu"),
+        "messageHintText": .text("Chiedi a Conduit"),
+        "send": .text("Invia"),
+        "stopGenerating": .text("Interrompi generazione"),
+        "attachments": .text("Allegati"),
+        "dictation": .text("Dettatura"),
+        "regenerate": .text("Rigenera"),
+        "noModelsAvailable": .text("Nessun modello disponibile"),
+        "chatDataControlsResponseRunning": .text("Una risposta è ancora in corso. Interrompila, poi riprova."),
+        "finishDirectSetup": .text("Inizia a chattare"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -950,8 +995,8 @@ extension ConduitStrings {
         "nativeChatPageDiagram": .text("図"),
         "nativeChatPageChangedFiles": .text("変更されたファイル"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 件のソース"])]),
-        "nativeChatPageNewChatBody": .text("メッセージを書くには、通常のチャットページを開いてください。"),
         "nativeChatPageLoadFailed": .text("このチャットを読み込めませんでした。"),
+        "nativeChatPageNotSent": .text("未送信"),
         "nativeChatPageOpensStandardPage": .text("通常のチャットページを開きます。"),
         "done": .text("完了"),
         "markdownDetailsGroupUnnamedTool": .text("ツール"),
@@ -994,6 +1039,15 @@ extension ConduitStrings {
         "file": .text("ファイル"),
         "unableToLoadImage": .text("画像を読み込めません"),
         "you": .text("あなた"),
+        "messageHintText": .text("Conduit に質問"),
+        "send": .text("送信"),
+        "stopGenerating": .text("生成を停止"),
+        "attachments": .text("添付ファイル"),
+        "dictation": .text("音声入力"),
+        "regenerate": .text("再生成"),
+        "noModelsAvailable": .text("利用可能なモデルがありません"),
+        "chatDataControlsResponseRunning": .text("返信がまだ実行中です。停止してから、もう一度お試しください。"),
+        "finishDirectSetup": .text("チャットを始める"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -1114,8 +1168,8 @@ extension ConduitStrings {
         "nativeChatPageDiagram": .text("다이어그램"),
         "nativeChatPageChangedFiles": .text("변경된 파일"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "출처 %1$ld개"])]),
-        "nativeChatPageNewChatBody": .text("메시지를 작성하려면 일반 채팅 페이지를 여세요."),
         "nativeChatPageLoadFailed": .text("이 채팅을 불러오지 못했습니다."),
+        "nativeChatPageNotSent": .text("전송되지 않음"),
         "nativeChatPageOpensStandardPage": .text("일반 채팅 페이지를 엽니다."),
         "done": .text("완료"),
         "markdownDetailsGroupUnnamedTool": .text("도구"),
@@ -1158,6 +1212,15 @@ extension ConduitStrings {
         "file": .text("파일"),
         "unableToLoadImage": .text("이미지를 불러올 수 없습니다"),
         "you": .text("프로필"),
+        "messageHintText": .text("Conduit에게 물어보기"),
+        "send": .text("전송"),
+        "stopGenerating": .text("생성 중지"),
+        "attachments": .text("첨부 파일"),
+        "dictation": .text("받아쓰기"),
+        "regenerate": .text("재생성"),
+        "noModelsAvailable": .text("사용 가능한 모델 없음"),
+        "chatDataControlsResponseRunning": .text("답변이 아직 진행 중입니다. 중지한 후 다시 시도하세요."),
+        "finishDirectSetup": .text("채팅 시작"),
       ])
     case "nl":
       return (.oneOther, [
@@ -1278,8 +1341,8 @@ extension ConduitStrings {
         "nativeChatPageDiagram": .text("Diagram"),
         "nativeChatPageChangedFiles": .text("Gewijzigde bestanden"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bron", .other: "%1$ld bronnen"])]),
-        "nativeChatPageNewChatBody": .text("Open de standaard chatpagina om een bericht te schrijven."),
         "nativeChatPageLoadFailed": .text("Deze chat kon niet worden geladen."),
+        "nativeChatPageNotSent": .text("Niet verzonden"),
         "nativeChatPageOpensStandardPage": .text("Opent de standaard chatpagina."),
         "done": .text("Gereed"),
         "markdownDetailsGroupUnnamedTool": .text("tool"),
@@ -1322,6 +1385,15 @@ extension ConduitStrings {
         "file": .text("Bestand"),
         "unableToLoadImage": .text("Kan afbeelding niet laden"),
         "you": .text("Jij"),
+        "messageHintText": .text("Vraag Conduit"),
+        "send": .text("Verzenden"),
+        "stopGenerating": .text("Stop met genereren"),
+        "attachments": .text("Bijlagen"),
+        "dictation": .text("Dicteren"),
+        "regenerate": .text("Opnieuw genereren"),
+        "noModelsAvailable": .text("Geen modellen beschikbaar"),
+        "chatDataControlsResponseRunning": .text("Er loopt nog een reactie. Stop die en probeer het opnieuw."),
+        "finishDirectSetup": .text("Beginnen met chatten"),
       ])
     case "pl":
       return (.polish, [
@@ -1442,8 +1514,8 @@ extension ConduitStrings {
         "nativeChatPageDiagram": .text("Diagram"),
         "nativeChatPageChangedFiles": .text("Zmienione pliki"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld źródło", .few: "%1$ld źródła", .many: "%1$ld źródeł", .other: "%1$ld źródła"])]),
-        "nativeChatPageNewChatBody": .text("Aby napisać wiadomość, otwórz zwykłą stronę czatu."),
         "nativeChatPageLoadFailed": .text("Nie udało się wczytać tego czatu."),
+        "nativeChatPageNotSent": .text("Nie wysłano"),
         "nativeChatPageOpensStandardPage": .text("Otwiera zwykłą stronę czatu."),
         "done": .text("Gotowe"),
         "markdownDetailsGroupUnnamedTool": .text("narzędzie"),
@@ -1486,6 +1558,15 @@ extension ConduitStrings {
         "file": .text("Plik"),
         "unableToLoadImage": .text("Nie można wczytać obrazu"),
         "you": .text("Ty"),
+        "messageHintText": .text("Zapytaj Conduit"),
+        "send": .text("Wyślij"),
+        "stopGenerating": .text("Zatrzymaj generowanie"),
+        "attachments": .text("Załączniki"),
+        "dictation": .text("Dyktowanie"),
+        "regenerate": .text("Wygeneruj ponownie"),
+        "noModelsAvailable": .text("Brak dostępnych modeli"),
+        "chatDataControlsResponseRunning": .text("Odpowiedź jest nadal generowana. Zatrzymaj ją i spróbuj ponownie."),
+        "finishDirectSetup": .text("Rozpocznij czat"),
       ])
     case "ru":
       return (.russian, [
@@ -1606,8 +1687,8 @@ extension ConduitStrings {
         "nativeChatPageDiagram": .text("Диаграмма"),
         "nativeChatPageChangedFiles": .text("Изменённые файлы"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld источник", .few: "%1$ld источника", .many: "%1$ld источников", .other: "%1$ld источника"])]),
-        "nativeChatPageNewChatBody": .text("Чтобы написать сообщение, откройте обычную страницу чата."),
         "nativeChatPageLoadFailed": .text("Не удалось загрузить этот чат."),
+        "nativeChatPageNotSent": .text("Не отправлено"),
         "nativeChatPageOpensStandardPage": .text("Открывает обычную страницу чата."),
         "done": .text("Готово"),
         "markdownDetailsGroupUnnamedTool": .text("инструмент"),
@@ -1650,6 +1731,15 @@ extension ConduitStrings {
         "file": .text("Файл"),
         "unableToLoadImage": .text("Не удалось загрузить изображение"),
         "you": .text("Вы"),
+        "messageHintText": .text("Спросите Conduit"),
+        "send": .text("Отправить"),
+        "stopGenerating": .text("Остановить генерацию"),
+        "attachments": .text("Вложения"),
+        "dictation": .text("Диктовка"),
+        "regenerate": .text("Регенерировать"),
+        "noModelsAvailable": .text("Нет доступных моделей"),
+        "chatDataControlsResponseRunning": .text("Ответ ещё формируется. Остановите его и повторите попытку."),
+        "finishDirectSetup": .text("Начать общение"),
       ])
     case "sk":
       return (.czech, [
@@ -1770,8 +1860,8 @@ extension ConduitStrings {
         "nativeChatPageDiagram": .text("Diagram"),
         "nativeChatPageChangedFiles": .text("Zmenené súbory"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld zdroj", .few: "%1$ld zdroje", .many: "%1$ld zdroja", .other: "%1$ld zdrojov"])]),
-        "nativeChatPageNewChatBody": .text("Ak chcete napísať správu, otvorte bežnú stránku chatu."),
         "nativeChatPageLoadFailed": .text("Tento chat sa nepodarilo načítať."),
+        "nativeChatPageNotSent": .text("Neodoslané"),
         "nativeChatPageOpensStandardPage": .text("Otvorí bežnú stránku chatu."),
         "done": .text("Hotovo"),
         "markdownDetailsGroupUnnamedTool": .text("nástroj"),
@@ -1814,6 +1904,15 @@ extension ConduitStrings {
         "file": .text("Súbor"),
         "unableToLoadImage": .text("Obrázok sa nedá načítať"),
         "you": .text("Vy"),
+        "messageHintText": .text("Opýtať sa Conduitu"),
+        "send": .text("Odoslať"),
+        "stopGenerating": .text("Zastaviť generovanie"),
+        "attachments": .text("Prílohy"),
+        "dictation": .text("Diktovanie"),
+        "regenerate": .text("Znova vygenerovať"),
+        "noModelsAvailable": .text("Nie sú dostupné žiadne modely"),
+        "chatDataControlsResponseRunning": .text("Odpoveď sa ešte generuje. Zastavte ju a skúste to znova."),
+        "finishDirectSetup": .text("Začať chatovať"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -1934,8 +2033,8 @@ extension ConduitStrings {
         "nativeChatPageDiagram": .text("图表"),
         "nativeChatPageChangedFiles": .text("已更改的文件"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 个来源"])]),
-        "nativeChatPageNewChatBody": .text("要撰写消息，请打开标准聊天页面。"),
         "nativeChatPageLoadFailed": .text("无法加载此聊天。"),
+        "nativeChatPageNotSent": .text("未发送"),
         "nativeChatPageOpensStandardPage": .text("打开标准聊天页面。"),
         "done": .text("完成"),
         "markdownDetailsGroupUnnamedTool": .text("工具"),
@@ -1978,6 +2077,15 @@ extension ConduitStrings {
         "file": .text("文件"),
         "unableToLoadImage": .text("无法加载图像"),
         "you": .text("你"),
+        "messageHintText": .text("问 Conduit"),
+        "send": .text("发送"),
+        "stopGenerating": .text("停止生成"),
+        "attachments": .text("附件"),
+        "dictation": .text("听写"),
+        "regenerate": .text("重新生成"),
+        "noModelsAvailable": .text("无可用模型"),
+        "chatDataControlsResponseRunning": .text("仍有回复正在生成。请先停止，然后重试。"),
+        "finishDirectSetup": .text("开始聊天"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -2098,8 +2206,8 @@ extension ConduitStrings {
         "nativeChatPageDiagram": .text("圖表"),
         "nativeChatPageChangedFiles": .text("已變更的檔案"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 個來源"])]),
-        "nativeChatPageNewChatBody": .text("若要撰寫訊息，請開啟標準聊天頁面。"),
         "nativeChatPageLoadFailed": .text("無法載入此聊天。"),
+        "nativeChatPageNotSent": .text("未傳送"),
         "nativeChatPageOpensStandardPage": .text("開啟標準聊天頁面。"),
         "done": .text("完成"),
         "markdownDetailsGroupUnnamedTool": .text("工具"),
@@ -2142,6 +2250,15 @@ extension ConduitStrings {
         "file": .text("文件"),
         "unableToLoadImage": .text("無法加載圖像"),
         "you": .text("你"),
+        "messageHintText": .text("問 Conduit"),
+        "send": .text("發送"),
+        "stopGenerating": .text("停止生成"),
+        "attachments": .text("附件"),
+        "dictation": .text("聽寫"),
+        "regenerate": .text("重新生成"),
+        "noModelsAvailable": .text("無可用模型"),
+        "chatDataControlsResponseRunning": .text("仍有回覆正在產生。請先停止，然後再試一次。"),
+        "finishDirectSetup": .text("開始聊天"),
       ])
     default:
       return (.oneOther, [
@@ -2262,8 +2379,8 @@ extension ConduitStrings {
         "nativeChatPageDiagram": .text("Diagram"),
         "nativeChatPageChangedFiles": .text("Changed Files"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld Source", .other: "%1$ld Sources"])]),
-        "nativeChatPageNewChatBody": .text("To write a message, open the standard chat page."),
         "nativeChatPageLoadFailed": .text("This chat could not be loaded."),
+        "nativeChatPageNotSent": .text("Not sent"),
         "nativeChatPageOpensStandardPage": .text("Opens the standard chat page."),
         "done": .text("Done"),
         "markdownDetailsGroupUnnamedTool": .text("tool"),
@@ -2306,6 +2423,15 @@ extension ConduitStrings {
         "file": .text("File"),
         "unableToLoadImage": .text("Unable to load image"),
         "you": .text("You"),
+        "messageHintText": .text("Ask Conduit"),
+        "send": .text("Send"),
+        "stopGenerating": .text("Stop Generating"),
+        "attachments": .text("Attachments"),
+        "dictation": .text("Dictation"),
+        "regenerate": .text("Regenerate"),
+        "noModelsAvailable": .text("No models available"),
+        "chatDataControlsResponseRunning": .text("A reply is still running. Stop it, then try again."),
+        "finishDirectSetup": .text("Start Chatting"),
       ])
     }
   }
@@ -2425,8 +2551,8 @@ extension ConduitStrings {
     ("nativeChatPageFormula", \.nativeChatPageFormula),
     ("nativeChatPageDiagram", \.nativeChatPageDiagram),
     ("nativeChatPageChangedFiles", \.nativeChatPageChangedFiles),
-    ("nativeChatPageNewChatBody", \.nativeChatPageNewChatBody),
     ("nativeChatPageLoadFailed", \.nativeChatPageLoadFailed),
+    ("nativeChatPageNotSent", \.nativeChatPageNotSent),
     ("nativeChatPageOpensStandardPage", \.nativeChatPageOpensStandardPage),
     ("done", \.done),
     ("markdownDetailsGroupUnnamedTool", \.markdownDetailsGroupUnnamedTool),
@@ -2462,6 +2588,15 @@ extension ConduitStrings {
     ("file", \.file),
     ("unableToLoadImage", \.unableToLoadImage),
     ("you", \.you),
+    ("messageHintText", \.messageHintText),
+    ("send", \.send),
+    ("stopGenerating", \.stopGenerating),
+    ("attachments", \.attachments),
+    ("dictation", \.dictation),
+    ("regenerate", \.regenerate),
+    ("noModelsAvailable", \.noModelsAvailable),
+    ("chatDataControlsResponseRunning", \.chatDataControlsResponseRunning),
+    ("finishDirectSetup", \.finishDirectSetup),
   ]
 
   /// Archived
@@ -3057,15 +3192,15 @@ extension ConduitStrings {
     self.table.format("nativeChatPageSources", [a1])
   }
 
-  /// To write a message, open the standard chat page.
-  ///
-  /// Text in the middle of the native iPhone chat page when a new chat is open: the page has no message field yet, so writing happens in the app's usual chat page, which the button under this text opens.
-  public var nativeChatPageNewChatBody: String { self.table.text("nativeChatPageNewChatBody") }
-
   /// This chat could not be loaded.
   ///
   /// Text in the middle of the native iPhone chat page when the open chat's messages could not be read; Retry and a button that opens the app's usual chat page are under it.
   public var nativeChatPageLoadFailed: String { self.table.text("nativeChatPageLoadFailed") }
+
+  /// Not sent
+  ///
+  /// Caption under a question sent from the native iPhone chat page that did not go out; the reason follows after a middle dot.
+  public var nativeChatPageNotSent: String { self.table.text("nativeChatPageNotSent") }
 
   /// Opens the standard chat page.
   ///
@@ -3290,4 +3425,49 @@ extension ConduitStrings {
   ///
   /// Profile tab title.
   public var you: String { self.table.text("you") }
+
+  /// Ask Conduit
+  ///
+  /// Short placeholder text in the message input.
+  public var messageHintText: String { self.table.text("messageHintText") }
+
+  /// Send
+  ///
+  /// Primary action to send a message.
+  public var send: String { self.table.text("send") }
+
+  /// Stop Generating
+  ///
+  /// Action to stop the assistant's response generation.
+  public var stopGenerating: String { self.table.text("stopGenerating") }
+
+  /// Attachments
+  ///
+  /// Header above list of attached files in compose area.
+  public var attachments: String { self.table.text("attachments") }
+
+  /// Dictation
+  ///
+  /// Option for real-time speech to text.
+  public var dictation: String { self.table.text("dictation") }
+
+  /// Regenerate
+  ///
+  /// Action to request a new assistant response.
+  public var regenerate: String { self.table.text("regenerate") }
+
+  /// No models available
+  ///
+  /// Shown when model list is empty or failed to load.
+  public var noModelsAvailable: String { self.table.text("noModelsAvailable") }
+
+  /// A reply is still running. Stop it, then try again.
+  ///
+  /// Shown when delete all is refused because a response is running.
+  public var chatDataControlsResponseRunning: String { self.table.text("chatDataControlsResponseRunning") }
+
+  /// Start Chatting
+  ///
+  /// Button that completes direct provider onboarding.
+  public var finishDirectSetup: String { self.table.text("finishDirectSetup") }
 }

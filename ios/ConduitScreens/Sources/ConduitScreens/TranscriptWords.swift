@@ -37,7 +37,7 @@ public struct TranscriptWords {
   /// question is one element, with its held state.
   public func spoken(
     _ item: TranscriptItem, header: String?, leads: Bool, held: Bool,
-    style: TranscriptMarkdown.Style
+    notSent: NotSent? = nil, style: TranscriptMarkdown.Style
   ) -> String? {
     func named(_ words: String) -> String {
       guard leads, let header, !header.isEmpty else { return words }
@@ -45,8 +45,11 @@ public struct TranscriptWords {
     }
     switch item.content {
     case .question(let text):
-      return [strings.you, text, held ? strings.chatHeldMessageWaiting : ""]
-        .filter { !$0.isEmpty }.joined(separator: ", ")
+      return [
+        strings.you, text, held ? strings.chatHeldMessageWaiting : "",
+        notSent.map(self.notSent) ?? "",
+      ]
+      .filter { !$0.isEmpty }.joined(separator: ", ")
     case .chunk(let text, _):
       return named(TranscriptMarkdown.plainText(TranscriptMarkdown.segments(text, style: style)))
     case .thinking:
@@ -56,6 +59,18 @@ public struct TranscriptWords {
     default:
       return nil
     }
+  }
+
+  /// Why a question sent from the page did not go, in the app's words.
+  public func notSent(_ reason: NotSent) -> String {
+    let why =
+      switch reason {
+      case .noModels: strings.noModelsAvailable
+      case .replyRunning: strings.chatDataControlsResponseRunning
+      case .notReady, .composerHolds, .chatClosed: strings.nativeChatPageStepAside
+      case .failed: strings.errorMessage
+      }
+    return "\(strings.nativeChatPageNotSent) · \(why)"
   }
 
   /// A block's one-line row.

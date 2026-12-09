@@ -16,6 +16,10 @@
   @MainActor
   final class ChatTranscriptController: UIViewController, UICollectionViewDelegate {
     var handOff: ((NativeChatPageController.HandOff) -> Void)?
+    /// A follow-up tapped: sent as the page's composer sends.
+    var onFollowUp: ((String) -> Void)?
+    /// A tap on the list: the composer lets go of the keyboard.
+    var onTapList: (() -> Void)?
 
     private let model: TranscriptModel
     private var strings: ConduitStrings
@@ -43,6 +47,16 @@
     /// text that already changed).
     private var linksCache: [String: (parts: [TranscriptRow.Part], links: [(name: String, url: URL)])] = [:]
     private var olderFailed = false
+    /// The question sent from the page is to sit at the list's top: done
+    /// once it is laid out.
+    private var pinning = false
+    /// While the last question sent from here is the list's last, the list
+    /// keeps room under its end for that question to sit at its top.
+    private var pinned = false
+    private var endSpace: CGFloat = 0
+    /// T3 Code's list top, and the room under the last row.
+    static let topGap: CGFloat = 12
+    static let bottomGap: CGFloat = 12
 
     private let status = UIStackView()
     private let statusSpinner = UIActivityIndicatorView(style: .medium)
@@ -114,8 +128,13 @@
       collectionView.alpha = 0
       // The list scrolls under the bar and the toolbar; T3 Code's 12 points
       // under the bar.
-      collectionView.contentInset = UIEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
+      collectionView.contentInset = UIEdgeInsets(
+        top: Self.topGap, left: 0, bottom: Self.bottomGap, right: 0)
       collectionView.keyboardDismissMode = .interactive
+      collectionView.onLayout = { [weak self] in self?.laidOut() }
+      let tap = UITapGestureRecognizer(target: self, action: #selector(tappedList))
+      tap.cancelsTouchesInView = false
+      collectionView.addGestureRecognizer(tap)
       view.addSubview(collectionView)
       let registration = UICollectionView.CellRegistration<PageItemCell, String> {
         [weak self] cell, _, id in
@@ -135,10 +154,19 @@
       return chunks
     }
 
+    @objc private func tappedList() { onTapList?() }
+
     private func rowsChanged() {
+      // A new chat's first question, sent from here, made the chat: the
+      // same page of the same conversation, not another chat to land in.
+      if shownChat == .some(nil), model.chatId != nil, model.sentQuestionId != nil {
+        shownChat = model.chatId
+      }
       if shownChat == nil || shownChat! != model.chatId {
         // Another chat: it opens at its end, hidden until it lands there.
         shownChat = model.chatId
+        pinning = false
+        pinned = false
         landingFallback?.cancel()
         landingFallback = nil
         landed = false
@@ -293,7 +321,10 @@
     /// Once the chat's rows are in, the list goes to its end in the same
     /// pass and shows; a second later it shows wherever it is.
     private func land() {
-      guard !landed, model.status == .ready, !model.rows.isEmpty || model.olderRemain else { return }
+      // A new chat lands once its first question, sent from here, shows.
+      guard !landed, model.status == .ready || model.status == .newChat,
+        !model.rows.isEmpty || model.olderRemain
+      else { return }
       if landingFallback == nil {
         let fallback = DispatchWorkItem { [weak self] in self?.reveal() }
         landingFallback = fallback
@@ -319,7 +350,80 @@
       updateJump()
     }
 
-    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { following = false }
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+      following = false
+      pinning = false
+    }
+
+    // MARK: A turn started here
+
+    /// The page sent a question: once it is laid out it sits at the list's
+    /// top, under the bar, and the answer grows below it. The list does not
+    /// follow the end meanwhile (the core's rule for a pinned turn).
+    func pinSent() {
+      pinning = true
+      pinned = true
+      following = false
+    }
+
+    /// The sent question's first item, while it is drawn.
+    private var sentItem: String? {
+      guard pinned, let id = model.sentQuestionId else { return nil }
+      return rowItems[id]?.first
+    }
+
+    /// Each layout of the list: the room under the end that lets the sent
+    /// question sit at the top, then, once, the question taken there.
+    private func laidOut() {
+      guard pinned else {
+        setEndSpace(0)
+        return
+      }
+      guard let id = sentItem, let path = dataSource.indexPath(for: id),
+        let frame = collectionView.layoutAttributesForItem(at: path)?.frame
+      else { return }
+      let inset = collectionView.adjustedContentInset
+      let visible = collectionView.bounds.height - inset.top - (inset.bottom - endSpace)
+      setEndSpace(
+        CGFloat(PinnedTurn.endSpace(
+          visibleHeight: Double(visible), questionTop: Double(frame.minY),
+          contentEnd: Double(collectionView.contentSize.height))))
+      guard pinning else { return }
+      pinning = false
+      // Its top at the list's top: the bar's edge and T3 Code's 12 points.
+      let top = frame.minY - collectionView.adjustedContentInset.top
+      collectionView.contentOffset.y = min(
+        max(top, -collectionView.adjustedContentInset.top), collectionView.bottomOffset)
+      updateJump()
+    }
+
+    private func setEndSpace(_ space: CGFloat) {
+      guard abs(space - endSpace) > 0.5 else { return }
+      endSpace = space
+      collectionView.contentInset.bottom = Self.bottomGap + space
+    }
+
+    /// Where the person is reading, for the standard page to open there: the
+    /// top message on screen and how far its top stands below the list's
+    /// top. Nil at the end, where both pages open anyway.
+    func readingAnchor() -> (messageId: String, offset: Double)? {
+      guard isViewLoaded, landed, !following else { return nil }
+      let distance = collectionView.bottomOffset - collectionView.contentOffset.y
+      guard distance > CGFloat(JumpToLatest.hideUnder) else { return nil }
+      let top = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
+      let visible = collectionView.indexPathsForVisibleItems.sorted()
+      for path in visible {
+        guard let id = dataSource.itemIdentifier(for: path), let item = items[id],
+          id != Self.olderItem, !item.row.hasPrefix("sent/"),
+          let attributes = collectionView.layoutAttributesForItem(at: path),
+          attributes.frame.maxY > top,
+          let first = rowItems[item.row]?.first, let firstPath = dataSource.indexPath(for: first),
+          let rowTop = collectionView.layoutAttributesForItem(at: firstPath)?.frame.minY
+        else { continue }
+        return (item.row, Double(rowTop - top))
+      }
+      return nil
+    }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
       if !decelerate { settle() }
@@ -437,8 +541,7 @@
       case .loading:
         spinning = true
       case .newChat:
-        text = strings.nativeChatPageNewChatBody
-        aside = true
+        text = strings.finishDirectSetup
       case .failed:
         text = strings.nativeChatPageLoadFailed
         retry = true
@@ -485,7 +588,8 @@
           as: { [weak self] in
             guard let self, let row = self.rows[item.row], let item = self.items[id] else { return "" }
             return TranscriptWords(self.strings).spoken(
-              item, header: row.header, leads: leads, held: row.held, style: self.renderer.style) ?? ""
+              item, header: row.header, leads: leads, held: row.held, notSent: row.notSent,
+              style: self.renderer.style) ?? ""
           },
           header: leads && row.header != nil,
           actions: { [weak self] in self?.rows[row.id].map { self?.accessibilityActions($0) ?? [] } ?? [] })
@@ -537,7 +641,17 @@
           self?.model.showVersion(of: rowId, step: step)
         },
         openSource: { [weak self] url in _ = self?.openAllowed(url) },
-        previewImage: { [weak self] file in self?.preview(file) })
+        previewImage: { [weak self] file in self?.preview(file) },
+        regenerate: { [weak self] in self?.regenerate(rowId) },
+        followUp: { [weak self] text in self?.onFollowUp?(text) })
+    }
+
+    /// Regenerate on a response's bar: the whole response from its first
+    /// row, as Flutter's does.
+    private func regenerate(_ rowId: String) {
+      guard let row = rows[rowId] else { return }
+      let first = row.group.first ?? rowId
+      Task { try? await model.regenerate(first) }
     }
 
     private func toggle(_ id: String) {

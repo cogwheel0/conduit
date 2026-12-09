@@ -548,7 +548,7 @@ extension NativeScreenBridge: NativeChatPageHostApi {
 
     private func chatPageHandOff(_ request: NativeChatPageController.HandOff) {
       guard let messenger = host?.messenger else { return }
-      let platform: PlatformNativeChatPageHandOff =
+      var platform: PlatformNativeChatPageHandOff =
         switch request {
         case .sidebar: PlatformNativeChatPageHandOff(kind: .sidebar)
         case .pickModel: PlatformNativeChatPageHandOff(kind: .pickModel)
@@ -558,7 +558,24 @@ extension NativeScreenBridge: NativeChatPageHostApi {
           PlatformNativeChatPageHandOff(
             kind: .moreItem, index: Int64(index), revision: Int64(revision))
         case .stepAside: PlatformNativeChatPageHandOff(kind: .stepAside)
+        case .draft(let text, let chatId, let revision):
+          PlatformNativeChatPageHandOff(
+            kind: .draft, revision: Int64(revision), text: text, chatId: chatId)
+        case .attach: PlatformNativeChatPageHandOff(kind: .attach)
+        case .dictate: PlatformNativeChatPageHandOff(kind: .dictate)
         }
+      // Whatever shows Flutter's page shows it where the person was reading.
+      switch request {
+      case .stepAside, .attach, .dictate, .moreItem:
+        if let anchor = chatPage?.readingAnchor() {
+          platform.anchorMessageId = anchor.messageId
+          platform.anchorOffset = anchor.offset
+        }
+      default:
+        break
+      }
+      // Draft edits and hand-offs share this channel, so an edit always
+      // reaches Flutter before the step aside that follows it.
       NativeChatPageFlutterApi(binaryMessenger: messenger).handOff(request: platform) { _ in }
     }
 
@@ -623,7 +640,10 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         moreRevision: Int(state.moreRevision), rightToLeft: state.rightToLeft,
         languageTag: state.languageTag,
         pageColor: UInt32(truncatingIfNeeded: state.pageColor),
-        pageTextColor: UInt32(truncatingIfNeeded: state.pageTextColor))
+        pageTextColor: UInt32(truncatingIfNeeded: state.pageTextColor),
+        draft: state.draft, draftChatId: state.draftChatId,
+        draftRevision: Int(state.draftRevision), sendOnEnter: state.sendOnEnter,
+        regenerates: state.regenerates)
     }
   }
 #endif

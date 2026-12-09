@@ -167,3 +167,13 @@ public enum RegenerateOffer: Equatable, Sendable {
     return !terminal.isEmpty && !rest[afterFirst..<second].isEmpty && !model.isEmpty
   }
 }
+
+/// The room a list keeps under its end while the question sent from the
+/// page is its last: enough for that question to sit at the list's top
+/// (`visibleHeight` is what shows between the bars), none once what
+/// follows it fills the view.
+public enum PinnedTurn {
+  public static func endSpace(visibleHeight: Double, questionTop: Double, contentEnd: Double) -> Double {
+    max(0, visibleHeight - (contentEnd - questionTop))
+  }
+}

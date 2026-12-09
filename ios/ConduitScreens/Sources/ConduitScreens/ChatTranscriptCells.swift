@@ -16,6 +16,8 @@
       var version: (Int) -> Void
       var openSource: (URL) -> Void
       var previewImage: (ChatFileDto) -> Void
+      var regenerate: () -> Void
+      var followUp: (String) -> Void
     }
 
     private(set) var item: TranscriptItem?
@@ -71,6 +73,14 @@
         let label = view("held", CaptionLabel.init)
         label.show(symbol: "clock", text: context.strings.chatHeldMessageWaiting, trailing: true)
         install(label)
+      case .notSent(let reason):
+        let label = view("notSent", CaptionLabel.init)
+        // Not ready: the standard page says why, and signs in.
+        let aside = reason == .notReady ? context.strings.nativeChatPageStepAside : nil
+        label.showError(
+          aside == nil ? words.notSent(reason) : context.strings.nativeChatPageNotSent, aside: aside,
+          actions: actions)
+        install(label)
       case .header(let name):
         top = 10
         let label = view("header", CaptionLabel.init)
@@ -114,12 +124,12 @@
         top = 4
         bottom = 12
         let bar = view("bar", ActionBar.init)
-        bar.show(row: row, strings: context.strings, actions: actions)
+        bar.show(item.content, row: row, strings: context.strings, actions: actions)
         install(bar)
       case .followUps(let suggestions):
         bottom = 12
         let list = view("followUps", FollowUpList.init)
-        list.show(suggestions, strings: context.strings, tap: actions.stepAside)
+        list.show(suggestions, tap: actions.followUp)
         install(list)
       }
       contentView.directionalLayoutMargins = NSDirectionalEdgeInsets(
@@ -608,7 +618,10 @@
       return button
     }
 
-    func show(row: TranscriptRow?, strings: ConduitStrings, actions: PageItemCell.Actions) {
+    func show(
+      _ item: TranscriptItem.Content, row: TranscriptRow?, strings: ConduitStrings,
+      actions: PageItemCell.Actions
+    ) {
       arrangedSubviews.forEach { $0.removeFromSuperview() }
       self.actions = actions
       let copy = icon("doc.on.doc", strings.copy) { button in
@@ -619,6 +632,13 @@
         }
       }
       addArrangedSubview(copy)
+      if case .bar(_, _, .offered(let enabled, let retry)) = item {
+        let again = icon("arrow.clockwise", retry ? strings.retry : strings.regenerate) { _ in
+          actions.regenerate()
+        }
+        again.isEnabled = enabled
+        addArrangedSubview(again)
+      }
       addArrangedSubview(icon("square.and.arrow.up", strings.shareSystemSheet) { actions.share($0) })
       if let sources = row?.sources, !sources.isEmpty {
         var configuration = UIButton.Configuration.gray()
@@ -678,7 +698,7 @@
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    func show(_ suggestions: [String], strings: ConduitStrings, tap: @escaping () -> Void) {
+    func show(_ suggestions: [String], tap: @escaping (String) -> Void) {
       arrangedSubviews.forEach { $0.removeFromSuperview() }
       for suggestion in suggestions {
         var configuration = UIButton.Configuration.plain()
@@ -690,8 +710,7 @@
         configuration.titleAlignment = .leading
         let button = UIButton(configuration: configuration)
         button.contentHorizontalAlignment = .leading
-        button.accessibilityHint = strings.nativeChatPageOpensStandardPage
-        button.addAction(UIAction { _ in tap() }, for: .primaryActionTriggered)
+        button.addAction(UIAction { _ in tap(suggestion) }, for: .primaryActionTriggered)
         addArrangedSubview(button)
       }
     }
