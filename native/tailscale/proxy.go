@@ -214,6 +214,9 @@ func (p *localTailscaleProxy) handleConnect(w http.ResponseWriter, r *http.Reque
 func (p *localTailscaleProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	outReq := r.Clone(r.Context())
 	outReq.RequestURI = ""
+	// The server fills in the trailers' values once the body is read, which
+	// is after the clone: the transport sends them from the same map.
+	outReq.Trailer = r.Trailer
 	if outReq.URL.Scheme == "" {
 		outReq.URL.Scheme = "http"
 	}

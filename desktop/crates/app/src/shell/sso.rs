@@ -467,16 +467,16 @@ mod macos {
         const LOOKUP_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 
         /// Queries `conduitd` for loopback Tailscale WebView proxy settings for
-        /// `target_url`. Returns `None` synchronously when Tailscale is not
-        /// connected. The task fails when the settings cannot be read in
-        /// time: a page meant to go through the node is never loaded
+        /// `target_url`. Returns `None` synchronously when Tailscale is known
+        /// not to be connected. The task fails when the settings cannot be
+        /// read in time: a page meant to go through the node is never loaded
         /// directly instead.
         pub fn fetch(
             target_url: String,
             cx: &App,
         ) -> Option<Task<Result<Option<TailscaleWebViewProxyDto>, String>>> {
             let state = cx.try_global::<crate::AppState>()?;
-            if state.stores.tailscale.read(cx).snapshot.status.state != "connected" {
+            if !state.stores.tailscale.read(cx).may_be_connected() {
                 return None;
             }
             let rpc = state.stores.connection.read(cx).rpc();
