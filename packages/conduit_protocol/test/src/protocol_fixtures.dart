@@ -3558,6 +3558,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     model: 'gpt-4o',
     modelName: 'GPT-4o',
     streaming: true,
+    hidden: true,
     contextSummary: 'The crew agreed on the north berth.',
     sources: <ChatSourceDto>[
       ChatSourceDto(

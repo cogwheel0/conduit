@@ -61,12 +61,18 @@ bool assistantRowContinuesGroup({
   return name == open;
 }
 
-/// [message]'s part in the grouped-response pass, its row showing
-/// [displayModelName].
+/// Whether [message]'s row draws no response of its own.
 ///
 /// Archived variants render as zero-size placeholders, and restored decision
 /// cards carry no response text of their own, so neither breaks a grouped
 /// response nor is a candidate to host its action bar.
+bool transcriptRowIsSkipped(ChatMessage message) =>
+    message.role != 'user' &&
+    (message.metadata?['archivedVariant'] == true ||
+        message.metadata?['restoredDesktopDecision'] == true);
+
+/// [message]'s part in the grouped-response pass, its row showing
+/// [displayModelName].
 ChatGroupingRow chatGroupingRowOf(
   ChatMessage message, {
   required String? displayModelName,
@@ -74,10 +80,7 @@ ChatGroupingRow chatGroupingRowOf(
   final isUser = message.role == 'user';
   return (
     isUser: isUser,
-    isSkipped:
-        !isUser &&
-        (message.metadata?['archivedVariant'] == true ||
-            message.metadata?['restoredDesktopDecision'] == true),
+    isSkipped: transcriptRowIsSkipped(message),
     hasVersions: !isUser && message.versions.isNotEmpty,
     displayModelName: displayModelName,
   );
