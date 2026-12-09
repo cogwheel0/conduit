@@ -260,6 +260,7 @@ impl MainWindow {
             }),
         ];
         let focus = cx.focus_handle();
+        chat_pane.update(cx, |p, _| p.set_home(focus.clone()));
         let main_menu = ChromeStyle::native().map(|style| {
             let items: conduit_components::chrome::MenuItems =
                 std::rc::Rc::new(move |window, cx| {
@@ -3558,6 +3559,40 @@ mod chat_menu_tests {
         assert!(
             view.update_in(vcx, |m, window, _| m.focus.is_focused(window)),
             "the window didn't take the keyboard back"
+        );
+    }
+
+    /// As the app draws it: the chat's details come back read-only and the
+    /// window draws once, with nothing else to draw it again. The keyboard
+    /// is already under the window's handlers then: a command only the
+    /// window answers (a pinned model's New Chat) reaches it.
+    #[gpui_kit::test]
+    fn a_chat_found_read_only_answers_the_windows_commands_after_one_draw(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, view, vcx) = chat_then_notes(&daemon, cx);
+        let held = daemon.hold::<methods::ChatsGet>();
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update(vcx, |s, cx| s.pick_chat("chat-e", Pick::Only, cx));
+        redraw(vcx);
+        assert!(composer_focused(&view, vcx), "not yet known read-only");
+        // The answer lands and the window draws the notice once (the test
+        // platform draws a dirty window as it runs); nothing draws it again.
+        held.release();
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.dispatch_action(
+                Box::new(crate::actions::NewChatWithModel {
+                    model_id: "m".into(),
+                }),
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            selection(&stores, vcx),
+            Selection::New { temporary: false },
+            "the window's command went past its handlers"
         );
     }
 }

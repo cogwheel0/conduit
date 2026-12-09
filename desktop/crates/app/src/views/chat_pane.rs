@@ -167,6 +167,9 @@ pub struct ChatPane {
     /// The composer dock's focus scope (not a stop): "below the
     /// transcript", for Tab ([`Transcript::tab`]).
     dock_focus: gpui_kit::FocusHandle,
+    /// Where the keyboard goes when the message box gives way while it has
+    /// it: the main window's own focus ([`Self::set_home`]), else the dock.
+    home: Option<gpui_kit::FocusHandle>,
     /// The toolbar's title as last drawn (with its chat), and the one it
     /// is crossfading from (a chat named after its first answer).
     title_shown: Option<(String, String)>,
@@ -632,6 +635,7 @@ impl ChatPane {
             find_input,
             find_open: false,
             dock_focus: cx.focus_handle(),
+            home: None,
             title_shown: None,
             title_change: None,
             queue_edit: None,
@@ -2776,6 +2780,12 @@ impl ChatPane {
         ComposerPlace::Composer
     }
 
+    /// The window's own focus, under its handlers: the keyboard's place
+    /// when the message box gives way while it has it.
+    pub fn set_home(&mut self, home: gpui_kit::FocusHandle) {
+        self.home = Some(home);
+    }
+
     /// The message box is drawn now (not a notice or the open call's strip
     /// in its place): focus put in it reaches what the window draws.
     pub fn composer_drawn(&self, cx: &App) -> bool {
@@ -4705,10 +4715,12 @@ impl Render for ChatPane {
         let place = self.composer_place(cx);
         // The message box gave way (a call opened, the chat's details came
         // back read-only) while it had the keyboard: off the drawn tree,
-        // keys and commands would start past the window's handlers. Without
-        // focus, the main window takes the keyboard on its next draw.
+        // keys and commands would start past the window's handlers. The
+        // keyboard goes, in this same frame, to a handle this frame draws
+        // (no later frame is promised: a refresh inside a draw does nothing).
         if place != ComposerPlace::Composer && self.composer.read(cx).has_keyboard(window, cx) {
-            window.blur(cx);
+            let home = self.home.clone().unwrap_or_else(|| self.dock_focus.clone());
+            window.focus(&home, cx);
         }
         let mut call_strip = (place == ComposerPlace::CallStrip)
             .then(|| crate::views::chat::call::strip(&self.stores.call, cx));
