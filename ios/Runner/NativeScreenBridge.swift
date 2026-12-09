@@ -22,6 +22,16 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
     /// The drawer over the live Flutter view, from its request until it has
     /// gone.
     private weak var drawer: NativeDrawerController?
+    /// The native chat page, from Flutter's request until it has gone,
+    /// waiting to be presented meanwhile if something is over Flutter.
+    private var chatPage: NativeChatPageController?
+    private var chatPageLeaving = false
+    /// Waits for what is presented over Flutter, or over the page, to go.
+    private var chatPageWait: Timer?
+    private var chatPageSceneObserver: NSObjectProtocol?
+    /// The page's own drag toward the drawer, until the drawer it asked
+    /// Flutter for follows it.
+    private var pageDrag: PageDrag?
   #endif
 
   private init() {}
@@ -30,6 +40,7 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
     self.host = host
     NativeScreenHostApiSetup.setUp(binaryMessenger: host.messenger, api: self)
     NativeDrawerHostApiSetup.setUp(binaryMessenger: host.messenger, api: self)
+    NativeChatPageHostApiSetup.setUp(binaryMessenger: host.messenger, api: self)
   }
 
   nonisolated func present(
@@ -236,10 +247,16 @@ extension NativeScreenBridge: NativeDrawerHostApi {
     /// the window. Refused while one is up or going, or while anything else
     /// is presented over Flutter (a sheet, a cover): Flutter's drag and its
     /// button are then not Flutter's to give.
+    ///
+    /// While the native chat page is up the drawer is presented from it, and
+    /// pushes the page aside as it pushes Flutter's view.
     fileprivate func showDrawer(_ request: PlatformNativeDrawerRequest, dragging: Bool) -> Bool {
+      let page = chatPage.flatMap {
+        $0.presentingViewController != nil && !chatPageLeaving ? $0 : nil
+      }
       guard drawer == nil,
         let make = drawerContent(request),
-        let root = host?.presentingViewController,
+        let root = page ?? host?.presentingViewController,
         root.presentedViewController == nil,
         !root.isBeingPresented, !root.isBeingDismissed,
         let window = root.viewIfLoaded?.window
@@ -264,11 +281,15 @@ extension NativeScreenBridge: NativeDrawerHostApi {
       controller.onGone = { [weak self, weak controller] in
         // Gone, though a hand-off may still hold it: a new one may open.
         if self?.drawer === controller { self?.drawer = nil }
+        self?.pageDrag = nil
         guard let messenger = self?.host?.messenger else { return }
         NativeDrawerFlutterApi(binaryMessenger: messenger).closed { _ in }
       }
       drawer = controller
-      if dragging { controller.beginFlutterDrag() }
+      if dragging {
+        controller.beginFlutterDrag()
+        followPageDrag(controller)
+      }
       root.present(controller, animated: false) {
         controller.didPresent(opening: !dragging)
       }
@@ -328,6 +349,275 @@ extension NativeScreenBridge: NativeDrawerHostApi {
           continuation.resume(returning: outcome)
         }
       }
+    }
+  }
+#endif
+
+/// The native chat page over the live Flutter view (`NativeChatPageHostApi`):
+/// a page that owns the screen and shows the app's open chat. Like the
+/// drawer, it leaves Flutter's view in the window, drawing (a plain page
+/// meanwhile) and in charge of its own lifecycle, so none of a cover's
+/// bookkeeping applies.
+extension NativeScreenBridge: NativeChatPageHostApi {
+  nonisolated func show(state: PlatformNativeChatPageState) throws -> Bool {
+    #if CONDUIT_NATIVE_SCREENS
+      return MainActor.assumeIsolated { showChatPage(ChatPageFacts(state)) }
+    #else
+      return false
+    #endif
+  }
+
+  nonisolated func update(state: PlatformNativeChatPageState) throws {
+    #if CONDUIT_NATIVE_SCREENS
+      MainActor.assumeIsolated {
+        if !chatPageLeaving { chatPage?.show(ChatPageFacts(state)) }
+      }
+    #endif
+  }
+
+  nonisolated func dismiss(stepAside: Bool) throws {
+    #if CONDUIT_NATIVE_SCREENS
+      MainActor.assumeIsolated { leaveChatPage(stepAside: stepAside) }
+    #endif
+  }
+}
+
+#if CONDUIT_NATIVE_SCREENS
+  /// The chat page's drag toward the drawer: where it stands, and whether it
+  /// ended before the drawer arrived.
+  private struct PageDrag {
+    var offset = 0.0
+    var endVelocity: Double?
+    /// The drawer follows it.
+    var driving = false
+  }
+
+  extension NativeScreenBridge {
+    /// Presents the page over Flutter's view controller, or, while something
+    /// is presented over Flutter (the Settings sheet the switch was turned on
+    /// in), once that has gone. Shown already, it shows `facts`.
+    fileprivate func showChatPage(_ facts: ChatPageFacts) -> Bool {
+      if let chatPage {
+        // Flutter asks again only after it heard the page go.
+        guard !chatPageLeaving else { return false }
+        chatPage.show(facts)
+        return true
+      }
+      guard let root = host?.presentingViewController, let scene = root.viewIfLoaded?.window?.windowScene
+      else { return false }
+      let page = NativeChatPageController(facts: facts)
+      page.onHandOff = { [weak self] in self?.chatPageHandOff($0) }
+      page.onPan = { [weak self] in self?.chatPagePan($0) }
+      page.onGone = { [weak self, weak page] in
+        guard let page else { return }
+        self?.finishChatPage(page)
+      }
+      chatPage = page
+      chatPageLeaving = false
+      // Gone with its window: Flutter still hears.
+      chatPageSceneObserver = NotificationCenter.default.addObserver(
+        forName: UIScene.didDisconnectNotification, object: scene, queue: .main
+      ) { [weak self, weak page] _ in
+        MainActor.assumeIsolated {
+          guard let page else { return }
+          self?.finishChatPage(page)
+        }
+      }
+      presentChatPage(page)
+      return true
+    }
+
+    private func presentChatPage(_ page: NativeChatPageController) {
+      guard chatPage === page, !chatPageLeaving else { return }
+      guard let root = host?.presentingViewController, root.viewIfLoaded?.window != nil else {
+        finishChatPage(page)
+        return
+      }
+      guard root.presentedViewController == nil, !root.isBeingPresented, !root.isBeingDismissed
+      else {
+        waitForNothingOver(root) { [weak self] in self?.presentChatPage(page) }
+        return
+      }
+      // VoiceOver reaches the page alone; the page's keys are its own.
+      root.view.accessibilityElementsHidden = true
+      page.loadViewIfNeeded()
+      page.view.alpha = 0
+      root.present(page, animated: false) {
+        UIView.animate(withDuration: 0.2) { page.view.alpha = 1 }
+      }
+    }
+
+    /// Takes the page away: sliding out for a step aside, at once otherwise.
+    /// With the drawer, a sheet or a cover over it, the page hides at once
+    /// and goes once they have: dismissing it would take them along, and the
+    /// drawer would never tell Flutter it has gone, nor a sheet answer.
+    fileprivate func leaveChatPage(stepAside: Bool) {
+      guard let page = chatPage else {
+        // Already gone: Flutter waits to hear it.
+        tellChatPageGone()
+        return
+      }
+      guard !chatPageLeaving else { return }
+      chatPageLeaving = true
+      pageDrag = nil
+      guard page.presentingViewController != nil else {
+        // Still waiting to be presented.
+        finishChatPage(page)
+        return
+      }
+      if page.presentedViewController != nil {
+        page.view.isHidden = true
+        if let drawer, drawer.presentingViewController === page { drawer.close() }
+        waitForNothingOver(page) { [weak self] in self?.dismissChatPage(page) }
+      } else if stepAside {
+        page.slideAway { [weak self] in self?.dismissChatPage(page) }
+      } else {
+        dismissChatPage(page)
+      }
+    }
+
+    private func dismissChatPage(_ page: NativeChatPageController) {
+      guard let presenting = page.presentingViewController else {
+        finishChatPage(page)
+        return
+      }
+      // Something came up over it while it slid away.
+      if page.presentedViewController != nil {
+        page.view.isHidden = true
+        waitForNothingOver(page) { [weak self] in self?.dismissChatPage(page) }
+        return
+      }
+      presenting.dismiss(animated: false) { [weak self] in self?.finishChatPage(page) }
+    }
+
+    /// The page has gone, however it went: once, Flutter hears it and has
+    /// its view, its keys and VoiceOver back.
+    private func finishChatPage(_ page: NativeChatPageController) {
+      guard chatPage === page else { return }
+      chatPage = nil
+      chatPageLeaving = false
+      pageDrag = nil
+      chatPageWait?.invalidate()
+      chatPageWait = nil
+      if let observer = chatPageSceneObserver {
+        NotificationCenter.default.removeObserver(observer)
+        chatPageSceneObserver = nil
+      }
+      if let root = host?.presentingViewController {
+        root.view.accessibilityElementsHidden = false
+        root.becomeFirstResponder()
+      }
+      UIAccessibility.post(notification: .screenChanged, argument: nil)
+      tellChatPageGone()
+    }
+
+    private func tellChatPageGone() {
+      guard let messenger = host?.messenger else { return }
+      NativeChatPageFlutterApi(binaryMessenger: messenger).gone { _ in }
+    }
+
+    /// Runs `then` once nothing is presented over `controller`. UIKit tells
+    /// a presenter nothing when a sheet over it goes, so this looks four
+    /// times a second, only while the page waits.
+    private func waitForNothingOver(
+      _ controller: UIViewController, then: @escaping () -> Void
+    ) {
+      chatPageWait?.invalidate()
+      chatPageWait = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) {
+        [weak self, weak controller] timer in
+        MainActor.assumeIsolated {
+          guard let controller else {
+            timer.invalidate()
+            return
+          }
+          guard controller.presentedViewController == nil, !controller.isBeingPresented,
+            !controller.isBeingDismissed
+          else { return }
+          timer.invalidate()
+          if self?.chatPageWait === timer { self?.chatPageWait = nil }
+          then()
+        }
+      }
+    }
+
+    private func chatPageHandOff(_ request: NativeChatPageController.HandOff) {
+      guard let messenger = host?.messenger else { return }
+      let platform: PlatformNativeChatPageHandOff =
+        switch request {
+        case .sidebar: PlatformNativeChatPageHandOff(kind: .sidebar)
+        case .pickModel: PlatformNativeChatPageHandOff(kind: .pickModel)
+        case .newChat: PlatformNativeChatPageHandOff(kind: .newChat)
+        case .openSettings: PlatformNativeChatPageHandOff(kind: .openSettings)
+        case .moreItem(let index, let revision):
+          PlatformNativeChatPageHandOff(
+            kind: .moreItem, index: Int64(index), revision: Int64(revision))
+        case .stepAside: PlatformNativeChatPageHandOff(kind: .stepAside)
+        }
+      NativeChatPageFlutterApi(binaryMessenger: messenger).handOff(request: platform) { _ in }
+    }
+
+    /// The page's own drag: Flutter is asked for the drawer, which it shows
+    /// through `dragStarted` as for its own drag; the moves meanwhile are
+    /// kept and the drawer picks the drag up where it stands.
+    private func chatPagePan(_ pan: NativeChatPageController.Pan) {
+      switch pan {
+      case .began:
+        guard drawer == nil, !chatPageLeaving, let messenger = host?.messenger else { return }
+        pageDrag = PageDrag()
+        NativeChatPageFlutterApi(binaryMessenger: messenger).handOff(
+          request: PlatformNativeChatPageHandOff(kind: .sidebarDrag)
+        ) { [weak self] result in
+          // Pigeon answers on the platform thread, the main thread.
+          MainActor.assumeIsolated {
+            guard case .success(true) = result else {
+              if self?.pageDrag?.driving == false { self?.pageDrag = nil }
+              return
+            }
+          }
+        }
+      case .moved(let offset):
+        guard pageDrag != nil else { return }
+        pageDrag?.offset = offset
+        if pageDrag?.driving == true { drawer?.flutterDragMoved(offset, touchMicros: 0) }
+      case .ended(let velocity):
+        guard let drag = pageDrag else { return }
+        if drag.driving {
+          pageDrag = nil
+          drawer?.flutterDragEnded(velocity: velocity)
+        } else {
+          pageDrag?.endVelocity = velocity
+        }
+      }
+    }
+
+    /// The drawer Flutter showed for a drag: when the page's own drag asked
+    /// for it, it follows that drag from where it stands.
+    fileprivate func followPageDrag(_ drawer: NativeDrawerController) {
+      guard var drag = pageDrag, !drag.driving else { return }
+      drag.driving = true
+      pageDrag = drag
+      drawer.flutterDragMoved(drag.offset, touchMicros: 0)
+      if let velocity = drag.endVelocity {
+        pageDrag = nil
+        drawer.flutterDragEnded(velocity: velocity)
+      }
+    }
+  }
+
+  extension ChatPageFacts {
+    fileprivate init(_ state: PlatformNativeChatPageState) {
+      self.init(
+        chatId: state.chatId, title: state.title, model: state.model,
+        showsModel: state.showsModel, readOnly: state.readOnly, temporary: state.temporary,
+        hermes: state.hermes, answering: state.answering,
+        moreItems: state.moreItems.map {
+          ChatPageFacts.MoreItem(
+            label: $0.label, symbol: $0.symbol, destructive: $0.destructive, enabled: $0.enabled)
+        },
+        moreRevision: Int(state.moreRevision), rightToLeft: state.rightToLeft,
+        languageTag: state.languageTag,
+        pageColor: UInt32(truncatingIfNeeded: state.pageColor),
+        pageTextColor: UInt32(truncatingIfNeeded: state.pageTextColor))
     }
   }
 #endif

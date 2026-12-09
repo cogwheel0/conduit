@@ -119,6 +119,13 @@ extension ConduitStrings {
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .few: "%1$ld boti", .many: "%1$ld botu", .other: "%1$ld botů"])]),
         "hermesRoomWorking": .text("pracuje"),
         "hermesRoomNeedsYou": .text("Čeká na vaši odpověď"),
+        "sidebarButtonLabel": .text("Postranní panel"),
+        "chooseModel": .text("Vybrat model"),
+        "more": .text("Více"),
+        "readOnly": .text("Jen pro čtení"),
+        "temporaryChat": .text("Dočasný chat"),
+        "nativeChatPageBody": .format("Toto je nativní stránka chatu „%1$@“. Zprávy a pole pro psaní tu zatím nejsou."),
+        "nativeChatPageStepAside": .text("Otevřít na běžné stránce chatu"),
       ])
     case "de":
       return (.oneOther, [
@@ -228,6 +235,13 @@ extension ConduitStrings {
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld Bot", .other: "%1$ld Bots"])]),
         "hermesRoomWorking": .text("arbeitet"),
         "hermesRoomNeedsYou": .text("Wartet auf deine Antwort"),
+        "sidebarButtonLabel": .text("Seitenleiste"),
+        "chooseModel": .text("Modell wählen"),
+        "more": .text("Mehr"),
+        "readOnly": .text("Schreibgeschützt"),
+        "temporaryChat": .text("Temporärer Chat"),
+        "nativeChatPageBody": .format("Dies ist die native Chatseite für „%1$@“. Nachrichten und Eingabefeld fehlen hier noch."),
+        "nativeChatPageStepAside": .text("In der normalen Chatseite öffnen"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -337,6 +351,13 @@ extension ConduitStrings {
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
         "hermesRoomWorking": .text("trabajando"),
         "hermesRoomNeedsYou": .text("Necesita tu respuesta"),
+        "sidebarButtonLabel": .text("Barra lateral"),
+        "chooseModel": .text("Elegir modelo"),
+        "more": .text("Más"),
+        "readOnly": .text("Solo lectura"),
+        "temporaryChat": .text("Chat temporal"),
+        "nativeChatPageBody": .format("Esta es la página de chat nativa, que muestra «%1$@». Sus mensajes y el campo de redacción aún no están aquí."),
+        "nativeChatPageStepAside": .text("Abrir en la página de chat estándar"),
       ])
     case "fr":
       return (.french, [
@@ -446,6 +467,13 @@ extension ConduitStrings {
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
         "hermesRoomWorking": .text("au travail"),
         "hermesRoomNeedsYou": .text("Attend votre réponse"),
+        "sidebarButtonLabel": .text("Barre latérale"),
+        "chooseModel": .text("Choisir le modèle"),
+        "more": .text("Plus"),
+        "readOnly": .text("Lecture seule"),
+        "temporaryChat": .text("Chat temporaire"),
+        "nativeChatPageBody": .format("Ceci est la page de discussion native, qui affiche « %1$@ ». Ses messages et sa zone de saisie ne sont pas encore là."),
+        "nativeChatPageStepAside": .text("Ouvrir dans la page de discussion standard"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -555,6 +583,13 @@ extension ConduitStrings {
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bot"])]),
         "hermesRoomWorking": .text("al lavoro"),
         "hermesRoomNeedsYou": .text("Attende una tua risposta"),
+        "sidebarButtonLabel": .text("Barra laterale"),
+        "chooseModel": .text("Scegli modello"),
+        "more": .text("Altro"),
+        "readOnly": .text("Sola lettura"),
+        "temporaryChat": .text("Chat temporanea"),
+        "nativeChatPageBody": .format("Questa è la pagina chat nativa, che mostra «%1$@». Messaggi e campo di scrittura non ci sono ancora."),
+        "nativeChatPageStepAside": .text("Apri nella pagina chat standard"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -664,6 +699,13 @@ extension ConduitStrings {
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld体のボット"])]),
         "hermesRoomWorking": .text("作業中"),
         "hermesRoomNeedsYou": .text("あなたの応答待ち"),
+        "sidebarButtonLabel": .text("サイドバー"),
+        "chooseModel": .text("モデルを選択"),
+        "more": .text("その他"),
+        "readOnly": .text("読み取り専用"),
+        "temporaryChat": .text("一時チャット"),
+        "nativeChatPageBody": .format("これは「%1$@」のネイティブのチャットページです。メッセージと入力欄はまだありません。"),
+        "nativeChatPageStepAside": .text("通常のチャットページで開く"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -773,6 +815,13 @@ extension ConduitStrings {
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "봇 %1$ld개"])]),
         "hermesRoomWorking": .text("작업 중"),
         "hermesRoomNeedsYou": .text("답변을 기다리는 중"),
+        "sidebarButtonLabel": .text("사이드바"),
+        "chooseModel": .text("모델 선택"),
+        "more": .text("더보기"),
+        "readOnly": .text("읽기 전용"),
+        "temporaryChat": .text("임시 채팅"),
+        "nativeChatPageBody": .format("‘%1$@’의 네이티브 채팅 페이지입니다. 메시지와 입력란은 아직 없습니다."),
+        "nativeChatPageStepAside": .text("일반 채팅 페이지에서 열기"),
       ])
     case "nl":
       return (.oneOther, [
@@ -882,6 +931,13 @@ extension ConduitStrings {
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
         "hermesRoomWorking": .text("bezig"),
         "hermesRoomNeedsYou": .text("Wacht op je antwoord"),
+        "sidebarButtonLabel": .text("Zijbalk"),
+        "chooseModel": .text("Model kiezen"),
+        "more": .text("Meer"),
+        "readOnly": .text("Alleen-lezen"),
+        "temporaryChat": .text("Tijdelijke chat"),
+        "nativeChatPageBody": .format("Dit is de native chatpagina voor ‘%1$@’. Berichten en het invoerveld staan hier nog niet."),
+        "nativeChatPageStepAside": .text("Openen in de standaard chatpagina"),
       ])
     case "pl":
       return (.polish, [
@@ -991,6 +1047,13 @@ extension ConduitStrings {
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .few: "%1$ld boty", .many: "%1$ld botów", .other: "%1$ld bota"])]),
         "hermesRoomWorking": .text("pracuje"),
         "hermesRoomNeedsYou": .text("Czeka na Twoją odpowiedź"),
+        "sidebarButtonLabel": .text("Pasek boczny"),
+        "chooseModel": .text("Wybierz model"),
+        "more": .text("Więcej"),
+        "readOnly": .text("Tylko do odczytu"),
+        "temporaryChat": .text("Czat tymczasowy"),
+        "nativeChatPageBody": .format("To jest natywna strona czatu „%1$@”. Wiadomości i pola do pisania jeszcze tu nie ma."),
+        "nativeChatPageStepAside": .text("Otwórz na zwykłej stronie czatu"),
       ])
     case "ru":
       return (.russian, [
@@ -1100,6 +1163,13 @@ extension ConduitStrings {
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld бот", .few: "%1$ld бота", .many: "%1$ld ботов", .other: "%1$ld бота"])]),
         "hermesRoomWorking": .text("работает"),
         "hermesRoomNeedsYou": .text("Ждёт вашего ответа"),
+        "sidebarButtonLabel": .text("Боковая панель"),
+        "chooseModel": .text("Выбрать модель"),
+        "more": .text("Еще"),
+        "readOnly": .text("Только чтение"),
+        "temporaryChat": .text("Временный чат"),
+        "nativeChatPageBody": .format("Это нативная страница чата «%1$@». Сообщений и поля ввода здесь пока нет."),
+        "nativeChatPageStepAside": .text("Открыть на обычной странице чата"),
       ])
     case "sk":
       return (.czech, [
@@ -1209,6 +1279,13 @@ extension ConduitStrings {
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .few: "%1$ld boti", .many: "%1$ld bota", .other: "%1$ld botov"])]),
         "hermesRoomWorking": .text("pracuje"),
         "hermesRoomNeedsYou": .text("Čaká na vašu odpoveď"),
+        "sidebarButtonLabel": .text("Bočný panel"),
+        "chooseModel": .text("Vybrať model"),
+        "more": .text("Viac"),
+        "readOnly": .text("Iba na čítanie"),
+        "temporaryChat": .text("Dočasný chat"),
+        "nativeChatPageBody": .format("Toto je natívna stránka chatu „%1$@“. Správy a pole na písanie tu zatiaľ nie sú."),
+        "nativeChatPageStepAside": .text("Otvoriť na bežnej stránke chatu"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -1318,6 +1395,13 @@ extension ConduitStrings {
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 个机器人"])]),
         "hermesRoomWorking": .text("工作中"),
         "hermesRoomNeedsYou": .text("等待你的回复"),
+        "sidebarButtonLabel": .text("侧边栏"),
+        "chooseModel": .text("选择模型"),
+        "more": .text("更多"),
+        "readOnly": .text("只读"),
+        "temporaryChat": .text("临时聊天"),
+        "nativeChatPageBody": .format("这是“%1$@”的原生聊天页面。消息和输入框暂未提供。"),
+        "nativeChatPageStepAside": .text("在标准聊天页面中打开"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -1427,6 +1511,13 @@ extension ConduitStrings {
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 個機器人"])]),
         "hermesRoomWorking": .text("工作中"),
         "hermesRoomNeedsYou": .text("等待你的回覆"),
+        "sidebarButtonLabel": .text("側邊欄"),
+        "chooseModel": .text("選擇模型"),
+        "more": .text("更多"),
+        "readOnly": .text("唯讀"),
+        "temporaryChat": .text("暫時聊天"),
+        "nativeChatPageBody": .format("這是「%1$@」的原生聊天頁面。訊息和輸入框尚未提供。"),
+        "nativeChatPageStepAside": .text("在標準聊天頁面中開啟"),
       ])
     default:
       return (.oneOther, [
@@ -1536,6 +1627,13 @@ extension ConduitStrings {
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
         "hermesRoomWorking": .text("working"),
         "hermesRoomNeedsYou": .text("Needs your answer"),
+        "sidebarButtonLabel": .text("Sidebar"),
+        "chooseModel": .text("Choose Model"),
+        "more": .text("More"),
+        "readOnly": .text("Read-only"),
+        "temporaryChat": .text("Temporary Chat"),
+        "nativeChatPageBody": .format("This is the native chat page, showing “%1$@”. Its messages and composer are not here yet."),
+        "nativeChatPageStepAside": .text("Open in the standard chat page"),
       ])
     }
   }
@@ -1645,6 +1743,12 @@ extension ConduitStrings {
     ("hermesRoomNew", \.hermesRoomNew),
     ("hermesRoomWorking", \.hermesRoomWorking),
     ("hermesRoomNeedsYou", \.hermesRoomNeedsYou),
+    ("sidebarButtonLabel", \.sidebarButtonLabel),
+    ("chooseModel", \.chooseModel),
+    ("more", \.more),
+    ("readOnly", \.readOnly),
+    ("temporaryChat", \.temporaryChat),
+    ("nativeChatPageStepAside", \.nativeChatPageStepAside),
   ]
 
   /// Archived
@@ -2182,4 +2286,41 @@ extension ConduitStrings {
   ///
   /// Room status when a bot waits for the user's approval.
   public var hermesRoomNeedsYou: String { self.table.text("hermesRoomNeedsYou") }
+
+  /// Sidebar
+  ///
+  /// Accessibility label for the toolbar button that shows or hides the sidebar.
+  public var sidebarButtonLabel: String { self.table.text("sidebarButtonLabel") }
+
+  /// Choose Model
+  ///
+  /// Button/label to choose a model.
+  public var chooseModel: String { self.table.text("chooseModel") }
+
+  /// More
+  ///
+  /// Opens additional actions or content.
+  public var more: String { self.table.text("more") }
+
+  /// Read-only
+  ///
+  /// Marker for a shared folder or chat this user cannot edit.
+  public var readOnly: String { self.table.text("readOnly") }
+
+  /// Temporary Chat
+  ///
+  /// Label for the temporary chat toggle.
+  public var temporaryChat: String { self.table.text("temporaryChat") }
+
+  /// This is the native chat page, showing “{title}”. Its messages and composer are not here yet.
+  ///
+  /// Text in the middle of the early native iPhone chat page, which shows no messages yet: what the page is, the open chat's title (or 'New Chat' for a chat not started), and that its messages and message field come later.
+  public func nativeChatPageBody(title a1: String) -> String {
+    self.table.format("nativeChatPageBody", [a1 as NSString])
+  }
+
+  /// Open in the standard chat page
+  ///
+  /// Button at the bottom of the native iPhone chat page that shows the same chat in the app's usual chat page, where everything the native page lacks works.
+  public var nativeChatPageStepAside: String { self.table.text("nativeChatPageStepAside") }
 }

@@ -43,8 +43,8 @@ void main() {
       .expand((section) => section.items)
       .singleWhere((item) => item.id == id);
 
-  testWidgets('the page shows the switches as stored, with what Labs is for '
-      'and what the chat list lacks', (tester) async {
+  testWidgets('the page shows the switches as stored, with what Labs is for, '
+      'what the chat list lacks and what the chat page needs', (tester) async {
     final container = await open(tester, ['chat_list']);
 
     final page = container.read(settingsPagesProvider)[NativeSheetRoutes.labs]!;
@@ -52,6 +52,7 @@ void main() {
     expect(page.sections.map((section) => section.footer), [
       _l10n.labsFooter,
       _l10n.labsChatListFooter,
+      _l10n.labsChatPageFooter,
     ]);
     final archived = row(container, labsArchivedChatsRowId);
     expect(archived.title, _l10n.labsArchivedChats);
@@ -61,11 +62,25 @@ void main() {
     expect(chatList.title, _l10n.labsChatList);
     expect(chatList.kind, NativeSheetItemKind.toggle);
     expect(chatList.value, isTrue);
+    final chatPage = row(container, labsChatPageRowId);
+    expect(chatPage.title, _l10n.labsChatPage);
+    expect(chatPage.kind, NativeSheetItemKind.toggle);
+    expect(chatPage.value, isFalse);
+  });
+
+  test('a release build offers no chat page switch', () {
+    final ids = buildLabsPage(
+      _l10n,
+      chosen: const {},
+      offerChatPage: false,
+    ).sections.expand((section) => section.items).map((item) => item.id);
+    expect(ids, [labsArchivedChatsRowId, labsChatListRowId]);
   });
 
   for (final (id, screen) in [
     (labsArchivedChatsRowId, archivedChatsScreen),
     (labsChatListRowId, chatListScreen),
+    (labsChatPageRowId, chatPageScreen),
   ]) {
     testWidgets('the switch $id chooses its native screen and back, keeping '
         'it device-wide, and the page follows', (tester) async {

@@ -1027,6 +1027,14 @@ impl Render for MainWindow {
                 this.sidebar
                     .update(cx, |s, cx| s.bulk(action, None, window, cx));
             }))
+            // Hermes's filter menu (the sidebar's Conversations heading).
+            .on_action(
+                cx.listener(|this, a: &crate::views::sidebar::HermesListFilter, _, cx| {
+                    let (filter, on) = (a.filter, a.on);
+                    this.sidebar
+                        .update(cx, |s, cx| s.set_hermes_filter(filter, on, cx));
+                }),
+            )
             // A channel's menu (the sidebar's row, the pane's More), a
             // message's, and New Channel….
             .on_action(cx.listener(
