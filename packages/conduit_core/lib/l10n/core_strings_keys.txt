@@ -63,3 +63,21 @@ delete
 web
 imageGen
 clear
+
+# Settings › Chats › Default Model, Default Image Generation Model and
+# Prompt Overrides (features/settings_pages/chat_model_settings_pages.dart).
+autoSelectDescription
+failedToLoadModels
+defaultImageGenerationModelDescription
+workspaceEditorDiscardTitle
+workspaceEditorDiscardMessage
+workspaceEditorDiscardConfirm
+workspaceEditorKeepEditing
+unableToLoadModels
+noAccessibleModelsFound
+accessibleModelsCount
+modelSystemPromptTitle
+modelSystemPromptEditorDescription
+modelNoEditableServerRecord
+modelNoWriteAccessDescription
+enterSystemPrompt

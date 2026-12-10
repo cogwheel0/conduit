@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-3e6fba06d6df";
+pub const PROTOCOL_VERSION: &str = "wire-eaf1b97c0956";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -16218,6 +16218,10 @@ pub enum SettingsRowKind {
     /// Leads to the page `SettingsRow.opens` names; with none, a tap acts.
     #[serde(rename = "navigation")]
     Navigation,
+    /// Text. What is typed stays the client's until the person commits it
+    /// (Done or Return), which sends it; it is sent too before any other row
+    /// of the page acts. A page sent again keeps the text being typed in a
+    /// row whose value did not change, and restarts every other field.
     #[serde(rename = "textField")]
     TextField,
     #[serde(rename = "multilineTextField")]
@@ -16449,8 +16453,6 @@ pub struct SettingsDiscardPrompt {
 pub struct SettingsPage {
     pub id: String,
     pub title: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub subtitle: Option<String>,
     #[serde(default)]
     pub sections: Vec<SettingsSection>,
     /// The row id Done sends, for a page that saves as a whole.
@@ -16458,6 +16460,8 @@ pub struct SettingsPage {
     pub confirm_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm_label: Option<String>,
+    /// Asked when the page is left holding text not committed, or `edited`.
+    /// With none, leaving drops it unasked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discard_prompt: Option<SettingsDiscardPrompt>,
     /// Working on what Done sent: Done waits, and the rows take no taps.
