@@ -80,7 +80,9 @@ pub fn chord_caps(keys: &str) -> Vec<String> {
     if keys.is_empty() {
         return vec![];
     }
-    if let Some((from, to)) = keys.split_once('\u{2013}') {
+    // A range only between two whole chords (`⌘1–⌘8`): a saved `⌘–` is
+    // the en-dash key itself.
+    if let Some((from, to)) = range(keys) {
         let mut out = chord_caps(from);
         out.push("\u{2013}".into());
         out.extend(chord_caps(to));
@@ -130,16 +132,22 @@ pub enum ChordToken {
 
 /// `keys` as what draws it: key-caps, and a range's dash.
 pub fn chord_tokens(keys: &str) -> Vec<ChordToken> {
-    chord_caps(keys)
-        .into_iter()
-        .map(|cap| {
-            if cap == "\u{2013}" {
-                ChordToken::Through
-            } else {
-                ChordToken::Cap(cap)
-            }
-        })
-        .collect()
+    let caps = |k: &str| chord_caps(k).into_iter().map(ChordToken::Cap);
+    match range(keys.trim()) {
+        Some((from, to)) => caps(from)
+            .chain([ChordToken::Through])
+            .chain(caps(to))
+            .collect(),
+        None => caps(keys).collect(),
+    }
+}
+
+/// The two chords of a range (`⌘1–⌘8`): an en dash with a whole chord on
+/// either side; `None` for one chord (a lone `–` is a key).
+fn range(keys: &str) -> Option<(&str, &str)> {
+    let (from, to) = keys.split_once('\u{2013}')?;
+    let whole = |c: &str| !c.trim().is_empty() && c.trim() != "\u{2013}";
+    (whole(from) && whole(to) && !to.starts_with('\u{2013}')).then_some((from, to))
 }
 
 /// `keys` drawn as key-caps (SPEC "Keycap", 3 apart), a range's dash
