@@ -878,6 +878,44 @@ void main() {
           .equals(const SettingsValue.text('Changed.'));
     });
 
+    test('a save that fails puts back the prompt when a read meanwhile '
+        'failed too', () async {
+      final api = server({
+        'sample/writer': {
+          'id': 'sample/writer',
+          'write_access': true,
+          'params': {'system': 'Be brief.'},
+        },
+      });
+      final container = containerWith(api: api);
+      final pageId = settingsModelPromptPageId('sample/writer');
+      final seen = follow(container, pageId);
+      await pumpEventQueue();
+
+      api
+        ..updating = Completer<void>()
+        ..updateFails = true;
+      final saving = container
+          .read(settingsPagesProvider)
+          .act(
+            pageId,
+            'model-system-prompt:sample%2Fwriter',
+            const SettingsValue.text('Be curt.'),
+          );
+      await pumpEventQueue();
+      // The page reopens while the server cannot be reached: the read keeps
+      // what is held, which is the text still being saved.
+      api.failing = true;
+      container.read(settingsPagesProvider).opened(pageId);
+      await pumpEventQueue();
+
+      api.updating!.complete();
+      await saving;
+      await pumpEventQueue();
+      check(_only(seen.last!).value)
+          .equals(const SettingsValue.text('Be brief.'));
+    });
+
     test('a renewed sign-in keeps the field on the page, and the save '
         'goes through it', () async {
       Map<String, Map<String, dynamic>> records() => {
