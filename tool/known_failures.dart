@@ -6,11 +6,15 @@
 // `--file-reporter json:<file>` (or `--reporter json > <file>`), here or
 // through tool/run_test_shards.dart; --package names the directory a
 // `dart test` ran in when it was not the repository root. A test is
-// `<file>::<name>`, or a bare name matched in every file. Each failure is:
+// `<file>::<name>`, or a bare name matched in every file; an argument
+// ending in `.json` is a results file. Each failure is:
 //
 //   new      main ran it and it passed every time
 //   known    it failed on main too, in N of the M runs that ran it
-//   unknown  no main run with results ran it
+//   unknown  no main run with results ran it, or it passed in those that did
+//            but some main results could not be read
+//   unloaded a shard of tool/run_test_shards.dart did not load, so its files'
+//            tests did not run and cannot be compared
 //
 // It reads the `test-results-*` artifacts that CI's push runs on main upload
 // (the last ten runs that have them) through `gh`, and keeps them in
@@ -85,9 +89,13 @@ Map<String, String> outcomesFromReporter(
         );
       case 'testStart':
         final test = event['test'] as Map<String, Object?>;
+        final name = test['name'] as String? ?? '';
+        // The runner's own test for loading a file has no groups.
+        final groups = test['groupIDs'] as List<Object?>?;
         final identity = _identity(
           suites[test['suiteID'] as int] ?? '',
-          test['name'] as String? ?? '',
+          name,
+          loading: groups?.isEmpty ?? name.startsWith('loading '),
         );
         if (identity != null) tests[test['id'] as int] = identity;
       case 'testDone':
@@ -106,8 +114,19 @@ Map<String, String> outcomesFromReporter(
         if (identity != null) record(identity, Outcome.fail);
     }
   }
-  return outcomes;
+  return outcomes..removeWhere(
+    (test, outcome) => isShardLoad(test) && outcome != Outcome.fail,
+  );
 }
+
+/// Whether [test] is a generated shard's loading, which only matters when it
+/// failed: then none of the shard's files ran.
+bool isShardLoad(String test) =>
+    test.contains('.shards_') && test.endsWith('::(loading)');
+
+/// Whether a command-line argument names a results file rather than a test.
+bool isResultsFileArgument(String input) =>
+    !input.contains('::') && input.endsWith('.json');
 
 String _suiteFile(
   String path, {
@@ -132,15 +151,17 @@ String _suiteFile(
       : '$directory/$normalized';
 }
 
-/// A test's `<file>::<name>`, or null for a sharded entrypoint's own loading.
-String? _identity(String suiteFile, String name) {
+/// A test's `<file>::<name>`, `<file>::(loading)` for loading the file, or
+/// null for what a sharded entrypoint runs that is not a file's test.
+String? _identity(String suiteFile, String name, {required bool loading}) {
+  if (loading) return '$suiteFile::(loading)';
   final shard = suiteFile.indexOf('.shards_');
   if (shard >= 0) {
     final match = _shardedTest.firstMatch(name);
     if (match == null) return null;
     return '${suiteFile.substring(0, shard)}${match[1]}::${match[2]}';
   }
-  return '$suiteFile::${name.startsWith('loading ') ? '(loading)' : name}';
+  return '$suiteFile::$name';
 }
 
 /// The tests in [outcomes] that failed.
@@ -169,7 +190,7 @@ List<String> resolveTests(List<String> tests, List<Map<String, String>> runs) {
   ];
 }
 
-enum Verdict { isNew, known, unknown }
+enum Verdict { isNew, known, unknown, unloaded }
 
 /// One failure against main's [runs], newest first.
 class Classification {
@@ -187,11 +208,25 @@ class Classification {
       '  new      $test (passed in all $ran main runs that ran it)',
     Verdict.known =>
       '  known    $test (failed $failed of $ran main runs that ran it)',
-    Verdict.unknown => '  unknown  $test (no main run with results ran it)',
+    Verdict.unknown when ran == 0 =>
+      '  unknown  $test (no main run with results ran it)',
+    Verdict.unknown =>
+      '  unknown  $test (passed in the $ran main runs that ran it, but not '
+          'every main run\'s results could be read)',
+    Verdict.unloaded =>
+      '  unloaded $test (it did not load, so its tests did not run and '
+          'cannot be compared)',
   };
 }
 
-Classification classify(String test, List<Map<String, String>> runs) {
+/// [complete] is false when some of main's results could not be read, so a
+/// test that passed in the rest may still have failed there.
+Classification classify(
+  String test,
+  List<Map<String, String>> runs, {
+  bool complete = true,
+}) {
+  if (isShardLoad(test)) return Classification(test, Verdict.unloaded, 0, 0);
   var ran = 0;
   var failed = 0;
   for (final run in runs.take(runsCounted)) {
@@ -199,11 +234,11 @@ Classification classify(String test, List<Map<String, String>> runs) {
     if (outcome == Outcome.pass || outcome == Outcome.fail) ran++;
     if (outcome == Outcome.fail) failed++;
   }
-  final verdict = ran == 0
+  final verdict = failed > 0
+      ? Verdict.known
+      : ran == 0 || !complete
       ? Verdict.unknown
-      : failed == 0
-      ? Verdict.isNew
-      : Verdict.known;
+      : Verdict.isNew;
   return Classification(test, verdict, failed, ran);
 }
 
@@ -245,8 +280,9 @@ String _cacheDirectory() {
   return '$base/conduit/test-results';
 }
 
-/// The last [runsCounted] main runs that uploaded results, newest first.
-Future<List<MainRun>> fetchMainRuns() async {
+/// The last [runsCounted] main runs that uploaded results, newest first, and
+/// how many of them had results that could not be read.
+Future<({List<MainRun> runs, int unreadable})> fetchMainRuns() async {
   final auth = await _gh(['auth', 'status']);
   if (auth.exitCode != 0) {
     throw const NoData(
@@ -298,9 +334,11 @@ Future<List<MainRun>> fetchMainRuns() async {
 
   final cache = _cacheDirectory();
   final runs = <MainRun>[];
+  var unreadable = 0;
   for (final runId in newest) {
     final outcomes = <String, String>{};
     var sha = '';
+    var readAll = true;
     for (final artifact in artifacts.where((a) => a.run == runId)) {
       sha = artifact.sha;
       final directory = '$cache/${artifact.id}';
@@ -321,6 +359,7 @@ Future<List<MainRun>> fetchMainRuns() async {
             'Skipped ${artifact.name} from run $runId: '
             '${(download.stderr as String).trim()}',
           );
+          readAll = false;
           continue;
         }
       }
@@ -332,8 +371,10 @@ Future<List<MainRun>> fetchMainRuns() async {
         });
       } on Object {
         stderr.writeln('Skipped ${file.path}: it is not a results file.');
+        readAll = false;
       }
     }
+    if (!readAll) unreadable++;
     if (outcomes.isNotEmpty) {
       runs.add(MainRun(runId, sha, runIds[runId]!, outcomes));
     }
@@ -341,7 +382,7 @@ Future<List<MainRun>> fetchMainRuns() async {
   if (runs.isEmpty) {
     throw const NoData('No main run\'s test results could be downloaded.');
   }
-  return runs;
+  return (runs: runs, unreadable: unreadable);
 }
 
 Future<void> main(List<String> args) async {
@@ -374,7 +415,12 @@ Future<void> main(List<String> args) async {
   final tests = <String>[];
   for (final input in inputs) {
     final file = File(input);
-    if (input.endsWith('.json') && file.existsSync()) {
+    if (isResultsFileArgument(input)) {
+      if (!file.existsSync()) {
+        stderr.writeln('$input does not exist.');
+        exitCode = 66;
+        return;
+      }
       tests.addAll(
         failuresIn(
           outcomesFromReporter(
@@ -393,9 +439,9 @@ Future<void> main(List<String> args) async {
     return;
   }
 
-  final List<MainRun> runs;
+  final ({List<MainRun> runs, int unreadable}) history;
   try {
-    runs = await fetchMainRuns();
+    history = await fetchMainRuns();
   } on NoData catch (error) {
     stdout.writeln('No data: $error');
     stdout.writeln(
@@ -405,19 +451,28 @@ Future<void> main(List<String> args) async {
     exitCode = 2;
     return;
   }
+  final (:runs, :unreadable) = history;
   final outcomes = [for (final run in runs) run.outcomes];
   final rows = [
-    for (final test in resolveTests(tests, outcomes)) classify(test, outcomes),
+    for (final test in resolveTests(tests, outcomes))
+      classify(test, outcomes, complete: unreadable == 0),
   ];
   int count(Verdict verdict) => rows.where((r) => r.verdict == verdict).length;
   final newest = runs.first;
   stdout.writeln(
     '${rows.length} failing: ${count(Verdict.isNew)} new, '
-    '${count(Verdict.known)} known, ${count(Verdict.unknown)} unknown, against '
+    '${count(Verdict.known)} known, ${count(Verdict.unknown)} unknown, '
+    '${count(Verdict.unloaded)} unloaded, against '
     'the last ${runs.length} main runs with results (newest '
     '${newest.sha.substring(0, newest.sha.length.clamp(0, 10))}, '
     '${newest.createdAt}).',
   );
+  if (unreadable > 0) {
+    stdout.writeln(
+      'The results of $unreadable main runs could not all be read, so no '
+      'failure is called new.',
+    );
+  }
   for (final row in rows) {
     stdout.writeln(row.line);
   }
@@ -444,7 +499,7 @@ int _record(List<String> args) {
         file.readAsLinesSync(),
         package: input.substring(0, separator),
         root: Directory.current.path,
-      ),
+      )..removeWhere((test, _) => isShardLoad(test)),
     );
   }
   if (outcomes.isEmpty) {
