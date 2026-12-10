@@ -202,8 +202,20 @@ impl RenderOnce for ShortcutField {
                     .text_color(r.text_subtle)
                     .child(self.placeholder)
             })
-            .when(!self.recording, |d| {
+            .when(!self.recording && !self.keys.is_empty(), |d| {
                 d.px(px(3.)).child(caps(&self.keys, &t))
+            })
+            // Unbound: an empty field to click and record into, as wide as
+            // a recording one, so a missing shortcut stays easy to set.
+            .when(!self.recording && self.keys.is_empty(), |d| {
+                d.w(px(SHORTCUT_FIELD_WIDTH))
+                    .justify_center()
+                    .bg(crate::views::kit::field_fill(&t))
+                    .border(px(crate::theme::HAIRLINE))
+                    .border_color(r.border_strong)
+                    .text_size(px(12.))
+                    .text_color(r.text_faint)
+                    .child("\u{2014}")
             })
             .when(self.disabled, |d| d.opacity(0.45));
         if self.disabled {
