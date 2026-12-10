@@ -264,8 +264,7 @@ fn switch_section(stores: &Stores, enabled: bool, l: &L10n, cx: &mut App) -> Any
 /// every server's under `--shots` ([`crate::views::privacy::host`]). The
 /// shared case keeps the plain one.
 pub fn connection_summary_shown(c: &HermesConnectionDto, l: &L10n, cx: &App) -> String {
-    let _ = cx;
-    connection_summary(c, l)
+    summary_with(c, l, |host| crate::views::privacy::host(host, cx))
 }
 
 pub fn connection_summary(c: &HermesConnectionDto, l: &L10n) -> String {

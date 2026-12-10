@@ -536,7 +536,9 @@ impl DirectPane {
         } else {
             l10n.desktop_open_ai_compatible()
         };
-        let mut subtitle = format!("{provider} \u{b7} {}", forms::host_of(&c.base_url));
+        // The host masked under `--shots`, as every server's is.
+        let host = crate::views::privacy::host(&forms::host_of(&c.base_url), cx);
+        let mut subtitle = format!("{provider} \u{b7} {host}");
         if !c.compatible {
             subtitle = format!(
                 "{} \u{b7} {subtitle}",
