@@ -50,7 +50,7 @@ pub(super) async fn write(path: PathBuf, cx: &mut AsyncApp) {
         return;
     };
     let dump = dump(&tree, dark);
-    shell::write_whole(&path, &serde_json::to_vec(&dump).unwrap_or_default());
+    write_whole(&path, &serde_json::to_vec(&dump).unwrap_or_default());
     log::info!("probe: screen-dump written");
 }
 
