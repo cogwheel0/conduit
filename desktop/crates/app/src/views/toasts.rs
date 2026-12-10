@@ -21,7 +21,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::motion::{self, Reveal, specs};
 use conduit_components::theme::legible_text;
-use conduit_components::views::kit::{Button, IconButton, overlay_shadow};
+use conduit_components::views::kit::{Button, IconButton};
 use conduit_protocol::NoticeLevel;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Div, ElementId, Entity, Role, Window, div, px, relative};
@@ -148,12 +148,15 @@ fn toast_column(
                     NoticeLevel::Error => (IconName::CircleAlert, r.danger),
                     _ => (IconName::Info, r.text_subtle),
                 };
-                let bg = conduit_components::views::kit::raised_fill(&t);
+                // SPEC "Toast": the page with Glass effects.
+                let glass = t.glass();
+                let bg = glass.fill;
                 let tone = legible_text(tone, r.text, bg, 3.0);
                 let id = toast.id;
                 let store = store.clone();
                 let card = div()
                     .id(ElementId::NamedInteger("toast".into(), id))
+                    .debug_selector(|| "toast-card".into())
                     .role(if toast.level == NoticeLevel::Error {
                         Role::Alert
                     } else {
@@ -168,17 +171,21 @@ fn toast_column(
                         } else {
                             0.
                         }))
-                    .px(px(12.))
-                    .py(px(10.))
+                    // SPEC: 40 tall, padding [0,6,0,14], gap 10, radius 12;
+                    // a long message wraps and the toast grows.
+                    .min_h(px(40.))
+                    .pl(px(14.))
+                    .pr(px(6.))
+                    .py(px(4.))
                     .flex()
-                    .items_start()
-                    .gap(px(9.))
-                    .rounded(px(10.))
+                    .items_center()
+                    .gap(px(10.))
+                    .rounded(px(12.))
                     .bg(bg)
-                    .border_1()
-                    .border_color(r.border)
-                    .shadow(overlay_shadow(&t))
-                    .child(div().pt(px(1.)).child(icon(glyph, 15., tone)))
+                    .border(px(conduit_components::theme::HAIRLINE))
+                    .border_color(glass.border)
+                    .shadow(glass.shadow.clone())
+                    .child(icon(glyph, 15., tone))
                     .child(
                         // Sized by its text (not a 0 basis), so the toast
                         // hugs a short message; min_w_0: a long one wraps
@@ -187,7 +194,7 @@ fn toast_column(
                             .flex_grow(1.)
                             .flex_shrink_1()
                             .min_w_0()
-                            .text_size(px(t.metrics.control))
+                            .text_size(px(13.))
                             .line_height(relative(1.4))
                             .text_color(r.text)
                             .child(toast.message.clone()),
@@ -195,8 +202,7 @@ fn toast_column(
                     .when_some(toast.retry.clone(), |d, retry| {
                         let store = store.clone();
                         d.child(
-                            // Centred on the message's first line.
-                            div().mt(px(-3.)).flex_none().child(
+                            div().flex_none().child(
                                 Button::new(
                                     ElementId::NamedInteger("toast-retry".into(), id),
                                     toast
@@ -245,4 +251,36 @@ fn toast_column(
                 .bleed(48.)
             })),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+
+    struct Dock(Entity<ToastStore>);
+
+    impl Render for Dock {
+        fn render(
+            &mut self,
+            window: &mut Window,
+            cx: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            div().size_full().children(toast_dock(&self.0, window, cx))
+        }
+    }
+
+    /// A one-line toast is SPEC's 40 tall ("Toast").
+    #[gpui_kit::test]
+    fn a_one_line_toast_is_specs_height(cx: &mut TestAppContext) {
+        cx.update(crate::views::test_globals);
+        let store = cx.new(|_| ToastStore::new());
+        store.update(cx, |s, cx| s.show(NoticeLevel::Success, "Saved", cx));
+        let shown = store.clone();
+        let (_view, vcx) = cx.add_window_view(move |_, _| Dock(shown));
+        vcx.run_until_parked();
+        let card = vcx.debug_bounds("toast-card").expect("the toast");
+        assert_eq!(f32::from(card.size.height), 40.);
+    }
 }
