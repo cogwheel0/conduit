@@ -79,6 +79,8 @@ fn channel(id: &str, cx: &mut App) -> Option<ChannelSummary> {
 }
 
 /// The open channel's message whose text contains `text`.
+/// The newest message holding `text`: this pass's, where an earlier pass
+/// left one of the same text.
 fn message_with(text: &str, cx: &mut App) -> Option<conduit_protocol::ChannelMessageDto> {
     let store = store(cx)?;
     let s = store.read(cx);
@@ -86,7 +88,8 @@ fn message_with(text: &str, cx: &mut App) -> Option<conduit_protocol::ChannelMes
         .messages()
         .iter()
         .chain(s.thread.iter().flat_map(|t| t.list.messages()))
-        .find(|m| m.content.contains(text))
+        .filter(|m| m.content.contains(text))
+        .max_by_key(|m| m.created_at_ms)
         .cloned()
 }
 
@@ -166,6 +169,11 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         "an app's card is in trail-crew (owui.sh peer app)",
         app_card.is_some(),
     );
+    // An unread message of this pass's own: another pass may have read the
+    // seed's already. (One: each peer call signs in, and the server limits
+    // how often.)
+    let posted = peer(&["post", &trail, "Meet at the trailhead at eight."]).is_some();
+    pass &= ok("Riley posts a message in trail-crew", posted);
 
     let routed = wait_until(cx, Duration::from_secs(90), |cx| {
         current_route(cx) != Route::Unknown
@@ -190,7 +198,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
 
     // ── The list ──────────────────────────────────────────────────────
     let listed = wait_until(cx, Duration::from_secs(60), |cx| {
-        channel(&trail, cx).is_some_and(|c| c.unread >= 3)
+        channel(&trail, cx).is_some_and(|c| c.unread >= 1)
     })
     .await;
     pass &= ok("trail-crew lists with its unread messages", listed);
@@ -237,7 +245,17 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             .as_ref()
             .is_some_and(|m| m.user.as_ref().is_some_and(|u| u.name == riley) && !m.mine),
     );
-    let card = cx.update(|cx| message_with("Seed order shipped", cx));
+    // This pass's own card (an earlier pass left one of the same text).
+    let made = app_card
+        .as_ref()
+        .and_then(|v| v["id"].as_str())
+        .map(str::to_string);
+    let card = cx.update(|cx| {
+        let id = made?;
+        let store = store(cx)?;
+        let s = store.read(cx);
+        s.list.messages().iter().find(|m| m.id == id).cloned()
+    });
     pass &= ok(
         "the app's message carries its card and buttons",
         card.as_ref().and_then(|m| m.app.as_ref()).is_some_and(|a| {
