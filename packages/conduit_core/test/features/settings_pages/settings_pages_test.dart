@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -96,6 +98,14 @@ void main() {
 
   var toolReads = 0;
   setUp(() => toolReads = 0);
+
+  test('the symbol table every renderer checks lists each symbol', () {
+    final table = jsonDecode(
+      File('test/fixtures/settings_symbols.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    check((table['symbols'] as List).cast<String>())
+        .unorderedEquals(SettingsSymbol.values.map((symbol) => symbol.sfName));
+  });
 
   ProviderContainer containerWith({
     AppSettings settings = const AppSettings(),
@@ -587,7 +597,7 @@ void main() {
           id: 'sample',
           title: 'Sample',
           subtitle: 'What it is for',
-          symbol: 'star',
+          symbol: SettingsSymbol.sparkles,
           kind: kind,
           value: const SettingsValue.text('held'),
           disabled: disabled,
@@ -709,7 +719,7 @@ void main() {
               id: 'sample',
               title: 'Sample',
               subtitle: strings.settingsRowNotAvailable,
-              symbol: 'star',
+              symbol: SettingsSymbol.sparkles,
               kind: SettingsRowKind.info,
             ),
           );

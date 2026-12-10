@@ -105,7 +105,7 @@ SettingsPage buildDefaultModelPage(
           id: id,
           title: strings.defaultModel,
           subtitle: strings.autoSelectDescription,
-          symbol: 'wand.and.stars',
+          symbol: SettingsSymbol.wandAndStars,
           kind: SettingsRowKind.dropdown,
           value: SettingsValue.text(switch (settings.defaultModel) {
             null || '' => _serverChoiceId,
@@ -142,7 +142,7 @@ SettingsPage buildImageGenerationModelPage(
       id: settingsImageGenerationModelPageId,
       title: strings.defaultImageGenerationModel,
       subtitle: strings.defaultImageGenerationModelDescription,
-      symbol: 'photo.on.rectangle',
+      symbol: SettingsSymbol.photoOnRectangle,
       kind: SettingsRowKind.textField,
       value: SettingsValue.text(settings.openRouterImageGenerationModel ?? ''),
       // A model id, the same in every language.
@@ -179,7 +179,7 @@ SettingsPage buildPromptOverridesPage(
         SettingsRow(
           id: 'advanced-prompt-empty',
           title: strings.noAccessibleModelsFound,
-          symbol: 'exclamationmark.triangle',
+          symbol: SettingsSymbol.exclamationmarkTriangle,
           kind: SettingsRowKind.info,
         ),
       ],
@@ -193,7 +193,7 @@ SettingsPage buildPromptOverridesPage(
           SettingsRow(
             id: settingsModelPromptPageId(model.id),
             title: model.name,
-            symbol: 'cpu',
+            symbol: SettingsSymbol.cpu,
             opens: settingsModelPromptPageId(model.id),
           ),
       ],
@@ -348,7 +348,7 @@ SettingsPage buildModelPromptPage(
   SettingsRow problem(String title) => SettingsRow(
     id: 'model-prompt-error:$encoded',
     title: title,
-    symbol: 'exclamationmark.triangle',
+    symbol: SettingsSymbol.exclamationmarkTriangle,
     kind: SettingsRowKind.info,
   );
 
@@ -357,7 +357,7 @@ SettingsPage buildModelPromptPage(
       SettingsRow(
         id: 'model-prompt-loading:$encoded',
         title: strings.loadingShort,
-        symbol: 'ellipsis.circle',
+        symbol: SettingsSymbol.ellipsisCircle,
         kind: SettingsRowKind.info,
       ),
     );
@@ -374,7 +374,7 @@ SettingsPage buildModelPromptPage(
         ? SettingsRow(
             id: '$_modelPromptRowPrefix$encoded',
             title: strings.enterSystemPrompt,
-            symbol: 'text.bubble',
+            symbol: SettingsSymbol.textBubble,
             kind: SettingsRowKind.multilineTextField,
             value: SettingsValue.text(prompt.prompt),
             placeholder: strings.enterSystemPrompt,
@@ -383,7 +383,7 @@ SettingsPage buildModelPromptPage(
             id: 'model-prompt-readonly:$encoded',
             title: strings.modelNoWriteAccessDescription,
             subtitle: prompt.prompt.isEmpty ? '—' : prompt.prompt,
-            symbol: 'lock',
+            symbol: SettingsSymbol.lock,
             kind: SettingsRowKind.info,
           ),
   );

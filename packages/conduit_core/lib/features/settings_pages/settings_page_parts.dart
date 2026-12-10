@@ -39,7 +39,7 @@ SettingsRow settingsLoadingRow(CoreStrings strings, String pageId) =>
     SettingsRow(
       id: '$pageId-loading',
       title: strings.loadingShort,
-      symbol: 'ellipsis.circle',
+      symbol: SettingsSymbol.ellipsisCircle,
       kind: SettingsRowKind.info,
     );
 
@@ -47,7 +47,7 @@ SettingsRow settingsLoadingRow(CoreStrings strings, String pageId) =>
 SettingsRow settingsErrorRow(String pageId, String title) => SettingsRow(
   id: '$pageId-error',
   title: title,
-  symbol: 'exclamationmark.triangle',
+  symbol: SettingsSymbol.exclamationmarkTriangle,
   kind: SettingsRowKind.info,
 );
 

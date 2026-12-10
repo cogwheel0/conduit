@@ -5228,6 +5228,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       clipTop:
           MediaQuery.paddingOf(context).top +
           conduitAdaptiveToolbarHeightOf(context),
+      currentMessageId: _currentMessageId,
       child: page,
     );
     if (overlayStyle != null) {

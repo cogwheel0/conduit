@@ -921,6 +921,7 @@ pub struct CardRow {
     destructive: bool,
     last: bool,
     demo: Demo,
+    selected: bool,
     on_click: Option<ClickHandler>,
 }
 
@@ -935,8 +936,15 @@ impl CardRow {
             destructive: false,
             last: false,
             demo: Demo::Live,
+            selected: false,
             on_click: None,
         }
+    }
+    /// The row a list beside a detail has chosen: the page's selection
+    /// fill, and VoiceOver says it is selected.
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
     }
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
@@ -991,7 +999,7 @@ impl RenderOnce for CardRow {
         let forced = match self.demo {
             Demo::Hover => Some(r.hover),
             Demo::Pressed => Some(r.pressed),
-            _ => None,
+            _ => self.selected.then_some(r.selected),
         };
         if self.icon.is_some() {
             crate::views::kit::note_row_label(&self.label);
@@ -1060,6 +1068,7 @@ impl RenderOnce for CardRow {
         let el = div()
             .id(self.id)
             .when(pressable, |d| d.role(Role::Button).aria_label(spoken))
+            .when(self.selected, |d| d.aria_selected(true))
             .when_some(self.sublabel.filter(|_| pressable), |d, s| {
                 d.aria_description(s)
             })
@@ -1199,6 +1208,7 @@ pub struct ConnectionRow {
     /// A plain word in secondary text where no state is known ("Active").
     note: Option<SharedString>,
     last: bool,
+    selected: bool,
     on_click: Option<ClickHandler>,
 }
 
@@ -1217,8 +1227,14 @@ impl ConnectionRow {
             status: None,
             note: None,
             last: false,
+            selected: false,
             on_click: None,
         }
+    }
+    /// The row a list beside a detail has chosen (as [`CardRow::selected`]).
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
     }
     pub fn meta(mut self, meta: impl Into<SharedString>) -> Self {
         self.meta = meta.into();
@@ -1269,6 +1285,18 @@ impl RenderOnce for ConnectionRow {
             .role(Role::Button)
             .aria_label(SharedString::from(spoken))
             .debug_selector(move || selector)
+            .when(self.selected, |d| {
+                d.aria_selected(true).child(
+                    // The page's selection wash, inset and rounded as a
+                    // row's (SPEC), never to the card's edge.
+                    div()
+                        .absolute()
+                        .inset(px(3.))
+                        .rounded(px(t.radii().row))
+                        .bg(r.selected),
+                )
+            })
+            .relative()
             .w_full()
             .min_h(px(CONNECTION_ROW))
             .px(px(12.))

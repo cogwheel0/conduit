@@ -180,6 +180,20 @@ pub mod fake {
             self
         }
 
+        /// [`Self::on`], unless `method` is answered already.
+        pub fn on_unless_set<M: RpcMethod>(
+            &self,
+            f: impl Fn(&Value) -> Result<Value, RpcError> + Send + Sync + 'static,
+        ) -> &Self {
+            self.0
+                .lock()
+                .unwrap()
+                .handlers
+                .entry(M::NAME)
+                .or_insert_with(|| Box::new(f));
+            self
+        }
+
         /// Answers every `method` call with `result`.
         pub fn returns<M: RpcMethod>(&self, result: M::Result) -> &Self {
             let value = serde_json::to_value(result).unwrap();

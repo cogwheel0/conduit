@@ -200,7 +200,7 @@ SettingsRow _row(core.SettingsRow row) => SettingsRow(
   kind: SettingsRowKind.values.byName(row.kind.name),
   title: row.title,
   subtitle: row.subtitle,
-  symbol: row.symbol,
+  symbol: row.symbol.sfName,
   value: switch (row.value) {
     null => null,
     core.SettingsFlag(:final on) => SettingsValue(flag: on),
@@ -215,7 +215,7 @@ SettingsRow _row(core.SettingsRow row) => SettingsRow(
         id: option.id,
         label: option.label,
         subtitle: option.subtitle,
-        symbol: option.symbol,
+        symbol: option.symbol?.sfName,
         enabled: option.enabled,
         destructive: option.destructive,
         filterGroup: option.filterGroup,

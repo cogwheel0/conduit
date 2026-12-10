@@ -268,6 +268,12 @@ pub fn initial_cursor(rows: &[SidebarItem], open: Option<&KeyRow>) -> Option<Key
                 )
             })
         })
+        // Only a closed date heading left (Today closed, a new chat): it.
+        .or_else(|| {
+            rows.iter()
+                .filter_map(KeyRow::of)
+                .find(|k| matches!(k, KeyRow::Section(_)))
+        })
 }
 
 /// The list's one selection: while the list has focus, the cursor's row
@@ -994,6 +1000,21 @@ mod tests {
         assert_eq!(index_of(&r, &KeyRow::Folder("seeds".into())), Some(2));
         assert_eq!(ListKey::from_key("down"), Some(ListKey::Down));
         assert_eq!(ListKey::from_key("j"), None);
+    }
+
+    /// A list holding only a closed date heading (Today closed, a new chat,
+    /// no folders or pinned models) still starts on a row: the heading.
+    #[test]
+    fn focus_starts_on_a_lone_heading() {
+        let today = Section::Date(DateBucket::Today);
+        let r = vec![SidebarItem::Header(today, Some(false))];
+        let cursor = initial_cursor(&r, None);
+        assert_eq!(cursor, Some(KeyRow::Section(today)));
+        // Right opens it from there.
+        assert_eq!(
+            navigate(&r, Some(0), ListKey::Right),
+            ListMove::ToggleSection(today)
+        );
     }
 
     /// Where Go › an area lands, for each shape the list takes.
