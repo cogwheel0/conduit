@@ -13,6 +13,7 @@ void main() {
       );
       expect(completeStreamingMarkdown('call `foo('), 'call `foo(`');
       expect(completeStreamingMarkdown('call ``a ` b'), 'call ``a ` b``');
+      expect(completeStreamingMarkdown('call ``a`'), 'call ``a` ``');
       expect(
         completeStreamingMarkdown('see [docs](https://example.com/guide'),
         'see [docs](https://example.com/guide)',
@@ -39,6 +40,27 @@ void main() {
       expect(completeStreamingMarkdown(r'escaped \*not italic'), r'escaped \*not italic');
       expect(completeStreamingMarkdown('***'), '***');
       expect(completeStreamingMarkdown('* * *'), '* * *');
+    });
+
+    test('does not pair marks across a break or a heading', () {
+      for (final source in [
+        '**previous\n***\nplain',
+        '**previous\n---\nplain',
+        '**previous\n# Heading',
+      ]) {
+        expect(completeStreamingMarkdown(source), source, reason: source);
+      }
+      expect(
+        completeStreamingMarkdown('**a\n# The *head'),
+        '**a\n# The *head*',
+      );
+    });
+
+    test('never closes a mark inside a word', () {
+      for (final source in ['2*3 = 6', 'x**2 + y**2', 'foo*bar*', 'a~~b']) {
+        expect(completeStreamingMarkdown(source), source, reason: source);
+      }
+      expect(completeStreamingMarkdown('**sum of 2*3'), '**sum of 2*3**');
     });
 
     test('leaves incomplete image URLs unclosed', () {
@@ -83,6 +105,14 @@ void main() {
         r'Costs $5 for **bol**',
       );
       expect(
+        completeStreamingMarkdown(r'Prices $5/kg for **apples and 10$/kg'),
+        r'Prices $5/kg for **apples and 10$/kg**',
+      );
+      expect(
+        completeStreamingMarkdown('\$\$\n~~~\n\$\$\n\n**tail'),
+        '\$\$\n~~~\n\$\$\n\n**tail**',
+      );
+      expect(
         completeStreamingMarkdown(r'Math \(a * b'),
         r'Math \(a * b',
       );
@@ -105,12 +135,24 @@ void main() {
         '    result = x**2',
         'Example:\n~~~text\n**literal\n~~~',
         'Some **bold\n```\ncode\n```',
+        '> ~~~\n> **literal',
+        '- ~~~\n  **literal',
+        '1. Step\n    ```\n    **literal',
+        'a `b\n```\nc` **d',
+        '> a\n>\n>     **literal',
+        // After a blank line, an indented line may continue a list item or
+        // be code; it is left as it arrived.
+        '- a\n\n    **b',
       ]) {
         expect(completeStreamingMarkdown(source), source, reason: source);
       }
       expect(
         completeStreamingMarkdown('Example:\n~~~text\n**literal\n~~~\nNow *it'),
         'Example:\n~~~text\n**literal\n~~~\nNow *it*',
+      );
+      expect(
+        completeStreamingMarkdown('~~~\n**x\n~~~\nNow *it'),
+        '~~~\n**x\n~~~\nNow *it*',
       );
       // An indented line that continues a paragraph is not code.
       expect(
@@ -134,12 +176,27 @@ void main() {
       expect(completeStreamingMarkdown('see [`a`](url'), 'see [`a`](url)');
     });
 
+    test('reads no marks in a link destination', () {
+      for (final source in [
+        '[docs](https://example.com/a*b)',
+        '[docs](https://example.com/*a) and [b](u "t*")',
+      ]) {
+        expect(completeStreamingMarkdown(source), source, reason: source);
+      }
+      expect(
+        completeStreamingMarkdown('**see [docs](https://example.com/*a'),
+        '**see [docs](https://example.com/*a)**',
+      );
+    });
+
     test('leaves ordinary HTML blocks untouched', () {
       for (final source in [
         '<div>\n**literal\n</div>',
         'Text\n<table>\n<tr><td>**cell',
         '<?php\n\n**x',
         '<![CDATA[\n\n**x',
+        '# Title\n<span>\n**x',
+        'Text\n<pre>\n**x',
       ]) {
         expect(completeStreamingMarkdown(source), source, reason: source);
       }

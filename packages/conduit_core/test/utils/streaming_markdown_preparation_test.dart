@@ -1,4 +1,5 @@
 import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
+import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:test/test.dart';
 
 MarkdownPreparationRequest _request({
@@ -347,6 +348,18 @@ result
       '\\[\na * b\n\nc ** d\n\\]\n\nAfter *it*.',
       '<div>\n**literal\n</div>\n\nAfter **bold** text.',
       '<?php\n\n**x\n?>\n\nAfter **bold**.',
+      'Intro.\n\n~~~text\n<details type="tool_calls">\n~~~\n\nTail grows',
+      'Intro.\n\nUse ` here.\n~~~\nx ` y\n\n**code grows',
+      '\\[\n\n**c',
+      '${'Long words. ' * 70}\n\n\$\$\n\n**cd\n\$\$\n\nAfter **bold**.',
+      '**previous\n***\nplain text.',
+      '~~~\nx\n~~~\nAfter **bold** text.',
+      '> ~~~\n> **literal\n> ~~~\n\nAfter.',
+      '\$\$\n~~~\n\$\$\n\nAfter **bold**.',
+      'Prices \$5/kg for **apples** and 10\$/kg.',
+      '- a\n\n    Note **b** here.',
+      '# Title\n<span>\n**x** y',
+      'Run `2*3` and [docs](https://example.com/a*b) for x**2 + y**2.',
     ];
 
     for (
@@ -355,6 +368,15 @@ result
       fixtureIndex += 1
     ) {
       final fixture = fixtures[fixtureIndex];
+      final finished = prepareMarkdownContentCanonical(
+        fixture,
+        streaming: false,
+      );
+      expect(
+        completeStreamingMarkdown(finished),
+        finished,
+        reason: 'fixture=$fixtureIndex adds to finished text',
+      );
       final engine = StreamingMarkdownPreparationEngine();
       var prepared = const PreparedMarkdownText.empty();
       var revision = 0;

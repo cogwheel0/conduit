@@ -1,6 +1,6 @@
 import 'package:markdown/markdown.dart' as md;
 
-import 'markdown_code_regions.dart';
+import 'math_spans.dart';
 
 final _fencePattern = RegExp(r'^ {0,3}(`{3,}|~{3,})');
 final _closingFencePattern = RegExp(r'^ {0,3}(`{3,}|~{3,})[ \t]*$');
@@ -21,7 +21,16 @@ final _detailsOpenPattern = RegExp(r'<details\b', caseSensitive: false);
 final _detailsClosePattern = RegExp(r'</details>', caseSensitive: false);
 final _referenceDefinitionPattern = RegExp(r'^ {0,3}\[[^\]\n]+\]:');
 final _indentedCodePattern = RegExp(r'^(?: {4}| {0,3}\t)');
-final _thematicStarRulePattern = RegExp(r'^[ \t]*(?:\*[ \t]*){3,}$');
+final _quotePrefixPattern = RegExp(r'^(?: {0,3}>[ \t]?)+');
+final _containerPrefixPattern = RegExp(
+  r'^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+[ \t>]*)*',
+);
+final _atxHeadingPattern = RegExp(r'^ {0,3}#{1,6}(?:[ \t]|$)');
+// Thematic breaks and setext underlines (and an empty `-` item): no
+// emphasis pairs across them.
+final _breakLinePattern = RegExp(
+  r'^[ \t]*(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*)+|=+[ \t]*)$',
+);
 
 /// Returns a copy of [source] with unfinished inline markdown in its trailing
 /// open block temporarily closed so streaming tokens do not flash raw markers.
@@ -31,15 +40,19 @@ final _thematicStarRulePattern = RegExp(r'^[ \t]*(?:\*[ \t]*){3,}$');
 /// repaired:
 ///
 /// - Unclosed `**`, `~~`, and `*` (excluding list markers, thematic breaks,
-///   and spaced stars) close innermost first, before any trailing whitespace.
+///   spaced stars, and runs inside a word) close innermost first, before any
+///   trailing whitespace.
 /// - Unclosed inline code spans close with matching backticks.
 /// - Incomplete inline links such as `[text](https://ex` close with `)` while
 ///   incomplete images `![alt](https://ex` are left alone so a renderer does
 ///   not fetch a partial URL.
 /// - Bare trailing openers with no content after them yet (such as `"the **"`
 ///   or `` "run `" ``) are dropped.
-/// - Open code fences, `<details>` sections, HTML blocks/tags, and math spans
-///   are left untouched.
+///
+/// Where the block's structure is unclear mid-stream (HTML blocks, maths,
+/// `<details>`, a fence inside a quote or list, or a line that may be
+/// indented code) the block is returned exactly as it arrived: a raw marker
+/// may show for a moment, but nothing the finished text lacks is added.
 String completeStreamingMarkdown(String source) {
   if (source.isEmpty) return source;
   if (!source.contains('*') &&
@@ -62,58 +75,69 @@ String completeStreamingMarkdown(String source) {
     return source;
   }
 
-  final verbatim = findVerbatimMarkdownRanges(block);
-  var nextVerbatim = 0;
-  final open = <({String marker, int at})>[];
+  final fences = _fencedRegions(block);
+  if (fences == null) return source;
+
+  // Source ranges shown verbatim (fences, code spans, tags, maths), in order.
+  final verbatim = <(int, int)>[];
+  var nextFence = 0;
+  final open = <({String marker, int at, bool inWord})?>[];
+  final openByMarker = <String, List<int>>{};
+  void clearOpen() {
+    open.clear();
+    openByMarker.clear();
+  }
+
   final drop = <int>[];
   var codeOpen = -1;
   var codeOpenRun = 0;
   var haltedInSpecial = false;
+  var clearAtLineStart = false;
 
   var i = 0;
   while (i < block.length) {
-    while (nextVerbatim < verbatim.length && verbatim[nextVerbatim].end <= i) {
-      nextVerbatim += 1;
-    }
-    if (nextVerbatim < verbatim.length && verbatim[nextVerbatim].start <= i) {
-      final range = verbatim[nextVerbatim];
-      // Marks cannot pair across a code block.
-      if (_startsCodeBlock(block, range.start)) open.clear();
-      i = range.end;
-      continue;
+    if (i == 0 || block.codeUnitAt(i - 1) == 0x0A) {
+      if (clearAtLineStart) {
+        clearOpen();
+        clearAtLineStart = false;
+      }
+      if (nextFence < fences.length && fences[nextFence].$1 == i) {
+        // Marks cannot pair across a code block.
+        clearOpen();
+        verbatim.add(fences[nextFence]);
+        i = fences[nextFence].$2;
+        nextFence += 1;
+        continue;
+      }
+      if (_mayStartBlock(block.codeUnitAt(i))) {
+        final lineEnd = block.indexOf('\n', i);
+        final end = lineEnd < 0 ? block.length : lineEnd;
+        final line = block.substring(i, end);
+        if (_breakLinePattern.hasMatch(line)) {
+          clearOpen();
+          i = end;
+          continue;
+        }
+        if (_atxHeadingPattern.hasMatch(line)) {
+          clearOpen();
+          clearAtLineStart = true;
+        }
+      }
     }
 
     final c = block.codeUnitAt(i);
-
-    // Skip lines that are star-based thematic breaks (`***`, `* * *`).
-    if (i == 0 || block.codeUnitAt(i - 1) == 0x0A) {
-      final lineEnd = block.indexOf('\n', i);
-      final end = lineEnd < 0 ? block.length : lineEnd;
-      if (_thematicStarRulePattern.hasMatch(block.substring(i, end))) {
-        i = lineEnd < 0 ? block.length : lineEnd + 1;
-        continue;
-      }
-    }
 
     // Backslash escapes and `\(…\)` / `\[…\]` math delimiters.
     if (c == 0x5C /* \ */) {
       if (i + 1 < block.length) {
         final next = block.codeUnitAt(i + 1);
-        if (next == 0x28 /* ( */) {
-          final close = block.indexOf(r'\)', i + 2);
+        if (next == 0x28 /* ( */ || next == 0x5B /* [ */) {
+          final close = block.indexOf(next == 0x28 ? r'\)' : r'\]', i + 2);
           if (close < 0) {
             haltedInSpecial = true;
             break;
           }
-          i = close + 2;
-          continue;
-        }
-        if (next == 0x5B /* [ */) {
-          final close = block.indexOf(r'\]', i + 2);
-          if (close < 0) {
-            haltedInSpecial = true;
-            break;
-          }
+          verbatim.add((i, close + 2));
           i = close + 2;
           continue;
         }
@@ -131,11 +155,13 @@ String completeStreamingMarkdown(String source) {
           haltedInSpecial = true;
           break;
         }
+        verbatim.add((i, close + 2));
         i = close + 2;
         continue;
       }
       final close = _closingInlineDollar(block, i);
       if (close != null) {
+        verbatim.add((i, close + 1));
         i = close + 1;
         continue;
       }
@@ -143,8 +169,8 @@ String completeStreamingMarkdown(String source) {
       continue;
     }
 
-    // Inline HTML tags (`<tag ...>` or `</tag>`): skip closed tags, and stop
-    // repairing if a tag is still streaming open at the end of the block.
+    // Inline HTML tags and autolinks (`<tag ...>`, `</tag>`, `<https://…>`):
+    // skip closed ones, and stop repairing if one is still streaming open.
     if (c == 0x3C /* < */ && i + 1 < block.length) {
       final next = block.codeUnitAt(i + 1);
       if (_isHtmlTagStart(next)) {
@@ -153,24 +179,42 @@ String completeStreamingMarkdown(String source) {
           haltedInSpecial = true;
           break;
         }
+        verbatim.add((i, close + 1));
         i = close + 1;
         continue;
       }
     }
 
-    // Inline code spans (CommonMark exact-length backtick run matching).
+    // Inline code spans (CommonMark exact-length backtick run matching),
+    // which end before the next code block.
     if (c == 0x60 /* ` */) {
       var run = 1;
       while (i + run < block.length && block.codeUnitAt(i + run) == 0x60) {
         run += 1;
       }
-      final close = _findClosingBacktickRun(block, i + run, run);
+      final limit = nextFence < fences.length
+          ? fences[nextFence].$1
+          : block.length;
+      final close = _findClosingBacktickRun(block, i + run, run, limit);
       if (close < 0) {
+        if (limit < block.length) {
+          i += run;
+          continue;
+        }
         codeOpen = i;
         codeOpenRun = run;
         break;
       }
+      verbatim.add((i, close + run));
       i = close + run;
+      continue;
+    }
+
+    // A link destination is not prose: skip `(…)` after `]`.
+    if (c == 0x5D /* ] */ &&
+        i + 1 < block.length &&
+        block.codeUnitAt(i + 1) == 0x28 /* ( */) {
+      i = _linkDestinationEnd(block, i + 2);
       continue;
     }
 
@@ -194,12 +238,20 @@ String completeStreamingMarkdown(String source) {
     final nextIndex = i + marker.length;
     final nextIsSpace =
         nextIndex < block.length && _isWhitespace(block.codeUnitAt(nextIndex));
+    // A mark inside a word, as in `2*3` or `x**2`, may close a span or be
+    // closed, but the repair never closes it.
+    final inWord =
+        i > 0 &&
+        nextIndex < block.length &&
+        _isWordChar(block.codeUnitAt(i - 1)) &&
+        _isWordChar(block.codeUnitAt(nextIndex));
 
-    final at = open.lastIndexWhere((entry) => entry.marker == marker);
-    if (at >= 0 && !prevIsSpace) {
-      open.removeAt(at);
+    final stack = openByMarker[marker];
+    if (stack != null && stack.isNotEmpty && !prevIsSpace) {
+      open[stack.removeLast()] = null;
     } else if (!nextIsSpace) {
-      open.add((marker: marker, at: i));
+      (openByMarker[marker] ??= <int>[]).add(open.length);
+      open.add((marker: marker, at: i, inWord: inWord));
     }
     i += marker.length;
   }
@@ -212,7 +264,9 @@ String completeStreamingMarkdown(String source) {
     if (afterTicks.trim().isEmpty) {
       drop.add(codeOpen);
     } else {
-      trailingCodeClosers = '`' * codeOpenRun;
+      // A closer run must not merge with a backtick that ends the content.
+      trailingCodeClosers =
+          '${block.endsWith('`') ? ' ' : ''}${'`' * codeOpenRun}';
     }
   }
 
@@ -223,6 +277,7 @@ String completeStreamingMarkdown(String source) {
       : block.trimRight().length;
   final closers = StringBuffer();
   for (final entry in open.reversed) {
+    if (entry == null || entry.inWord) continue;
     if (entry.at + entry.marker.length >= effectiveEnd) {
       drop.add(entry.at);
       effectiveEnd = block.substring(0, entry.at).trimRight().length;
@@ -258,6 +313,89 @@ String completeStreamingMarkdown(String source) {
   return '$head$body$closers$trailing';
 }
 
+/// The top-level fenced code blocks in [block] as `(start, end)` offsets,
+/// the end at the closing fence's line end (or the block's end), or `null`
+/// when [block] has a construct this repair does not read reliably: a fence
+/// inside a quote, a list item or an indented line, or a line that may be
+/// indented code.
+List<(int, int)>? _fencedRegions(String block) {
+  final fences = <(int, int)>[];
+  String? fence;
+  var fenceStart = 0;
+  var prevEndsParagraph = true;
+  var offset = 0;
+  while (offset < block.length) {
+    final newline = block.indexOf('\n', offset);
+    final lineEnd = newline < 0 ? block.length : newline;
+    final nextOffset = newline < 0 ? block.length : newline + 1;
+    if (lineEnd > offset && !_mayStartBlock(block.codeUnitAt(offset))) {
+      prevEndsParagraph = false;
+      offset = nextOffset;
+      continue;
+    }
+    final line = block.substring(offset, lineEnd);
+    if (fence != null) {
+      if (_closesFence(line, fence)) {
+        fences.add((fenceStart, lineEnd));
+        fence = null;
+        prevEndsParagraph = true;
+      }
+      offset = nextOffset;
+      continue;
+    }
+    final opening = _openingFence(line);
+    if (opening != null) {
+      fence = opening;
+      fenceStart = offset;
+      offset = nextOffset;
+      continue;
+    }
+    final unprefixed = line.replaceFirst(_containerPrefixPattern, '');
+    if (unprefixed.length != line.length && _openingFence(unprefixed) != null) {
+      return null;
+    }
+    final content = line.replaceFirst(_quotePrefixPattern, '');
+    // Indented code cannot interrupt a paragraph; anywhere else, such as the
+    // block's first line (which may belong to a list above it), it may be
+    // code.
+    if (prevEndsParagraph && _indentedCodePattern.hasMatch(content)) {
+      return null;
+    }
+    prevEndsParagraph =
+        content.trim().isEmpty ||
+        _atxHeadingPattern.hasMatch(content) ||
+        _breakLinePattern.hasMatch(content);
+    offset = nextOffset;
+  }
+  if (fence != null) fences.add((fenceStart, block.length));
+  return fences;
+}
+
+/// The offset after the link destination (and title) that starts at
+/// [start], just after `](`; the end of [text] when it has not closed yet.
+int _linkDestinationEnd(String text, int start) {
+  var depth = 0;
+  var quote = 0;
+  for (var i = start; i < text.length; i += 1) {
+    final unit = text.codeUnitAt(i);
+    if (unit == 0x5C /* \ */) {
+      i += 1;
+    } else if (quote != 0) {
+      if (unit == quote) quote = 0;
+    } else if (unit == 0x22 /* " */ || unit == 0x27 /* ' */) {
+      quote = unit;
+    } else if (unit == 0x28 /* ( */) {
+      depth += 1;
+    } else if (unit == 0x29 /* ) */) {
+      if (depth == 0) return i + 1;
+      depth -= 1;
+    } else if (unit == 0x0A) {
+      return i;
+    }
+  }
+  return text.length;
+}
+
 /// The offsets just after the blank lines in [source] that
 /// [completeStreamingMarkdown] treats as block boundaries: outside code
 /// fences, `<details>` sections, multi-line HTML blocks, and display math.
@@ -271,8 +409,8 @@ List<int> streamingMarkdownBlockBoundaries(String source) {
 
 /// Returns the start offset of the trailing open top-level prose block in
 /// [source], or `null` when the source ends inside an open container or its
-/// last block is or holds a code fence, `<details>` block, HTML block,
-/// display math block, or link reference definition.
+/// last block holds an HTML block or starts a `<details>` block, display
+/// math block, or link reference definition.
 int? _trailingOpenBlockStart(String source, [List<int>? boundaries]) {
   String? openFence;
   RegExp? htmlEnd;
@@ -327,13 +465,11 @@ int? _trailingOpenBlockStart(String source, [List<int>? boundaries]) {
       blockHasContainer = false;
     }
 
-    // Check for opening fenced code block.
-    if (detailsDepth == 0) {
+    // Fences and HTML blocks open only outside `<details>` and display
+    // maths. A block holding any HTML block line is left as it is.
+    if (!inContainer) {
       final fence = _openingFence(line);
       if (fence != null) {
-        if (!inContainer && offset == lastBlockStart) {
-          blockHasContainer = true;
-        }
         openFence = fence;
         offset = nextOffset;
         continue;
@@ -343,21 +479,12 @@ int? _trailingOpenBlockStart(String source, [List<int>? boundaries]) {
           ? _htmlBlockStart.firstMatch(line)
           : null;
       if (html != null) {
+        blockHasContainer = true;
         final end = _htmlBlockEnd(html);
         if (end != null) {
-          if (!inContainer && offset == lastBlockStart) {
-            blockHasContainer = true;
-          }
           if (!end.hasMatch(line)) htmlEnd = end;
           offset = nextOffset;
           continue;
-        }
-        // Kind 7 cannot interrupt a paragraph; kind 6 can, and the rest of
-        // the block is then HTML.
-        if (!inContainer &&
-            (html.namedGroup('condition_6') != null ||
-                offset == lastBlockStart)) {
-          blockHasContainer = true;
         }
       }
     }
@@ -447,11 +574,11 @@ RegExp? _htmlBlockEnd(RegExpMatch match) {
 
 String _stripInlineBackticks(String line) {
   if (!line.contains('`')) return line;
-  final out = StringBuffer();
-  var i = 0;
-  while (i < line.length) {
+  // Each run's next run of the same length, found once, so unmatched runs
+  // do not rescan the line.
+  final runs = <(int, int)>[];
+  for (var i = 0; i < line.length;) {
     if (line.codeUnitAt(i) != 0x60) {
-      out.writeCharCode(line.codeUnitAt(i));
       i += 1;
       continue;
     }
@@ -459,27 +586,46 @@ String _stripInlineBackticks(String line) {
     while (i + run < line.length && line.codeUnitAt(i + run) == 0x60) {
       run += 1;
     }
-    final close = _findClosingBacktickRun(line, i + run, run);
-    if (close < 0) {
-      out.write(line.substring(i, i + run));
-      i += run;
-    } else {
-      out.write(' ');
-      i = close + run;
-    }
+    runs.add((i, run));
+    i += run;
   }
+  final closing = List<int>.filled(runs.length, -1);
+  final lastOfLength = <int, int>{};
+  for (var r = runs.length - 1; r >= 0; r -= 1) {
+    closing[r] = lastOfLength[runs[r].$2] ?? -1;
+    lastOfLength[runs[r].$2] = r;
+  }
+  final out = StringBuffer();
+  var cursor = 0;
+  for (var r = 0; r < runs.length; r += 1) {
+    final (start, length) = runs[r];
+    if (start < cursor) continue;
+    final close = closing[r];
+    if (close < 0) continue;
+    out
+      ..write(line.substring(cursor, start))
+      ..write(' ');
+    cursor = runs[close].$1 + length;
+  }
+  out.write(line.substring(cursor));
   return out.toString();
 }
 
-int _findClosingBacktickRun(String text, int start, int runLength) {
+int _findClosingBacktickRun(
+  String text,
+  int start,
+  int runLength, [
+  int? limit,
+]) {
+  final end = limit ?? text.length;
   var i = start;
-  while (i < text.length) {
+  while (i < end) {
     if (text.codeUnitAt(i) != 0x60) {
       i += 1;
       continue;
     }
     var run = 1;
-    while (i + run < text.length && text.codeUnitAt(i + run) == 0x60) {
+    while (i + run < end && text.codeUnitAt(i + run) == 0x60) {
       run += 1;
     }
     if (run == runLength) return i;
@@ -505,7 +651,8 @@ int? _closingInlineDollar(String block, int openIndex) {
     if (unit == 0x24 /* $ */) {
       final prev = block.codeUnitAt(i - 1);
       if (_isWhitespace(prev)) return null;
-      if (i + 1 < block.length && _isDigit(block.codeUnitAt(i + 1))) {
+      if (i + 1 < block.length &&
+          !MathTokenizer.closingDollarFollower.hasMatch(block[i + 1])) {
         return null;
       }
       return i;
@@ -553,20 +700,24 @@ bool _isListStar(String block, int index) {
   return true;
 }
 
-bool _startsCodeBlock(String block, int start) {
-  if (start > 0 && block.codeUnitAt(start - 1) != 0x0A) return false;
-  final lineEnd = block.indexOf('\n', start);
-  final line = block.substring(start, lineEnd < 0 ? block.length : lineEnd);
-  return _indentedCodePattern.hasMatch(line) || _openingFence(line) != null;
-}
-
 /// Whether [body] ends in an inline link whose destination is still
 /// streaming, such as `[text](https://ex`, with its brackets outside code
 /// and not escaped. An image's link is not completed, so a renderer does not
 /// fetch a partial URL.
-bool _endsInIncompleteLink(String body, List<SourceRange> verbatim) {
-  bool inVerbatim(int at) =>
-      verbatim.any((range) => range.start <= at && at < range.end);
+bool _endsInIncompleteLink(String body, List<(int, int)> verbatim) {
+  bool inVerbatim(int at) {
+    var low = 0;
+    var high = verbatim.length;
+    while (low < high) {
+      final mid = (low + high) >> 1;
+      if (verbatim[mid].$2 <= at) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low < verbatim.length && verbatim[low].$1 <= at;
+  }
 
   for (var paren = body.length - 1; paren > 0; paren -= 1) {
     final unit = body.codeUnitAt(paren);
@@ -613,4 +764,14 @@ int _markerLengthAt(String block, int at) {
 bool _isWhitespace(int unit) =>
     unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0D;
 
-bool _isDigit(int unit) => unit >= 0x30 && unit <= 0x39;
+/// Whether a line starting with [unit] may be more than paragraph text.
+bool _mayStartBlock(int unit) =>
+    unit == 0x20 ||
+    unit == 0x09 ||
+    (unit >= 0x30 && unit <= 0x39) ||
+    '>#*-+_=`~'.codeUnits.contains(unit);
+
+bool _isWordChar(int unit) =>
+    (unit >= 0x30 && unit <= 0x39) ||
+    (unit >= 0x41 && unit <= 0x5A) ||
+    (unit >= 0x61 && unit <= 0x7A);
