@@ -713,7 +713,7 @@ impl MainWindow {
         }
         // Its trailing edge, while it shows whole: drag, double-click, keys.
         if reveal >= 1. {
-            frame = frame.overlay(self.sidebar_edge(window, cx));
+            frame = frame.sidebar_edge(self.sidebar_edge(window, cx));
         }
         // Always drawn: it fades out after it closes (and draws nothing
         // once gone).
