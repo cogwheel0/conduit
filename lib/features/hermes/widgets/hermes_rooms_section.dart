@@ -180,17 +180,14 @@ class HermesRoomTile extends ConsumerWidget {
 }
 
 /// When a room was last active, by the core's rule
-/// ([formatHermesRoomActivity]), in [locale] (the app's language, from
-/// [context] when not given).
+/// ([formatHermesRoomActivity]), in the app's language.
 String hermesRoomActivityLabel(
   DateTime at, {
-  BuildContext? context,
-  String? locale,
+  required BuildContext context,
   DateTime? now,
 }) => formatHermesRoomActivity(
   at,
-  locale:
-      locale ??
-      (context == null ? null : Localizations.localeOf(context).toLanguageTag()),
+  yesterday: AppLocalizations.of(context)!.yesterday,
+  locale: Localizations.localeOf(context).toLanguageTag(),
   now: now,
 );

@@ -117,6 +117,7 @@ extension ConduitStrings {
         "hermesRoomsTitle": .text("Místnosti"),
         "hermesRoomNew": .text("Nová místnost"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .few: "%1$ld boti", .many: "%1$ld botu", .other: "%1$ld botů"])]),
+        "yesterday": .text("Včera"),
         "hermesRoomWorking": .text("pracuje"),
         "hermesRoomNeedsYou": .text("Čeká na vaši odpověď"),
         "sidebarButtonLabel": .text("Postranní panel"),
@@ -329,6 +330,7 @@ extension ConduitStrings {
         "hermesRoomsTitle": .text("Räume"),
         "hermesRoomNew": .text("Neuer Raum"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld Bot", .other: "%1$ld Bots"])]),
+        "yesterday": .text("Gestern"),
         "hermesRoomWorking": .text("arbeitet"),
         "hermesRoomNeedsYou": .text("Wartet auf deine Antwort"),
         "sidebarButtonLabel": .text("Seitenleiste"),
@@ -541,6 +543,7 @@ extension ConduitStrings {
         "hermesRoomsTitle": .text("Salas"),
         "hermesRoomNew": .text("Nueva sala"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
+        "yesterday": .text("Ayer"),
         "hermesRoomWorking": .text("trabajando"),
         "hermesRoomNeedsYou": .text("Necesita tu respuesta"),
         "sidebarButtonLabel": .text("Barra lateral"),
@@ -753,6 +756,7 @@ extension ConduitStrings {
         "hermesRoomsTitle": .text("Salons"),
         "hermesRoomNew": .text("Nouveau salon"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
+        "yesterday": .text("Hier"),
         "hermesRoomWorking": .text("au travail"),
         "hermesRoomNeedsYou": .text("Attend votre réponse"),
         "sidebarButtonLabel": .text("Barre latérale"),
@@ -965,6 +969,7 @@ extension ConduitStrings {
         "hermesRoomsTitle": .text("Stanze"),
         "hermesRoomNew": .text("Nuova stanza"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bot"])]),
+        "yesterday": .text("Ieri"),
         "hermesRoomWorking": .text("al lavoro"),
         "hermesRoomNeedsYou": .text("Attende una tua risposta"),
         "sidebarButtonLabel": .text("Barra laterale"),
@@ -1177,6 +1182,7 @@ extension ConduitStrings {
         "hermesRoomsTitle": .text("ルーム"),
         "hermesRoomNew": .text("新しいルーム"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld体のボット"])]),
+        "yesterday": .text("昨日"),
         "hermesRoomWorking": .text("作業中"),
         "hermesRoomNeedsYou": .text("あなたの応答待ち"),
         "sidebarButtonLabel": .text("サイドバー"),
@@ -1389,6 +1395,7 @@ extension ConduitStrings {
         "hermesRoomsTitle": .text("룸"),
         "hermesRoomNew": .text("새 룸"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "봇 %1$ld개"])]),
+        "yesterday": .text("어제"),
         "hermesRoomWorking": .text("작업 중"),
         "hermesRoomNeedsYou": .text("답변을 기다리는 중"),
         "sidebarButtonLabel": .text("사이드바"),
@@ -1601,6 +1608,7 @@ extension ConduitStrings {
         "hermesRoomsTitle": .text("Ruimtes"),
         "hermesRoomNew": .text("Nieuwe ruimte"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
+        "yesterday": .text("Gisteren"),
         "hermesRoomWorking": .text("bezig"),
         "hermesRoomNeedsYou": .text("Wacht op je antwoord"),
         "sidebarButtonLabel": .text("Zijbalk"),
@@ -1813,6 +1821,7 @@ extension ConduitStrings {
         "hermesRoomsTitle": .text("Pokoje"),
         "hermesRoomNew": .text("Nowy pokój"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .few: "%1$ld boty", .many: "%1$ld botów", .other: "%1$ld bota"])]),
+        "yesterday": .text("Wczoraj"),
         "hermesRoomWorking": .text("pracuje"),
         "hermesRoomNeedsYou": .text("Czeka na Twoją odpowiedź"),
         "sidebarButtonLabel": .text("Pasek boczny"),
@@ -2025,6 +2034,7 @@ extension ConduitStrings {
         "hermesRoomsTitle": .text("Комнаты"),
         "hermesRoomNew": .text("Новая комната"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld бот", .few: "%1$ld бота", .many: "%1$ld ботов", .other: "%1$ld бота"])]),
+        "yesterday": .text("Вчера"),
         "hermesRoomWorking": .text("работает"),
         "hermesRoomNeedsYou": .text("Ждёт вашего ответа"),
         "sidebarButtonLabel": .text("Боковая панель"),
@@ -2237,6 +2247,7 @@ extension ConduitStrings {
         "hermesRoomsTitle": .text("Miestnosti"),
         "hermesRoomNew": .text("Nová miestnosť"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .few: "%1$ld boti", .many: "%1$ld bota", .other: "%1$ld botov"])]),
+        "yesterday": .text("Včera"),
         "hermesRoomWorking": .text("pracuje"),
         "hermesRoomNeedsYou": .text("Čaká na vašu odpoveď"),
         "sidebarButtonLabel": .text("Bočný panel"),
@@ -2449,6 +2460,7 @@ extension ConduitStrings {
         "hermesRoomsTitle": .text("房间"),
         "hermesRoomNew": .text("新建房间"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 个机器人"])]),
+        "yesterday": .text("昨天"),
         "hermesRoomWorking": .text("工作中"),
         "hermesRoomNeedsYou": .text("等待你的回复"),
         "sidebarButtonLabel": .text("侧边栏"),
@@ -2661,6 +2673,7 @@ extension ConduitStrings {
         "hermesRoomsTitle": .text("房間"),
         "hermesRoomNew": .text("新增房間"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 個機器人"])]),
+        "yesterday": .text("昨天"),
         "hermesRoomWorking": .text("工作中"),
         "hermesRoomNeedsYou": .text("等待你的回覆"),
         "sidebarButtonLabel": .text("側邊欄"),
@@ -2873,6 +2886,7 @@ extension ConduitStrings {
         "hermesRoomsTitle": .text("Rooms"),
         "hermesRoomNew": .text("New Room"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
+        "yesterday": .text("Yesterday"),
         "hermesRoomWorking": .text("working"),
         "hermesRoomNeedsYou": .text("Needs your answer"),
         "sidebarButtonLabel": .text("Sidebar"),
@@ -3085,6 +3099,7 @@ extension ConduitStrings {
     ("hermesNotEncrypted", \.hermesNotEncrypted),
     ("hermesRoomsTitle", \.hermesRoomsTitle),
     ("hermesRoomNew", \.hermesRoomNew),
+    ("yesterday", \.yesterday),
     ("hermesRoomWorking", \.hermesRoomWorking),
     ("hermesRoomNeedsYou", \.hermesRoomNeedsYou),
     ("sidebarButtonLabel", \.sidebarButtonLabel),
@@ -3704,6 +3719,11 @@ extension ConduitStrings {
   public func hermesRoomBotCount(count a1: Int) -> String {
     self.table.format("hermesRoomBotCount", [a1])
   }
+
+  /// Yesterday
+  ///
+  /// Time range label for items from yesterday.
+  public var yesterday: String { self.table.text("yesterday") }
 
   /// working
   ///
