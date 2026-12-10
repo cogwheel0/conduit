@@ -1565,6 +1565,7 @@
   "desktopHermesMcpToolsOnTitle": "工具已开启",
   "desktopHermesCapabilitiesLink": "技能、工具集和 MCP 服务器",
   "desktopHermesCapabilitiesSearch": "搜索功能",
+  "desktopBackTo": "返回{page}",
   "desktopChatChangeFailed": "未能完成更改。",
   "@desktopChatChangeFailed": {
     "placeholders": {

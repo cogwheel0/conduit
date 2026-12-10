@@ -698,6 +698,11 @@ pub fn mcp_action(
     )
 }
 
+/// The pushed detail's back control's name: back to the tab's list.
+pub fn back_label(tab: CapTab, l: &L10n) -> String {
+    format!("{} {}", l.back(), tab_label(tab, l))
+}
+
 /// The label for where a server is: its address, or what Hermes runs.
 pub fn address_label(description: &str, l: &L10n) -> String {
     let d = description.trim();
@@ -1009,6 +1014,13 @@ mod tests {
         .expect("synthetic servers")
     }
 
+    /// The back control says where it goes.
+    #[test]
+    fn the_back_control_names_the_list() {
+        let l = L10n::new("en");
+        assert_eq!(back_label(CapTab::Mcp, &l), "Back to MCP Servers");
+    }
+
     /// A command is not called an address.
     #[test]
     fn a_command_is_not_called_an_address() {
@@ -1017,7 +1029,17 @@ mod tests {
             address_label("https://notes.example.test/mcp", &l),
             l.server_url()
         );
-        assert_ne!(address_label("npx tide-feed", &l), l.server_url());
+        assert_eq!(
+            address_label("npx tide-feed", &l),
+            l.desktop_hermes_mcp_by_command()
+        );
+        assert_eq!(
+            address_label("/usr/bin/python3", &l),
+            l.desktop_hermes_mcp_by_command()
+        );
+        // Neither an address nor a command (the transport, when Hermes says
+        // nothing else): no claim about what it is.
+        assert_eq!(address_label("stdio", &l), l.desktop_details());
     }
 
     /// Side by side while the list, the gap, the padding and a usable

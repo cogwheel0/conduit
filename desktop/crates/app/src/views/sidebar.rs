@@ -9318,6 +9318,67 @@ mod selection_tests {
         vcx.run_until_parked();
     }
 
+    /// Another connection in use: the last one's answer is not this one's,
+    /// so the caption knows nothing until this one's checks finish.
+    #[gpui_kit::test]
+    fn another_connection_forgets_the_last_ones_reach(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = bench_on(daemon.clone(), cx);
+        stores
+            .accounts
+            .update(vcx, |a, cx| a.adopt(list(vec![]), cx));
+        stores.session.update(vcx, |s, cx| {
+            s.hermes = Some(
+                serde_json::from_value(serde_json::json!({
+                    "enabled": true, "baseUrl": "http://shed.example.org:8470", "usable": true,
+                }))
+                .unwrap(),
+            );
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                hermes: true,
+                hermes_only: true,
+                ..Default::default()
+            });
+            s.preview_route(Some(crate::stores::session::Route::Main), cx)
+        });
+        let on = |active: &str| -> conduit_protocol::HermesConnections {
+            serde_json::from_value(serde_json::json!({
+                "enabled": true, "activeId": active, "connection": format!("c:{active}"),
+                "connections": [
+                    {"id": "shed", "name": "Shed gateway", "active": active == "shed"},
+                    {"id": "lab", "name": "Lab agent", "active": active == "lab"},
+                ],
+            }))
+            .unwrap()
+        };
+        daemon.returns::<methods::HermesStatus>(
+            serde_json::from_value(serde_json::json!({"configured": true, "reachable": true}))
+                .unwrap(),
+        );
+        stores
+            .hermes_admin
+            .update(vcx, |a, cx| a.adopt_connections(on("shed"), cx));
+        vcx.run_until_parked();
+        let reach = |vcx: &mut VisualTestContext| {
+            view.update(vcx, |_, cx| cx.notify());
+            vcx.run_until_parked();
+            view.read_with(vcx, |s, cx| s.hermes_reach(cx))
+        };
+        assert_eq!(reach(vcx), Some(true), "the first connection answers");
+        // Another connection, its checks still under way.
+        let held = daemon.hold::<methods::HermesStatus>();
+        let held_list = daemon.hold::<methods::HermesSessions>();
+        stores
+            .hermes_admin
+            .update(vcx, |a, cx| a.adopt_connections(on("lab"), cx));
+        vcx.run_until_parked();
+        assert_eq!(reach(vcx), None, "the last connection's answer stayed");
+        held.release();
+        held_list.release();
+        vcx.run_until_parked();
+    }
+
     /// With Hermes alone the footer's row is the connection switcher: it
     /// names the connection in use over its host and follows a switch; its
     /// menu leads with the saved connections (the one in use ticked) and

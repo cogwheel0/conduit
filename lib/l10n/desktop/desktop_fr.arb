@@ -1565,6 +1565,7 @@
   "desktopHermesMcpToolsOnTitle": "Outils activés",
   "desktopHermesCapabilitiesLink": "Compétences, ensembles d’outils et serveurs MCP",
   "desktopHermesCapabilitiesSearch": "Rechercher des capacités",
+  "desktopBackTo": "Retour à {page}",
   "desktopChatChangeFailed": "La modification n'a pas abouti.",
   "@desktopChatChangeFailed": {
     "placeholders": {
