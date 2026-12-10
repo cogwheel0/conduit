@@ -40,6 +40,13 @@ public enum ComposerRules {
     return answering ? .stepAside : .send(words)
   }
 
+  /// What a send names of the tray it showed (`SendTurn.shownTray`): every
+  /// file that finished uploading and every context attachment. A file
+  /// still on its way stays for the next message, as the standard page's.
+  public static func shownTray(_ tray: [ChatPageFacts.TrayItem]) -> [String] {
+    tray.filter { $0.context || $0.status == .completed }.map(\.key)
+  }
+
   /// Whether the draft with `tray` sends, as the standard composer's Send
   /// (`draftHasSendableContent`, every file uploaded): words, or a file that
   /// finished uploading, and no file still on its way or failed. Context

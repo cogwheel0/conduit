@@ -456,6 +456,17 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(ComposerRules.tap(text: "Tides?", tray: [file(.pending)], answering: false), .none)
   }
 
+  func testASendNamesEveryReadyFileAndAllContextNeverAFileOnItsWay() {
+    let tray = [
+      ChatPageFacts.TrayItem(key: "file:/tmp/a", name: "a.png", status: .completed),
+      ChatPageFacts.TrayItem(key: "file:/tmp/b", name: "b.png", status: .uploading, progress: 40),
+      ChatPageFacts.TrayItem(key: "file:/tmp/c", name: "c.txt", status: .failed, error: "Upload failed"),
+      ChatPageFacts.TrayItem(key: "context:w1", name: "Tides", context: true, status: .completed),
+    ]
+    XCTAssertEqual(ComposerRules.shownTray(tray), ["file:/tmp/a", "context:w1"])
+    XCTAssertEqual(ComposerRules.shownTray([]), [], "named, and empty: the tray is known to be empty")
+  }
+
   func testTheRecordingTimeReadsAsMinutesAndSeconds() {
     XCTAssertEqual(DictationFace.elapsed(0), "0:00")
     XCTAssertEqual(DictationFace.elapsed(7.9), "0:07")
