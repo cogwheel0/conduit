@@ -26,7 +26,7 @@ use gpui_kit::{AnyWindowHandle, App, AsyncApp};
 use super::shell_links;
 use super::{
     E2eInputs, NO_SERVER, ax, connect_server, fresh_profile, has, in_main, in_setup, ok, press,
-    settle, shoot_main, sign_in_password, wait_main, wait_route, wait_setup, wait_until,
+    run_tag, settle, shoot_main, sign_in_password, wait_main, wait_route, wait_setup, wait_until,
 };
 use crate::AppState;
 use crate::smoke::current_route;
@@ -140,11 +140,18 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     let Some((url, email, password)) = inputs.owui() else {
         return ok(NO_SERVER, false);
     };
+    // An unread message of this run's own in trail-crew: another pass may
+    // have read the seed's.
+    let trail = inputs.get("OWUI_CHANNEL");
+    let posted = trail.as_deref().is_some_and(|t| {
+        super::channels::peer(&["post", t, &format!("Sections check {}", run_tag())]).is_some()
+    });
     let routed = wait_until(cx, Duration::from_secs(90), |cx| {
         current_route(cx) != Route::Unknown
     })
     .await;
     let mut pass = ok("routed", routed);
+    pass &= ok("Riley posts a message in trail-crew", posted);
     if cx.update(current_route) != Route::Onboarding {
         pass &= fresh_profile(cx).await;
     }
@@ -259,12 +266,9 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     })
     .await;
     pass &= ok("the Notes section lists the pinned notes only", pinned_only);
-    // Channels: the group with unread messages says how many.
-    let unread_wanted: i64 = inputs
-        .get("OWUI_CHANNEL_UNREAD")
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(3);
-    let unread = wait_until(cx, Duration::from_secs(30), |cx| {
+    // Channels: the group with unread messages says how many (this run's
+    // message at least).
+    let trail_unread = |cx: &mut App| {
         cx.global::<AppState>()
             .stores
             .areas
@@ -272,10 +276,15 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             .channels
             .iter()
             .flatten()
-            .any(|c| c.unread == unread_wanted)
-    })
-    .await;
-    pass &= ok("a channel shows its unread count", unread);
+            .find(|c| Some(&c.id) == trail.as_ref())
+            .map_or(0, |c| c.unread)
+    };
+    let unread = wait_until(cx, Duration::from_secs(30), |cx| trail_unread(cx) >= 1).await;
+    let unread_now = cx.update(trail_unread);
+    pass &= ok(
+        &format!("a channel shows its unread count ({unread_now})"),
+        unread,
+    );
     // A fresh profile has opened no section yet: the row opens the first
     // an admin may manage, Models.
     in_main(cx, |mw, window, cx| {
@@ -335,7 +344,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             && has(&controls, "TreeItem", "Channels")
             && has(&controls, "Button", "New Chat")
             && has(&controls, "TreeItem", "Garden plan for spring")
-            && has(&controls, "TreeItem", "3 unread"),
+            && has(&controls, "TreeItem", &format!("{unread_now} unread")),
     );
 
     // ── A heading closes its section, kept per account ────────────────

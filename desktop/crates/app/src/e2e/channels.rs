@@ -26,8 +26,9 @@ use conduit_protocol::{ChannelKind, ChannelSummary};
 use gpui_kit::{App, AsyncApp, Entity};
 
 use super::{
-    E2eInputs, NO_SERVER, ax, connect_server, fresh_profile, has, in_main, in_setup, ok, settle,
-    shell_links, shoot_main, sign_in_password, wait_main, wait_route, wait_setup, wait_until,
+    E2eInputs, NO_SERVER, ax, connect_server, fresh_profile, has, in_main, in_setup, ok, run_tag,
+    settle, shell_links, shoot_main, sign_in_password, wait_main, wait_route, wait_setup,
+    wait_until,
 };
 use crate::AppState;
 use crate::smoke::current_route;
@@ -37,7 +38,7 @@ use crate::stores::session::Route;
 use crate::views::channels::{ChannelCommand, ChannelMenu, ChannelPane};
 
 /// The peer helper: Riley, acting on the local server.
-fn peer(args: &[&str]) -> Option<serde_json::Value> {
+pub(super) fn peer(args: &[&str]) -> Option<serde_json::Value> {
     let script =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tool/local_owui/owui.sh");
     let out = Command::new(script).arg("peer").args(args).output().ok()?;
@@ -79,6 +80,18 @@ fn channel(id: &str, cx: &mut App) -> Option<ChannelSummary> {
 }
 
 /// The open channel's message whose text contains `text`.
+/// Message `id`, in the channel or its open thread.
+fn message_by_id(id: &str, cx: &mut App) -> Option<conduit_protocol::ChannelMessageDto> {
+    let store = store(cx)?;
+    let s = store.read(cx);
+    s.list
+        .messages()
+        .iter()
+        .chain(s.thread.iter().flat_map(|t| t.list.messages()))
+        .find(|m| m.id == id)
+        .cloned()
+}
+
 /// The newest message holding `text`: this pass's, where an earlier pass
 /// left one of the same text.
 fn message_with(text: &str, cx: &mut App) -> Option<conduit_protocol::ChannelMessageDto> {
@@ -293,22 +306,32 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     shoot_main(dir, "channel", cx).await;
 
     // ── Post from the composer ────────────────────────────────────────
-    post("Bringing trail mix for everyone", false, cx);
+    // Every message this pass makes carries the run's tag, and is found by
+    // it once, then by its id: an earlier run's of the same words never
+    // stands in for it.
+    let tag = run_tag();
+    let mine_text = format!("Bringing trail mix for everyone ({tag})");
+    post(&mine_text, false, cx);
     let posted = wait_until(cx, Duration::from_secs(15), |cx| {
-        message_with("Bringing trail mix", cx).is_some_and(|m| m.mine)
+        message_with(&mine_text, cx).is_some_and(|m| m.mine)
     })
     .await;
     pass &= ok("a post from the composer shows as the user's", posted);
     let mine = cx
-        .update(|cx| message_with("Bringing trail mix", cx))
+        .update(|cx| message_with(&mine_text, cx))
         .map(|m| m.id)
         .unwrap_or_default();
 
     // ── Riley: a post, a reaction and typing, live ────────────────────
-    let water = peer(&["post", &trail, "Water stop at the ridge"]);
+    let water = peer(&["post", &trail, &format!("Water stop at the ridge ({tag})")]);
     pass &= ok("Riley posted (peer)", water.is_some());
+    let water_id = water
+        .as_ref()
+        .and_then(|v| v["id"].as_str())
+        .unwrap_or_default()
+        .to_string();
     let live = wait_until(cx, Duration::from_secs(15), |cx| {
-        message_with("Water stop at the ridge", cx).is_some()
+        !water_id.is_empty() && message_by_id(&water_id, cx).is_some()
     })
     .await;
     pass &= ok("Riley's post arrives live (channels.message)", live);
@@ -318,7 +341,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     peer(&["react", &trail, &mine, "👍"]);
     let reacted = wait_until(cx, Duration::from_secs(15), |cx| {
-        message_with("Bringing trail mix", cx).is_some_and(|m| {
+        message_by_id(&mine, cx).is_some_and(|m| {
             m.reactions
                 .iter()
                 .any(|r| r.name == "👍" && r.count == 1 && !r.mine)
@@ -347,10 +370,6 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     pass &= ok("the typing line goes when Riley stops", stopped);
 
     // ── React, pin, edit, delete ─────────────────────────────────────
-    let water_id = cx
-        .update(|cx| message_with("Water stop", cx))
-        .map(|m| m.id)
-        .unwrap_or_default();
     cx.update(|cx| {
         if let Some(s) = store(cx) {
             let id = water_id.clone();
@@ -358,7 +377,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         }
     });
     let my_reaction = wait_until(cx, Duration::from_secs(10), |cx| {
-        message_with("Water stop", cx)
+        message_by_id(&water_id, cx)
             .is_some_and(|m| m.reactions.iter().any(|r| r.name == "🎉" && r.mine))
     })
     .await;
@@ -396,7 +415,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         }
     });
     let pinned = wait_until(cx, Duration::from_secs(10), |cx| {
-        message_with("Bringing trail mix", cx).is_some_and(|m| m.pinned)
+        message_by_id(&mine, cx).is_some_and(|m| m.pinned)
     })
     .await;
     pass &= ok("pinning marks the message", pinned);
@@ -412,12 +431,16 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         if let Some(s) = store(cx) {
             let id = mine.clone();
             s.update(cx, |s, cx| {
-                s.save_edit(&id, "Bringing trail mix and spare socks".into(), cx)
+                s.save_edit(
+                    &id,
+                    format!("Bringing trail mix and spare socks ({tag})"),
+                    cx,
+                )
             });
         }
     });
     let edited = wait_until(cx, Duration::from_secs(10), |cx| {
-        message_with("spare socks", cx).is_some_and(|m| m.edited_at_ms.is_some() || m.mine)
+        message_by_id(&mine, cx).is_some_and(|m| m.content.contains("spare socks"))
     })
     .await;
     pass &= ok("an own message is edited", edited);
@@ -435,14 +458,15 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         "Reply in Thread opens the thread beside the channel",
         thread_open,
     );
-    post("I can carry the water filter", true, cx);
+    let filter_text = format!("I can carry the water filter ({tag})");
+    post(&filter_text, true, cx);
     let replied = wait_until(cx, Duration::from_secs(15), |cx| {
         store(cx).is_some_and(|s| {
             s.read(cx).thread.as_ref().is_some_and(|t| {
                 t.list
                     .messages()
                     .iter()
-                    .any(|m| m.content.contains("water filter"))
+                    .any(|m| m.content.contains(&filter_text))
             })
         })
     })
@@ -549,7 +573,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         }
     });
     let deleted = wait_until(cx, Duration::from_secs(10), |cx| {
-        message_with("spare socks", cx).is_none()
+        message_by_id(&mine, cx).is_none()
     })
     .await;
     pass &= ok("an own message is deleted", deleted);
@@ -609,7 +633,10 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     }
 
     // ── A direct message from Riley ───────────────────────────────────
-    let dm = peer(&["dm", "Hi from the trail, see you Saturday"]);
+    let dm = peer(&[
+        "dm",
+        &format!("Hi from the trail, see you Saturday ({tag})"),
+    ]);
     let dm_id = dm
         .as_ref()
         .and_then(|v| v["channel"].as_str())
@@ -629,7 +656,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     open_channel(&dm_id, cx);
     let dm_open = wait_until(cx, Duration::from_secs(15), |cx| {
-        message_with("see you Saturday", cx).is_some()
+        message_with("see you Saturday", cx).is_some_and(|m| m.content.contains(tag))
     })
     .await;
     pass &= ok("the direct message opens with Riley's message", dm_open);

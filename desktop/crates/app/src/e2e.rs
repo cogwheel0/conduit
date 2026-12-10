@@ -292,6 +292,19 @@ impl E2eInputs {
     }
 }
 
+/// A tag unique to this run (the app's start, in milliseconds): a pass puts
+/// it in what it posts, and looks for exactly that, so an earlier run's
+/// message of the same words never passes for this run's.
+pub(crate) fn run_tag() -> &'static str {
+    static TAG: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TAG.get_or_init(|| {
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        format!("r{ms}")
+    })
+}
+
 /// Where `tool/local_owui/owui.sh` writes its env file: `CONDUIT_OWUI_ENV`,
 /// else `local-owui.env` in `CONDUIT_OWUI_DIR`, else in `local-owui` under
 /// `CONDUIT_DEV_CACHE` (default `~/Library/Caches/conduit-dev`).
