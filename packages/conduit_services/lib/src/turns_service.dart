@@ -1367,6 +1367,21 @@ final class TurnsService implements ChatTurns, AddressReplies {
           route.destination != AttachmentDestination.device) {
         throw _directFilesElsewhere;
       }
+      final serverFiles = request.fileIds
+          .where(
+            (id) =>
+                !DirectFilesService.holds(id) && !id.startsWith('data:image/'),
+          )
+          .toList();
+      // Asked of the server only when there is one to ask about: a send with
+      // none takes no wait here.
+      final readsServerFiles =
+          route.destination == AttachmentDestination.device &&
+          serverFiles.isNotEmpty;
+      if (readsServerFiles) {
+        await _refuseServerDocuments(scope, serverFiles);
+        account.require('the server files were read');
+      }
       final DirectTurnFiles? directFiles;
       if (directHeld.isEmpty) {
         directFiles = null;
@@ -1480,8 +1495,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
               toolIds: tools.isEmpty ? null : tools,
               contextAttachments: knowledge,
               attachmentStates: heldFiles?.states ?? directFiles?.states,
-              // Held files go to the model they were judged for, or nowhere.
-              filesModelId: directFiles == null ? null : model.id,
+              // Files held here, or read from the server, go to the model
+              // they were judged for, or nowhere: a model chosen meanwhile by
+              // another call refuses the send.
+              filesModelId: directFiles != null || readsServerFiles
+                  ? model.id
+                  : null,
               // The core refuses the turn on any other Hermes connection.
               filesHermesConnection: heldFiles?.hermesConnection,
               onAssistantPlaceholderCreated: onPlaceholder,
@@ -6034,6 +6053,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// temporary chat, a native Hermes session, or the core's stored chat.
   /// Throws when it cannot be read.
   Future<Conversation> readChat(String chatId) async {
+    // A deleted temporary chat's scope may still be open: it is gone.
+    _refuseDeleted(chatId);
     final open = _sessionOf(chatId);
     if (open != null && !open.scope.isDisposed) {
       final shown = open.scope.container.read(activeConversationProvider);
@@ -6803,6 +6824,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         await _settleBeforeTurn(session);
       }
       refuseWhileReserved();
+      // Another request may have started a turn during those waits.
+      if (_busy(session)) refuse();
       if (!session.scope.isDisposed && session.scope.isStreaming) refuse();
       if (merging()) refuse(merging: true);
     } on Object {
@@ -6810,6 +6833,47 @@ final class TurnsService implements ChatTurns, AddressReplies {
       rethrow;
     }
     return claim;
+  }
+
+  /// Refuses, before anything is written, an Open WebUI upload in [ids] that
+  /// is not a picture: a model whose files stay on this device takes a
+  /// server file only as a picture, and the core would otherwise refuse it
+  /// once the turn was written.
+  Future<void> _refuseServerDocuments(
+    ProviderContainer scope,
+    Iterable<String> ids,
+  ) async {
+    final api = scope.read(apiServiceProvider);
+    const unread = RpcError(
+      code: ConduitErrorCodes.serverError,
+      args: <String, String>{'reason': 'fileUnread'},
+      debugMessage: 'a server file could not be read',
+    );
+    // No server to ask: what the file is cannot be known.
+    if (api == null) throw unread;
+    for (final id in ids) {
+      String type;
+      try {
+        type = openWebUiFileContentType(await api.getFileInfo(id));
+      } on Object {
+        // The server did not say what it is: nothing is sent, and the
+        // caller is told it could not be read, not that it is a document.
+        throw const RpcError(
+          code: ConduitErrorCodes.serverError,
+          args: <String, String>{'reason': 'fileUnread'},
+          debugMessage: 'a server file could not be read',
+        );
+      }
+      // The server gave no type: not known, rather than not a picture.
+      if (type.isEmpty) throw unread;
+      if (!type.startsWith('image/')) {
+        throw const RpcError(
+          code: ConduitErrorCodes.invalidParams,
+          args: <String, String>{'reason': 'notPicture'},
+          debugMessage: 'this model takes a server file only as a picture',
+        );
+      }
+    }
   }
 
   /// A turn runs in [session], or one is on its way to its answer.

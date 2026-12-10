@@ -34,7 +34,7 @@ SettingsRow _toggle(
   String title,
   bool on, {
   String? subtitle,
-  String symbol = 'circle',
+  SettingsSymbol symbol = SettingsSymbol.circle,
 }) => SettingsRow(
   id: id,
   title: title,
@@ -72,7 +72,7 @@ SettingsPage buildChatsPage(
   final messageActions = SettingsRow(
     id: settingsMessageActionsPageId,
     title: strings.messageActionsTitle,
-    symbol: 'ellipsis.circle',
+    symbol: SettingsSymbol.ellipsisCircle,
     opens: settingsMessageActionsPageId,
   );
   final behavior = <SettingsSection>[
@@ -83,21 +83,21 @@ SettingsPage buildChatsPage(
           strings.sendOnEnter,
           settings.sendOnEnter,
           subtitle: strings.sendOnEnterDescription,
-          symbol: 'paperplane',
+          symbol: SettingsSymbol.paperplane,
         ),
         _toggle(
           'composer-notes-button',
           strings.showComposerNotesButton,
           settings.showComposerNotesButton,
           subtitle: strings.showComposerNotesButtonDescription,
-          symbol: 'note.text.badge.plus',
+          symbol: SettingsSymbol.noteTextBadgePlus,
         ),
         _toggle(
           'composer-model-name',
           strings.showModelNameInComposer,
           settings.showModelNameInComposer,
           subtitle: strings.showModelNameInComposerDescription,
-          symbol: 'text.cursor',
+          symbol: SettingsSymbol.textCursor,
         ),
       ],
     ),
@@ -108,28 +108,28 @@ SettingsPage buildChatsPage(
           strings.computerTitle,
           settings.computerEnabled,
           subtitle: strings.computerEnabledDescription,
-          symbol: 'display',
+          symbol: SettingsSymbol.display,
         ),
         _toggle(
           'temporary-chat-default',
           strings.temporaryChatByDefault,
           settings.temporaryChatByDefault,
           subtitle: strings.temporaryChatByDefaultDescription,
-          symbol: 'clock.arrow.circlepath',
+          symbol: SettingsSymbol.clockArrowCirclepath,
         ),
         _toggle(
           'citation-show-titles',
           strings.citationShowTitles,
           settings.citationShowTitles,
           subtitle: strings.citationShowTitlesDescription,
-          symbol: 'link',
+          symbol: SettingsSymbol.link,
         ),
         _toggle(
           'disable-haptics-streaming',
           strings.disableHapticsWhileStreaming,
           settings.disableHapticsWhileStreaming,
           subtitle: strings.disableHapticsWhileStreamingDescription,
-          symbol: 'waveform.path',
+          symbol: SettingsSymbol.waveformPath,
         ),
       ],
     ),
@@ -141,7 +141,7 @@ SettingsPage buildChatsPage(
           SettingsRow(
             id: _androidAssistantTriggerId,
             title: strings.androidAssistantTitle,
-            symbol: 'sparkles',
+            symbol: SettingsSymbol.sparkles,
             kind: SettingsRowKind.segment,
             value: SettingsValue.text(settings.androidAssistantTrigger.name),
             options: [
@@ -172,7 +172,7 @@ SettingsPage buildChatsPage(
         strings.advancedFeatures,
         settings.advancedFeaturesEnabled,
         subtitle: strings.advancedFeaturesDescription,
-        symbol: 'gearshape.2',
+        symbol: SettingsSymbol.gearshape2,
       ),
     ],
   );
@@ -227,7 +227,7 @@ SettingsPage buildChatsPage(
             title: strings.defaultModel,
             subtitle:
                 _modelName(models, settings.defaultModel) ?? strings.autoSelect,
-            symbol: 'wand.and.stars',
+            symbol: SettingsSymbol.wandAndStars,
             opens: settingsDefaultModelPageId,
           ),
           if (openRouterImages)
@@ -237,7 +237,7 @@ SettingsPage buildChatsPage(
               subtitle:
                   settings.openRouterImageGenerationModel ??
                   strings.openRouterDefaultImageGenerationModel,
-              symbol: 'photo.on.rectangle',
+              symbol: SettingsSymbol.photoOnRectangle,
               opens: settingsImageGenerationModelPageId,
             ),
           // Only an Open WebUI composer draws quick pills.
@@ -246,7 +246,7 @@ SettingsPage buildChatsPage(
               id: settingsQuickPillsPageId,
               title: strings.quickActionsDescription,
               subtitle: strings.quickActionsSelectedCount(chosenPills.length),
-              symbol: 'bolt',
+              symbol: SettingsSymbol.bolt,
               opens: settingsQuickPillsPageId,
             ),
           messageActions,
@@ -260,7 +260,7 @@ SettingsPage buildChatsPage(
               id: settingsPromptOverridesPageId,
               title: strings.promptOverridesTitle,
               subtitle: strings.advancedPromptOverridesDescription,
-              symbol: 'cube.box',
+              symbol: SettingsSymbol.cubeBox,
               opens: settingsPromptOverridesPageId,
             ),
           ],
@@ -272,40 +272,52 @@ SettingsPage buildChatsPage(
 
 /// Each message action's label and symbol, in the order Settings lists
 /// them ([messageActionIds]).
-List<({String id, String label, String symbol})> messageActionRows(
+List<({String id, String label, SettingsSymbol symbol})> messageActionRows(
   CoreStrings strings,
 ) => [
   for (final id in messageActionIds)
     switch (id) {
-      'copy' => (id: id, label: strings.copy, symbol: 'square.on.square'),
-      'tts' => (id: id, label: strings.ttsListen, symbol: 'speaker.wave.2'),
+      'copy' => (
+        id: id,
+        label: strings.copy,
+        symbol: SettingsSymbol.squareOnSquare,
+      ),
+      'tts' => (
+        id: id,
+        label: strings.ttsListen,
+        symbol: SettingsSymbol.speakerWave2,
+      ),
       'regenerate' => (
         id: id,
         label: strings.regenerate,
-        symbol: 'arrow.clockwise',
+        symbol: SettingsSymbol.arrowClockwise,
       ),
       'retry-without-effort' => (
         id: id,
         label: strings.retryWithoutReasoningEffort,
-        symbol: 'slash.circle',
+        symbol: SettingsSymbol.slashCircle,
       ),
       'merge' => (
         id: id,
         label: strings.chatMergeResponsesAction,
-        symbol: 'arrow.triangle.merge',
+        symbol: SettingsSymbol.arrowTriangleMerge,
       ),
-      'usage' => (id: id, label: strings.usageInfo, symbol: 'info.circle'),
+      'usage' => (
+        id: id,
+        label: strings.usageInfo,
+        symbol: SettingsSymbol.infoCircle,
+      ),
       'fork' => (
         id: id,
         label: strings.chatBranchForkChat,
-        symbol: 'arrow.triangle.branch',
+        symbol: SettingsSymbol.arrowTriangleBranch,
       ),
       'share' => (
         id: id,
         label: strings.shareSystemSheet,
-        symbol: 'square.and.arrow.up',
+        symbol: SettingsSymbol.squareAndArrowUp,
       ),
-      'delete' => (id: id, label: strings.delete, symbol: 'trash'),
+      'delete' => (id: id, label: strings.delete, symbol: SettingsSymbol.trash),
       _ => throw StateError('no label for message action $id'),
     },
 ];
@@ -319,13 +331,15 @@ SettingsPage buildMessageActionsPage(
   final saved = settings.inlineMessageActions;
   final selected = saved ?? const <String>[];
   final actions = messageActionRows(strings);
-  SettingsRow row(({String id, String label, String symbol}) action, bool on) =>
-      _toggle(
-        '$_messageActionPrefix${action.id}',
-        action.label,
-        on,
-        symbol: action.symbol,
-      );
+  SettingsRow row(
+    ({String id, String label, SettingsSymbol symbol}) action,
+    bool on,
+  ) => _toggle(
+    '$_messageActionPrefix${action.id}',
+    action.label,
+    on,
+    symbol: action.symbol,
+  );
   final inline = [
     for (final id in selected)
       for (final action in actions)
@@ -368,7 +382,7 @@ SettingsPage buildMessageActionsPage(
           SettingsRow(
             id: 'message-actions-reset',
             title: strings.messageActionsReset,
-            symbol: 'arrow.counterclockwise',
+            symbol: SettingsSymbol.arrowCounterclockwise,
           ),
         ],
       ),
@@ -406,13 +420,13 @@ SettingsPage buildQuickPillsPage(
           '$_quickPillPrefix$quickPillWebId',
           strings.web,
           selected.contains(quickPillWebId),
-          symbol: 'magnifyingglass',
+          symbol: SettingsSymbol.magnifyingglass,
         ),
         _toggle(
           '$_quickPillPrefix$quickPillImageId',
           strings.imageGen,
           selected.contains(quickPillImageId),
-          symbol: 'photo',
+          symbol: SettingsSymbol.photo,
         ),
         // A tool's or a filter's name is the server's, shown as written.
         for (final tool in tools)
@@ -420,21 +434,21 @@ SettingsPage buildQuickPillsPage(
             '$_quickPillPrefix${tool.id}',
             tool.name,
             selected.contains(tool.id),
-            symbol: 'puzzlepiece.extension',
+            symbol: SettingsSymbol.puzzlepieceExtension,
           ),
         for (final filter in filters)
           _toggle(
             '$_quickPillPrefix${quickPillFilterId(filter.id)}',
             filter.name,
             selected.contains(quickPillFilterId(filter.id)),
-            symbol: 'sparkles',
+            symbol: SettingsSymbol.sparkles,
           ),
         if (selected.isNotEmpty)
           SettingsRow(
             id: 'quick-pills-clear',
             title: strings.clear,
             subtitle: strings.quickActionsDescription,
-            symbol: 'xmark.circle',
+            symbol: SettingsSymbol.xmarkCircle,
             destructive: true,
           ),
       ];

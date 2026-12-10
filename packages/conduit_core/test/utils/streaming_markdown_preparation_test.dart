@@ -397,6 +397,21 @@ result
       '- ~~~\n\n  **literal\n  ~~~\n\nAfter **bold** text.',
       'Look ![**alt**](https://example.com/img) and **more**.',
       '**See [docs](<https://example.com/(>) now**',
+      '- ~~~\n  code\n~~~\n\n**literal\n~~~\n\nAfter **bold**.',
+      '- a\n  ```\n  x\n```\n\n**literal\n```\n\nAfter **bold**.',
+      'Lead in\n    ~~~\n\nNext **b** text.',
+      'Look **a ![b** c](https://example.com/i) d.',
+      '1. Step one\n\n    Note: **important** here.\n\n      code **x\n\nAfter *it*.',
+      '- a\n  - b\n\n      **c** d\n\n    # The *head*\n\nText\n2. a\n\n    **b',
+      '- a\n\n  >     **literal\n\n  After **b** and\n    ~~~\n    code\n  ~~~\n\n  Then *c*.',
+      '-```\n    ```\n\n10 **a** b',
+      '    ```\n>\n\n```` x **a**',
+      '    ``` ```\n\n *a* b',
+      '- ```\n  x\n  ```\n\nfoo **a**',
+      '*\n\n```',
+      '**a**\n\n---',
+      '#\n\n1.x',
+      '# 1.\n\n  1. word',
     ];
 
     for (
