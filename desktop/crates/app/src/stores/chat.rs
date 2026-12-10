@@ -3383,7 +3383,11 @@ impl ChatStore {
                 Err(e) => {
                     s.pending = None;
                     s.answered(false, cx);
-                    s.failed(ChatAction::Send, e, cx);
+                    // A refusal that names a file is the composer's to say,
+                    // on that file's chip; the sender says it otherwise.
+                    if !e.args.contains_key("fileId") {
+                        s.failed(ChatAction::Send, e, cx);
+                    }
                     s.rebuild(cx);
                 }
             });

@@ -4067,6 +4067,16 @@ impl ComposerStore {
         Some(options)
     }
 
+    /// A file held on this computer for the message as it stands now, as
+    /// an upload would leave it.
+    #[cfg(test)]
+    pub fn hold_for_test(&mut self, local_id: u64, name: &str, file_id: &str) {
+        let mut a = Attachment::held_for_test(local_id, name, file_id);
+        a.held_for = self.held_for_now();
+        a.bytes = Some(Arc::new(b"Synthetic notes".to_vec()));
+        self.attachments.push(a);
+    }
+
     /// A chat's `local:` id became the server's: its draft follows, with
     /// nothing re-read.
     /// A first send made a new chat: what the composer holds (`text`, typed

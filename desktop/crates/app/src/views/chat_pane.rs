@@ -1840,11 +1840,24 @@ impl ChatPane {
             chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
             let composer = self.composer.downgrade();
             let models = self.composer_store.downgrade();
-            cx.spawn_in(window, async move |_, cx| {
+            cx.spawn_in(window, async move |this, cx| {
                 if let Err(e) = task.await {
                     let _ = composer
                         .update_in(cx, |c, window, cx| c.give_back(&text, used, window, cx));
-                    let _ = models.update(cx, |m, cx| m.refused_at_send(&e, cx));
+                    // One notice: on the file's chip, else the send's own.
+                    let marked = models
+                        .update(cx, |m, cx| m.refused_at_send(&e, cx))
+                        .unwrap_or(false);
+                    if !marked && e.args.contains_key("fileId") {
+                        let _ = this.update(cx, |p, cx| {
+                            let text = failure_text(
+                                ChatAction::Send,
+                                e.args.get("reason").map(String::as_str),
+                                cx.l10n(),
+                            );
+                            p.toast(NoticeLevel::Warning, text, cx);
+                        });
+                    }
                 } else {
                     let _ = composer.update(cx, |c, cx| c.recordings_taken(held, cx));
                 }
@@ -7930,6 +7943,57 @@ mod tests {
                     .update(cx, |_, cx| cx.emit(ComposerEvent::FileGone { id: 1 }))
             });
             assert_eq!(shown(vcx), [too_large, waiting]);
+        }
+
+        /// Review (4877531646): an open chat's send refused for one of its
+        /// files says so once, on that file's chip, not also as the send's
+        /// own failure; a refusal no chip here matches still says the send
+        /// failed.
+        #[gpui_kit::test]
+        fn an_open_chats_send_refused_for_a_file_says_so_once(cx: &mut TestAppContext) {
+            for matched in [true, false] {
+                let (daemon, stores, pane, vcx) = bench(cx);
+                daemon.on::<methods::ComposerOptions>(|_| {
+                    Ok(serde_json::json!({"attachmentRoute": {"destination": "device"}}))
+                });
+                stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+                vcx.run_until_parked();
+                let named = if matched {
+                    "direct-local:held-7"
+                } else {
+                    "direct-local:held-gone"
+                };
+                daemon.on::<methods::TurnsSend>(move |_| {
+                    let mut e =
+                        conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::InvalidParams);
+                    e.args.insert("reason".into(), "imagesTooLarge".into());
+                    e.args.insert("fileId".into(), named.into());
+                    Err(e)
+                });
+                // Only what the send says (the bench's chat does not load).
+                stores.toasts.update(vcx, |t, _| t.toasts.clear());
+                pane.update_in(vcx, |p, window, cx| {
+                    p.composer_store.update(cx, |c, _| {
+                        c.hold_for_test(7, "Heron.png", "direct-local:held-7")
+                    });
+                    p.send_text("Look at this".into(), vec![], window, cx);
+                });
+                vcx.run_until_parked();
+                let toasts: Vec<String> = stores.toasts.read_with(vcx, |t, _| {
+                    t.toasts.iter().map(|t| t.message.clone()).collect()
+                });
+                let l10n = crate::l10n::L10n::new("en");
+                let want = if matched {
+                    l10n.desktop_direct_file_images_too_large()
+                } else {
+                    crate::views::chat_pane::failure_text(
+                        crate::stores::chat::ChatAction::Send,
+                        Some("imagesTooLarge"),
+                        &l10n,
+                    )
+                };
+                assert_eq!(toasts, [want], "matched: {matched}");
+            }
         }
 
         #[gpui_kit::test]
