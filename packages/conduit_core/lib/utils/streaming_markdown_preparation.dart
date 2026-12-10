@@ -17,14 +17,6 @@ final _detailsOpenPattern = RegExp(r'<details\b', caseSensitive: false);
 // let the checkpoint think it left a details block the parser is still
 // inside, splitting prepared content mid-block.
 final _detailsClosePattern = RegExp(r'</details>', caseSensitive: false);
-final _tildeFencePattern = RegExp(r'^ {0,3}(~{3,})');
-final _htmlBlockOpeners = <RegExp, String>{
-  RegExp('^ {0,3}<!--'): '-->',
-  RegExp(r'^ {0,3}<pre(?=[\s>]|$)', caseSensitive: false): '</pre>',
-  RegExp(r'^ {0,3}<script(?=[\s>]|$)', caseSensitive: false): '</script>',
-  RegExp(r'^ {0,3}<style(?=[\s>]|$)', caseSensitive: false): '</style>',
-  RegExp(r'^ {0,3}<textarea(?=[\s>]|$)', caseSensitive: false): '</textarea>',
-};
 // A parenthesized reference title can span blank lines. Keep its opening line
 // mutable even before the complete definition is recognized by normalization.
 final _referenceDefinitionStartPattern = RegExp(
@@ -841,9 +833,10 @@ int _lastSafeRawBoundary(String input) {
     return 0;
   }
 
+  // Streaming completion repairs the block after its last boundary, so a
+  // checkpoint must be one of its boundaries too.
+  final completionBoundaries = streamingMarkdownBlockBoundaries(input).toSet();
   var openTicks = 0;
-  var openTildes = 0;
-  String? htmlCloser;
   var detailsDepth = 0;
   var lastBoundary = 0;
   var lineStart = 0;
@@ -853,46 +846,6 @@ int _lastSafeRawBoundary(String input) {
     final lineEnd = newline == -1 ? input.length : newline;
     final line = input.substring(lineStart, lineEnd);
     final lower = line.toLowerCase();
-
-    if (openTildes != 0) {
-      final close = _tildeFencePattern.firstMatch(line);
-      if (close != null &&
-          close.group(1)!.length >= openTildes &&
-          line.substring(close.end).trim().isEmpty) {
-        openTildes = 0;
-      }
-      if (newline == -1) break;
-      lineStart = newline + 1;
-      continue;
-    }
-
-    if (htmlCloser != null) {
-      if (lower.contains(htmlCloser)) htmlCloser = null;
-      if (newline == -1) break;
-      lineStart = newline + 1;
-      continue;
-    }
-
-    if (openTicks == 0 && detailsDepth == 0) {
-      final tildeOpen = _tildeFencePattern.firstMatch(line);
-      if (tildeOpen != null) {
-        openTildes = tildeOpen.group(1)!.length;
-        if (newline == -1) break;
-        lineStart = newline + 1;
-        continue;
-      }
-      for (final entry in _htmlBlockOpeners.entries) {
-        if (entry.key.hasMatch(line)) {
-          if (!lower.contains(entry.value)) htmlCloser = entry.value;
-          break;
-        }
-      }
-      if (htmlCloser != null) {
-        if (newline == -1) break;
-        lineStart = newline + 1;
-        continue;
-      }
-    }
 
     if (_referenceDefinitionStartPattern.hasMatch(line)) break;
 
@@ -927,10 +880,9 @@ int _lastSafeRawBoundary(String input) {
     if (endsWithNewline &&
         line.trim().isEmpty &&
         openTicks == 0 &&
-        openTildes == 0 &&
-        htmlCloser == null &&
         detailsDepth == 0 &&
-        !lower.contains('<details')) {
+        !lower.contains('<details') &&
+        completionBoundaries.contains(newline + 1)) {
       lastBoundary = newline + 1;
     }
     if (!endsWithNewline) break;

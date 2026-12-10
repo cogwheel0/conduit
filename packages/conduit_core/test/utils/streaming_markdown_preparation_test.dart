@@ -342,6 +342,11 @@ result
       'Stable.\n\n```text\n[label]: https://example.com\n```\n\nEnd.',
       'Intro.\n\n~~~dart\nfinal a = 1;\n\nfinal b = a ** c;\n~~~\n\nAfter **bold** text.',
       'Intro.\n\n<!--\n\n**comment**\n-->\n\nSee [docs](https://example.com/path) and `code`.',
+      '\$\$\na * b\n\nc ** de\n\$\$\n\nAfter.',
+      '\$\$\na\n\nx*y\n\$\$',
+      '\\[\na * b\n\nc ** d\n\\]\n\nAfter *it*.',
+      '<div>\n**literal\n</div>\n\nAfter **bold** text.',
+      '<?php\n\n**x\n?>\n\nAfter **bold**.',
     ];
 
     for (

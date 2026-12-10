@@ -1,17 +1,27 @@
+import 'package:markdown/markdown.dart' as md;
+
+import 'markdown_code_regions.dart';
+
 final _fencePattern = RegExp(r'^ {0,3}(`{3,}|~{3,})');
 final _closingFencePattern = RegExp(r'^ {0,3}(`{3,}|~{3,})[ \t]*$');
-final _htmlBlockOpeners = <RegExp, String>{
-  RegExp('^ {0,3}<!--'): '-->',
-  RegExp(r'^ {0,3}<pre(?=[\s>]|$)', caseSensitive: false): '</pre>',
-  RegExp(r'^ {0,3}<script(?=[\s>]|$)', caseSensitive: false): '</script>',
-  RegExp(r'^ {0,3}<style(?=[\s>]|$)', caseSensitive: false): '</style>',
-  RegExp(r'^ {0,3}<textarea(?=[\s>]|$)', caseSensitive: false): '</textarea>',
+final _htmlBlockStart = const md.HtmlBlockSyntax().pattern;
+// The renderer's end conditions for HTML block kinds 1 to 5, which can span
+// blank lines. Kinds 6 and 7 end at the next blank line.
+final _htmlBlockEnds = <String, RegExp>{
+  'condition_1': RegExp(
+    '</(?:pre|script|style|textarea)>',
+    caseSensitive: false,
+  ),
+  'condition_2': RegExp('-->'),
+  'condition_3': RegExp(r'\?>'),
+  'condition_4': RegExp('>'),
+  'condition_5': RegExp(']]>'),
 };
 final _detailsOpenPattern = RegExp(r'<details\b', caseSensitive: false);
 final _detailsClosePattern = RegExp(r'</details>', caseSensitive: false);
 final _referenceDefinitionPattern = RegExp(r'^ {0,3}\[[^\]\n]+\]:');
+final _indentedCodePattern = RegExp(r'^(?: {4}| {0,3}\t)');
 final _thematicStarRulePattern = RegExp(r'^[ \t]*(?:\*[ \t]*){3,}$');
-final _incompleteLinkPattern = RegExp(r'\[[^\]\n]*\]\([^)\s]*$');
 
 /// Returns a copy of [source] with unfinished inline markdown in its trailing
 /// open block temporarily closed so streaming tokens do not flash raw markers.
@@ -52,6 +62,8 @@ String completeStreamingMarkdown(String source) {
     return source;
   }
 
+  final verbatim = findVerbatimMarkdownRanges(block);
+  var nextVerbatim = 0;
   final open = <({String marker, int at})>[];
   final drop = <int>[];
   var codeOpen = -1;
@@ -60,6 +72,17 @@ String completeStreamingMarkdown(String source) {
 
   var i = 0;
   while (i < block.length) {
+    while (nextVerbatim < verbatim.length && verbatim[nextVerbatim].end <= i) {
+      nextVerbatim += 1;
+    }
+    if (nextVerbatim < verbatim.length && verbatim[nextVerbatim].start <= i) {
+      final range = verbatim[nextVerbatim];
+      // Marks cannot pair across a code block.
+      if (_startsCodeBlock(block, range.start)) open.clear();
+      i = range.end;
+      continue;
+    }
+
     final c = block.codeUnitAt(i);
 
     // Skip lines that are star-based thematic breaks (`***`, `* * *`).
@@ -211,7 +234,7 @@ String completeStreamingMarkdown(String source) {
   if (drop.isEmpty &&
       closers.isEmpty &&
       trailingCodeClosers.isEmpty &&
-      (codeOpen >= 0 || !_hasIncompleteNonImageLink(block.trimRight()))) {
+      (codeOpen >= 0 || !_endsInIncompleteLink(block.trimRight(), verbatim))) {
     return source;
   }
 
@@ -229,26 +252,37 @@ String completeStreamingMarkdown(String source) {
   final trimmed = block.trimRight();
   final trailing = block.substring(trimmed.length);
   var body = trimmed;
-  if (codeOpen < 0 && _hasIncompleteNonImageLink(body)) {
+  if (codeOpen < 0 && _endsInIncompleteLink(body, verbatim)) {
     body = '$body)';
   }
   return '$head$body$closers$trailing';
 }
 
+/// The offsets just after the blank lines in [source] that
+/// [completeStreamingMarkdown] treats as block boundaries: outside code
+/// fences, `<details>` sections, multi-line HTML blocks, and display math.
+/// The text after such an offset completes the same way on its own as it does
+/// at the end of [source], so incremental preparation may checkpoint there.
+List<int> streamingMarkdownBlockBoundaries(String source) {
+  final boundaries = <int>[];
+  _trailingOpenBlockStart(source, boundaries);
+  return boundaries;
+}
+
 /// Returns the start offset of the trailing open top-level prose block in
 /// [source], or `null` when the source ends inside an open container or its
-/// last block is a code fence, `<details>` block, HTML block, display math
-/// block, or link reference definition.
-int? _trailingOpenBlockStart(String source) {
+/// last block is or holds a code fence, `<details>` block, HTML block,
+/// display math block, or link reference definition.
+int? _trailingOpenBlockStart(String source, [List<int>? boundaries]) {
   String? openFence;
-  String? htmlCloser;
+  RegExp? htmlEnd;
   var detailsDepth = 0;
   var inDoubleDollar = false;
   var bracketMathDepth = 0;
 
   var lastBlockStart = 0;
   var blockStarted = false;
-  var blockStartsWithContainer = false;
+  var blockHasContainer = false;
 
   var offset = 0;
   while (offset < source.length) {
@@ -265,9 +299,9 @@ int? _trailingOpenBlockStart(String source) {
       continue;
     }
 
-    if (htmlCloser != null) {
-      if (line.toLowerCase().contains(htmlCloser)) {
-        htmlCloser = null;
+    if (htmlEnd != null) {
+      if (htmlEnd.hasMatch(line)) {
+        htmlEnd = null;
       }
       offset = nextOffset;
       continue;
@@ -277,10 +311,11 @@ int? _trailingOpenBlockStart(String source) {
         detailsDepth > 0 || inDoubleDollar || bracketMathDepth > 0;
 
     if (line.trim().isEmpty) {
+      if (!inContainer && newline >= 0) boundaries?.add(nextOffset);
       if (!inContainer && blockStarted) {
         lastBlockStart = nextOffset;
         blockStarted = false;
-        blockStartsWithContainer = false;
+        blockHasContainer = false;
       }
       offset = nextOffset;
       continue;
@@ -289,7 +324,7 @@ int? _trailingOpenBlockStart(String source) {
     if (!inContainer && !blockStarted) {
       lastBlockStart = offset;
       blockStarted = true;
-      blockStartsWithContainer = false;
+      blockHasContainer = false;
     }
 
     // Check for opening fenced code block.
@@ -297,24 +332,33 @@ int? _trailingOpenBlockStart(String source) {
       final fence = _openingFence(line);
       if (fence != null) {
         if (!inContainer && offset == lastBlockStart) {
-          blockStartsWithContainer = true;
+          blockHasContainer = true;
         }
         openFence = fence;
         offset = nextOffset;
         continue;
       }
 
-      // Check for multi-line HTML block.
-      final closer = _openingHtmlCloser(line);
-      if (closer != null) {
-        if (!inContainer && offset == lastBlockStart) {
-          blockStartsWithContainer = true;
+      final html = line.trimLeft().startsWith('<')
+          ? _htmlBlockStart.firstMatch(line)
+          : null;
+      if (html != null) {
+        final end = _htmlBlockEnd(html);
+        if (end != null) {
+          if (!inContainer && offset == lastBlockStart) {
+            blockHasContainer = true;
+          }
+          if (!end.hasMatch(line)) htmlEnd = end;
+          offset = nextOffset;
+          continue;
         }
-        if (!line.toLowerCase().contains(closer)) {
-          htmlCloser = closer;
+        // Kind 7 cannot interrupt a paragraph; kind 6 can, and the rest of
+        // the block is then HTML.
+        if (!inContainer &&
+            (html.namedGroup('condition_6') != null ||
+                offset == lastBlockStart)) {
+          blockHasContainer = true;
         }
-        offset = nextOffset;
-        continue;
       }
     }
 
@@ -324,7 +368,7 @@ int? _trailingOpenBlockStart(String source) {
             _detailsOpenPattern.hasMatch(line) ||
             line.trimLeft().startsWith(r'$$') ||
             line.trimLeft().startsWith(r'\['))) {
-      blockStartsWithContainer = true;
+      blockHasContainer = true;
     }
 
     // Track `<details>` nesting and multi-line display math outside inline
@@ -363,12 +407,12 @@ int? _trailingOpenBlockStart(String source) {
   }
 
   if (openFence != null ||
-      htmlCloser != null ||
+      htmlEnd != null ||
       detailsDepth > 0 ||
       inDoubleDollar ||
       bracketMathDepth > 0 ||
       !blockStarted ||
-      blockStartsWithContainer) {
+      blockHasContainer) {
     return null;
   }
 
@@ -394,9 +438,9 @@ bool _closesFence(String line, String openFence) {
       fence.length >= openFence.length;
 }
 
-String? _openingHtmlCloser(String line) {
-  for (final entry in _htmlBlockOpeners.entries) {
-    if (entry.key.hasMatch(line)) return entry.value;
+RegExp? _htmlBlockEnd(RegExpMatch match) {
+  for (final entry in _htmlBlockEnds.entries) {
+    if (match.namedGroup(entry.key) != null) return entry.value;
   }
   return null;
 }
@@ -509,13 +553,49 @@ bool _isListStar(String block, int index) {
   return true;
 }
 
-bool _hasIncompleteNonImageLink(String body) {
-  final match = _incompleteLinkPattern.firstMatch(body);
-  if (match == null) return false;
-  if (match.start > 0 && body.codeUnitAt(match.start - 1) == 0x21 /* ! */) {
-    return false;
+bool _startsCodeBlock(String block, int start) {
+  if (start > 0 && block.codeUnitAt(start - 1) != 0x0A) return false;
+  final lineEnd = block.indexOf('\n', start);
+  final line = block.substring(start, lineEnd < 0 ? block.length : lineEnd);
+  return _indentedCodePattern.hasMatch(line) || _openingFence(line) != null;
+}
+
+/// Whether [body] ends in an inline link whose destination is still
+/// streaming, such as `[text](https://ex`, with its brackets outside code
+/// and not escaped. An image's link is not completed, so a renderer does not
+/// fetch a partial URL.
+bool _endsInIncompleteLink(String body, List<SourceRange> verbatim) {
+  bool inVerbatim(int at) =>
+      verbatim.any((range) => range.start <= at && at < range.end);
+
+  for (var paren = body.length - 1; paren > 0; paren -= 1) {
+    final unit = body.codeUnitAt(paren);
+    if (unit == 0x29 /* ) */ || _isWhitespace(unit)) return false;
+    if (unit != 0x28 /* ( */ ||
+        body.codeUnitAt(paren - 1) != 0x5D /* ] */ ||
+        _escapedAt(body, paren - 1) ||
+        inVerbatim(paren - 1)) {
+      continue;
+    }
+    for (var at = paren - 2; at >= 0; at -= 1) {
+      final text = body.codeUnitAt(at);
+      if (text == 0x0A) break;
+      if (_escapedAt(body, at)) continue;
+      if (text == 0x5D /* ] */ && !inVerbatim(at)) break;
+      if (text == 0x5B /* [ */ && !inVerbatim(at)) {
+        return at == 0 || body.codeUnitAt(at - 1) != 0x21 /* ! */;
+      }
+    }
   }
-  return true;
+  return false;
+}
+
+bool _escapedAt(String text, int index) {
+  var count = 0;
+  for (var at = index - 1; at >= 0 && text.codeUnitAt(at) == 0x5C; at -= 1) {
+    count += 1;
+  }
+  return count.isOdd;
 }
 
 int _markerLengthAt(String block, int at) {

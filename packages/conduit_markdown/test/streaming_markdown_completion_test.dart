@@ -100,6 +100,58 @@ void main() {
       expect(completeStreamingMarkdown(details), details);
     });
 
+    test('leaves code blocks that do not open the block untouched', () {
+      for (final source in [
+        '    result = x**2',
+        'Example:\n~~~text\n**literal\n~~~',
+        'Some **bold\n```\ncode\n```',
+      ]) {
+        expect(completeStreamingMarkdown(source), source, reason: source);
+      }
+      expect(
+        completeStreamingMarkdown('Example:\n~~~text\n**literal\n~~~\nNow *it'),
+        'Example:\n~~~text\n**literal\n~~~\nNow *it*',
+      );
+      // An indented line that continues a paragraph is not code.
+      expect(
+        completeStreamingMarkdown('Lead in\n    and **more'),
+        'Lead in\n    and **more**',
+      );
+    });
+
+    test('completes a link only outside code spans and escapes', () {
+      for (final source in [
+        'see `[x](url`',
+        r'see \[x](url',
+        r'see [x\](url',
+      ]) {
+        expect(completeStreamingMarkdown(source), source, reason: source);
+      }
+      expect(
+        completeStreamingMarkdown(r'see \*a [b](url'),
+        r'see \*a [b](url)',
+      );
+      expect(completeStreamingMarkdown('see [`a`](url'), 'see [`a`](url)');
+    });
+
+    test('leaves ordinary HTML blocks untouched', () {
+      for (final source in [
+        '<div>\n**literal\n</div>',
+        'Text\n<table>\n<tr><td>**cell',
+        '<?php\n\n**x',
+        '<![CDATA[\n\n**x',
+      ]) {
+        expect(completeStreamingMarkdown(source), source, reason: source);
+      }
+    });
+
+    test('block boundaries skip display maths and HTML containers', () {
+      expect(streamingMarkdownBlockBoundaries('a\n\nb\n\nc'), [3, 6]);
+      expect(streamingMarkdownBlockBoundaries('\$\$\na * b\n\nc'), isEmpty);
+      expect(streamingMarkdownBlockBoundaries('\\[\na\n\nx'), isEmpty);
+      expect(streamingMarkdownBlockBoundaries('<!--\n\nx\n-->\n\ny'), [13]);
+    });
+
     test('prepareAssistantMarkdown repairs only while streaming', () {
       expect(
         prepareAssistantMarkdown('the **key ide', streaming: true),
