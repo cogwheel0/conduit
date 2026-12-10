@@ -6,10 +6,11 @@
 //! change sends the whole list, by place; what the list holds and when it
 //! can change is [`crate::stores::hermes_fallbacks`]'s.
 
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
 use conduit_components::assets::IconName;
-use conduit_components::views::kit::{Button, IconButton, setting_row};
+use conduit_components::views::kit::{Button, IconButton};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::HermesGatewayModelChoiceDto;
 use gpui_kit::component::native_menu::NativeMenu;
@@ -51,7 +52,8 @@ pub fn fallback_section(
                 Rc::new(move |_, _, cx| store.update(cx, |a, cx| a.refresh_agent_settings(cx))),
             );
             rows.push(
-                setting_row(
+                settings_row(
+                    None,
                     title.clone(),
                     Some(l.desktop_hermes_settings_read_failed().into()),
                     again,
@@ -118,7 +120,8 @@ pub fn fallback_section(
             native.show(window.mouse_position(), window, cx);
         }));
         rows.push(
-            setting_row(format!("{}. {label}", i + 1), None, menu_button, cx).into_any_element(),
+            settings_row(None, format!("{}. {label}", i + 1), None, menu_button, cx)
+                .into_any_element(),
         );
     }
     for line in lines {

@@ -148,6 +148,10 @@ pub mod specs {
     pub const DISCLOSURE: Spec = Spec::new(180, Curve::EaseOut);
     /// A Settings pane replacing another.
     pub const CROSSFADE: Spec = Spec::new(100, Curve::Decelerate);
+    /// Settings: a deep page pushed in from the right (MOTION.md: drawer,
+    /// 240 ms), and back the other way (220 ms).
+    pub const SETTINGS_PUSH: Spec = Spec::new(240, Curve::Drawer);
+    pub const SETTINGS_BACK: Spec = Spec::new(220, Curve::Drawer);
     /// Quick Ask's panel.
     pub const QUICK_ASK_IN: Spec = Spec::new(150, Curve::EaseOut);
     pub const QUICK_ASK_OUT: Spec = Spec::new(120, Curve::EaseOut);

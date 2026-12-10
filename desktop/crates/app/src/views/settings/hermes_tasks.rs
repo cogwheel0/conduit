@@ -9,10 +9,12 @@
 //! for All** asks first. What the sheet shows and when it can change is
 //! [`crate::stores::hermes_tasks`]'s.
 
+use conduit_components::assets::IconName;
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::views::kit::{Button, setting_row};
+use conduit_components::views::kit::Button;
 use conduit_protocol::{HermesGatewayModelChoiceDto, HermesGatewayTaskDto, HermesTaskRouteDto};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
@@ -47,13 +49,20 @@ pub fn tasks_row(stores: &Stores, drawn: &Opened, l: &L10n, cx: &mut App) -> Opt
     let title = l.desktop_hermes_background_tasks();
     let row = match section {
         Some(Section::Unavailable) => return None,
-        None | Some(Section::Loading) => setting_row(title, None, value(l.loading_short(), cx), cx),
+        None | Some(Section::Loading) => settings_row(
+            Some(IconName::ListTodo),
+            title,
+            None,
+            value(l.loading_short(), cx),
+            cx,
+        ),
         Some(Section::Failed) => {
             let store = stores.hermes_admin.clone();
             let again = Button::new("hermes-tasks-again", l.desktop_try_again()).on_click(Rc::new(
                 move |_, _, cx| store.update(cx, |a, cx| a.refresh_agent_settings(cx)),
             ));
-            setting_row(
+            settings_row(
+                Some(IconName::ListTodo),
                 title,
                 Some(l.desktop_hermes_settings_read_failed().into()),
                 again,
@@ -65,7 +74,8 @@ pub fn tasks_row(stores: &Stores, drawn: &Opened, l: &L10n, cx: &mut App) -> Opt
             let open = Button::new("hermes-background-tasks", l.desktop_edit_ellipsis()).on_click(
                 Rc::new(move |_, window, cx| open_sheet(&stores, &drawn, window, cx)),
             );
-            setting_row(
+            settings_row(
+                Some(IconName::ListTodo),
                 title,
                 Some(l.desktop_hermes_background_tasks_help().into()),
                 open,
@@ -100,7 +110,14 @@ pub fn stale_tasks_row(
         reset_from_stale(&stores, &drawn, window, cx)
     }));
     Some(
-        setting_row(l.desktop_hermes_stale_tasks(stale as i64), None, reset, cx).into_any_element(),
+        settings_row(
+            None,
+            l.desktop_hermes_stale_tasks(stale as i64),
+            None,
+            reset,
+            cx,
+        )
+        .into_any_element(),
     )
 }
 
@@ -310,7 +327,7 @@ impl TasksSheet {
             .gap(px(8.))
             .child(model)
             .children(effort);
-        setting_row(name, said.map(SharedString::from), controls, cx).into_any_element()
+        settings_row(None, name, said.map(SharedString::from), controls, cx).into_any_element()
     }
 }
 

@@ -104,20 +104,22 @@ pub fn popup_menu(
         .id(ElementId::Name(format!("popup-{menu}").into()))
         .role(gpui_kit::Role::ComboBox)
         .aria_label(SharedString::from(format!("{label}: {shown}")))
-        .h(px(t.metrics.control_height - 2.))
+        // SPEC "Mac Popup": 22 tall, padding [0,6,0,9], radius 6, a
+        // half-point edge, label 13, chevrons 11.
+        .h(px(conduit_components::views::settings::POPUP_HEIGHT))
         .max_w(px(280.))
-        .pl(px(10.))
+        .pl(px(9.))
         .pr(px(6.))
         .flex()
         .flex_none()
         .items_center()
         .gap(px(6.))
-        .rounded(t.control_radius())
-        .border_1()
+        .rounded(px(6.))
+        .border(px(conduit_components::theme::HAIRLINE))
         .border_color(r.border_strong)
         .bg(conduit_components::views::kit::field_fill(&t))
         .shadow(conduit_components::views::kit::control_shadow(&t))
-        .text_size(px(t.metrics.control))
+        .text_size(px(13.))
         .text_color(r.text)
         .when(disabled, |d| d.opacity(0.45))
         .child(
@@ -126,7 +128,7 @@ pub fn popup_menu(
                 .truncate()
                 .child(SharedString::from(shown.to_string())),
         )
-        .child(icon(IconName::ChevronsUpDown, 13., r.text_subtle));
+        .child(icon(IconName::ChevronsUpDown, 11., r.text_subtle));
     if disabled {
         return el;
     }

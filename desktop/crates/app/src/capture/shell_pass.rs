@@ -26,6 +26,9 @@ fn settings_window(cx: &mut AsyncApp) -> Option<SettingsWindow> {
 fn tab_description(tab: Tab) -> &'static str {
     match tab {
         Tab::Accounts => "Settings › Accounts: the signed-in account with its menu, Add Account.",
+        Tab::Connections => {
+            "Settings › Connections: Open WebUI servers with their state, Direct and Hermes rows."
+        }
         Tab::Direct => "Settings › Direct: model providers the app talks to directly.",
         Tab::Hermes => "Settings › Hermes: the Hermes Agent connection.",
         Tab::Appearance => {
