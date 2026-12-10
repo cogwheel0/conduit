@@ -187,12 +187,21 @@ final class AutomationsService {
     return owner == null ? null : _heardFor(owner);
   }
 
+  /// Keeps [agents] for [owner]. Whichever lookup learned a name (the
+  /// list's, a task's page, the editor), the windows read the list again
+  /// to show it; one that changed nothing sends nothing, so that reading
+  /// never loops.
   void _heard(AutomationsOwner owner, Iterable<Model>? agents) {
     final heard = _heardFor(owner);
     if (heard == null) return;
+    var changed = false;
     for (final agent in agents ?? const <Model>[]) {
-      if (isTerminalAgentModel(agent)) heard.agents[agent.id] = agent;
+      if (isTerminalAgentModel(agent) && heard.agents[agent.id] != agent) {
+        heard.agents[agent.id] = agent;
+        changed = true;
+      }
     }
+    if (changed) _events?.emit(ConduitEventSpecs.automationsChanged, null);
   }
 
   /// [modelId]'s name, as its terminal lists the agent; until it has, as
@@ -265,34 +274,30 @@ final class AutomationsService {
     if (owner == null) return;
     final heard = _heardFor(owner);
     if (heard == null) return;
-    final asking = [
-      for (final task in tasks)
-        if (heard.askable(task.modelId.trim(), _agentLookupTries)) task,
-    ];
-    if (asking.isEmpty) return;
-    for (final task in asking) {
-      heard.asking.add(task.modelId.trim());
+    // One lookup per agent for this read, however many tasks run it.
+    final asking = <Automation>[];
+    for (final task in tasks) {
+      final id = task.modelId.trim();
+      if (!heard.askable(id, _agentLookupTries)) continue;
+      heard.asking.add(id);
+      asking.add(task);
     }
+    if (asking.isEmpty) return;
     unawaited(() async {
       final terminals = await _terminalsSoon();
-      var any = false;
       for (final task in asking) {
         final id = task.modelId.trim();
         final result = await _hearAgentOf(task, terminals, owner);
         heard.asking.remove(id);
         switch (result) {
-          case _Lookup.heard:
-            any = true;
           case _Lookup.notListed:
             heard.settled.add(id);
           case _Lookup.failed:
             heard.failures[id] = (heard.failures[id] ?? 0) + 1;
+          case _Lookup.heard:
           case _Lookup.skipped:
             break;
         }
-      }
-      if (any && _notifier.isCurrentOwner(owner)) {
-        _events?.emit(ConduitEventSpecs.automationsChanged, null);
       }
     }());
   }
