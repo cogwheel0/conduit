@@ -2,14 +2,14 @@
 //! from the server's side. Signed in to the local Open WebUI, with the fake
 //! model saved as a Direct connection:
 //!
-//! * on a chat with the Direct model, a text file and a PNG added as the
+//! * On a chat with the Direct model, a text file and a PNG added as the
 //!   + panel and a drop add them, and a pasted PNG, are refused with the
-//!   notice, nothing is left in the composer, and the server's file list
-//!   (`files.list`, read from the server) does not grow;
-//! * on a chat with an Open WebUI model, a file goes up (the list grows by
-//!   that one); with the Direct model named for the message (`@`) it is
+//!   notice; nothing is left in the composer, and the server's file list
+//!   (`files.list`, read from the server) does not grow.
+//! * On a chat with an Open WebUI model, a file goes up (the list grows by
+//!   that one). With the Direct model named for the message (`@`) it is
 //!   left out, Send waits, and a Send then reaches neither the server nor
-//!   the Direct endpoint (its request log); with the `@` model gone it is
+//!   the Direct endpoint (its request log). With the `@` model gone it is
 //!   attached again.
 //!
 //! The files are invented here, each with its own marker.
@@ -121,10 +121,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     });
     pass &= ok("nothing is left in the composer", empty);
     pass &= ok("the + menu offers no files", !takes);
-    pass &= ok(
-        "the refusal says why",
-        cx.update(toasts).iter().any(|t| *t == notice),
-    );
+    pass &= ok("the refusal says why", cx.update(toasts).contains(&notice));
     shoot_main(dir, "s1-direct-refused", cx).await;
     let after = server_files(&rpc).await.unwrap_or_default();
     pass &= ok(
