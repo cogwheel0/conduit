@@ -1,5 +1,6 @@
-/// Settings › Chats and the two pages under it the core describes: Message
-/// Actions and Quick Actions. What each row is, and what it does.
+/// Settings › Chats, and Message Actions and Quick Actions under it. What
+/// each row is, and what it does. The model pages it leads to are in
+/// `chat_model_settings_pages.dart`.
 library;
 
 import 'package:riverpod/riverpod.dart';
@@ -13,58 +14,20 @@ import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 
+import 'chat_model_settings_pages.dart';
 import 'models/settings_page.dart';
+import 'settings_page_parts.dart';
+
+export 'settings_page_parts.dart' show SettingsLoad, settingsLoadOf;
 
 const settingsChatsPageId = 'chats';
 const settingsMessageActionsPageId = 'message-actions';
 const settingsQuickPillsPageId = 'quick-pills';
 
-/// Pages the Chats page leads to that the core does not describe yet.
-const settingsDefaultModelPageId = 'default-model';
-const settingsImageGenerationModelPageId = 'default-image-generation-model';
-const settingsPromptOverridesPageId = 'advanced-prompt-overrides';
-
 const _messageActionPrefix = 'message-action:';
 const _quickPillPrefix = 'quick-pill:';
 const _messageActionsReorderId = 'message-actions-reorder';
 const _androidAssistantTriggerId = 'android-assistant-trigger';
-
-/// Where what a page waits on from the server stands.
-enum SettingsLoad {
-  /// Nothing to show yet.
-  loading,
-  ready,
-  failed,
-}
-
-/// [value] as a page sees it. A refresh or a retry that still has the last
-/// answer shows that answer, and one with none is still loading, as a
-/// reader of the provider's `future` waits either out. An answer kept
-/// while the provider loads again because what it reads changed (another
-/// account, another server) is the last one's, and is not shown. Only a
-/// failure that is not being tried again fails the page.
-SettingsLoad settingsLoadOf(AsyncValue<Object?> value) {
-  if (value.isLoading) {
-    return value.hasValue && !value.isReloading
-        ? SettingsLoad.ready
-        : SettingsLoad.loading;
-  }
-  return value.hasError ? SettingsLoad.failed : SettingsLoad.ready;
-}
-
-SettingsRow _loadingRow(CoreStrings strings, String pageId) => SettingsRow(
-  id: '$pageId-loading',
-  title: strings.loadingShort,
-  symbol: 'ellipsis.circle',
-  kind: SettingsRowKind.info,
-);
-
-SettingsRow _errorRow(CoreStrings strings, String pageId) => SettingsRow(
-  id: '$pageId-error',
-  title: strings.unableToLoadOpenWebuiSettings,
-  symbol: 'exclamationmark.triangle',
-  kind: SettingsRowKind.info,
-);
 
 SettingsRow _toggle(
   String id,
@@ -216,13 +179,11 @@ SettingsPage buildChatsPage(
 
   switch (load) {
     case SettingsLoad.loading:
-      return SettingsPage(
+      return settingsListPage(
         id: settingsChatsPageId,
         title: strings.sidebarChatsTab,
-        subtitle: strings.loadingShort,
-        sections: [
-          SettingsSection(rows: [_loadingRow(strings, settingsChatsPageId)]),
-        ],
+        footer: strings.loadingShort,
+        rows: [settingsLoadingRow(strings, settingsChatsPageId)],
       );
     case SettingsLoad.failed:
       return SettingsPage(
@@ -231,7 +192,14 @@ SettingsPage buildChatsPage(
         sections: [
           SettingsSection(rows: [messageActions]),
           ...behavior,
-          SettingsSection(rows: [_errorRow(strings, settingsChatsPageId)]),
+          SettingsSection(
+            rows: [
+              settingsErrorRow(
+                settingsChatsPageId,
+                strings.unableToLoadOpenWebuiSettings,
+              ),
+            ],
+          ),
           advanced,
         ],
       );
@@ -420,9 +388,14 @@ SettingsPage buildQuickPillsPage(
   final List<SettingsRow> rows;
   switch (load) {
     case SettingsLoad.loading:
-      rows = [_loadingRow(strings, settingsQuickPillsPageId)];
+      rows = [settingsLoadingRow(strings, settingsQuickPillsPageId)];
     case SettingsLoad.failed:
-      rows = [_errorRow(strings, settingsQuickPillsPageId)];
+      rows = [
+        settingsErrorRow(
+          settingsQuickPillsPageId,
+          strings.unableToLoadOpenWebuiSettings,
+        ),
+      ];
     case SettingsLoad.ready:
       final selected = availableQuickPills(
         settings.quickPills,
@@ -466,10 +439,10 @@ SettingsPage buildQuickPillsPage(
           ),
       ];
   }
-  return SettingsPage(
+  return settingsListPage(
     id: settingsQuickPillsPageId,
     title: strings.quickActionsDescription,
-    sections: [SettingsSection(rows: rows)],
+    rows: rows,
   );
 }
 

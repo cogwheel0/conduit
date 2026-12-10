@@ -975,7 +975,6 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'settingsPageDraft': const SettingsPage(
     id: 'sample-draft',
     title: 'Sample Draft',
-    subtitle: 'Saved when you tap Done',
     confirmId: 'sample-draft-save',
     confirmLabel: 'Done',
     discardPrompt: SettingsDiscardPrompt(

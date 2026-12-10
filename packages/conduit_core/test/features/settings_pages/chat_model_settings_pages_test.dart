@@ -1,0 +1,672 @@
+import 'dart:async';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/settings_pages/chat_model_settings_pages.dart';
+import 'package:conduit_core/features/settings_pages/settings_page_parts.dart';
+import 'package:conduit_core/features/settings_pages/settings_pages.dart';
+import 'package:conduit_core/l10n/core_strings.dart';
+import 'package:conduit_core/l10n/core_strings_locale.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
+import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+final _s = CoreStrings.of('en');
+
+const _models = [
+  Model(id: 'sample/writer', name: 'Writer'),
+  Model(id: 'reader', name: 'Reader'),
+];
+
+const _server = ServerConfig(
+  id: 'server-1',
+  name: 'Home server',
+  url: 'https://owui.example',
+);
+
+List<List<String>> _ids(SettingsPage page) => [
+  for (final section in page.sections) [for (final row in section.rows) row.id],
+];
+
+SettingsRow _only(SettingsPage page) => page.sections.single.rows.single;
+
+final class _Settings extends AppSettingsNotifier {
+  _Settings(this._initial);
+  final AppSettings _initial;
+
+  @override
+  AppSettings build() => _initial;
+}
+
+/// The models, as the test lets them arrive: each read takes the next
+/// answer, and the last one again after that.
+final class _Models extends Models {
+  _Models(this._answers, this._refreshed);
+  final List<Future<List<Model>>> _answers;
+  final void Function() _refreshed;
+
+  @override
+  Future<List<Model>> build() =>
+      _answers.length > 1 ? _answers.removeAt(0) : _answers.single;
+
+  @override
+  Future<void> refresh() async => _refreshed();
+}
+
+/// A server that keeps model records, which the test may hold back.
+final class _Api extends ApiService {
+  _Api(WorkerManager workerManager, this.records)
+    : super(serverConfig: _server, workerManager: workerManager);
+
+  final Map<String, Map<String, dynamic>> records;
+  final saved = <(String, String?)>[];
+  Completer<void>? reading;
+  var reads = 0;
+
+  @override
+  Future<Map<String, dynamic>?> getModelDetails(String modelId) async {
+    reads++;
+    await reading?.future;
+    return records[modelId];
+  }
+
+  @override
+  Future<Map<String, dynamic>?> updateModelSystemPrompt(
+    String modelId,
+    String? systemPrompt,
+  ) async {
+    saved.add((modelId, systemPrompt));
+    final kept = systemPrompt?.trim() ?? '';
+    return records[modelId] = {
+      ...records[modelId]!,
+      'params': {if (kept.isNotEmpty) 'system': kept},
+    };
+  }
+}
+
+final class _Storage implements OptimizedStorageService {
+  var defaultsCleared = 0;
+
+  @override
+  Future<void> saveLocalDefaultModel(Model? model) async {
+    if (model == null) defaultsCleared++;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
+}
+
+final _api = NotifierProvider<_ApiInUse, ApiService?>(_ApiInUse.new);
+
+final class _ApiInUse extends Notifier<ApiService?> {
+  @override
+  ApiService? build() => null;
+  void becomes(ApiService? api) => state = api;
+}
+
+final _account = NotifierProvider<_Account, String?>(_Account.new);
+
+final class _Account extends Notifier<String?> {
+  @override
+  String? build() => 'user-1';
+  void becomes(String? id) => state = id;
+}
+
+const _client = SettingsClient(
+  platform: SettingsPlatform.ios,
+  kinds: {...SettingsRowKind.values},
+);
+
+SettingsPageRequest _page(String id) =>
+    SettingsPageRequest(pageId: id, client: _client);
+
+void main() {
+  group('Default Model', () {
+    test('waits for the models, and says when they cannot be read', () {
+      final loading = buildDefaultModelPage(
+        _s,
+        settings: const AppSettings(),
+        load: SettingsLoad.loading,
+      );
+      check(_ids(loading)).deepEquals([
+        ['default-model-loading'],
+      ]);
+      check(loading.sections.single.footer).equals(_s.autoSelectDescription);
+
+      final failed = buildDefaultModelPage(
+        _s,
+        settings: const AppSettings(),
+        load: SettingsLoad.failed,
+      );
+      check(_only(failed))
+        ..has((row) => row.id, 'id').equals('default-model-error')
+        ..has((row) => row.title, 'title').equals(_s.failedToLoadModels);
+      check(failed.sections.single.footer).isNull();
+    });
+
+    test('offers the server\'s choice, then every model, and shows which is '
+        'chosen', () {
+      SettingsRow row(String? chosen) => _only(
+        buildDefaultModelPage(
+          _s,
+          settings: AppSettings(defaultModel: chosen),
+          load: SettingsLoad.ready,
+          models: _models,
+        ),
+      );
+      check(row(null))
+        ..has((row) => row.id, 'id').equals('default-model')
+        ..has((row) => row.kind, 'kind').equals(SettingsRowKind.dropdown)
+        ..has(
+          (row) => row.value,
+          'value',
+        ).equals(const SettingsValue.text('auto-select'));
+      check([for (final option in row(null).options) (option.id, option.label)])
+          .deepEquals([
+            ('auto-select', _s.autoSelect),
+            ('sample/writer', 'Writer'),
+            ('reader', 'Reader'),
+          ]);
+      check(row('reader').value).equals(const SettingsValue.text('reader'));
+      // A model no longer listed stays the saved choice, with no option.
+      check(row('retired').value).equals(const SettingsValue.text('retired'));
+    });
+  });
+
+  test('Default Image Generation Model is a field for the id, with the '
+      'question asked before typed text is dropped', () {
+    SettingsPage page(String? saved) => buildImageGenerationModelPage(
+      _s,
+      AppSettings(openRouterImageGenerationModel: saved),
+    );
+    check(_only(page(null)))
+      ..has((row) => row.id, 'id').equals('default-image-generation-model')
+      ..has((row) => row.kind, 'kind').equals(SettingsRowKind.textField)
+      ..has((row) => row.value, 'value').equals(const SettingsValue.text(''))
+      ..has(
+        (row) => row.placeholder,
+        'placeholder',
+      ).equals('openai/gpt-5-image');
+    check(_only(page('studio/canvas')).value)
+        .equals(const SettingsValue.text('studio/canvas'));
+    check(page(null).sections.single.footer)
+        .equals(_s.defaultImageGenerationModelDescription);
+    check(page(null).discardPrompt).isNotNull()
+      ..has((it) => it.title, 'title').equals(_s.workspaceEditorDiscardTitle)
+      ..has(
+        (it) => it.keepLabel,
+        'keepLabel',
+      ).equals(_s.workspaceEditorKeepEditing);
+  });
+
+  test('Prompt Overrides lists every model, each leading to its own page', () {
+    SettingsPage page(SettingsLoad load, [List<Model> models = const []]) =>
+        buildPromptOverridesPage(_s, load: load, models: models);
+
+    final cases = <(SettingsPage, List<String>, String?)>[
+      (
+        page(SettingsLoad.loading),
+        ['advanced-prompt-overrides-loading'],
+        _s.advancedPromptOverridesDescription,
+      ),
+      (page(SettingsLoad.failed), ['advanced-prompt-overrides-error'], null),
+      (
+        page(SettingsLoad.ready),
+        ['advanced-prompt-empty'],
+        _s.noAccessibleModelsFound,
+      ),
+      (
+        page(SettingsLoad.ready, _models),
+        // The id is encoded, so one with a slash is still one page.
+        ['model-prompt:sample%2Fwriter', 'model-prompt:reader'],
+        _s.accessibleModelsCount(2),
+      ),
+    ];
+    for (final (page, rows, footer) in cases) {
+      check(_ids(page)).deepEquals([rows]);
+      check(page.sections.single.footer).equals(footer);
+    }
+    check(_only(page(SettingsLoad.failed)).title).equals(_s.unableToLoadModels);
+    final listed = page(SettingsLoad.ready, _models).sections.single.rows;
+    check([for (final row in listed) row.title])
+        .deepEquals(['Writer', 'Reader']);
+    check([for (final row in listed) row.opens])
+        .deepEquals(['model-prompt:sample%2Fwriter', 'model-prompt:reader']);
+  });
+
+  test('a model\'s page is a field, the prompt to read, or why there is '
+      'neither', () {
+    SettingsPage page(SettingsLoad load, [ModelOwnPrompt? prompt]) =>
+        buildModelPromptPage(
+          _s,
+          modelId: 'sample/writer',
+          modelName: 'Writer',
+          load: load,
+          prompt: prompt,
+        );
+    const none = (editable: false, writable: false, prompt: '');
+    ModelOwnPrompt held(String prompt, {required bool writable}) =>
+        (editable: true, writable: writable, prompt: prompt);
+
+    // The row, its title, what it shows, and the group's footer.
+    final cases =
+        <(SettingsPage, String, SettingsRowKind, String, String?, String?)>[
+          (
+            page(SettingsLoad.loading),
+            'model-prompt-loading:sample%2Fwriter',
+            SettingsRowKind.info,
+            _s.loadingShort,
+            null,
+            null,
+          ),
+          // No server to ask, or one that failed.
+          (
+            page(SettingsLoad.ready),
+            'model-prompt-error:sample%2Fwriter',
+            SettingsRowKind.info,
+            _s.unableToLoadModels,
+            null,
+            null,
+          ),
+          (
+            page(SettingsLoad.failed, held('x', writable: true)),
+            'model-prompt-error:sample%2Fwriter',
+            SettingsRowKind.info,
+            _s.unableToLoadModels,
+            null,
+            null,
+          ),
+          (
+            page(SettingsLoad.ready, none),
+            'model-prompt-error:sample%2Fwriter',
+            SettingsRowKind.info,
+            _s.modelNoEditableServerRecord,
+            null,
+            null,
+          ),
+          (
+            page(SettingsLoad.ready, held('Be brief.', writable: true)),
+            'model-system-prompt:sample%2Fwriter',
+            SettingsRowKind.multilineTextField,
+            _s.enterSystemPrompt,
+            'Be brief.',
+            _s.modelSystemPromptEditorDescription,
+          ),
+          (
+            page(SettingsLoad.ready, held('Be brief.', writable: false)),
+            'model-prompt-readonly:sample%2Fwriter',
+            SettingsRowKind.info,
+            _s.modelNoWriteAccessDescription,
+            'Be brief.',
+            _s.modelSystemPromptEditorDescription,
+          ),
+          (
+            page(SettingsLoad.ready, held('', writable: false)),
+            'model-prompt-readonly:sample%2Fwriter',
+            SettingsRowKind.info,
+            _s.modelNoWriteAccessDescription,
+            '—',
+            _s.modelSystemPromptEditorDescription,
+          ),
+        ];
+    for (final (page, id, kind, title, shown, footer) in cases) {
+      final row = _only(page);
+      check(because: id, row)
+        ..has((row) => row.id, 'id').equals(id)
+        ..has((row) => row.kind, 'kind').equals(kind)
+        ..has((row) => row.title, 'title').equals(title);
+      // A field holds the prompt as its value; a row that only reads shows
+      // it under its title.
+      check(because: id, switch (row.value) {
+        SettingsText(:final text) => text,
+        _ => row.subtitle,
+      }).equals(shown);
+      check(because: id, page.sections.single.footer).equals(footer);
+      check(page.id).equals('model-prompt:sample%2Fwriter');
+      check(page.title).equals(_s.modelSystemPromptTitle('Writer'));
+      check(page.discardPrompt).isNotNull();
+    }
+  });
+
+  group('over the providers', () {
+    late WorkerManager workerManager;
+    late _Storage storage;
+    var defaultResolved = 0;
+    var modelsRefreshed = 0;
+
+    setUp(() {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      workerManager = WorkerManager();
+      addTearDown(workerManager.dispose);
+      storage = _Storage();
+      defaultResolved = 0;
+      modelsRefreshed = 0;
+    });
+
+    _Api server(Map<String, Map<String, dynamic>> records) {
+      final api = _Api(workerManager, records);
+      addTearDown(api.dispose);
+      return api;
+    }
+
+    ProviderContainer containerWith({
+      AppSettings settings = const AppSettings(),
+      List<Future<List<Model>>>? models,
+      ApiService? api,
+    }) {
+      final answers = models ?? [Future.value(_models)];
+      final container = ProviderContainer(
+        // A failure is final at once: no retry waits on a timer.
+        retry: (_, _) => null,
+        overrides: [
+          appSettingsProvider.overrideWith(() => _Settings(settings)),
+          modelsProvider.overrideWith(
+            () => _Models(answers, () => modelsRefreshed++),
+          ),
+          apiServiceProvider.overrideWith((ref) => ref.watch(_api)),
+          currentUserProvider2.overrideWith((ref) {
+            final id = ref.watch(_account);
+            return id == null
+                ? null
+                : User(
+                    id: id,
+                    username: 'sample',
+                    email: 'sample@example.test',
+                    role: 'user',
+                  );
+          }),
+          optimizedStorageServiceProvider.overrideWithValue(storage),
+          defaultModelProvider.overrideWith((ref) async {
+            defaultResolved++;
+            return null;
+          }),
+          appLanguageTagProvider.overrideWithValue('en'),
+          systemLanguageTagsProvider.overrideWithValue(const ['en-US']),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(_api.notifier).becomes(api);
+      return container;
+    }
+
+    List<SettingsPage?> follow(ProviderContainer container, String pageId) {
+      final seen = <SettingsPage?>[];
+      container.listen(
+        settingsPageProvider(_page(pageId)),
+        (_, next) => seen.add(next),
+        fireImmediately: true,
+      );
+      return seen;
+    }
+
+    Future<void> act(
+      ProviderContainer container,
+      String pageId,
+      String rowId,
+      SettingsValue? value,
+    ) => container.read(settingsPagesProvider).act(pageId, rowId, value);
+
+    test('the pages that list models wait for them, and say when they '
+        'cannot be read', () async {
+      final first = Completer<List<Model>>();
+      final second = Completer<List<Model>>();
+      final container = containerWith(models: [first.future, second.future]);
+      final picker = follow(container, settingsDefaultModelPageId);
+      final prompts = follow(container, settingsPromptOverridesPageId);
+      check(_ids(picker.single!)).deepEquals([
+        ['default-model-loading'],
+      ]);
+      check(_ids(prompts.single!)).deepEquals([
+        ['advanced-prompt-overrides-loading'],
+      ]);
+
+      first.complete(_models);
+      await pumpEventQueue();
+      check(_only(picker.last!).options).length.equals(3);
+      check(prompts.last!.sections.single.rows).length.equals(2);
+
+      container.invalidate(modelsProvider);
+      await pumpEventQueue();
+      second.completeError(StateError('unreachable'));
+      await pumpEventQueue();
+      check(_only(picker.last!).id).equals('default-model-error');
+      check(_only(prompts.last!).id).equals('advanced-prompt-overrides-error');
+    });
+
+    test('a page whose id names no model is not described', () {
+      final container = containerWith();
+      for (final id in [
+        'model-prompt:',
+        'model-prompt:%E0%A4%A',
+        'model-prompt',
+      ]) {
+        check(
+          because: id,
+          container.read(settingsPageProvider(_page(id))),
+        ).isNull();
+      }
+    });
+
+    test('choosing a default saves it and makes it the model in use', () async {
+      final container = containerWith();
+      container.read(isManualModelSelectionProvider.notifier).set(true);
+
+      await act(
+        container,
+        settingsDefaultModelPageId,
+        'default-model',
+        const SettingsValue.text('reader'),
+      );
+      check(container.read(appSettingsProvider).defaultModel).equals('reader');
+      // Not held back by a model picked by hand, and resolved again.
+      check(container.read(isManualModelSelectionProvider)).isFalse();
+      check(defaultResolved).equals(1);
+      check(storage.defaultsCleared).equals(0);
+
+      // The server's choice is no saved default, and the one cached from
+      // the server is asked for again.
+      await act(
+        container,
+        settingsDefaultModelPageId,
+        'default-model',
+        const SettingsValue.text('auto-select'),
+      );
+      check(container.read(appSettingsProvider).defaultModel).isNull();
+      check(storage.defaultsCleared).equals(1);
+      check(defaultResolved).equals(2);
+
+      // Anything that is not a choice changes nothing.
+      await act(
+        container,
+        settingsDefaultModelPageId,
+        'default-model',
+        const SettingsValue.flag(true),
+      );
+      await act(
+        container,
+        settingsDefaultModelPageId,
+        'another-row',
+        const SettingsValue.text('reader'),
+      );
+      check(container.read(appSettingsProvider).defaultModel).isNull();
+      check(defaultResolved).equals(2);
+    });
+
+    test('the image model is saved as typed, and blank is none', () async {
+      final container = containerWith();
+      final seen = follow(container, settingsImageGenerationModelPageId);
+      Future<void> type(String text) async {
+        await act(
+          container,
+          settingsImageGenerationModelPageId,
+          'default-image-generation-model',
+          SettingsValue.text(text),
+        );
+        await pumpEventQueue();
+      }
+
+      await type('  studio/canvas ');
+      check(container.read(appSettingsProvider).openRouterImageGenerationModel)
+          .equals('studio/canvas');
+      check(_only(seen.last!).value)
+          .equals(const SettingsValue.text('studio/canvas'));
+
+      await type('   ');
+      check(container.read(appSettingsProvider).openRouterImageGenerationModel)
+          .isNull();
+      check(_only(seen.last!).value).equals(const SettingsValue.text(''));
+    });
+
+    test('a model\'s page waits for its record, then holds what the server '
+        'kept after a save', () async {
+      final api = server({
+        'sample/writer': {
+          'id': 'sample/writer',
+          'write_access': true,
+          'params': {'system': 'Be brief.'},
+        },
+      })..reading = Completer<void>();
+      final container = containerWith(api: api);
+      final pageId = settingsModelPromptPageId('sample/writer');
+      final seen = follow(container, pageId);
+      check(_only(seen.single!).id)
+          .equals('model-prompt-loading:sample%2Fwriter');
+      await pumpEventQueue();
+      // The name the list gives the model, once the list has it.
+      check(seen.last!.title).equals(_s.modelSystemPromptTitle('Writer'));
+
+      api.reading!.complete();
+      await pumpEventQueue();
+      check(_only(seen.last!))
+        ..has(
+          (row) => row.kind,
+          'kind',
+        ).equals(SettingsRowKind.multilineTextField)
+        ..has(
+          (row) => row.value,
+          'value',
+        ).equals(const SettingsValue.text('Be brief.'));
+
+      await act(
+        container,
+        pageId,
+        'model-system-prompt:sample%2Fwriter',
+        const SettingsValue.text('  Be thorough.\n'),
+      );
+      await pumpEventQueue();
+      check(api.saved).deepEquals([('sample/writer', '  Be thorough.\n')]);
+      check(_only(seen.last!).value)
+          .equals(const SettingsValue.text('Be thorough.'));
+      // The model list carries the prompt too.
+      check(modelsRefreshed).equals(1);
+    });
+
+    test(
+      'nothing is saved for a record the page offers no field for',
+      () async {
+        final api = server({
+          'reader': {'id': 'reader', 'write_access': false},
+        });
+        final container = containerWith(api: api);
+        // Read only, no record on the server, a row of another model, and a
+        // value that is not text.
+        for (final (model, row, value) in <(String, String, SettingsValue)>[
+          (
+            'reader',
+            'model-system-prompt:reader',
+            const SettingsValue.text('x'),
+          ),
+          (
+            'sample/writer',
+            'model-system-prompt:sample%2Fwriter',
+            const SettingsValue.text('x'),
+          ),
+          (
+            'reader',
+            'model-system-prompt:other',
+            const SettingsValue.text('x'),
+          ),
+          (
+            'reader',
+            'model-system-prompt:reader',
+            const SettingsValue.flag(true),
+          ),
+        ]) {
+          await act(container, settingsModelPromptPageId(model), row, value);
+        }
+        check(api.saved).isEmpty();
+        check(modelsRefreshed).equals(0);
+
+        // And with no server to ask, the page says so.
+        container.read(_api.notifier).becomes(null);
+        final seen = follow(container, settingsModelPromptPageId('reader'));
+        await pumpEventQueue();
+        check(_only(seen.last!).title).equals(_s.unableToLoadModels);
+      },
+    );
+
+    test('a record read for one account is not shown to the next, and a '
+        'save waiting on it is not made', () async {
+      final theirs = server({
+        'reader': {
+          'id': 'reader',
+          'write_access': true,
+          'params': {'system': 'Theirs.'},
+        },
+      })..reading = Completer<void>();
+      final mine = server({
+        'reader': {
+          'id': 'reader',
+          'write_access': true,
+          'params': {'system': 'Mine.'},
+        },
+      });
+      final container = containerWith(api: theirs);
+      final pageId = settingsModelPromptPageId('reader');
+      final seen = follow(container, pageId);
+      // Asked while the first account's record is still on its way.
+      final save = act(
+        container,
+        pageId,
+        'model-system-prompt:reader',
+        const SettingsValue.text('Sent by the first account.'),
+      );
+      await pumpEventQueue();
+      check(theirs.reads).isGreaterThan(0);
+
+      container.read(_account.notifier).becomes('user-2');
+      container.read(_api.notifier).becomes(mine);
+      theirs.reading!.complete();
+      await save;
+      await pumpEventQueue();
+
+      check(theirs.saved).isEmpty();
+      check(mine.saved).isEmpty();
+      // Both accounts may write the record, so only whose it is stops the
+      // save.
+      check(_only(seen.last!))
+        ..has((row) => row.id, 'id').equals('model-system-prompt:reader')
+        ..has(
+          (row) => row.value,
+          'value',
+        ).equals(const SettingsValue.text('Mine.'));
+      check([
+        for (final page in seen)
+          for (final section in page!.sections)
+            for (final row in section.rows) ?row.value,
+      ]).not((it) => it.contains(const SettingsValue.text('Theirs.')));
+    });
+  });
+}

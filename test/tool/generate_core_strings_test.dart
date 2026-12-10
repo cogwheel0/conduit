@@ -155,6 +155,15 @@ void main() {
         because: arbLocale,
         core.advancedFeaturesFooter,
       ).equals(app.advancedFeaturesFooter);
+      // A name and a number, each put where the language puts it.
+      check(
+        because: arbLocale,
+        core.modelSystemPromptTitle('Sample Model'),
+      ).equals(app.modelSystemPromptTitle('Sample Model'));
+      check(
+        because: arbLocale,
+        core.accessibleModelsCount(7),
+      ).equals(app.accessibleModelsCount(7));
       // Every plural category a language has, and the counts on either side
       // of each.
       for (final count in [

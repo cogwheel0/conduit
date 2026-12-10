@@ -248,7 +248,7 @@ void main() {
 
   test('a page the core does not describe is null', () {
     final container = containerWith();
-    for (final id in ['default-model', 'advanced-prompt-overrides', 'nope']) {
+    for (final id in ['nope', 'chats-more', '']) {
       check(
         because: id,
         container.read(settingsPageProvider(_page(id))),
