@@ -41,7 +41,9 @@
     /// The picked files' paths and names, whether they are photos, and the
     /// token the app opened the picker with.
     var onPicked: ((_ paths: [String], _ names: [String], _ images: Bool, _ token: Int) -> Void)?
-    /// The open picker's token: what it picks goes back with it.
+    /// The open picker's token. Each picker reads it once, as it reports its
+    /// pick and before it goes: what it picked may finish loading after
+    /// another picker has opened with a token of its own.
     private var token = 0
 
     func present(_ picker: ChatPicker, token: Int, from page: UIViewController) {
@@ -92,7 +94,7 @@
       }
     }
 
-    fileprivate func hand(_ staged: [(URL, String)], images: Bool) {
+    fileprivate func hand(_ staged: [(URL, String)], images: Bool, token: Int) {
       guard !staged.isEmpty else { return }
       onPicked?(staged.map(\.0.path), staged.map(\.1), images, token)
     }
@@ -100,6 +102,7 @@
 
   extension NativePicks: PHPickerViewControllerDelegate {
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+      let token = self.token
       picker.dismiss(animated: true)
       guard !results.isEmpty else { return }
       let group = DispatchGroup()
@@ -131,7 +134,7 @@
       }
       group.notify(queue: .main) { [weak self] in
         let ordered = staged.sorted { $0.0 < $1.0 }.map { ($0.1, $0.2) }
-        self?.hand(ordered, images: true)
+        self?.hand(ordered, images: true, token: token)
       }
     }
   }
@@ -141,6 +144,7 @@
       _ picker: UIImagePickerController,
       didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
     ) {
+      let token = self.token
       picker.dismiss(animated: true)
       guard let image = info[.originalImage] as? UIImage else { return }
       let formatter = DateFormatter()
@@ -158,7 +162,7 @@
             try? FileManager.default.removeItem(at: temporary)
           }
         }
-        DispatchQueue.main.async { self?.hand(staged, images: true) }
+        DispatchQueue.main.async { self?.hand(staged, images: true, token: token) }
       }
     }
 
@@ -169,6 +173,7 @@
 
   extension NativePicks: UIDocumentPickerDelegate {
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+      let token = self.token
       DispatchQueue.global(qos: .userInitiated).async { [weak self] in
         var staged: [(URL, String)] = []
         for url in urls {
@@ -177,7 +182,7 @@
           // The picker's own copy (asCopy) is ours to remove.
           try? FileManager.default.removeItem(at: url)
         }
-        DispatchQueue.main.async { self?.hand(staged, images: false) }
+        DispatchQueue.main.async { self?.hand(staged, images: false, token: token) }
       }
     }
   }
