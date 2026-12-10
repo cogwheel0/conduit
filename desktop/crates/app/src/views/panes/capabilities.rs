@@ -143,7 +143,8 @@ pub struct CapabilitiesPane {
 
 impl CapabilitiesPane {
     pub fn new(stores: Stores, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx));
+        let placeholder = cx.l10n().desktop_search();
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let subscriptions = vec![
             cx.observe(&stores.hermes_admin, |_, _, cx| cx.notify()),
             cx.subscribe(&search, |_, _, e: &InputEvent, cx| {
@@ -464,7 +465,7 @@ impl Render for CapabilitiesPane {
                 .map(|s| {
                     detail_head(
                         &format!("/{}", s.name),
-                        &l.hermes_capability_skills(),
+                        &l.desktop_hermes_skills_footer(),
                         s.description.as_deref(),
                         cx,
                     )
