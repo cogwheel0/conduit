@@ -9119,6 +9119,9 @@ mod tests {
 
     // ── Files go only to the backend their message goes to ──────────────
 
+    /// Each upload asked for, with where it would go.
+    type UploadLog = Arc<Mutex<Vec<(String, UploadTo)>>>;
+
     /// A store whose `models.list` answers `chat` with `ids` (the first
     /// selected), the Hermes connection taking files or not, and every
     /// upload logged with where it would go: `UploadTo::OpenWebUi` is the
@@ -9127,16 +9130,12 @@ mod tests {
         lists: &'static [(&'static str, &'static [&'static str])],
         hermes_takes: bool,
         cx: &mut TestAppContext,
-    ) -> (
-        FakeDaemon,
-        Entity<ComposerStore>,
-        Arc<Mutex<Vec<(String, UploadTo)>>>,
-    ) {
+    ) -> (FakeDaemon, Entity<ComposerStore>, UploadLog) {
         let daemon = FakeDaemon::new();
         hermes_files_options(&daemon, hermes_takes);
         daemon.returns::<methods::DraftsGet>(Draft::default());
         models_by_chat(&daemon, lists);
-        let asked: Arc<Mutex<Vec<(String, UploadTo)>>> = Arc::default();
+        let asked: UploadLog = Arc::default();
         let rpc = daemon.rpc();
         let store = cx.new(|_| {
             ComposerStore::new(rpc, Some(routed_uploader(asked.clone()))).with_converter(None)
@@ -9254,7 +9253,12 @@ mod tests {
                 assert!(s.attachments.is_empty(), "{chat}");
                 assert!(!s.takes_files(), "{chat}: the + menu offers files");
             });
-            let refused = seen.lock().unwrap().iter().filter(|e| **e == notice).count();
+            let refused = seen
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|e| **e == notice)
+                .count();
             assert_eq!(refused, 4, "{chat}: one notice for each gesture");
         }
     }
@@ -9301,7 +9305,9 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(*asked.lock().unwrap(), vec![]);
         // `@` an Open WebUI model, then Try Again: it goes up to Open WebUI.
-        store.update(cx, |s, cx| s.set_mention(Some(model("kestrel", "Kestrel")), cx));
+        store.update(cx, |s, cx| {
+            s.set_mention(Some(model("kestrel", "Kestrel")), cx)
+        });
         store.update(cx, |s, cx| s.retry_attachment(id, cx));
         cx.run_until_parked();
         assert_eq!(
@@ -9357,8 +9363,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::DraftsGet>(Draft::default());
         models_by_chat(&daemon, &[("c-owui", &["kestrel", DIRECT])]);
-        let answer: Arc<Mutex<Option<futures::channel::oneshot::Receiver<()>>>> =
-            Arc::default();
+        let answer: Arc<Mutex<Option<futures::channel::oneshot::Receiver<()>>>> = Arc::default();
         let (go, wait) = futures::channel::oneshot::channel::<()>();
         *answer.lock().unwrap() = Some(wait);
         let uploader: Uploader = {
@@ -9387,6 +9392,8 @@ mod tests {
         });
         store.update(cx, |s, cx| s.set_mention(None, cx));
         cx.run_until_parked();
-        store.read_with(cx, |s, _| assert_eq!(s.file_ids(), vec!["owui-late".to_string()]));
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.file_ids(), vec!["owui-late".to_string()])
+        });
     }
 }
