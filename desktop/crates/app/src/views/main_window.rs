@@ -1065,6 +1065,22 @@ impl Render for MainWindow {
             .on_action(cx.listener(|this, _: &AllowRequest, _, cx| {
                 this.answer_request(true, cx);
             }))
+            // The MCP servers' menus shown from Capabilities (Add from
+            // Catalog's picks): taken here, where the page lives.
+            .on_action(
+                cx.listener(|this, a: &crate::actions::SettingsChoice, window, cx| {
+                    use crate::views::settings::hermes::{CATALOG_MENU, MCP_MENU};
+                    if a.menu == CATALOG_MENU || a.menu == MCP_MENU {
+                        crate::views::settings::hermes::choose(
+                            &this.stores,
+                            &a.menu,
+                            &a.value,
+                            window,
+                            cx,
+                        );
+                    }
+                }),
+            )
             .on_action(cx.listener(|this, _: &DenyRequest, _, cx| {
                 this.answer_request(false, cx);
             }))
@@ -3914,6 +3930,83 @@ mod capabilities_tests {
             daemon.calls::<methods::HermesMcpCatalog>().len() > before,
             "the pick went nowhere"
         );
+    }
+
+    /// A connection list that can't be read is asked again on showing the
+    /// page and on Retry, never on every redraw; the page says it failed.
+    #[gpui_kit::test]
+    fn a_failed_connection_list_is_not_asked_on_every_redraw(cx: &mut TestAppContext) {
+        let daemon = gateway();
+        daemon.on::<methods::HermesConnectionsList>(|_| {
+            Err(conduit_daemon::protocol::error(
+                "hermes.unreachable",
+                "gateway down",
+            ))
+        });
+        let (_stores, view, vcx) = super::chat_menu_tests::bench(&daemon, cx);
+        vcx.simulate_resize(gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(860.)));
+        let (stores, _) = (view.read_with(vcx, |mw, _| mw.stores.clone()), ());
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open_item(AreaItem::HermesCapabilities, cx));
+        drawn(&view, vcx);
+        let asked = daemon.calls::<methods::HermesConnectionsList>().len();
+        drawn(&view, vcx);
+        drawn(&view, vcx);
+        assert_eq!(
+            daemon.calls::<methods::HermesConnectionsList>().len(),
+            asked,
+            "asked again on a redraw"
+        );
+        assert!(asked <= 2, "asked {asked} times");
+        click("capabilities-connections-retry", &view, vcx);
+        assert_eq!(
+            daemon.calls::<methods::HermesConnectionsList>().len(),
+            asked + 1,
+            "Retry"
+        );
+    }
+
+    /// A server's action drawn for one connection does nothing once another
+    /// is in use (no request, no question).
+    #[gpui_kit::test]
+    fn an_action_drawn_for_another_connection_does_nothing(cx: &mut TestAppContext) {
+        let daemon = gateway();
+        let (stores, _view, vcx) = page(&daemon, CapTab::Mcp, cx);
+        vcx.update(|window, cx| {
+            crate::views::panes::capabilities::mcp_action(
+                &stores,
+                Some("another-connection"),
+                "test",
+                "harbour-notes",
+                window,
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::HermesMcpTest>().is_empty());
+    }
+
+    /// Leaving the page for a chat and coming back starts it afresh, as
+    /// leaving it for another page does.
+    #[gpui_kit::test]
+    fn leaving_the_page_starts_it_afresh(cx: &mut TestAppContext) {
+        let daemon = gateway();
+        let (stores, view, vcx) = page(&daemon, CapTab::Toolsets, cx);
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        drawn(&view, vcx);
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open_item(AreaItem::HermesCapabilities, cx));
+        drawn(&view, vcx);
+        let tab = view.read_with(vcx, |mw, cx| {
+            mw.area_pane
+                .read(cx)
+                .capabilities
+                .as_ref()
+                .map(|p| p.read(cx).tab())
+        });
+        assert_eq!(tab, Some(CapTab::Skills));
     }
 
     /// While a server is busy its Sign In… and Test Connection do nothing:
