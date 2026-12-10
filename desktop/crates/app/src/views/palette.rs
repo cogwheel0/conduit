@@ -277,7 +277,7 @@ impl PaletteView {
                     )
                     .matching(&query);
                     if let Some(s) = &c.shortcut {
-                        item = item.trailing(s.clone());
+                        item = item.keys(s.clone());
                     }
                     cmds.push(item);
                 }
