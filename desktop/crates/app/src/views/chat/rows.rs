@@ -1123,7 +1123,8 @@ impl AssistantRow {
     /// The disclosure's chevron, turned a quarter as it opens.
     pub(super) fn chevron_for(&self, key: &str, t: &ConduitTheme, cx: &App) -> gpui_kit::Svg {
         let p = self.open_progress(key, cx.background_executor().now());
-        icon(IconName::ChevronRight, 11., t.roles.text_subtle)
+        // SPEC's Disclosure Row: a 12 chevron.
+        icon(IconName::ChevronRight, 12., t.roles.text_subtle)
             .with_transformation(Transformation::rotate(percentage(0.25 * p)))
     }
 
@@ -2583,6 +2584,76 @@ impl Render for AssistantRow {
             format!("{name}: {spoken}")
         };
 
+        // Who wrote it, over the text, only where two speakers would
+        // otherwise read as one (`ChatStore::names_speaker`) and on each
+        // column of a comparison. In a one-model chat the header's model
+        // line says who answered; a Bot Chat's header names its bot; a
+        // comparison's tabs and columns name their models.
+        let speaker = self.column_of.is_some()
+            || (bot.is_none()
+                && !compared
+                && self
+                    .host
+                    .store
+                    .upgrade()
+                    .is_some_and(|s| s.read(cx).names_speaker(&key)));
+        // The model's glyph and its name in the secondary tone, over a
+        // reply that shares its edge. The glyph stands alone at 15 pt (as
+        // an SF Symbol beside a label), not shrunk into a tile.
+        let header = speaker.then(|| {
+            div()
+                .debug_selector({
+                    let key = key.clone();
+                    move || format!("answer-speaker-{key}")
+                })
+                .h(px(16.))
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .child(match &bot {
+                    Some(bot) => {
+                        let face = cx
+                            .try_global::<crate::stores::hermes_rooms::HermesRoomsGlobal>()
+                            .map(|g| crate::views::hermes_faces::bot_face(bot, g.0.read(cx)))
+                            .unwrap_or_else(|| crate::views::hermes_faces::Face {
+                                shape: bot.shape.clone(),
+                                color: crate::views::hermes_faces::parse_color(&bot.color),
+                                image: None,
+                            });
+                        crate::views::hermes_faces::face(
+                            ElementId::Name(format!("answer-face-{key}").into()),
+                            &face,
+                            16.,
+                            false,
+                            true,
+                        )
+                    }
+                    None => icon(
+                        if compared {
+                            IconName::Columns2
+                        } else {
+                            IconName::Sparkles
+                        },
+                        15.,
+                        r.text_subtle,
+                    )
+                    .into_any_element(),
+                })
+                .child(
+                    div()
+                        .text_size(px(m.small))
+                        .text_color(r.text_subtle)
+                        .child(SharedString::from(name)),
+                )
+                .when(current_column, |d| {
+                    d.child(
+                        div()
+                            .text_size(px(m.caption))
+                            .text_color(r.text_faint)
+                            .child(SharedString::from(l10n.desktop_compare_current())),
+                    )
+                })
+        });
         let row_focus = self
             .row_focus
             .get_or_insert_with(|| cx.focus_handle())
@@ -2640,64 +2711,15 @@ impl Render for AssistantRow {
                     cx.notify();
                 }
             }))
-            // The phone's answer header: the model's glyph and its name in
-            // the secondary tone, over a reply that shares its edge. The
-            // glyph stands alone at 15 pt (as an SF Symbol beside a label),
-            // not shrunk into a tile.
-            .child(
-                div()
-                    .h(px(16.))
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .child(match &bot {
-                        Some(bot) => {
-                            let face = cx
-                                .try_global::<crate::stores::hermes_rooms::HermesRoomsGlobal>()
-                                .map(|g| crate::views::hermes_faces::bot_face(bot, g.0.read(cx)))
-                                .unwrap_or_else(|| crate::views::hermes_faces::Face {
-                                    shape: bot.shape.clone(),
-                                    color: crate::views::hermes_faces::parse_color(&bot.color),
-                                    image: None,
-                                });
-                            crate::views::hermes_faces::face(
-                                ElementId::Name(format!("answer-face-{key}").into()),
-                                &face,
-                                16.,
-                                false,
-                                true,
-                            )
-                        }
-                        None => icon(
-                            if compared {
-                                IconName::Columns2
-                            } else {
-                                IconName::Sparkles
-                            },
-                            15.,
-                            r.text_subtle,
-                        )
-                        .into_any_element(),
-                    })
-                    .child(
-                        div()
-                            .text_size(px(m.small))
-                            .text_color(r.text_subtle)
-                            .child(SharedString::from(name)),
-                    )
-                    .when(current_column, |d| {
-                        d.child(
-                            div()
-                                .text_size(px(m.caption))
-                                .text_color(r.text_faint)
-                                .child(SharedString::from(l10n.desktop_compare_current())),
-                        )
-                    }),
-            )
+            .children(header)
             .children(server_rows)
             .children(summary)
             .child(
                 div()
+                    .debug_selector({
+                        let key = key.clone();
+                        move || format!("answer-text-{key}")
+                    })
                     .when(
                         reads_right_to_left(self.flags.interface.chat_direction, &item.text),
                         |d| d.text_right(),
@@ -2761,74 +2783,74 @@ fn follow_up_list(
     let r = t.roles;
     let m = t.metrics;
     let l10n = cx.l10n().clone();
-    // The phone's suggestions: a heading, then one outlined row each across
-    // the column.
+    // SPEC's Follow-up Row: plain rows led by "↳", glyph and text at body
+    // size in the text colour, no heading, chip or card. The hover fill
+    // reaches 8 past the text on each side (the row is drawn 8 wider than
+    // the column's edge), so nothing moves under the pointer as it shows.
     div()
+        .id(ElementId::Name(format!("follow-ups-{key}").into()))
+        .role(Role::List)
+        .aria_label(SharedString::from(l10n.desktop_suggestions_heading()))
         .flex()
         .flex_col()
-        .gap(px(6.))
-        .pt(px(4.))
-        .child(
+        .children(items.iter().enumerate().map(|(i, text)| {
+            let pane = host.pane.clone();
+            let send = text.clone();
             div()
-                .id(ElementId::Name(format!("follow-ups-heading-{key}").into()))
-                .role(Role::Heading)
-                .aria_label(SharedString::from(l10n.desktop_suggestions_heading()))
-                .text_size(px(m.small))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(r.text_subtle)
-                .child(SharedString::from(l10n.desktop_suggestions_heading())),
-        )
-        .child(
-            div()
-                .id(ElementId::Name(format!("follow-ups-{key}").into()))
-                .role(Role::List)
-                .aria_label(SharedString::from(l10n.desktop_suggestions_heading()))
+                .id(ElementId::Name(format!("follow-up-{key}-{i}").into()))
+                .debug_selector({
+                    let key = key.to_string();
+                    move || format!("follow-up-{key}-{i}")
+                })
+                .role(Role::Button)
+                .aria_label(SharedString::from(text.clone()))
+                .mx(px(-FOLLOW_UP_INSET))
+                .px(px(FOLLOW_UP_INSET))
+                .py(px(5.))
                 .flex()
-                .flex_col()
-                .gap(px(6.))
-                .children(items.iter().enumerate().map(|(i, text)| {
-                    let pane = host.pane.clone();
-                    let send = text.clone();
-                    // Quiet rows that share the column's card radius: a
-                    // hairline at half strength, the text in the secondary
-                    // tone until hovered, an arrow saying where it goes.
+                .items_start()
+                .gap(px(10.))
+                .rounded(px(8.))
+                .cursor_pointer()
+                .hover(|s| s.bg(r.hover))
+                .keyboard_border(cx)
+                .text_size(px(m.body))
+                .line_height(relative(FOLLOW_UP_LEADING))
+                .text_color(r.text)
+                // On the first line's centre, as the phone sets it.
+                .child(
                     div()
-                        .id(ElementId::Name(format!("follow-up-{key}-{i}").into()))
-                        .role(Role::Button)
-                        .aria_label(SharedString::from(text.clone()))
-                        .w_full()
-                        .min_h(px(m.row_height + 4.))
-                        .px(px(10.))
-                        .py(px(5.))
+                        .flex_none()
+                        .h(px(m.body * FOLLOW_UP_LEADING))
                         .flex()
                         .items_center()
-                        .gap(px(8.))
-                        .rounded(t.card_radius())
-                        .border_1()
-                        .border_color(with_alpha(r.border, 0.6))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(r.hover))
-                        .keyboard_border(cx)
-                        .text_size(px(m.control))
-                        .line_height(relative(1.35))
-                        .text_color(r.text)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(SharedString::from(text.clone())),
-                        )
-                        .child(icon(IconName::ArrowUp, 12., r.text_subtle).flex_none())
-                        .on_click(move |_, window, cx| {
-                            let text = send.clone();
-                            pane.send(text, window, cx);
-                        })
-                })),
-        )
+                        .child(icon(IconName::CornerDownRight, m.body, r.text)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(SharedString::from(text.clone())),
+                )
+                .on_click(move |_, window, cx| {
+                    let text = send.clone();
+                    pane.send(text, window, cx);
+                })
+        }))
         .into_any_element()
 }
 
+/// How far a follow-up's hover fill reaches past its text (SPEC: the row's
+/// padding `[5,8]` on hover).
+const FOLLOW_UP_INSET: f32 = 8.;
+/// A follow-up's line height: rows 28 apart at 15 pt (`v3-chat-light`).
+const FOLLOW_UP_LEADING: f32 = 1.2;
+
 // ── Questions ──────────────────────────────────────────────────────────────
+
+/// The bubble's padding at the sides of its text (SPEC: 12 in both
+/// densities).
+pub const BUBBLE_PADDING_X: f32 = 12.;
 
 pub struct UserRow {
     host: RowHost,
@@ -3325,19 +3347,27 @@ impl Render for UserRow {
                     .into_any_element()
             }
         });
+        // SPEC's User Bubble: 12 × 8 (Comfortable 12 × 9) round the text,
+        // radius 18 (20), the text at body size and leading, at most 440
+        // (480) wide; an unbreakable run wraps inside it.
+        let radius = t.radii().bubble;
         let body = text.map(|text| {
             div()
+                .debug_selector({
+                    let key = key.clone();
+                    move || format!("question-bubble-{key}")
+                })
                 .min_w_0()
                 .text_size(px(m.body))
-                .line_height(relative(m.leading - 0.05))
+                .line_height(relative(m.leading))
                 .text_color(r.text)
                 .when(rtl, |d| d.text_right())
                 .map(|d| {
                     if bubbles {
-                        d.max_w(relative(0.78))
-                            .px(px(14.))
-                            .py(px(9.))
-                            .rounded(px(18.))
+                        d.max_w(px(m.bubble_text_width + 2. * BUBBLE_PADDING_X))
+                            .px(px(BUBBLE_PADDING_X))
+                            .py(px(m.bubble_padding_y))
+                            .rounded(px(radius))
                             .bg(r.bubble)
                     } else {
                         d.w_full()
@@ -4320,8 +4350,9 @@ mod activity_tests {
 /// [`TURN_GAP`](rhythm::TURN_GAP) apart, whether or not an answer's action
 /// row is showing (its room is kept, inside that gap).
 pub mod rhythm {
-    /// From a question's bubble to its answer's header.
-    pub const QUESTION_TO_ANSWER: f32 = 24.;
+    /// From a question's bubble to its answer's first line (the answer has
+    /// no header over it in a one-model chat; `v3-chat-light` sets it 14).
+    pub const QUESTION_TO_ANSWER: f32 = 14.;
     /// From the end of an answer's text (or of a list under its actions) to
     /// the next question.
     pub const TURN_GAP: f32 = 40.;
