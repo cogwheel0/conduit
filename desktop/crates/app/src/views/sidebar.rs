@@ -902,6 +902,8 @@ impl SidebarView {
             // Each account keeps its own sections.
             cx.observe(&stores.session, |this, _, cx| {
                 this.sync_scope(cx);
+                // Hermes alone may come after its connections were read.
+                this.ask_hermes_status(cx);
                 cx.notify()
             }),
             cx.observe(&stores.accounts, |this, accounts, cx| {
@@ -9201,6 +9203,51 @@ mod selection_tests {
             );
         });
         assert!(sessions_drawn(&view, vcx).contains(&"a1".to_string()));
+    }
+
+    /// The caption's status is read however Hermes alone comes about: its
+    /// connections may be read before the session says Hermes is alone
+    /// (setup's first connection).
+    #[gpui_kit::test]
+    fn hermes_alone_after_its_connections_reads_the_status(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let (stores, _view, vcx) = bench_on(daemon.clone(), cx);
+        stores
+            .accounts
+            .update(vcx, |a, cx| a.adopt(list(vec![]), cx));
+        stores.hermes_admin.update(vcx, |a, cx| {
+            a.connections = Some(
+                serde_json::from_value(serde_json::json!({
+                    "enabled": true, "activeId": "shed",
+                    "connections": [{"id": "shed", "name": "Shed gateway", "active": true}],
+                }))
+                .unwrap(),
+            );
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        stores.session.update(vcx, |s, cx| {
+            s.hermes = Some(
+                serde_json::from_value(serde_json::json!({
+                    "enabled": true, "baseUrl": "http://shed.example.org:8470", "usable": true,
+                }))
+                .unwrap(),
+            );
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                hermes: true,
+                hermes_only: true,
+                ..Default::default()
+            });
+            s.preview_route(Some(crate::stores::session::Route::Main), cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon
+                .calls::<conduit_protocol::methods::HermesStatus>()
+                .len(),
+            1,
+            "the caption's status"
+        );
     }
 
     /// With Hermes alone the footer's row is the connection switcher: it
