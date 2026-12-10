@@ -24,6 +24,10 @@
 //!   manual models, the Responses API, the history location, a connection
 //!   kept in Open WebUI, Ollama's models, an MCP server signed in with OAuth
 //!   and its tool called, and web search reaching the request ([`direct`]).
+//! * `attachments-direct`: signed in to the local Open WebUI with the fake
+//!   model saved as a Direct connection, a Direct chat's files are refused
+//!   and the server's file list does not grow; an Open WebUI file is left
+//!   out of a message to the Direct model ([`attachments`]).
 //! * `hermes`: a fresh profile, Hermes in API-server mode against the fake
 //!   Hermes server (`FAKE_HERMES_URL`, `FAKE_HERMES_KEY`), Test, Save, and
 //!   the Hermes-only main frame.
@@ -108,6 +112,7 @@ mod actions;
 mod agents;
 mod apple;
 mod apps_leftovers;
+mod attachments;
 mod calendar;
 mod channels;
 mod chat;
@@ -892,6 +897,7 @@ pub async fn run(inputs: E2eInputs, dir: PathBuf, cx: &mut AsyncApp) -> bool {
         "sso" => sso(&inputs, &dir, cx).await,
         "direct" => direct(&inputs, &dir, cx).await,
         "direct-advanced" => direct::run(&inputs, &dir, cx).await,
+        "attachments-direct" => attachments::run(&inputs, &dir, cx).await,
         "apple" => apple::run(&inputs, &dir, cx).await,
         "hermes" => hermes(&inputs, &dir, cx).await,
         "hermes-sessions" => hermes_sessions::run_scenario(&inputs, &dir, cx).await,
