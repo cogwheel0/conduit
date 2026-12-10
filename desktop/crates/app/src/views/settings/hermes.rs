@@ -82,8 +82,6 @@ fn add_from_catalog(
 
 /// The `SettingsChoice` menu Add from Catalog sends.
 pub const CATALOG_MENU: &str = "hermes-mcp-catalog";
-/// How many skills the Skills row names before "and N more".
-
 /// The pane's sections.
 pub fn sections(
     stores: &Stores,
