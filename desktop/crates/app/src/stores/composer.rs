@@ -44,6 +44,7 @@ use conduit_protocol::{
     ModelSummary, NoParams, PromptSummary, RenderPrompt, RenderedPrompt, SelectModel, ServerFile,
     ServerFileList, SkillSummary, UploadedFile, methods,
 };
+use conduit_protocol::{AttachmentRouteDto, DirectAttachmentLimitsDto, HeldFileIds};
 use gpui_kit::{
     AppContext as _, AsyncApp, Context, EventEmitter, Image, ImageFormat, Task, WeakEntity,
 };
@@ -107,6 +108,20 @@ pub enum UploadTo {
     /// The Hermes gateway in use (`/hermes-files`): held by the daemon on
     /// this computer until the message goes, never sent to Open WebUI.
     HermesGateway,
+    /// This computer (`/direct-files`): held by the daemon for a Direct (or
+    /// Apple) model and carried by its own request, never sent to a server.
+    Device,
+}
+
+/// Where a file held on this computer goes ([`UploadTo::Device`]): the model
+/// the message goes to, the open chat (none for a new one), and the
+/// message's other files as `(name, size, image)`, so the daemon checks the
+/// core's per-message limits.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DirectTarget {
+    pub model: String,
+    pub chat: Option<String>,
+    pub tray: Vec<(String, u64, bool)>,
 }
 
 /// One file for `/upload`, or `/hermes-files` ([`Self::to`]).
@@ -124,7 +139,10 @@ pub struct UploadRequest {
     /// A gateway file's hold key and this try's number
     /// ([`UploadTo::HermesGateway`]): the daemon keeps one copy per key,
     /// the newest try's, so no copy is left that the composer cannot name.
+    /// The same for a file held on this computer ([`UploadTo::Device`]).
     pub hold: Option<(String, u32)>,
+    /// For [`UploadTo::Device`]: where the file goes.
+    pub direct: Option<DirectTarget>,
 }
 
 /// What a failed upload says about trying again: the daemon answers with
@@ -147,6 +165,10 @@ pub struct UploadError {
     pub message: String,
     pub retry: Retry,
     pub wait: Duration,
+    /// The core's reason a file was refused (`args.reason`), with its
+    /// limit, for a sentence that says what to do.
+    pub reason: Option<String>,
+    pub limit: Option<u64>,
 }
 
 impl UploadError {
@@ -156,6 +178,8 @@ impl UploadError {
             message: message.into(),
             retry: Retry::Manual,
             wait: Duration::ZERO,
+            reason: None,
+            limit: None,
         }
     }
 
@@ -177,6 +201,8 @@ impl UploadError {
             message: e.to_string(),
             retry,
             wait,
+            reason: e.args.get("reason").cloned(),
+            limit: e.args.get("limit").and_then(|l| l.parse().ok()),
         }
     }
 }
@@ -414,8 +440,10 @@ pub struct Attachment {
 /// Why an attachment is left out of the next message ([`Attachment::refusal`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// The next message goes to a Direct, Apple or LibreChat model, whose
-    /// files this app cannot send yet ([`Files::Direct`], [`Files::LibreChat`]).
+    /// The next message's model takes no file from here now: the core
+    /// refuses it ([`Files::Refused`]), it is a LibreChat model, whose files
+    /// this app cannot send yet ([`Files::LibreChat`]), or the file was
+    /// added for another model.
     NotYetForModel,
     /// Uploaded to Open WebUI for an Open WebUI model; the next message goes
     /// elsewhere, and its file never rides along.
@@ -461,6 +489,30 @@ impl Attachment {
     /// goes ([`Files::Unknown`]).
     fn held(&self) -> bool {
         self.state == UploadState::Reading && self.bytes.is_some()
+    }
+
+    /// Read and waiting for the core to say where the next message's files
+    /// go: the chip says it waits.
+    pub fn waiting(&self) -> bool {
+        self.held()
+    }
+
+    /// Held on this computer for a Direct (or Apple) model, ready to go with
+    /// the message: the chip says it stays on this Mac.
+    pub fn on_device(&self) -> bool {
+        self.to == Some(UploadTo::Device) && matches!(self.state, UploadState::Done { .. })
+    }
+
+    /// The id the daemon holds this file under, for one held on this
+    /// computer or for the Hermes gateway: let go when the message will not
+    /// take it.
+    fn held_id(&self) -> Option<String> {
+        match (&self.to, &self.state) {
+            (Some(UploadTo::Device | UploadTo::HermesGateway), UploadState::Done { file_id }) => {
+                Some(file_id.clone())
+            }
+            _ => None,
+        }
     }
 
     /// Still being read, converted or uploaded, or waiting to be tried again.
@@ -517,18 +569,20 @@ pub enum Files {
     /// The message goes to a Hermes agent whose connection takes no files
     /// (the API server, an older gateway): files are refused.
     Hermes,
-    /// Not known yet: the open chat's own models, or whether its Hermes
-    /// connection takes files, have not answered (opening, a switch, a
-    /// reconnect, or a failed read). Files are read and held.
+    /// Not known yet: the core's verdict for the next message has not come
+    /// (the open chat's own models, a pick, an `@` model or whether its Hermes
+    /// connection takes files, still out or failed). Files are read and held,
+    /// and Send waits.
     Unknown,
-    /// The message goes to a Direct connection's model (Apple's on-device
-    /// one included, `direct:`): its files stay on this computer, which
-    /// this app cannot send yet. Refused, and never uploaded to Open WebUI.
-    Direct,
-    /// The message goes to a LibreChat account's model (`librechat:`): its
-    /// files go to LibreChat, which this app cannot do yet. Refused, and
-    /// never uploaded to Open WebUI.
+    /// Held on this computer and carried by the model's own request: the
+    /// core's verdict `device` (a Direct or Apple model).
+    Device,
+    /// The core's verdict `libreChat`: its files go to LibreChat, which this
+    /// app cannot do yet. Refused, and never uploaded to Open WebUI.
     LibreChat,
+    /// The core's verdict `refused`: the message itself would be refused
+    /// ([`AttachmentRouteDto::send_refusal`]), so it takes no file.
+    Refused,
 }
 
 /// A key no other attachment of this app run has ([`UploadRequest::hold`]).
@@ -558,19 +612,6 @@ fn is_hermes_agent(model: &ModelSummary) -> bool {
     model.id.starts_with("hermes:agent:")
 }
 
-/// Where a model that is not Open WebUI's takes its files, by the prefix the
-/// core reserves for it (`kDirectModelIdPrefix`, `kLibreChatModelIdPrefix`),
-/// which a server's model may not claim; None for an Open WebUI model.
-fn files_elsewhere(model: &ModelSummary) -> Option<Files> {
-    if model.id.starts_with("direct:") {
-        Some(Files::Direct)
-    } else if model.id.starts_with("librechat:") {
-        Some(Files::LibreChat)
-    } else {
-        None
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComposerEvent {
     /// A file could not be added or uploaded.
@@ -581,9 +622,16 @@ pub enum ComposerEvent {
     /// Files were offered for a Hermes agent in a chat that is not a Hermes
     /// chat of its own: stored on its server, with its files.
     HermesFilesOnlyInHermesChats,
-    /// Files were offered for a Direct (or Apple) model, whose files this
-    /// app cannot send yet ([`Files::Direct`]).
-    DirectFilesRefused,
+    /// Files were offered for a message the core says would be refused
+    /// ([`Files::Refused`]).
+    FilesRefusedForMessage,
+    /// A file for a Direct (or Apple) model was refused by the core's limits
+    /// (its reason, `DirectAttachmentRefusal`, with the limit it met).
+    DirectFileRefused {
+        name: String,
+        reason: String,
+        limit: Option<u64>,
+    },
     /// Files were offered for a LibreChat model, whose files this app cannot
     /// send yet ([`Files::LibreChat`]).
     LibreChatFilesRefused,
@@ -641,6 +689,15 @@ pub struct ComposerStore {
     /// follow the options of the chat and model on screen, and a folder's
     /// fixed machine its own new chat, never another's.
     options_for: Option<OptionsKey>,
+    /// The core's verdict on an `@` model's files ([`Self::route`]), and for
+    /// which chat, model and folder: the options are the shown model's, so
+    /// a model named for one message is asked of its own.
+    mention_route: Option<(
+        OptionsKey,
+        Option<AttachmentRouteDto>,
+        Option<DirectAttachmentLimitsDto>,
+    )>,
+    _mention_route: Option<Task<()>>,
     /// Whether the Hermes gateway takes files, and what it was asked for:
     /// the gateway round and the Hermes model the message goes to. Any
     /// other key, or no answer yet, is unknown ([`Self::hermes_files`]).
@@ -860,6 +917,8 @@ impl ComposerStore {
             models_for: None,
             list_failed: None,
             options_for: None,
+            mention_route: None,
+            _mention_route: None,
             gateway_round: 0,
             hermes_files_for: None,
             hermes_files_answer: GatewayFiles::Asking,
@@ -2015,8 +2074,85 @@ impl ComposerStore {
 
     pub fn set_mention(&mut self, model: Option<ModelSummary>, cx: &mut Context<Self>) {
         self.mention = model;
+        self.ask_mention_route(cx);
         self.release_held(cx);
         cx.notify();
+    }
+
+    /// What the verdict for an `@` model answers for: the chat, that model
+    /// and a new chat's folder.
+    fn mention_key(&self) -> Option<OptionsKey> {
+        let model = self.mention.as_ref()?;
+        let (chat, _, folder) = self.options_key();
+        Some((chat, Some(model.id.clone()), folder))
+    }
+
+    /// Asks the core where an `@` model's files go (`composer.options` for
+    /// that model): until it answers, they wait.
+    fn ask_mention_route(&mut self, cx: &mut Context<Self>) {
+        let Some(key) = self.mention_key() else {
+            self.mention_route = None;
+            self._mention_route = None;
+            return;
+        };
+        if self.mention_route.as_ref().is_some_and(|(k, _, _)| *k == key) {
+            return;
+        }
+        let (chat, model_id, folder) = key.clone();
+        let call =
+            self.rpc
+                .call::<methods::ComposerOptions>(&conduit_protocol::ComposerOptionsQuery {
+                    chat_id: chat,
+                    model_id,
+                    folder_id: folder,
+                });
+        let (scope, session) = (self.scope, self.session);
+        self._mention_route = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let options = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if s.scope != scope || s.session != session || s.mention_key() != Some(key.clone()) {
+                    return;
+                }
+                match options {
+                    Ok(o) => {
+                        s.mention_route = Some((key, o.attachment_route, o.direct_limits));
+                        s.release_held(cx);
+                    }
+                    Err(e) => log::warn!("composer.options for the @ model: {e}"),
+                }
+            });
+        }));
+    }
+
+    /// The core's verdict on where the next message's files go, once it has
+    /// answered for that message's model (an `@` one's own, else the shown
+    /// model's options); None until then, and while the chat's own models,
+    /// a pick or a folder's model are still out.
+    pub fn route(&self) -> Option<&AttachmentRouteDto> {
+        if self.mention.is_some() {
+            let key = self.mention_key()?;
+            return match &self.mention_route {
+                Some((k, route, _)) if *k == key => route.as_ref(),
+                _ => None,
+            };
+        }
+        if !self.models_settled() {
+            return None;
+        }
+        self.answered_options()?.attachment_route.as_ref()
+    }
+
+    /// What one message to the next message's model may carry, when the
+    /// core keeps its files on this computer ([`Files::Device`]).
+    pub fn direct_limits(&self) -> Option<&DirectAttachmentLimitsDto> {
+        if self.mention.is_some() {
+            let key = self.mention_key()?;
+            return match &self.mention_route {
+                Some((k, _, limits)) if *k == key => limits.as_ref(),
+                _ => None,
+            };
+        }
+        self.answered_options()?.direct_limits.as_ref()
     }
 
     // ── Prompts and knowledge ───────────────────────────────────────────
@@ -2311,24 +2447,15 @@ impl ComposerStore {
             return Files::Take;
         }
         if !self.goes_to_hermes() {
-            // Open WebUI never sees a Direct, Apple or LibreChat model's
-            // files: an `@` one is known at once, the chat's own once its
-            // models answer.
-            let next = match &self.mention {
-                Some(m) => Some(m),
-                // A pick still on its way is shown at once: its files go
-                // where it goes, before the daemon's answer.
-                None if self.models_settled() || self.picking() => self.next_model(),
-                None => None,
-            };
-            if let Some(files) = next.and_then(files_elsewhere) {
-                return files;
-            }
-            // A pick or a folder's model still out may change the model.
-            return if self.models_settled() {
-                Files::Take
-            } else {
-                Files::Unknown
+            // The core says where the files go (`attachmentRouteForChat`);
+            // the composer keeps no rule of its own, and waits until it has.
+            return match self.route().map(|r| r.destination.as_str()) {
+                Some("openWebUi") => Files::Take,
+                Some("device") => Files::Device,
+                Some("libreChat") => Files::LibreChat,
+                Some("refused") => Files::Refused,
+                Some("hermes") => Files::Gateway,
+                _ => Files::Unknown,
             };
         }
         // A chat other than a Hermes session's is stored on its server,
@@ -2346,11 +2473,6 @@ impl ComposerStore {
         self.list_answered() && self.selecting.is_none() && !self.draft_model_out
     }
 
-    /// A pick in the open chat's own list is on its way
-    /// ([`Self::select_model`]): the model shown is the one picked.
-    fn picking(&self) -> bool {
-        self.list_answered() && self.selecting.is_some() && !self.draft_model_out
-    }
 
     /// Whether the next message is known to go to Hermes: a Hermes session's
     /// chat, an `@` Hermes agent, or a Hermes agent the chat's own models
@@ -2517,9 +2639,9 @@ impl ComposerStore {
     /// where they are taken.
     fn refusal_for(&self, files: Files) -> Option<ComposerEvent> {
         match files {
-            Files::Take | Files::Gateway | Files::Unknown => None,
+            Files::Take | Files::Gateway | Files::Device | Files::Unknown => None,
             Files::Hermes => Some(self.hermes_refusal()),
-            Files::Direct => Some(ComposerEvent::DirectFilesRefused),
+            Files::Refused => Some(ComposerEvent::FilesRefusedForMessage),
             Files::LibreChat => Some(ComposerEvent::LibreChatFilesRefused),
         }
     }
@@ -2825,8 +2947,9 @@ impl ComposerStore {
         let to = match self.files() {
             Files::Gateway => Some(UploadTo::HermesGateway),
             Files::Take => Some(UploadTo::OpenWebUi),
+            Files::Device => Some(UploadTo::Device),
             Files::Unknown if self.goes_to_hermes() => Some(UploadTo::HermesGateway),
-            Files::Hermes | Files::Unknown | Files::Direct | Files::LibreChat => None,
+            Files::Hermes | Files::Unknown | Files::Refused | Files::LibreChat => None,
         };
         self.next_id += 1;
         let id = self.next_id;
@@ -2886,6 +3009,7 @@ impl ComposerStore {
         let to = match (files, accepted) {
             (Files::Gateway, None | Some(UploadTo::HermesGateway)) => Some(UploadTo::HermesGateway),
             (Files::Take, None | Some(UploadTo::OpenWebUi)) => Some(UploadTo::OpenWebUi),
+            (Files::Device, None | Some(UploadTo::Device)) => Some(UploadTo::Device),
             _ => None,
         };
         let Some(to) = to else {
@@ -2904,9 +3028,9 @@ impl ComposerStore {
                     };
                     cx.emit(refusal);
                 }
-                // A Direct, Apple or LibreChat model's files: never to Open
-                // WebUI. Kept for Try Again once the message goes elsewhere.
-                Files::Direct | Files::LibreChat => {
+                // A message the core refuses, or a LibreChat model's: never
+                // to Open WebUI. Kept for Try Again once it goes elsewhere.
+                Files::Refused | Files::LibreChat => {
                     a.state = UploadState::Failed {
                         error: "this model's files cannot be sent yet".into(),
                         retry: true,
@@ -2954,7 +3078,7 @@ impl ComposerStore {
         a.bytes = Some(bytes.clone());
         a.to = Some(to);
         let attempt = a.attempt;
-        let hold = (to == UploadTo::HermesGateway).then(|| {
+        let hold = matches!(to, UploadTo::HermesGateway | UploadTo::Device).then(|| {
             a.hold_try += 1;
             (a.hold_key.clone(), a.hold_try)
         });
@@ -2973,6 +3097,7 @@ impl ComposerStore {
             channel_id: self.channel.clone().filter(|_| to == UploadTo::OpenWebUi),
             to,
             hold,
+            direct: (to == UploadTo::Device).then(|| self.direct_target(id)),
         });
         // Progress, as it comes.
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -3031,7 +3156,8 @@ impl ComposerStore {
             Files::Unknown => true,
             Files::Gateway => to == UploadTo::HermesGateway,
             Files::Take => to == UploadTo::OpenWebUi,
-            Files::Hermes | Files::Direct | Files::LibreChat => false,
+            Files::Device => to == UploadTo::Device,
+            Files::Hermes | Files::Refused | Files::LibreChat => false,
         };
         let Some(a) = self.get(id) else {
             return;
@@ -3049,6 +3175,17 @@ impl ComposerStore {
                 a.bytes = None;
             }
             a.state = UploadState::Done { file_id };
+        } else if to == UploadTo::Device {
+            // Held on this computer for a model the message no longer goes
+            // to: let go, and kept here for Try Again.
+            a.refused = Some(Refusal::NotYetForModel);
+            a.state = UploadState::Failed {
+                error: "held for another model".into(),
+                retry: a.bytes.is_some(),
+            };
+            let name = a.name.clone();
+            self.release_held_ids(vec![file_id], cx);
+            cx.emit(ComposerEvent::AttachmentFailed { name });
         } else if to == UploadTo::OpenWebUi {
             // On Open WebUI now, while the message goes elsewhere: left out,
             // and attached again once it goes to Open WebUI
@@ -3116,6 +3253,25 @@ impl ComposerStore {
                 .detach();
                 cx.notify();
             }
+            // The core's limits refused it: the sentence says why and what
+            // to do; kept for Try Again once the message changes.
+            (_, bytes) if e.reason.is_some() => {
+                let Some(a) = self.get(id) else {
+                    return;
+                };
+                log::warn!("attachment {}: {}", a.name, e.message);
+                let name = a.name.clone();
+                a.state = UploadState::Failed {
+                    error: e.message,
+                    retry: bytes.is_some(),
+                };
+                cx.emit(ComposerEvent::DirectFileRefused {
+                    name,
+                    reason: e.reason.unwrap_or_default(),
+                    limit: e.limit,
+                });
+                cx.notify();
+            }
             (_, bytes) => self.fail(id, e.message, bytes.is_some(), cx),
         }
     }
@@ -3138,13 +3294,40 @@ impl ComposerStore {
     }
 
     pub fn remove_attachment(&mut self, local_id: u64, cx: &mut Context<Self>) {
+        // A file the daemon holds for this message is let go at once.
+        let held: Vec<String> = self
+            .attachments
+            .iter()
+            .filter(|a| a.local_id == local_id)
+            .filter_map(Attachment::held_id)
+            .collect();
         self.attachments.retain(|a| a.local_id != local_id);
+        self.release_held_ids(held, cx);
         cx.notify();
     }
 
-    /// Some file is still being read or uploaded, or is held for the
-    /// gateway while where the message goes is not known (a pick still
-    /// out): Send waits.
+    /// `files.releaseHeld`: the daemon lets go of files it holds for a
+    /// message that will not take them (Remove, a model change).
+    fn release_held_ids(&self, ids: Vec<String>, cx: &mut Context<Self>) {
+        if ids.is_empty() {
+            return;
+        }
+        let call = self
+            .rpc
+            .call::<methods::FilesReleaseHeld>(&HeldFileIds { ids });
+        cx.background_executor()
+            .spawn(async move {
+                if let Err(e) = call.await {
+                    log::warn!("files.releaseHeld: {e}");
+                }
+            })
+            .detach();
+    }
+
+    /// Some file is still being read or uploaded, or where the next message
+    /// goes is not known yet (the core's verdict still out, a pick on its
+    /// way): Send waits rather than carry a file somewhere the core has not
+    /// said it goes.
     pub fn uploading(&self) -> bool {
         let placing = self.files() == Files::Unknown;
         self.attachments.iter().any(|a| {
@@ -3154,9 +3337,7 @@ impl ComposerStore {
                     | UploadState::Converting
                     | UploadState::Uploading { .. }
                     | UploadState::Waiting
-            ) || (placing
-                && a.to == Some(UploadTo::HermesGateway)
-                && matches!(a.state, UploadState::Done { .. }))
+            ) || (placing && matches!(a.state, UploadState::Done { .. }))
         })
     }
 
