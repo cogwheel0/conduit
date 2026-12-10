@@ -879,11 +879,13 @@ int _lastSafeRawBoundary(String input) {
     final endsWithNewline = newline != -1;
     if (endsWithNewline &&
         line.trim().isEmpty &&
-        openTicks == 0 &&
-        detailsDepth == 0 &&
-        !lower.contains('<details') &&
         completionBoundaries.contains(newline + 1)) {
-      lastBoundary = newline + 1;
+      // No fence is open at a completion boundary and no code span crosses
+      // a blank line, so a backtick still counted open here is a stray one.
+      openTicks = 0;
+      if (detailsDepth == 0 && !lower.contains('<details')) {
+        lastBoundary = newline + 1;
+      }
     }
     if (!endsWithNewline) break;
     lineStart = newline + 1;

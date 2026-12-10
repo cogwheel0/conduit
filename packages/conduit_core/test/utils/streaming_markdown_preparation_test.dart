@@ -328,8 +328,42 @@ result
     expect(() => prepared.applyPatch(patch), throwsArgumentError);
   });
 
+  test('a stray backtick in a closed tilde fence does not hold later text', () {
+    final engine = StreamingMarkdownPreparationEngine();
+    var prepared = const PreparedMarkdownText.empty();
+    const head = '~~~\na ` b\n~~~\n\nFirst paragraph.\n\n';
+
+    prepared = prepared.applyPatch(
+      engine.prepare(
+        _request(
+          sessionId: 'message-1',
+          revision: 1,
+          baseRevision: 0,
+          content: '${head}Second',
+        ),
+      ),
+    );
+    final content = '${head}Second grows';
+    final second = engine.prepare(
+      _request(
+        sessionId: 'message-1',
+        revision: 2,
+        baseRevision: 1,
+        content: content,
+      ),
+    );
+    prepared = prepared.applyPatch(second);
+
+    expect(second.rawRetainLength, head.length);
+    expect(
+      prepared.materialize(),
+      prepareMarkdownContentCanonical(content, streaming: true),
+    );
+  });
+
   test('incremental preparation matches canonical output across fixtures', () {
     final fixtures = <String>[
+      '~~~\na ` b\n~~~\n\nAfter the fence **bold** text.\n\nMore `code` here.',
       'First paragraph.\n\nSecond paragraph grows over time.',
       'Title\n---\n\nBody text.',
       '```dart\nprint("hello");\n```\n\nAfter code.',
