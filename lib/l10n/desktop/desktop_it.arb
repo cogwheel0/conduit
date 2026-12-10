@@ -479,6 +479,7 @@
   "desktopDirectFileTooManyImages": "{count, plural, =1{Questo modello accetta 1 immagine per messaggio. Rimuovila per aggiungerne un'altra.} other{Questo modello accetta fino a {count} immagini per messaggio. Rimuovine una per aggiungerne un'altra.}}",
   "desktopDirectFileImagesTooLarge": "Le immagini di questo messaggio superano i 20 MB in totale. Rimuovine una o allega immagini più piccole.",
   "desktopAttachmentLeftOut": "{name} è stato allegato per un altro modello, quindi resta fuori da questo messaggio. Rimuovilo o scegli Riprova per allegarlo a questo.",
+  "desktopFilesVerdictUnavailable": "Conduit non è riuscito a verificare dove vanno i file di questo messaggio. Riproverà; nel frattempo restano su questo Mac.",
   "desktopLibreChatFilesUnavailable": "Questa versione non può ancora allegare file ai modelli LibreChat.",
   "desktopAttachmentNotForThisModel": "Non per questo modello",
   "desktopAttachmentOpenWebUiOnly": "Solo Open WebUI",

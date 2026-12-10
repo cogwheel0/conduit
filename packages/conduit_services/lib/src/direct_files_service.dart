@@ -129,6 +129,13 @@ final class DirectFilesService {
   Future<int>? _swept;
   final Set<Future<void>> _writing = <Future<void>>{};
   bool _disposed = false;
+  /// Held files whose account is being checked after a change.
+  final Set<String> _accountChecks = <String>{};
+
+  /// Uploads on their way for each chat: a chat deleted meanwhile keeps its
+  /// mark until they end ([releaseChat]).
+  final Map<String, int> _chatUploads = <String, int>{};
+
   final List<ProviderSubscription<Object?>> _accountWatches =
       <ProviderSubscription<Object?>>[];
 
@@ -138,9 +145,14 @@ final class DirectFilesService {
   void _followAccount() {
     void changed(Object? _, Object? _) {
       for (final entry in _held.entries.toList()) {
+        // One wait per held file, however many changes come meanwhile.
+        if (!_accountChecks.add(entry.key)) continue;
         unawaited(() async {
-          if (!await entry.value.account.sameAccountOnceKnown()) {
-            await _letGo(entry.key);
+          try {
+            final same = await entry.value.account.sameAccountOnceKnown();
+            if (!same && !_disposed) await _letGo(entry.key);
+          } finally {
+            _accountChecks.remove(entry.key);
           }
         }());
       }
@@ -253,6 +265,7 @@ final class DirectFilesService {
       _tries[key] = (_tries[key] ?? 0) + 1;
       _fence(key, sequence);
     }
+    if (chatId != null) _chatUploads[chatId] = (_chatUploads[chatId] ?? 0) + 1;
     try {
       return await _judgeAndWrite(
         name: name,
@@ -268,6 +281,14 @@ final class DirectFilesService {
         sameAccount: sameAccount,
       );
     } finally {
+      if (chatId != null) {
+        final left = (_chatUploads[chatId] ?? 1) - 1;
+        if (left > 0) {
+          _chatUploads[chatId] = left;
+        } else {
+          _chatUploads.remove(chatId);
+        }
+      }
       if (key != null) {
         final left = (_tries[key] ?? 1) - 1;
         if (left > 0) {
@@ -347,6 +368,16 @@ final class DirectFilesService {
     ]);
     if (_disposed) throw _stopping;
     if (superseded()) throw _newer;
+    // Room counted for files in a folder gone from under this service is
+    // not taken: the folder is forgotten first.
+    final made = _made;
+    if (_heldBytes + bytes.length > maxHeldBytes &&
+        made != null &&
+        !await made.directory.exists()) {
+      _lost(made);
+    }
+    if (_disposed) throw _stopping;
+    if (superseded()) throw _newer;
     if (_heldBytes + bytes.length > maxHeldBytes) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -374,6 +405,15 @@ final class DirectFilesService {
         if (_disposed) throw _stopping;
         file = File('${folder.directory.path}${Platform.pathSeparator}$stem');
         await file.writeAsBytes(bytes, flush: true);
+      }
+      if (_disposed) throw _stopping;
+      // A folder taken while the file was written leaves nothing to send.
+      if (!await file.exists()) {
+        throw const RpcError(
+          code: ConduitErrorCodes.serverError,
+          args: <String, String>{'reason': 'notKept'},
+          debugMessage: 'the file could not be kept on this computer',
+        );
       }
       if (_disposed) throw _stopping;
       // Published at once with no wait from these checks: only the newest
@@ -701,7 +741,13 @@ final class DirectFilesService {
       ..remove(chatId)
       ..add(chatId);
     if (_deletedChats.length > _maxFences) {
-      _deletedChats.remove(_deletedChats.first);
+      // The oldest with no upload on its way: one still being read keeps
+      // the mark that refuses it.
+      for (final old in _deletedChats) {
+        if (_chatUploads.containsKey(old)) continue;
+        _deletedChats.remove(old);
+        break;
+      }
     }
     return release([
       for (final entry in _held.entries)

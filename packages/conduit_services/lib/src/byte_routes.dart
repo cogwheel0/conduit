@@ -327,7 +327,7 @@ final class ProtocolByteRoutes {
 
   /// `POST /direct-files` -- a file for a message to a Direct (or Apple)
   /// model, held on this computer until the message goes
-  /// ([DirectFilesService]); it never reaches a server before the model's own
+  /// ([DirectFilesService]); no server sees it before the model's own
   /// request carries it. The headers read are those
   /// `ConduitHttpRoutes.directFiles` names.
   Future<ByteResponse> _directFile(ByteRequest request) async {

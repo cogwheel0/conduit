@@ -479,6 +479,7 @@
   "desktopDirectFileTooManyImages": "{count, plural, other{此模型每則訊息最多接收 {count} 張圖片。請移除一張後再新增。}}",
   "desktopDirectFileImagesTooLarge": "這則訊息的圖片合計超過 20 MB。請移除一張，或附加較小的圖片。",
   "desktopAttachmentLeftOut": "{name} 是為另一個模型附加的，因此不會隨這則訊息傳送。請移除它，或選擇「重試」為此模型附加。",
+  "desktopFilesVerdictUnavailable": "Conduit 無法確認這則訊息的檔案將傳往何處。它會再試一次；在此之前，檔案留在這台 Mac 上。",
   "desktopLibreChatFilesUnavailable": "此版本暫時無法向 LibreChat 模型附加檔案。",
   "desktopAttachmentNotForThisModel": "不適用於此模型",
   "desktopAttachmentOpenWebUiOnly": "僅限 Open WebUI",

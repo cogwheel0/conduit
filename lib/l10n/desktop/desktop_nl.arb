@@ -479,6 +479,7 @@
   "desktopDirectFileTooManyImages": "{count, plural, =1{Dit model neemt 1 afbeelding per bericht aan. Verwijder die om een andere toe te voegen.} other{Dit model neemt tot {count} afbeeldingen per bericht aan. Verwijder er een om een andere toe te voegen.}}",
   "desktopDirectFileImagesTooLarge": "De afbeeldingen in dit bericht zijn samen groter dan 20 MB. Verwijder er een of voeg kleinere afbeeldingen toe.",
   "desktopAttachmentLeftOut": "{name} is voor een ander model toegevoegd en blijft daarom buiten dit bericht. Verwijder het of kies Opnieuw proberen om het voor dit model toe te voegen.",
+  "desktopFilesVerdictUnavailable": "Conduit kon niet nagaan waar de bestanden van dit bericht naartoe gaan. Het probeert het opnieuw; tot die tijd blijven ze op deze Mac.",
   "desktopLibreChatFilesUnavailable": "Deze versie kan nog geen bestanden bijvoegen bij LibreChat-modellen.",
   "desktopAttachmentNotForThisModel": "Niet voor dit model",
   "desktopAttachmentOpenWebUiOnly": "Alleen Open WebUI",

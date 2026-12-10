@@ -380,6 +380,10 @@ void main() {
         return open.future;
       },
     );
+    // Opened before the service stops, whatever the test met.
+    addTearDown(() {
+      if (!open.isCompleted) open.complete();
+    });
     final older = holdAt(service, 'c.txt', 'older', key: 'c', sequence: 3);
     await reached.future;
     final newer = holdAt(service, 'c.txt', 'newer', key: 'c', sequence: 4);
@@ -404,6 +408,10 @@ void main() {
         return open.future;
       },
     );
+    // Opened before the service stops, whatever the test met.
+    addTearDown(() {
+      if (!open.isCompleted) open.complete();
+    });
     final older = holdAt(service, 'c.txt', 'older', key: 'c', sequence: 1);
     await reached.future;
     final newer = holdAt(service, 'c.txt', 'newer', key: 'c', sequence: 2);
@@ -430,6 +438,10 @@ void main() {
         return open.future;
       },
     );
+    // Opened before the service stops, whatever the test met.
+    addTearDown(() {
+      if (!open.isCompleted) open.complete();
+    });
     final others = <Future<UploadedFile>>[
       for (var i = 0; i < 1024; i++)
         holdAt(service, 'n$i.txt', 'note $i', key: 'other-$i'),
@@ -458,6 +470,10 @@ void main() {
         return open.future;
       },
     );
+    // Opened before the service stops, whatever the test met.
+    addTearDown(() {
+      if (!open.isCompleted) open.complete();
+    });
     final first = holdAt(making, 'a.txt', 'first');
     await reached.future;
     // Another daemon on the same folder, sweeping as it starts.
@@ -510,6 +526,10 @@ void main() {
         return open.future;
       },
     );
+    // Opened before the service stops, whatever the test met.
+    addTearDown(() {
+      if (!open.isCompleted) open.complete();
+    });
     final writing = service.hold(
       name: 'heron-notes.txt',
       bytes: bytes('Herons at dawn.'),
@@ -523,6 +543,51 @@ void main() {
     open.complete();
     await refused(writing, ConduitErrorCodes.conflict, reason: 'chatDeleted');
     check(onDisk(rootOf('deleted'))).isEmpty();
+  });
+
+  test('a deleted chat stays marked while an upload to it is on its way, '
+      'however many chats are deleted after', () async {
+    final chatId = await answeredChat('Start a chat to delete later');
+    final chat = (await files.chatOf(chatId)).chat;
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    final service = serviceAt(
+      'many-deleted',
+      beforeOwned: () {
+        reached.complete();
+        return open.future;
+      },
+    );
+    addTearDown(() {
+      if (!open.isCompleted) open.complete();
+    });
+    final writing = service.hold(
+      name: 'heron-notes.txt',
+      bytes: bytes('Herons at dawn.'),
+      model: shown,
+      chatId: chatId,
+      chat: chat,
+    );
+    await reached.future;
+    await service.releaseChat(chatId);
+    for (var i = 0; i < 1100; i++) {
+      await service.releaseChat('gone-$i');
+    }
+    open.complete();
+    await refused(writing, ConduitErrorCodes.conflict, reason: 'chatDeleted');
+    check(onDisk(rootOf('many-deleted'))).isEmpty();
+  });
+
+  test('room counted for a folder gone from under a daemon is not held '
+      'against the next file', () async {
+    final service = serviceAt('full-then-gone');
+    final eight = 'x' * (8 * 1024 * 1024);
+    for (var i = 0; i < 6; i++) {
+      await holdAt(service, 'n$i.txt', eight);
+    }
+    onDisk(rootOf('full-then-gone')).first.parent.deleteSync(recursive: true);
+    final kept = await holdAt(service, 'next.txt', eight);
+    await service.release(<String>[kept.id]);
   });
 
   test('a folder gone from under a daemon is made again, and what it held '
@@ -571,6 +636,9 @@ void main() {
     runtime.container.invalidate(openWebUiAuthSessionEpochProvider);
     runtime.container.read(openWebUiAuthSessionEpochProvider);
     await pumpEventQueue();
+    // Lets go of nothing itself: it waits for the deletions under way, the
+    // one the account change began.
+    await files.release(const <String>[]);
     check(onDisk()).isEmpty();
     await refused(
       files.forTurn(<String>[note.id], model: shown, chatId: null),
@@ -589,6 +657,10 @@ void main() {
         return open.future;
       },
     );
+    // Opened before the service stops, whatever the test met.
+    addTearDown(() {
+      if (!open.isCompleted) open.complete();
+    });
     final writing = holdAt(
       service,
       'heron-notes.txt',
@@ -836,16 +908,21 @@ void main() {
     final selection = runtime.container.read(selectedModelProvider.notifier);
     final previous = runtime.container.read(selectedModelProvider);
     addTearDown(() => selection.set(previous));
-    final chatId = await answeredChat('A chat to open');
     selection.set(null);
+    final now = DateTime.utc(2026, 12, 10);
     final options = await ComposerService(
       runtime.container,
       readChat: (id) async {
         // A Direct model chosen while the options read the chat.
         selection.set(shown);
-        return turns.readChat(id);
+        return Conversation(
+          id: id,
+          title: 'Tide tables',
+          createdAt: now,
+          updatedAt: now,
+        );
       },
-    ).options(ComposerOptionsQuery(chatId: chatId));
+    ).options(const ComposerOptionsQuery(chatId: 'c-tides'));
     check(options.attachmentRoute?.destination).equals('pending');
     check(options.directLimits).isNull();
   });

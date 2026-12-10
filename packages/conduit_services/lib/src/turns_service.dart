@@ -6845,11 +6845,17 @@ final class TurnsService implements ChatTurns, AddressReplies {
   ) async {
     final api = scope.read(apiServiceProvider);
     for (final id in ids) {
-      var type = '';
+      String type;
       try {
         type = openWebUiFileContentType(await api?.getFileInfo(id));
       } on Object {
-        // Unread: the model would be sent nothing of it.
+        // The server did not say what it is: nothing is sent, and the
+        // caller is told it could not be read, not that it is a document.
+        throw const RpcError(
+          code: ConduitErrorCodes.serverError,
+          args: <String, String>{'reason': 'fileUnread'},
+          debugMessage: 'a server file could not be read',
+        );
       }
       if (!type.startsWith('image/')) {
         throw const RpcError(

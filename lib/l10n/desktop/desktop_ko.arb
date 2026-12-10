@@ -479,6 +479,7 @@
   "desktopDirectFileTooManyImages": "{count, plural, other{이 모델은 메시지당 이미지를 최대 {count}개까지 받습니다. 다른 이미지를 추가하려면 하나를 제거하세요.}}",
   "desktopDirectFileImagesTooLarge": "이 메시지의 이미지는 합계 20MB를 넘습니다. 하나를 제거하거나 더 작은 이미지를 첨부하세요.",
   "desktopAttachmentLeftOut": "{name}은(는) 다른 모델용으로 첨부되어 이 메시지에는 포함되지 않습니다. 제거하거나 다시 시도를 선택해 이 모델용으로 첨부하세요.",
+  "desktopFilesVerdictUnavailable": "Conduit가 이 메시지의 파일이 어디로 갈지 확인하지 못했습니다. 다시 시도하며, 그때까지 파일은 이 Mac에 남아 있습니다.",
   "desktopLibreChatFilesUnavailable": "이 버전에서는 아직 LibreChat 모델에 파일을 첨부할 수 없습니다.",
   "desktopAttachmentNotForThisModel": "이 모델에서는 사용 불가",
   "desktopAttachmentOpenWebUiOnly": "Open WebUI 전용",

@@ -7372,6 +7372,33 @@ mod tests {
             assert!(saves[0].get("ops").is_none(), "{:?}", saves[0]);
         }
 
+        /// Review (4873416462): a fresh request's content replaces the
+        /// composition, and the daemon lets go of the files it held for the
+        /// one it replaced.
+        #[gpui_kit::test]
+        fn a_fresh_composition_lets_go_of_the_files_held_for_the_last(cx: &mut TestAppContext) {
+            let (daemon, _stores, pane, vcx) = bench(cx);
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer_store.update(cx, |s, _| {
+                    s.attachments
+                        .push(crate::stores::composer::Attachment::held_for_test(
+                            7,
+                            "Tide table.txt",
+                            "direct-local:held-7",
+                        ));
+                });
+                p.composer
+                    .update(cx, |c, cx| c.start_fresh("Fresh words", window, cx));
+            });
+            vcx.run_until_parked();
+            let released: Vec<_> = daemon
+                .calls::<methods::FilesReleaseHeld>()
+                .iter()
+                .map(|c| c["ids"].clone())
+                .collect();
+            assert_eq!(released, [serde_json::json!(["direct-local:held-7"])]);
+        }
+
         #[gpui_kit::test]
         fn words_from_the_core_land_only_in_the_composition_given_them(cx: &mut TestAppContext) {
             let (_daemon, _stores, pane, vcx) = bench(cx);

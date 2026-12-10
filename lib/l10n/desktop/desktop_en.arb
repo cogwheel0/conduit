@@ -1299,7 +1299,7 @@
   },
   "desktopAttachmentOnThisMac": "On this Mac",
   "@desktopAttachmentOnThisMac": {
-    "description": "Short line under an attachment in the desktop composer, in place of its size, for a file kept on this computer and sent by a Direct or Apple model's own request, never uploaded to a server. Keep it short: the chip shows about 18 characters."
+    "description": "Short line under an attachment in the desktop composer, in place of its size, for a file kept on this computer until it is sent, with the message, in a Direct or Apple model's own request to that model (whose provider may be remote); it is never uploaded to the account's server. Keep it short: the chip shows about 18 characters."
   },
   "desktopFilesRefusedForMessage": "This model can't take this message now, so no files go with it. Choose another model.",
   "@desktopFilesRefusedForMessage": {
@@ -1359,6 +1359,10 @@
     "placeholders": {
       "name": { "type": "String" }
     }
+  },
+  "desktopFilesVerdictUnavailable": "Conduit couldn't check where this message's files go. It will try again; until then they stay on this Mac.",
+  "@desktopFilesVerdictUnavailable": {
+    "description": "Notice when the desktop could not read where the next message's attached files go (a Direct model's, an Open WebUI model's or a Hermes agent's): the files wait on this computer, are sent nowhere, and the check is tried again on its own."
   },
   "desktopLibreChatFilesUnavailable": "This version can't attach files to LibreChat models yet.",
   "@desktopLibreChatFilesUnavailable": {

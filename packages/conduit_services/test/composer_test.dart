@@ -136,11 +136,15 @@ void main() {
     test('says nothing of where files go once another gateway is in use '
         'than the one asked', () async {
       final asked = Completer<HermesCapabilities>();
+      final started = Completer<void>();
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
           hermesConfigProvider.overrideWith(_DesktopGateway.new),
-          hermesCapabilitiesProvider.overrideWith((ref) => asked.future),
+          hermesCapabilitiesProvider.overrideWith((ref) {
+            if (!started.isCompleted) started.complete();
+            return asked.future;
+          }),
         ],
       );
       addTearDown(container.dispose);
@@ -148,7 +152,8 @@ void main() {
           .read(selectedModelProvider.notifier)
           .set(hermesSyntheticModel());
       final options = ComposerService(container).options();
-      await pumpEventQueue();
+      // The first gateway is being asked.
+      await started.future;
       // A switch to another gateway while the first is asked.
       container.read(hermesConnectionGenerationProvider.notifier).bump();
       asked.complete(

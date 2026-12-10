@@ -154,30 +154,49 @@ void main() {
         .contains('data:image/png;base64,${base64Encode(_heron)}');
   });
 
-  test('an Open WebUI document\'s id is refused before anything is written, '
-      'and the composer offers no server file for the model', () async {
-    final before = provider.requests.length;
-    await check(
-      turns.send(
-        SendTurn(
-          model: model,
-          text: 'Read the uploaded notes',
-          fileIds: const <String>['owui-notes'],
+  test(
+    'an Open WebUI document\'s id is refused before anything is written',
+    () async {
+      final before = provider.requests.length;
+      final chats = await runtime.container.read(conversationsProvider.future);
+      await check(
+        turns.send(
+          SendTurn(
+            model: model,
+            text: 'Read the uploaded notes',
+            fileIds: const <String>['owui-notes'],
+          ),
         ),
-      ),
-    ).throws<RpcError>(
-      (error) => error
-        ..has((e) => e.code, 'code').equals(ConduitErrorCodes.invalidParams)
-        ..has((e) => e.args['reason'], 'reason').equals('notPicture'),
-    );
-    check(provider.requests.length).equals(before);
-    final options = await ComposerService(
-      runtime.container,
-      readChat: turns.readChat,
-    ).options(ComposerOptionsQuery(modelId: model));
-    check(options.attachmentRoute?.destination).equals('device');
-    check(options.attachments.serverFiles).isFalse();
-  });
+      ).throws<RpcError>(
+        (error) => error
+          ..has((e) => e.code, 'code').equals(ConduitErrorCodes.invalidParams)
+          ..has((e) => e.args['reason'], 'reason').equals('notPicture'),
+      );
+      check(provider.requests.length).equals(before);
+      check((await runtime.container.read(conversationsProvider.future)).length)
+          .equals(chats.length);
+    },
+  );
+
+  test(
+    'a server file whose kind could not be read is refused as unread',
+    () async {
+      final before = provider.requests.length;
+      await check(
+        turns.send(
+          SendTurn(
+            model: model,
+            text: 'Read the broken upload',
+            fileIds: const <String>['owui-broken'],
+          ),
+        ),
+      ).throws<RpcError>(
+        (error) =>
+            error.has((e) => e.args['reason'], 'reason').equals('fileUnread'),
+      );
+      check(provider.requests.length).equals(before);
+    },
+  );
 }
 
 /// A PNG's signature and a few bytes.
@@ -210,6 +229,7 @@ final class _PictureServer extends ApiService {
         'content_type': switch (fileId) {
           'owui-heron' => 'image/png',
           'owui-notes' => 'text/plain',
+          'owui-broken' => throw StateError('the server did not answer'),
           _ => throw StateError('no file $fileId'),
         },
       },

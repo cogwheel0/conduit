@@ -3437,6 +3437,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
     Some(match event {
         ComposerEvent::AttachmentFailed { name } => l10n.desktop_attachment_failed(name),
         ComposerEvent::LeftOutForAnotherModel { name } => l10n.desktop_attachment_left_out(name),
+        ComposerEvent::VerdictUnavailable => l10n.desktop_files_verdict_unavailable(),
         ComposerEvent::HermesFilesRefused => l10n.desktop_hermes_files_unavailable(),
         ComposerEvent::HermesFilesOnlyInHermesChats => {
             l10n.desktop_hermes_files_only_in_hermes_chats()

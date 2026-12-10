@@ -256,6 +256,7 @@ void main() {
       'is refused, unread', () async {
     build();
     final model = await directModel();
+    var reads = 0;
     final answer = await routes.handle(
       ByteRequest(
         method: 'POST',
@@ -267,10 +268,14 @@ void main() {
           // A 19 MiB picture already attached, and one that takes it back.
           'x-conduit-tray': 'big.png:19922944:image,neg.png:-19922944:image',
         },
-        read: () => Stream<List<int>>.value(Uint8List(2 * 1024 * 1024)),
+        read: () {
+          reads++;
+          return Stream<List<int>>.value(Uint8List(2 * 1024 * 1024));
+        },
       ),
     )!;
     expectProblem(answer, 400, ConduitErrorCodes.invalidParams);
+    expect(reads, 0, reason: 'the body was read');
   });
 
   test('an upload to /direct-files is held for the account in charge as it '
