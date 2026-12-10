@@ -274,8 +274,8 @@ impl Tab {
 
     fn icon(self) -> IconName {
         match self {
-            Self::Appearance => IconName::SunMoon,
-            Self::Language => IconName::Languages,
+            Self::Appearance => IconName::Palette,
+            Self::Language => IconName::Globe,
             Self::Accounts => IconName::Users,
             Self::Direct => IconName::Zap,
             Self::Hermes => IconName::Bot,
@@ -1902,7 +1902,6 @@ impl SettingsView {
             CardRow, ConnectionRow, Status, Trailing, group_card,
         };
         let l10n = cx.l10n().clone();
-        let st = cx.strings().clone();
         let visible = Tab::visible(&self.stores, cx);
         let store = self.stores.accounts.read(cx);
         let busy = store
@@ -1970,8 +1969,9 @@ impl SettingsView {
                     Some(ServerState::Disconnected) => {
                         row = row.status(Status::Failed, l10n.socket_disconnected())
                     }
+                    // A word, not the sentence: it must leave the name room.
                     Some(ServerState::SignedOut) => {
-                        row = row.status(Status::Failed, st.session_expired.clone())
+                        row = row.status(Status::Failed, l10n.desktop_sign_in_again())
                     }
                     None => {}
                 }
@@ -2007,7 +2007,7 @@ impl SettingsView {
             };
         if has_health {
             let health_row = CardRow::new("connections-health", l10n.connection_health())
-                .icon(IconName::Activity)
+                .icon(IconName::Wifi)
                 .last(!has_personal)
                 .trailing(match connected {
                     Some(true) => {

@@ -44,8 +44,8 @@ pub fn default_tabs() -> Vec<SettingsTab> {
         t("desktop", "General", IconName::Settings, true),
         t("notifications", "Notifications", IconName::Bell, false),
         t("personalization", "AI and Memory", IconName::Brain, false),
-        t("appearance", "Appearance", IconName::SunMoon, true),
-        t("language", "Language", IconName::Languages, false),
+        t("appearance", "Appearance", IconName::Palette, true),
+        t("language", "Language", IconName::Globe, false),
         t("chat", "Chats", IconName::MessageSquare, false),
         t("audio", "Voice", IconName::AudioLines, false),
         t("keyboard", "Keyboard", IconName::Keyboard, false),
@@ -1107,27 +1107,35 @@ pub fn accounts_list_with(
             // SPEC "Connection Row": the state as a dot or spinner and its
             // word. Red is a session gone (connection state); the account
             // in use says so in words, never in green (it may be offline).
-            let state: Option<AnyElement> = if busy {
-                Some(
-                    crate::views::primitives::status_line(
-                        crate::views::primitives::Status::Working,
-                        st.signing_in.clone(),
-                        cx,
-                    )
-                    .into_any_element(),
+            // A sign-in running: the spinner and its word at the trailing
+            // edge (short).
+            let state: Option<AnyElement> = busy.then(|| {
+                crate::views::primitives::status_line(
+                    crate::views::primitives::Status::Working,
+                    st.signing_in.clone(),
+                    cx,
                 )
-            } else if a.needs_sign_in {
-                Some(
-                    crate::views::primitives::status_line(
-                        crate::views::primitives::Status::Failed,
-                        st.session_expired.clone(),
-                        cx,
+                .into_any_element()
+            });
+            // A session gone: the red dot and its sentence under the name,
+            // ending in an ellipsis before it crowds the name or the button.
+            let expired = a.needs_sign_in.then(|| {
+                div()
+                    .debug_selector(|| "account-expired".into())
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .child(crate::views::primitives::status_dot(false, &t))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(11.))
+                            .text_color(r.danger)
+                            .child(st.session_expired.clone()),
                     )
-                    .into_any_element(),
-                )
-            } else {
-                None
-            };
+            });
             let trailing: AnyElement = if a.active && !a.needs_sign_in {
                 div()
                     .flex_none()
@@ -1224,7 +1232,8 @@ pub fn accounts_list_with(
                                         .collect::<Vec<_>>()
                                         .join(" \u{b7} "),
                                 )),
-                        ),
+                        )
+                        .children(expired),
                 )
                 .children(state)
                 .child(trailing)
