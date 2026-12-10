@@ -43,6 +43,10 @@ use crate::stores::palette::{CommandItem, PaletteCommand, PaletteEntry, RECENT_C
 
 /// The palette's commands, labelled, with the chords that are bound.
 pub fn commands(l: &L10n, keymap: Option<&Keymap>) -> Vec<CommandItem> {
+    // No live keymap read yet: the defaults, so a bound command always
+    // shows its chord.
+    let fallback = Keymap::default();
+    let keymap = Some(keymap.unwrap_or(&fallback));
     PaletteCommand::ALL
         .into_iter()
         .map(|command| CommandItem {
@@ -496,6 +500,17 @@ mod tests {
             ShortcutAction::FocusModelPicker.is_live()
         );
         assert_eq!(cmds.len(), PaletteCommand::ALL.len());
+        // No live keymap read yet (no app state): the default chords still
+        // show, so every command with a binding shows it.
+        let none = commands(&l, None);
+        for c in [
+            PaletteCommand::NewChat,
+            PaletteCommand::OpenSettings,
+            PaletteCommand::ShowShortcuts,
+        ] {
+            let item = none.iter().find(|i| i.command == c).unwrap();
+            assert!(item.shortcut.is_some(), "{c:?} shows no chord");
+        }
     }
 
     #[gpui_kit::test]

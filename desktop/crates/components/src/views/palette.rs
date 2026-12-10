@@ -215,7 +215,7 @@ impl Render for CommandPalette {
                     .pb(px(2.))
                     .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(r.text_faint)
+                    .text_color(crate::views::kit::overlay_caption(&t))
                     .child(section.label.clone()),
             );
             for item in &section.items {
@@ -240,16 +240,22 @@ impl Render for CommandPalette {
                 list = list.child(
                     div()
                         .id(ElementId::Name(format!("palette-{}", item.id).into()))
-                        .debug_selector({
-                            let id = item.id.clone();
-                            move || format!("palette-{id}")
-                        })
                         .role(Role::ListBoxOption)
                         .aria_label(SharedString::from(label))
                         .aria_selected(selected)
                         .aria_position_in_set(index + 1)
                         .aria_size_of_set(total)
-                        .when_some(item.trailing.clone(), |d, tr| d.aria_description(tr))
+                        // Spoken after the name: the meta, and a command's
+                        // shortcut, as its key-caps show them.
+                        .when_some(
+                            match (item.trailing.clone(), item.keys.clone()) {
+                                (Some(meta), Some(keys)) => {
+                                    Some(SharedString::from(format!("{meta}, {keys}")))
+                                }
+                                (meta, keys) => meta.or(keys),
+                            },
+                            |d, spoken| d.aria_description(spoken),
+                        )
                         .h(px(row_h))
                         .px(px(10.))
                         .flex()
@@ -305,16 +311,12 @@ impl Render for CommandPalette {
                                 div()
                                     .flex_none()
                                     .text_size(px(11.))
-                                    .text_color(r.text_faint)
+                                    .text_color(crate::views::kit::overlay_caption(&t))
                                     .child(tr),
                             )
                         })
                         .when_some(item.keys.clone(), |d, keys| {
-                            let id = item.id.clone();
-                            d.child(
-                                key_caps(chord_caps(&keys), &t)
-                                    .debug_selector(move || format!("palette-keys-{id}")),
-                            )
+                            d.child(key_caps(chord_caps(&keys), &t))
                         })
                         .on_hover(move |on, window, cx| {
                             if *on && let Some(h) = &hover {
@@ -336,7 +338,6 @@ impl Render for CommandPalette {
             .unwrap_or_else(|| format!("{total} results").into());
         div()
             .id("command-palette")
-            .debug_selector(|| "command-palette".into())
             .role(Role::Dialog)
             .aria_label(st.palette.clone())
             // The count VoiceOver hears (no hint bar in the redesign).
@@ -352,7 +353,6 @@ impl Render for CommandPalette {
             .overflow_hidden()
             .child(
                 div()
-                    .debug_selector(|| "palette-input".into())
                     .h(px(PALETTE_INPUT))
                     .px(px(16.))
                     .flex()
@@ -373,11 +373,7 @@ impl Render for CommandPalette {
                                 .accessibility_id("palette-query"),
                         ),
                     )
-                    .child(
-                        div()
-                            .debug_selector(|| "palette-esc".into())
-                            .child(keycap(ESC_KEYCAP, &t)),
-                    ),
+                    .child(keycap(ESC_KEYCAP, &t)),
             )
             .child(list.pt(px(6.)))
     }

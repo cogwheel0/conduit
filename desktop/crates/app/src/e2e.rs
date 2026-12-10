@@ -599,6 +599,15 @@ pub(crate) async fn ax(
             } else {
                 controls.push(format!("{role}:{label} [{}]", states.join(", ")));
             }
+            // What VoiceOver says after the name, as its own entry (so a
+            // count of controls by role is unchanged).
+            if let Some(description) = aria
+                .get("description")
+                .and_then(Value::as_str)
+                .filter(|d| !d.trim().is_empty())
+            {
+                controls.push(format!("described:{role}:{label}:{}", description.trim()));
+            }
         }
     }
     controls.sort();
