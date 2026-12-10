@@ -1,0 +1,414 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../tool/screen_check.dart';
+
+Map<String, Object?> rect(num x, num y, num w, num h) => {
+  'x': x,
+  'y': y,
+  'w': w,
+  'h': h,
+};
+
+/// A 393×852 iPhone screen in light, its safe area 59 above and 34 below.
+Map<String, Object?> screen(
+  List<Map<String, Object?>> nodes, {
+  String platform = 'ios',
+  String scheme = 'light',
+  Map<String, Object?>? keyboard,
+}) => {
+  'platform': platform,
+  'source': 'uikit',
+  'screen': {'w': 393, 'h': 852},
+  'safeArea': {'top': 59, 'left': 0, 'bottom': 34, 'right': 0},
+  'keyboard': keyboard,
+  'scheme': scheme,
+  'nodes': nodes,
+};
+
+Map<String, Object?> button(
+  String id, {
+  Map<String, Object?>? frame,
+  String? label = 'Send',
+  String? parent,
+  Map<String, Object?> extra = const {},
+}) => {
+  'id': id,
+  'parent': parent,
+  'kind': 'control',
+  'frame': frame ?? rect(16, 200, 44, 44),
+  'a11y': {'label': label, 'role': 'button', 'exposed': true},
+  ...extra,
+};
+
+Map<String, Object?> text(
+  String id,
+  String words, {
+  Map<String, Object?>? frame,
+  String? parent,
+  Map<String, Object?> extra = const {},
+}) => {
+  'id': id,
+  'parent': parent,
+  'kind': 'text',
+  'frame': frame ?? rect(16, 100, 200, 22),
+  'text': words,
+  'fontSize': 17,
+  'fontWeight': 400,
+  'a11y': {'label': words, 'role': 'staticText', 'exposed': true},
+  ...extra,
+};
+
+void main() {
+  final cases =
+      <({String name, Map<String, Object?> dump, List<String> rules})>[
+        (
+          name: 'a clean screen',
+          dump: screen([text('t', 'Plums'), button('b')]),
+          rules: [],
+        ),
+        (
+          name: 'truncated text',
+          dump: screen([
+            text('t', 'A long invented title', extra: {'truncated': true}),
+          ]),
+          rules: ['text-truncated'],
+        ),
+        (
+          name: 'text squeezed to no width',
+          dump: screen([text('t', 'Plums', frame: rect(16, 100, 0, 22))]),
+          rules: ['text-zero'],
+        ),
+        (
+          name: 'text cut by a clipping ancestor',
+          dump: screen([
+            text(
+              't',
+              'Plums',
+              extra: {
+                'clip': rect(16, 100, 120, 22),
+                'textRect': rect(16, 100, 160, 22),
+              },
+            ),
+          ]),
+          rules: ['text-clipped'],
+        ),
+        (
+          name: 'a clip that holds the text whole',
+          dump: screen([
+            text('t', 'Plums', extra: {'clip': rect(0, 0, 393, 852)}),
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'a control under a bar in front of it',
+          dump: screen([
+            button('b', frame: rect(16, 60, 44, 44)),
+            {'id': 'bar', 'kind': 'bar', 'frame': rect(0, 0, 393, 103)},
+          ]),
+          rules: ['under-bar'],
+        ),
+        (
+          name: "a bar's own button is not under it",
+          dump: screen([
+            {'id': 'bar', 'kind': 'bar', 'frame': rect(0, 0, 393, 103)},
+            button('b', frame: rect(16, 59, 44, 44), parent: 'bar'),
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'a row that scrolls under a bar',
+          dump: screen([
+            {'id': 's', 'kind': 'scroll', 'frame': rect(0, 0, 393, 852)},
+            button('b', frame: rect(16, 60, 44, 44), parent: 's'),
+            {'id': 'bar', 'kind': 'bar', 'frame': rect(0, 0, 393, 103)},
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'a control under the keyboard',
+          dump: screen([
+            button('b', frame: rect(16, 600, 44, 44)),
+          ], keyboard: rect(0, 516, 393, 336)),
+          rules: ['under-keyboard'],
+        ),
+        (
+          name: 'a control in the home indicator area',
+          dump: screen([button('b', frame: rect(16, 800, 44, 44))]),
+          rules: ['outside-safe'],
+        ),
+        (
+          name: 'a small target',
+          dump: screen([button('b', frame: rect(16, 200, 30, 30))]),
+          rules: ['small-target'],
+        ),
+        (
+          name: 'a small drawn control with a full tap area',
+          dump: screen([
+            button(
+              'b',
+              frame: rect(16, 200, 30, 30),
+              extra: {
+                'hit': {'w': 44, 'h': 44},
+              },
+            ),
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'a 44 pt target on Android',
+          dump: screen([button('b')], platform: 'android'),
+          rules: ['small-target'],
+        ),
+        (
+          name: 'a disabled small control',
+          dump: screen([
+            button(
+              'b',
+              frame: rect(16, 200, 30, 30),
+              extra: {'enabled': false},
+            ),
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'a 28 pt button on the Mac',
+          dump: screen([
+            button('b', frame: rect(16, 200, 28, 28)),
+          ], platform: 'mac'),
+          rules: [],
+        ),
+        (
+          name: 'a card whose fill is its backdrop',
+          dump: screen([
+            {
+              'id': 'card',
+              'kind': 'container',
+              'frame': rect(16, 120, 361, 80),
+              'fill': '#FFFFFFFF',
+              'backdrop': '#FFFFFFFF',
+            },
+            text('t', 'Plums', parent: 'card'),
+          ]),
+          rules: ['card-invisible'],
+        ),
+        (
+          name: 'a page as wide as the screen, filled as its window',
+          dump: screen([
+            {
+              'id': 'page',
+              'kind': 'container',
+              'frame': rect(0, 0, 393, 852),
+              'fill': '#FFFFFFFF',
+              'backdrop': '#FFFFFFFF',
+            },
+            text('t', 'Plums', parent: 'page'),
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'a card with an edge',
+          dump: screen([
+            {
+              'id': 'card',
+              'kind': 'container',
+              'frame': rect(16, 120, 361, 80),
+              'fill': '#FFFFFFFF',
+              'backdrop': '#FFFFFFFF',
+              'edge': true,
+            },
+            text('t', 'Plums', parent: 'card'),
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'a grouped card on its page',
+          dump: screen([
+            {
+              'id': 'card',
+              'kind': 'container',
+              'frame': rect(16, 120, 361, 80),
+              'fill': '#FFFFFFFF',
+              'backdrop': '#F2F2F7FF',
+            },
+            text('t', 'Plums', parent: 'card'),
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'light grey body text',
+          dump: screen([
+            text('t', 'Plums', extra: {'fg': '#AAAAAAFF', 'bg': '#FFFFFFFF'}),
+          ]),
+          rules: ['contrast'],
+        ),
+        (
+          name: 'the same grey at a large size',
+          dump: screen([
+            text(
+              't',
+              'Plums',
+              extra: {'fg': '#949494FF', 'bg': '#FFFFFFFF', 'fontSize': 28},
+            ),
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'the same grey bold at 20 pt',
+          dump: screen([
+            text(
+              't',
+              'Plums',
+              extra: {
+                'fg': '#949494FF',
+                'bg': '#FFFFFFFF',
+                'fontSize': 20,
+                'fontWeight': 700,
+              },
+            ),
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'large text under 3:1',
+          dump: screen([
+            text(
+              't',
+              'Plums',
+              extra: {'fg': '#CCCCCCFF', 'bg': '#FFFFFFFF', 'fontSize': 28},
+            ),
+          ]),
+          rules: ['contrast'],
+        ),
+        (
+          name: "the platform's secondary label",
+          dump: screen([
+            text(
+              't',
+              'Plums',
+              extra: {
+                'fg': '#3C3C4399',
+                'bg': '#FFFFFFFF',
+                'tone': 'secondary',
+              },
+            ),
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'a placeholder and a tertiary label',
+          dump: screen([
+            text(
+              'p',
+              'Message',
+              extra: {
+                'fg': '#C4C4C6FF',
+                'bg': '#FFFFFFFF',
+                'tone': 'placeholder',
+              },
+            ),
+            text(
+              't',
+              'Plums',
+              extra: {'fg': '#C4C4C6FF', 'bg': '#FFFFFFFF', 'tone': 'tertiary'},
+            ),
+          ]),
+          rules: [],
+        ),
+        (
+          name: "a disabled control's label",
+          dump: screen([
+            button('b', extra: {'enabled': false}),
+            text(
+              't',
+              'Send',
+              parent: 'b',
+              frame: rect(20, 210, 36, 22),
+              extra: {'fg': '#C4C4C6FF', 'bg': '#FFFFFFFF'},
+            ),
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'translucent white text in dark',
+          dump: screen([
+            text('t', 'Plums', extra: {'fg': '#FFFFFF33', 'bg': '#00000000'}),
+          ], scheme: 'dark'),
+          rules: ['contrast'],
+        ),
+        (
+          name: 'an icon button with no name',
+          dump: screen([button('b', label: null)]),
+          rules: ['unnamed'],
+        ),
+        (
+          name: 'a control kept from the screen reader on purpose',
+          dump: screen([
+            {
+              ...button('b', label: null),
+              'a11y': {'exposed': false},
+            },
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'a hidden control VoiceOver still reaches',
+          dump: screen([
+            button('b', extra: {'hidden': true}),
+          ]),
+          rules: ['hidden-reachable'],
+        ),
+        (
+          name: 'a control in a hidden container, no longer exposed',
+          dump: screen([
+            {
+              'id': 'c',
+              'kind': 'container',
+              'frame': rect(0, 0, 393, 852),
+              'hidden': true,
+            },
+            {
+              ...button('b', parent: 'c'),
+              'a11y': {'label': 'Send', 'exposed': false},
+            },
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'a control in a hidden container, still exposed',
+          dump: screen([
+            {
+              'id': 'c',
+              'kind': 'container',
+              'frame': rect(0, 0, 393, 852),
+              'hidden': true,
+            },
+            button('b', parent: 'c'),
+          ]),
+          rules: ['hidden-reachable'],
+        ),
+      ];
+
+  for (final c in cases) {
+    test(c.name, () {
+      expect([for (final f in judgeScreen(c.dump)) f.rule], c.rules);
+    });
+  }
+
+  test('a finding names the node and its frame', () {
+    final found = judgeScreen(
+      screen([button('b', frame: rect(16, 200, 30, 30))]),
+    );
+    expect(
+      found.single.toString(),
+      'small-target   "Send" [16,200 30×30]: 30×30 target, under the 44×44 minimum',
+    );
+  });
+
+  test('contrast ratio matches WCAG', () {
+    expect(contrastRatio([0, 0, 0], [255, 255, 255]), closeTo(21, 0.01));
+    expect(
+      contrastRatio([118, 118, 118], [255, 255, 255]),
+      closeTo(4.54, 0.01),
+    );
+  });
+}
