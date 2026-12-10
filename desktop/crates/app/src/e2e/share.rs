@@ -18,6 +18,9 @@
 //!   Quick Ask is off; New Conduit Chat With Selection puts the text in a
 //!   new chat as it is; a blank selection does nothing.
 //!
+//! `share-limited` is Share Chat for an account the server lets make no
+//! links ([`limited`]).
+//!
 //! `share-system` is the same check driven from outside, for a test bundle
 //! with the real extension (packaging/macos/share/e2e-system.sh): it signs
 //! in, says `SMOKE share-system ready`, and waits for the link to a share
@@ -29,6 +32,8 @@
 //! checked by `share/test.sh`, `share/preview.sh` and
 //! `share/e2e-system.sh`; this pass covers the app's side of every
 //! hand-off.
+
+mod limited;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -252,6 +257,9 @@ fn service(message: &str, text: &str, cx: &mut AsyncApp) -> bool {
 }
 
 pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
+    if inputs.scenario == "share-limited" {
+        return limited::run(inputs, dir, cx).await;
+    }
     let Some((url, email, password)) = inputs.owui() else {
         return ok(NO_SERVER, false);
     };
