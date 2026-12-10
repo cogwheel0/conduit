@@ -1663,8 +1663,8 @@ impl ComposerStore {
         let session = self.session;
         let seq = self.next_list_seq();
         self.selecting = Some((seq, self.list_query()));
-        // Files go where the pick goes from now, not from its answer: one on
-        // Open WebUI is left out at once for another backend's model.
+        // Until the core answers for the pick, its files wait (Send takes
+        // none); then they go where it says.
         self.release_held(cx);
         self._select = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -2820,6 +2820,8 @@ impl ComposerStore {
         for (id, bytes) in held {
             self.upload(id, bytes, cx);
         }
+        // A file restored, left out or held again shows so, whatever called.
+        cx.notify();
     }
 
     /// Adds files by path: each is read (a HEIC, RAW or BMP picture turned

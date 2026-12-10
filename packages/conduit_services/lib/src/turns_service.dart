@@ -1367,14 +1367,17 @@ final class TurnsService implements ChatTurns, AddressReplies {
           route.destination != AttachmentDestination.device) {
         throw _directFilesElsewhere;
       }
-      if (route.destination == AttachmentDestination.device) {
-        await _refuseServerDocuments(
-          scope,
-          request.fileIds.where(
+      final serverFiles = request.fileIds
+          .where(
             (id) =>
                 !DirectFilesService.holds(id) && !id.startsWith('data:image/'),
-          ),
-        );
+          )
+          .toList();
+      // Asked of the server only when there is one to ask about: a send with
+      // none takes no wait here.
+      if (route.destination == AttachmentDestination.device &&
+          serverFiles.isNotEmpty) {
+        await _refuseServerDocuments(scope, serverFiles);
         account.require('the server files were read');
       }
       final DirectTurnFiles? directFiles;
