@@ -56,6 +56,13 @@ enum SettingsRowKind {
   code,
 }
 
+/// A colour a row's symbol is drawn in, by what it means: each renderer
+/// draws its own platform's colour for it.
+enum SettingsSymbolTint {
+  /// On, working, reachable: an online device.
+  positive,
+}
+
 /// The keyboard a text row brings up.
 enum SettingsKeyboard { url, email, number, decimal }
 
@@ -161,6 +168,12 @@ abstract class SettingsRow with _$SettingsRow {
     /// Marked as the one in use.
     @Default(false) bool checked,
     @Default(false) bool disabled,
+
+    /// Working on what it does: a spinner beside it.
+    @Default(false) bool pending,
+
+    /// The colour of its symbol; none is the page's.
+    SettingsSymbolTint? symbolTint,
 
     /// Asked before the row acts; the title is the answer that goes ahead.
     String? confirmMessage,

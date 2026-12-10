@@ -482,9 +482,23 @@ Future<void> _saveModelPrompt(Ref ref, String modelId, String prompt) async {
     if (!sameAccount()) return;
     if (record == null || !record.editable || !record.writable) return;
 
-    final kept = await ref
-        .read(apiServiceProvider)!
-        .updateModelSystemPrompt(modelId, prompt);
+    // Shown as it will be kept from the moment the save starts, so the
+    // server's answer is no change, and what is typed after it stays.
+    ref.read(held.notifier)._hold(owner, (
+      editable: true,
+      writable: true,
+      prompt: prompt.trim(),
+    ));
+    final Map<String, dynamic>? kept;
+    try {
+      kept = await ref
+          .read(apiServiceProvider)!
+          .updateModelSystemPrompt(modelId, prompt);
+    } catch (_) {
+      // Not saved: the page shows what the server still has.
+      if (sameAccount()) ref.read(held.notifier)._hold(owner, record);
+      rethrow;
+    }
     if (!sameAccount()) return;
     // The page holds what the server answered, not a read after it, which
     // could fail. The answer does not say what the account may do, which

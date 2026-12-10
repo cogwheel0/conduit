@@ -368,6 +368,196 @@ abstract base class CoreStrings {
   ///
   /// Hint text for system prompt text fields.
   String get enterSystemPrompt;
+
+  /// Copied to clipboard
+  ///
+  /// Snackbar message after copying content to the clipboard.
+  String get copiedToClipboard;
+
+  /// Something went wrong. Please try again.
+  ///
+  /// Generic error message for unexpected failures.
+  String get errorMessage;
+
+  /// Retry
+  ///
+  /// Button label to try an action again.
+  String get retry;
+
+  /// Address copied
+  ///
+  /// Confirmation message when a peer address is copied.
+  String get tailscaleAddressCopied;
+
+  /// tskey-auth-...
+  ///
+  /// Placeholder hint for Tailscale auth key input.
+  String get tailscaleAuthKeyHint;
+
+  /// Auth key (optional)
+  ///
+  /// Label for optional Tailscale auth key input.
+  String get tailscaleAuthKeyLabel;
+
+  /// Auth key saved in secure storage
+  ///
+  /// Indicator that a Tailscale auth key is stored securely.
+  String get tailscaleAuthKeySaved;
+
+  /// Node & Authentication
+  ///
+  /// Section header for Tailscale auth key, hostname, and control server.
+  String get tailscaleAuthSectionTitle;
+
+  /// Clear auth key
+  ///
+  /// Action label to remove a saved Tailscale auth key.
+  String get tailscaleClearAuthKey;
+
+  /// Leave blank for Tailscale, or enter your Headscale server URL.
+  ///
+  /// Helper text for custom control server URL.
+  String get tailscaleControlUrlHelper;
+
+  /// https://controlplane.tailscale.com
+  ///
+  /// Placeholder hint for Tailscale control server URL.
+  String get tailscaleControlUrlHint;
+
+  /// Control server URL (optional)
+  ///
+  /// Label for custom Headscale or coordination server URL.
+  String get tailscaleControlUrlLabel;
+
+  /// Copy sign-in link
+  ///
+  /// Button label to copy the Tailscale login URL.
+  String get tailscaleCopySignInUrl;
+
+  /// Offline
+  ///
+  /// Badge label indicating a Tailscale peer is offline.
+  String get tailscaleDeviceOffline;
+
+  /// Online
+  ///
+  /// Badge label indicating a Tailscale peer is online.
+  String get tailscaleDeviceOnline;
+
+  /// No other devices found on your tailnet yet.
+  ///
+  /// Empty state message when no Tailscale peers are discovered.
+  String get tailscaleDevicesEmpty;
+
+  /// Tailnet devices
+  ///
+  /// Section header for discovered devices on the user's tailnet.
+  String get tailscaleDevicesSectionTitle;
+
+  /// Connect inside Conduit without the system Tailscale VPN app.
+  ///
+  /// Helper text explaining userspace embedded Tailscale.
+  String get tailscaleEnableDescription;
+
+  /// Inbuilt Tailscale
+  ///
+  /// Toggle label to enable or disable inbuilt Tailscale.
+  String get tailscaleEnableLabel;
+
+  /// conduit
+  ///
+  /// Placeholder hint for Tailscale device hostname.
+  String get tailscaleHostnameHint;
+
+  /// Device name
+  ///
+  /// Label for custom Tailscale device hostname.
+  String get tailscaleHostnameLabel;
+
+  /// Tailscale IP
+  ///
+  /// Label for the device's assigned Tailscale IP address.
+  String get tailscaleIpLabel;
+
+  /// When enabled, Conduit connects to Tailscale's control plane and DERP relays (or your custom Headscale server). Tailscale telemetry logging is disabled, and node keys stay in your device's secure storage.
+  ///
+  /// Opt-in privacy footer shown on the Tailscale settings screen explaining control plane / DERP relay connections, disabled telemetry, and secure key storage
+  String get tailscalePrivacyNote;
+
+  /// Automatically routes *.ts.net, 100.64.0.0/10, and tailnet devices through Tailscale.
+  ///
+  /// Explains which addresses inbuilt Tailscale carries; everything else connects directly.
+  String get tailscaleRoutingDescription;
+
+  /// Save settings
+  ///
+  /// Button label to persist Tailscale configuration changes.
+  String get tailscaleSaveSettings;
+
+  /// Tailscale settings saved
+  ///
+  /// Confirmation message when Tailscale settings are saved.
+  String get tailscaleSettingsSaved;
+
+  /// Sign in to Tailscale
+  ///
+  /// Button label to open the Tailscale authentication URL in the browser.
+  String get tailscaleSignInButton;
+
+  /// Sign out & reset node
+  ///
+  /// Destructive button label to log out of Tailscale and wipe local node keys.
+  String get tailscaleSignOutButton;
+
+  /// This disconnects this device from your tailnet and removes its saved Tailscale keys.
+  ///
+  /// Confirmation dialog body before signing out of Tailscale.
+  String get tailscaleSignOutConfirmMessage;
+
+  /// Connected
+  ///
+  /// Tailscale status label when connected to a tailnet.
+  String get tailscaleStatusConnected;
+
+  /// Connecting...
+  ///
+  /// Tailscale status label while starting or connecting.
+  String get tailscaleStatusConnecting;
+
+  /// Off
+  ///
+  /// Tailscale status label when disabled.
+  String get tailscaleStatusDisabled;
+
+  /// Connection error
+  ///
+  /// Tailscale status label when an error occurred.
+  String get tailscaleStatusError;
+
+  /// Sign-in required
+  ///
+  /// Tailscale status label when interactive browser authentication is needed.
+  String get tailscaleStatusNeedsLogin;
+
+  /// Unavailable in this build
+  ///
+  /// Tailscale status label when native tsnet library is not bundled.
+  String get tailscaleStatusUnavailable;
+
+  /// Tailnet
+  ///
+  /// Label for the connected tailnet name.
+  String get tailscaleTailnetLabel;
+
+  /// Tailscale
+  ///
+  /// Title for Conduit's inbuilt Tailscale settings and picker.
+  String get tailscaleTitle;
+
+  /// The embedded Tailscale library is not included in this build.
+  ///
+  /// Explanation when native Tailscale runtime is unavailable.
+  String get tailscaleUnavailableDescription;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -576,6 +766,120 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get enterSystemPrompt => 'Enter system prompt';
+
+  @override
+  String get copiedToClipboard => 'Copied to clipboard';
+
+  @override
+  String get errorMessage => 'Something went wrong. Please try again.';
+
+  @override
+  String get retry => 'Retry';
+
+  @override
+  String get tailscaleAddressCopied => 'Address copied';
+
+  @override
+  String get tailscaleAuthKeyHint => 'tskey-auth-...';
+
+  @override
+  String get tailscaleAuthKeyLabel => 'Auth key (optional)';
+
+  @override
+  String get tailscaleAuthKeySaved => 'Auth key saved in secure storage';
+
+  @override
+  String get tailscaleAuthSectionTitle => 'Node & Authentication';
+
+  @override
+  String get tailscaleClearAuthKey => 'Clear auth key';
+
+  @override
+  String get tailscaleControlUrlHelper => 'Leave blank for Tailscale, or enter your Headscale server URL.';
+
+  @override
+  String get tailscaleControlUrlHint => 'https://controlplane.tailscale.com';
+
+  @override
+  String get tailscaleControlUrlLabel => 'Control server URL (optional)';
+
+  @override
+  String get tailscaleCopySignInUrl => 'Copy sign-in link';
+
+  @override
+  String get tailscaleDeviceOffline => 'Offline';
+
+  @override
+  String get tailscaleDeviceOnline => 'Online';
+
+  @override
+  String get tailscaleDevicesEmpty => 'No other devices found on your tailnet yet.';
+
+  @override
+  String get tailscaleDevicesSectionTitle => 'Tailnet devices';
+
+  @override
+  String get tailscaleEnableDescription => 'Connect inside Conduit without the system Tailscale VPN app.';
+
+  @override
+  String get tailscaleEnableLabel => 'Inbuilt Tailscale';
+
+  @override
+  String get tailscaleHostnameHint => 'conduit';
+
+  @override
+  String get tailscaleHostnameLabel => 'Device name';
+
+  @override
+  String get tailscaleIpLabel => 'Tailscale IP';
+
+  @override
+  String get tailscalePrivacyNote => 'When enabled, Conduit connects to Tailscale\'s control plane and DERP relays (or your custom Headscale server). Tailscale telemetry logging is disabled, and node keys stay in your device\'s secure storage.';
+
+  @override
+  String get tailscaleRoutingDescription => 'Automatically routes *.ts.net, 100.64.0.0/10, and tailnet devices through Tailscale.';
+
+  @override
+  String get tailscaleSaveSettings => 'Save settings';
+
+  @override
+  String get tailscaleSettingsSaved => 'Tailscale settings saved';
+
+  @override
+  String get tailscaleSignInButton => 'Sign in to Tailscale';
+
+  @override
+  String get tailscaleSignOutButton => 'Sign out & reset node';
+
+  @override
+  String get tailscaleSignOutConfirmMessage => 'This disconnects this device from your tailnet and removes its saved Tailscale keys.';
+
+  @override
+  String get tailscaleStatusConnected => 'Connected';
+
+  @override
+  String get tailscaleStatusConnecting => 'Connecting...';
+
+  @override
+  String get tailscaleStatusDisabled => 'Off';
+
+  @override
+  String get tailscaleStatusError => 'Connection error';
+
+  @override
+  String get tailscaleStatusNeedsLogin => 'Sign-in required';
+
+  @override
+  String get tailscaleStatusUnavailable => 'Unavailable in this build';
+
+  @override
+  String get tailscaleTailnetLabel => 'Tailnet';
+
+  @override
+  String get tailscaleTitle => 'Tailscale';
+
+  @override
+  String get tailscaleUnavailableDescription => 'The embedded Tailscale library is not included in this build.';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -784,6 +1088,120 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get enterSystemPrompt => 'Zadejte systémový prompt';
+
+  @override
+  String get copiedToClipboard => 'Zkopírováno do schránky';
+
+  @override
+  String get errorMessage => 'Něco se pokazilo. Zkuste to prosím znovu.';
+
+  @override
+  String get retry => 'Zkusit znovu';
+
+  @override
+  String get tailscaleAddressCopied => 'Adresa zkopírována';
+
+  @override
+  String get tailscaleAuthKeyHint => 'tskey-auth-...';
+
+  @override
+  String get tailscaleAuthKeyLabel => 'Ověřovací klíč (volitelný)';
+
+  @override
+  String get tailscaleAuthKeySaved => 'Ověřovací klíč uložen v zabezpečeném úložišti';
+
+  @override
+  String get tailscaleAuthSectionTitle => 'Uzel a ověření';
+
+  @override
+  String get tailscaleClearAuthKey => 'Vymazat ověřovací klíč';
+
+  @override
+  String get tailscaleControlUrlHelper => 'Ponechte prázdné pro Tailscale nebo zadejte URL serveru Headscale.';
+
+  @override
+  String get tailscaleControlUrlHint => 'https://controlplane.tailscale.com';
+
+  @override
+  String get tailscaleControlUrlLabel => 'URL řídicího serveru (volitelné)';
+
+  @override
+  String get tailscaleCopySignInUrl => 'Kopírovat přihlašovací odkaz';
+
+  @override
+  String get tailscaleDeviceOffline => 'Offline';
+
+  @override
+  String get tailscaleDeviceOnline => 'Online';
+
+  @override
+  String get tailscaleDevicesEmpty => 'V tailnetu zatím nebyla nalezena žádná další zařízení.';
+
+  @override
+  String get tailscaleDevicesSectionTitle => 'Zařízení v tailnetu';
+
+  @override
+  String get tailscaleEnableDescription => 'Připojení přímo v Conduitu bez systémové aplikace Tailscale VPN.';
+
+  @override
+  String get tailscaleEnableLabel => 'Vestavěný Tailscale';
+
+  @override
+  String get tailscaleHostnameHint => 'conduit';
+
+  @override
+  String get tailscaleHostnameLabel => 'Název zařízení';
+
+  @override
+  String get tailscaleIpLabel => 'Tailscale IP';
+
+  @override
+  String get tailscalePrivacyNote => 'Po zapnutí se Conduit připojí k řídicí rovině Tailscale a relé DERP (nebo k vašemu vlastnímu serveru Headscale). Telemetrické logování Tailscale je zakázáno a klíče uzlu zůstávají v zabezpečeném úložišti zařízení.';
+
+  @override
+  String get tailscaleRoutingDescription => 'Automaticky směruje *.ts.net, 100.64.0.0/10 a zařízení tailnetu přes Tailscale.';
+
+  @override
+  String get tailscaleSaveSettings => 'Uložit nastavení';
+
+  @override
+  String get tailscaleSettingsSaved => 'Nastavení Tailscale uloženo';
+
+  @override
+  String get tailscaleSignInButton => 'Přihlásit se k Tailscale';
+
+  @override
+  String get tailscaleSignOutButton => 'Odhlásit se a resetovat uzel';
+
+  @override
+  String get tailscaleSignOutConfirmMessage => 'Odpojí toto zařízení od vašeho tailnetu a odstraní uložené klíče Tailscale.';
+
+  @override
+  String get tailscaleStatusConnected => 'Připojeno';
+
+  @override
+  String get tailscaleStatusConnecting => 'Připojování...';
+
+  @override
+  String get tailscaleStatusDisabled => 'Vypnuto';
+
+  @override
+  String get tailscaleStatusError => 'Chyba připojení';
+
+  @override
+  String get tailscaleStatusNeedsLogin => 'Vyžadováno přihlášení';
+
+  @override
+  String get tailscaleStatusUnavailable => 'V tomto sestavení nedostupné';
+
+  @override
+  String get tailscaleTailnetLabel => 'Tailnet';
+
+  @override
+  String get tailscaleTitle => 'Tailscale';
+
+  @override
+  String get tailscaleUnavailableDescription => 'Vestavěná knihovna Tailscale není součástí tohoto sestavení.';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -992,6 +1410,120 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get enterSystemPrompt => 'System-Prompt eingeben';
+
+  @override
+  String get copiedToClipboard => 'In die Zwischenablage kopiert';
+
+  @override
+  String get errorMessage => 'Etwas ist schief gelaufen. Bitte versuche es erneut.';
+
+  @override
+  String get retry => 'Erneut versuchen';
+
+  @override
+  String get tailscaleAddressCopied => 'Adresse kopiert';
+
+  @override
+  String get tailscaleAuthKeyHint => 'tskey-auth-...';
+
+  @override
+  String get tailscaleAuthKeyLabel => 'Auth-Schlüssel (optional)';
+
+  @override
+  String get tailscaleAuthKeySaved => 'Auth-Schlüssel im sicheren Speicher hinterlegt';
+
+  @override
+  String get tailscaleAuthSectionTitle => 'Knoten & Authentifizierung';
+
+  @override
+  String get tailscaleClearAuthKey => 'Auth-Schlüssel löschen';
+
+  @override
+  String get tailscaleControlUrlHelper => 'Für Tailscale leer lassen oder die URL deines Headscale-Servers eingeben.';
+
+  @override
+  String get tailscaleControlUrlHint => 'https://controlplane.tailscale.com';
+
+  @override
+  String get tailscaleControlUrlLabel => 'Steuerungsserver-URL (optional)';
+
+  @override
+  String get tailscaleCopySignInUrl => 'Anmeldelink kopieren';
+
+  @override
+  String get tailscaleDeviceOffline => 'Offline';
+
+  @override
+  String get tailscaleDeviceOnline => 'Online';
+
+  @override
+  String get tailscaleDevicesEmpty => 'Noch keine weiteren Geräte in deinem Tailnet gefunden.';
+
+  @override
+  String get tailscaleDevicesSectionTitle => 'Tailnet-Geräte';
+
+  @override
+  String get tailscaleEnableDescription => 'Verbindet direkt in Conduit ohne die System-Tailscale-VPN-App.';
+
+  @override
+  String get tailscaleEnableLabel => 'Integriertes Tailscale';
+
+  @override
+  String get tailscaleHostnameHint => 'conduit';
+
+  @override
+  String get tailscaleHostnameLabel => 'Gerätename';
+
+  @override
+  String get tailscaleIpLabel => 'Tailscale-IP';
+
+  @override
+  String get tailscalePrivacyNote => 'Wenn aktiviert, verbindet sich Conduit mit der Tailscale-Steuerungsebene und DERP-Relays (oder Ihrem eigenen Headscale-Server). Tailscale-Telemetrieprotokollierung ist deaktiviert und Knotenschlüssel bleiben im sicheren Speicher Ihres Geräts.';
+
+  @override
+  String get tailscaleRoutingDescription => 'Leitet *.ts.net, 100.64.0.0/10 und Tailnet-Geräte automatisch über Tailscale.';
+
+  @override
+  String get tailscaleSaveSettings => 'Einstellungen speichern';
+
+  @override
+  String get tailscaleSettingsSaved => 'Tailscale-Einstellungen gespeichert';
+
+  @override
+  String get tailscaleSignInButton => 'Bei Tailscale anmelden';
+
+  @override
+  String get tailscaleSignOutButton => 'Abmelden & Knoten zurücksetzen';
+
+  @override
+  String get tailscaleSignOutConfirmMessage => 'Dadurch wird dieses Gerät von deinem Tailnet getrennt und die gespeicherten Tailscale-Schlüssel werden entfernt.';
+
+  @override
+  String get tailscaleStatusConnected => 'Verbunden';
+
+  @override
+  String get tailscaleStatusConnecting => 'Verbinden...';
+
+  @override
+  String get tailscaleStatusDisabled => 'Aus';
+
+  @override
+  String get tailscaleStatusError => 'Verbindungsfehler';
+
+  @override
+  String get tailscaleStatusNeedsLogin => 'Anmeldung erforderlich';
+
+  @override
+  String get tailscaleStatusUnavailable => 'In diesem Build nicht verfügbar';
+
+  @override
+  String get tailscaleTailnetLabel => 'Tailnet';
+
+  @override
+  String get tailscaleTitle => 'Tailscale';
+
+  @override
+  String get tailscaleUnavailableDescription => 'Die eingebettete Tailscale-Bibliothek ist in diesem Build nicht enthalten.';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -1200,6 +1732,120 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get enterSystemPrompt => 'Introduce el prompt del sistema';
+
+  @override
+  String get copiedToClipboard => 'Copiado al portapapeles';
+
+  @override
+  String get errorMessage => 'Algo salió mal. Por favor, inténtalo de nuevo.';
+
+  @override
+  String get retry => 'Reintentar';
+
+  @override
+  String get tailscaleAddressCopied => 'Dirección copiada';
+
+  @override
+  String get tailscaleAuthKeyHint => 'tskey-auth-...';
+
+  @override
+  String get tailscaleAuthKeyLabel => 'Clave de autenticación (opcional)';
+
+  @override
+  String get tailscaleAuthKeySaved => 'Clave de autenticación guardada en almacenamiento seguro';
+
+  @override
+  String get tailscaleAuthSectionTitle => 'Nodo y autenticación';
+
+  @override
+  String get tailscaleClearAuthKey => 'Borrar clave de autenticación';
+
+  @override
+  String get tailscaleControlUrlHelper => 'Déjalo vacío para Tailscale o introduce la URL de tu servidor Headscale.';
+
+  @override
+  String get tailscaleControlUrlHint => 'https://controlplane.tailscale.com';
+
+  @override
+  String get tailscaleControlUrlLabel => 'URL del servidor de control (opcional)';
+
+  @override
+  String get tailscaleCopySignInUrl => 'Copiar enlace de inicio de sesión';
+
+  @override
+  String get tailscaleDeviceOffline => 'Desconectado';
+
+  @override
+  String get tailscaleDeviceOnline => 'En línea';
+
+  @override
+  String get tailscaleDevicesEmpty => 'Todavía no se encontraron otros dispositivos en tu tailnet.';
+
+  @override
+  String get tailscaleDevicesSectionTitle => 'Dispositivos del tailnet';
+
+  @override
+  String get tailscaleEnableDescription => 'Conéctate desde Conduit sin instalar la app VPN de Tailscale del sistema.';
+
+  @override
+  String get tailscaleEnableLabel => 'Tailscale integrado';
+
+  @override
+  String get tailscaleHostnameHint => 'conduit';
+
+  @override
+  String get tailscaleHostnameLabel => 'Nombre del dispositivo';
+
+  @override
+  String get tailscaleIpLabel => 'IP de Tailscale';
+
+  @override
+  String get tailscalePrivacyNote => 'Al activarlo, Conduit se conecta al plano de control y a los repetidores DERP de Tailscale (o a tu servidor Headscale personalizado). El registro de telemetría de Tailscale está desactivado y las claves del nodo permanecen en el almacenamiento seguro de tu dispositivo.';
+
+  @override
+  String get tailscaleRoutingDescription => 'Enruta automáticamente *.ts.net, 100.64.0.0/10 y dispositivos del tailnet por Tailscale.';
+
+  @override
+  String get tailscaleSaveSettings => 'Guardar ajustes';
+
+  @override
+  String get tailscaleSettingsSaved => 'Ajustes de Tailscale guardados';
+
+  @override
+  String get tailscaleSignInButton => 'Iniciar sesión en Tailscale';
+
+  @override
+  String get tailscaleSignOutButton => 'Cerrar sesión y restablecer nodo';
+
+  @override
+  String get tailscaleSignOutConfirmMessage => 'Esto desconectará este dispositivo de tu tailnet y eliminará sus claves guardadas de Tailscale.';
+
+  @override
+  String get tailscaleStatusConnected => 'Conectado';
+
+  @override
+  String get tailscaleStatusConnecting => 'Conectando...';
+
+  @override
+  String get tailscaleStatusDisabled => 'Desactivado';
+
+  @override
+  String get tailscaleStatusError => 'Error de conexión';
+
+  @override
+  String get tailscaleStatusNeedsLogin => 'Inicio de sesión requerido';
+
+  @override
+  String get tailscaleStatusUnavailable => 'No disponible en esta compilación';
+
+  @override
+  String get tailscaleTailnetLabel => 'Tailnet';
+
+  @override
+  String get tailscaleTitle => 'Tailscale';
+
+  @override
+  String get tailscaleUnavailableDescription => 'La biblioteca integrada de Tailscale no está incluida en esta compilación.';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -1408,6 +2054,120 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get enterSystemPrompt => 'Saisir le prompt système';
+
+  @override
+  String get copiedToClipboard => 'Copié dans le presse-papiers';
+
+  @override
+  String get errorMessage => 'Une erreur s\'est produite. Veuillez réessayer.';
+
+  @override
+  String get retry => 'Réessayer';
+
+  @override
+  String get tailscaleAddressCopied => 'Adresse copiée';
+
+  @override
+  String get tailscaleAuthKeyHint => 'tskey-auth-...';
+
+  @override
+  String get tailscaleAuthKeyLabel => 'Clé d\'authentification (facultatif)';
+
+  @override
+  String get tailscaleAuthKeySaved => 'Clé d\'authentification enregistrée dans le stockage sécurisé';
+
+  @override
+  String get tailscaleAuthSectionTitle => 'Nœud et authentification';
+
+  @override
+  String get tailscaleClearAuthKey => 'Effacer la clé d\'authentification';
+
+  @override
+  String get tailscaleControlUrlHelper => 'Laissez vide pour Tailscale ou saisissez l\'URL de votre serveur Headscale.';
+
+  @override
+  String get tailscaleControlUrlHint => 'https://controlplane.tailscale.com';
+
+  @override
+  String get tailscaleControlUrlLabel => 'URL du serveur de contrôle (facultatif)';
+
+  @override
+  String get tailscaleCopySignInUrl => 'Copier le lien de connexion';
+
+  @override
+  String get tailscaleDeviceOffline => 'Hors ligne';
+
+  @override
+  String get tailscaleDeviceOnline => 'En ligne';
+
+  @override
+  String get tailscaleDevicesEmpty => 'Aucun autre appareil détecté sur votre tailnet pour le moment.';
+
+  @override
+  String get tailscaleDevicesSectionTitle => 'Appareils du tailnet';
+
+  @override
+  String get tailscaleEnableDescription => 'Connexion directe dans Conduit sans l\'application VPN Tailscale du système.';
+
+  @override
+  String get tailscaleEnableLabel => 'Tailscale intégré';
+
+  @override
+  String get tailscaleHostnameHint => 'conduit';
+
+  @override
+  String get tailscaleHostnameLabel => 'Nom de l\'appareil';
+
+  @override
+  String get tailscaleIpLabel => 'IP Tailscale';
+
+  @override
+  String get tailscalePrivacyNote => 'Lorsqu\'il est activé, Conduit se connecte au plan de contrôle et aux relais DERP de Tailscale (ou à votre serveur Headscale personnalisé). La journalisation télémétrique Tailscale est désactivée et les clés du nœud restent dans le stockage sécurisé de votre appareil.';
+
+  @override
+  String get tailscaleRoutingDescription => 'Route automatiquement *.ts.net, 100.64.0.0/10 et les appareils du tailnet via Tailscale.';
+
+  @override
+  String get tailscaleSaveSettings => 'Enregistrer les paramètres';
+
+  @override
+  String get tailscaleSettingsSaved => 'Paramètres Tailscale enregistrés';
+
+  @override
+  String get tailscaleSignInButton => 'Se connecter à Tailscale';
+
+  @override
+  String get tailscaleSignOutButton => 'Se déconnecter et réinitialiser le nœud';
+
+  @override
+  String get tailscaleSignOutConfirmMessage => 'Cela déconnecte cet appareil de votre tailnet et supprime ses clés Tailscale enregistrées.';
+
+  @override
+  String get tailscaleStatusConnected => 'Connecté';
+
+  @override
+  String get tailscaleStatusConnecting => 'Connexion...';
+
+  @override
+  String get tailscaleStatusDisabled => 'Désactivé';
+
+  @override
+  String get tailscaleStatusError => 'Erreur de connexion';
+
+  @override
+  String get tailscaleStatusNeedsLogin => 'Connexion requise';
+
+  @override
+  String get tailscaleStatusUnavailable => 'Indisponible dans cette version';
+
+  @override
+  String get tailscaleTailnetLabel => 'Tailnet';
+
+  @override
+  String get tailscaleTitle => 'Tailscale';
+
+  @override
+  String get tailscaleUnavailableDescription => 'La bibliothèque Tailscale intégrée n\'est pas incluse dans cette version.';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -1616,6 +2376,120 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get enterSystemPrompt => 'Inserisci prompt di sistema';
+
+  @override
+  String get copiedToClipboard => 'Copiato negli appunti';
+
+  @override
+  String get errorMessage => 'Qualcosa è andato storto. Riprova.';
+
+  @override
+  String get retry => 'Riprova';
+
+  @override
+  String get tailscaleAddressCopied => 'Indirizzo copiato';
+
+  @override
+  String get tailscaleAuthKeyHint => 'tskey-auth-...';
+
+  @override
+  String get tailscaleAuthKeyLabel => 'Chiave di autenticazione (opzionale)';
+
+  @override
+  String get tailscaleAuthKeySaved => 'Chiave di autenticazione salvata nell\'archivio sicuro';
+
+  @override
+  String get tailscaleAuthSectionTitle => 'Nodo e autenticazione';
+
+  @override
+  String get tailscaleClearAuthKey => 'Cancella chiave di autenticazione';
+
+  @override
+  String get tailscaleControlUrlHelper => 'Lascia vuoto per Tailscale o inserisci l\'URL del tuo server Headscale.';
+
+  @override
+  String get tailscaleControlUrlHint => 'https://controlplane.tailscale.com';
+
+  @override
+  String get tailscaleControlUrlLabel => 'URL server di controllo (opzionale)';
+
+  @override
+  String get tailscaleCopySignInUrl => 'Copia link di accesso';
+
+  @override
+  String get tailscaleDeviceOffline => 'Offline';
+
+  @override
+  String get tailscaleDeviceOnline => 'Online';
+
+  @override
+  String get tailscaleDevicesEmpty => 'Nessun altro dispositivo trovato sulla tua tailnet.';
+
+  @override
+  String get tailscaleDevicesSectionTitle => 'Dispositivi tailnet';
+
+  @override
+  String get tailscaleEnableDescription => 'Connettiti dentro Conduit senza l\'app VPN Tailscale di sistema.';
+
+  @override
+  String get tailscaleEnableLabel => 'Tailscale integrato';
+
+  @override
+  String get tailscaleHostnameHint => 'conduit';
+
+  @override
+  String get tailscaleHostnameLabel => 'Nome dispositivo';
+
+  @override
+  String get tailscaleIpLabel => 'IP Tailscale';
+
+  @override
+  String get tailscalePrivacyNote => 'Se attivato, Conduit si connette al piano di controllo e ai relay DERP di Tailscale (o al tuo server Headscale personalizzato). La registrazione della telemetria di Tailscale è disabilitata e le chiavi del nodo restano nell\'archiviazione sicura del dispositivo.';
+
+  @override
+  String get tailscaleRoutingDescription => 'Instrada automaticamente *.ts.net, 100.64.0.0/10 e i dispositivi tailnet tramite Tailscale.';
+
+  @override
+  String get tailscaleSaveSettings => 'Salva impostazioni';
+
+  @override
+  String get tailscaleSettingsSaved => 'Impostazioni Tailscale salvate';
+
+  @override
+  String get tailscaleSignInButton => 'Accedi a Tailscale';
+
+  @override
+  String get tailscaleSignOutButton => 'Esci e reimposta nodo';
+
+  @override
+  String get tailscaleSignOutConfirmMessage => 'Disconnette questo dispositivo dalla tua tailnet e rimuove le chiavi Tailscale salvate.';
+
+  @override
+  String get tailscaleStatusConnected => 'Connesso';
+
+  @override
+  String get tailscaleStatusConnecting => 'Connessione...';
+
+  @override
+  String get tailscaleStatusDisabled => 'Disattivato';
+
+  @override
+  String get tailscaleStatusError => 'Errore di connessione';
+
+  @override
+  String get tailscaleStatusNeedsLogin => 'Accesso richiesto';
+
+  @override
+  String get tailscaleStatusUnavailable => 'Non disponibile in questa build';
+
+  @override
+  String get tailscaleTailnetLabel => 'Tailnet';
+
+  @override
+  String get tailscaleTitle => 'Tailscale';
+
+  @override
+  String get tailscaleUnavailableDescription => 'La libreria Tailscale integrata non è inclusa in questa build.';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -1824,6 +2698,120 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get enterSystemPrompt => 'システムプロンプトを入力';
+
+  @override
+  String get copiedToClipboard => 'クリップボードにコピーしました';
+
+  @override
+  String get errorMessage => '問題が発生しました。もう一度お試しください。';
+
+  @override
+  String get retry => '再試行';
+
+  @override
+  String get tailscaleAddressCopied => 'アドレスをコピーしました';
+
+  @override
+  String get tailscaleAuthKeyHint => 'tskey-auth-...';
+
+  @override
+  String get tailscaleAuthKeyLabel => '認証キー（任意）';
+
+  @override
+  String get tailscaleAuthKeySaved => '認証キーはセキュアストレージに保存されています';
+
+  @override
+  String get tailscaleAuthSectionTitle => 'ノードと認証';
+
+  @override
+  String get tailscaleClearAuthKey => '認証キーを消去';
+
+  @override
+  String get tailscaleControlUrlHelper => 'Tailscale の場合は空のまま、Headscale を使用する場合は URL を入力してください。';
+
+  @override
+  String get tailscaleControlUrlHint => 'https://controlplane.tailscale.com';
+
+  @override
+  String get tailscaleControlUrlLabel => 'コントロールサーバー URL（任意）';
+
+  @override
+  String get tailscaleCopySignInUrl => 'サインインリンクをコピー';
+
+  @override
+  String get tailscaleDeviceOffline => 'オフライン';
+
+  @override
+  String get tailscaleDeviceOnline => 'オンライン';
+
+  @override
+  String get tailscaleDevicesEmpty => 'Tailnet 上に他のデバイスがまだ見つかりません。';
+
+  @override
+  String get tailscaleDevicesSectionTitle => 'Tailnet デバイス';
+
+  @override
+  String get tailscaleEnableDescription => 'システムの Tailscale VPN アプリを使わずに Conduit 内で接続します。';
+
+  @override
+  String get tailscaleEnableLabel => '内蔵 Tailscale';
+
+  @override
+  String get tailscaleHostnameHint => 'conduit';
+
+  @override
+  String get tailscaleHostnameLabel => 'デバイス名';
+
+  @override
+  String get tailscaleIpLabel => 'Tailscale IP';
+
+  @override
+  String get tailscalePrivacyNote => '有効にすると、Conduit は Tailscale のコントロールプレーンと DERP リレー（またはカスタム Headscale サーバー）に接続します。Tailscale のテレメトリログ送信は無効化されており、ノードキーはデバイスの安全なストレージに保存されます。';
+
+  @override
+  String get tailscaleRoutingDescription => '*.ts.net、100.64.0.0/10、および Tailnet デバイスを自動的に Tailscale 経由にします。';
+
+  @override
+  String get tailscaleSaveSettings => '設定を保存';
+
+  @override
+  String get tailscaleSettingsSaved => 'Tailscale 設定を保存しました';
+
+  @override
+  String get tailscaleSignInButton => 'Tailscale にサインイン';
+
+  @override
+  String get tailscaleSignOutButton => 'サインアウトしてノードをリセット';
+
+  @override
+  String get tailscaleSignOutConfirmMessage => 'このデバイスを Tailnet から切断し、保存されている Tailscale キーを削除します。';
+
+  @override
+  String get tailscaleStatusConnected => '接続済み';
+
+  @override
+  String get tailscaleStatusConnecting => '接続中...';
+
+  @override
+  String get tailscaleStatusDisabled => 'オフ';
+
+  @override
+  String get tailscaleStatusError => '接続エラー';
+
+  @override
+  String get tailscaleStatusNeedsLogin => 'サインインが必要';
+
+  @override
+  String get tailscaleStatusUnavailable => 'このビルドでは利用できません';
+
+  @override
+  String get tailscaleTailnetLabel => 'Tailnet';
+
+  @override
+  String get tailscaleTitle => 'Tailscale';
+
+  @override
+  String get tailscaleUnavailableDescription => '内蔵 Tailscale ライブラリはこのビルドに含まれていません。';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -2032,6 +3020,120 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get enterSystemPrompt => '시스템 프롬프트 입력';
+
+  @override
+  String get copiedToClipboard => '클립보드에 복사됨';
+
+  @override
+  String get errorMessage => '문제가 발생했습니다. 다시 시도해주세요.';
+
+  @override
+  String get retry => '다시 시도';
+
+  @override
+  String get tailscaleAddressCopied => '주소가 복사되었습니다';
+
+  @override
+  String get tailscaleAuthKeyHint => 'tskey-auth-...';
+
+  @override
+  String get tailscaleAuthKeyLabel => '인증 키 (선택 사항)';
+
+  @override
+  String get tailscaleAuthKeySaved => '인증 키가 보안 저장소에 저장됨';
+
+  @override
+  String get tailscaleAuthSectionTitle => '노드 및 인증';
+
+  @override
+  String get tailscaleClearAuthKey => '인증 키 지우기';
+
+  @override
+  String get tailscaleControlUrlHelper => 'Tailscale을 사용하려면 비워 두거나, Headscale 서버 URL을 입력하세요.';
+
+  @override
+  String get tailscaleControlUrlHint => 'https://controlplane.tailscale.com';
+
+  @override
+  String get tailscaleControlUrlLabel => '제어 서버 URL (선택 사항)';
+
+  @override
+  String get tailscaleCopySignInUrl => '로그인 링크 복사';
+
+  @override
+  String get tailscaleDeviceOffline => '오프라인';
+
+  @override
+  String get tailscaleDeviceOnline => '온라인';
+
+  @override
+  String get tailscaleDevicesEmpty => 'Tailnet에서 다른 기기를 아직 찾지 못했습니다.';
+
+  @override
+  String get tailscaleDevicesSectionTitle => 'Tailnet 기기';
+
+  @override
+  String get tailscaleEnableDescription => '시스템 Tailscale VPN 앱 없이 Conduit 내부에서 연결합니다.';
+
+  @override
+  String get tailscaleEnableLabel => '내장 Tailscale';
+
+  @override
+  String get tailscaleHostnameHint => 'conduit';
+
+  @override
+  String get tailscaleHostnameLabel => '기기 이름';
+
+  @override
+  String get tailscaleIpLabel => 'Tailscale IP';
+
+  @override
+  String get tailscalePrivacyNote => '활성화하면 Conduit가 Tailscale 제어 평면 및 DERP 릴레이(또는 사용자 지정 Headscale 서버)에 연결합니다. Tailscale 원격 측정 로깅은 비활성화되어 있으며 노드 키는 기기의 보안 저장소에 보관됩니다.';
+
+  @override
+  String get tailscaleRoutingDescription => '*.ts.net, 100.64.0.0/10 및 Tailnet 기기를 자동으로 Tailscale로 라우팅합니다.';
+
+  @override
+  String get tailscaleSaveSettings => '설정 저장';
+
+  @override
+  String get tailscaleSettingsSaved => 'Tailscale 설정이 저장되었습니다';
+
+  @override
+  String get tailscaleSignInButton => 'Tailscale 로그인';
+
+  @override
+  String get tailscaleSignOutButton => '로그아웃 및 노드 재설정';
+
+  @override
+  String get tailscaleSignOutConfirmMessage => '이 기기를 Tailnet에서 연결 해제하고 저장된 Tailscale 키를 삭제합니다.';
+
+  @override
+  String get tailscaleStatusConnected => '연결됨';
+
+  @override
+  String get tailscaleStatusConnecting => '연결 중...';
+
+  @override
+  String get tailscaleStatusDisabled => '꺼짐';
+
+  @override
+  String get tailscaleStatusError => '연결 오류';
+
+  @override
+  String get tailscaleStatusNeedsLogin => '로그인 필요';
+
+  @override
+  String get tailscaleStatusUnavailable => '이 빌드에서 사용할 수 없음';
+
+  @override
+  String get tailscaleTailnetLabel => 'Tailnet';
+
+  @override
+  String get tailscaleTitle => 'Tailscale';
+
+  @override
+  String get tailscaleUnavailableDescription => '내장 Tailscale 라이브러리가 이 빌드에 포함되어 있지 않습니다.';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -2240,6 +3342,120 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get enterSystemPrompt => 'Voer systeemprompt in';
+
+  @override
+  String get copiedToClipboard => 'Gekopieerd naar klembord';
+
+  @override
+  String get errorMessage => 'Er is iets misgegaan. Probeer het opnieuw.';
+
+  @override
+  String get retry => 'Opnieuw proberen';
+
+  @override
+  String get tailscaleAddressCopied => 'Adres gekopieerd';
+
+  @override
+  String get tailscaleAuthKeyHint => 'tskey-auth-...';
+
+  @override
+  String get tailscaleAuthKeyLabel => 'Auth-sleutel (optioneel)';
+
+  @override
+  String get tailscaleAuthKeySaved => 'Auth-sleutel veilig opgeslagen';
+
+  @override
+  String get tailscaleAuthSectionTitle => 'Node & authenticatie';
+
+  @override
+  String get tailscaleClearAuthKey => 'Auth-sleutel wissen';
+
+  @override
+  String get tailscaleControlUrlHelper => 'Laat leeg voor Tailscale of voer je Headscale-server-URL in.';
+
+  @override
+  String get tailscaleControlUrlHint => 'https://controlplane.tailscale.com';
+
+  @override
+  String get tailscaleControlUrlLabel => 'Control-server-URL (optioneel)';
+
+  @override
+  String get tailscaleCopySignInUrl => 'Inloglink kopiëren';
+
+  @override
+  String get tailscaleDeviceOffline => 'Offline';
+
+  @override
+  String get tailscaleDeviceOnline => 'Online';
+
+  @override
+  String get tailscaleDevicesEmpty => 'Nog geen andere apparaten gevonden op je tailnet.';
+
+  @override
+  String get tailscaleDevicesSectionTitle => 'Tailnet-apparaten';
+
+  @override
+  String get tailscaleEnableDescription => 'Verbind binnen Conduit zonder de systeem-Tailscale-VPN-app.';
+
+  @override
+  String get tailscaleEnableLabel => 'Ingebouwde Tailscale';
+
+  @override
+  String get tailscaleHostnameHint => 'conduit';
+
+  @override
+  String get tailscaleHostnameLabel => 'Apparaatnaam';
+
+  @override
+  String get tailscaleIpLabel => 'Tailscale-IP';
+
+  @override
+  String get tailscalePrivacyNote => 'Wanneer ingeschakeld maakt Conduit verbinding met het Tailscale-besturingsvlak en DERP-relays (of je eigen Headscale-server). Tailscale-telemetrielogging is uitgeschakeld en knooppuntsleutels blijven in de beveiligde opslag van je apparaat.';
+
+  @override
+  String get tailscaleRoutingDescription => 'Leidt *.ts.net, 100.64.0.0/10 en tailnet-apparaten automatisch via Tailscale.';
+
+  @override
+  String get tailscaleSaveSettings => 'Instellingen opslaan';
+
+  @override
+  String get tailscaleSettingsSaved => 'Tailscale-instellingen opgeslagen';
+
+  @override
+  String get tailscaleSignInButton => 'Inloggen bij Tailscale';
+
+  @override
+  String get tailscaleSignOutButton => 'Uitloggen en node resetten';
+
+  @override
+  String get tailscaleSignOutConfirmMessage => 'Hiermee wordt dit apparaat losgekoppeld van je tailnet en worden opgeslagen Tailscale-sleutels verwijderd.';
+
+  @override
+  String get tailscaleStatusConnected => 'Verbonden';
+
+  @override
+  String get tailscaleStatusConnecting => 'Verbinden...';
+
+  @override
+  String get tailscaleStatusDisabled => 'Uit';
+
+  @override
+  String get tailscaleStatusError => 'Verbindingsfout';
+
+  @override
+  String get tailscaleStatusNeedsLogin => 'Inloggen vereist';
+
+  @override
+  String get tailscaleStatusUnavailable => 'Niet beschikbaar in deze build';
+
+  @override
+  String get tailscaleTailnetLabel => 'Tailnet';
+
+  @override
+  String get tailscaleTitle => 'Tailscale';
+
+  @override
+  String get tailscaleUnavailableDescription => 'De ingebouwde Tailscale-bibliotheek zit niet in deze build.';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -2448,6 +3664,120 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get enterSystemPrompt => 'Wpisz prompt systemowy';
+
+  @override
+  String get copiedToClipboard => 'Skopiowano do schowka';
+
+  @override
+  String get errorMessage => 'Coś poszło nie tak. Spróbuj ponownie.';
+
+  @override
+  String get retry => 'Ponów';
+
+  @override
+  String get tailscaleAddressCopied => 'Skopiowano adres';
+
+  @override
+  String get tailscaleAuthKeyHint => 'tskey-auth-...';
+
+  @override
+  String get tailscaleAuthKeyLabel => 'Klucz uwierzytelniania (opcjonalny)';
+
+  @override
+  String get tailscaleAuthKeySaved => 'Klucz uwierzytelniania zapisany w bezpiecznej pamięci';
+
+  @override
+  String get tailscaleAuthSectionTitle => 'Węzeł i uwierzytelnianie';
+
+  @override
+  String get tailscaleClearAuthKey => 'Wyczyść klucz uwierzytelniania';
+
+  @override
+  String get tailscaleControlUrlHelper => 'Pozostaw puste dla Tailscale lub wpisz URL serwera Headscale.';
+
+  @override
+  String get tailscaleControlUrlHint => 'https://controlplane.tailscale.com';
+
+  @override
+  String get tailscaleControlUrlLabel => 'URL serwera sterującego (opcjonalny)';
+
+  @override
+  String get tailscaleCopySignInUrl => 'Kopiuj link logowania';
+
+  @override
+  String get tailscaleDeviceOffline => 'Offline';
+
+  @override
+  String get tailscaleDeviceOnline => 'Online';
+
+  @override
+  String get tailscaleDevicesEmpty => 'Nie znaleziono jeszcze innych urządzeń w Twoim tailnecie.';
+
+  @override
+  String get tailscaleDevicesSectionTitle => 'Urządzenia tailnetu';
+
+  @override
+  String get tailscaleEnableDescription => 'Łącz się wewnątrz Conduit bez systemowej aplikacji Tailscale VPN.';
+
+  @override
+  String get tailscaleEnableLabel => 'Wbudowany Tailscale';
+
+  @override
+  String get tailscaleHostnameHint => 'conduit';
+
+  @override
+  String get tailscaleHostnameLabel => 'Nazwa urządzenia';
+
+  @override
+  String get tailscaleIpLabel => 'IP Tailscale';
+
+  @override
+  String get tailscalePrivacyNote => 'Po włączeniu Conduit łączy się z płaszczyzną sterowania i przekaźnikami DERP Tailscale (lub własnym serwerem Headscale). Logowanie telemetryczne Tailscale jest wyłączone, a klucze węzła pozostają w bezpiecznej pamięci urządzenia.';
+
+  @override
+  String get tailscaleRoutingDescription => 'Automatycznie kieruje *.ts.net, 100.64.0.0/10 i urządzenia tailnetu przez Tailscale.';
+
+  @override
+  String get tailscaleSaveSettings => 'Zapisz ustawienia';
+
+  @override
+  String get tailscaleSettingsSaved => 'Zapisano ustawienia Tailscale';
+
+  @override
+  String get tailscaleSignInButton => 'Zaloguj się do Tailscale';
+
+  @override
+  String get tailscaleSignOutButton => 'Wyloguj i zresetuj węzeł';
+
+  @override
+  String get tailscaleSignOutConfirmMessage => 'Odłączy to urządzenie od Twojego tailnetu i usunie zapisane klucze Tailscale.';
+
+  @override
+  String get tailscaleStatusConnected => 'Połączono';
+
+  @override
+  String get tailscaleStatusConnecting => 'Łączenie...';
+
+  @override
+  String get tailscaleStatusDisabled => 'Wyłączony';
+
+  @override
+  String get tailscaleStatusError => 'Błąd połączenia';
+
+  @override
+  String get tailscaleStatusNeedsLogin => 'Wymagane logowanie';
+
+  @override
+  String get tailscaleStatusUnavailable => 'Niedostępne w tej kompilacji';
+
+  @override
+  String get tailscaleTailnetLabel => 'Tailnet';
+
+  @override
+  String get tailscaleTitle => 'Tailscale';
+
+  @override
+  String get tailscaleUnavailableDescription => 'Wbudowana biblioteka Tailscale nie jest dołączona do tej kompilacji.';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -2656,6 +3986,120 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get enterSystemPrompt => 'Введите системный промпт';
+
+  @override
+  String get copiedToClipboard => 'Скопировано в буфер обмена';
+
+  @override
+  String get errorMessage => 'Что-то пошло не так. Пожалуйста, попробуйте еще раз.';
+
+  @override
+  String get retry => 'Повторить';
+
+  @override
+  String get tailscaleAddressCopied => 'Адрес скопирован';
+
+  @override
+  String get tailscaleAuthKeyHint => 'tskey-auth-...';
+
+  @override
+  String get tailscaleAuthKeyLabel => 'Ключ авторизации (необязательно)';
+
+  @override
+  String get tailscaleAuthKeySaved => 'Ключ авторизации сохранён в защищённом хранилище';
+
+  @override
+  String get tailscaleAuthSectionTitle => 'Узел и аутентификация';
+
+  @override
+  String get tailscaleClearAuthKey => 'Очистить ключ авторизации';
+
+  @override
+  String get tailscaleControlUrlHelper => 'Оставьте пустым для Tailscale или укажите URL вашего сервера Headscale.';
+
+  @override
+  String get tailscaleControlUrlHint => 'https://controlplane.tailscale.com';
+
+  @override
+  String get tailscaleControlUrlLabel => 'URL сервера управления (необязательно)';
+
+  @override
+  String get tailscaleCopySignInUrl => 'Копировать ссылку для входа';
+
+  @override
+  String get tailscaleDeviceOffline => 'Не в сети';
+
+  @override
+  String get tailscaleDeviceOnline => 'В сети';
+
+  @override
+  String get tailscaleDevicesEmpty => 'Другие устройства в вашем tailnet пока не найдены.';
+
+  @override
+  String get tailscaleDevicesSectionTitle => 'Устройства в tailnet';
+
+  @override
+  String get tailscaleEnableDescription => 'Подключение внутри Conduit без системного VPN-приложения Tailscale.';
+
+  @override
+  String get tailscaleEnableLabel => 'Встроенный Tailscale';
+
+  @override
+  String get tailscaleHostnameHint => 'conduit';
+
+  @override
+  String get tailscaleHostnameLabel => 'Имя устройства';
+
+  @override
+  String get tailscaleIpLabel => 'Tailscale IP';
+
+  @override
+  String get tailscalePrivacyNote => 'При включении Conduit подключается к серверу управления и ретрансляторам DERP Tailscale (или к вашему серверу Headscale). Отправка телеметрии Tailscale отключена, а ключи узла хранятся в защищённом хранилище устройства.';
+
+  @override
+  String get tailscaleRoutingDescription => 'Автоматически направляет *.ts.net, 100.64.0.0/10 и устройства tailnet через Tailscale.';
+
+  @override
+  String get tailscaleSaveSettings => 'Сохранить настройки';
+
+  @override
+  String get tailscaleSettingsSaved => 'Настройки Tailscale сохранены';
+
+  @override
+  String get tailscaleSignInButton => 'Войти в Tailscale';
+
+  @override
+  String get tailscaleSignOutButton => 'Выйти и сбросить узел';
+
+  @override
+  String get tailscaleSignOutConfirmMessage => 'Устройство будет отключено от вашего tailnet, а сохранённые ключи Tailscale будут удалены.';
+
+  @override
+  String get tailscaleStatusConnected => 'Подключено';
+
+  @override
+  String get tailscaleStatusConnecting => 'Подключение...';
+
+  @override
+  String get tailscaleStatusDisabled => 'Выкл.';
+
+  @override
+  String get tailscaleStatusError => 'Ошибка подключения';
+
+  @override
+  String get tailscaleStatusNeedsLogin => 'Требуется вход';
+
+  @override
+  String get tailscaleStatusUnavailable => 'Недоступно в этой сборке';
+
+  @override
+  String get tailscaleTailnetLabel => 'Tailnet';
+
+  @override
+  String get tailscaleTitle => 'Tailscale';
+
+  @override
+  String get tailscaleUnavailableDescription => 'Встроенная библиотека Tailscale не включена в эту сборку.';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -2864,6 +4308,120 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get enterSystemPrompt => 'Zadajte systémový prompt';
+
+  @override
+  String get copiedToClipboard => 'Skopírované do schránky';
+
+  @override
+  String get errorMessage => 'Niečo sa pokazilo. Skúste to, prosím, znova.';
+
+  @override
+  String get retry => 'Skúsiť znova';
+
+  @override
+  String get tailscaleAddressCopied => 'Adresa skopírovaná';
+
+  @override
+  String get tailscaleAuthKeyHint => 'tskey-auth-...';
+
+  @override
+  String get tailscaleAuthKeyLabel => 'Overovací kľúč (voliteľný)';
+
+  @override
+  String get tailscaleAuthKeySaved => 'Overovací kľúč uložený v zabezpečenom úložisku';
+
+  @override
+  String get tailscaleAuthSectionTitle => 'Uzol a overenie';
+
+  @override
+  String get tailscaleClearAuthKey => 'Vymazať overovací kľúč';
+
+  @override
+  String get tailscaleControlUrlHelper => 'Nechajte prázdne pre Tailscale alebo zadajte URL servera Headscale.';
+
+  @override
+  String get tailscaleControlUrlHint => 'https://controlplane.tailscale.com';
+
+  @override
+  String get tailscaleControlUrlLabel => 'URL riadiaceho servera (voliteľné)';
+
+  @override
+  String get tailscaleCopySignInUrl => 'Kopírovať prihlasovací odkaz';
+
+  @override
+  String get tailscaleDeviceOffline => 'Offline';
+
+  @override
+  String get tailscaleDeviceOnline => 'Online';
+
+  @override
+  String get tailscaleDevicesEmpty => 'V tailnete zatiaľ neboli nájdené žiadne ďalšie zariadenia.';
+
+  @override
+  String get tailscaleDevicesSectionTitle => 'Zariadenia v tailnete';
+
+  @override
+  String get tailscaleEnableDescription => 'Pripojenie priamo v Conduite bez systémovej aplikácie Tailscale VPN.';
+
+  @override
+  String get tailscaleEnableLabel => 'Vstavaný Tailscale';
+
+  @override
+  String get tailscaleHostnameHint => 'conduit';
+
+  @override
+  String get tailscaleHostnameLabel => 'Názov zariadenia';
+
+  @override
+  String get tailscaleIpLabel => 'Tailscale IP';
+
+  @override
+  String get tailscalePrivacyNote => 'Po zapnutí sa Conduit pripojí k riadiacej rovine Tailscale a relé DERP (alebo k vášmu vlastnému serveru Headscale). Telemetrické logovanie Tailscale je zakázané a kľúče uzla zostávajú v zabezpečenom úložisku zariadenia.';
+
+  @override
+  String get tailscaleRoutingDescription => 'Automaticky smeruje *.ts.net, 100.64.0.0/10 a zariadenia tailnetu cez Tailscale.';
+
+  @override
+  String get tailscaleSaveSettings => 'Uložiť nastavenia';
+
+  @override
+  String get tailscaleSettingsSaved => 'Nastavenia Tailscale uložené';
+
+  @override
+  String get tailscaleSignInButton => 'Prihlásiť sa do Tailscale';
+
+  @override
+  String get tailscaleSignOutButton => 'Odhlásiť sa a resetovať uzol';
+
+  @override
+  String get tailscaleSignOutConfirmMessage => 'Odpojí toto zariadenie od vášho tailnetu a odstráni uložené kľúče Tailscale.';
+
+  @override
+  String get tailscaleStatusConnected => 'Pripojené';
+
+  @override
+  String get tailscaleStatusConnecting => 'Pripájanie...';
+
+  @override
+  String get tailscaleStatusDisabled => 'Vypnuté';
+
+  @override
+  String get tailscaleStatusError => 'Chyba pripojenia';
+
+  @override
+  String get tailscaleStatusNeedsLogin => 'Vyžaduje sa prihlásenie';
+
+  @override
+  String get tailscaleStatusUnavailable => 'V tejto zostave nedostupné';
+
+  @override
+  String get tailscaleTailnetLabel => 'Tailnet';
+
+  @override
+  String get tailscaleTitle => 'Tailscale';
+
+  @override
+  String get tailscaleUnavailableDescription => 'Vstavaná knižnica Tailscale nie je súčasťou tejto zostavy.';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -3072,6 +4630,120 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get enterSystemPrompt => '输入系统提示词';
+
+  @override
+  String get copiedToClipboard => '已复制到剪贴板';
+
+  @override
+  String get errorMessage => '出了点问题。请重试。';
+
+  @override
+  String get retry => '重试';
+
+  @override
+  String get tailscaleAddressCopied => '已复制地址';
+
+  @override
+  String get tailscaleAuthKeyHint => 'tskey-auth-...';
+
+  @override
+  String get tailscaleAuthKeyLabel => '认证密钥（可选）';
+
+  @override
+  String get tailscaleAuthKeySaved => '认证密钥已保存在安全存储中';
+
+  @override
+  String get tailscaleAuthSectionTitle => '节点与认证';
+
+  @override
+  String get tailscaleClearAuthKey => '清除认证密钥';
+
+  @override
+  String get tailscaleControlUrlHelper => '使用 Tailscale 请留空，或填写你的 Headscale 服务器地址。';
+
+  @override
+  String get tailscaleControlUrlHint => 'https://controlplane.tailscale.com';
+
+  @override
+  String get tailscaleControlUrlLabel => '控制服务器 URL（可选）';
+
+  @override
+  String get tailscaleCopySignInUrl => '复制登录链接';
+
+  @override
+  String get tailscaleDeviceOffline => '离线';
+
+  @override
+  String get tailscaleDeviceOnline => '在线';
+
+  @override
+  String get tailscaleDevicesEmpty => '你的 tailnet 中暂未发现其他设备。';
+
+  @override
+  String get tailscaleDevicesSectionTitle => 'Tailnet 设备';
+
+  @override
+  String get tailscaleEnableDescription => '无需安装系统 Tailscale VPN 应用，直接在 Conduit 内连接。';
+
+  @override
+  String get tailscaleEnableLabel => '内置 Tailscale';
+
+  @override
+  String get tailscaleHostnameHint => 'conduit';
+
+  @override
+  String get tailscaleHostnameLabel => '设备名称';
+
+  @override
+  String get tailscaleIpLabel => 'Tailscale IP';
+
+  @override
+  String get tailscalePrivacyNote => '启用后，Conduit 将连接到 Tailscale 控制平面和 DERP 中继（或你自定义的 Headscale 服务器）。Tailscale 遥测日志已禁用，节点密钥仅保存在设备的安全存储中。';
+
+  @override
+  String get tailscaleRoutingDescription => '自动将 *.ts.net、100.64.0.0/10 和 tailnet 设备流量通过 Tailscale 路由。';
+
+  @override
+  String get tailscaleSaveSettings => '保存设置';
+
+  @override
+  String get tailscaleSettingsSaved => 'Tailscale 设置已保存';
+
+  @override
+  String get tailscaleSignInButton => '登录 Tailscale';
+
+  @override
+  String get tailscaleSignOutButton => '退出并重置节点';
+
+  @override
+  String get tailscaleSignOutConfirmMessage => '这将把此设备从你的 tailnet 断开并删除已保存的 Tailscale 密钥。';
+
+  @override
+  String get tailscaleStatusConnected => '已连接';
+
+  @override
+  String get tailscaleStatusConnecting => '正在连接...';
+
+  @override
+  String get tailscaleStatusDisabled => '已关闭';
+
+  @override
+  String get tailscaleStatusError => '连接出错';
+
+  @override
+  String get tailscaleStatusNeedsLogin => '需要登录';
+
+  @override
+  String get tailscaleStatusUnavailable => '此构建不可用';
+
+  @override
+  String get tailscaleTailnetLabel => 'Tailnet';
+
+  @override
+  String get tailscaleTitle => 'Tailscale';
+
+  @override
+  String get tailscaleUnavailableDescription => '此构建未包含内置 Tailscale 库。';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -3280,4 +4952,118 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get enterSystemPrompt => '輸入系統提示詞';
+
+  @override
+  String get copiedToClipboard => '已複製到剪貼簿';
+
+  @override
+  String get errorMessage => '出了點問題。請重試。';
+
+  @override
+  String get retry => '重試';
+
+  @override
+  String get tailscaleAddressCopied => '已複製位址';
+
+  @override
+  String get tailscaleAuthKeyHint => 'tskey-auth-...';
+
+  @override
+  String get tailscaleAuthKeyLabel => '驗證金鑰（選填）';
+
+  @override
+  String get tailscaleAuthKeySaved => '驗證金鑰已儲存在安全儲存空間中';
+
+  @override
+  String get tailscaleAuthSectionTitle => '節點與驗證';
+
+  @override
+  String get tailscaleClearAuthKey => '清除驗證金鑰';
+
+  @override
+  String get tailscaleControlUrlHelper => '使用 Tailscale 請留空，或輸入你的 Headscale 伺服器網址。';
+
+  @override
+  String get tailscaleControlUrlHint => 'https://controlplane.tailscale.com';
+
+  @override
+  String get tailscaleControlUrlLabel => '控制伺服器 URL（選填）';
+
+  @override
+  String get tailscaleCopySignInUrl => '複製登入連結';
+
+  @override
+  String get tailscaleDeviceOffline => '離線';
+
+  @override
+  String get tailscaleDeviceOnline => '線上';
+
+  @override
+  String get tailscaleDevicesEmpty => '你的 tailnet 中尚未找到其他裝置。';
+
+  @override
+  String get tailscaleDevicesSectionTitle => 'Tailnet 裝置';
+
+  @override
+  String get tailscaleEnableDescription => '無需安裝系統 Tailscale VPN 應用程式，直接在 Conduit 內連線。';
+
+  @override
+  String get tailscaleEnableLabel => '內建 Tailscale';
+
+  @override
+  String get tailscaleHostnameHint => 'conduit';
+
+  @override
+  String get tailscaleHostnameLabel => '裝置名稱';
+
+  @override
+  String get tailscaleIpLabel => 'Tailscale IP';
+
+  @override
+  String get tailscalePrivacyNote => '啟用後，Conduit 將連線至 Tailscale 控制平面與 DERP 中繼（或你自訂的 Headscale 伺服器）。Tailscale 遙測記錄已停用，節點金鑰僅保存在裝置的安全儲存空間中。';
+
+  @override
+  String get tailscaleRoutingDescription => '自動將 *.ts.net、100.64.0.0/10 與 tailnet 裝置透過 Tailscale 路由。';
+
+  @override
+  String get tailscaleSaveSettings => '儲存設定';
+
+  @override
+  String get tailscaleSettingsSaved => '已儲存 Tailscale 設定';
+
+  @override
+  String get tailscaleSignInButton => '登入 Tailscale';
+
+  @override
+  String get tailscaleSignOutButton => '登出並重設節點';
+
+  @override
+  String get tailscaleSignOutConfirmMessage => '這會將此裝置從你的 tailnet 中斷並移除已儲存的 Tailscale 金鑰。';
+
+  @override
+  String get tailscaleStatusConnected => '已連線';
+
+  @override
+  String get tailscaleStatusConnecting => '正在連線...';
+
+  @override
+  String get tailscaleStatusDisabled => '已關閉';
+
+  @override
+  String get tailscaleStatusError => '連線錯誤';
+
+  @override
+  String get tailscaleStatusNeedsLogin => '需要登入';
+
+  @override
+  String get tailscaleStatusUnavailable => '此建置不可用';
+
+  @override
+  String get tailscaleTailnetLabel => 'Tailnet';
+
+  @override
+  String get tailscaleTitle => 'Tailscale';
+
+  @override
+  String get tailscaleUnavailableDescription => '此建置未包含內建 Tailscale 函式庫。';
 }

@@ -917,6 +917,8 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     accent: true,
     checked: true,
     disabled: true,
+    pending: true,
+    symbolTint: SettingsSymbolTint.positive,
     confirmMessage: 'Change the sample speed?',
   ),
   'settingsSection': const SettingsSection(

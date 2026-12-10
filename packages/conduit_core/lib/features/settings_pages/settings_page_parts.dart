@@ -1,10 +1,13 @@
 /// What every Settings page's rule builds from: where a server's answer
-/// stands, the rows that say so, and the layout of a page that is one list.
+/// stands, the rows that say so, the layout of a page that is one list, and
+/// the draft of a page that saves as a whole.
 library;
 
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 
 import 'models/settings_page.dart';
 
@@ -75,4 +78,46 @@ SettingsPage settingsListPage({
       if (destructive.isNotEmpty) SettingsSection(rows: destructive),
     ],
   );
+}
+
+/// How often each page has been opened (`SettingsPages.opened`). What a
+/// page holds for one visit starts over on the next.
+final settingsPageOpensProvider = NotifierProvider.autoDispose
+    .family<SettingsPageOpens, int, String>(SettingsPageOpens.new);
+
+final class SettingsPageOpens extends Notifier<int> {
+  SettingsPageOpens(String _);
+
+  @override
+  int build() => 0;
+
+  void opened() => state++;
+}
+
+/// What has been typed on a page that saves as a whole and is not saved yet,
+/// by row id. The page's rule draws it over what is saved.
+///
+/// It lives while the page is watched, so leaving the page drops it, and it
+/// starts empty on each visit and when another account takes over.
+final settingsDraftProvider = NotifierProvider.autoDispose
+    .family<SettingsDraft, Map<String, String>, String>(SettingsDraft.new);
+
+final class SettingsDraft extends Notifier<Map<String, String>> {
+  SettingsDraft(this.pageId);
+
+  final String pageId;
+
+  @override
+  Map<String, String> build() {
+    ref.watch(settingsPageOpensProvider(pageId));
+    ref.watch(currentUserProvider2.select((user) => user?.id));
+    ref.watch(apiServiceProvider.select((api) => api?.serverConfig.id));
+    return const <String, String>{};
+  }
+
+  void set(String rowId, String text) => state = {...state, rowId: text};
+
+  void remove(String rowId) => state = {...state}..remove(rowId);
+
+  void clear() => state = const <String, String>{};
 }

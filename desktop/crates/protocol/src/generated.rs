@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-a9b4d8ab80a0";
+pub const PROTOCOL_VERSION: &str = "wire-552208c04cab";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -16362,6 +16362,19 @@ pub enum SettingsPasswordRole {
 }
 
 /// Where a client draws Settings: some rows are one platform's alone.
+/// A colour a row's symbol is drawn in, by what it means; each client draws
+/// its own platform's colour for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SettingsSymbolTint {
+    /// On, working, reachable: an online device.
+    #[serde(rename = "positive")]
+    Positive,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SettingsPlatform {
     #[serde(rename = "ios")]
@@ -16471,6 +16484,12 @@ pub struct SettingsRow {
     pub checked: bool,
     #[serde(default)]
     pub disabled: bool,
+    /// Working on what it does: a spinner beside it.
+    #[serde(default)]
+    pub pending: bool,
+    /// The colour of its symbol; absent is the page's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol_tint: Option<SettingsSymbolTint>,
     /// Asked before the row acts; the title is the answer that goes ahead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm_message: Option<String>,

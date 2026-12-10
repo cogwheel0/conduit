@@ -1800,7 +1800,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "destructive": false,
   "accent": false,
   "checked": false,
-  "disabled": false
+  "disabled": false,
+  "pending": false
 }''',
 
   'settingsRowFull': r'''
@@ -1834,6 +1835,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "accent": true,
   "checked": true,
   "disabled": true,
+  "pending": true,
+  "symbolTint": "positive",
   "confirmMessage": "Change the sample speed?"
 }''',
 
@@ -1852,7 +1855,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "destructive": false,
       "accent": false,
       "checked": false,
-      "disabled": false
+      "disabled": false,
+      "pending": false
     }
   ],
   "title": "Below Responses",
@@ -1885,7 +1889,8 @@ const Map<String, String> protocolGoldens = <String, String>{
           "destructive": false,
           "accent": false,
           "checked": false,
-          "disabled": false
+          "disabled": false,
+          "pending": false
         }
       ]
     },
@@ -1916,7 +1921,8 @@ const Map<String, String> protocolGoldens = <String, String>{
           "destructive": false,
           "accent": false,
           "checked": false,
-          "disabled": false
+          "disabled": false,
+          "pending": false
         }
       ],
       "footer": "Choose what happens when you trigger the assistant."

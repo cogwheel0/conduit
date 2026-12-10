@@ -340,6 +340,8 @@ void main() {
               accent: true,
               checked: true,
               disabled: true,
+              pending: true,
+              symbolTint: core.SettingsSymbolTint.positive,
               confirmMessage: 'Sure?',
             ),
             core.SettingsRow(
@@ -397,6 +399,8 @@ void main() {
               'accent': true,
               'checked': true,
               'disabled': true,
+              'pending': true,
+              'symbolTint': 'positive',
               'confirmMessage': 'Sure?',
             },
             {
@@ -410,6 +414,7 @@ void main() {
               'accent': false,
               'checked': false,
               'disabled': false,
+              'pending': false,
             },
             {
               'id': 'speed',
@@ -422,6 +427,7 @@ void main() {
               'accent': false,
               'checked': false,
               'disabled': false,
+              'pending': false,
             },
           ],
           'title': 'Group',

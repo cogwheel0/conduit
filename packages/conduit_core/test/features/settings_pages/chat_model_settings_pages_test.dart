@@ -89,6 +89,9 @@ final class _Api extends ApiService {
   List<Completer<void>>? heldReads;
   Completer<void>? updating;
 
+  /// Whether an update fails.
+  var updateFails = false;
+
   @override
   Future<Map<String, dynamic>?> getModelRecord(String modelId) async {
     reads++;
@@ -124,6 +127,7 @@ final class _Api extends ApiService {
   ) async {
     saved.add((modelId, systemPrompt));
     await updating?.future;
+    if (updateFails) throw StateError('refused');
     final kept = systemPrompt?.trim() ?? '';
     final record = records[modelId] = {
       ...records[modelId]!,
@@ -665,12 +669,36 @@ void main() {
           'value',
         ).equals(const SettingsValue.text('Be brief.'));
 
+      // A save that fails puts back the prompt the server still has.
+      api.updateFails = true;
       await act(
         container,
         pageId,
         'model-system-prompt:sample%2Fwriter',
-        const SettingsValue.text('  Be thorough.\n'),
+        const SettingsValue.text('Be curt.'),
       );
+      await pumpEventQueue();
+      check(_only(seen.last!).value)
+          .equals(const SettingsValue.text('Be brief.'));
+      api
+        ..updateFails = false
+        ..saved.clear();
+
+      // From the moment the save starts, the page holds the text as it will
+      // be kept, so what is typed after it is not taken for a change.
+      api.updating = Completer<void>();
+      final saving = container
+          .read(settingsPagesProvider)
+          .act(
+            pageId,
+            'model-system-prompt:sample%2Fwriter',
+            const SettingsValue.text('  Be thorough.\n'),
+          );
+      await pumpEventQueue();
+      check(_only(seen.last!).value)
+          .equals(const SettingsValue.text('Be thorough.'));
+      api.updating!.complete();
+      await saving;
       await pumpEventQueue();
       check(api.saved).deepEquals([('sample/writer', '  Be thorough.\n')]);
       // What the update answered, not read again: the field stays though
