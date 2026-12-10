@@ -14,14 +14,11 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
-import 'package:conduit_core/providers/app_providers.dart'
-    show loadConversationProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
-import 'settled.dart';
 
 /// Implements `POST /direct-files`: a Direct (or Apple) model's files from
 /// this computer, held here until their message goes, then carried by the
@@ -46,6 +43,7 @@ final class DirectFilesService {
   DirectFilesService(
     this._container, {
     required this.resolveModel,
+    required this.readChat,
     Directory? root,
   }) : _root = root {
     _followAccount();
@@ -63,6 +61,9 @@ final class DirectFilesService {
 
   /// The model a message goes to, by its id, as `turns.send` finds it.
   final Future<Model> Function(String id) resolveModel;
+
+  /// The chat a message goes to, by its id, as `turns.send` reads it.
+  final Future<Conversation> Function(String id) readChat;
 
   static const String _token = 'held-';
 
@@ -179,11 +180,7 @@ final class DirectFilesService {
   Future<({Conversation? chat, bool unread})> chatOf(String? chatId) async {
     if (chatId == null) return (chat: null, unread: false);
     try {
-      final chat = await readSettled(
-        _container,
-        loadConversationProvider(chatId).future,
-      );
-      return (chat: chat, unread: false);
+      return (chat: await readChat(chatId), unread: false);
     } on Object {
       return (chat: null, unread: true);
     }
@@ -351,6 +348,8 @@ final class DirectFilesService {
     if (_fences.length > _maxFences) _fences.remove(_fences.keys.first);
   }
 
+  static const String _inlineTooLarge = 'inline image too large';
+
   static RpcError _refused(DirectAttachmentRefusal refusal, int? limit) =>
       RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -468,12 +467,29 @@ final class DirectFilesService {
           debugMessage: 'this model\'s files do not stay on this device',
         );
       }
-      // A picture sent inline counts among the message's pictures.
-      final tray = <DirectTrayFile>[
-        for (final id in unique)
-          if (id.startsWith('data:image/'))
-            DirectTrayFile(name: 'image', isImage: true, bytes: id.length),
-      ];
+      // A picture sent inline counts among the message's pictures, by its
+      // decoded size as the core counts it; one the core cannot read is the
+      // core's to refuse.
+      final tray = <DirectTrayFile>[];
+      for (final id in unique) {
+        if (!id.startsWith('data:image/')) continue;
+        var bytes = 0;
+        try {
+          bytes = decodedImageByteLength(
+            id,
+            maxDecodedBytes: limits.maxImageBytesTotal,
+            tooLargeMessage: _inlineTooLarge,
+          );
+        } on DirectChatInputException catch (error) {
+          if (error.message == _inlineTooLarge) {
+            throw _refused(
+              DirectAttachmentRefusal.imagesTooLarge,
+              limits.maxImageBytesTotal,
+            );
+          }
+        }
+        tray.add(DirectTrayFile(name: 'image', isImage: true, bytes: bytes));
+      }
       for (final held in taken.values) {
         final isImage = held.imageType != null;
         final verdict = directFileVerdict(

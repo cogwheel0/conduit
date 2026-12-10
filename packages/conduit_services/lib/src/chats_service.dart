@@ -1496,6 +1496,7 @@ final class ChatsService {
     // Never on the server: forgetting it here is the whole delete.
     if (_temporary.contains(id)) {
       _temporary.delete(id);
+      await directFiles?.releaseChat(id);
       _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: id));
       return _refresh();
     }

@@ -7,7 +7,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show attachmentRouteForChat;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show kHermesSessionConversationIdPrefix, markNativeHermesConversation;
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show openWebUiAuthSessionEpochProvider, selectedModelProvider;
@@ -72,6 +77,7 @@ void main() {
     files = DirectFilesService(
       runtime.container,
       resolveModel: (id) => turns.modelForTurn(id),
+      readChat: (id) => turns.readChat(id),
       root: held,
     );
     turns = TurnsService(runtime.container, events, directFiles: files);
@@ -135,6 +141,14 @@ void main() {
   /// A PNG's signature followed by [size] bytes in all.
   Uint8List picture(int size) => Uint8List(size)
     ..setAll(0, const <int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+
+  /// Refused by the core's send: its files were held for another model.
+  Future<void> heldForAnotherModel(Future<Object?> send) => check(send)
+      .throws<RpcError>(
+        (error) => error
+            .has((e) => e.debugMessage ?? '', 'debugMessage')
+            .contains('attached for another model'),
+      );
 
   /// Refused with [code], and [reason] when given.
   Future<void> refused(Future<Object?> call, String code, {String? reason}) =>
@@ -221,6 +235,7 @@ void main() {
     final elsewhere = DirectFilesService(
       runtime.container,
       resolveModel: (id) async => Model(id: id, name: id),
+      readChat: (id) => turns.readChat(id),
     );
     addTearDown(elsewhere.dispose);
     await refused(
@@ -236,20 +251,8 @@ void main() {
     );
   });
 
-  test('a turn to a model whose files stay here names no other file, and a '
-      'held file goes to no other turn', () async {
+  test('a held file goes to no compared or queued turn', () async {
     final before = provider.requests.length;
-    await refused(
-      turns.send(
-        SendTurn(
-          model: model,
-          text: 'Read the server file',
-          fileIds: const <String>['owui-file-1'],
-        ),
-      ),
-      ConduitErrorCodes.invalidParams,
-      reason: 'notHeld',
-    );
     final note = await hold('heron-notes.txt', 'Herons at dawn.');
     await refused(
       turns.send(
@@ -429,31 +432,97 @@ void main() {
       contentType: 'image/png',
     );
     final heardThere = other.requests.length;
-    final results = await Future.wait(<Future<Object?>>[
-      for (final send in <SendTurn>[
+    final heardHere = provider.requests.length;
+    final heron = turns.send(
+      SendTurn(
+        chatId: chatId,
+        model: model,
+        text: 'Look at the heron',
+        fileIds: <String>[mine.id],
+      ),
+    );
+    final egret = turns.send(
+      SendTurn(
+        chatId: chatId,
+        model: otherModel,
+        text: 'Look at the egret',
+        fileIds: <String>[theirs.id],
+      ),
+    );
+    // The heron's picture is read first, by which time the egret's send
+    // has chosen its model: the heron's turn is refused, as it would go to
+    // the egret's model, and the egret's goes.
+    await heldForAnotherModel(heron);
+    final sent = await egret;
+    await answered(sent.assistantMessageId);
+    check(provider.requests.length).equals(heardHere);
+    final heard = other.requests.skip(heardThere).toList();
+    check(heard).length.equals(1);
+    check(jsonEncode(heard))
+      ..contains('Look at the egret')
+      ..not((it) => it.contains('Look at the heron'))
+      ..not((it) => it.contains(base64Encode(first)));
+    // Still held for its own message, to send again.
+    check(
+      (await files.forTurn(
+        <String>[mine.id],
+        model: shown,
+        chatId: chatId,
+      )).states,
+    ).length.equals(1);
+    await files.release(<String>[mine.id]);
+  });
+
+  test('a model chosen by another call while a held picture is read: the '
+      'send is refused, and neither endpoint hears it', () async {
+    final chatId = await answeredChat('Start a picker chat');
+    final pic = await files.hold(
+      name: 'heron.png',
+      bytes: picture(8 * 1024 * 1024),
+      model: shown,
+      chatId: chatId,
+      chat: (await files.chatOf(chatId)).chat,
+      contentType: 'image/png',
+    );
+    // The chat's scope, as a call holds it, with the other model chosen.
+    final call = await turns.holdForCall(chatId: chatId, model: otherModel);
+    addTearDown(call.release);
+    final elsewhere = await turns.modelForTurn(otherModel);
+    final selection = call.scope.container.read(selectedModelProvider.notifier);
+    // As a model picker does, just after the send has chosen its model.
+    var picked = false;
+    final watch = call.scope.container.listen<Model?>(selectedModelProvider, (
+      _,
+      next,
+    ) {
+      if (picked || next?.id != model) return;
+      picked = true;
+      scheduleMicrotask(() => selection.set(elsewhere));
+    });
+    addTearDown(watch.close);
+    final heardHere = provider.requests.length;
+    final heardThere = other.requests.length;
+    await heldForAnotherModel(
+      turns.send(
         SendTurn(
           chatId: chatId,
           model: model,
           text: 'Look at the heron',
-          fileIds: <String>[mine.id],
+          fileIds: <String>[pic.id],
         ),
-        SendTurn(
-          chatId: chatId,
-          model: otherModel,
-          text: 'Look at the egret',
-          fileIds: <String>[theirs.id],
-        ),
-      ])
-        turns.send(send).then<Object?>((r) => r, onError: (Object e) => e),
-    ]);
-    final accepted = results.whereType<SendTurnAccepted>().toList();
-    check(accepted).isNotEmpty();
-    for (final turn in accepted) {
-      await answered(turn.assistantMessageId);
-    }
-    check(jsonEncode(other.requests.skip(heardThere).toList()))
-        .not((it) => it.contains(base64Encode(first)));
-    await files.release(<String>[mine.id, theirs.id]);
+      ),
+    );
+    check(picked).isTrue();
+    check(provider.requests.length).equals(heardHere);
+    check(other.requests.length).equals(heardThere);
+    check(
+      (await files.forTurn(
+        <String>[pic.id],
+        model: shown,
+        chatId: chatId,
+      )).states,
+    ).length.equals(1);
+    await files.release(<String>[pic.id]);
   });
 
   test('a turn\'s held files are judged against the model\'s limits, each '
@@ -493,6 +562,100 @@ void main() {
     final reading = files.forTurn(<String>[pic.id], model: shown, chatId: null);
     await files.release(<String>[pic.id]);
     await refused(reading, ConduitErrorCodes.notFound);
+  });
+
+  test(
+    'an inline picture counts by its decoded size beside a held one',
+    () async {
+      final inline =
+          'data:image/png;base64,${base64Encode(picture(12 * 1024 * 1024))}';
+      Future<UploadedFile> held(int size) => files.hold(
+        name: 'heron.png',
+        bytes: picture(size),
+        model: shown,
+        chatId: null,
+        chat: null,
+        contentType: 'image/png',
+      );
+      // 12 MiB and 5 MiB fit the 20 MiB a message's pictures take.
+      final fits = await held(5 * 1024 * 1024);
+      final both = await files.forTurn(
+        <String>[inline, fits.id],
+        model: shown,
+        chatId: null,
+      );
+      check(both.attachmentIds).length.equals(2);
+      await files.release(<String>[fits.id]);
+      // 12 MiB and 8 MiB and one byte do not.
+      final over = await held(8 * 1024 * 1024 + 1);
+      await refused(
+        files.forTurn(<String>[inline, over.id], model: shown, chatId: null),
+        ConduitErrorCodes.invalidParams,
+        reason: 'imagesTooLarge',
+      );
+      await files.release(<String>[over.id]);
+    },
+  );
+
+  test('an open temporary chat\'s files stay on this computer', () async {
+    final started = await turns.send(
+      SendTurn(model: model, text: 'A note to self', temporary: true),
+    );
+    await answered(started.assistantMessageId);
+    final options = await ComposerService(
+      runtime.container,
+      readChat: turns.readChat,
+    ).options(ComposerOptionsQuery(modelId: model, chatId: started.chatId));
+    check(options.attachmentRoute?.destination).equals('device');
+    final read = await files.chatOf(started.chatId);
+    final note = await files.hold(
+      name: 'heron-notes.txt',
+      bytes: bytes('Herons at dawn.'),
+      model: shown,
+      chatId: started.chatId,
+      chat: read.chat,
+    );
+    // Deleted, it lets its files go as a stored chat does.
+    final chats = ChatsService(runtime.container, temporary: turns.temporary)
+      ..directFiles = files;
+    await chats.delete(started.chatId);
+    await refused(
+      files.forTurn(<String>[note.id], model: shown, chatId: started.chatId),
+      ConduitErrorCodes.notFound,
+    );
+  });
+
+  test('a native Hermes chat the app has open gets its own verdict', () async {
+    final now = DateTime.utc(2026, 12, 10);
+    final chat = markNativeHermesConversation(
+      Conversation(
+        id: '${kHermesSessionConversationIdPrefix}harbour-1',
+        title: 'Tide tables',
+        createdAt: now,
+        updatedAt: now,
+        metadata: const <String, dynamic>{
+          'backend': 'hermes',
+          'hermesSessionId': 'harbour-1',
+        },
+      ),
+    );
+    // A host with Hermes, as the desktop's daemon is: no gateway set up, so
+    // the session reads as empty.
+    final hermes = HermesService(runtime.container);
+    addTearDown(hermes.dispose);
+    final app = TurnsService(runtime.container, EventBus(), hermes: hermes);
+    addTearDown(app.dispose);
+    final options = await ComposerService(
+      runtime.container,
+      readChat: app.readChat,
+    ).options(ComposerOptionsQuery(modelId: model, chatId: chat.id));
+    final expected = attachmentRouteForChat(
+      runtime.container,
+      chat: chat,
+      model: shown,
+    );
+    check(options.attachmentRoute?.destination)
+        .equals(expected.destination.name);
   });
 
   test('a chat deleted with a file held lets it go', () async {
@@ -544,6 +707,7 @@ void main() {
     final first = DirectFilesService(
       runtime.container,
       resolveModel: (id) => turns.modelForTurn(id),
+      readChat: (id) => turns.readChat(id),
       root: root,
     );
     addTearDown(first.dispose);
@@ -560,6 +724,7 @@ void main() {
     final second = DirectFilesService(
       runtime.container,
       resolveModel: (id) => turns.modelForTurn(id),
+      readChat: (id) => turns.readChat(id),
       root: root,
     );
     addTearDown(second.dispose);
@@ -578,8 +743,10 @@ void main() {
   });
 
   test('the composer is told where the files go, with the limits', () async {
-    final options = await ComposerService(runtime.container)
-        .options(ComposerOptionsQuery(modelId: model));
+    final options = await ComposerService(
+      runtime.container,
+      readChat: turns.readChat,
+    ).options(ComposerOptionsQuery(modelId: model));
     check(options.attachmentRoute?.destination).equals('device');
     check(options.directLimits?.maxDocuments).equals(kDirectMaxLocalDocuments);
     check(options.directLimits?.maxDocumentBytes)
@@ -592,7 +759,10 @@ void main() {
     final previous = runtime.container.read(selectedModelProvider);
     selection.set(await turns.modelForTurn(model));
     addTearDown(() => selection.set(previous));
-    final composer = ComposerService(runtime.container);
+    final composer = ComposerService(
+      runtime.container,
+      readChat: turns.readChat,
+    );
     final selected = await composer.options(const ComposerOptionsQuery());
     check(selected.attachmentRoute?.destination).equals('device');
     final unfound = await composer.options(

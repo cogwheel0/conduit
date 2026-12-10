@@ -194,6 +194,7 @@ final class ProtocolServices {
     _directFiles = DirectFilesService(
       container,
       resolveModel: (id) => turns.modelForTurn(id),
+      readChat: (id) => turns.readChat(id),
     );
     _uiRequests = UiRequestsService(events);
     // The core's own prompts, raised from any chat's turn, reach the windows
@@ -249,7 +250,7 @@ final class ProtocolServices {
       sharesAppContainer: shared,
     );
     _models = ModelsService(container, events: events);
-    _composer = ComposerService(container);
+    _composer = ComposerService(container, readChat: turns.readChat);
     _prompts = PromptsService(container);
     _direct = DirectService(container);
     _mcp = McpService(container);
