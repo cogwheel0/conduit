@@ -46,12 +46,14 @@ void main() {
     WidgetTester tester, {
     ComposerDraftContext? draftOwner,
     NativeChatPageLink? nativePage,
+    bool notesOn = false,
   }) async {
     sends = [];
     voice = _DictatingVoiceInput();
     container = ProviderContainer(
       overrides: [
         if (draftOwner != null) composerDraftContextProvider.overrideWithValue(draftOwner),
+        if (notesOn) notesFeatureEnabledProvider.overrideWith(_NotesOn.new),
         voiceInputServiceProvider.overrideWithValue(voice),
         voiceInputAvailableProvider.overrideWith((ref) async => true),
         selectedModelProvider.overrideWith(() => _Selected(model)),
@@ -401,8 +403,9 @@ void main() {
   );
 
   testWidgets(
-    "the native page's panel is listed again when the draft's emptiness "
-    'changes, not on every keystroke',
+    "the native page's panel follows the draft's words and dictation: Save "
+    'as Note once words are typed and nothing records, listed again only '
+    'when that changes',
     (tester) async {
       final page = _ListingPage();
       final link = NativeChatPageLink(
@@ -411,18 +414,34 @@ void main() {
         handOffs: (_) => _noHandOffs,
       );
       addTearDown(link.dispose);
-      await pump(tester, nativePage: link);
-      page.listings = 0;
+      await pump(tester, nativePage: link, notesOn: true);
+      page.listed.clear();
 
       await tester.enterText(find.byType(TextField), 'A');
       await tester.enterText(find.byType(TextField), 'Ab');
       await tester.enterText(find.byType(TextField), 'Abc');
       await tester.pump();
-      expect(page.listings, 1, reason: 'Save as Note and Compare need words');
+      expect(page.listed, hasLength(1), reason: 'not every keystroke');
+      expect(page.listed.last, contains('saveDraftAsNote'));
 
       await tester.enterText(find.byType(TextField), '');
       await tester.pump();
-      expect(page.listings, 2);
+      expect(page.listed, hasLength(2));
+      expect(page.listed.last, isNot(contains('saveDraftAsNote')));
+
+      // Dictated words while recording: no Save as Note yet.
+      link.composer!.startDictation();
+      await tester.pumpAndSettle();
+      voice.say('book the table');
+      await tester.pumpAndSettle();
+      expect(composerText(tester), 'book the table');
+      expect(page.listed.last, isNot(contains('saveDraftAsNote')));
+
+      // Done with the same words: it is offered now.
+      link.composer!.stopDictation();
+      await tester.pumpAndSettle();
+      expect(composerText(tester), 'book the table');
+      expect(page.listed.last, contains('saveDraftAsNote'));
     },
   );
 
@@ -663,17 +682,22 @@ final class _HeldRecordings extends ComposerRecordingStore {
   }
 }
 
-/// Counts the composer's listings of the attach panel.
+/// Records the composer's listings of the attach panel, by action id.
 class _ListingPage extends NativeChatPage {
   _ListingPage() : super(api: _PageApi());
 
-  int listings = 0;
+  final listed = <List<String>>[];
 
   @override
   void composerAttach(
     List<PlatformKeyboardAttachmentActionConfig>? actions,
     List<PlatformNativeChatTrayItem>? tray,
   ) {
-    listings++;
+    if (actions != null) listed.add([for (final a in actions) a.id]);
   }
+}
+
+final class _NotesOn extends NotesFeatureEnabledNotifier {
+  @override
+  bool build() => true;
 }

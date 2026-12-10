@@ -23,6 +23,7 @@ import 'dart:ui' as ui;
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
+import 'package:conduit_core/features/chat/composer/composer_send_recordings.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
@@ -118,7 +119,6 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 
 import '../controllers/composer_draft_binding.dart';
 import '../controllers/composer_recording_session.dart';
-import 'package:conduit_core/features/chat/composer/composer_send_recordings.dart';
 import '../providers/composer_draft_provider.dart';
 import 'composer_recordings.dart';
 import 'chat_draft_queue_sheet.dart';
@@ -727,9 +727,23 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// recording has begun, it is the last run's.
   int? _recordingSessionRun;
 
-  /// Whether the draft was empty when the native page's panel was last
-  /// listed from here.
-  bool? _listedForEmptyDraft;
+  /// What the native page's panel was last listed for here.
+  ({bool empty, bool recording})? _nativePanelListedFor;
+
+  /// Save as Note and Compare Models follow whether words are typed and
+  /// whether dictation records: the native page's panel is listed again
+  /// when either changes, not per key.
+  void _relistNativePanel() {
+    final page = widget.nativePage;
+    if (page == null) return;
+    final now = (
+      empty: _controller.text.trim().isEmpty,
+      recording: _isRecording,
+    );
+    if (now == _nativePanelListedFor) return;
+    _nativePanelListedFor = now;
+    page.composerActions(_nativePageAttachActions(ref.read));
+  }
 
   /// The draft's saved recordings at each native page send.
   final _nativeSendRecordings = NativeSendRecordings();
@@ -1096,13 +1110,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// Only once the chat's saved draft has been read: the page's field takes
   /// typing, and a refused send's text, only for a chat it holds.
   void _tellNativePageDraft() {
-    // Save as Note and Compare Models follow whether words are typed: the
-    // native page's panel is listed again when that changes, not per key.
-    final empty = _controller.text.trim().isEmpty;
-    if (widget.nativePage != null && empty != _listedForEmptyDraft) {
-      _listedForEmptyDraft = empty;
-      widget.nativePage!.composerActions(_nativePageAttachActions(ref.read));
-    }
+    _relistNativePanel();
     final chat = _draftChat;
     if (chat == null || !(_draftBinding?.settled ?? false)) return;
     widget.nativePage?.composerDraft(
@@ -3590,7 +3598,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     required CodeInterpreterOffer? codeInterpreter,
     ComposerRead? read,
   }) {
-    if (kIsWeb || !Platform.isIOS) {
+    // The standard page's panel is iOS's; the native page asks with [read]
+    // and exists only there.
+    if (read == null && (kIsWeb || !Platform.isIOS)) {
       return const <IosKeyboardAttachmentActionConfig>[];
     }
 
@@ -3954,6 +3964,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
           ? PlatformNativeChatDictation.starting
           : PlatformNativeChatDictation.idle,
     );
+    _relistNativePanel();
     ref.listen<bool>(composerAutofocusEnabledProvider, (previous, next) {
       if ((previous ?? true) && !next) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
