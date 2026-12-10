@@ -259,8 +259,8 @@ final class LibreChatApiService {
 
   /// The server's upload limits: `{endpoint: {fileLimit, fileSizeLimit,
   /// supportedMimeTypes}, serverFileSizeLimit, avatarSizeLimit}`.
-  Future<Map<String, dynamic>> fileConfig() async =>
-      _map(await _get('/api/files/config'));
+  Future<Map<String, dynamic>> fileConfig({CancelToken? cancelToken}) async =>
+      _map(await _get('/api/files/config', cancelToken: cancelToken));
 
   // ---- MCP --------------------------------------------------------------------
 

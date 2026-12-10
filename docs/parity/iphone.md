@@ -37,4 +37,5 @@ yet.
 
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
+| Where an attached file goes, decided by the core | #1544 | When the composer attaches files: show the core's verdict for each backend (destination, refusal, Direct limits), with the files held in the app's tray. |
 | Settings › Chats, with Message Actions and Quick Actions, described by the core | The one that added this row | The native sheet to draw the three pages from the core's description instead of the one Flutter app code builds. |
