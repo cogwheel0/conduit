@@ -377,18 +377,23 @@ typedef ChatShareLink = ({String shareId, String url});
 /// Open WebUI chats share at `/s/{id}` on their server; LibreChat chats at
 /// `/share/{id}` under the base their web app is served from.
 ///
-/// [unconfirmedShareId] is, for an Open WebUI chat whose link the caller
-/// could not confirm with its server, the share id the caller showed (empty
-/// for none). The server is asked first, and a link other than that one is
-/// handed out as it is: Open WebUI snapshots any link the chat has again,
-/// which would show its recipients newer messages unasked.
+/// [unconfirmedShareId] is, for a chat whose link the caller could not
+/// confirm with its server, the share id the caller showed (empty for
+/// none). The server is asked first, and a link other than that one is
+/// handed out as it is: snapshotting it again would show its recipients
+/// newer messages unasked. For a LibreChat chat it stands in for the link
+/// the chat's row holds, which another reader may have recorded since.
 Future<ChatShareLink> shareConversationLink(
   dynamic ref,
   String conversationId, {
   String? unconfirmedShareId,
 }) async {
   if (_libreChatSelection(ref, conversationId)) {
-    return _shareLibreChatConversation(ref, conversationId);
+    return _shareLibreChatConversation(
+      ref,
+      conversationId,
+      unconfirmedShareId: unconfirmedShareId,
+    );
   }
   final api = _readProvider(ref, apiServiceProvider);
   if (api == null) throw StateError('API service not available');
@@ -416,8 +421,9 @@ Future<ChatShareLink> shareConversationLink(
 
 Future<ChatShareLink> _shareLibreChatConversation(
   dynamic ref,
-  String conversationId,
-) async {
+  String conversationId, {
+  String? unconfirmedShareId,
+}) async {
   final api =
       _readProvider(ref, libreChatApiServiceProvider) ??
       (throw StateError('The LibreChat account is not signed in.'));
@@ -433,10 +439,12 @@ Future<ChatShareLink> _shareLibreChatConversation(
     // elsewhere (LibreChat's web app, another device) is handed out as it
     // is, since updating it would show its recipients newer messages
     // unasked. Updated, it keeps sharing the chat's files or not, as it was
-    // made.
+    // made. What the chat shows is what the caller says it showed, where
+    // it says; the row's link otherwise.
+    final shown = unconfirmedShareId ?? stored?.shareId;
     final shareId = existing == null
         ? await api.createSharedLink(rawId)
-        : existing.shareId == stored?.shareId
+        : existing.shareId == shown
         ? await api.refreshSharedLink(
             existing.shareId,
             snapshotFiles: existing.snapshotFiles,

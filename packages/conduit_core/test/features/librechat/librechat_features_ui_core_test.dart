@@ -344,6 +344,39 @@ void main() {
       check(patched).deepEquals(['web']);
     });
 
+    test('a link another reader recorded is not updated for one shown none',
+        () async {
+      final patched = <String>[];
+      fake
+        ..on(
+          'GET',
+          '/api/share/link/lc-1',
+          (request, match) =>
+              FakeLibreChatResponse.json({'success': true, 'shareId': 'web'}),
+        )
+        ..on('PATCH', '/api/share/web', (request, match) {
+          patched.add('web');
+          return FakeLibreChatResponse.json({'shareId': 'web'});
+        });
+      final id = conversationScopedId(await listedChat('lc-1'));
+      // Another reader's look-up records the link on the chat.
+      check(await lookUpLibreChatShareLink(container, id)).equals('web');
+
+      // This one was shown no link, its own read having gone unanswered:
+      // the link is handed out as it is.
+      final copied = await shareConversationLink(
+        container,
+        id,
+        unconfirmedShareId: '',
+      );
+      check(copied.shareId).equals('web');
+      check(patched).isEmpty();
+
+      // Shown it, a copy updates it.
+      await shareConversationLink(container, id, unconfirmedShareId: 'web');
+      check(patched).deepEquals(['web']);
+    });
+
     test('looking a link up records it without publishing', () async {
       fake.on(
         'GET',
@@ -559,7 +592,9 @@ void main() {
       final state = await lookUpChatShareLink(
         container,
         await listedChat('lc-1'),
-        timeout: const Duration(milliseconds: 200),
+        // Never reached when both are asked together; long, so a slow run
+        // cannot end the look-up first.
+        timeout: const Duration(seconds: 20),
       );
       check(state.confirmed).isTrue();
       check(state.shareId).equals('web');
