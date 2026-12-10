@@ -17,6 +17,7 @@ import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit/features/chat/services/file_attachment_service.dart';
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
@@ -3302,6 +3303,104 @@ void main() {
     expect(stored.isImage, isFalse);
     expect(stored.base64DataUrl, isNull);
     expect(encodeCalls, 0);
+  });
+
+  // The core's shared cases (attachment_routing.dart) are the phone's: each
+  // document case marked `phone` goes through this controller to the same
+  // verdict.
+  test('direct documents follow the core\'s shared cases', () async {
+    final vectors =
+        jsonDecode(
+              File(
+                'packages/conduit_core/test/fixtures/attachment_routing.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    final cases = (vectors['directFiles'] as List)
+        .cast<Map<String, dynamic>>()
+        .where((c) => c['phone'] == true)
+        .toList();
+    expect(cases.length, greaterThan(10));
+    for (final c in cases) {
+      final name = c['name'] as String;
+      final directory = await Directory.systemTemp.createTemp(
+        'conduit_direct_vectors_',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final spec = c['file'] as Map<String, dynamic>;
+      final file = File('${directory.path}/${spec['name']}');
+      final opened = await file.open(mode: FileMode.write);
+      await opened.truncate(spec['bytes'] as int);
+      await opened.close();
+      final others = [
+        for (final o in (c['others'] as List).cast<Map<String, dynamic>>())
+          o['isImage'] == true
+              ? _pendingImage(
+                  File('${directory.path}/other-${o['name']}'),
+                  reportedBytes: o['bytes'] as int,
+                )
+              : _pendingDocument(
+                  File('${directory.path}/other-${o['name']}'),
+                  reportedBytes: o['bytes'] as int,
+                ),
+      ];
+      final pdf = (c['limits'] as Map<String, dynamic>)['pdf'] == true;
+      final container = _directContainer(
+        profile: pdf
+            ? DirectConnectionProfile(
+                id: 'openrouter-media',
+                name: 'OpenRouter',
+                adapterKey: kOpenAiCompatibleAdapterKey,
+                baseUrl: kOpenRouterApiBaseUrl,
+              )
+            : null,
+        attachments: [
+          ...others,
+          _pendingDocument(file, reportedBytes: spec['bytes'] as int),
+        ],
+        encoder: (file) async => throw StateError('not an image'),
+      );
+      addTearDown(container.dispose);
+      final verdict = c['verdict'] as Map<String, dynamic>;
+      final upload = container
+          .read(mediaUploadControllerProvider)
+          .upload(
+            filePath: file.path,
+            fileName: spec['name'] as String,
+            fileSize: spec['bytes'] as int,
+          );
+      final refusal = verdict['refusal'] as String?;
+      if (refusal != null) {
+        await expectLater(
+          upload,
+          throwsA(
+            isA<DirectChatInputException>().having(
+              (error) => error.message,
+              name,
+              DirectAttachmentRefusal.values
+                  .byName(refusal)
+                  .message(limit: verdict['limit'] as int?),
+            ),
+          ),
+          reason: name,
+        );
+        continue;
+      }
+      await upload;
+      final stored = container
+          .read(attachedFilesProvider)
+          .singleWhere((a) => a.file.path == file.path);
+      expect(stored.status, FileUploadStatus.completed, reason: name);
+      expect(
+        stored.fileId,
+        startsWith(
+          verdict['kind'] == 'openRouterPdf'
+              ? kDirectOpenRouterPdfAttachmentPrefix
+              : kDirectLocalDocumentAttachmentPrefix,
+        ),
+        reason: name,
+      );
+    }
   });
 
   test('direct local document rejects unsupported PDF before send', () async {
