@@ -661,9 +661,11 @@ pub fn badge_for(setup: crate::views::account_menu::MenuSetup, account: &Account
                 AccountBadge::Initials(initials.into())
             }
         }
-        MenuSetup::Hermes => match account.name.chars().find(|c| c.is_alphanumeric()) {
+        // The connection's first letter (never an address's digit), else
+        // Hermes's glyph.
+        MenuSetup::Hermes => match account.name.chars().find(|c| c.is_alphabetic()) {
             Some(c) => AccountBadge::Plate(c.to_uppercase().collect::<String>().into()),
-            None => AccountBadge::App,
+            None => AccountBadge::Glyph,
         },
         MenuSetup::Direct | MenuSetup::Other => AccountBadge::App,
     }
@@ -10685,6 +10687,16 @@ mod tests {
         assert_eq!(
             badge_for(MenuSetup::Hermes, &named("harbour box")),
             AccountBadge::Plate("H".into())
+        );
+        // A connection named by its address: its first letter, never a
+        // digit; none at all, Hermes's glyph.
+        assert_eq!(
+            badge_for(MenuSetup::Hermes, &named("10.0.0.7 lab")),
+            AccountBadge::Plate("L".into())
+        );
+        assert_eq!(
+            badge_for(MenuSetup::Hermes, &named("127.0.0.1")),
+            AccountBadge::Glyph
         );
         for setup in [MenuSetup::Direct, MenuSetup::Other] {
             assert_eq!(

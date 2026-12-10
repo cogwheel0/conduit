@@ -866,6 +866,9 @@ pub enum AccountBadge {
     Plate(SharedString),
     /// No account (Direct alone, Demo Mode, nothing set up): the app's mark.
     App,
+    /// Hermes alone, its connection's name holding no letter (an
+    /// address): Hermes's glyph on the plate.
+    Glyph,
 }
 
 /// The sidebar's frame around a body (SPEC "Sidebar"): the top row (the
@@ -1070,6 +1073,19 @@ pub fn account_badge(badge: &AccountBadge, size: f32, t: &ConduitTheme) -> Div {
             .items_center()
             .justify_center()
             .child(crate::assets::brand_mark(size * 0.8, t.roles.sidebar_text)),
+        AccountBadge::Glyph => div()
+            .flex_none()
+            .size(px(size))
+            .rounded_full()
+            .bg(if t.dark {
+                with_alpha(t.roles.text, 0.12)
+            } else {
+                with_alpha(gpui_kit::black(), 0.12)
+            })
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icon(IconName::Bot, size * 0.5, t.roles.sidebar_text)),
     }
 }
 
