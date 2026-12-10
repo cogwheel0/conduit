@@ -1,5 +1,6 @@
 import ConduitProtocol
 import ConduitStrings
+import CoreText
 import XCTest
 
 @testable import ConduitScreens
@@ -469,6 +470,30 @@ final class ChatComposerRulesTests: XCTestCase {
       XCTAssertTrue(used <= available || (fit.inline == 0 && !fit.sourcesInline), "\(available)")
       if fit.inline < 6 { XCTAssertGreaterThan(used + six[fit.inline], available, "kept as many as fit") }
       XCTAssertEqual(fit.sourcesInline, available >= 262, "the sources go only when they cannot fit at all")
+    }
+    // The version pager counts at its label's one-line width, measured from
+    // its text in the footnote style's font (13 points by default, 44 at the
+    // largest size): ‹, the label, › and More.
+    func count(_ text: String, size: Double) -> Double {
+      let font = CTFontCreateUIFontForLanguage(.system, size, nil)!
+      return ActionFit.lineWidth(text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+    }
+    // On a 402-point iPhone, five actions beside "2 / 2" do not all fit:
+    // one goes into More.
+    XCTAssertEqual(count("2 / 2", size: 13), 27, accuracy: 1)
+    XCTAssertEqual(
+      ActionFit.fit(
+        inline: [Double](repeating: 44, count: 5), sources: nil, fixed: 44 + count("2 / 2", size: 13) + 44 + 44,
+        available: 370),
+      ActionFit.Fit(inline: 4, sourcesInline: false))
+    // At the largest size "12 / 12" and More (61) still fit the smallest
+    // iPhone (320 points, 288 inside).
+    XCTAssertGreaterThan(count("12 / 12", size: 44), count("2 / 2", size: 44), "it grows with the count")
+    for available in [288.0, 343, 370, 408] {
+      let fixed = 44 + count("12 / 12", size: 44) + 44 + 61
+      let fit = ActionFit.fit(inline: [Double](repeating: 72, count: 5), sources: 60, fixed: fixed, available: available)
+      let used = Double(fit.inline) * 72 + (fit.sourcesInline ? 60 : 0) + fixed
+      XCTAssertLessThanOrEqual(used, available, "\(available)")
     }
   }
 
