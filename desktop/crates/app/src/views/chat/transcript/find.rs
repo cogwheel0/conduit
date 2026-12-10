@@ -736,7 +736,7 @@ mod tests {
     /// Under the main window's header and the Find bar (both over the
     /// list's top inset, 88 = 48 + 40), a match is brought exactly to the
     /// inset's edge: a question's row lands on it; an answer's matched line
-    /// does (moving the inset by 32 moves the row by exactly 32), however far
+    /// does (moving the inset by 24 moves the row by exactly 24), however far
     /// into its row the line is.
     #[gpui_kit::test]
     fn a_match_under_the_header_and_find_bar_is_brought_below_them(cx: &mut TestAppContext) {
@@ -746,19 +746,18 @@ mod tests {
             (question - 88.).abs() < 0.5,
             "the question's row at {question}, not at the inset's edge (88)"
         );
-        // "Answer 20 of many…" (row 39).
+        // "Answer 20 of many…" (row 39), its row still partly in view below
+        // the inset (64, then 88), so Find scrolls to the matched line: the
+        // line lands on the inset's edge, so the row moves with the edge.
+        let at_64 = revealed_at("answer 20 of", 39, 64., &mut cx.clone());
         let at_88 = revealed_at("answer 20 of", 39, 88., &mut cx.clone());
-        let at_120 = revealed_at("answer 20 of", 39, 120., &mut cx.clone());
         assert!(
-            ((at_120 - at_88) - 32.).abs() < 0.5,
-            "the answer's match does not follow the inset's edge: {at_88} at 88, {at_120} at 120"
+            ((at_88 - at_64) - 24.).abs() < 0.5,
+            "the answer's match does not land on the inset's edge: its row at {at_64} under 64, {at_88} under 88"
         );
-        // The line is in the row, below its top: the row itself is above
-        // the edge by at most the row's own room above its text.
-        assert!(
-            at_88 <= 88. && at_88 > 20.,
-            "the answer's row at {at_88} (it started at 20)"
-        );
+        // The line is inside the row: the row sits above the edge by the
+        // line's place in it, and came down from 20.
+        assert!(at_88 < 88. && at_88 > 20., "the answer's row at {at_88}");
     }
 
     /// Opening and closing the Find bar changes the inset under it; the
