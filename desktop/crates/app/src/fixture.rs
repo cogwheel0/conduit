@@ -740,8 +740,8 @@ pub fn run(mode: Mode) {
             shell(stores, settings, scratch.clone(), shots, cx);
             return;
         }
-        if let Mode::Hermes { shots, alone, .. } = mode.clone() {
-            hermes_pages(stores, settings, scratch.clone(), shots, alone, cx);
+        if let Mode::Hermes { shots, alone, long } = mode.clone() {
+            hermes_pages(stores, settings, scratch.clone(), shots, alone, long, cx);
             return;
         }
         if let Mode::Settings { shots, worst } = mode.clone() {
@@ -1038,12 +1038,40 @@ fn shell(
 /// `--fixture settings`: the Settings window's pages, shot one after the
 /// other as `settings-<page>-<light|dark>[-comfortable].png` (the worst
 /// case as `settings-worst-<page>-light.png`, at the narrowest window).
+/// The `hermes` fixture's session and lists: set once the account list
+/// is in (the session drops what it was told for an account not known
+/// yet), then read from the canned gateway.
+fn hermes_setup(stores: &Stores, capabilities: &Capabilities, cx: &mut App) {
+    stores.session.update(cx, |s, cx| {
+        s.hermes = serde_json::from_value(
+            json!({"enabled": true, "baseUrl": "https://hermes.example.test", "usable": true}),
+        )
+        .ok();
+        s.system_capabilities = Some(capabilities.clone());
+        s.preview_route(Some(crate::stores::session::Route::Main), cx);
+    });
+    let shown = crate::stores::areas::visible_areas(&capabilities);
+    stores.areas.update(cx, |a, cx| {
+        a.set_wanted(&shown, cx);
+        a.refresh(Area::Hermes, cx);
+    });
+    stores.hermes_admin.update(cx, |a, cx| {
+        a.refresh_connections(cx);
+        a.refresh_status(cx);
+    });
+    stores.hermes_rooms.update(cx, |r, cx| {
+        r.set_wanted(true, cx);
+        r.refresh(cx);
+    });
+}
+
 fn hermes_pages(
     stores: Stores,
     settings: Entity<SettingsStore>,
     scratch: PathBuf,
     shots: PathBuf,
     alone: bool,
+    long: bool,
     cx: &mut App,
 ) {
     use crate::stores::navigation::AreaItem;
@@ -1059,28 +1087,7 @@ fn hermes_pages(
     } else {
         all_areas()
     };
-    stores.session.update(cx, |s, cx| {
-        s.hermes = serde_json::from_value(
-            json!({"enabled": true, "baseUrl": "https://hermes.example.test", "usable": true}),
-        )
-        .ok();
-        s.system_capabilities = Some(capabilities.clone());
-        s.preview_route(Some(crate::stores::session::Route::Main), cx);
-    });
     stores.accounts.update(cx, |a, cx| a.refresh(cx));
-    let shown = crate::stores::areas::visible_areas(&capabilities);
-    stores.areas.update(cx, |a, cx| {
-        a.set_wanted(&shown, cx);
-        a.refresh(Area::Hermes, cx);
-    });
-    stores.hermes_admin.update(cx, |a, cx| {
-        a.refresh_connections(cx);
-        a.refresh_status(cx);
-    });
-    stores.hermes_rooms.update(cx, |r, cx| {
-        r.set_wanted(true, cx);
-        r.refresh(cx);
-    });
     let layout =
         cx.new(|_| crate::stores::layout::LayoutStore::load(scratch.join("window-state.json")));
     let bounds = Bounds::centered(
@@ -1106,7 +1113,16 @@ fn hermes_pages(
         cx.quit();
         return;
     }
-    let side = if alone { "alone" } else { "beside" };
+    let side = match (alone, long) {
+        (true, true) => "alone-long",
+        (true, false) => "alone",
+        (false, _) => "beside",
+    };
+    // No daemon runs: the window reads the connection as starting, not
+    // failed, so it shows its main frame.
+    stores
+        .connection
+        .update(cx, |c, _| c.set_starting_for_test());
     cx.spawn(async move |cx: &mut AsyncApp| {
         let mut passed = true;
         let set = |dark: bool, comfortable: bool, cx: &mut AsyncApp| {
@@ -1129,6 +1145,15 @@ fn hermes_pages(
                 s.apply(cx);
             })
         };
+        settle(cx, 300).await;
+        stores.connection.update(cx, |c, cx| {
+            c.set_starting_for_test();
+            cx.notify();
+        });
+        cx.update(|cx| {
+            hermes_setup(&stores, &capabilities, cx);
+            stores.chat_list.update(cx, |c, cx| c.refresh(cx));
+        });
         settle(cx, 1500).await;
         if !alone {
             view.update(cx, |mw, cx| {
