@@ -9,7 +9,7 @@ use std::rc::Rc;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::IconName;
 use conduit_components::strings::ActiveStrings as _;
-use conduit_components::views::kit::{Button, Segment, Segmented, Switch, bare_input};
+use conduit_components::views::kit::{Button, IconButton, Segment, Segmented, Switch, bare_input};
 use conduit_components::views::primitives::{
     CardRow, ConnectionRow, Trailing, group_card, settings_heading,
 };
@@ -289,11 +289,12 @@ impl Render for CapabilitiesPane {
         )
         .accessibility_id("capabilities-search-field")
         .into_any_element();
+        // Too narrow for the list and the detail side by side: one column,
+        // and the search field on its own row under the tabs.
+        let one_column = stacked(crate::views::main_window::PaneWidth::of(window, cx));
         let search = search_pill(Some(field), search_focused, &t, cx.strings(), None)
-            // Narrow, it gives way to the tabs.
-            .flex_1()
-            .min_w(px(96.))
-            .max_w(px(260.));
+            .w(px(260.))
+            .max_w_full();
         let list = entries(self.tab, ready_catalog, ready_mcp, &query);
         let chosen = self
             .chosen
@@ -587,7 +588,6 @@ impl Render for CapabilitiesPane {
         });
         // Too narrow for both: one column, the chosen entry's detail pushed
         // over the list with a way back (as Settings' deep pages).
-        let one_column = stacked(crate::views::main_window::PaneWidth::of(window, cx));
         let tab_name = tab_label(self.tab, &l);
         let body = if !one_column {
             div()
@@ -627,15 +627,34 @@ impl Render for CapabilitiesPane {
                     .flex()
                     .flex_col()
                     .gap(px(10.))
+                    // The redesign's back control: a chevron named for where
+                    // it goes, beside the list's name.
                     .child(
-                        div().flex().child(tagged(
-                            "capabilities-back",
-                            Button::new("capabilities-back", format!("{} {}", l.back(), tab_name))
-                                .icon(IconName::ChevronLeft)
-                                .on_click(Rc::new(move |_, _, cx| {
-                                    this.update(cx, |p, cx| p.back(cx)).ok();
-                                })),
-                        )),
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(tagged(
+                                "capabilities-back",
+                                IconButton::new(
+                                    "capabilities-back",
+                                    IconName::ChevronLeft,
+                                    back_label(self.tab, &l),
+                                )
+                                .size(28., 15.)
+                                .on_click(Rc::new(
+                                    move |_, _, cx| {
+                                        this.update(cx, |p, cx| p.back(cx)).ok();
+                                    },
+                                )),
+                            ))
+                            .child(
+                                div()
+                                    .text_size(px(15.))
+                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                    .text_color(t.roles.text)
+                                    .child(tab_name.clone()),
+                            ),
                     )
                     .children(detail),
             )
@@ -660,13 +679,14 @@ impl Render for CapabilitiesPane {
             .child(
                 div()
                     .flex_none()
-                    .px(px(28.))
+                    .px(px(if one_column { 20. } else { 28. }))
                     .pt(px(8.))
                     .pb(px(12.))
                     .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.))
+                    .when(one_column, |d| d.flex_col().items_start().gap(px(8.)))
+                    .when(!one_column, |d| {
+                        d.items_center().justify_between().gap(px(12.))
+                    })
                     .child(tabs_control)
                     .child(search),
             )
