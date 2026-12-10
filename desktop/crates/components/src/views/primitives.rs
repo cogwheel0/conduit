@@ -231,6 +231,7 @@ pub struct GlassButton {
     size: Option<f32>,
     tooltip: Option<SharedString>,
     shortcut: Option<SharedString>,
+    toggled: Option<bool>,
     demo: Demo,
     disabled: bool,
     on_click: Option<ClickHandler>,
@@ -245,10 +246,17 @@ impl GlassButton {
             size: None,
             tooltip: None,
             shortcut: None,
+            toggled: None,
             demo: Demo::Live,
             disabled: false,
             on_click: None,
         }
+    }
+    /// A button that stays in while what it opens is open (the sidebar's
+    /// search): drawn in its pressed fill, and a toggle to VoiceOver.
+    pub fn toggled(mut self, on: bool) -> Self {
+        self.toggled = Some(on);
+        self
     }
     /// The phone's 44 pt size.
     pub fn large(mut self) -> Self {
@@ -282,6 +290,8 @@ impl RenderOnce for GlassButton {
         let t = cx.conduit().clone();
         let g = t.glass();
         let size = self.size.unwrap_or(t.metrics.glass_button);
+        let pressed = composite(t.roles.pressed, g.fill);
+        let on = self.toggled == Some(true);
         round(
             Round {
                 id: self.id,
@@ -290,16 +300,16 @@ impl RenderOnce for GlassButton {
                 size,
                 glyph: glyph_for(size),
                 face: Face {
-                    fill: g.fill,
-                    hover: g.hover,
-                    pressed: composite(t.roles.pressed, g.fill),
+                    fill: if on { pressed } else { g.fill },
+                    hover: if on { pressed } else { g.hover },
+                    pressed,
                     border: Some(g.border),
                     shadow: g.shadow,
                     glyph: t.roles.text,
                 },
                 tooltip: self.tooltip,
                 shortcut: self.shortcut,
-                toggled: None,
+                toggled: self.toggled,
                 demo: self.demo,
                 disabled: self.disabled,
                 keep_colours: false,
@@ -1076,67 +1086,95 @@ impl SectionHeading {
     }
 }
 
+/// How far a heading's chevron has turned (0 closed … 1 open): a 180 ms
+/// turn as it opens or closes, snapping under Reduce Motion. Keyed by `id`.
+pub fn heading_turn(id: &ElementId, open: bool, window: &mut Window, cx: &mut App) -> f32 {
+    motion::tween(
+        child_id(id, "turn"),
+        if open { 1. } else { 0. },
+        specs::DISCLOSURE,
+        Reduced::Snap,
+        window,
+        cx,
+    )
+}
+
+/// The inside of a section heading (SPEC "Section Heading"), shared by
+/// [`SectionHeading`] and the sidebar's list headings: the leading chevron
+/// turned by `turn` (none for a heading that never closes), the label at
+/// 12/600 (Comfortable 15/600) in the secondary tone, an optional count in
+/// the tertiary tone, then a spacer the caller's trailing controls follow.
+/// 28 (36) tall, padded 6 before and 8 after, 4 apart.
+pub fn heading_face(
+    label: SharedString,
+    turn: Option<f32>,
+    count: Option<SharedString>,
+    t: &ConduitTheme,
+) -> Div {
+    let r = t.roles;
+    let m = t.metrics;
+    let comfortable = m.section > 12.;
+    div()
+        .relative()
+        .w_full()
+        .h(px(m.section_height))
+        .pl(px(6.))
+        .pr(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .rounded(px(t.radii().row))
+        .when_some(turn, |d, turn| {
+            d.child(
+                icon(
+                    IconName::ChevronRight,
+                    if comfortable { 13. } else { 12. },
+                    r.text_subtle,
+                )
+                .flex_none()
+                .with_transformation(Transformation::rotate(radians(
+                    turn * std::f32::consts::FRAC_PI_2,
+                ))),
+            )
+        })
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(m.section))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(r.text_subtle)
+                .child(label),
+        )
+        .when_some(count, |d, c| {
+            d.child(
+                div()
+                    .flex_none()
+                    .text_size(px(m.section))
+                    .text_color(r.text_faint)
+                    .child(c),
+            )
+        })
+        .child(div().flex_1())
+}
+
 impl RenderOnce for SectionHeading {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.conduit().clone();
         let r = t.roles;
-        let m = t.metrics;
-        let comfortable = m.section > 12.;
-        let turn = motion::tween(
-            child_id(&self.id, "turn"),
-            if self.open { 1. } else { 0. },
-            specs::DISCLOSURE,
-            Reduced::Snap,
-            window,
-            cx,
-        );
+        let turn = heading_turn(&self.id, self.open, window, cx);
         let radius = t.radii().row;
         let forced = match self.demo {
             Demo::Hover => Some(r.hover),
             Demo::Pressed => Some(r.pressed),
             _ => None,
         };
-        let el = div()
+        let el = heading_face(self.label.clone(), Some(turn), self.count, &t)
             .id(self.id)
             .role(Role::Button)
-            .aria_label(self.label.clone())
+            .aria_label(self.label)
             .aria_expanded(self.open)
-            .relative()
-            .w_full()
-            .h(px(m.section_height))
-            .pl(px(6.))
-            .pr(px(8.))
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .rounded(px(radius))
             .when_some(forced, |d, bg| d.bg(bg))
-            .child(
-                icon(
-                    IconName::ChevronRight,
-                    if comfortable { 13. } else { 12. },
-                    r.text_subtle,
-                )
-                .with_transformation(Transformation::rotate(radians(
-                    turn * std::f32::consts::FRAC_PI_2,
-                ))),
-            )
-            .child(
-                div()
-                    .text_size(px(m.section))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(r.text_subtle)
-                    .child(self.label),
-            )
-            .when_some(self.count, |d, c| {
-                d.child(
-                    div()
-                        .text_size(px(m.section))
-                        .text_color(r.text_faint)
-                        .child(c),
-                )
-            })
-            .child(div().flex_1())
             .when_some(self.action, |d, a| {
                 d.child(
                     IconButton::new(a.id, a.icon, a.label)

@@ -57,16 +57,16 @@ fn the_sidebar_and_palette_are_voiceover_operable() {
         )
     };
 
-    // The sidebar: the top rows (New Chat first, in a named group ahead of
-    // the list), search, header and footer controls, folders and rows.
+    // The sidebar: the list (its destination rows are its first rows; no
+    // New Chat row), the top row's search button and account monogram,
+    // the bottom bar's compose button, folders and rows. Settings… and
+    // Sync Now are the account menu's items now (`account_menu` tests),
+    // and Hide Sidebar is the header's (R2).
     for (role, label) in [
-        ("Tree", "Quick Access"),
-        ("TreeItem", "New Chat"),
-        ("TextInput", "Search chats"),
-        ("Button", "Hide Sidebar"),
-        ("Button", "Settings"),
-        ("Button", "Sync Now"),
-        // The account row opens the account menu: a pop-up button (AppKit's
+        ("Tree", "Chats"),
+        ("Button", "Search chats"),
+        ("Button", "New Chat"),
+        // The monogram opens the account menu: a pop-up button (AppKit's
         // AXPopUpButton, which VoiceOver says opens a menu), named for the
         // account.
         ("ComboBox", "Avery Example"),
