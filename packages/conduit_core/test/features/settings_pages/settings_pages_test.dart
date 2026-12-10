@@ -48,6 +48,15 @@ final class _Tools extends ToolsList {
   }
 }
 
+/// Each account's tools, as the test lets them arrive.
+final class _AccountTools extends ToolsList {
+  _AccountTools(this._answers);
+  final Map<String?, Future<List<Tool>>> _answers;
+
+  @override
+  Future<List<Tool>> build() => _answers[ref.watch(_account)]!;
+}
+
 final class _Selected extends SelectedModel {
   @override
   Model? build() => const Model(
@@ -91,6 +100,7 @@ void main() {
   ProviderContainer containerWith({
     AppSettings settings = const AppSettings(),
     List<Future<List<Model>>>? models,
+    ToolsList Function()? tools,
     bool openWebUi = true,
   }) {
     final answers = models ?? [Future.value(const <Model>[])];
@@ -100,7 +110,9 @@ void main() {
       overrides: [
         appSettingsProvider.overrideWith(() => _Settings(settings)),
         modelsProvider.overrideWith(() => _Models(answers)),
-        toolsListProvider.overrideWith(() => _Tools(() => toolReads++)),
+        toolsListProvider.overrideWith(
+          tools ?? () => _Tools(() => toolReads++),
+        ),
         selectedModelProvider.overrideWith(_Selected.new),
         openWebUiAccountAvailableProvider.overrideWithValue(openWebUi),
         apiServiceProvider.overrideWithValue(null),
@@ -193,6 +205,40 @@ void main() {
       ..contains('default-model')
       ..not((it) => it.contains('quick-pills'));
     check(toolReads).equals(0);
+  });
+
+  test('Quick Actions keeps its rows through a refresh, and shows none of '
+      "the last account's while the next one's load", () async {
+    final next = Completer<List<Tool>>();
+    final container = containerWith(
+      tools: () => _AccountTools({
+        'user-1': Future.value(const [Tool(id: 'weather', name: 'Weather')]),
+        'user-2': next.future,
+      }),
+    );
+    final page = container.listen(
+      settingsPageProvider(_page(settingsQuickPillsPageId)),
+      (_, _) {},
+    );
+    List<String> titles() => [
+      for (final section in page.read()!.sections)
+        for (final row in section.rows) row.title,
+    ];
+    await container.read(toolsListProvider.future);
+    check(titles()).contains('Weather');
+
+    container.invalidate(toolsListProvider);
+    check(titles()).contains('Weather');
+    await container.read(toolsListProvider.future);
+
+    container.read(_account.notifier).becomes('user-2');
+    check(titles()).not((it) => it.contains('Weather'));
+
+    next.complete(const [Tool(id: 'tides', name: 'Tides')]);
+    await container.read(toolsListProvider.future);
+    check(titles())
+      ..contains('Tides')
+      ..not((it) => it.contains('Weather'));
   });
 
   test('a page the core does not describe is null', () {
@@ -373,6 +419,22 @@ void main() {
             ]),
             read: (s) => s.inlineMessageActions,
             expected: ['share', 'copy', 'tts'],
+          ),
+          (
+            name:
+                'a new order is kept beside a saved action the app no '
+                'longer has, which the page does not show',
+            from: const AppSettings(
+              inlineMessageActions: ['copy', 'tts', 'retired-action'],
+            ),
+            page: settingsMessageActionsPageId,
+            row: 'message-actions-reorder',
+            value: const SettingsValue.order([
+              'message-action:tts',
+              'message-action:copy',
+            ]),
+            read: (s) => s.inlineMessageActions,
+            expected: ['tts', 'copy', 'retired-action'],
           ),
           (
             name: 'an order that drops an action is refused',

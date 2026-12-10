@@ -71,17 +71,18 @@ void main() {
     );
     check(out)
       ..contains('  String boxes(Object room, int count);')
-      // Braces only where the text after would join the name.
+      // `#` stays a `#`, as Flutter's own localizations leave it; braces
+      // only where the text after would join the name.
       ..contains(
         "  String boxes(Object room, int count) => '\$room: "
         '\${intl.Intl.pluralLogic(count, locale: localeName, '
-        "zero: 'none', one: '\$count box', other: '\${count}boxes')} left';",
+        "zero: 'none', one: '# box', other: '\${count}boxes')} left';",
       )
       ..contains(
         '  String boxes(Object room, int count) => '
         'intl.Intl.pluralLogic(count, locale: localeName, '
-        "one: '\$count pudło', few: '\$count pudła', "
-        "many: '\$count pudeł', other: '\$count pudła');",
+        "one: '# pudło', few: '# pudła', "
+        "many: '# pudeł', other: '# pudła');",
       );
   });
 

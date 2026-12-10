@@ -183,6 +183,26 @@ void main() {
         .equals(SettingsRowKind.toggle);
   });
 
+  test('an act answered after its page was opened again is drawn for the '
+      'kinds named last', () async {
+    service.open('phone', _open('quick-pills'));
+    final answer = service.act(
+      'phone',
+      const SettingsPageAct(
+        pageId: 'quick-pills',
+        rowId: 'quick-pill:image',
+        value: SettingsValue(flag: true),
+      ),
+    );
+    service.open(
+      'phone',
+      _open('quick-pills', kinds: const <SettingsRowKind>[]),
+    );
+
+    check((await answer).sections.first.rows.first.kind)
+        .equals(SettingsRowKind.info);
+  });
+
   test('a page left, or whose session ended, is told nothing more', () async {
     final left = attach('left');
     final ended = attach('ended');

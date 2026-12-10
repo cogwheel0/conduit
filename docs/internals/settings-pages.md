@@ -1,9 +1,11 @@
 # Settings pages described by the core
 
-On phones, Settings is described once, by the core, and drawn by a generic
-renderer on each platform: which pages there are, their rows, what each row
-shows and what it does. The Mac app does not use this; its Settings is built
-by hand.
+On phones, Settings is to be described once, by the core, and drawn by a
+generic renderer on each platform: which pages there are, their rows, what
+each row shows and what it does. A page the core describes is not drawn from
+it until its row in `docs/parity/` is gone: until then Flutter app code
+still builds its own description of that page, and the two must agree. The
+Mac app does not use this; its Settings is built by hand.
 
 The pages the core describes so far are in
 [`settings_pages.dart`](../../packages/conduit_core/lib/features/settings_pages/settings_pages.dart).
@@ -38,8 +40,8 @@ system's list, and its language provider does not follow a change.
 
 ## Core first, then a thin service
 
-App Store builds carry no protocol client, so the Flutter app reads these
-pages from the core directly, in process. Everything about a page therefore
+App Store builds carry no protocol client, so the Flutter app is to read
+these pages from the core directly, in process. Everything about a page therefore
 lives in `conduit_core`: the model, the rules, the text, what a row does, and
 the substitution below. `SettingsPagesService` only keeps which session has
 which page open, turns the core's page into the protocol's, and sends

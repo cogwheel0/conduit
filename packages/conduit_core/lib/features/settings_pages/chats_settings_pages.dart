@@ -39,11 +39,15 @@ enum SettingsLoad {
 
 /// [value] as a page sees it. A refresh or a retry that still has the last
 /// answer shows that answer, and one with none is still loading, as a
-/// reader of the provider's `future` waits either out. Only a failure that
-/// is not being tried again fails the page.
+/// reader of the provider's `future` waits either out. An answer kept
+/// while the provider loads again because what it reads changed (another
+/// account, another server) is the last one's, and is not shown. Only a
+/// failure that is not being tried again fails the page.
 SettingsLoad settingsLoadOf(AsyncValue<Object?> value) {
   if (value.isLoading) {
-    return value.hasValue ? SettingsLoad.ready : SettingsLoad.loading;
+    return value.hasValue && !value.isReloading
+        ? SettingsLoad.ready
+        : SettingsLoad.loading;
   }
   return value.hasError ? SettingsLoad.failed : SettingsLoad.ready;
 }
@@ -605,13 +609,19 @@ Future<void> _actOnMessageActions(
     final ordered = [
       for (final id in value.ids) id.replaceFirst(_messageActionPrefix, ''),
     ];
-    // The same actions in another order, or nothing changes.
-    if (ordered.length != selected.length ||
-        ordered.toSet().length != selected.length ||
-        !ordered.every(selected.contains)) {
+    // The actions the page shows in another order, or nothing changes. A
+    // saved action the app no longer has is on no page, and keeps its
+    // place after them.
+    final shown = selected.where(messageActionIds.contains).toList();
+    if (ordered.length != shown.length ||
+        ordered.toSet().length != shown.length ||
+        !ordered.every(shown.contains)) {
       return;
     }
-    await settings.setInlineMessageActions(ordered);
+    await settings.setInlineMessageActions([
+      ...ordered,
+      ...selected.where((id) => !messageActionIds.contains(id)),
+    ]);
     return;
   }
   if (rowId == 'message-actions-reset') {

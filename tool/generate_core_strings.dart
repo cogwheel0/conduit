@@ -127,10 +127,10 @@ String _signature(MessageEntry entry) => entry.args.isEmpty
 String _expression(List<MessageNode> nodes) {
   if (nodes.isEmpty) return "''";
   if (nodes case [final MessagePlural plural]) return _pluralCall(plural);
-  return _literal(nodes, inPlural: null);
+  return _literal(nodes);
 }
 
-String _literal(List<MessageNode> nodes, {required MessagePlural? inPlural}) {
+String _literal(List<MessageNode> nodes) {
   final out = StringBuffer("'");
   for (final (index, node) in nodes.indexed) {
     // `$name`, in braces only where the text after it would join the name.
@@ -146,8 +146,9 @@ String _literal(List<MessageNode> nodes, {required MessagePlural? inPlural}) {
         out.write(_escape(text));
       case MessageRef(:final name):
         out.write(value(name));
+      // No count: Flutter's localizations leave a `#` as it is written.
       case MessageHash():
-        out.write(value(inPlural!.name));
+        out.write('#');
       case MessagePlural():
         out.write('\${${_pluralCall(node)}}');
     }
@@ -162,7 +163,7 @@ String _pluralCall(MessagePlural plural) {
   final cases = [
     for (final category in pluralCategories)
       if (plural.cases[category] case final body?)
-        '$category: ${_literal(body, inPlural: plural)}',
+        '$category: ${_literal(body)}',
   ];
   return 'intl.Intl.pluralLogic(${plural.name}, locale: localeName, '
       '${cases.join(', ')})';

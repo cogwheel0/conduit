@@ -77,11 +77,15 @@ final class SettingsPagesService {
       await _container
           .read(core.settingsPagesProvider)
           .act(request.pageId, request.rowId, _value(request.value));
-      // Left while the change was made: answered all the same, once.
-      page = open.closed
-          ? _container.read(core.settingsPageProvider(open.request))
-          : open.subscription!.read();
-      if (page != null) open.sent = page;
+      // Opened again while the change was made: answered as the client
+      // draws it now. Left: answered all the same, once.
+      final now = _open[sessionId]?[request.pageId];
+      if (now != null && !now.closed) {
+        page = now.subscription!.read();
+        if (page != null) now.sent = page;
+      } else {
+        page = _container.read(core.settingsPageProvider(open.request));
+      }
     } finally {
       open.acting--;
     }
