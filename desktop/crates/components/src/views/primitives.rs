@@ -970,6 +970,16 @@ impl CardRow {
     }
 }
 
+/// What a card row's button is called for VoiceOver: its label, and the
+/// state a status row shows (Connection Health, Connected), which is
+/// drawn as text beside it and is no sublabel.
+pub fn card_row_spoken(label: &SharedString, trailing: &Trailing) -> SharedString {
+    match trailing {
+        Trailing::Status(_, state) if !state.is_empty() => format!("{label}, {state}").into(),
+        _ => label.clone(),
+    }
+}
+
 impl RenderOnce for CardRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.conduit().clone();
@@ -987,6 +997,7 @@ impl RenderOnce for CardRow {
             crate::views::kit::note_row_label(&self.label);
         }
         let height = if self.sublabel.is_some() { 54. } else { 40. };
+        let spoken = card_row_spoken(&self.label, &self.trailing);
         let trailing: Option<AnyElement> = match self.trailing {
             Trailing::None => None,
             Trailing::Chevron => {
@@ -1048,9 +1059,7 @@ impl RenderOnce for CardRow {
             .children(trailing);
         let el = div()
             .id(self.id)
-            .when(pressable, |d| {
-                d.role(Role::Button).aria_label(self.label.clone())
-            })
+            .when(pressable, |d| d.role(Role::Button).aria_label(spoken))
             .when_some(self.sublabel.filter(|_| pressable), |d, s| {
                 d.aria_description(s)
             })

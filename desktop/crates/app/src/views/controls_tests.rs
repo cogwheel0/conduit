@@ -762,3 +762,44 @@ fn a_form_label_sits_on_its_fields_first_line(cx: &mut TestAppContext) {
         row.row_height + 16.
     );
 }
+
+/// A click in the category list selects without a keyboard focus ring;
+/// the arrows that follow bring the ring (it marks keyboard focus).
+#[gpui_kit::test]
+fn a_click_in_the_settings_list_leaves_no_focus_ring(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        install(
+            ConduitTheme::new("conduit", false, DesignPrefs::default(), gpui_kit::black()),
+            cx,
+        );
+        cx.set_global(conduit_components::Strings::default());
+        cx.set_global(KeyboardAccess { all_controls: true });
+    });
+    let selected = Rc::new(Cell::new(3));
+    let shared = selected.clone();
+    let (view, vcx) = cx.add_window_view(move |_, _| Pages { selected: shared });
+    draw(vcx);
+    let row = vcx
+        .debug_bounds("settings-selection")
+        .expect("the selection");
+    vcx.simulate_click(row.center(), Modifiers::none());
+    vcx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+    draw(vcx);
+    assert!(
+        vcx.debug_bounds("key-selection").is_none(),
+        "a click left a ring"
+    );
+    vcx.simulate_keystrokes("down");
+    vcx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+    draw(vcx);
+    assert_eq!(
+        selected.get(),
+        4,
+        "the click focused the list for the arrows"
+    );
+    assert!(
+        vcx.debug_bounds("key-selection").is_some(),
+        "the keyboard shows the ring"
+    );
+}
