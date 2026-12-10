@@ -32,8 +32,26 @@
       case draft(text: String, chatId: String?, revision: Int)
       /// Step aside, then open the composer's attach menu.
       case attach
-      /// Step aside, then start dictation.
+      /// Start the app's dictation; the page stays and draws it.
       case dictate
+      /// Stop dictating: the words so far stay.
+      case stopDictation
+      /// Stop dictating and keep nothing: no words, no audio sent, the draft
+      /// as it was.
+      case cancelDictation
+      /// The page is about to send the draft as its send `number`.
+      case sendStarted(Int)
+      /// The page's send `number` was taken, or refused.
+      case sendSettled(Int, accepted: Bool)
+      /// Run the attach panel's action `id`, as the standard page's panel
+      /// does; one the standard page draws steps aside first.
+      case attachAction(String)
+      /// Attach the files the page's pickers picked and copied, shown as
+      /// `names`; photos when `images`.
+      /// `token` is the one the app opened the picker with.
+      case attachFiles(paths: [String], names: [String], images: Bool, token: Int)
+      /// Take the tray item `key` out of the composer's tray.
+      case removeAttachment(String)
       /// Read the answer `messageIds` names aloud (a response's in order),
       /// or the version `version` shown in its place; the page stays.
       case readAloud(messageIds: [String], version: Int?)
@@ -48,7 +66,22 @@
       case ended(velocity: Double)
     }
 
-    public var onHandOff: ((HandOff) -> Void)?
+    public var onHandOff: ((HandOff) -> Void)? {
+      didSet { page.appHandOff = onHandOff }
+    }
+
+    /// The app's attach panel, which the page shows in place of its
+    /// keyboard; without one, plus steps aside to the standard page's.
+    public weak var panelSource: ChatAttachmentPanelSource? {
+      didSet { page.panelSource = panelSource }
+    }
+
+    /// Reads a web page into the composer's context, for the picker token
+    /// it was asked with: the answer is nil when it did, else why not, in
+    /// the app's words.
+    public var onAttachWebPage: ((String, Int, @escaping (Result<String?, Error>) -> Void) -> Void)? {
+      didSet { page.onAttachWebPage = onAttachWebPage }
+    }
     public var onPan: ((Pan) -> Void)?
 
     /// Called once the page has left the screen for good: dismissed, or gone
@@ -90,14 +123,40 @@
     /// edit in the composer does not go to the standard page: it ends.
     private func handOff(_ request: HandOff) {
       switch request {
-      case .draft, .readAloud, .stopReadAloud: break
-      case .stepAside, .attach, .dictate, .moreItem:
+      case .draft, .readAloud, .stopReadAloud, .stopDictation, .cancelDictation, .sendStarted,
+        .sendSettled, .attachAction, .attachFiles, .removeAttachment:
+        break
+      case .dictate:
+        // The field takes no typing while dictation writes the draft.
+        view.endEditing(true)
+      case .stepAside, .attach, .moreItem:
         page.cancelEdit()
         view.endEditing(true)
       case .sidebar, .pickModel, .newChat, .openSettings:
         view.endEditing(true)
       }
       onHandOff?(request)
+    }
+
+    /// How loud the app's dictation hears the person, 0 to 10.
+    public func dictationLevel(_ level: Int) {
+      guard isViewLoaded, UIApplication.shared.applicationState == .active else { return }
+      page.dictationLevel(level)
+    }
+
+    /// Presents a system picker for the app's composer, which has checked
+    /// the chat takes what it picks.
+    /// `token` goes back with what it picks.
+    public func presentPicker(_ picker: ChatPicker, token: Int) {
+      guard isViewLoaded, presentedViewController == nil else { return }
+      page.presentPicker(picker, token: token)
+    }
+
+    /// Asks for a web page's address for the app's composer; `token` goes
+    /// back with it.
+    public func askWebPage(token: Int) {
+      guard isViewLoaded, presentedViewController == nil else { return }
+      page.askWebPage(token: token)
     }
 
     /// Where the person is reading, for the standard page to open there.
@@ -343,6 +402,12 @@
     var handOff: ((NativeChatPageController.HandOff) -> Void)? {
       didSet { transcript?.handOff = handOff }
     }
+    weak var panelSource: ChatAttachmentPanelSource?
+    /// The app's own hand-off, past the page: a send's answer reaches the
+    /// app even when the page has gone meanwhile.
+    var appHandOff: ((NativeChatPageController.HandOff) -> Void)?
+    var onAttachWebPage: ((String, Int, @escaping (Result<String?, Error>) -> Void) -> Void)?
+    private let picks = NativePicks()
 
     private let model: TranscriptModel?
     private let transcript: ChatTranscriptController?
@@ -379,6 +444,18 @@
     /// A refused send's text on its way back into the field, kept until
     /// Flutter's composer, which keeps the draft, has taken it.
     private var heldText: SendRecovery.HeldText?
+    /// Sends of the draft, counted for the app to note each one's saved
+    /// recordings: across every page, as the app's composer outlives one.
+    private static var sends = 0
+    /// The chat's state the capsule shows when nothing is dictated.
+    private var status: String?
+    /// When the dictation began recording, and the capsule's clock.
+    private var recordingSince: Date?
+    private var recordingClock: Timer?
+    /// The dictation's state VoiceOver last heard of.
+    private var announced: DictationFace.Status?
+    /// The last of the composer's notices said here.
+    private var saidNotice = 0
 
     init(model: TranscriptModel?, strings: ConduitStrings) {
       self.model = model
@@ -427,8 +504,16 @@
 
       composer.onEdit = { [weak self] text in self?.edited(text) }
       composer.onPrimary = { [weak self] in self?.primary() }
-      composer.onAttach = { [weak self] in self?.handOff?(.attach) }
       composer.onDictate = { [weak self] in self?.handOff?(.dictate) }
+      composer.onStopDictation = { [weak self] in self?.handOff?(.stopDictation) }
+      composer.onCancelDictation = { [weak self] in self?.handOff?(.cancelDictation) }
+      composer.onAttach = { [weak self] in self?.togglePanel() }
+      composer.onRemoveAttachment = { [weak self] key in self?.handOff?(.removeAttachment(key)) }
+      composer.onSwitchOff = { [weak self] id in self?.handOff?(.attachAction(id)) }
+      composer.onShowAttachmentError = { [weak self] words in self?.say(words) }
+      picks.onPicked = { [weak self] paths, names, images, token in
+        self?.handOff?(.attachFiles(paths: paths, names: names, images: images, token: token))
+      }
 
       stopReading.configuration?.image = UIImage(systemName: "speaker.wave.2")
       stopReading.configuration?.imagePadding = 6
@@ -508,6 +593,13 @@
     func stop() {
       cancelEdit()
       transcript?.stop()
+      recordingClock?.invalidate()
+      recordingClock = nil
+    }
+
+    func dictationLevel(_ level: Int) {
+      guard facts.dictation == .listening else { return }
+      composer.level(level)
     }
 
     func readingPlace() -> ReadingPlace? { transcript?.readingPlace() }
@@ -532,8 +624,7 @@
       paper = page
       fade.color = page
       notice.textColor = text.withAlphaComponent(0.7)
-      notice.text = content.status
-      noticeBar.isHidden = content.status == nil
+      status = content.status
       // A chat shared by another user, or another app's Hermes session:
       // nothing can be sent, as Flutter's composer becomes a notice.
       composer.isHidden = facts.readOnly
@@ -574,6 +665,169 @@
       showTyping()
       putHeldTextBack()
       showButton()
+      showDictation()
+      showTray()
+      sayNotice()
+    }
+
+    // MARK: Attach
+
+    /// The composer's plus, its panel's switches that are on, and its tray,
+    /// as the app says; none of it while a question is edited (the app's
+    /// edit takes no attachments).
+    private func showTray() {
+      let editing = editingQuestion != nil
+      composer.attachOffered = ComposerRules.plusShown(attachOffered: facts.attachOffered) && !editing
+      composer.show(
+        tray: editing ? [] : facts.tray, switches: editing ? [] : facts.activeSwitches, strings: strings)
+      if editing, composer.panelShown { composer.showPanel(nil) }
+      if panelWaiting, facts.attachOffered != nil {
+        panelWaiting = false
+        if facts.attachOffered == true, !editing, !composer.panelShown { togglePanel() }
+      }
+    }
+
+    /// Plus was tapped before the app had listed the panel's entries: it
+    /// opens once they arrive, never empty.
+    private var panelWaiting = false
+
+    /// Plus: the app's panel in the keyboard's place, or the keyboard back.
+    /// Without the app's panel, the standard page's plus.
+    private func togglePanel() {
+      if composer.panelShown {
+        composer.showPanel(nil)
+        return
+      }
+      guard let source = panelSource else {
+        handOff?(.attach)
+        return
+      }
+      guard composer.takesTyping else { return }
+      guard
+        let panel = source.panel(onSelect: { [weak self] id, dismisses in self?.panelPicked(id, dismisses) })
+      else {
+        panelWaiting = facts.attachOffered == nil
+        return
+      }
+      composer.showPanel(panel)
+    }
+
+    private func panelPicked(_ id: String, _ dismisses: Bool) {
+      if dismisses {
+        composer.showPanel(nil)
+        composer.endEditing()
+      }
+      handOff?(.attachAction(id))
+    }
+
+    func presentPicker(_ picker: ChatPicker, token: Int) {
+      composer.endEditing()
+      picks.present(picker, token: token, from: self)
+    }
+
+    /// The standard page's Web Page, asked here: the address, then the
+    /// app reads the page; asked again with the app's words when it cannot.
+    func askWebPage(token: Int, url: String = "", message: String? = nil) {
+      composer.endEditing()
+      let alert = UIAlertController(
+        title: strings.webPage, message: message ?? strings.attachWebpageDescription, preferredStyle: .alert)
+      alert.addTextField { field in
+        field.placeholder = self.strings.webpageUrlLabel
+        field.text = url
+        field.keyboardType = .URL
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.textContentType = .URL
+      }
+      alert.addAction(UIAlertAction(title: strings.cancel, style: .cancel))
+      alert.addAction(
+        UIAlertAction(title: strings.attach, style: .default) { [weak self, weak alert] _ in
+          guard let self, let onAttachWebPage = self.onAttachWebPage else { return }
+          let typed = alert?.textFields?.first?.text ?? ""
+          onAttachWebPage(typed, token) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(nil): break
+            case .success(let words?): self.askWebPage(token: token, url: typed, message: words)
+            case .failure: self.askWebPage(token: token, url: typed, message: self.strings.errorMessage)
+            }
+          }
+        })
+      topmost.present(alert, animated: true)
+    }
+
+    /// What is presented over the page now, or the page.
+    private var topmost: UIViewController {
+      var top: UIViewController = self
+      while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
+      return top
+    }
+
+    /// Says `message` in an alert with OK.
+    private func say(_ message: String) {
+      let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+      alert.addAction(UIAlertAction(title: strings.ok, style: .cancel))
+      topmost.present(alert, animated: true)
+    }
+
+    // MARK: Dictation
+
+    /// The pill and the capsule as the app's dictation stands.
+    private func showDictation() {
+      let face = DictationFace(facts.dictation)
+      composer.show(dictation: face)
+      composer.dictationOffered = editingQuestion == nil
+      switch face.status {
+      case .recording:
+        if recordingSince == nil {
+          recordingSince = Date()
+          let clock = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.showStatus() }
+          }
+          RunLoop.main.add(clock, forMode: .common)
+          recordingClock = clock
+        }
+      case .transcribing, nil:
+        recordingClock?.invalidate()
+        recordingClock = nil
+        recordingSince = nil
+      }
+      showStatus()
+    }
+
+    /// The capsule: the dictation's state while it runs, else the chat's.
+    private func showStatus() {
+      let said: String?
+      switch DictationFace(facts.dictation).status {
+      case .recording:
+        let elapsed = DictationFace.elapsed(Date().timeIntervalSince(recordingSince ?? Date()))
+        said = "\(strings.recordingAudio) \(elapsed)"
+      case .transcribing:
+        said = strings.transcribingAudio
+      case nil:
+        said = status
+      }
+      notice.text = said
+      let hidden = said == nil
+      if noticeBar.isHidden != hidden {
+        noticeBar.isHidden = hidden
+        view.setNeedsLayout()
+      }
+      // Each state VoiceOver hears once, not each tick of the clock.
+      let state = DictationFace(facts.dictation).status
+      if state != announced {
+        announced = state
+        if state != nil { UIAccessibility.post(notification: .layoutChanged, argument: noticeBar) }
+      }
+    }
+
+    /// A passing notice from the app's composer, said once.
+    private func sayNotice() {
+      guard facts.composerNoticeRevision > saidNotice else { return }
+      saidNotice = facts.composerNoticeRevision
+      guard let message = facts.composerNotice else { return }
+      PageLog.log.notice("composer-notice")
+      say(message)
     }
 
     /// What the app says about acting on the messages, for the model's
@@ -616,10 +870,14 @@
     /// Edit on the question `messageId`: its words go into the field, under
     /// an "Editing" line with Cancel. Flutter's composer keeps the draft.
     private func beginEdit(_ messageId: String, text: String) {
-      guard let model, !facts.readOnly else { return }
+      // The field is dictation's until it is done.
+      guard let model, !facts.readOnly, facts.dictation == .idle else { return }
       // The services keep a temporary chat's transcript and refuse to cut
       // it: the standard page edits there.
-      if facts.temporary {
+      // The app's edit also takes the tray's context with it, so the
+      // services refuse a page's edit while the tray holds anything
+      // (`composerHolds`): the standard page edits then.
+      if facts.temporary || !facts.tray.isEmpty {
         handOff?(.stepAside)
         return
       }
@@ -627,6 +885,8 @@
       composer.text = text
       showTyping()
       editingBar.isHidden = false
+      composer.dictationOffered = false
+      showTray()
       tellModel()
       showButton()
       view.setNeedsLayout()
@@ -644,6 +904,8 @@
     /// The edit has ended (cancelled, or accepted): the draft comes back.
     private func closeEdit() {
       editingBar.isHidden = true
+      composer.dictationOffered = true
+      showTray()
       composer.text = draft.text
       showTyping()
       tellModel()
@@ -657,7 +919,7 @@
     /// draft comes back.
     private func showTyping() {
       composer.takesTyping = ComposerRules.takesTyping(
-        editing: edits.state, composerHolds: draft.composerHolds)
+        editing: edits.state, composerHolds: draft.composerHolds, dictation: facts.dictation)
     }
 
     /// Whether Send sends the edit: words that are not the question's own.
@@ -739,7 +1001,8 @@
     private func showButton() {
       composer.show(
         button: editingQuestion != nil
-          ? .send(enabled: editSendable) : ComposerRules.button(text: composer.text, answering: answering),
+          ? .send(enabled: editSendable)
+          : ComposerRules.button(text: composer.text, tray: facts.tray, answering: answering),
         strings: strings, ink: ink, paper: paper)
     }
 
@@ -759,11 +1022,12 @@
     }
 
     private func primary() {
+      if !ComposerRules.sends(dictation: facts.dictation) { return }
       if editingQuestion != nil {
         sendEdit()
         return
       }
-      switch ComposerRules.tap(text: composer.text, answering: answering) {
+      switch ComposerRules.tap(text: composer.text, tray: facts.tray, answering: answering) {
       case .none:
         break
       case .stop:
@@ -784,7 +1048,7 @@
     /// when it sent them (a follow-up sends none): cleared at once, as
     /// Flutter's composer clears, and put back if the send is refused.
     private func send(_ words: String, typed: String?) {
-      guard let model, let transcript else { return }
+      guard let model, let transcript, ComposerRules.sends(dictation: facts.dictation) else { return }
       if typed != nil {
         composer.text = ""
         edited("")
@@ -794,14 +1058,37 @@
       // The conversation the words were typed in: once another shows, a
       // refusal leaves its field and the standard page alone.
       let conversation = model.conversation
+      // A send of the draft: the app notes its saved recordings, and
+      // discards them once the send is taken, as its own send does.
+      var number: Int?
+      if typed != nil {
+        Self.sends += 1
+        number = Self.sends
+        handOff?(.sendStarted(Self.sends))
+      }
+      // What the send takes of the tray, as the person saw it at the tap:
+      // the files drawn with its question, and what it names.
+      let taken = ComposerRules.sendTakes(facts.tray, draft: typed != nil)
+      let files = taken.files.map { ChatFileDto(name: $0.name, image: $0.image) }
+      let shown = taken.shown
+      // Held for the life of the send, not the page's: an accepted send
+      // whose page has gone still lets the app discard its recordings.
+      let report = appHandOff
+      let settle = { (accepted: Bool) in
+        if let number { report?(.sendSettled(number, accepted: accepted)) }
+      }
       Task { [weak self] in
         do {
-          try await model.send(words, typed: typed)
+          try await model.send(
+            words, typed: typed, files: files, shownTray: shown)
+          settle(true)
         } catch let held as RefusalHeldAside {
+          settle(false)
           // Whose chat it was refused in cannot be told yet: the model holds
           // the text and gives it back once it can (`onTextBack`).
           if let self { PageLog.refused("send", held.refusal, answering: self.answering, heldAside: true) }
         } catch {
+          settle(false)
           guard let self else { return }
           let reason = NotSent(error)
           PageLog.refused("send", error, answering: self.answering)

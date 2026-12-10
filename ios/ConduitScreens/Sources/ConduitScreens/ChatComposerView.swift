@@ -4,8 +4,9 @@
 
   /// The native chat page's composer, as T3 Code's: one floating glass pill
   /// with plus, the text, a microphone and a round Send that becomes Stop.
-  /// The text grows to a few lines, then scrolls. Plus and the microphone
-  /// hand over to the standard chat page in this version.
+  /// The text grows to a few lines, then scrolls. While the app dictates,
+  /// Cancel stands where plus was, Done where the microphone was, and a
+  /// level meter where Send was (`DictationFace`).
   final class ChatComposerView: UIView, UITextViewDelegate {
     /// The person changed the text.
     var onEdit: ((String) -> Void)?
@@ -13,6 +14,14 @@
     var onPrimary: (() -> Void)?
     var onAttach: (() -> Void)?
     var onDictate: (() -> Void)?
+    var onCancelDictation: (() -> Void)?
+    var onStopDictation: (() -> Void)?
+    /// A chip's Remove, by the tray item's key.
+    var onRemoveAttachment: ((String) -> Void)?
+    /// A switch's mark tapped: it goes off, by the panel action's id.
+    var onSwitchOff: ((String) -> Void)?
+    /// A failed chip tapped: its words.
+    var onShowAttachmentError: ((String) -> Void)?
 
     private let pill: UIVisualEffectView
     private let field = ComposerTextView(usingTextLayoutManager: true)
@@ -21,6 +30,13 @@
     private let microphone = UIButton(type: .system)
     private let primary = UIButton(type: .system)
     private let disc = UIView()
+    private let meter = LevelMeter()
+    private let strip = ComposerTrayStrip()
+    private var stripTop: NSLayoutConstraint!
+    private var fieldAfterPlus: NSLayoutConstraint!
+    private var fieldAtEdge: NSLayoutConstraint!
+    private let working = UIActivityIndicatorView(style: .medium)
+    private var face = DictationFace(.idle)
     private var fieldHeight: NSLayoutConstraint!
     private var targets: [NSLayoutConstraint] = []
     private var button: ComposerRules.Button = .send(enabled: false)
@@ -78,9 +94,17 @@
       placeholder.isAccessibilityElement = false
 
       plus.setImage(UIImage(systemName: "plus"), for: .normal)
-      plus.addAction(UIAction { [weak self] _ in self?.onAttach?() }, for: .primaryActionTriggered)
+      plus.addAction(UIAction { [weak self] _ in self?.leadingTapped() }, for: .primaryActionTriggered)
       microphone.setImage(UIImage(systemName: "mic"), for: .normal)
-      microphone.addAction(UIAction { [weak self] _ in self?.onDictate?() }, for: .primaryActionTriggered)
+      microphone.addAction(UIAction { [weak self] _ in self?.trailingTapped() }, for: .primaryActionTriggered)
+      meter.isHidden = true
+      meter.isAccessibilityElement = false
+      meter.isUserInteractionEnabled = false
+      working.hidesWhenStopped = true
+      working.isUserInteractionEnabled = false
+      strip.onRemove = { [weak self] key in self?.onRemoveAttachment?(key) }
+      strip.onSwitchOff = { [weak self] id in self?.onSwitchOff?(id) }
+      strip.onShowError = { [weak self] words in self?.onShowAttachmentError?(words) }
       for control in [plus, microphone] {
         control.tintColor = .secondaryLabel
       }
@@ -91,17 +115,20 @@
       disc.isUserInteractionEnabled = false
       primary.addAction(UIAction { [weak self] _ in self?.onPrimary?() }, for: .primaryActionTriggered)
 
-      for view in [pill, field, placeholder, plus, microphone, primary, disc] as [UIView] {
+      for view in [pill, field, placeholder, plus, microphone, primary, disc, meter, working, strip] as [UIView] {
         view.translatesAutoresizingMaskIntoConstraints = false
       }
       addSubview(pill)
       // Send's 44-point target reaches 7 points over the microphone's: the
       // microphone is on top there, so a touch on it never sends or stops.
-      for view in [plus, field, placeholder, disc, primary, microphone] as [UIView] {
+      for view in [strip, plus, field, placeholder, disc, meter, primary, microphone, working] as [UIView] {
         pill.contentView.addSubview(view)
       }
       let content = pill.contentView
       fieldHeight = field.heightAnchor.constraint(equalToConstant: 40)
+      stripTop = strip.topAnchor.constraint(equalTo: content.topAnchor, constant: 0)
+      fieldAfterPlus = field.leadingAnchor.constraint(equalTo: plus.trailingAnchor, constant: 2)
+      fieldAtEdge = field.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16)
       NSLayoutConstraint.activate([
         pill.topAnchor.constraint(equalTo: topAnchor),
         pill.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -112,8 +139,11 @@
         plus.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 5),
         plus.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -5),
 
-        field.leadingAnchor.constraint(equalTo: plus.trailingAnchor, constant: 2),
-        field.topAnchor.constraint(equalTo: content.topAnchor, constant: 7),
+        fieldAfterPlus,
+        stripTop,
+        strip.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+        strip.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+        field.topAnchor.constraint(equalTo: strip.bottomAnchor, constant: 7),
         field.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -7),
         fieldHeight,
 
@@ -133,6 +163,12 @@
         primary.centerYAnchor.constraint(equalTo: disc.centerYAnchor),
         primary.widthAnchor.constraint(equalToConstant: Self.target),
         primary.heightAnchor.constraint(equalToConstant: Self.target),
+        meter.centerXAnchor.constraint(equalTo: disc.centerXAnchor),
+        meter.centerYAnchor.constraint(equalTo: disc.centerYAnchor),
+        meter.widthAnchor.constraint(equalToConstant: Self.buttonSide),
+        meter.heightAnchor.constraint(equalToConstant: LevelMeter.height),
+        working.centerXAnchor.constraint(equalTo: microphone.centerXAnchor),
+        working.centerYAnchor.constraint(equalTo: microphone.centerYAnchor),
       ])
       targets = [plus, microphone].flatMap { control in
         [
@@ -204,6 +240,125 @@
     /// The field, for VoiceOver to land on.
     var textField: UIView { field }
 
+    /// Whether plus offers anything (the app's panel lists something).
+    var attachOffered = true {
+      didSet { if attachOffered != oldValue { showFace() } }
+    }
+
+    /// The app's panel is in the keyboard's place.
+    var panelShown: Bool { field.inputView != nil }
+
+    /// Puts `panel` in the keyboard's place, or the keyboard back with nil.
+    func showPanel(_ panel: UIView?) {
+      guard panel !== field.inputView else { return }
+      field.inputView = panel
+      if panel != nil, !field.isFirstResponder {
+        field.becomeFirstResponder()
+      } else {
+        field.reloadInputViews()
+      }
+      showFace()
+    }
+
+    /// The tray's chips and the switches that are on, inside the pill.
+    func show(tray: [ChatPageFacts.TrayItem], switches: [ChatPageFacts.ActiveSwitch], strings: ConduitStrings) {
+      strip.show(tray: tray, switches: switches, strings: strings)
+      // The chips' row keeps its own room above them, for Remove.
+      let top: CGFloat = strip.isEmpty ? 0 : 2
+      if stripTop.constant != top {
+        stripTop.constant = top
+        superview?.setNeedsLayout()
+      }
+    }
+
+    func textViewDidEndEditing(_ textView: UITextView) {
+      // The keyboard went with the panel: the next tap in the field types.
+      if field.inputView != nil {
+        field.inputView = nil
+        showFace()
+      }
+    }
+
+    /// Whether the microphone is offered: not while a question is edited.
+    var dictationOffered = true {
+      didSet { if dictationOffered != oldValue { showFace() } }
+    }
+
+    /// The pill as the app's dictation stands.
+    func show(dictation face: DictationFace) {
+      guard face != self.face else { return }
+      self.face = face
+      showFace()
+    }
+
+    /// How loud the dictation hears the person, 0 to 10.
+    func level(_ level: Int) {
+      meter.level(level)
+    }
+
+    private func leadingTapped() {
+      switch face.leading {
+      case .plus: onAttach?()
+      case .cancel(let enabled): if enabled { onCancelDictation?() }
+      }
+    }
+
+    private func trailingTapped() {
+      switch face.trailing {
+      case .microphone: onDictate?()
+      case .done(let enabled): if enabled { onStopDictation?() }
+      case .working: break
+      }
+    }
+
+    private func showFace() {
+      let plusShown: Bool
+      switch face.leading {
+      case .plus:
+        // While the panel is up, plus brings the keyboard back.
+        plus.setImage(UIImage(systemName: panelShown ? "keyboard" : "plus"), for: .normal)
+        plus.isEnabled = true
+        plus.accessibilityLabel = strings?.attachments
+        plus.accessibilityTraits = panelShown ? [.button, .selected] : .button
+        plusShown = attachOffered
+      case .cancel(let enabled):
+        plus.setImage(UIImage(systemName: "xmark"), for: .normal)
+        plus.isEnabled = enabled
+        plus.accessibilityLabel = strings?.cancel
+        plus.accessibilityTraits = .button
+        plusShown = true
+      }
+      if plus.isHidden == plusShown {
+        plus.isHidden = !plusShown
+        fieldAfterPlus.isActive = false
+        fieldAtEdge.isActive = false
+        (plusShown ? fieldAfterPlus : fieldAtEdge).isActive = true
+        setNeedsLayout()
+      }
+      switch face.trailing {
+      case .microphone:
+        microphone.setImage(UIImage(systemName: "mic"), for: .normal)
+        microphone.isHidden = !dictationOffered
+        microphone.isEnabled = true
+        microphone.accessibilityLabel = strings?.dictation
+        working.stopAnimating()
+      case .done(let enabled):
+        microphone.setImage(UIImage(systemName: "checkmark"), for: .normal)
+        microphone.isHidden = false
+        microphone.isEnabled = enabled
+        microphone.accessibilityLabel = strings?.stopRecording
+        working.stopAnimating()
+      case .working:
+        microphone.isHidden = true
+        working.startAnimating()
+      }
+      let meterShown = face.primary == .meter
+      meter.isHidden = !meterShown
+      primary.isHidden = meterShown
+      disc.isHidden = meterShown
+      if !meterShown { meter.level(0) }
+    }
+
     func show(button: ComposerRules.Button, strings: ConduitStrings, ink: UIColor, paper: UIColor) {
       // Labels, words and colours are set only when one of them changed: a
       // button with an image always has a label (UIKit's, from the symbol).
@@ -218,9 +373,9 @@
       self.ink = ink
       self.paper = paper
       placeholder.text = strings.messageHintText
-      plus.accessibilityLabel = strings.attachments
-      microphone.accessibilityLabel = strings.dictation
       field.accessibilityLabel = strings.messageHintText
+      meter.color = ink
+      showFace()
       showButton()
     }
 
@@ -257,7 +412,8 @@
     /// width comes from the composer's, which is known first.
     private func fit() {
       placeholder.isHidden = !(field.text ?? "").isEmpty
-      let width = Self.fieldWidth(composer: bounds.width)
+      // Without plus the field starts nearer the pill's edge.
+      let width = Self.fieldWidth(composer: bounds.width) + (plus.isHidden ? 35 : 0)
       guard width > 0 else { return }
       let fits = ceil(field.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
       let fitted = ComposerLayout.fieldHeight(
@@ -301,6 +457,62 @@
       else { return false }
       onPrimary?()
       return true
+    }
+  }
+
+  /// The dictation's level: eight bars where Send stands, as T3 Code's
+  /// compact meter. Under Reduce Motion it holds still.
+  final class LevelMeter: UIView {
+    static let height: CGFloat = 14
+    private static let bars = 8
+    private static let barWidth: CGFloat = 2
+    /// Each bar's share of the level, so the bars do not move as one.
+    private static let shape: [CGFloat] = [0.55, 0.8, 1, 0.7, 0.9, 0.6, 1, 0.75]
+    private var layers: [CALayer] = []
+    private var current = 0
+
+    var color: UIColor = .label {
+      didSet { for bar in layers { bar.backgroundColor = color.cgColor } }
+    }
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      for _ in 0..<Self.bars {
+        let bar = CALayer()
+        bar.cornerRadius = Self.barWidth / 2
+        bar.backgroundColor = color.cgColor
+        layer.addSublayer(bar)
+        layers.append(bar)
+      }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    func level(_ level: Int) {
+      let shown = UIAccessibility.isReduceMotionEnabled ? 5 : min(max(level, 0), 10)
+      guard shown != current else { return }
+      current = shown
+      setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      let gap = (bounds.width - CGFloat(Self.bars) * Self.barWidth) / CGFloat(Self.bars - 1)
+      CATransaction.begin()
+      CATransaction.setAnimationDuration(UIAccessibility.isReduceMotionEnabled ? 0 : 0.08)
+      for (index, bar) in layers.enumerated() {
+        let height = max(2, bounds.height * Self.shape[index] * CGFloat(current) / 10)
+        bar.frame = CGRect(
+          x: CGFloat(index) * (Self.barWidth + gap), y: (bounds.height - height) / 2,
+          width: Self.barWidth, height: height)
+      }
+      CATransaction.commit()
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      for bar in layers { bar.backgroundColor = color.resolvedColor(with: traitCollection).cgColor }
     }
   }
 
