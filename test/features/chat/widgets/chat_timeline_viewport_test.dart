@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/models/chat_transcript_window.dart';
@@ -97,6 +98,27 @@ class _MountedRowProbeState extends State<_MountedRowProbe> {
   @override
   Widget build(BuildContext context) =>
       SizedBox(height: 52, child: Text(widget.messageId));
+}
+
+class _KeptAliveRow extends StatefulWidget {
+  const _KeptAliveRow({required this.messageId});
+
+  final String messageId;
+
+  @override
+  State<_KeptAliveRow> createState() => _KeptAliveRowState();
+}
+
+class _KeptAliveRowState extends State<_KeptAliveRow>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return SizedBox(height: 52, child: Text(widget.messageId));
+  }
 }
 
 class _TransformAvailability extends SingleChildRenderObjectWidget {
@@ -242,7 +264,6 @@ void main() {
       expect(controller.visibleMessageIds.first, ids.first);
       final latest = controller.animateToLatest(
         duration: const Duration(milliseconds: 500),
-        curve: Curves.linear,
       );
       await tester.pumpAndSettle();
       await latest;
@@ -286,7 +307,6 @@ void main() {
         if (animated) {
           final latest = controller.animateToLatest(
             duration: const Duration(milliseconds: 300),
-            curve: Curves.linear,
           );
           await tester.pumpAndSettle();
           await latest;
@@ -1930,6 +1950,78 @@ void main() {
     check(relativeAfter).isCloseTo(relativeBefore, 1);
   });
 
+  for (final rest in ['reading', 'oldest', 'pinned', 'latest']) {
+    _viewportTest('a moving bottom edge is followed in one frame ($rest)', (
+      tester,
+    ) async {
+      final controller = _controller(tester);
+      final pinned = rest == 'pinned';
+      final ids = [
+        ...List<String>.generate(40, (index) => 'message-$index'),
+        if (pinned) ...['user', 'assistant'],
+      ];
+      var bottomPadding = 80.0;
+      late StateSetter rebuild;
+
+      await tester.pumpWidget(
+        _viewportHost(
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return _viewport(
+                controller: controller,
+                ids: ids,
+                pinnedUserMessageId: pinned ? 'user' : null,
+                pinAutomatic: pinned,
+                maintainVisibleAnchor: !pinned,
+                followLatest: false,
+                bottomPadding: bottomPadding,
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final Future<bool> moved = switch (rest) {
+        'reading' => controller.jumpMessageToTop('message-16'),
+        'oldest' => controller.jumpToOldest(),
+        'pinned' => controller.jumpMessageToTop('user'),
+        _ => Future.sync(() {
+          controller.jumpToLatest();
+          return true;
+        }),
+      };
+      await tester.pumpAndSettle();
+      check(await moved).isTrue();
+      final probe = switch (rest) {
+        'oldest' => 'message-0',
+        'pinned' => 'user',
+        _ => 'message-${rest == 'latest' ? 38 : 20}',
+      };
+      final before = controller.rowRect(probe)!.top;
+
+      // The keyboard opens under the composer.
+      rebuild(() => bottomPadding = 380);
+      await tester.pump();
+
+      final shift = switch (rest) {
+        'reading' || 'latest' => -300.0,
+        _ => 0.0,
+      };
+      check(controller.rowRect(probe)!.top).isCloseTo(before + shift, 1);
+      if (rest == 'latest') {
+        check(controller.liveDistanceFromLatest).isCloseTo(0, 1);
+      }
+      await tester.pump();
+      check(controller.rowRect(probe)!.top).isCloseTo(before + shift, 1);
+
+      // And closes again.
+      rebuild(() => bottomPadding = 80);
+      await tester.pump();
+      check(controller.rowRect(probe)!.top).isCloseTo(before, 1);
+    });
+  }
+
   _viewportTest('identical viewport metrics notify only once', (tester) async {
     final controller = _controller(tester);
     var callbacks = 0;
@@ -2030,6 +2122,54 @@ void main() {
   });
 
   _viewportTest(
+    'a growing row clipped by the toolbar leaves the rows under it in place',
+    (tester) async {
+      final controller = _controller(tester);
+      final ids = List<String>.generate(24, (index) => 'message-$index');
+      var clippedHeight = 200.0;
+      late StateSetter rebuild;
+
+      await tester.pumpWidget(
+        _viewportHost(
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return _viewport(
+                controller: controller,
+                ids: ids,
+                maintainVisibleAnchor: true,
+                followLatest: false,
+                rowHeight: (id) => id == 'message-8' ? clippedHeight : 52,
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final moved = controller.jumpMessageToTop('message-8');
+      await tester.pumpAndSettle();
+      check(await moved).isTrue();
+      // Scroll by hand so message-8 is cut off by the toolbar inset.
+      await _revealScrollbarByScrolling(tester, -120);
+      await tester.pumpAndSettle();
+      final viewportTop = tester
+          .getTopLeft(find.byType(ChatTimelineViewport))
+          .dy;
+      final clipped = controller.rowRect('message-8')!;
+      check(clipped.top).isLessThan(viewportTop + _topContentInset);
+      check(clipped.bottom).isGreaterThan(viewportTop + _topContentInset);
+      final below = controller.rowRect('message-12')!.top;
+
+      // A picture in the clipped row finishes loading.
+      rebuild(() => clippedHeight = 500);
+      await tester.pump();
+
+      check(controller.rowRect('message-12')!.top).isCloseTo(below, 1);
+      check(controller.rowRect('message-8')!.height).isCloseTo(500, 1);
+    },
+  );
+
+  _viewportTest(
     'real streaming assistant subscription leaves detached content stable',
     (tester) async {
       final providerContainer = ProviderContainer.test(
@@ -2128,7 +2268,8 @@ void main() {
   );
 
   _viewportTest(
-    'expansion and insertion above the visible anchor are corrected',
+    'expansion and insertion above the visible anchor are corrected in the '
+    'same frame',
     (tester) async {
       final controller = _controller(tester);
       var ids = List<String>.generate(30, (index) => 'message-$index');
@@ -2156,8 +2297,9 @@ void main() {
       await tester.pump();
       final before = controller.rowRect('message-18')!.top;
 
+      // One frame each: the frame that lays out the change is the one
+      // painted, so the row must already be back where it was.
       rebuild(() => expandedHeight = 240);
-      await tester.pump();
       await tester.pump();
       check(controller.rowRect('message-18')!.top).isCloseTo(before, 1);
 
@@ -2165,13 +2307,15 @@ void main() {
         ids = [...ids.take(12), 'tool-status', ...ids.skip(12)];
       });
       await tester.pump();
-      await tester.pump();
       check(controller.rowRect('message-18')!.top).isCloseTo(before, 1);
 
       rebuild(() {
         ids = ids.where((id) => id != 'message-0').toList(growable: false);
       });
       await tester.pump();
+      check(controller.rowRect('message-18')!.top).isCloseTo(before, 1);
+
+      // Nothing is left for a later frame to correct.
       await tester.pump();
       check(controller.rowRect('message-18')!.top).isCloseTo(before, 1);
     },
@@ -2332,10 +2476,10 @@ void main() {
       await tester.pump();
 
       check(controller.rowRect('user')!.top).isCloseTo(promptTop, 1);
-      final spacer = tester.widget<SizedBox>(
-        find.byKey(const ValueKey<String>('chat-composer-spacer')),
-      );
-      check(spacer.height!).isGreaterThan(80);
+      // The reserved space under the short reply still holds the prompt
+      // up: the furthest the transcript scrolls is where it rests.
+      final metrics = controller.metrics!;
+      check(metrics.maxScrollExtent).isCloseTo(metrics.pixels, 1);
     },
   );
 
@@ -2402,6 +2546,161 @@ void main() {
       check(controller.distanceFromLatest).isGreaterThan(48);
     },
   );
+
+  _viewportTest('a pinned prompt kept alive off screen keeps its reserve', (
+    tester,
+  ) async {
+    final controller = _controller(tester);
+    final ids = [
+      ...List<String>.generate(118, (index) => 'message-$index'),
+      'user',
+      'assistant',
+    ];
+    final grown = <String>{};
+    final reportedPinSpaces = <double>[];
+    late StateSetter rebuild;
+
+    await tester.pumpWidget(
+      _viewportHost(
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return _viewport(
+              controller: controller,
+              ids: ids,
+              pinnedUserMessageId: 'user',
+              followLatest: false,
+              onPinEndSpaceChanged: reportedPinSpaces.add,
+              rowBuilder: (context, index) => ids[index] == 'user'
+                  ? const _KeptAliveRow(messageId: 'user')
+                  : SizedBox(
+                      height: grown.contains(ids[index]) ? 352 : 52,
+                      child: Text(ids[index]),
+                    ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final pinned = controller.jumpMessageToTop('user');
+    await tester.pumpAndSettle();
+    check(await pinned).isTrue();
+    final reserve = reportedPinSpaces.last;
+    check(reserve).isGreaterThan(0);
+
+    // Scrolled well back, the prompt is parked in its list's keep-alive
+    // bucket; the reserve keeps what it measured while it was laid out.
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
+    position.jumpTo(position.pixels - 1500);
+    await tester.pumpAndSettle();
+    check(controller.rowRect('user')).isNull();
+    expect(find.text('user', skipOffstage: false), findsOneWidget);
+
+    // A row on screen, above the parked prompt, grows.
+    final onScreen = controller.visibleMessageIds.last;
+    rebuild(() => grown.add(onScreen));
+    await tester.pumpAndSettle();
+
+    check(reportedPinSpaces.last).isCloseTo(reserve, 0.5);
+  });
+
+  _viewportTest('the reserve under a pinned prompt is exact in its frame', (
+    tester,
+  ) async {
+    final controller = _controller(tester);
+    final ids = [
+      ...List<String>.generate(12, (index) => 'history-$index'),
+      'user',
+      'assistant',
+    ];
+    var assistantHeight = 80.0;
+    late StateSetter rebuild;
+
+    await tester.pumpWidget(
+      _viewportHost(
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return _viewport(
+              controller: controller,
+              ids: ids,
+              pinnedUserMessageId: 'user',
+              pinAutomatic: true,
+              followLatest: false,
+              rowHeight: (id) => id == 'assistant' ? assistantHeight : 52,
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final pinned = controller.jumpMessageToTop('user');
+    await tester.pumpAndSettle();
+    check(await pinned).isTrue();
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
+    final pinnedOffset = position.pixels;
+    // Short of a screen, the reply leaves nothing to scroll past the prompt.
+    check(position.maxScrollExtent).isCloseTo(pinnedOffset, 0.5);
+
+    final viewportBottom = tester
+        .getBottomLeft(find.byType(ChatTimelineViewport))
+        .dy;
+    for (final height in <double>[200, 480, 900, 1400]) {
+      rebuild(() => assistantHeight = height);
+      await tester.pump();
+      check(position.pixels).isCloseTo(pinnedOffset, 0.5);
+      // The furthest the transcript scrolls ends the reply at the
+      // composer: no blank screen is left under a reply that filled it.
+      final end = math.max(
+        pinnedOffset,
+        pinnedOffset + 52 + height - (600 - _topContentInset - 80),
+      );
+      check(position.maxScrollExtent).isCloseTo(end, 0.5);
+    }
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pump();
+    check(controller.rowRect('assistant')!.bottom)
+        .isCloseTo(viewportBottom - 80, 1);
+  });
+
+  _viewportTest('the latest end of a short tail reaches the composer at once', (
+    tester,
+  ) async {
+    final controller = _controller(tester);
+    final ids = List<String>.generate(20, (index) => 'message-$index');
+
+    await tester.pumpWidget(
+      _viewportHost(
+        _viewport(
+          controller: controller,
+          ids: ids,
+          // The center row is the saved one, with less than a screen of
+          // content after it.
+          initialAnchor: const ChatScrollAnchor(
+            messageId: 'message-17',
+            offsetWithinMessage: 0,
+          ),
+          followLatest: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    controller.jumpToLatest();
+    await tester.pump();
+
+    final viewportBottom = tester
+        .getBottomLeft(find.byType(ChatTimelineViewport))
+        .dy;
+    check(controller.rowRect(ids.last)!.bottom)
+        .isCloseTo(viewportBottom - 80, 1);
+    check(controller.liveDistanceFromLatest).isCloseTo(0, 1);
+  });
 
   _viewportTest('missing pin geometry reports one terminal value', (
     tester,
@@ -2499,7 +2798,6 @@ void main() {
     final navigation = controller.animateMessageToTop(
       'user',
       duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
     );
     for (var frame = 0; frame < 6; frame += 1) {
       await tester.pump(const Duration(milliseconds: 40));
@@ -2557,7 +2855,6 @@ void main() {
       final navigation = controller.animateMessageToTop(
         'user',
         duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
       );
       await tester.pumpAndSettle();
       check(await navigation).isTrue();
@@ -2580,7 +2877,6 @@ void main() {
 
       final latestNavigation = controller.animateToLatest(
         duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
       );
       await tester.pumpAndSettle();
       await latestNavigation;
@@ -2898,7 +3194,6 @@ void main() {
     final animated = controller.animateMessageToTop(
       'message-2',
       duration: const Duration(milliseconds: 1),
-      curve: Curves.linear,
     );
     await tester.pumpAndSettle();
     check(await animated).isTrue();
@@ -2916,38 +3211,67 @@ void main() {
         .isCloseTo(viewportTop + _topContentInset, 1);
   });
 
-  _viewportTest('failed off-cache navigation restores its entry offset', (
+  _viewportTest(
+    'deep-history message navigation recenters in O(1) without building intervening rows',
+    (tester) async {
+      final controller = _controller(tester);
+      final ids = List<String>.generate(2000, (index) => 'message-$index');
+      final built = <String>{};
+
+      await tester.pumpWidget(
+        _viewportHost(
+          _viewport(
+            controller: controller,
+            ids: ids,
+            followLatest: false,
+            rowBuilder: (context, index) {
+              built.add(ids[index]);
+              return SizedBox(height: 52, child: Text(ids[index]));
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      built.clear();
+
+      final jumped = controller.jumpMessageToTop('message-0');
+      await tester.pumpAndSettle();
+      check(await jumped).isTrue();
+      final viewportTop = tester.getTopLeft(find.byType(CustomScrollView)).dy;
+      check(controller.rowRect('message-0')!.top)
+          .isCloseTo(viewportTop + _topContentInset, 1);
+      check(built.length).isLessThan(120);
+
+      built.clear();
+      final animated = controller.animateMessageToTop(
+        'message-1000',
+        duration: const Duration(milliseconds: 120),
+      );
+      await tester.pumpAndSettle();
+      check(await animated).isTrue();
+      check(controller.rowRect('message-1000')!.top)
+          .isCloseTo(viewportTop + _topContentInset, 1);
+      check(built.length).isLessThan(160);
+    },
+  );
+
+  _viewportTest('pointer-down cancels an active off-cache animated navigation', (
     tester,
   ) async {
     final controller = _controller(tester);
     final ids = List<String>.generate(2000, (index) => 'message-$index');
 
     await tester.pumpWidget(
-      _viewportHost(_viewport(controller: controller, ids: ids)),
+      _viewportHost(
+        _viewport(controller: controller, ids: ids, followLatest: false),
+      ),
     );
     await tester.pumpAndSettle();
-    final entryOffset = controller.metrics!.pixels;
 
-    final navigation = controller.jumpMessageToTop('message-0');
-    await tester.pumpAndSettle();
-
-    check(await navigation).isFalse();
-    check(controller.metrics!.pixels).isCloseTo(entryOffset, 1);
-  });
-
-  _viewportTest('pointer-down restores an interrupted off-cache seek', (
-    tester,
-  ) async {
-    final controller = _controller(tester);
-    final ids = List<String>.generate(2000, (index) => 'message-$index');
-
-    await tester.pumpWidget(
-      _viewportHost(_viewport(controller: controller, ids: ids)),
+    final navigation = controller.animateMessageToTop(
+      'message-0',
+      duration: const Duration(milliseconds: 300),
     );
-    await tester.pumpAndSettle();
-    final entryOffset = controller.metrics!.pixels;
-
-    final navigation = controller.jumpMessageToTop('message-0');
     await tester.pump();
     check(controller.isProgrammaticNavigationActive).isTrue();
 
@@ -2958,7 +3282,6 @@ void main() {
     await tester.pump();
 
     check(controller.isProgrammaticNavigationActive).isFalse();
-    check(controller.metrics!.pixels).isCloseTo(entryOffset, 1);
     await gesture.cancel();
     await tester.pumpAndSettle();
     check(await navigation).isFalse();
@@ -2983,7 +3306,6 @@ void main() {
 
     final navigation = controller.animateToLatest(
       duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
     );
     var navigationDone = false;
     unawaited(navigation.then((_) => navigationDone = true));
@@ -2994,7 +3316,6 @@ void main() {
     check(firstDistance).isLessThan(startingDistance);
     final supersedingNavigation = controller.animateToLatest(
       duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
     );
     var supersedingNavigationDone = false;
     unawaited(
@@ -3018,6 +3339,100 @@ void main() {
     check(supersedingNavigationDone).isTrue();
     check(controller.distanceFromLatest).isCloseTo(0, 1);
     check(controller.isProgrammaticNavigationActive).isFalse();
+  });
+
+  _viewportTest('a move to the latest carries its momentum to a new latest', (
+    tester,
+  ) async {
+    final controller = _controller(tester);
+    final ids = List<String>.generate(30, (index) => 'message-$index');
+    var tailHeight = 52.0;
+    late StateSetter rebuild;
+
+    await tester.pumpWidget(
+      _viewportHost(
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return _viewport(
+              controller: controller,
+              ids: ids,
+              followLatest: false,
+              rowHeight: (id) => id == ids.last ? tailHeight : 52,
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final moved = controller.jumpMessageToTop('message-12');
+    await tester.pumpAndSettle();
+    check(await moved).isTrue();
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
+
+    final navigation = controller.animateToLatest(
+      duration: const Duration(milliseconds: 400),
+    );
+    final steps = <double>[];
+    var previous = position.pixels;
+    for (var frame = 0; frame < 4; frame += 1) {
+      await tester.pump(const Duration(milliseconds: 16));
+      steps.add(position.pixels - previous);
+      previous = position.pixels;
+    }
+    // The reply grows below while the move is under way.
+    rebuild(() => tailHeight = 452);
+    await tester.pump(const Duration(milliseconds: 16));
+    final stepAfterGrowth = position.pixels - previous;
+
+    check(steps.last).isGreaterThan(steps.first);
+    // One continuous motion: it does not start over from rest.
+    check(stepAfterGrowth).isGreaterOrEqual(steps.last);
+    await tester.pumpAndSettle();
+    await navigation;
+    check(controller.distanceFromLatest).isCloseTo(0, 1);
+  });
+
+  _viewportTest('reduced motion jumps instead of animating', (tester) async {
+    final controller = _controller(tester);
+    final ids = List<String>.generate(30, (index) => 'message-$index');
+
+    await tester.pumpWidget(
+      _viewportHost(
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: _viewport(
+              controller: controller,
+              ids: ids,
+              followLatest: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final moved = controller.jumpMessageToTop('message-12');
+    await tester.pumpAndSettle();
+    check(await moved).isTrue();
+
+    final latest = controller.animateToLatest(
+      duration: const Duration(milliseconds: 400),
+    );
+    await tester.pump();
+    check(controller.liveDistanceFromLatest).isCloseTo(0, 1);
+    await latest;
+
+    final toTop = controller.animateMessageToTop(
+      'message-20',
+      duration: const Duration(milliseconds: 400),
+    );
+    await tester.pump();
+    check(controller.distanceFromMessageTop('message-20')!).isLessThan(1);
+    await tester.pumpAndSettle();
+    check(await toTop).isTrue();
   });
 
   _viewportTest(
@@ -3085,7 +3500,6 @@ void main() {
 
     final navigation = controller.animateToLatest(
       duration: const Duration(seconds: 1),
-      curve: Curves.linear,
     );
     var navigationDone = false;
     unawaited(navigation.then((_) => navigationDone = true));
@@ -3157,7 +3571,6 @@ void main() {
 
     final navigation = controller.animateToLatest(
       duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
     );
     await tester.pumpAndSettle();
     await navigation;
@@ -3495,10 +3908,7 @@ void main() {
     var staleNavigationCompleted = false;
     unawaited(
       controller
-          .animateToLatest(
-            duration: const Duration(milliseconds: 500),
-            curve: Curves.easeOutCubic,
-          )
+          .animateToLatest(duration: const Duration(milliseconds: 500))
           .then((_) => staleNavigationCompleted = true),
     );
     await tester.pump();
@@ -3682,6 +4092,7 @@ Widget _viewport({
   Widget? liveFooter,
   Widget? trailingContent,
   bool hideUntilSettled = false,
+  double bottomPadding = 80,
   double Function(String id)? rowHeight,
   double? Function(int index)? estimateRowExtent,
   void Function(int index, double extent)? onRowExtentMeasured,
@@ -3708,7 +4119,7 @@ Widget _viewport({
     liveFooter: liveFooter,
     trailingContent: trailingContent,
     topContentInset: _topContentInset,
-    bottomPadding: 80,
+    bottomPadding: bottomPadding,
     horizontalPadding: 16,
     cacheExtent: 600,
     physics: const AlwaysScrollableScrollPhysics(),
