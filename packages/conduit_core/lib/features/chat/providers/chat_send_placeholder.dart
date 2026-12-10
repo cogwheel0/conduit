@@ -263,6 +263,29 @@ class ChatAdmissionNotDurableException implements Exception {
       'to the outbox';
 }
 
+/// What decides how a message sent now in [chat] goes out ([chatSendRoute]),
+/// read from [ref] as [durableSend] reads it: a caller that must act at the
+/// moment its send is admitted reads the route the send will take.
+ChatSendRouteFacts chatSendRouteFactsFor(
+  dynamic ref, {
+  required Conversation? chat,
+}) {
+  final model = ref.read(selectedModelProvider) as Model?;
+  return (
+    temporaryChat: isTemporaryChat(chat?.id),
+    temporaryChatEnabled: ref.read(temporaryChatEnabledProvider) as bool,
+    hasDatabase: _readAppDatabaseOrNull(ref) != null,
+    reviewerMode: ref.read(reviewerModeProvider) as bool,
+    modelSelected: model != null,
+    hermesModel: model != null && isHermesModel(model),
+    libreChatModel: model != null && isLibreChatModel(model),
+    libreChatChat: isLibreChatConversation(chat),
+    directBinding: model == null
+        ? null
+        : ref.read(directModelRegistryProvider).resolve(model)?.source,
+  );
+}
+
 /// [onAdmissionCommitted] runs once, after the rows and outbox operation are
 /// committed and before the outbox is drained. A caller that passes it needs
 /// that certification, so a send that would take an inline path throws
@@ -305,6 +328,12 @@ Future<void> durableSend(
   /// A new message, which Open WebUI 0.13.5 may hold under a reply still
   /// running when asked. False for an edit sent again.
   bool mayBeHeld = true,
+
+  /// Runs with the context attachments the send takes from the composer's
+  /// tray, as it takes them, before anything is written or shown; it may
+  /// throw to refuse the send. Not run by a send that takes none from the
+  /// tray: a stored one given [contextAttachments], or a LibreChat one.
+  void Function(List<ChatContextAttachment> taken)? onContextTaken,
 }) async {
   // The files' states the Hermes check reads are the ones the send takes.
   final sentStates =
@@ -327,6 +356,7 @@ Future<void> durableSend(
       sentStates,
       true,
       filesHermesConnection,
+      onContextTaken,
     );
   }
 
@@ -379,9 +409,7 @@ Future<void> durableSend(
   }
 
   final db = _readAppDatabaseOrNull(ref);
-  final reviewerMode = ref.read(reviewerModeProvider);
   final selectedModel = ref.read(selectedModelProvider);
-  final temporary = ref.read(temporaryChatEnabledProvider);
   final trustedDirectBinding = selectedModel == null
       ? null
       : ref.read(directModelRegistryProvider).resolve(selectedModel);
@@ -397,17 +425,9 @@ Future<void> durableSend(
     );
   }
 
-  final route = chatSendRoute((
-    temporaryChat: temporaryChat,
-    temporaryChatEnabled: temporary,
-    hasDatabase: db != null,
-    reviewerMode: reviewerMode,
-    modelSelected: selectedModel != null,
-    hermesModel: selectedModel != null && isHermesModel(selectedModel),
-    libreChatModel: selectedModel != null && isLibreChatModel(selectedModel),
-    libreChatChat: isLibreChatConversation(activeAtSendStart),
-    directBinding: trustedDirectBinding?.source,
-  ));
+  final route = chatSendRoute(
+    chatSendRouteFactsFor(ref, chat: activeAtSendStart),
+  );
 
   // Hermes, LibreChat and Direct turns never touch Open WebUI's outbox.
   if (route == ChatSendRoute.hermes ||
@@ -454,6 +474,7 @@ Future<void> durableSend(
   final sentContextAttachments =
       contextAttachments ??
       ref.read(contextAttachmentsProvider) as List<ChatContextAttachment>;
+  if (contextAttachments == null) onContextTaken?.call(sentContextAttachments);
   final contextFiles = _contextAttachmentsToFiles(sentContextAttachments);
   final attachmentIds = attachments;
   final userMessage = _withUserVoice(
