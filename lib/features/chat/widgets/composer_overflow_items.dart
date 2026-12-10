@@ -403,11 +403,9 @@ typedef ComposerRead = T Function<T>(ProviderListenable<T> provider);
 /// Whether the native chat page runs the attach panel's action [id] on the
 /// standard chat page, which draws it, rather than in place: one switch for
 /// every id, so an entry that gets a native presentation moves out of it
-/// alone. MCP content and tool settings get theirs next; Compare Models once
-/// the native transcript draws comparisons.
+/// alone. Compare Models stays until the native transcript draws
+/// comparisons.
 bool composerActionNeedsStandardPage(String id) => switch (id) {
-  ComposerOverflowActionIds.mcpContent ||
-  ComposerOverflowActionIds.toolSettings ||
   ComposerOverflowActionIds.compareModels => true,
   _ => false,
 };

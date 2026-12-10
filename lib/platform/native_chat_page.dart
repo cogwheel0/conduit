@@ -134,7 +134,11 @@ class NativeChatPageHandOffs {
 
   /// Reads the web page at [url] into the composer's context, for the
   /// picker [token]; null when it did, else why not.
-  final Future<String?> Function(String url, int token) attachWebPage;
+  final Future<PlatformNativeChatWebPageRefusal?> Function(
+    String url,
+    int token,
+  )
+  attachWebPage;
 
   /// Reads the answer [messageIds] names aloud (a grouped response's in
   /// order), or the [version] shown in its place, as its footer's Read aloud
@@ -197,6 +201,16 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   PlatformNativeChatDictation _dictation = PlatformNativeChatDictation.idle;
   String? _notice;
   int _noticeRevision = 0;
+
+  /// What each notice offers to do about it, by its revision: its button's
+  /// label, and what the button does. An alert stays up, or waits its turn,
+  /// after a later notice comes, so each keeps its own until pressed, the
+  /// page goes, or [keptNoticeActions] later ones push it out.
+  final Map<int, ({String label, void Function() run})> _noticeActions = {};
+
+  /// How many notices' actions are kept: only a draft read or save that
+  /// failed offers one (Retry), and the page says one notice at a time.
+  static const keptNoticeActions = 4;
 
   /// The composer's attach panel (null until the composer has listed it;
   /// kept across pages and chats until it lists it again) and tray.
@@ -333,10 +347,46 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     );
   }
 
-  /// A passing notice the composer would show, said on the page instead.
-  void composerNotice(String message) {
+  /// Has the page show Tool settings for [targets] in its own sheet, while
+  /// it is up.
+  void presentToolSettings(List<PlatformNativeChatValveTarget> targets) {
+    if (_phase != _Phase.showing || targets.isEmpty) return;
+    unawaited(
+      api.presentToolSettings(targets).catchError((
+        Object error,
+        StackTrace stack,
+      ) {
+        _logFailure('present-tool-settings', error, stack);
+      }),
+    );
+  }
+
+  /// Has the page show MCP Content in its own sheet, while it is up.
+  void presentMcpContent() {
+    if (_phase != _Phase.showing) return;
+    unawaited(
+      api.presentMcpContent().catchError((Object error, StackTrace stack) {
+        _logFailure('present-mcp-content', error, stack);
+      }),
+    );
+  }
+
+  /// A passing notice the composer would show, said on the page instead,
+  /// with what it offers to do about it ([action] labels the button that
+  /// runs [onAction]).
+  void composerNotice(
+    String message, {
+    String? action,
+    void Function()? onAction,
+  }) {
     _notice = message;
     _noticeRevision++;
+    if (action != null && onAction != null) {
+      _noticeActions[_noticeRevision] = (label: action, run: onAction);
+      _noticeActions.removeWhere(
+        (revision, _) => revision <= _noticeRevision - keptNoticeActions,
+      );
+    }
     _scheduleSync();
   }
 
@@ -396,6 +446,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
       dictation: _dictation,
       composerNotice: _notice,
       composerNoticeRevision: _noticeRevision,
+      composerNoticeAction: _noticeActions[_noticeRevision]?.label,
       attachActions: _attachActions,
       tray: _tray,
     );
@@ -552,6 +603,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     // to say yet.
     _draftRevision = 0;
     _notice = null;
+    _noticeActions.clear();
     _levelSlot?.cancel();
     _levelSlot = null;
     _levelSent = null;
@@ -690,6 +742,11 @@ class NativeChatPage implements NativeChatPageFlutterApi {
           return handOffs.readAloud(ids, request.version);
         case PlatformNativeChatPageHandOffKind.stopReadAloud:
           handOffs.stopReadAloud();
+        case PlatformNativeChatPageHandOffKind.composerNoticeAction:
+          // Each runs once: its alert's Retry, pressed.
+          final action = _noticeActions.remove(request.revision);
+          if (action == null) return false;
+          action.run();
       }
       return true;
     } on Object catch (error, stackTrace) {
@@ -699,7 +756,10 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   }
 
   @override
-  Future<String?> attachWebPage(String url, int token) async {
+  Future<PlatformNativeChatWebPageRefusal?> attachWebPage(
+    String url,
+    int token,
+  ) async {
     final handOffs = this.handOffs;
     // The page says the app's error wording for a failure it is told.
     if (handOffs == null) throw StateError('no chat page');

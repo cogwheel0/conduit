@@ -32,15 +32,15 @@
   /// removes the copies it does not keep.
   @MainActor
   final class NativePicks: NSObject {
-    /// In the app's temporary folder; the app owns and cleans it
-    /// (`nativePickStagingDirectoryName` in the core).
-    nonisolated static let directoryName = "conduit-native-picks"
     nonisolated private static let log = Logger(
       subsystem: "app.cogwheel.conduit", category: "native-chat-page")
 
     /// The picked files' paths and names, whether they are photos, and the
     /// token the app opened the picker with.
     var onPicked: ((_ paths: [String], _ names: [String], _ images: Bool, _ token: Int) -> Void)?
+    /// How many picked files could not be copied for the app: left out of
+    /// what `onPicked` hands on.
+    var onNotCopied: ((Int) -> Void)?
     /// The open picker's token. Each picker reads it once, as it reports its
     /// pick and before it goes: what it picked may finish loading after
     /// another picker has opened with a token of its own.
@@ -81,8 +81,7 @@
     /// `name`; nil when it cannot.
     nonisolated static func stage(_ file: URL, name: String) -> URL? {
       do {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
-          directoryName, isDirectory: true)
+        let folder = StagedPicks.directory
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let safe = name.replacingOccurrences(of: "/", with: "_")
         let target = folder.appendingPathComponent("\(UUID().uuidString.lowercased())-\(safe)")
@@ -94,7 +93,8 @@
       }
     }
 
-    fileprivate func hand(_ staged: [(URL, String)], images: Bool, token: Int) {
+    fileprivate func hand(_ staged: [(URL, String)], failed: Int, images: Bool, token: Int) {
+      if failed > 0 { onNotCopied?(failed) }
       guard !staged.isEmpty else { return }
       guard let onPicked else {
         Self.discard(staged)
@@ -106,13 +106,13 @@
     /// Gives `staged` to `picks`, or, with no one left to take them (the
     /// page went while they loaded), removes the copies: none stays on disk.
     nonisolated static func deliver(
-      _ staged: [(URL, String)], to picks: NativePicks?, images: Bool, token: Int
+      _ staged: [(URL, String)], failed: Int, to picks: NativePicks?, images: Bool, token: Int
     ) {
       // Weakly across the hop: the page's picks live only as long as it.
       DispatchQueue.main.async { [weak picks] in
         MainActor.assumeIsolated {
           if let picks {
-            picks.hand(staged, images: images, token: token)
+            picks.hand(staged, failed: failed, images: images, token: token)
           } else {
             discard(staged)
           }
@@ -133,6 +133,7 @@
       let group = DispatchGroup()
       let lock = NSLock()
       var staged: [(Int, URL, String)] = []
+      var failed = 0
       for (index, result) in results.enumerated() {
         let provider = result.itemProvider
         // The photo as it is stored (a HEIC stays one): the app converts it
@@ -145,21 +146,20 @@
         provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
           defer { group.leave() }
           // Valid only inside this callback: copied here.
-          guard let url else { return }
           let ext =
-            url.pathExtension.isEmpty
-            ? (UTType(type)?.preferredFilenameExtension ?? "jpg") : url.pathExtension
+            url.map { $0.pathExtension.isEmpty ? nil : $0.pathExtension }
+            .flatMap { $0 } ?? (UTType(type)?.preferredFilenameExtension ?? "jpg")
           let base = suggested.map { ($0 as NSString).deletingPathExtension } ?? "photo"
           let name = "\(base).\(ext)"
-          guard let copy = NativePicks.stage(url, name: name) else { return }
+          let copy = url.flatMap { NativePicks.stage($0, name: name) }
           lock.lock()
-          staged.append((index, copy, name))
+          if let copy { staged.append((index, copy, name)) } else { failed += 1 }
           lock.unlock()
         }
       }
       group.notify(queue: .global(qos: .userInitiated)) { [weak self] in
         let ordered = staged.sorted { $0.0 < $1.0 }.map { ($0.1, $0.2) }
-        NativePicks.deliver(ordered, to: self, images: true, token: token)
+        NativePicks.deliver(ordered, failed: failed, to: self, images: true, token: token)
       }
     }
   }
@@ -187,7 +187,8 @@
             try? FileManager.default.removeItem(at: temporary)
           }
         }
-        NativePicks.deliver(staged, to: self, images: true, token: token)
+        NativePicks.deliver(
+          staged, failed: staged.isEmpty ? 1 : 0, to: self, images: true, token: token)
       }
     }
 
@@ -207,7 +208,8 @@
           // The picker's own copy (asCopy) is ours to remove.
           try? FileManager.default.removeItem(at: url)
         }
-        NativePicks.deliver(staged, to: self, images: false, token: token)
+        NativePicks.deliver(
+          staged, failed: urls.count - staged.count, to: self, images: false, token: token)
       }
     }
   }
@@ -219,11 +221,17 @@
     static let shared = ChipThumbnails()
     private let cache = NSCache<NSString, UIImage>()
     private var waiting: [String: [(UIImage?) -> Void]] = [:]
+    /// What ImageIO could not read: not tried again on every redraw.
+    private var unreadable: Set<String> = []
 
     func image(_ path: String, side: CGFloat, scale: CGFloat, done: @escaping (UIImage?) -> Void) {
       let key = "\(path)#\(Int(side * scale))"
       if let image = cache.object(forKey: key as NSString) {
         done(image)
+        return
+      }
+      if unreadable.contains(key) {
+        done(nil)
         return
       }
       if waiting[key] != nil {
@@ -247,7 +255,11 @@
         }
         DispatchQueue.main.async {
           guard let self else { return }
-          if let image { self.cache.setObject(image, forKey: key as NSString) }
+          if let image {
+            self.cache.setObject(image, forKey: key as NSString)
+          } else {
+            self.unreadable.insert(key)
+          }
           let callbacks = self.waiting.removeValue(forKey: key) ?? []
           for callback in callbacks { callback(image) }
         }
@@ -356,6 +368,7 @@
         let chip = byKey.removeValue(forKey: item.key) ?? TrayChip()
         chip.onRemove = { [weak self] key in self?.onRemove?(key) }
         chip.onShowError = { [weak self] words in self?.onShowError?(words) }
+        chip.onFaceChanged = { [weak self] in self?.fitRow() }
         chip.show(item, strings: strings)
         chipsRow.addArrangedSubview(chip)
       }
@@ -378,7 +391,8 @@
       let height =
         CGFloat(
           ChipSize.rowHeight(
-            images: shownTray.map { $0.thumbnailPath != nil }, caption: Double(Self.caption(traitCollection))))
+            images: chipsRow.arrangedSubviews.compactMap { ($0 as? TrayChip)?.showsPreview },
+            caption: Double(Self.caption(traitCollection))))
         + CGFloat(ChipSize.rowTop)
       guard chipsHeight.constant != height else { return }
       chipsHeight.constant = height
@@ -419,7 +433,12 @@
   private final class TrayChip: UIView {
     var onRemove: ((String) -> Void)?
     var onShowError: ((String) -> Void)?
+    /// It changed between its preview and its name: its size did too.
+    var onFaceChanged: (() -> Void)?
     private(set) var item = ChatPageFacts.TrayItem(key: "", name: "", status: .pending)
+    /// A photo's preview has loaded and shows in place of its symbol and
+    /// name; until then, and when it cannot load, they show.
+    private(set) var showsPreview = false
     private let tile = UIView()
     private let thumbnail = UIImageView()
     private let symbol = UIImageView()
@@ -542,7 +561,7 @@
       let caption = ComposerTrayStrip.caption(traitCollection)
       let font = UIFont.systemFont(ofSize: caption, weight: .medium)
       if name.font != font { name.font = font }
-      let size = ChipSize.size(image: item.thumbnailPath != nil, caption: Double(caption))
+      let size = ChipSize.size(image: showsPreview, caption: Double(caption))
       if width.constant != CGFloat(size.width) { width.constant = CGFloat(size.width) }
       if height.constant != CGFloat(size.height) { height.constant = CGFloat(size.height) }
     }
@@ -560,21 +579,16 @@
       let pathChanged = item.thumbnailPath != self.item.thumbnailPath
       self.item = item
       name.text = item.name
-      let isThumbnail = item.thumbnailPath != nil
-      name.isHidden = isThumbnail
-      symbol.isHidden = isThumbnail
-      thumbnail.isHidden = !isThumbnail
-      fitSize()
-      if !isThumbnail {
-        thumbnail.image = nil
-        symbol.image = UIImage(systemName: item.context ? "globe" : item.image ? "photo" : "doc")
-      } else if pathChanged || thumbnail.image == nil, let path = item.thumbnailPath {
-        thumbnail.image = nil
+      symbol.image = UIImage(systemName: item.context ? "globe" : item.image ? "photo" : "doc")
+      if pathChanged || item.thumbnailPath == nil { thumbnail.image = nil }
+      showFace()
+      if thumbnail.image == nil, let path = item.thumbnailPath {
         ChipThumbnails.shared.image(
           path, side: ComposerTrayStrip.chipSide, scale: max(traitCollection.displayScale, 2)
         ) { [weak self] image in
-          guard let self, self.item.thumbnailPath == path else { return }
+          guard let self, self.item.thumbnailPath == path, let image else { return }
           self.thumbnail.image = image
+          self.showFace()
         }
       }
       let status: String?
@@ -617,6 +631,18 @@
           }
         ]
       }
+    }
+
+    /// The preview once it has loaded, else the symbol and the name.
+    private func showFace() {
+      let preview = thumbnail.image != nil
+      name.isHidden = preview
+      symbol.isHidden = preview
+      thumbnail.isHidden = !preview
+      let changed = preview != showsPreview
+      showsPreview = preview
+      fitSize()
+      if changed { onFaceChanged?() }
     }
 
     static func percent(_ value: Int, language: String?) -> String {

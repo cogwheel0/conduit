@@ -1708,6 +1708,7 @@ class PlatformNativeChatPageState {
     required this.dictation,
     this.composerNotice,
     required this.composerNoticeRevision,
+    this.composerNoticeAction,
     this.attachActions,
     required this.tray,
   });
@@ -1795,6 +1796,12 @@ class PlatformNativeChatPageState {
   String? composerNotice;
   int composerNoticeRevision;
 
+  /// What the composer's notice offers to do about it, as its button's
+  /// label (Retry, for a draft that could not be read or saved): pressed,
+  /// it comes back as a `composerNoticeAction` hand-off with the notice's
+  /// revision. Null: the notice only says.
+  String? composerNoticeAction;
+
   /// The composer's attach panel, as the standard page's plus lists it for
   /// the chat's backend and model; empty: plus is hidden; null: not listed
   /// yet (plus shows, with the last list the page had).
@@ -1871,6 +1878,10 @@ enum PlatformNativeChatPageHandOffKind {
 
   /// Stop reading aloud; the page stays.
   stopReadAloud,
+
+  /// The person pressed the action the composer's notice `revision`
+  /// offered ([PlatformNativeChatPageState.composerNoticeAction]).
+  composerNoticeAction,
 }
 
 class PlatformNativeChatPageHandOff {
@@ -1928,6 +1939,22 @@ class PlatformNativeChatPageHandOff {
   bool? images;
 }
 
+/// A tool, filter or pipe whose personal settings the composer's Tool
+/// settings offers, for the native chat page's own sheet. Never a value:
+/// the sheet reads and saves them over the app's protocol host.
+class PlatformNativeChatValveTarget {
+  PlatformNativeChatValveTarget({
+    required this.function,
+    required this.id,
+    required this.label,
+  });
+
+  /// A function (a filter, or the pipe behind the model); else a tool.
+  bool function;
+  String id;
+  String label;
+}
+
 /// The native chat page, iOS only: a page that owns the screen over the live
 /// Flutter view and shows the app's open chat. Flutter keeps its view in the
 /// window and keeps drawing (a plain page while this one is up). Builds
@@ -1963,6 +1990,26 @@ abstract class NativeChatPageHostApi {
     List<String>? fileExtensions,
     int token,
   );
+
+  /// Shows Tool settings for [targets] (what the composer lists for the
+  /// chat's model, tools and filters) in the page's own sheet, over it.
+  void presentToolSettings(List<PlatformNativeChatValveTarget> targets);
+
+  /// Shows MCP Content (a Direct connection's MCP servers' prompts and
+  /// resources) in the page's own sheet; what is inserted reaches the
+  /// composer as the page's own draft edit.
+  void presentMcpContent();
+}
+
+/// Why a web page was not read into the chat, in the app's words, and
+/// whether asking again with another address can work: not once the chat,
+/// account or model it was asked for has changed.
+class PlatformNativeChatWebPageRefusal {
+  PlatformNativeChatWebPageRefusal({required this.words, required this.retry});
+
+  /// Empty: nothing to say (the chat page has gone).
+  String words;
+  bool retry;
 }
 
 @FlutterApi()
@@ -1976,9 +2023,9 @@ abstract class NativeChatPageFlutterApi {
 
   /// Reads the web page at [url] into the composer's context, as the
   /// standard page's Web Page does, for the address asked for with [token];
-  /// null when it did, else why not, in the app's words.
+  /// null when it did, else why not.
   @async
-  String? attachWebPage(String url, int token);
+  PlatformNativeChatWebPageRefusal? attachWebPage(String url, int token);
 }
 
 /// Android only. Writes images to the shared Pictures collection.

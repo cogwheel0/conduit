@@ -834,9 +834,15 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         final message = loading
             ? l10n.composerDraftLoadFailed
             : l10n.composerDraftSaveFailed;
-        // Under the native page: said there, without Retry, which the
-        // standard page offers once it shows.
-        if (widget.nativePage?.composerNotice(message) ?? false) return;
+        // Under the native page: said there, with its Retry.
+        if (widget.nativePage?.composerNotice(
+              message,
+              action: l10n.retry,
+              onAction: retry,
+            ) ??
+            false) {
+          return;
+        }
         AdaptiveSnackBar.show(
           context,
           message: message,
@@ -1777,6 +1783,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   void _openToolSettings() {
     if (!mounted || _isDeactivated) return;
+    // Under the native page: its own sheet, for the same targets.
+    if (widget.nativePage case final page? when page.covered) {
+      if (ref.read(personalValvesCommandAvailableProvider)) {
+        page.presentToolSettings(ref.read(personalValvesTargetsProvider));
+      }
+      return;
+    }
     unawaited(showPersonalToolSettings(context, ref));
     _dismissFallbackAttachmentPanel();
   }
@@ -1970,6 +1983,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   Future<void> _openDirectMcpContent() async {
     if (!widget.enabled) return;
+    // Under the native page: its own sheet, which inserts at its caret.
+    if (widget.nativePage?.presentMcpContent() ?? false) return;
     final selection = _controller.selection;
     _dismissFallbackAttachmentPanel();
     await _hideNativeKeyboardAttachmentPanel();
