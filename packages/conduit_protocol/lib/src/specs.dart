@@ -10,6 +10,7 @@ import 'channels.dart';
 import 'chat_settings.dart';
 import 'chats.dart';
 import 'composer.dart';
+import 'files.dart';
 import 'computer.dart';
 import 'data.dart';
 import 'dictation.dart';
@@ -1117,6 +1118,11 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.filesList,
     params: ComposerSearch.fromJson,
     result: ServerFileList.fromJson,
+  );
+  static const filesReleaseHeld = ConduitMethodSpec<HeldFileIds, OkResult>(
+    ConduitMethods.filesReleaseHeld,
+    params: HeldFileIds.fromJson,
+    result: OkResult.fromJson,
   );
 
   static const promptsList = ConduitMethodSpec<void, PromptList>(
@@ -3187,6 +3193,7 @@ abstract final class ConduitMethodSpecs {
         contextSearch,
         contextFetchUrl,
         filesList,
+        filesReleaseHeld,
         promptsList,
         promptsRender,
         directList,

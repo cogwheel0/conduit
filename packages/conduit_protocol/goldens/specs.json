@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "wire-a87ca02b0b03",
+  "protocolVersion": "wire-ea3cc2da6abd",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -950,6 +950,11 @@
       "name": "files.list",
       "params": "ComposerSearch",
       "result": "ServerFileList"
+    },
+    {
+      "name": "files.releaseHeld",
+      "params": "HeldFileIds",
+      "result": "OkResult"
     },
     {
       "name": "prompts.list",

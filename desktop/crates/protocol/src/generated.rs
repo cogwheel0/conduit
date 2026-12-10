@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-a87ca02b0b03";
+pub const PROTOCOL_VERSION: &str = "wire-ea3cc2da6abd";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -7244,6 +7244,17 @@ pub struct ComposerOptions {
     /// whose options do not wait for it): ask again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hermes_files: Option<bool>,
+    /// Where files attached now go for the next message, as the core decides
+    /// it for this chat and model (`attachmentRouteForChat`): the composer
+    /// sends a file where this says, or holds it, or refuses it with the
+    /// reason given, and keeps no rule of its own. Null while not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachment_route: Option<AttachmentRouteDto>,
+    /// What one message to the model may carry, with
+    /// `AttachmentRouteDto.destination` `device` (a Direct or Apple model):
+    /// the core's `directAttachmentLimits`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_limits: Option<DirectAttachmentLimitsDto>,
     /// Image extensions (with the dot, lower case) the composer turns into a
     /// JPEG before uploading, as mobile does: HEIC, RAW and BMP (the core's
     /// `alwaysConvertImageFormats`).
@@ -7349,6 +7360,41 @@ pub struct KnowledgeList {
 /// every kind but MCP content; a Direct model takes files, images and, with
 /// an enabled MCP server, MCP content; Hermes takes files, and images when
 /// the server reads them; LibreChat files and images.
+/// Where a message's files go (the core's `AttachmentRoute`).
+///
+/// `destination`: `openWebUi` (uploaded to the signed-in server, `/upload`),
+/// `hermes` (held for the Hermes gateway, `/hermes-files`), `device` (held on
+/// this computer and carried by the model's own request, `/direct-files`),
+/// `libreChat` (the LibreChat account's server), `pending` (keep the bytes,
+/// send nowhere yet) or `refused`. `refusal` (`hermesNotItsOwnChat`,
+/// `hermesTakesNoFiles`) or `sendRefusal` (the core's `ChatSendRefusal`,
+/// when the message itself would be refused) says why.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentRouteDto {
+    pub destination: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_refusal: Option<String>,
+}
+
+/// What one message to a Direct (or Apple) model may carry (the core's
+/// `DirectAttachmentLimits`). `documentExtensions` are without the dot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectAttachmentLimitsDto {
+    pub images: bool,
+    pub pdf: bool,
+    pub max_images: i64,
+    pub max_documents: i64,
+    pub max_document_bytes: i64,
+    pub max_pdf_bytes_total: i64,
+    pub max_image_bytes_total: i64,
+    #[serde(default)]
+    pub document_extensions: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentAvailability {
@@ -8416,6 +8462,17 @@ pub struct UploadedFile {
     pub size: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_type: Option<String>,
+}
+
+/// Params for `files.releaseHeld`: files held on this computer for a message
+/// not sent (`/direct-files`, `/hermes-files`), let go at once: removed from
+/// the composer, the draft cleared, or the message now going elsewhere.
+/// Ids not held are ignored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HeldFileIds {
+    #[serde(default)]
+    pub ids: Vec<String>,
 }
 
 /// Payload of `handoff.requested`: the server (an Open WebUI function, with
@@ -21807,6 +21864,19 @@ pub mod methods {
         type Result = super::ServerFileList;
     }
 
+    /// Lets go of files held on this computer for a message not sent
+    /// (`ConduitHttpRoutes.directFiles`, `ConduitHttpRoutes.hermesFiles`).
+    ///
+    /// `files.releaseHeld`: HeldFileIds -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct FilesReleaseHeld;
+
+    impl RpcMethod for FilesReleaseHeld {
+        const NAME: &'static str = "files.releaseHeld";
+        type Params = super::HeldFileIds;
+        type Result = super::OkResult;
+    }
+
     /// The account's saved prompts, for the composer's `/` menu.
     ///
     /// `prompts.list`: no params -> PromptList.
@@ -26659,6 +26729,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ServerFileList"),
     },
     MethodSpec {
+        name: "files.releaseHeld",
+        params: Some("HeldFileIds"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
         name: "prompts.list",
         params: None,
         result: Some("PromptList"),
@@ -29332,6 +29407,7 @@ pub mod conformance {
         "ArchivedVisibility",
         "ArtifactDto",
         "AttachmentAvailability",
+        "AttachmentRouteDto",
         "AuthSnapshot",
         "AuthUser",
         "AutomationDetail",
@@ -29501,6 +29577,7 @@ pub mod conformance {
         "DictationStatus",
         "DictationTarget",
         "DiffLineDto",
+        "DirectAttachmentLimitsDto",
         "DirectConnectionEdit",
         "DirectConnectionList",
         "DirectConnectionSummary",
@@ -29549,6 +29626,7 @@ pub mod conformance {
         "HandoffSettled",
         "HandshakeRequest",
         "HandshakeResponse",
+        "HeldFileIds",
         "HermesAccessHeaderEdit",
         "HermesApprovalModeDto",
         "HermesApprovalModeSet",
@@ -30159,6 +30237,7 @@ pub mod conformance {
             "ArchivedVisibility" => roundtrip::<super::ArchivedVisibility>(json),
             "ArtifactDto" => roundtrip::<super::ArtifactDto>(json),
             "AttachmentAvailability" => roundtrip::<super::AttachmentAvailability>(json),
+            "AttachmentRouteDto" => roundtrip::<super::AttachmentRouteDto>(json),
             "AuthSnapshot" => roundtrip::<super::AuthSnapshot>(json),
             "AuthUser" => roundtrip::<super::AuthUser>(json),
             "AutomationDetail" => roundtrip::<super::AutomationDetail>(json),
@@ -30328,6 +30407,7 @@ pub mod conformance {
             "DictationStatus" => roundtrip::<super::DictationStatus>(json),
             "DictationTarget" => roundtrip::<super::DictationTarget>(json),
             "DiffLineDto" => roundtrip::<super::DiffLineDto>(json),
+            "DirectAttachmentLimitsDto" => roundtrip::<super::DirectAttachmentLimitsDto>(json),
             "DirectConnectionEdit" => roundtrip::<super::DirectConnectionEdit>(json),
             "DirectConnectionList" => roundtrip::<super::DirectConnectionList>(json),
             "DirectConnectionSummary" => roundtrip::<super::DirectConnectionSummary>(json),
@@ -30376,6 +30456,7 @@ pub mod conformance {
             "HandoffSettled" => roundtrip::<super::HandoffSettled>(json),
             "HandshakeRequest" => roundtrip::<super::HandshakeRequest>(json),
             "HandshakeResponse" => roundtrip::<super::HandshakeResponse>(json),
+            "HeldFileIds" => roundtrip::<super::HeldFileIds>(json),
             "HermesAccessHeaderEdit" => roundtrip::<super::HermesAccessHeaderEdit>(json),
             "HermesApprovalModeDto" => roundtrip::<super::HermesApprovalModeDto>(json),
             "HermesApprovalModeSet" => roundtrip::<super::HermesApprovalModeSet>(json),
