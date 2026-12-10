@@ -2,15 +2,28 @@
   import UIKit
 
   /// The window's root, as a native screen sees it: Flutter's view sits in
-  /// `contentView`, and screens are laid over it in a fixed order.
+  /// `contentView`, and screens are laid over it in a fixed order: the chat
+  /// page in `contentView` above Flutter's view, then a pushed screen's
+  /// stack, then the drawer.
   @MainActor
   public protocol NativeScreenRoot: AnyObject {
-    /// Holds Flutter's view: what a pushed screen moves aside.
+    /// Holds Flutter's view and the chat page: what a pushed screen and the
+    /// drawer move aside.
     var contentView: UIView { get }
+    /// Which children are up now.
+    var slots: RootSlots { get }
     /// Lays `stack` over `contentView`, and hides `contentView` from
     /// VoiceOver while it is there.
     func addStack(_ stack: UIViewController)
     func removeStack(_ stack: UIViewController)
+    /// Lays the chat page in `contentView` over Flutter's view, once
+    /// Flutter's text field has let go of the keys.
+    func addPage(_ page: UIViewController)
+    func removePage(_ page: UIViewController)
+    /// Lays the drawer over everything, once the text field under it has
+    /// let go of the keys.
+    func addDrawer(_ drawer: UIViewController)
+    func removeDrawer(_ drawer: UIViewController)
   }
 
   /// A native screen pushed over the app's live view. The stack's first page
@@ -116,8 +129,11 @@
         completion: { [weak self] context in
           guard let self else { return }
           self.moving = false
-          guard context.isCancelled else { return }
+          // Covered at the width it has now: a rotation may have come while
+          // it moved, and skipped it.
+          guard context.isCancelled || toScreen else { return }
           content.transform = self.coveredTransform(width: self.view.bounds.width)
+          guard context.isCancelled else { return }
           guard swipe else { return }
           // UIKit is still settling the cancelled pop: what was asked for
           // during the swipe goes on the next turn.

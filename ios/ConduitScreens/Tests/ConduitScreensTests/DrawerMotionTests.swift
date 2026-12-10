@@ -109,35 +109,23 @@ final class DrawerSettleFeedbackTests: XCTestCase {
 }
 
 final class DrawerPresentationTests: XCTestCase {
-  func testTheButtonSlidesItInOncePresented() {
+  func testACloseAskedBeforeItOpensIsNotUndone() {
     var presentation = DrawerPresentation()
-    XCTAssertEqual(presentation.didPresent(opening: true), .open)
-    // Presented for a drag, it follows the drag instead.
-    var dragged = DrawerPresentation()
-    XCTAssertEqual(dragged.didPresent(opening: false), .stay)
-  }
-
-  func testACloseAskedBeforeItWasPresentedIsNotUndone() {
-    var presentation = DrawerPresentation()
+    XCTAssertTrue(presentation.mayOpen)
     presentation.askClose()
     XCTAssertFalse(presentation.mayOpen)
-    XCTAssertEqual(presentation.didPresent(opening: true), .stay)
   }
 
-  func testADrawerThatCameToRestClosedBeforeItWasPresentedGoesOnceItIs() {
+  // It comes to rest closed, or goes with its window, or both: Flutter
+  // hears it has gone once.
+  func testItLeavesOnceHoweverItEnds() {
     var presentation = DrawerPresentation()
-    presentation.askClose()
-    XCTAssertFalse(presentation.didClose(), "not presented yet: nothing to dismiss")
-    XCTAssertEqual(presentation.didPresent(opening: true), .dismiss)
-    // Presented first, it goes at once.
-    var presented = DrawerPresentation()
-    _ = presented.didPresent(opening: false)
-    XCTAssertTrue(presented.didClose())
+    XCTAssertTrue(presentation.leave())
+    XCTAssertFalse(presentation.leave())
   }
 
   func testAFingerThatCatchesAnAskedCloseStillLetsItComeToRestClosed() {
     var presentation = DrawerPresentation()
-    _ = presentation.didPresent(opening: true)
     let toOpen = DrawerSettle(open: true, springVelocity: 3)
     XCTAssertEqual(presentation.release(toOpen), toOpen, "no close asked: the finger decides")
     // A route change, a committed hand-off or Close asked it to go.

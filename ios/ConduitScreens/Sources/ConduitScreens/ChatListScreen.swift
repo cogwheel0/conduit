@@ -226,6 +226,13 @@
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
+    override func present(
+      _ presented: UIViewController, animated: Bool, completion: (() -> Void)? = nil
+    ) {
+      recordOpened(presented)
+      super.present(presented, animated: animated, completion: completion)
+    }
+
     override func viewIsAppearing(_ animated: Bool) {
       super.viewIsAppearing(animated)
       appeared = true
@@ -602,6 +609,29 @@
     ) -> UITargetedPreview? {
       ChatRowMenus.preview(of: collectionView.cellForItem(at: indexPath))
     }
+
+    #if DEBUG
+      func collectionView(
+        _ collectionView: UICollectionView,
+        willDisplayContextMenu configuration: UIContextMenuConfiguration,
+        animator: UIContextMenuInteractionAnimating?
+      ) {
+        drawer?.logKeys(menuShown: true)
+      }
+
+      func collectionView(
+        _ collectionView: UICollectionView,
+        willEndContextMenuInteraction configuration: UIContextMenuConfiguration,
+        animator: UIContextMenuInteractionAnimating?
+      ) {
+        drawer?.logKeys(menuShown: false)
+      }
+
+      private var drawer: NativeDrawerController? {
+        sequence(first: self as UIViewController, next: \.parent)
+          .lazy.compactMap { $0 as? NativeDrawerController }.first
+      }
+    #endif
 
     // MARK: Archived chats
 

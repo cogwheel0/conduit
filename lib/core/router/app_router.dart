@@ -161,6 +161,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       ),
       branches: [
         StatefulShellBranch(
+          observers: [
+            if (kNativeScreensBuilt)
+              NativeChatPage.instance.watchNavigator('chat-branch'),
+          ],
           routes: [
             GoRoute(
               path: Routes.chat,
@@ -730,6 +734,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     observers: [
       NavigationLoggingObserver(),
       if (PlatformUiCapabilities.usesNativeIOS26) CNTabBarRouteObserver(),
+      if (kNativeScreensBuilt) NativeChatPage.instance.watchNavigator('root'),
     ],
     errorBuilder: (context, state) {
       final l10n = AppLocalizations.of(context);
