@@ -305,6 +305,11 @@ void main() {
 
         final cancelled = link.composer!.cancelDictation();
         await tester.pump();
+        expect(
+          voice.cancelCalls,
+          1,
+          reason: 'capture stops at once, before the save it waits for',
+        );
         store.gate!.complete();
         await pumpDatabaseOperation(tester, () => cancelled);
         await tester.pumpAndSettle();
@@ -455,8 +460,11 @@ class _DictatingVoiceInput extends VoiceInputService {
   /// A partial result while listening.
   void say(String text) => _run?.add(text);
 
+  int cancelCalls = 0;
+
   @override
   Future<void> cancelListening() async {
+    cancelCalls++;
     final run = _run;
     _run = null;
     await run?.close();

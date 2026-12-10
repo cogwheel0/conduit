@@ -6484,17 +6484,15 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final session = _recordingSessionRun == cancelled
         ? _recordingSession
         : null;
-    await _textSub?.cancel();
-    _textSub = null;
-    // A write already under way changes the field before its save is done:
-    // the restore compares against what dictation last wrote, once it is.
-    await _dictationWrite?.catchError((Object _) {});
-    final draft = _dictationDraft;
-    await _levelSub?.cancel();
-    _levelSub = null;
+    // Capture stops first: no audio after Cancel, and none sent to be
+    // transcribed, however long a draft save below takes.
     try {
       await _voiceInputService.cancelListening();
     } finally {
+      await _textSub?.cancel();
+      _textSub = null;
+      await _levelSub?.cancel();
+      _levelSub = null;
       await session?.close().catchError((Object _) {});
       if (mounted) {
         setState(() {
@@ -6503,6 +6501,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         });
       }
     }
+    // A write already under way changes the field before its save is done:
+    // the restore compares against what dictation last wrote, once it is.
+    await _dictationWrite?.catchError((Object _) {});
+    final draft = _dictationDraft;
     if (draft != null) {
       await _draftBinding?.applyDictation(
         draft.origin,
