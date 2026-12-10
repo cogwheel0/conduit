@@ -243,14 +243,20 @@ pub fn accounts_sections(
     let t = cx.conduit().clone();
     let store = stores.accounts.read(cx);
     let rows = device_accounts(stores, cx);
-    let changing = store.busy.as_ref().and_then(|c| c.account_id());
+    let changing = signing_in_id(store.busy.as_ref());
     let adding = store.adding();
-    let busy = store
+    let signing = store
         .accounts()
         .iter()
         .find(|a| signing_in(&a.id, a.is_active, a.has_session, changing, adding))
-        .map(|a| SharedString::from(a.id.clone()))
-        .or_else(|| changing.map(|id| SharedString::from(id.to_string())));
+        .map(|a| SharedString::from(a.id.clone()));
+    // Any change running on an account holds its buttons (a removal too).
+    let busy = store
+        .busy
+        .as_ref()
+        .and_then(|c| c.account_id())
+        .map(|id| SharedString::from(id.to_string()))
+        .or_else(|| signing.clone());
     let switch = {
         let stores = stores.clone();
         Rc::new(move |id: &str, window: &mut Window, cx: &mut App| {
@@ -268,6 +274,7 @@ pub fn accounts_sections(
         on_sign_in: Some(sign_in),
         on_more: Some(on_more),
         busy,
+        signing_in: signing,
     };
     let list: AnyElement = if rows.is_empty() {
         grouped(

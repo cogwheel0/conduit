@@ -650,6 +650,8 @@ impl ServerSheet {
             on_sign_in: Some(sign_in),
             on_more: Some(more),
             busy,
+            // The sheet keeps its form: no Settings status line.
+            signing_in: None,
         };
         let view = cx.entity().downgrade();
         let add = Button::new(

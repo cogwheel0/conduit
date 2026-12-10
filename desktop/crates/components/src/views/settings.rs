@@ -1073,6 +1073,10 @@ pub struct AccountActions {
     pub on_more: Option<AccountHandler>,
     /// The account whose change is running: its button shows as busy.
     pub busy: Option<SharedString>,
+    /// The account signing in (its first sign-in, or a switch running):
+    /// a spinner, and neither "Session expired" nor Sign In Again… while it
+    /// does. A removal is busy without signing in.
+    pub signing_in: Option<SharedString>,
 }
 
 fn account_click(handler: &Option<AccountHandler>, id: &str) -> crate::views::kit::ClickHandler {
@@ -1112,7 +1116,9 @@ pub fn accounts_list_with(
         .iter()
         .map(|a| {
             let id = a.id.to_string();
-            let status = if a.active {
+            let status = if actions.signing_in.as_deref() == Some(id.as_str()) {
+                st.signing_in.clone()
+            } else if a.active {
                 st.active.clone()
             } else if a.needs_sign_in {
                 st.session_expired.clone()
@@ -1120,12 +1126,15 @@ pub fn accounts_list_with(
                 SharedString::default()
             };
             let busy = actions.busy.as_deref() == Some(id.as_str());
+            let signing_in = actions.signing_in.as_deref() == Some(id.as_str());
+            // Expired only while no sign-in is under way.
+            let expired_now = a.needs_sign_in && !signing_in;
             // SPEC "Connection Row": the state as a dot or spinner and its
             // word. Red is a session gone (connection state); the account
             // in use says so in words, never in green (it may be offline).
             // A sign-in running: the spinner and its word at the trailing
             // edge (short).
-            let state: Option<AnyElement> = busy.then(|| {
+            let state: Option<AnyElement> = signing_in.then(|| {
                 crate::views::primitives::status_line(
                     crate::views::primitives::Status::Working,
                     st.signing_in.clone(),
@@ -1135,7 +1144,7 @@ pub fn accounts_list_with(
             });
             // A session gone: the red dot and its sentence under the name,
             // ending in an ellipsis before it crowds the name or the button.
-            let expired = a.needs_sign_in.then(|| {
+            let expired = expired_now.then(|| {
                 div()
                     .debug_selector(|| "account-expired".into())
                     .min_w_0()
@@ -1159,6 +1168,8 @@ pub fn accounts_list_with(
                     .text_color(r.text_subtle)
                     .child(st.active.clone())
                     .into_any_element()
+            } else if signing_in {
+                div().into_any_element()
             } else if a.needs_sign_in {
                 div()
                     .debug_selector(|| "account-reauth".into())
