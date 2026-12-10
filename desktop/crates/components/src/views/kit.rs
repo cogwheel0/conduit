@@ -1214,9 +1214,15 @@ pub fn nav_row(
     leading: IconName,
     title: SharedString,
     subtitle: Option<SharedString>,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> Stateful<Div> {
-    nav_row_badged(id, leading, title, None, subtitle, cx)
+    // A keyboard stop, as every control: Tab reaches it, Space opens it.
+    nav_row_badged(id, leading, title, None, subtitle, cx).keyboard_control(
+        Ring::Inset(0.),
+        window,
+        cx,
+    )
 }
 
 /// [`nav_row`] with a small capsule after the title ("Beta").
