@@ -287,8 +287,8 @@ String composerTrayContextKey(ChatContextAttachment attachment) =>
 /// ends the hold without taking them, once the send is done either way.
 typedef ComposerTraySend = ({
   List<FileUploadState> files,
-  void Function() retire,
-  void Function() release,
+  Future<void> Function() retire,
+  Future<void> Function() release,
 });
 
 /// Takes the tray's files for one message ([ComposerTraySend]). The app
@@ -302,11 +302,11 @@ final composerTraySendProvider = Provider<ComposerTraySend Function()>(
     ];
     return (
       files: files,
-      retire: () {
+      retire: () async {
         final notifier = ref.read(attachedFilesProvider.notifier);
         notifier.releaseIdentical(files.map(notifier.latest));
       },
-      release: () {},
+      release: () async {},
     );
   },
 );

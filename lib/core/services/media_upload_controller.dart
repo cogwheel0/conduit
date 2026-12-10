@@ -2871,20 +2871,18 @@ ComposerTraySend captureSentComposerTray(Ref ref) {
   final sent = controller.captureSentAttachments();
   return (
     files: sent.attachments,
-    retire: () => unawaited(
-      controller.retireAttachmentOwnership(sent).catchError((
-        Object error,
-        StackTrace stackTrace,
-      ) {
-        DebugLogger.error(
-          'sent-attachment-cleanup-failed',
-          scope: 'media/upload',
-          error: error,
-          stackTrace: stackTrace,
-        );
-      }),
-    ),
-    release: () => unawaited(controller.releaseSentAttachments(sent)),
+    retire: () => controller.retireAttachmentOwnership(sent).catchError((
+      Object error,
+      StackTrace stackTrace,
+    ) {
+      DebugLogger.error(
+        'sent-attachment-cleanup-failed',
+        scope: 'media/upload',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }),
+    release: () => controller.releaseSentAttachments(sent),
   );
 }
 

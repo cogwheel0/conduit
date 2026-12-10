@@ -72,14 +72,15 @@ bool chatSendSignalsTurnStart(ChatSendRouteFacts facts) =>
     facts.hermesModel || facts.directBinding == DirectModelSource.device;
 
 /// Whether the send takes the composer's context attachments. A LibreChat
-/// send never reads them, and a Direct connection's on the device refuses
-/// them (`DirectChatInputException`); every other send puts them in the
-/// message.
-bool chatSendTakesContext(ChatSendRouteFacts facts) {
-  if (facts.hermesModel) return true;
-  if (facts.libreChatModel || facts.libreChatChat) return false;
-  return facts.directBinding != DirectModelSource.device;
-}
+/// send never reads them; a Hermes send refuses them
+/// (`HermesAttachmentsUnsupportedException`), and so does a Direct
+/// connection's on the device (`DirectChatInputException`); every other send
+/// puts them in the message.
+bool chatSendTakesContext(ChatSendRouteFacts facts) =>
+    !facts.hermesModel &&
+    !facts.libreChatModel &&
+    !facts.libreChatChat &&
+    facts.directBinding != DirectModelSource.device;
 
 /// Whether a send made offline is said to be queued: the app has a durable
 /// store and the chat is not temporary, whatever the model.

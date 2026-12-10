@@ -1310,6 +1310,26 @@ final class TurnsService implements ChatTurns, AddressReplies {
         appChat: session.root,
         named: request.model != null || request.compareModels.isNotEmpty,
       );
+      // The context shown beside the files, as [_takeShownTray] found it,
+      // refused now if the model that answers takes none.
+      final namedContext = tray == null
+          ? null
+          : request.shownTray!.toSet().difference(<String>{
+              for (final file in tray.files) composerTrayFileKey(file),
+            });
+      if (namedContext != null &&
+          namedContext.isNotEmpty &&
+          !chatSendTakesContext(
+            chatSendRouteFactsFor(
+              scope,
+              chat: scope.read(activeConversationProvider),
+            ),
+          )) {
+        throw _contextNotOffered;
+      }
+      // Puts back what this send stored for a new chat, when it is refused
+      // before anything is written: the next new chat must not take it.
+      void Function()? undoNewChat;
       if (request.chatId == null) {
         // A new chat: made in its folder ("New Chat in Folder"), so the
         // folder's prompt and knowledge apply from the first answer, and
@@ -1317,6 +1337,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         // Checked again here, as they are stored: the rights were the
         // asking account's, and the waits since could have let another in.
         account.require('the chat settings were stored');
+        final folderBefore = scope.read(pendingFolderIdProvider);
+        final paramsBefore = scope.read(pendingOpenWebUiChatSettingsProvider);
         final folderId = request.folderId;
         if (folderId != null && folderId.isNotEmpty) {
           scope.read(pendingFolderIdProvider.notifier).set(folderId);
@@ -1328,6 +1350,21 @@ final class TurnsService implements ChatTurns, AddressReplies {
               .read(pendingOpenWebUiChatSettingsProvider.notifier)
               .replace(params);
         }
+        final folderSet = scope.read(pendingFolderIdProvider);
+        final paramsSet = scope.read(pendingOpenWebUiChatSettingsProvider);
+        undoNewChat = () {
+          if (scope.read(pendingFolderIdProvider) == folderSet) {
+            scope.read(pendingFolderIdProvider.notifier).set(folderBefore);
+          }
+          if (identical(
+            scope.read(pendingOpenWebUiChatSettingsProvider),
+            paramsSet,
+          )) {
+            scope
+                .read(pendingOpenWebUiChatSettingsProvider.notifier)
+                .replace(paramsBefore);
+          }
+        };
       }
       // Knowledge bases chosen with `#`: the composer's context attachments,
       // which the core sends as Open WebUI's own client does.
@@ -1392,9 +1429,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
             scope,
             text,
             taken,
-            shown: request.shownTray!,
+            namedContext: namedContext!,
             toolIds: tools,
             onPlaceholder: onPlaceholder,
+            onRefused: undoNewChat,
           );
         },
       );
@@ -1403,7 +1441,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       return accepted;
     } finally {
       // Refused before its send began: the tray's files stay as they are.
-      if (!trayHandedOver) tray?.release();
+      if (!trayHandedOver && tray != null) unawaited(tray.release());
       claim?.end();
       _release(session);
     }
@@ -1453,56 +1491,60 @@ final class TurnsService implements ChatTurns, AddressReplies {
     return scope.read(composerTraySendProvider)();
   }
 
+  static const _contextNotOffered = RpcError(
+    code: ConduitErrorCodes.unsupported,
+    args: <String, String>{'reason': 'contextNotOffered'},
+    debugMessage: 'this chat\'s model takes no context attachments',
+  );
+
   Iterable<String> _shownContextKeys(ProviderContainer scope) =>
       scope.read(contextAttachmentsProvider).map(composerTrayContextKey);
 
   /// Sends a message in the app's open chat with the composer tray's files
-  /// [tray] took and its context, as the app's own send does: the core reads
-  /// the context from the tray and clears it once the message has it, and
-  /// [tray] is retired when the app's send retires its files (an Open WebUI
-  /// message once it and its outbox operation are stored, whatever its drain
-  /// then does; a Hermes or device Direct turn once it reaches its run; any
-  /// other once the send returns) and released when the send is done.
+  /// [tray] took and the context shown beside them ([namedContext]), as the
+  /// app's own send does. The core takes the context from the tray, which it
+  /// may do after waits of its own: what it takes is checked then, before
+  /// anything is written, and refused (`trayChanged`, or `contextNotOffered`
+  /// for a model that takes none) unless it is exactly what was shown;
+  /// [onRefused] runs first. [tray] is retired when the app's send retires
+  /// its files (an Open WebUI message once it and its outbox operation are
+  /// stored, whatever its drain then does; a Hermes or device Direct turn
+  /// once it reaches its run; any other once the send returns), and the
+  /// context it took leaves the tray with it; [tray] is released when the
+  /// send is done.
   Future<void> _sendShownTray(
     ProviderContainer scope,
     String text,
     ComposerTraySend tray, {
-    required List<String> shown,
+    required Set<String> namedContext,
     required List<String> toolIds,
     required void Function(ChatSendPlaceholderHandle) onPlaceholder,
+    void Function()? onRefused,
   }) async {
+    // What the core takes from the context tray, as it takes it.
+    var taken = const <ChatContextAttachment>[];
     var retired = false;
     void retire() {
       if (retired) return;
       retired = true;
-      tray.retire();
+      unawaited(tray.retire());
+      // The message has them: they leave the tray, and only they do.
+      final context = scope.read(contextAttachmentsProvider.notifier);
+      for (final attachment in taken) {
+        if (scope.read(contextAttachmentsProvider).contains(attachment)) {
+          context.remove(attachment.id);
+        }
+      }
     }
 
     try {
-      // The core reads the context as it sends: one attached since it was
-      // checked would go unseen.
-      final named = shown.toSet();
-      if (_shownContextKeys(scope).any((key) => !named.contains(key))) {
-        throw const RpcError(
-          code: ConduitErrorCodes.conflict,
-          args: <String, String>{'reason': 'trayChanged'},
-          debugMessage: 'context was attached after the tray was checked',
-        );
-      }
       final fileIds = <String>[for (final file in tray.files) file.fileId!];
       // The route the core takes, read as it reads it.
       final facts = chatSendRouteFactsFor(
         scope,
         chat: scope.read(activeConversationProvider),
       );
-      if (!chatSendTakesContext(facts) &&
-          scope.read(contextAttachmentsProvider).isNotEmpty) {
-        throw const RpcError(
-          code: ConduitErrorCodes.unsupported,
-          args: <String, String>{'reason': 'contextNotOffered'},
-          debugMessage: 'this chat\'s model takes no context attachments',
-        );
-      }
+      final takesContext = chatSendTakesContext(facts);
       final signalsTurnStart = chatSendSignalsTurnStart(facts);
       var started = false;
       await durableSend(
@@ -1512,6 +1554,27 @@ final class TurnsService implements ChatTurns, AddressReplies {
         toolIds: toolIds.isEmpty ? null : toolIds,
         attachmentStates: tray.files,
         onAssistantPlaceholderCreated: onPlaceholder,
+        // The core may wait (a Hermes switch to confirm, a Direct route to
+        // load) between the check above and taking the context: what it
+        // takes must be what was shown, or nothing is written.
+        onContextTaken: (context) {
+          if (context.isNotEmpty && !takesContext) {
+            onRefused?.call();
+            throw _contextNotOffered;
+          }
+          final keys = context.map(composerTrayContextKey).toSet();
+          if (keys.length != context.length ||
+              keys.length != namedContext.length ||
+              !keys.containsAll(namedContext)) {
+            onRefused?.call();
+            throw const RpcError(
+              code: ConduitErrorCodes.conflict,
+              args: <String, String>{'reason': 'trayChanged'},
+              debugMessage: 'the context changed before the send took it',
+            );
+          }
+          taken = context;
+        },
         // Only on the outbox route: any other refuses a send that asks.
         onAdmissionCommitted: chatSendRoute(facts) == ChatSendRoute.outbox
             ? (_) => retire()
@@ -1523,6 +1586,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
       if (started || !signalsTurnStart) retire();
     } on HermesFilesRefusedException catch (error) {
+      onRefused?.call();
       throw RpcError(
         code: ConduitErrorCodes.conflict,
         args: <String, String>{
@@ -1532,7 +1596,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'files read for Hermes go only to a Hermes chat',
       );
     } finally {
-      tray.release();
+      unawaited(tray.release());
     }
   }
 

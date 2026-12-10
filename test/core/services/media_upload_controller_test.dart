@@ -2108,68 +2108,51 @@ void main() {
     },
   );
 
-  // The composer's own send, and a native page's send through the core's
-  // port (`composerTraySendProvider`), take and retire the same files.
-  for (final viaPort in [false, true]) {
-    test(
-      'a send takes only uploaded files; one still uploading stays '
-      '(${viaPort ? 'through the core\'s port' : 'the composer\'s send'})',
-      () async {
-        FileUploadState file(String name, FileUploadStatus status) =>
-            FileUploadState(
-              file: File('remote://$name'),
-              fileName: name,
-              fileSize: 1,
-              progress: status == FileUploadStatus.completed ? 1 : 0.5,
-              status: status,
-              fileId: status == FileUploadStatus.completed ? name : null,
-            );
-        final uploaded = file('uploaded', FileUploadStatus.completed);
-        final uploading = file('uploading', FileUploadStatus.uploading);
-        final container = ProviderContainer(
-          overrides: [
-            apiServiceProvider.overrideWithValue(null),
-            selectedModelProvider.overrideWith(
-              () => _SeededSelectedModel(null),
-            ),
-            attachedFilesProvider.overrideWith(
-              () => _SeededAttachedFilesNotifier([uploaded, uploading]),
-            ),
-            composerTraySendProvider.overrideWith(
-              (ref) =>
-                  () => captureSentComposerTray(ref),
-            ),
-          ],
+  test('a send takes only uploaded files; one still uploading stays', () async {
+    FileUploadState file(String name, FileUploadStatus status) =>
+        FileUploadState(
+          file: File('remote://$name'),
+          fileName: name,
+          fileSize: 1,
+          progress: status == FileUploadStatus.completed ? 1 : 0.5,
+          status: status,
+          fileId: status == FileUploadStatus.completed ? name : null,
         );
-        addTearDown(container.dispose);
-        final controller = container.read(mediaUploadControllerProvider);
-
-        final List<FileUploadState> taken;
-        if (viaPort) {
-          final send = container.read(composerTraySendProvider)();
-          taken = send.files;
-          send.retire();
-          send.release();
-        } else {
-          final sent = controller.captureSentAttachments();
-          taken = sent.attachments;
-          await controller.retireAttachmentOwnership(sent);
-          await controller.releaseSentAttachments(sent);
-        }
-
-        expect(taken, [same(uploaded)]);
-        expect(container.read(attachedFilesProvider), [same(uploading)]);
-      },
+    final uploaded = file('uploaded', FileUploadStatus.completed);
+    final uploading = file('uploading', FileUploadStatus.uploading);
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(null),
+        selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+        attachedFilesProvider.overrideWith(
+          () => _SeededAttachedFilesNotifier([uploaded, uploading]),
+        ),
+      ],
     );
-  }
+    addTearDown(container.dispose);
+    final controller = container.read(mediaUploadControllerProvider);
+
+    final sent = controller.captureSentAttachments();
+    await controller.retireAttachmentOwnership(sent);
+
+    expect(sent.attachments, [same(uploaded)]);
+    expect(container.read(attachedFilesProvider), [same(uploading)]);
+  });
 
   // Each entry of [finishes] is one send holding the file, done in turn:
-  // sent (retired) or not.
-  for (final (index, (label, cleared, finishes)) in const [
-    ('removed; sent', false, [true]),
-    ('removed; not sent', false, [false]),
-    ('removed; two sends hold it', false, [true, false]),
-    ('cleared with the tray', true, [false]),
+  // sent (retired) or not. [viaPort]: the sends hold it through the core's
+  // port (`composerTraySendProvider`), as a native page's send does.
+  for (final (index, (label, cleared, finishes, viaPort)) in const [
+    ('removed; sent', false, [true], false),
+    ('removed; not sent', false, [false], false),
+    ('removed; two sends hold it', false, [true, false], false),
+    ('cleared with the tray', true, [false], false),
+    (
+      'removed; two sends hold it through the core\'s port',
+      false,
+      [true, false],
+      true,
+    ),
   ].indexed) {
     test('a staged file a send holds keeps its bytes until the last send '
         'holding it is done ($label)', () async {
@@ -2200,12 +2183,27 @@ void main() {
           attachedFilesProvider.overrideWith(
             () => _SeededAttachedFilesNotifier([uploaded]),
           ),
+          composerTraySendProvider.overrideWith(
+            (ref) =>
+                () => captureSentComposerTray(ref),
+          ),
         ],
       );
       addTearDown(container.dispose);
       final controller = container.read(mediaUploadControllerProvider);
       final sends = [
-        for (final _ in finishes) controller.captureSentAttachments(),
+        for (final _ in finishes)
+          if (viaPort)
+            container.read(composerTraySendProvider)()
+          else
+            () {
+              final sent = controller.captureSentAttachments();
+              return (
+                files: sent.attachments,
+                retire: () => controller.retireAttachmentOwnership(sent),
+                release: () => controller.releaseSentAttachments(sent),
+              );
+            }(),
       ];
 
       if (cleared) {
@@ -2217,8 +2215,8 @@ void main() {
 
       for (final (i, sent) in finishes.indexed) {
         expect(await document.exists(), isTrue);
-        if (sent) await controller.retireAttachmentOwnership(sends[i]);
-        await controller.releaseSentAttachments(sends[i]);
+        if (sent) await sends[i].retire();
+        await sends[i].release();
       }
       expect(await document.exists(), isFalse);
     });

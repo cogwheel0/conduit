@@ -14,7 +14,9 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         continueOpenWebUiAnswer,
         durableCompareSend,
         durableSend,
+        pendingOpenWebUiChatSettingsProvider,
         webSearchEnabledProvider;
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart'
     show contextAttachmentsProvider;
@@ -40,11 +42,13 @@ import 'package:conduit_core/providers/app_providers.dart'
         loadConversationProvider,
         modelsProvider,
         optimizedStorageServiceProvider,
+        pendingFolderIdProvider,
         selectedModelProvider,
         temporaryChatEnabledProvider;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedToolIdsProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
+import 'package:checks/checks.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
@@ -88,11 +92,11 @@ void main() {
     trayLog.add('take $names'.trim());
     return (
       files: files,
-      retire: () {
+      retire: () async {
         trayLog.add('retire $names'.trim());
         ref.read(attachedFilesProvider.notifier).releaseIdentical(files);
       },
-      release: () => trayLog.add('release $names'.trim()),
+      release: () async => trayLog.add('release $names'.trim()),
     );
   };
 
@@ -225,10 +229,15 @@ void main() {
       file.fileName,
   ];
 
-  Matcher refused(String code, [String? reason]) => throwsA(
-    isA<RpcError>()
-        .having((e) => e.code, 'code', code)
-        .having((e) => e.args['reason'], 'reason', reason),
+  /// Checks that [sending] is refused with [code] and [reason].
+  Future<void> refused(
+    Future<Object?> sending,
+    String code, [
+    String? reason,
+  ]) => check(sending).throws<RpcError>(
+    (it) => it
+      ..has((e) => e.code, 'code').equals(code)
+      ..has((e) => e.args['reason'], 'reason').equals(reason),
   );
 
   List<String> heardFor(String messageId) => <String>[
@@ -726,9 +735,9 @@ void main() {
       final question = provider.requests.last.lastWhere(
         (m) => m['role'] == 'user',
       );
-      expect(jsonEncode(question['content']), contains(harbor.fileId));
-      expect(trayNames(), <String>['kiln.png']);
-      expect(trayLog, <String>[
+      check(jsonEncode(question['content'])).contains(harbor.fileId!);
+      check(trayNames()).deepEquals(<String>['kiln.png']);
+      check(trayLog).deepEquals(<String>[
         'take harbor.png',
         'retire harbor.png',
         'release harbor.png',
@@ -755,24 +764,27 @@ void main() {
       );
 
       // A file the page showed has left the tray.
-      await expectLater(
+      await refused(
         send(<String>[composerTrayFileKey(harbor), gone]),
-        refused(ConduitErrorCodes.conflict, 'trayChanged'),
+        ConduitErrorCodes.conflict,
+        'trayChanged',
       );
       // A file ready to send that the page did not show.
-      await expectLater(
+      await refused(
         send(const <String>[]),
-        refused(ConduitErrorCodes.conflict, 'trayChanged'),
+        ConduitErrorCodes.conflict,
+        'trayChanged',
       );
       // A file the page showed has not finished uploading.
-      await expectLater(
+      await refused(
         send(<String>[composerTrayFileKey(harbor), composerTrayFileKey(kiln)]),
-        refused(ConduitErrorCodes.conflict, 'trayNotReady'),
+        ConduitErrorCodes.conflict,
+        'trayNotReady',
       );
 
-      expect(trayNames(), <String>['harbor.png', 'kiln.png']);
-      expect(trayLog, isEmpty);
-      expect(runtime.container.read(chatMessagesProvider).length, before);
+      check(trayNames()).deepEquals(<String>['harbor.png', 'kiln.png']);
+      check(trayLog).isEmpty();
+      check(runtime.container.read(chatMessagesProvider)).length.equals(before);
     });
 
     test('a send naming the tray its page showed lets its files go untaken '
@@ -787,7 +799,7 @@ void main() {
         runtime.container.read(contextAttachmentsProvider).single,
       );
       // Context alone is no message.
-      await expectLater(
+      await refused(
         turns.send(
           SendTurn(
             chatId: chatId,
@@ -796,11 +808,11 @@ void main() {
             shownTray: <String>[note],
           ),
         ),
-        refused(ConduitErrorCodes.invalidParams),
+        ConduitErrorCodes.invalidParams,
       );
       // A Direct connection on the device takes no context, as the app's
       // own send refuses it: said before anything is written.
-      await expectLater(
+      await refused(
         turns.send(
           SendTurn(
             chatId: chatId,
@@ -809,17 +821,19 @@ void main() {
             shownTray: <String>[note],
           ),
         ),
-        refused(ConduitErrorCodes.unsupported, 'contextNotOffered'),
+        ConduitErrorCodes.unsupported,
+        'contextNotOffered',
       );
-      expect(trayLog, <String>['take', 'release', 'take', 'release']);
-      expect(runtime.container.read(contextAttachmentsProvider), hasLength(1));
-      expect(runtime.container.read(chatMessagesProvider).length, before);
+      check(trayLog).deepEquals(<String>['take', 'release', 'take', 'release']);
+      check(runtime.container.read(contextAttachmentsProvider)).length
+          .equals(1);
+      check(runtime.container.read(chatMessagesProvider)).length.equals(before);
       context.clear();
       trayLog.clear();
 
       // Read for a Hermes agent: it goes to Hermes or nowhere.
       final agentFile = attach('log.png', forHermes: true);
-      await expectLater(
+      await refused(
         turns.send(
           SendTurn(
             chatId: chatId,
@@ -828,12 +842,84 @@ void main() {
             shownTray: <String>[composerTrayFileKey(agentFile)],
           ),
         ),
-        refused(ConduitErrorCodes.conflict, 'hermesFiles'),
+        ConduitErrorCodes.conflict,
+        'hermesFiles',
       );
 
-      expect(trayNames(), <String>['log.png']);
-      expect(trayLog, <String>['take log.png', 'release log.png']);
-      expect(runtime.container.read(chatMessagesProvider).length, before);
+      check(trayNames()).deepEquals(<String>['log.png']);
+      check(trayLog).deepEquals(<String>['take log.png', 'release log.png']);
+      check(runtime.container.read(chatMessagesProvider)).length.equals(before);
+    });
+
+    test('a send whose page showed no context is refused before anything is '
+        'written when context is attached before the send takes it', () async {
+      final chatId = await chatOpenInApp('first');
+      final app = runtime.container;
+      final before = app.read(chatMessagesProvider).length;
+      final asked = provider.requests.length;
+      // Attached between the tray's check and the core taking the context:
+      // as the model the request names is picked.
+      app.read(isManualModelSelectionProvider.notifier).set(false);
+      var attached = false;
+      final picked = app.listen<bool>(isManualModelSelectionProvider, (_, _) {
+        if (attached) return;
+        attached = true;
+        app
+            .read(contextAttachmentsProvider.notifier)
+            .addNote(noteId: 'note-reef', displayName: 'Reef notes');
+      });
+      addTearDown(picked.close);
+
+      await check(
+        turns.send(
+          SendTurn(
+            chatId: chatId,
+            model: model,
+            text: 'Summarise this',
+            openChat: true,
+            shownTray: const <String>[],
+          ),
+        ),
+      ).throws<RpcError>(
+        (it) => it
+          ..has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported)
+          ..has((e) => e.args['reason'], 'reason').equals('contextNotOffered'),
+      );
+
+      check(attached).isTrue();
+      check(app.read(chatMessagesProvider)).length.equals(before);
+      check(provider.requests).length.equals(asked);
+      check(app.read(contextAttachmentsProvider).map((c) => c.displayName))
+          .deepEquals(<String>['Reef notes']);
+      check(trayLog).deepEquals(<String>['take', 'release']);
+    });
+
+    test('a send naming the tray its page showed that is refused once it '
+        'holds the tray leaves what the new chat was to be made with as it '
+        'was', () async {
+      final app = runtime.container;
+      final folderBefore = app.read(pendingFolderIdProvider);
+      final settingsBefore = app.read(pendingOpenWebUiChatSettingsProvider);
+      // Read for a Hermes agent: the core refuses it for this model.
+      final agentFile = attach('log.png', forHermes: true);
+
+      await check(
+        turns.send(
+          SendTurn(
+            text: 'Summarise this',
+            openChat: true,
+            folderId: 'folder-kiln',
+            chatParams: const <String, dynamic>{'system': 'Answer briefly'},
+            shownTray: <String>[composerTrayFileKey(agentFile)],
+          ),
+        ),
+      ).throws<RpcError>(
+        (it) => it.has((e) => e.args['reason'], 'reason').equals('hermesFiles'),
+      );
+
+      check(app.read(pendingFolderIdProvider)).equals(folderBefore);
+      check(app.read(pendingOpenWebUiChatSettingsProvider))
+          .deepEquals(settingsBefore);
     });
 
     test('only a send in the app\'s open chat names the tray its page '
@@ -842,11 +928,11 @@ void main() {
       final harbor = attach('harbor.png');
       final shown = <String>[composerTrayFileKey(harbor)];
 
-      await expectLater(
+      await refused(
         turns.send(SendTurn(chatId: chatId, text: 'Hi', shownTray: shown)),
-        refused(ConduitErrorCodes.invalidParams),
+        ConduitErrorCodes.invalidParams,
       );
-      await expectLater(
+      await refused(
         turns.send(
           SendTurn(
             chatId: chatId,
@@ -856,11 +942,11 @@ void main() {
             shownTray: shown,
           ),
         ),
-        refused(ConduitErrorCodes.invalidParams),
+        ConduitErrorCodes.invalidParams,
       );
 
-      expect(trayNames(), <String>['harbor.png']);
-      expect(trayLog, isEmpty);
+      check(trayNames()).deepEquals(<String>['harbor.png']);
+      check(trayLog).isEmpty();
     });
 
     test('chats.get marks the messages the transcript draws no row for, as '
@@ -1437,6 +1523,69 @@ void main() {
       return uploaded;
     }
 
+    // Between the tray's check and the core taking the context (here, as the
+    // model the request names is picked) the person changes the context.
+    for (final (label, change) in <(String, void Function(String shownId))>[
+      (
+        'one shown taken away',
+        (shownId) => runtime.container
+            .read(contextAttachmentsProvider.notifier)
+            .remove(shownId),
+      ),
+      (
+        'one attached',
+        (_) => runtime.container
+            .read(contextAttachmentsProvider.notifier)
+            .addWeb(
+              displayName: 'Kiln chart',
+              content: 'Cone 6 at the top shelf',
+              url: 'https://example.com/kiln',
+            ),
+      ),
+    ]) {
+      test('a send naming the context its page showed is refused, writing '
+          'nothing, when the context changes before the send takes it '
+          '($label)', () async {
+        final chatId = await glazeChatOpenInApp();
+        final app = runtime.container;
+        app
+            .read(contextAttachmentsProvider.notifier)
+            .addNote(noteId: 'note-glaze', displayName: 'Glaze notes');
+        final shown = app.read(contextAttachmentsProvider).single;
+        final before = app.read(chatMessagesProvider).length;
+        final asked = owui.chats.completions.length;
+        List<ChatContextAttachment>? changed;
+        final picked = app.listen<Model?>(selectedModelProvider, (_, _) {
+          if (changed != null) return;
+          change(shown.id);
+          changed = app.read(contextAttachmentsProvider);
+        });
+        addTearDown(picked.close);
+
+        await check(
+          turns.send(
+            SendTurn(
+              chatId: chatId,
+              model: 'kiln-model',
+              text: 'And then?',
+              openChat: true,
+              shownTray: <String>[composerTrayContextKey(shown)],
+            ),
+          ),
+        ).throws<RpcError>(
+          (it) => it
+            ..has((e) => e.code, 'code').equals(ConduitErrorCodes.conflict)
+            ..has((e) => e.args['reason'], 'reason').equals('trayChanged'),
+        );
+
+        check(changed).isNotNull();
+        check(app.read(contextAttachmentsProvider)).deepEquals(changed!);
+        check(app.read(chatMessagesProvider)).length.equals(before);
+        check(owui.chats.completions).length.equals(asked);
+        check(trayLog).deepEquals(<String>['take', 'release']);
+      });
+    }
+
     test('a send naming the tray its page showed retires its files once the '
         'message is stored, though sending it on then fails, and is answered '
         'as a send without files is', () async {
@@ -1474,10 +1623,10 @@ void main() {
       );
       drainGate = null;
 
-      expect(withTray, textOnly);
+      check(withTray).equals(textOnly);
       // Stored with the message: never sent again with the next one.
-      expect(trayNames(), isEmpty);
-      expect(trayLog, <String>[
+      check(trayNames()).isEmpty();
+      check(trayLog).deepEquals(<String>[
         'take kiln-log.pdf',
         'retire kiln-log.pdf',
         'release kiln-log.pdf',
@@ -1514,11 +1663,11 @@ void main() {
       await appIdle(chatId);
 
       final sent = jsonEncode(owui.chats.completions.last);
-      expect(sent, contains('file-kiln-log'));
-      expect(sent, contains('note-glaze'));
-      expect(trayNames(), isEmpty);
-      expect(app.read(contextAttachmentsProvider), isEmpty);
-      expect(trayLog, <String>[
+      check(sent).contains('file-kiln-log');
+      check(sent).contains('note-glaze');
+      check(trayNames()).isEmpty();
+      check(app.read(contextAttachmentsProvider)).isEmpty();
+      check(trayLog).deepEquals(<String>[
         'take kiln-log.pdf',
         'retire kiln-log.pdf',
         'release kiln-log.pdf',

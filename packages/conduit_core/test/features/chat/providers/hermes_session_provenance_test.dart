@@ -13,6 +13,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
@@ -716,6 +717,7 @@ void main() {
       required String connectionIdentity,
       bool activeAnswers = true,
       bool otherAnswers = false,
+      Future<bool> Function()? prompt,
     }) async {
       final asked = <String>[];
       late _SwitchableHermesConfig config;
@@ -742,7 +744,7 @@ void main() {
           ),
           hermesConnectionSwitchPromptProvider.overrideWithValue((name) async {
             asked.add(name);
-            return accept;
+            return prompt == null ? accept : prompt();
           }),
           // Switched to the other saved connection, that one answers when
           // [otherAnswers]; until then, the active one when [activeAnswers].
@@ -788,6 +790,46 @@ void main() {
         service: service,
       );
     }
+
+    // A caller that checks what the send takes ([durableSend]'s
+    // onContextTaken) sees the tray as it is once the offer is answered,
+    // and refusing there writes nothing.
+    test('a send takes the context as it stands after the offer', () async {
+      final asking = Completer<void>();
+      final answer = Completer<bool>();
+      final bound = await bind(
+        accept: false,
+        connectionIdentity: otherIdentity,
+        prompt: () {
+          asking.complete();
+          return answer.future;
+        },
+      );
+      addTearDown(bound.container.dispose);
+      final before = bound.container.read(chatMessagesProvider);
+      List<String>? taken;
+
+      final sending = durableSend(
+        bound.container,
+        'for the bound chat',
+        null,
+        onContextTaken: (context) {
+          taken = [for (final attachment in context) attachment.id];
+          throw StateError('refused by the caller');
+        },
+      );
+      // Attached while the offer waits for an answer.
+      await asking.future;
+      bound.container
+          .read(contextAttachmentsProvider.notifier)
+          .addNote(noteId: 'note-late', displayName: 'Late notes');
+      answer.complete(false);
+
+      await check(sending).throws<StateError>();
+      check(taken).isNotNull().deepEquals(<String>['note-late']);
+      check(bound.container.read(chatMessagesProvider)).deepEquals(before);
+      check(bound.service.sessionIds).isEmpty();
+    });
 
     test('offers to switch, and switches when accepted', () async {
       final bound = await bind(

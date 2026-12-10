@@ -328,6 +328,12 @@ Future<void> durableSend(
   /// A new message, which Open WebUI 0.13.5 may hold under a reply still
   /// running when asked. False for an edit sent again.
   bool mayBeHeld = true,
+
+  /// Runs with the context attachments the send takes from the composer's
+  /// tray, as it takes them, before anything is written or shown; it may
+  /// throw to refuse the send. Not run by a send that takes none from the
+  /// tray: a stored one given [contextAttachments], or a LibreChat one.
+  void Function(List<ChatContextAttachment> taken)? onContextTaken,
 }) async {
   // The files' states the Hermes check reads are the ones the send takes.
   final sentStates =
@@ -350,6 +356,7 @@ Future<void> durableSend(
       sentStates,
       true,
       filesHermesConnection,
+      onContextTaken,
     );
   }
 
@@ -467,6 +474,7 @@ Future<void> durableSend(
   final sentContextAttachments =
       contextAttachments ??
       ref.read(contextAttachmentsProvider) as List<ChatContextAttachment>;
+  if (contextAttachments == null) onContextTaken?.call(sentContextAttachments);
   final contextFiles = _contextAttachmentsToFiles(sentContextAttachments);
   final attachmentIds = attachments;
   final userMessage = _withUserVoice(
