@@ -181,6 +181,19 @@ void main() {
         '- a\n\n  >     **literal',
         '1. a\n\n   >     **literal',
         '- a\n\n  > >     **literal',
+        // Five spaces after a list marker, or a tab after an empty item,
+        // start the item with code.
+        '*     **literal',
+        '* d\n\n    *     **literal',
+        '*\n\t    **literal',
+        '- *\n\t>     **literal',
+        '>- ~~~\n ```\n\n**literal',
+        // A quote opened under a paragraph starts with code.
+        'y\n>     **literal',
+        // A tab-indented fence may be code holding a fence of its own.
+        '\t~~~\n ```\n\n**literal',
+        // A closer would turn the last line into a fence.
+        '~~d\n~',
       ]) {
         expect(completeStreamingMarkdown(source), source, reason: source);
       }
@@ -287,6 +300,9 @@ void main() {
       expect(streamingMarkdownBlockBoundaries('- a\n\n    b'), isEmpty);
       expect(streamingMarkdownBlockBoundaries('- a\n\nb'), [5]);
       expect(streamingMarkdownBlockBoundaries('Lead\n    ~~~\n\nNext'), [14]);
+      // The app's preprocessing reads an indented backtick fence as open.
+      expect(streamingMarkdownBlockBoundaries('    ```\n\nx'), isEmpty);
+      expect(streamingMarkdownBlockBoundaries('\t```\n\nx'), isEmpty);
     });
 
     test('prepareAssistantMarkdown repairs only while streaming', () {

@@ -26,6 +26,9 @@ final _containerPrefixPattern = RegExp(
   r'^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+[ \t>]*)*',
 );
 final _listMarkerPattern = RegExp(r'[^ \t>]');
+final _emptyListItemPattern = RegExp(
+  r'^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])(?:[ \t>]+|$))+$',
+);
 final _listItemPattern = RegExp(
   r'^ {0,3}(?:[-+*]|(\d{1,9})([.)])) {1,4}(?=[^ \t])',
 );
@@ -343,6 +346,12 @@ String completeStreamingMarkdown(String source) {
   if (codeOpen < 0 && _endsInIncompleteLink(body, verbatim)) {
     body = '$body)';
   }
+  // Closers must not turn the last line into a fence, as `~` and `~~`.
+  final lastLine = '$body$closers'.substring(body.lastIndexOf('\n') + 1);
+  if (_openingFence(lastLine.replaceFirst(_containerPrefixPattern, '')) !=
+      null) {
+    return source;
+  }
   return '$head$body$closers$trailing';
 }
 
@@ -357,6 +366,7 @@ List<(int, int)>? _fencedRegions(String block, int? listColumn) {
   String? fence;
   var fenceStart = 0;
   var prevEndsParagraph = true;
+  var prevQuoteDepth = 0;
   var offset = 0;
   while (offset < block.length) {
     final newline = block.indexOf('\n', offset);
@@ -364,6 +374,7 @@ List<(int, int)>? _fencedRegions(String block, int? listColumn) {
     final nextOffset = newline < 0 ? block.length : newline + 1;
     if (lineEnd > offset && !_mayStartBlock(block.codeUnitAt(offset))) {
       prevEndsParagraph = false;
+      prevQuoteDepth = 0;
       offset = nextOffset;
       continue;
     }
@@ -387,26 +398,31 @@ List<(int, int)>? _fencedRegions(String block, int? listColumn) {
     final unprefixed = line.replaceFirst(_containerPrefixPattern, '');
     if (unprefixed.length != line.length) {
       if (_openingFence(unprefixed) != null) return null;
-      // The renderer may read a tab after a list marker as indented code.
+      // The renderer may read a tab or five spaces after a list marker as
+      // indented code.
       final prefix = line.substring(0, line.length - unprefixed.length);
-      if (prefix.contains('\t') && _listMarkerPattern.hasMatch(prefix)) {
+      if ((prefix.contains('\t') || prefix.contains('     ')) &&
+          _listMarkerPattern.hasMatch(prefix)) {
         return null;
       }
     }
-    final content = _outdent(
-      line,
-      listColumn,
-    ).replaceFirst(_quotePrefixPattern, '');
+    final outdented = _outdent(line, listColumn);
+    final quote = _quotePrefixPattern.stringMatch(outdented) ?? '';
+    final content = outdented.substring(quote.length);
+    final quoteDepth = '>'.allMatches(quote).length;
     // Indented code cannot interrupt a paragraph; anywhere else, such as the
-    // block's first line (which may belong to a list above it), it may be
-    // code.
-    if (prevEndsParagraph && _indentedCodePattern.hasMatch(content)) {
+    // block's first line (which may belong to a list above it) or a quote
+    // that opens here, it may be code.
+    if ((prevEndsParagraph || quoteDepth > prevQuoteDepth) &&
+        _indentedCodePattern.hasMatch(content)) {
       return null;
     }
     prevEndsParagraph =
         content.trim().isEmpty ||
         _atxHeadingPattern.hasMatch(content) ||
-        _breakLinePattern.hasMatch(content);
+        _breakLinePattern.hasMatch(content) ||
+        _emptyListItemPattern.hasMatch(line);
+    prevQuoteDepth = quoteDepth;
     offset = nextOffset;
   }
   if (fence != null) fences.add((fenceStart, block.length));
@@ -486,7 +502,7 @@ List<int> streamingMarkdownBlockBoundaries(String source) {
   String? nestedFence;
   // Lines indented less than this are outside the fence's list item, and a
   // closing fence must be indented within this range. Unknown (`null`)
-  // behind a quote or a tab.
+  // behind a quote or a tab, and for an indented backtick fence.
   int? nestedInside;
   var nestedCloseMin = 0;
   var nestedCloseMax = 0;
@@ -701,7 +717,7 @@ List<int> streamingMarkdownBlockBoundaries(String source) {
         nestedCloseMax = nested.closeMax;
         nestedAfterBlank = false;
         nestedMayBeCode = nested.mayBeCode;
-        nestedEndsAtBlank = true;
+        nestedEndsAtBlank = nested.inside != null;
         listColumn = null;
         blockListColumn = null;
         offset = nextOffset;
@@ -812,7 +828,11 @@ _nestedOpeningFence(String line) {
   if (!marker && (prefix.isEmpty || prefix.contains('>'))) return null;
   final fence = _openingFence(line.substring(prefix.length));
   if (fence == null) return null;
-  if (prefix.contains('>') || prefix.contains('\t')) {
+  // The app's preprocessing moves an indented backtick fence to the left
+  // margin, so where it ends is not read from its indent.
+  if (prefix.contains('>') ||
+      prefix.contains('\t') ||
+      (!marker && fence.codeUnitAt(0) == 0x60)) {
     return (
       fence: fence,
       inside: null,
