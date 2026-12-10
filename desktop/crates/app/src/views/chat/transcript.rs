@@ -555,14 +555,11 @@ impl Transcript {
         }
         self.top_inset = inset;
         // What is being read stays where it is on screen (the inset grows
-        // over it): the scroll moves by the same amount. A list following
+        // over it): the scroll moves by the same amount, across row
+        // boundaries (only the list's very top stops it). A list following
         // its end keeps the end where it is anyway.
         if !self.follows_end() {
-            let top = self.list.logical_scroll_top();
-            self.list.scroll_to(gpui_kit::ListOffset {
-                item_ix: top.item_ix,
-                offset_in_item: (top.offset_in_item + px(delta)).max(px(0.)),
-            });
+            self.list.scroll_by(px(delta));
         }
         cx.notify();
     }
