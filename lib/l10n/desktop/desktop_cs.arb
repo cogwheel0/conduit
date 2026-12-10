@@ -484,7 +484,6 @@
   "desktopAttachmentHeldFor": "Uloženo na tomto Macu. S vaší zprávou půjde do {connection}.",
   "desktopAttachmentHeldForModel": "Uloženo na tomto Macu. S vaší zprávou půjde k poskytovateli modelu.",
   "desktopAttachmentHeldForApple": "Uloženo na tomto Macu. S vaší zprávou půjde k modelu Apple v zařízení.",
-  "desktopLibreChatFilesUnavailable": "Tato verze zatím neumí přikládat soubory k modelům LibreChat.",
   "desktopAttachmentNotForThisModel": "Ne pro tento model",
   "desktopAttachmentOpenWebUiOnly": "Jen Open WebUI",
   "desktopSendBlockedByFailedAttachment": "Odeberte soubory, které se nepodařilo přiložit, nebo to zkuste znovu.",

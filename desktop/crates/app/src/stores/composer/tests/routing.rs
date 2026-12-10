@@ -4,14 +4,15 @@
 
 use super::*;
 
+mod librechat;
 mod limits;
 
 /// Where the next message's files go is the core's verdict for the
 /// model it goes to, drawn as given: Open WebUI's own models upload
 /// there; a Hermes agent's go to its gateway or are refused; a Direct or
-/// Apple model's are held on this computer; a LibreChat model's are
-/// refused for now (never uploaded to Open WebUI); unknown until the
-/// chat's own models and the verdict answer.
+/// Apple model's are held on this computer; a LibreChat model's go to its
+/// LibreChat server; unknown until the chat's own models and the verdict
+/// answer.
 #[gpui_kit::test]
 fn files_go_where_the_next_message_goes(cx: &mut TestAppContext) {
     const LISTS: &[(&str, &[&str])] = &[
@@ -56,12 +57,12 @@ fn files_go_where_the_next_message_goes(cx: &mut TestAppContext) {
 }
 
 /// Every way a file reaches the composer (the + panel and a drop, Open
-/// With, a pasted image, a long paste, a file from the server) is
-/// refused for a LibreChat model, once per gesture, with nothing left in
-/// the composer and nothing sent to the daemon's `/upload` (or
-/// anywhere).
+/// With, a pasted image) sends it to the LibreChat server for a LibreChat
+/// model, and never to Open WebUI; a file already on Open WebUI is not
+/// attached to it, and a long paste stays text (Paste Large Text as File
+/// is Open WebUI's).
 #[gpui_kit::test]
-fn a_librechat_models_files_never_go_up(cx: &mut TestAppContext) {
+fn a_librechat_models_files_go_to_its_server_only(cx: &mut TestAppContext) {
     const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT])];
     let on = conduit_protocol::InterfaceSettingsDto {
         available: true,
@@ -70,7 +71,6 @@ fn a_librechat_models_files_never_go_up(cx: &mut TestAppContext) {
     };
     let long = "a".repeat(1500);
     let (_daemon, store, asked) = routed_store(LISTS, true, cx);
-    let seen = events(&store, cx);
     open_chat(&store, "c-librechat", cx);
     let notes = a_file("Tide table.txt");
     let png = Image::from_bytes(ImageFormat::Png, b"\x89PNG\r\n\x1a\nxxxx".to_vec());
@@ -92,18 +92,22 @@ fn a_librechat_models_files_never_go_up(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert!(!pasted, "a long paste became a file");
-    assert_eq!(*asked.lock().unwrap(), vec![], "uploaded");
+    let mut sent = sent_to(&asked, UploadTo::LibreChat);
+    sent.sort();
+    assert_eq!(
+        sent,
+        ["Pasted image.png", "Tide table.txt", "Tide table.txt"]
+    );
+    assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), Vec::<String>::new());
     store.read_with(cx, |s, _| {
-        assert!(s.attachments.is_empty());
-        assert!(!s.takes_files(), "the + menu offers files");
+        assert!(s.takes_files());
+        assert_eq!(s.attachments.len(), 3, "the server file was attached");
+        assert!(
+            s.attachments
+                .iter()
+                .all(|a| matches!(a.state, UploadState::Done { .. }))
+        );
     });
-    let refused = seen
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|e| **e == ComposerEvent::LibreChatFilesRefused)
-        .count();
-    assert_eq!(refused, 4, "one notice for each gesture");
 }
 
 /// A Direct or Apple model's files are held on this computer, for that

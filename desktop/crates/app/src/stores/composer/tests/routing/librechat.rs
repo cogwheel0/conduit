@@ -1,0 +1,126 @@
+//! A LibreChat model's files: sent to the LibreChat server of the account
+//! in use, for that model, and only there.
+
+use super::*;
+
+/// [`routed_store`] whose uploads also say which model each was sent for.
+fn librechat_store(
+    lists: &'static [(&'static str, &'static [&'static str])],
+    cx: &mut TestAppContext,
+) -> (
+    FakeDaemon,
+    Entity<ComposerStore>,
+    UploadLog,
+    Arc<Mutex<Vec<Option<String>>>>,
+) {
+    let daemon = FakeDaemon::new();
+    core_verdicts(&daemon, true);
+    daemon.returns::<methods::DraftsGet>(Draft::default());
+    models_by_chat(&daemon, lists);
+    let asked: UploadLog = Arc::default();
+    let models: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
+    let routed = routed_uploader(asked.clone());
+    let named = models.clone();
+    let uploader: Uploader = Arc::new(move |req: UploadRequest| {
+        named.lock().unwrap().push(req.model.clone());
+        routed(req)
+    });
+    let rpc = daemon.rpc();
+    let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)).with_converter(None));
+    (daemon, store, asked, models)
+}
+
+/// A file for an `@` LibreChat model in an Open WebUI chat goes to
+/// LibreChat for that model; one whose `@` goes before its verdict comes
+/// goes nowhere, kept for Try Again.
+#[gpui_kit::test]
+fn an_at_librechat_models_file_goes_there_for_it_or_nowhere(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", LIBRECHAT])];
+    let (daemon, store, asked, models) = librechat_store(LISTS, cx);
+    open_chat(&store, "c-owui", cx);
+    store.update(cx, |s, cx| {
+        s.set_mention(Some(model(LIBRECHAT, "River")), cx)
+    });
+    cx.run_until_parked();
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    assert_eq!(sent_to(&asked, UploadTo::LibreChat), vec!["Tide table.txt"]);
+    assert_eq!(*models.lock().unwrap(), [Some(LIBRECHAT.to_string())]);
+    store.update(cx, |s, cx| s.discard_message(cx));
+
+    // The `@` gone before its verdict: nothing goes anywhere.
+    store.update(cx, |s, cx| s.set_mention(None, cx));
+    cx.run_until_parked();
+    let verdict = daemon.hold::<methods::ComposerOptions>();
+    store.update(cx, |s, cx| {
+        s.set_mention(Some(model(LIBRECHAT, "River")), cx)
+    });
+    let moon = a_file("Moon phases.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&moon), cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| s.set_mention(None, cx));
+    drop(verdict);
+    cx.run_until_parked();
+    assert_eq!(sent_to(&asked, UploadTo::LibreChat), vec!["Tide table.txt"]);
+    assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), Vec::<String>::new());
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.attachments[0].refusal(), Some(Refusal::NotYetForModel));
+        assert!(s.attachments[0].can_retry());
+    });
+    store.update(cx, |s, cx| s.discard_message(cx));
+
+    // Added for an `@` Direct model whose verdict is out, then the `@` is
+    // a LibreChat model: never sent to LibreChat on its own.
+    let verdict = daemon.hold::<methods::ComposerOptions>();
+    store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
+    let tern = a_file("Tern count.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tern), cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        s.set_mention(Some(model(LIBRECHAT, "River")), cx)
+    });
+    drop(verdict);
+    cx.run_until_parked();
+    assert_eq!(sent_to(&asked, UploadTo::LibreChat), vec!["Tide table.txt"]);
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.attachments[0].refusal(), Some(Refusal::NotYetForModel));
+    });
+}
+
+/// A file sent to LibreChat, with the message moved to a Direct model, is
+/// left out of it (its record is LibreChat's, not the provider's); Try
+/// Again holds it on this computer for the Direct model.
+#[gpui_kit::test]
+fn a_librechat_file_is_left_out_of_a_direct_models_message(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT, DIRECT])];
+    let (_daemon, store, asked, _models) = librechat_store(LISTS, cx);
+    let seen = events(&store, cx);
+    open_chat(&store, "c-librechat", cx);
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    assert_eq!(sent_to(&asked, UploadTo::LibreChat), vec!["Tide table.txt"]);
+    store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
+    cx.run_until_parked();
+    let id = store.read_with(cx, |s, _| {
+        let a = &s.attachments[0];
+        assert_eq!(a.refusal(), Some(Refusal::NotYetForModel));
+        assert!(a.can_retry());
+        assert!(s.send_blocked(), "sent without the file it shows");
+        a.local_id
+    });
+    assert!(
+        seen.lock()
+            .unwrap()
+            .contains(&ComposerEvent::LeftOutForAnotherModel {
+                id,
+                name: "Tide table.txt".into()
+            })
+    );
+    store.update(cx, |s, cx| s.retry_attachment(id, cx));
+    cx.run_until_parked();
+    assert_eq!(sent_to(&asked, UploadTo::Device), vec!["Tide table.txt"]);
+    assert_eq!(sent_to(&asked, UploadTo::LibreChat).len(), 1);
+    store.read_with(cx, |s, _| assert!(s.attachments[0].on_device()));
+}

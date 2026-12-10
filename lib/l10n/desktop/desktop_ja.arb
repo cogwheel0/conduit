@@ -484,7 +484,6 @@
   "desktopAttachmentHeldFor": "このMacに保持されています。メッセージと一緒に{connection}へ送信されます。",
   "desktopAttachmentHeldForModel": "このMacに保持されています。メッセージと一緒にモデルの提供元へ送信されます。",
   "desktopAttachmentHeldForApple": "このMacに保持されています。メッセージと一緒にAppleのデバイス上のモデルへ渡されます。",
-  "desktopLibreChatFilesUnavailable": "このバージョンでは、LibreChat のモデルにはまだファイルを添付できません。",
   "desktopAttachmentNotForThisModel": "このモデルでは使えません",
   "desktopAttachmentOpenWebUiOnly": "Open WebUI 専用",
   "desktopSendBlockedByFailedAttachment": "添付できなかったファイルを削除するか、もう一度お試しください。",

@@ -484,7 +484,6 @@
   "desktopAttachmentHeldFor": "Conservé sur ce Mac. Part vers {connection} avec votre message.",
   "desktopAttachmentHeldForModel": "Conservé sur ce Mac. Part vers le fournisseur du modèle avec votre message.",
   "desktopAttachmentHeldForApple": "Conservé sur ce Mac. Part vers le modèle sur l'appareil d'Apple avec votre message.",
-  "desktopLibreChatFilesUnavailable": "Cette version ne peut pas encore joindre de fichiers aux modèles LibreChat.",
   "desktopAttachmentNotForThisModel": "Pas pour ce modèle",
   "desktopAttachmentOpenWebUiOnly": "Open WebUI uniquement",
   "desktopSendBlockedByFailedAttachment": "Retirez les fichiers qui n'ont pas pu être joints, ou réessayez.",

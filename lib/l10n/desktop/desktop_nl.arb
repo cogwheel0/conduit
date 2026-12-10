@@ -484,7 +484,6 @@
   "desktopAttachmentHeldFor": "Op deze Mac bewaard. Gaat met je bericht naar {connection}.",
   "desktopAttachmentHeldForModel": "Op deze Mac bewaard. Gaat met je bericht naar de aanbieder van het model.",
   "desktopAttachmentHeldForApple": "Op deze Mac bewaard. Gaat met je bericht naar het model op het apparaat van Apple.",
-  "desktopLibreChatFilesUnavailable": "Deze versie kan nog geen bestanden bijvoegen bij LibreChat-modellen.",
   "desktopAttachmentNotForThisModel": "Niet voor dit model",
   "desktopAttachmentOpenWebUiOnly": "Alleen Open WebUI",
   "desktopSendBlockedByFailedAttachment": "Verwijder de bestanden die niet konden worden bijgevoegd, of probeer het opnieuw.",

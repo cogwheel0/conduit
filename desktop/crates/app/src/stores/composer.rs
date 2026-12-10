@@ -112,6 +112,9 @@ pub enum UploadTo {
     /// Apple) model and carried by that model's own request to its provider
     /// (which may be remote); never uploaded to an account's server.
     Device,
+    /// The LibreChat server of the account in use (`/librechat-files`), for
+    /// a LibreChat model's message; never to Open WebUI.
+    LibreChat,
 }
 
 /// Where a file held on this computer goes ([`UploadTo::Device`]): the model
@@ -148,6 +151,8 @@ pub struct UploadRequest {
     pub hold: Option<(String, u32)>,
     /// For [`UploadTo::Device`]: where the file goes.
     pub direct: Option<DirectTarget>,
+    /// For [`UploadTo::LibreChat`]: the model the message goes to.
+    pub model: Option<String>,
 }
 
 /// What a failed upload says about trying again: the daemon answers with
@@ -685,9 +690,6 @@ pub enum ComposerEvent {
     /// A comparison was chosen beside a file held on this computer
     /// ([`ComposerStore::compares_held_files`]): nothing was sent.
     HeldFilesNotCompared,
-    /// Files were offered for a LibreChat model, whose files this app cannot
-    /// send yet ([`Files::LibreChat`]).
-    LibreChatFilesRefused,
     /// A file's chip left the composer (removed, sent, tried again, or its
     /// draft gone): what was said about it goes too.
     FileGone { id: u64 },
@@ -2873,10 +2875,11 @@ impl ComposerStore {
     /// where they are taken.
     fn refusal_for(&self, files: Files) -> Option<ComposerEvent> {
         match files {
-            Files::Take | Files::Gateway | Files::Device | Files::Unknown => None,
+            Files::Take | Files::Gateway | Files::Device | Files::LibreChat | Files::Unknown => {
+                None
+            }
             Files::Hermes => Some(self.hermes_refusal()),
             Files::Refused => Some(ComposerEvent::FilesRefusedForMessage),
-            Files::LibreChat => Some(ComposerEvent::LibreChatFilesRefused),
         }
     }
 
@@ -2933,6 +2936,26 @@ impl ComposerStore {
                     a.state = UploadState::Failed {
                         error: "added for Hermes: goes only to its gateway".into(),
                         retry: true,
+                    };
+                    left.push((a.local_id, a.name.clone()));
+                }
+            }
+            for (id, name) in left {
+                cx.emit(ComposerEvent::LeftOutForAnotherModel { id, name });
+            }
+        }
+        // Files on a LibreChat server go with a message to LibreChat only:
+        // one to elsewhere leaves them out, kept for Try Again, which sends
+        // them where the message goes then.
+        if files != Files::LibreChat {
+            let mut left = vec![];
+            for a in &mut self.attachments {
+                if a.to == Some(UploadTo::LibreChat) && matches!(a.state, UploadState::Done { .. })
+                {
+                    a.refused = Some(Refusal::NotYetForModel);
+                    a.state = UploadState::Failed {
+                        error: "on LibreChat: goes only to a LibreChat model".into(),
+                        retry: a.bytes.is_some(),
                     };
                     left.push((a.local_id, a.name.clone()));
                 }
@@ -3177,7 +3200,8 @@ impl ComposerStore {
         if !self.admit_files(cx) {
             return;
         }
-        if self.files() == Files::Gateway {
+        // Nor to a gateway or a LibreChat server, which hold their own.
+        if matches!(self.files(), Files::Gateway | Files::LibreChat) {
             cx.emit(ComposerEvent::AttachmentFailed {
                 id: None,
                 name: file.name.clone(),
@@ -3222,8 +3246,9 @@ impl ComposerStore {
             Files::Gateway => Some(UploadTo::HermesGateway),
             Files::Take => Some(UploadTo::OpenWebUi),
             Files::Device => Some(UploadTo::Device),
+            Files::LibreChat => Some(UploadTo::LibreChat),
             Files::Unknown if self.goes_to_hermes() => Some(UploadTo::HermesGateway),
-            Files::Hermes | Files::Unknown | Files::Refused | Files::LibreChat => None,
+            Files::Hermes | Files::Unknown | Files::Refused => None,
         };
         let added_for = self.intended_model();
         self.next_id += 1;
@@ -3289,6 +3314,7 @@ impl ComposerStore {
             (Files::Gateway, None | Some(UploadTo::HermesGateway)) => Some(UploadTo::HermesGateway),
             (Files::Take, None | Some(UploadTo::OpenWebUi)) => Some(UploadTo::OpenWebUi),
             (Files::Device, None | Some(UploadTo::Device)) => Some(UploadTo::Device),
+            (Files::LibreChat, None | Some(UploadTo::LibreChat)) => Some(UploadTo::LibreChat),
             _ => None,
         };
         // Added for another model than the message goes to now (an `@` gone
@@ -3297,8 +3323,10 @@ impl ComposerStore {
         // them where the message goes. Held again here for another Direct
         // model, nothing leaves until a Send.
         let intended = self.intended_model();
-        if matches!(to, Some(UploadTo::OpenWebUi | UploadTo::HermesGateway))
-            && let Some(a) = self.get(id)
+        if matches!(
+            to,
+            Some(UploadTo::OpenWebUi | UploadTo::HermesGateway | UploadTo::LibreChat)
+        ) && let Some(a) = self.get(id)
             && a.added_for.is_some()
             && a.added_for != intended
         {
@@ -3389,6 +3417,9 @@ impl ComposerStore {
         a.to = Some(to);
         let attempt = a.attempt;
         let direct = (to == UploadTo::Device).then(|| self.direct_target(id));
+        let model = (to == UploadTo::LibreChat)
+            .then(|| self.next_model().map(|m| m.id.clone()))
+            .flatten();
         let judged: Vec<(u64, u64)> = if direct.is_some() {
             self.tray_before(id).map(|a| (a.local_id, a.size)).collect()
         } else {
@@ -3422,6 +3453,7 @@ impl ComposerStore {
             to,
             hold,
             direct,
+            model,
         });
         // Progress, as it comes.
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -3488,7 +3520,8 @@ impl ComposerStore {
             Files::Gateway => to == UploadTo::HermesGateway,
             Files::Take => to == UploadTo::OpenWebUi,
             Files::Device => to == UploadTo::Device,
-            Files::Hermes | Files::Refused | Files::LibreChat => false,
+            Files::LibreChat => to == UploadTo::LibreChat,
+            Files::Hermes | Files::Refused => false,
         };
         let Some(a) = self.get(id) else {
             // Removed while it was being held: what the daemon holds for it
@@ -3672,7 +3705,10 @@ impl ComposerStore {
         cx.emit(ComposerEvent::FileGone { id: local_id });
         // Only a file for the Hermes gateway keeps its destination: one for
         // Open WebUI goes where the next message goes now.
-        if matches!(a.to, Some(UploadTo::OpenWebUi | UploadTo::Device)) {
+        if matches!(
+            a.to,
+            Some(UploadTo::OpenWebUi | UploadTo::Device | UploadTo::LibreChat)
+        ) {
             a.to = None;
         }
         // Try Again sends it where the message goes now: bound to the model
@@ -8664,6 +8700,7 @@ mod tests {
             let id = match req.to {
                 UploadTo::HermesGateway => format!("hermes-local:held-{}", req.name),
                 UploadTo::OpenWebUi => format!("owui-{}", req.name),
+                UploadTo::LibreChat => format!("librechat-{}", req.name),
                 UploadTo::Device => format!("direct-local:held-{}", req.name),
             };
             Box::pin(async move { uploaded(&id) })

@@ -21,7 +21,6 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::HermesFilesOnlyInHermesChats => "hermes-chats",
         ComposerEvent::FilesRefusedForMessage => "refused-message",
         ComposerEvent::HeldFilesNotCompared => "not-compared",
-        ComposerEvent::LibreChatFilesRefused => "librechat-files",
         ComposerEvent::ModelNotSelected(_) => "model",
         ComposerEvent::ControlNotSaved(_) => "control",
         ComposerEvent::DraftSwitched
@@ -63,7 +62,6 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             "imagesTooLarge" => l10n.desktop_direct_file_images_too_large(),
             _ => l10n.desktop_attachment_failed(name),
         },
-        ComposerEvent::LibreChatFilesRefused => l10n.desktop_libre_chat_files_unavailable(),
         ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
         ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
         ComposerEvent::DraftSwitched

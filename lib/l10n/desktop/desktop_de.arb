@@ -484,7 +484,6 @@
   "desktopAttachmentHeldFor": "Auf diesem Mac gehalten. Geht mit deiner Nachricht an {connection}.",
   "desktopAttachmentHeldForModel": "Auf diesem Mac gehalten. Geht mit deiner Nachricht an den Anbieter des Modells.",
   "desktopAttachmentHeldForApple": "Auf diesem Mac gehalten. Geht mit deiner Nachricht an Apples Modell auf dem Gerät.",
-  "desktopLibreChatFilesUnavailable": "Diese Version kann LibreChat-Modellen noch keine Dateien anhängen.",
   "desktopAttachmentNotForThisModel": "Nicht für dieses Modell",
   "desktopAttachmentOpenWebUiOnly": "Nur Open WebUI",
   "desktopSendBlockedByFailedAttachment": "Entferne die Dateien, die nicht angehängt werden konnten, oder versuche es erneut.",

@@ -283,9 +283,10 @@ impl Handoff {
 }
 
 /// `/upload` through the daemon's HTTP client, on its tokio runtime;
-/// `/hermes-files` for a file a message takes to the Hermes gateway, or
-/// `/direct-files` for one a Direct model's own request carries
-/// ([`UploadTo`]): neither ever goes to Open WebUI.
+/// `/hermes-files` for a file a message takes to the Hermes gateway,
+/// `/direct-files` for one a Direct model's own request carries, or
+/// `/librechat-files` for one a LibreChat model's message names
+/// ([`UploadTo`]): none of those ever goes to Open WebUI.
 pub fn daemon_uploader() -> Uploader {
     Arc::new(|req: UploadRequest| -> UploadFuture {
         let (tx, rx) = futures::channel::oneshot::channel();
@@ -335,6 +336,21 @@ pub fn daemon_uploader() -> Uploader {
                             target.chat.as_deref(),
                             &target.tray,
                             req.hold.as_ref().map(|(key, try_)| (key.as_str(), *try_)),
+                        )
+                        .await
+                    }
+                    UploadTo::LibreChat => {
+                        let Some(model) = req.model.as_deref() else {
+                            let _ = tx.send(Err(UploadError::manual("no model to send it for")));
+                            return;
+                        };
+                        http.librechat_file(
+                            &req.name,
+                            req.content_type.as_deref(),
+                            body,
+                            Some(progress),
+                            model,
+                            req.attempt,
                         )
                         .await
                     }

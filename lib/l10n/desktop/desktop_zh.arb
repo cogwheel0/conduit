@@ -484,7 +484,6 @@
   "desktopAttachmentHeldFor": "保存在这台 Mac 上。会随你的消息发送到 {connection}。",
   "desktopAttachmentHeldForModel": "保存在这台 Mac 上。会随你的消息发送给该模型的提供方。",
   "desktopAttachmentHeldForApple": "保存在这台 Mac 上。会随你的消息交给 Apple 设备端模型。",
-  "desktopLibreChatFilesUnavailable": "此版本暂时无法向 LibreChat 模型附加文件。",
   "desktopAttachmentNotForThisModel": "不适用于此模型",
   "desktopAttachmentOpenWebUiOnly": "仅限 Open WebUI",
   "desktopSendBlockedByFailedAttachment": "请移除无法附加的文件，或重试。",

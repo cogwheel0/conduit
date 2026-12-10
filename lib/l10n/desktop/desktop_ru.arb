@@ -484,7 +484,6 @@
   "desktopAttachmentHeldFor": "Хранится на этом Mac. Уйдёт в {connection} вместе с вашим сообщением.",
   "desktopAttachmentHeldForModel": "Хранится на этом Mac. Уйдёт к поставщику модели вместе с вашим сообщением.",
   "desktopAttachmentHeldForApple": "Хранится на этом Mac. Уйдёт к модели Apple на устройстве вместе с вашим сообщением.",
-  "desktopLibreChatFilesUnavailable": "Эта версия пока не может прикреплять файлы к моделям LibreChat.",
   "desktopAttachmentNotForThisModel": "Не для этой модели",
   "desktopAttachmentOpenWebUiOnly": "Только Open WebUI",
   "desktopSendBlockedByFailedAttachment": "Удалите файлы, которые не удалось прикрепить, или повторите попытку.",

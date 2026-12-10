@@ -1385,13 +1385,9 @@
   "@desktopAttachmentHeldForApple": {
     "description": "Tooltip and accessible description of a held attachment chip for Apple's on-device model: the file is kept on this computer and goes to that model with the message. It must not say the file never leaves the Mac: a chat kept on an Open WebUI server keeps the message, the file's text included."
   },
-  "desktopLibreChatFilesUnavailable": "This version can't attach files to LibreChat models yet.",
-  "@desktopLibreChatFilesUnavailable": {
-    "description": "Notice when files are added on the desktop (with +, a drop, a paste or Open With) for a LibreChat account's model: this version cannot send their files to LibreChat yet, and never uploads them to Open WebUI instead. 'LibreChat' is a product name; keep it."
-  },
   "desktopAttachmentNotForThisModel": "Not for this model",
   "@desktopAttachmentNotForThisModel": {
-    "description": "Short line under an attachment in the desktop composer, in place of its size, when it is left out because the next message's model does not take it: a LibreChat model, whose files this version cannot send yet, a message the model cannot take now, or a file kept on this computer for another Direct or Apple model (Try Again sends it where the message goes now). Keep it short: the chip shows about 18 characters."
+    "description": "Short line under an attachment in the desktop composer, in place of its size, when it is left out because the next message's model does not take it: a message the model cannot take now, a file sent to a LibreChat server for a message that goes elsewhere now, or a file kept on this computer for another Direct or Apple model (Try Again sends it where the message goes now). Keep it short: the chip shows about 18 characters."
   },
   "desktopAttachmentOpenWebUiOnly": "Open WebUI only",
   "@desktopAttachmentOpenWebUiOnly": {

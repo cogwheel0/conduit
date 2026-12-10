@@ -236,6 +236,33 @@ impl HttpClient {
         .await
     }
 
+    /// `POST /librechat-files`: a file for the next message to `model`, a
+    /// LibreChat model, sent at once to the LibreChat server of the account
+    /// in use, as [`conduit_protocol::routes::LIBRECHAT_FILES`] names.
+    /// `attempt`: which try this is, for the retry rules `/upload` has.
+    pub async fn librechat_file(
+        &self,
+        name: &str,
+        content_type: Option<&str>,
+        body: Bytes,
+        progress: Option<Progress>,
+        model: &str,
+        attempt: u32,
+    ) -> Result<Value, RpcError> {
+        self.post_file(
+            routes::LIBRECHAT_FILES,
+            name,
+            content_type,
+            body,
+            progress,
+            attempt,
+            None,
+            None,
+            &[("x-conduit-model", encode_component(model))],
+        )
+        .await
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn post_file(
         &self,
