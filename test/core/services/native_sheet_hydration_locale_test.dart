@@ -14,6 +14,8 @@ import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show appLanguageTagProvider;
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -182,6 +184,10 @@ void main() {
       overrides: [
         optimizedStorageServiceProvider.overrideWithValue(storage),
         modelsProvider.overrideWith(_NoModels.new),
+        // As `main.dart` binds it: the language chosen in the app.
+        appLanguageTagProvider.overrideWith(
+          (ref) => ref.watch(appLocaleProvider)?.toLanguageTag(),
+        ),
       ],
     );
     addTearDown(container.dispose);
@@ -194,9 +200,11 @@ void main() {
     );
     await tester.pump();
 
-    // The root is up, and Appearance was never opened.
+    // The root is up with Chats open over it, and Appearance was never
+    // opened.
     final service = container.read(nativeSheetHydrationServiceProvider);
     service.rememberProfileRoot(null);
+    await service.hydrateDetail(NativeSheetRoutes.chats);
 
     await container
         .read(appLocaleProvider.notifier)
@@ -214,6 +222,17 @@ void main() {
         .singleWhere((row) => row.id == 'language');
     check(language.title).equals(spanish.appLanguage);
     check(language.value).equals('es');
+    // Chats, which the core words, follows on its own.
+    final chats = patches.lastWhere(
+      (p) => p.detailId == NativeSheetRoutes.chats,
+    );
+    check(chats.title).equals(spanish.sidebarChatsTab);
+    check(
+      chats.sections
+          .expand((section) => section.items)
+          .singleWhere((row) => row.id == 'send-on-enter')
+          .title,
+    ).equals(spanish.sendOnEnter);
   });
 
   testWidgets('the Voice provider page is patched alone, without the voices', (
@@ -375,8 +394,6 @@ void main() {
       check(color.r).equals(color.g);
       check(color.g).equals(color.b);
     }
-    // The pages that do need the server show the error instead.
-    check(patches.where((p) => p.detailId == 'chats')).isNotEmpty();
   });
 
   group('Chats advanced toggle', () {
@@ -445,6 +462,8 @@ void main() {
       final opened = service.hydrateDetail(NativeSheetRoutes.chats);
       await tester.pump();
       await opened;
+      // The page follows the models as they arrive.
+      await tester.pumpAndSettle();
       return patches.lastWhere((p) => p.detailId == 'chats');
     }
 
