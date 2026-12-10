@@ -2115,8 +2115,7 @@ impl SettingsView {
         let connected = health.as_ref().filter(|h| h.available).map(|h| h.connected);
         let mut owui: Vec<AnyElement> = servers
             .into_iter()
-            .enumerate()
-            .map(|(i, line)| {
+            .map(|line| {
                 let name = privacy::name(&line.name, cx);
                 let host = privacy::host(&forms::host_of(&line.url), cx);
                 let email = privacy::email(&line.email, cx);
@@ -2127,7 +2126,7 @@ impl SettingsView {
                     .join(" \u{b7} ");
                 let shown = if name.trim().is_empty() { host } else { name };
                 let mut row = ConnectionRow::new(
-                    SharedString::from(format!("connection-server-{i}")),
+                    SharedString::from(format!("connection-server-{}", line.id)),
                     "OI",
                     shown,
                 )
@@ -2217,8 +2216,7 @@ impl SettingsView {
             .unwrap_or_default();
         let mut direct: Vec<AnyElement> = saved
             .into_iter()
-            .enumerate()
-            .map(|(i, c)| {
+            .map(|c| {
                 let meta = format!(
                     "{} \u{b7} {}",
                     l10n.accounts_kind_direct(),
@@ -2227,7 +2225,7 @@ impl SettingsView {
                 let pane = pane.clone();
                 let open_web_ui = c.open_web_ui;
                 ConnectionRow::new(
-                    SharedString::from(format!("connection-direct-{i}")),
+                    SharedString::from(format!("connection-direct-{}", c.id)),
                     "D",
                     privacy::name(&c.name, cx),
                 )
@@ -2275,10 +2273,9 @@ impl SettingsView {
             .unwrap_or_default();
         let mut hermes: Vec<AnyElement> = hermes_list
             .into_iter()
-            .enumerate()
-            .map(|(i, c)| {
+            .map(|c| {
                 let mut row = ConnectionRow::new(
-                    SharedString::from(format!("connection-hermes-{i}")),
+                    SharedString::from(format!("connection-hermes-{}", c.id)),
                     "H",
                     privacy::name(&c.name, cx),
                 )
