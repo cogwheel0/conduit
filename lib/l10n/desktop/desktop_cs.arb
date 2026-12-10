@@ -1560,6 +1560,11 @@
   },
   "desktopSyncOffline": "Offline",
   "desktopSynced": "Aktuální",
+  "desktopHermesCaptionConnected": "{connection} · připojeno",
+  "desktopHermesCaptionUnreachable": "{connection} · nelze připojit",
+  "desktopHermesMcpToolsOnTitle": "Nástroje zapnuty",
+  "desktopHermesCapabilitiesLink": "Dovednosti, sady nástrojů a servery MCP",
+  "desktopHermesCapabilitiesSearch": "Hledat schopnosti",
   "desktopChatChangeFailed": "Změnu se nepodařilo provést.",
   "@desktopChatChangeFailed": {
     "placeholders": {

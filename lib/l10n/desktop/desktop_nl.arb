@@ -1560,6 +1560,11 @@
   },
   "desktopSyncOffline": "Offline",
   "desktopSynced": "Bijgewerkt",
+  "desktopHermesCaptionConnected": "{connection} · verbonden",
+  "desktopHermesCaptionUnreachable": "{connection} · kan geen verbinding maken",
+  "desktopHermesMcpToolsOnTitle": "Tools aan",
+  "desktopHermesCapabilitiesLink": "Skills, toolsets en MCP-servers",
+  "desktopHermesCapabilitiesSearch": "Mogelijkheden zoeken",
   "desktopChatChangeFailed": "De wijziging is niet doorgevoerd.",
   "@desktopChatChangeFailed": {
     "placeholders": {

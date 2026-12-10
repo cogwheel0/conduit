@@ -288,6 +288,10 @@ impl AgentFields {
 /// them as it draws.
 pub fn tab_shown(stores: &Stores, cx: &mut App) {
     stores.hermes_admin.update(cx, |a, cx| {
+        // A connection list that failed is asked again on showing the tab.
+        if a.connections.is_none() && a.connections_failed() {
+            a.refresh_connections(cx);
+        }
         if a.agent.section.is_some() {
             a.refresh_agent_settings(cx);
         }

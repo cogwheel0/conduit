@@ -1560,6 +1560,11 @@
   },
   "desktopSyncOffline": "Sin conexión",
   "desktopSynced": "Actualizado",
+  "desktopHermesCaptionConnected": "{connection} · conectado",
+  "desktopHermesCaptionUnreachable": "{connection} · sin conexión",
+  "desktopHermesMcpToolsOnTitle": "Herramientas activadas",
+  "desktopHermesCapabilitiesLink": "Habilidades, conjuntos de herramientas y servidores MCP",
+  "desktopHermesCapabilitiesSearch": "Buscar capacidades",
   "desktopChatChangeFailed": "No se pudo aplicar el cambio.",
   "@desktopChatChangeFailed": {
     "placeholders": {
