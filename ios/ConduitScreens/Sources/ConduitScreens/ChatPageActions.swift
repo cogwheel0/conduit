@@ -25,7 +25,8 @@ public final class ChatPageActions: ChatRowActing {
   /// Shares the chat (the page's own sheet).
   public var onShare: ((String) -> Void)?
 
-  /// The folders Move offers, read when the menu was built.
+  /// The folders Move offers, read when the menu was built: none until a
+  /// read for the account now answers.
   public private(set) var folders: [FolderSummary] = []
 
   public init(client: ScreenHostClient, current: @escaping () -> (chatId: String?, conversation: Int)) {
@@ -41,7 +42,9 @@ public final class ChatPageActions: ChatRowActing {
 
   /// Reads the folders Move offers: the account's, as the list gives them.
   public func readFolders() async {
-    guard let list = try? await client.call(Methods.ChatsList.self) else { return }
+    let account = accounts.count
+    folders = []
+    guard let list = try? await client.call(Methods.ChatsList.self), accounts.count == account else { return }
     folders = list.folders
   }
 
@@ -89,7 +92,7 @@ public final class ChatPageActions: ChatRowActing {
       let copy = try await client.call(Methods.ChatsClone.self, ChatRef(id: id))
       if stillOwns(owner) { onOpenChat?(copy.chatId) }
     } catch {
-      say(ChatActionFailure.duplicate(error), error)
+      say(ChatActionFailure.duplicate(error), error, owner)
     }
   }
 
@@ -106,7 +109,7 @@ public final class ChatPageActions: ChatRowActing {
     do {
       created = try await client.call(Methods.FoldersCreate.self, CreateFolder(name: trimmed))
     } catch {
-      say(.createFolder, error)
+      say(.createFolder, error, owner)
       return
     }
     // Another chat or account by now: the folder was made, nothing moves.
@@ -116,17 +119,17 @@ public final class ChatPageActions: ChatRowActing {
       _ = try await client.call(
         Methods.ChatsMove.self, MoveChat(chatId: id, folderId: created.folder.id))
     } catch {
-      say(.move, error)
+      say(.move, error, owner)
     }
   }
 
   public func generateTitle(_ id: String) async {
-    guard pick(id) != nil else { return }
+    guard let owner = pick(id) else { return }
     do {
       let generated = try await client.call(Methods.ChatsGenerateTitle.self, ChatRef(id: id))
-      if case .none = generated.outcome { onFailure?(.generateTitleNone) }
+      if case .none = generated.outcome, accounts.count == owner.accounts { onFailure?(.generateTitleNone) }
     } catch {
-      say(.generateTitle, error)
+      say(.generateTitle, error, owner)
     }
   }
 
@@ -207,18 +210,19 @@ public final class ChatPageActions: ChatRowActing {
   private func run(
     _ id: String, failing: ChatActionFailure, _ call: (ScreenHostClient) async throws -> Void
   ) async {
-    guard pick(id) != nil else { return }
+    guard let owner = pick(id) else { return }
     do {
       try await call(client)
     } catch {
-      say(failing, error)
+      say(failing, error, owner)
     }
   }
 
   /// A failure is said, unless the account it was for has gone: nothing of
-  /// it is the next account's.
-  private func say(_ failure: ChatActionFailure, _ error: Error) {
-    if (error as? RpcError)?.code == .sessionExpired { return }
+  /// it is the next account's. Another chat of the same account still hears
+  /// it.
+  private func say(_ failure: ChatActionFailure, _ error: Error, _ owner: Owner) {
+    if (error as? RpcError)?.code == .sessionExpired || accounts.count != owner.accounts { return }
     onFailure?(failure)
   }
 }

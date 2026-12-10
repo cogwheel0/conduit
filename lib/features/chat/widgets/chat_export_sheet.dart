@@ -191,8 +191,6 @@ Future<void> exportHermesChat(
         }
       },
     );
-  } on HermesExportTooLarge catch (error) {
-    fail(error.toString());
   } catch (_) {
     fail(l10n.chatExportFailed);
   }

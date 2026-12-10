@@ -91,6 +91,93 @@ final class ChatOwnerTests: XCTestCase {
     XCTAssertNil(model.failure)
   }
 
+  // MARK: Move's folders
+
+  private let withFolders = ChatList(folders: [FolderSummary(id: "f1", name: "Gliders")])
+
+  func testThePagesFoldersAreNotKeptWhenTheNextAccountsListFails() async {
+    let actions = ChatPageActions(client: host) { ("c1", 1) }
+    host.answer(Methods.ChatsList.self, withFolders)
+    await actions.readFolders()
+    XCTAssertEqual(actions.folders.map(\.id), ["f1"])
+    accountChanged()
+    host.fail(Methods.ChatsList.self, .internal)
+    await actions.readFolders()
+    XCTAssertTrue(actions.folders.isEmpty, "Move offers no folder of the account before")
+  }
+
+  func testThePagesFoldersReadForAGoneAccountAreDropped() async {
+    let actions = ChatPageActions(client: host) { ("c1", 1) }
+    host.answer(Methods.ChatsList.self, withFolders)
+    host.hold(Methods.ChatsList.self)
+    let reading = Task { await actions.readFolders() }
+    _ = await host.untilHeld(Methods.ChatsList.self)
+    accountChanged()
+    host.release(Methods.ChatsList.self)
+    await reading.value
+    XCTAssertTrue(actions.folders.isEmpty)
+  }
+
+  // MARK: Failures
+
+  /// Renames chat c1, whose request fails once `meanwhile` has run.
+  private func failedRename(meanwhile: (ChatPageActions) -> Void) async -> [ChatActionFailure] {
+    var shown: (chatId: String?, conversation: Int) = ("c1", 1)
+    let actions = ChatPageActions(client: host) { shown }
+    var said: [ChatActionFailure] = []
+    actions.onFailure = { said.append($0) }
+    host.fail(Methods.ChatsRename.self, .internal)
+    host.hold(Methods.ChatsRename.self)
+    actions.bind("c1")
+    let renaming = Task { await actions.rename("c1", to: "Box kites") }
+    _ = await host.untilHeld(Methods.ChatsRename.self)
+    meanwhile(actions)
+    shown = ("c2", 2)
+    host.release(Methods.ChatsRename.self)
+    await renaming.value
+    return said
+  }
+
+  func testAFailureIsSaidOnceAnotherChatOfTheAccountShows() async {
+    let said = await failedRename { _ in }
+    XCTAssertEqual(said, [.rename])
+  }
+
+  func testAFailureForAGoneAccountIsNotSaid() async {
+    let said = await failedRename { _ in accountChanged() }
+    XCTAssertEqual(said, [])
+  }
+
+  func testNoTitleWrittenForAGoneAccountIsNotSaid() async {
+    let actions = ChatPageActions(client: host) { ("c1", 1) }
+    var said: [ChatActionFailure] = []
+    actions.onFailure = { said.append($0) }
+    host.answer(Methods.ChatsGenerateTitle.self, GeneratedTitle(outcome: .none))
+    host.hold(Methods.ChatsGenerateTitle.self)
+    actions.bind("c1")
+    let naming = Task { await actions.generateTitle("c1") }
+    _ = await host.untilHeld(Methods.ChatsGenerateTitle.self)
+    accountChanged()
+    host.release(Methods.ChatsGenerateTitle.self)
+    await naming.value
+    XCTAssertEqual(said, [])
+  }
+
+  func testADuplicateFailedForAGoneAccountIsNotSaid() async {
+    let actions = ChatPageActions(client: host) { ("c1", 1) }
+    var said: [ChatActionFailure] = []
+    actions.onFailure = { said.append($0) }
+    host.fail(Methods.ChatsClone.self, .internal)
+    host.hold(Methods.ChatsClone.self)
+    actions.bind("c1")
+    let copying = Task { await actions.duplicate("c1") }
+    _ = await host.untilHeld(Methods.ChatsClone.self)
+    accountChanged()
+    host.release(Methods.ChatsClone.self)
+    await copying.value
+    XCTAssertEqual(said, [])
+  }
+
   // MARK: Duplicate
 
   func testADuplicateOpensNothingOnceItsChatWasLeftAndOpenedAgain() async {

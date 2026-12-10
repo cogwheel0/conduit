@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:conduit_core/database/models/chat_transcript_window.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart';
@@ -71,6 +72,7 @@ class NativeChatPageHandOffs {
     required this.openSettings,
     required this.setTemporary,
     required this.openComputer,
+    required this.resolveChat,
     required this.openChat,
     required this.openChatSettings,
     required this.openHermesContext,
@@ -89,6 +91,7 @@ class NativeChatPageHandOffs {
     required this.readAloud,
     required this.stopReadAloud,
     required this.keepReadingPosition,
+    this.whereShown,
   });
 
   /// Opens the sidebar, as the top bar's button does.
@@ -110,9 +113,16 @@ class NativeChatPageHandOffs {
   /// over the chat route, which takes the page away while it is up.
   final void Function() openComputer;
 
-  /// Opens the chat [chatId] (a copy the page made), as a tap in the
-  /// sidebar does.
-  final void Function(String chatId) openChat;
+  /// Finds the chat a copy the page made is, as the core's
+  /// `resolveHandedBackChat` does: at once when listed, else after a wait.
+  final FutureOr<Conversation?> Function(String chatId) resolveChat;
+
+  /// Opens [chat], as a tap in the sidebar does.
+  final Future<void> Function(Conversation chat) openChat;
+
+  /// What Flutter shows, compared by `==`: a lookup that has to wait is
+  /// dropped when this changed meanwhile, as `NativeScreens.present` does.
+  final Object? Function()? whereShown;
 
   /// Opens the chat's settings, and a Hermes chat's Context & Usage, in
   /// Flutter's sheets, which take the page away while they are up.
@@ -668,6 +678,25 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     _scheduleSync();
   }
 
+  /// Opens a copy the page made. One whose lookup had to wait is dropped
+  /// when the person picked another chat or went elsewhere meanwhile, and
+  /// that stays.
+  Future<void> _openHandedChat(
+    NativeChatPageHandOffs handOffs,
+    String chatId,
+  ) async {
+    final shownAsked = handOffs.whereShown?.call();
+    final resolving = handOffs.resolveChat(chatId);
+    final Conversation? chat;
+    if (resolving is Future<Conversation?>) {
+      chat = await resolving;
+      if (handOffs.whereShown?.call() != shownAsked) return;
+    } else {
+      chat = resolving;
+    }
+    if (chat != null) await handOffs.openChat(chat);
+  }
+
   @override
   Future<bool> handOff(PlatformNativeChatPageHandOff request) async {
     final handOffs = this.handOffs;
@@ -717,7 +746,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
         case PlatformNativeChatPageHandOffKind.openChat:
           final chatId = request.chatId;
           if (chatId == null || chatId.isEmpty) return false;
-          handOffs.openChat(chatId);
+          unawaited(_openHandedChat(handOffs, chatId));
         case PlatformNativeChatPageHandOffKind.stepAside:
           _stepAside();
         case PlatformNativeChatPageHandOffKind.draft:

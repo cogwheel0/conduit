@@ -7,6 +7,7 @@ import 'package:conduit/platform/native_drawer.dart'
     show nativeDrawerChosenProvider;
 import 'package:conduit_core/database/models/chat_transcript_window.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart'
     show
@@ -26,6 +27,13 @@ import 'package:mocktail/mocktail.dart';
 class _MockPageApi extends Mock implements NativeChatPageHostApi {}
 
 typedef _Kind = PlatformNativeChatPageHandOffKind;
+
+Conversation _chat(String id) => Conversation(
+  id: id,
+  title: 'Tide tables',
+  createdAt: DateTime.utc(2026, 1, 1),
+  updatedAt: DateTime.utc(2026, 1, 1),
+);
 
 void main() {
   setUpAll(() {
@@ -52,56 +60,60 @@ void main() {
     composerChat = 'chat-ebb';
   });
 
-  NativeChatPageHandOffs handOffs({bool drags = true}) =>
-      NativeChatPageHandOffs(
-        openSidebar: () => did.add('sidebar'),
-        dragSidebar: () {
-          did.add('drag');
-          return drags;
-        },
-        pickModel: () => did.add('model'),
-        newChat: () => did.add('new chat'),
-        openSettings: () => did.add('settings'),
-        setTemporary: (on) => did.add('temporary ${on ? 'on' : 'off'}'),
-        openComputer: () => did.add('computer'),
-        openChat: (chatId) => did.add('open $chatId'),
-        openChatSettings: () => did.add('chat settings'),
-        openHermesContext: () => did.add('context'),
-        applyDraft: (chatId, text) {
-          if (chatId != composerChat) return false;
-          did.add('draft $text');
-          return true;
-        },
-        openAttachments: () => did.add('attach'),
-        startDictation: () => did.add('dictate'),
-        stopDictation: () => did.add('stop dictating'),
-        cancelDictation: () => did.add('cancel dictating'),
-        sendStarted: (send) => did.add('send $send started'),
-        sendSettled: (send, accepted) =>
-            did.add('send $send ${accepted ? 'taken' : 'refused'}'),
-        runAttachAction: (id) => did.add('panel $id'),
-        attachActionNeedsStandardPage: (id) => id == 'compareModels',
-        attachFiles: (paths, names, images, token) => did.add(
-          'attach ${names.join(',')}${images ? ' as photos' : ''} for $token',
-        ),
-        removeAttachment: (key) => did.add('remove $key'),
-        attachWebPage: (url, token) async =>
-            url.startsWith('https:') && token == 7
-            ? null
-            : PlatformNativeChatWebPageRefusal(words: 'Bad', retry: true),
-        readAloud: (messageIds, version) {
-          did.add('read ${messageIds.join(',')} version $version');
-          return messageIds.isNotEmpty;
-        },
-        stopReadAloud: () => did.add('stop reading'),
-        keepReadingPosition: (anchor) => did.add(switch (anchor) {
-          null => 'read at latest',
-          ChatScrollAnchor(:final messageId, fractionWithinMessage: final f?) =>
-            'read $f through $messageId',
-          ChatScrollAnchor(:final messageId, :final offsetWithinMessage) =>
-            'read at $messageId $offsetWithinMessage',
-        }),
-      );
+  NativeChatPageHandOffs handOffs({
+    bool drags = true,
+    FutureOr<Conversation?> Function(String chatId)? resolveChat,
+    Object? Function()? whereShown,
+  }) => NativeChatPageHandOffs(
+    openSidebar: () => did.add('sidebar'),
+    dragSidebar: () {
+      did.add('drag');
+      return drags;
+    },
+    pickModel: () => did.add('model'),
+    newChat: () => did.add('new chat'),
+    openSettings: () => did.add('settings'),
+    setTemporary: (on) => did.add('temporary ${on ? 'on' : 'off'}'),
+    openComputer: () => did.add('computer'),
+    resolveChat: resolveChat ?? _chat,
+    openChat: (chat) async => did.add('open ${chat.id}'),
+    whereShown: whereShown,
+    openChatSettings: () => did.add('chat settings'),
+    openHermesContext: () => did.add('context'),
+    applyDraft: (chatId, text) {
+      if (chatId != composerChat) return false;
+      did.add('draft $text');
+      return true;
+    },
+    openAttachments: () => did.add('attach'),
+    startDictation: () => did.add('dictate'),
+    stopDictation: () => did.add('stop dictating'),
+    cancelDictation: () => did.add('cancel dictating'),
+    sendStarted: (send) => did.add('send $send started'),
+    sendSettled: (send, accepted) =>
+        did.add('send $send ${accepted ? 'taken' : 'refused'}'),
+    runAttachAction: (id) => did.add('panel $id'),
+    attachActionNeedsStandardPage: (id) => id == 'compareModels',
+    attachFiles: (paths, names, images, token) => did.add(
+      'attach ${names.join(',')}${images ? ' as photos' : ''} for $token',
+    ),
+    removeAttachment: (key) => did.add('remove $key'),
+    attachWebPage: (url, token) async => url.startsWith('https:') && token == 7
+        ? null
+        : PlatformNativeChatWebPageRefusal(words: 'Bad', retry: true),
+    readAloud: (messageIds, version) {
+      did.add('read ${messageIds.join(',')} version $version');
+      return messageIds.isNotEmpty;
+    },
+    stopReadAloud: () => did.add('stop reading'),
+    keepReadingPosition: (anchor) => did.add(switch (anchor) {
+      null => 'read at latest',
+      ChatScrollAnchor(:final messageId, fractionWithinMessage: final f?) =>
+        'read $f through $messageId',
+      ChatScrollAnchor(:final messageId, :final offsetWithinMessage) =>
+        'read at $messageId $offsetWithinMessage',
+    }),
+  );
 
   /// The page as Flutter's chat page has it once it has drawn: chosen,
   /// visible, told the open chat.
@@ -1116,7 +1128,10 @@ void main() {
 
         final answers = <bool>[];
         for (final request in [
-          PlatformNativeChatPageHandOff(kind: _Kind.setTemporary, accepted: true),
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.setTemporary,
+            accepted: true,
+          ),
           PlatformNativeChatPageHandOff(kind: _Kind.openComputer),
           PlatformNativeChatPageHandOff(kind: _Kind.openChat, chatId: 'c2'),
           PlatformNativeChatPageHandOff(kind: _Kind.chatSettings),
@@ -1137,6 +1152,43 @@ void main() {
           'context',
         ]);
         verifyNever(() => api.dismiss(any()));
+      });
+    });
+
+    test('a copy past the loaded list opens once found, unless another chat '
+        'was picked meanwhile', () {
+      fakeAsync((async) {
+        shownOn(page);
+        async.flushMicrotasks();
+        var shown = 'chat c1';
+        final lookups = <Completer<Conversation?>>[];
+        page.handOffs = handOffs(
+          resolveChat: (_) {
+            lookups.add(Completer());
+            return lookups.last.future;
+          },
+          whereShown: () => shown,
+        );
+        final copy = PlatformNativeChatPageHandOff(
+          kind: _Kind.openChat,
+          chatId: 'c2',
+        );
+
+        page.handOff(copy).ignore();
+        async.flushMicrotasks();
+        lookups.last.complete(_chat('c2'));
+        async.flushMicrotasks();
+        check(did).deepEquals(['open c2']);
+
+        page.handOff(copy).ignore();
+        async.flushMicrotasks();
+        shown = 'chat c5';
+        lookups.last.complete(_chat('c2'));
+        async.flushMicrotasks();
+        check(
+          did,
+          because: 'the pick made meanwhile stays',
+        ).deepEquals(['open c2']);
       });
     });
 

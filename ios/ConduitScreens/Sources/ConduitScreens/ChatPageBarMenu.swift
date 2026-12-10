@@ -251,7 +251,7 @@
     /// Presents one of the share flow's sheets, recorded so that it closes
     /// when the page's chat changes.
     func presentShareSheet(_ sheet: UIViewController) {
-      shareOpened.add(sheet)
+      chatOpened.add(sheet)
       anchorToMore(sheet)
       presentOnTop(sheet)
     }

@@ -74,7 +74,7 @@ Future<NativeScreenOutcome> presentNativeScreen(
   resolveChat: (chatId, {required sharing}) => context.mounted
       ? resolveHandedBackChat(ref, chatId, sharing: sharing)
       : null,
-  whereShown: () => _whereShown(context, ref),
+  whereShown: () => whereFlutterShows(context, ref),
   openChat: (chat) async {
     if (!context.mounted) return;
     await openSidebarConversation(context, ref, chat);
@@ -148,12 +148,12 @@ NativeDrawerHandOffs nativeDrawerHandOffs(
   openHermesSession: (sessionId) async {
     if (!context.mounted) return PlatformNativeDrawerHandOffOutcome.cancelled;
     // As a chat's lookup: dropped when the person went elsewhere meanwhile.
-    final shownAsked = _whereShown(context, ref);
+    final shownAsked = whereFlutterShows(context, ref);
     final opened = await openHermesSessionById(
       context,
       ref,
       sessionId,
-      stillWanted: () => _whereShown(context, ref) == shownAsked,
+      stillWanted: () => whereFlutterShows(context, ref) == shownAsked,
     );
     return switch (opened) {
       HermesSessionOpenOutcome.opened =>
@@ -181,12 +181,12 @@ NativeDrawerHandOffs nativeDrawerHandOffs(
   openHermesBot: (name) async {
     if (!context.mounted) return PlatformNativeDrawerHandOffOutcome.cancelled;
     // As a chat's lookup: dropped when the person went elsewhere meanwhile.
-    final shownAsked = _whereShown(context, ref);
+    final shownAsked = whereFlutterShows(context, ref);
     final opened = await openHermesBot(
       context,
       ref,
       name,
-      stillWanted: () => _whereShown(context, ref) == shownAsked,
+      stillWanted: () => whereFlutterShows(context, ref) == shownAsked,
     );
     if (opened == null) {
       // The bot's row was there when the drawer read the roster: say what
@@ -218,14 +218,15 @@ NativeDrawerHandOffs nativeDrawerHandOffs(
     if (!context.mounted) return;
     unawaited(showHermesRoomCreateSheet(context));
   },
-  whereShown: () => _whereShown(context, ref),
+  whereShown: () => whereFlutterShows(context, ref),
 );
 
 /// What Flutter shows, to drop a chat looked up for too long: another chat
 /// picked, a page gone to, New Chat (which, in the tabbed layout, changes
 /// neither the route nor the selection), or another account in charge,
 /// while a chat is read.
-Object? _whereShown(BuildContext context, WidgetRef ref) => context.mounted
+Object? whereFlutterShows(BuildContext context, WidgetRef ref) =>
+    context.mounted
     ? (
         NavigationService.currentRoute,
         NavigationService.currentRouteRevision,

@@ -119,6 +119,7 @@ import '../../../platform/conduit_platform_apis.g.dart'
         PlatformNativeChatWebPageRefusal;
 import '../../../platform/native_chat_page.dart';
 import '../../../platform/native_drawer.dart' show NativeDrawer;
+import '../../../platform/native_screen_launch.dart' show whereFlutterShows;
 import '../../../platform/native_screens.dart' show nativeScreenPushedProvider;
 import '../../navigation/widgets/chats_drawer.dart'
     show openSidebarConversation;
@@ -5357,7 +5358,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         openComputer: () {
           if (mounted) unawaited(openComputerWorkspace(context, ref));
         },
-        openChat: (chatId) => unawaited(_openNativeHandedChat(chatId)),
+        resolveChat: (chatId) =>
+            mounted ? resolveHandedBackChat(ref, chatId) : null,
+        openChat: (chat) async {
+          if (mounted) await openSidebarConversation(context, ref, chat);
+        },
+        whereShown: () => whereFlutterShows(context, ref),
         openChatSettings: () {
           if (mounted) unawaited(showOpenWebUiChatSettings(context, ref));
         },
@@ -5431,19 +5437,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         },
         keepReadingPosition: _keepNativeReadingPosition,
       );
-
-  /// Opens the chat [chatId] the native page made (a duplicate), as a tap
-  /// in the sidebar's Chats list opens one; one that cannot be found here
-  /// is listed, not opened.
-  Future<void> _openNativeHandedChat(String chatId) async {
-    if (!mounted) return;
-    final resolving = resolveHandedBackChat(ref, chatId);
-    final chat = resolving is Future<Conversation?>
-        ? await resolving
-        : resolving;
-    if (!mounted || chat == null) return;
-    await openSidebarConversation(context, ref, chat);
-  }
 
   /// The native page steps aside while the person reads at [anchor]: the
   /// transcript, built again as the page goes, opens there. With no
