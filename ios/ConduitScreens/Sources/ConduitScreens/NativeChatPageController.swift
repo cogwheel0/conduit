@@ -32,8 +32,17 @@
       case draft(text: String, chatId: String?, revision: Int)
       /// Step aside, then open the composer's attach menu.
       case attach
-      /// Step aside, then start dictation.
+      /// Start the app's dictation; the page stays and draws it.
       case dictate
+      /// Stop dictating: the words so far stay.
+      case stopDictation
+      /// Stop dictating and keep nothing: no words, no audio sent, the draft
+      /// as it was.
+      case cancelDictation
+      /// The page is about to send the draft as its send `number`.
+      case sendStarted(Int)
+      /// The page's send `number` was taken, or refused.
+      case sendSettled(Int, accepted: Bool)
       /// Read the answer `messageIds` names aloud (a response's in order),
       /// or the version `version` shown in its place; the page stays.
       case readAloud(messageIds: [String], version: Int?)
@@ -90,14 +99,25 @@
     /// edit in the composer does not go to the standard page: it ends.
     private func handOff(_ request: HandOff) {
       switch request {
-      case .draft, .readAloud, .stopReadAloud: break
-      case .stepAside, .attach, .dictate, .moreItem:
+      case .draft, .readAloud, .stopReadAloud, .stopDictation, .cancelDictation, .sendStarted,
+        .sendSettled:
+        break
+      case .dictate:
+        // The field takes no typing while dictation writes the draft.
+        view.endEditing(true)
+      case .stepAside, .attach, .moreItem:
         page.cancelEdit()
         view.endEditing(true)
       case .sidebar, .pickModel, .newChat, .openSettings:
         view.endEditing(true)
       }
       onHandOff?(request)
+    }
+
+    /// How loud the app's dictation hears the person, 0 to 10.
+    public func dictationLevel(_ level: Int) {
+      guard isViewLoaded, UIApplication.shared.applicationState == .active else { return }
+      page.dictationLevel(level)
     }
 
     /// Where the person is reading, for the standard page to open there.
@@ -379,6 +399,18 @@
     /// A refused send's text on its way back into the field, kept until
     /// Flutter's composer, which keeps the draft, has taken it.
     private var heldText: SendRecovery.HeldText?
+    /// The page's sends of the draft, counted for the app to note each
+    /// one's saved recordings.
+    private var sends = 0
+    /// The chat's state the capsule shows when nothing is dictated.
+    private var status: String?
+    /// When the dictation began recording, and the capsule's clock.
+    private var recordingSince: Date?
+    private var recordingClock: Timer?
+    /// The dictation's state VoiceOver last heard of.
+    private var announced: DictationFace.Status?
+    /// The last of the composer's notices said here.
+    private var saidNotice = 0
 
     init(model: TranscriptModel?, strings: ConduitStrings) {
       self.model = model
@@ -429,6 +461,8 @@
       composer.onPrimary = { [weak self] in self?.primary() }
       composer.onAttach = { [weak self] in self?.handOff?(.attach) }
       composer.onDictate = { [weak self] in self?.handOff?(.dictate) }
+      composer.onStopDictation = { [weak self] in self?.handOff?(.stopDictation) }
+      composer.onCancelDictation = { [weak self] in self?.handOff?(.cancelDictation) }
 
       stopReading.configuration?.image = UIImage(systemName: "speaker.wave.2")
       stopReading.configuration?.imagePadding = 6
@@ -508,6 +542,13 @@
     func stop() {
       cancelEdit()
       transcript?.stop()
+      recordingClock?.invalidate()
+      recordingClock = nil
+    }
+
+    func dictationLevel(_ level: Int) {
+      guard facts.dictation == .listening else { return }
+      composer.level(level)
     }
 
     func readingPlace() -> ReadingPlace? { transcript?.readingPlace() }
@@ -532,8 +573,7 @@
       paper = page
       fade.color = page
       notice.textColor = text.withAlphaComponent(0.7)
-      notice.text = content.status
-      noticeBar.isHidden = content.status == nil
+      status = content.status
       // A chat shared by another user, or another app's Hermes session:
       // nothing can be sent, as Flutter's composer becomes a notice.
       composer.isHidden = facts.readOnly
@@ -574,6 +614,72 @@
       showTyping()
       putHeldTextBack()
       showButton()
+      showDictation()
+      sayNotice()
+    }
+
+    // MARK: Dictation
+
+    /// The pill and the capsule as the app's dictation stands.
+    private func showDictation() {
+      let face = DictationFace(facts.dictation)
+      composer.show(dictation: face)
+      composer.dictationOffered = editingQuestion == nil
+      switch face.status {
+      case .recording:
+        if recordingSince == nil {
+          recordingSince = Date()
+          let clock = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.showStatus() }
+          }
+          RunLoop.main.add(clock, forMode: .common)
+          recordingClock = clock
+        }
+      case .transcribing, nil:
+        recordingClock?.invalidate()
+        recordingClock = nil
+        recordingSince = nil
+      }
+      showStatus()
+    }
+
+    /// The capsule: the dictation's state while it runs, else the chat's.
+    private func showStatus() {
+      let said: String?
+      switch DictationFace(facts.dictation).status {
+      case .recording:
+        let elapsed = DictationFace.elapsed(Date().timeIntervalSince(recordingSince ?? Date()))
+        said = "\(strings.recordingAudio) \(elapsed)"
+      case .transcribing:
+        said = strings.transcribingAudio
+      case nil:
+        said = status
+      }
+      notice.text = said
+      let hidden = said == nil
+      if noticeBar.isHidden != hidden {
+        noticeBar.isHidden = hidden
+        view.setNeedsLayout()
+      }
+      // Each state VoiceOver hears once, not each tick of the clock.
+      let state = DictationFace(facts.dictation).status
+      if state != announced {
+        announced = state
+        if state != nil { UIAccessibility.post(notification: .layoutChanged, argument: noticeBar) }
+      }
+    }
+
+    /// A passing notice from the app's composer, said once.
+    private func sayNotice() {
+      guard facts.composerNoticeRevision > saidNotice else { return }
+      saidNotice = facts.composerNoticeRevision
+      guard let message = facts.composerNotice else { return }
+      var top: UIViewController = self
+      while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
+      PageLog.log.notice("composer-notice")
+      let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+      alert.addAction(UIAlertAction(title: strings.ok, style: .cancel))
+      top.present(alert, animated: true)
     }
 
     /// What the app says about acting on the messages, for the model's
@@ -616,7 +722,8 @@
     /// Edit on the question `messageId`: its words go into the field, under
     /// an "Editing" line with Cancel. Flutter's composer keeps the draft.
     private func beginEdit(_ messageId: String, text: String) {
-      guard let model, !facts.readOnly else { return }
+      // The field is dictation's until it is done.
+      guard let model, !facts.readOnly, facts.dictation == .idle else { return }
       // The services keep a temporary chat's transcript and refuse to cut
       // it: the standard page edits there.
       if facts.temporary {
@@ -627,6 +734,7 @@
       composer.text = text
       showTyping()
       editingBar.isHidden = false
+      composer.dictationOffered = false
       tellModel()
       showButton()
       view.setNeedsLayout()
@@ -644,6 +752,7 @@
     /// The edit has ended (cancelled, or accepted): the draft comes back.
     private func closeEdit() {
       editingBar.isHidden = true
+      composer.dictationOffered = true
       composer.text = draft.text
       showTyping()
       tellModel()
@@ -657,7 +766,7 @@
     /// draft comes back.
     private func showTyping() {
       composer.takesTyping = ComposerRules.takesTyping(
-        editing: edits.state, composerHolds: draft.composerHolds)
+        editing: edits.state, composerHolds: draft.composerHolds, dictation: facts.dictation)
     }
 
     /// Whether Send sends the edit: words that are not the question's own.
@@ -759,6 +868,8 @@
     }
 
     private func primary() {
+      // Done finishes a dictation; nothing sends meanwhile.
+      if facts.dictation != .idle { return }
       if editingQuestion != nil {
         sendEdit()
         return
@@ -794,14 +905,28 @@
       // The conversation the words were typed in: once another shows, a
       // refusal leaves its field and the standard page alone.
       let conversation = model.conversation
+      // A send of the draft: the app notes its saved recordings, and
+      // discards them once the send is taken, as its own send does.
+      var number: Int?
+      if typed != nil {
+        sends += 1
+        number = sends
+        handOff?(.sendStarted(sends))
+      }
+      let settle = { [weak self] (accepted: Bool) in
+        if let number { self?.handOff?(.sendSettled(number, accepted: accepted)) }
+      }
       Task { [weak self] in
         do {
           try await model.send(words, typed: typed)
+          settle(true)
         } catch let held as RefusalHeldAside {
+          settle(false)
           // Whose chat it was refused in cannot be told yet: the model holds
           // the text and gives it back once it can (`onTextBack`).
           if let self { PageLog.refused("send", held.refusal, answering: self.answering, heldAside: true) }
         } catch {
+          settle(false)
           guard let self else { return }
           let reason = NotSent(error)
           PageLog.refused("send", error, answering: self.answering)

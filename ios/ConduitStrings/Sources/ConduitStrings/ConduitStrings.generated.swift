@@ -179,6 +179,9 @@ extension ConduitStrings {
         "stopGenerating": .text("Zastavit generování"),
         "attachments": .text("Přílohy"),
         "dictation": .text("Diktování"),
+        "stopRecording": .text("Zastavit nahrávání"),
+        "recordingAudio": .text("Nahrávání..."),
+        "transcribingAudio": .text("Přepis..."),
         "regenerate": .text("Znovu vygenerovat"),
         "noModelsAvailable": .text("Nejsou dostupné žádné modely"),
         "chatDataControlsResponseRunning": .text("Odpověď se ještě generuje. Zastavte ji a zkuste to znovu."),
@@ -374,6 +377,9 @@ extension ConduitStrings {
         "stopGenerating": .text("Generierung stoppen"),
         "attachments": .text("Anhänge"),
         "dictation": .text("Diktat"),
+        "stopRecording": .text("Aufnahme stoppen"),
+        "recordingAudio": .text("Aufnahme..."),
+        "transcribingAudio": .text("Wird transkribiert..."),
         "regenerate": .text("Neu generieren"),
         "noModelsAvailable": .text("Keine Modelle verfügbar"),
         "chatDataControlsResponseRunning": .text("Eine Antwort läuft noch. Stoppe sie und versuche es dann erneut."),
@@ -569,6 +575,9 @@ extension ConduitStrings {
         "stopGenerating": .text("Detener generación"),
         "attachments": .text("Adjuntos"),
         "dictation": .text("Dictado"),
+        "stopRecording": .text("Detener grabación"),
+        "recordingAudio": .text("Grabando..."),
+        "transcribingAudio": .text("Transcribiendo..."),
         "regenerate": .text("Regenerar"),
         "noModelsAvailable": .text("No hay modelos disponibles"),
         "chatDataControlsResponseRunning": .text("Una respuesta sigue en curso. Detenla e inténtalo de nuevo."),
@@ -764,6 +773,9 @@ extension ConduitStrings {
         "stopGenerating": .text("Arrêter la génération"),
         "attachments": .text("Pièces jointes"),
         "dictation": .text("Dictée"),
+        "stopRecording": .text("Arrêter l'enregistrement"),
+        "recordingAudio": .text("Enregistrement..."),
+        "transcribingAudio": .text("Transcription..."),
         "regenerate": .text("Régénérer"),
         "noModelsAvailable": .text("Aucun modèle disponible"),
         "chatDataControlsResponseRunning": .text("Une réponse est encore en cours. Arrêtez-la, puis réessayez."),
@@ -959,6 +971,9 @@ extension ConduitStrings {
         "stopGenerating": .text("Interrompi generazione"),
         "attachments": .text("Allegati"),
         "dictation": .text("Dettatura"),
+        "stopRecording": .text("Interrompi registrazione"),
+        "recordingAudio": .text("Registrazione..."),
+        "transcribingAudio": .text("Trascrizione in corso..."),
         "regenerate": .text("Rigenera"),
         "noModelsAvailable": .text("Nessun modello disponibile"),
         "chatDataControlsResponseRunning": .text("Una risposta è ancora in corso. Interrompila, poi riprova."),
@@ -1154,6 +1169,9 @@ extension ConduitStrings {
         "stopGenerating": .text("生成を停止"),
         "attachments": .text("添付ファイル"),
         "dictation": .text("音声入力"),
+        "stopRecording": .text("録音を停止"),
+        "recordingAudio": .text("録音中..."),
+        "transcribingAudio": .text("文字起こし中..."),
         "regenerate": .text("再生成"),
         "noModelsAvailable": .text("利用可能なモデルがありません"),
         "chatDataControlsResponseRunning": .text("返信がまだ実行中です。停止してから、もう一度お試しください。"),
@@ -1349,6 +1367,9 @@ extension ConduitStrings {
         "stopGenerating": .text("생성 중지"),
         "attachments": .text("첨부 파일"),
         "dictation": .text("받아쓰기"),
+        "stopRecording": .text("녹음 중지"),
+        "recordingAudio": .text("녹음 중..."),
+        "transcribingAudio": .text("받아쓰는 중..."),
         "regenerate": .text("재생성"),
         "noModelsAvailable": .text("사용 가능한 모델 없음"),
         "chatDataControlsResponseRunning": .text("답변이 아직 진행 중입니다. 중지한 후 다시 시도하세요."),
@@ -1544,6 +1565,9 @@ extension ConduitStrings {
         "stopGenerating": .text("Stop met genereren"),
         "attachments": .text("Bijlagen"),
         "dictation": .text("Dicteren"),
+        "stopRecording": .text("Opname stoppen"),
+        "recordingAudio": .text("Opnemen..."),
+        "transcribingAudio": .text("Transcriberen..."),
         "regenerate": .text("Opnieuw genereren"),
         "noModelsAvailable": .text("Geen modellen beschikbaar"),
         "chatDataControlsResponseRunning": .text("Er loopt nog een reactie. Stop die en probeer het opnieuw."),
@@ -1739,6 +1763,9 @@ extension ConduitStrings {
         "stopGenerating": .text("Zatrzymaj generowanie"),
         "attachments": .text("Załączniki"),
         "dictation": .text("Dyktowanie"),
+        "stopRecording": .text("Zatrzymaj nagrywanie"),
+        "recordingAudio": .text("Nagrywanie…"),
+        "transcribingAudio": .text("Transkrypcja…"),
         "regenerate": .text("Wygeneruj ponownie"),
         "noModelsAvailable": .text("Brak dostępnych modeli"),
         "chatDataControlsResponseRunning": .text("Odpowiedź jest nadal generowana. Zatrzymaj ją i spróbuj ponownie."),
@@ -1934,6 +1961,9 @@ extension ConduitStrings {
         "stopGenerating": .text("Остановить генерацию"),
         "attachments": .text("Вложения"),
         "dictation": .text("Диктовка"),
+        "stopRecording": .text("Остановить запись"),
+        "recordingAudio": .text("Запись..."),
+        "transcribingAudio": .text("Расшифровка..."),
         "regenerate": .text("Регенерировать"),
         "noModelsAvailable": .text("Нет доступных моделей"),
         "chatDataControlsResponseRunning": .text("Ответ ещё формируется. Остановите его и повторите попытку."),
@@ -2129,6 +2159,9 @@ extension ConduitStrings {
         "stopGenerating": .text("Zastaviť generovanie"),
         "attachments": .text("Prílohy"),
         "dictation": .text("Diktovanie"),
+        "stopRecording": .text("Zastaviť nahrávanie"),
+        "recordingAudio": .text("Nahráva sa..."),
+        "transcribingAudio": .text("Prepis..."),
         "regenerate": .text("Znova vygenerovať"),
         "noModelsAvailable": .text("Nie sú dostupné žiadne modely"),
         "chatDataControlsResponseRunning": .text("Odpoveď sa ešte generuje. Zastavte ju a skúste to znova."),
@@ -2324,6 +2357,9 @@ extension ConduitStrings {
         "stopGenerating": .text("停止生成"),
         "attachments": .text("附件"),
         "dictation": .text("听写"),
+        "stopRecording": .text("停止录音"),
+        "recordingAudio": .text("录音中..."),
+        "transcribingAudio": .text("正在转录..."),
         "regenerate": .text("重新生成"),
         "noModelsAvailable": .text("无可用模型"),
         "chatDataControlsResponseRunning": .text("仍有回复正在生成。请先停止，然后重试。"),
@@ -2519,6 +2555,9 @@ extension ConduitStrings {
         "stopGenerating": .text("停止生成"),
         "attachments": .text("附件"),
         "dictation": .text("聽寫"),
+        "stopRecording": .text("停止錄音"),
+        "recordingAudio": .text("錄音中..."),
+        "transcribingAudio": .text("正在轉錄..."),
         "regenerate": .text("重新生成"),
         "noModelsAvailable": .text("無可用模型"),
         "chatDataControlsResponseRunning": .text("仍有回覆正在產生。請先停止，然後再試一次。"),
@@ -2714,6 +2753,9 @@ extension ConduitStrings {
         "stopGenerating": .text("Stop Generating"),
         "attachments": .text("Attachments"),
         "dictation": .text("Dictation"),
+        "stopRecording": .text("Stop Recording"),
+        "recordingAudio": .text("Recording..."),
+        "transcribingAudio": .text("Transcribing..."),
         "regenerate": .text("Regenerate"),
         "noModelsAvailable": .text("No models available"),
         "chatDataControlsResponseRunning": .text("A reply is still running. Stop it, then try again."),
@@ -2901,6 +2943,9 @@ extension ConduitStrings {
     ("stopGenerating", \.stopGenerating),
     ("attachments", \.attachments),
     ("dictation", \.dictation),
+    ("stopRecording", \.stopRecording),
+    ("recordingAudio", \.recordingAudio),
+    ("transcribingAudio", \.transcribingAudio),
     ("regenerate", \.regenerate),
     ("noModelsAvailable", \.noModelsAvailable),
     ("chatDataControlsResponseRunning", \.chatDataControlsResponseRunning),
@@ -3775,6 +3820,21 @@ extension ConduitStrings {
   ///
   /// Option for real-time speech to text.
   public var dictation: String { self.table.text("dictation") }
+
+  /// Stop Recording
+  ///
+  /// Tooltip for stop recording button.
+  public var stopRecording: String { self.table.text("stopRecording") }
+
+  /// Recording...
+  ///
+  /// Status text while recording audio.
+  public var recordingAudio: String { self.table.text("recordingAudio") }
+
+  /// Transcribing...
+  ///
+  /// Status text while a finished voice recording is being transcribed by the server.
+  public var transcribingAudio: String { self.table.text("transcribingAudio") }
 
   /// Regenerate
   ///

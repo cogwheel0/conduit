@@ -72,6 +72,20 @@ public struct ChatPageFacts: Equatable, Sendable {
   public var readAloud: MessageFacts.ReadAloud
   /// The app's speech can read (or has not been asked to yet).
   public var readAloudUsable: Bool
+  /// The app's dictation in the composer.
+  public var dictation: Dictation
+  public enum Dictation: Equatable, Sendable {
+    case idle
+    /// Getting the engine, the permissions and the recording ready.
+    case starting
+    case listening
+    /// Stopped; the server engine works out the words.
+    case transcribing
+  }
+  /// A passing notice Flutter's composer would show under the page: said
+  /// once per `composerNoticeRevision`.
+  public var composerNotice: String?
+  public var composerNoticeRevision: Int
 
   public init(
     chatId: String? = nil, title: String? = nil, model: String = "", showsModel: Bool = true,
@@ -82,7 +96,8 @@ public struct ChatPageFacts: Equatable, Sendable {
     draft: String = "", draftChatId: String? = nil, draftRead: DraftRead = .unknown, draftRevision: Int = 0,
     sendOnEnter: Bool = false, regenerates: Bool = true, deletes: Bool = true,
     inlineActions: [String]? = nil, readAloudMessageId: String? = nil,
-    readAloud: MessageFacts.ReadAloud = .idle, readAloudUsable: Bool = true
+    readAloud: MessageFacts.ReadAloud = .idle, readAloudUsable: Bool = true,
+    dictation: Dictation = .idle, composerNotice: String? = nil, composerNoticeRevision: Int = 0
   ) {
     self.chatId = chatId
     self.title = title
@@ -109,18 +124,24 @@ public struct ChatPageFacts: Equatable, Sendable {
     self.readAloudMessageId = readAloudMessageId
     self.readAloud = readAloud
     self.readAloudUsable = readAloudUsable
+    self.dictation = dictation
+    self.composerNotice = composerNotice
+    self.composerNoticeRevision = composerNoticeRevision
   }
 }
 
 extension ChatPageFacts {
-  /// The facts with the shared draft left out: what the bar and the list
-  /// show.
+  /// The facts with the composer's own left out (the shared draft, the
+  /// dictation, its notices): what the bar and the list show.
   var withoutDraft: ChatPageFacts {
     var facts = self
     facts.draft = ""
     facts.draftChatId = nil
     facts.draftRead = .unknown
     facts.draftRevision = 0
+    facts.dictation = .idle
+    facts.composerNotice = nil
+    facts.composerNoticeRevision = 0
     return facts
   }
 }

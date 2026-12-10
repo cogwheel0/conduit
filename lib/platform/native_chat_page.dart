@@ -56,6 +56,10 @@ class NativeChatPageHandOffs {
     required this.applyDraft,
     required this.openAttachments,
     required this.startDictation,
+    required this.stopDictation,
+    required this.cancelDictation,
+    required this.sendStarted,
+    required this.sendSettled,
     required this.readAloud,
     required this.stopReadAloud,
     required this.keepReadingPosition,
@@ -85,8 +89,22 @@ class NativeChatPageHandOffs {
   /// Opens the composer's attach menu, as its plus does.
   final void Function() openAttachments;
 
-  /// Starts dictation, as the composer's microphone does.
+  /// Starts dictation, as the composer's microphone does, without
+  /// focusing Flutter's field: the page draws it.
   final void Function() startDictation;
+
+  /// Stops dictating; the words so far stay.
+  final void Function() stopDictation;
+
+  /// Stops dictating and puts the draft back as it was before; the
+  /// recording goes.
+  final void Function() cancelDictation;
+
+  /// The page is about to send the draft as its send [send].
+  final void Function(int send) sendStarted;
+
+  /// The page's send [send] was taken ([accepted]) or refused.
+  final void Function(int send, bool accepted) sendSettled;
 
   /// Reads the answer [messageIds] names aloud (a grouped response's in
   /// order), or the [version] shown in its place, as its footer's Read aloud
@@ -143,6 +161,19 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   /// not told (its saved draft is being read).
   PlatformNativeChatDraftRead _draftRead = PlatformNativeChatDraftRead.unknown;
   int _draftRevision = 0;
+
+  /// The composer's dictation, and the last passing notice it would have
+  /// shown under the page (each counted, so the page says it once).
+  PlatformNativeChatDictation _dictation = PlatformNativeChatDictation.idle;
+  String? _notice;
+  int _noticeRevision = 0;
+
+  /// The dictation's level: the last sent, and the latest waiting for the
+  /// next slot.
+  int? _levelSent;
+  int? _levelWaiting;
+  Timer? _levelSlot;
+  static const _levelInterval = Duration(milliseconds: 50);
 
   /// What iOS has the page show: shown with it, or an update it answered.
   PlatformNativeChatPageState? _told;
@@ -227,6 +258,43 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     _scheduleSync();
   }
 
+  /// The composer's dictation changed.
+  void composerDictation(PlatformNativeChatDictation dictation) {
+    if (dictation == _dictation) return;
+    _dictation = dictation;
+    _scheduleSync();
+  }
+
+  /// A passing notice the composer would show, said on the page instead.
+  void composerNotice(String message) {
+    _notice = message;
+    _noticeRevision++;
+    _scheduleSync();
+  }
+
+  /// How loud the dictation hears the person, 0 to 10: to the page while it
+  /// is up, a changed level at most every [_levelInterval].
+  void dictationLevel(int level) {
+    if (_phase != _Phase.showing) return;
+    if (_levelSlot != null) {
+      _levelWaiting = level;
+      return;
+    }
+    if (level == _levelSent) return;
+    _levelSent = level;
+    unawaited(
+      api.dictationLevel(level).catchError((Object error, StackTrace stack) {
+        _logFailure('dictation-level', error, stack);
+      }),
+    );
+    _levelSlot = Timer(_levelInterval, () {
+      _levelSlot = null;
+      final waiting = _levelWaiting;
+      _levelWaiting = null;
+      if (waiting != null) dictationLevel(waiting);
+    });
+  }
+
   /// [_state] with the shared draft.
   PlatformNativeChatPageState? get _current {
     final state = _state;
@@ -257,6 +325,9 @@ class NativeChatPage implements NativeChatPageFlutterApi {
       readAloudMessageId: state.readAloudMessageId,
       readAloud: state.readAloud,
       readAloudUsable: state.readAloudUsable,
+      dictation: _dictation,
+      composerNotice: _notice,
+      composerNoticeRevision: _noticeRevision,
     );
   }
 
@@ -407,8 +478,14 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     _phase = _Phase.idle;
     _told = null;
     _sending = null;
-    // The next page shown counts its edits from the start.
+    // The next page shown counts its edits from the start, and has nothing
+    // to say yet.
     _draftRevision = 0;
+    _notice = null;
+    _levelSlot?.cancel();
+    _levelSlot = null;
+    _levelSent = null;
+    _levelWaiting = null;
     covering.value = false;
     final more = _pendingMore;
     _pendingMore = null;
@@ -499,8 +576,22 @@ class NativeChatPage implements NativeChatPageFlutterApi {
           return applied;
         case PlatformNativeChatPageHandOffKind.attach:
           _pressAfterLeaving(handOffs, (owner) => owner.openAttachments());
+        // Dictation runs in Flutter's composer under the page, which draws
+        // it from what the composer tells.
         case PlatformNativeChatPageHandOffKind.dictate:
-          _pressAfterLeaving(handOffs, (owner) => owner.startDictation());
+          handOffs.startDictation();
+        case PlatformNativeChatPageHandOffKind.stopDictation:
+          handOffs.stopDictation();
+        case PlatformNativeChatPageHandOffKind.cancelDictation:
+          handOffs.cancelDictation();
+        case PlatformNativeChatPageHandOffKind.sendStarted:
+          final send = request.revision;
+          if (send == null) return false;
+          handOffs.sendStarted(send);
+        case PlatformNativeChatPageHandOffKind.sendSettled:
+          final send = request.revision;
+          if (send == null) return false;
+          handOffs.sendSettled(send, request.accepted ?? false);
         // The app's own speech reads; nothing of it is drawn under the page.
         case PlatformNativeChatPageHandOffKind.readAloud:
           final ids = [...?request.messageIds];

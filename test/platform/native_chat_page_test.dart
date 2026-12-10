@@ -58,6 +58,11 @@ void main() {
         },
         openAttachments: () => did.add('attach'),
         startDictation: () => did.add('dictate'),
+        stopDictation: () => did.add('stop dictating'),
+        cancelDictation: () => did.add('cancel dictating'),
+        sendStarted: (send) => did.add('send $send started'),
+        sendSettled: (send, accepted) =>
+            did.add('send $send ${accepted ? 'taken' : 'refused'}'),
         readAloud: (messageIds, version) {
           did.add('read ${messageIds.join(',')} version $version');
           return messageIds.isNotEmpty;
@@ -552,8 +557,8 @@ void main() {
       });
     });
 
-    test('the page\'s plus and microphone step aside, then press the '
-        'composer\'s own once the page has gone', () {
+    test('the page\'s plus steps aside, then presses the composer\'s own '
+        'once the page has gone', () {
       fakeAsync((async) {
         shownOn(page, _state(chatId: 'chat-ebb'));
         async.flushMicrotasks();
@@ -564,15 +569,117 @@ void main() {
         check(did).isEmpty();
         page.gone();
         check(did).deepEquals(['attach']);
+      });
+    });
 
-        did.clear();
-        page.show(_state(chatId: 'chat-ebb'));
-        page.handOff(PlatformNativeChatPageHandOff(kind: _Kind.dictate));
+    test('dictation starts, stops and is cancelled with the page up, and a '
+        'send tells the composer when it starts and how it ended', () {
+      fakeAsync((async) {
+        shownOn(page, _state(chatId: 'chat-ebb'));
         async.flushMicrotasks();
-        check(
-          because: 'the page is away already: pressed at once',
-          did,
-        ).deepEquals(['dictate']);
+
+        for (final kind in [
+          _Kind.dictate,
+          _Kind.stopDictation,
+          _Kind.cancelDictation,
+        ]) {
+          page.handOff(PlatformNativeChatPageHandOff(kind: kind)).ignore();
+        }
+        page
+            .handOff(
+              PlatformNativeChatPageHandOff(
+                kind: _Kind.sendStarted,
+                revision: 3,
+              ),
+            )
+            .ignore();
+        page
+            .handOff(
+              PlatformNativeChatPageHandOff(
+                kind: _Kind.sendSettled,
+                revision: 3,
+                accepted: true,
+              ),
+            )
+            .ignore();
+        page
+            .handOff(
+              PlatformNativeChatPageHandOff(
+                kind: _Kind.sendSettled,
+                revision: 4,
+                accepted: false,
+              ),
+            )
+            .ignore();
+        async.flushMicrotasks();
+        check(did).deepEquals([
+          'dictate',
+          'stop dictating',
+          'cancel dictating',
+          'send 3 started',
+          'send 3 taken',
+          'send 4 refused',
+        ]);
+        verifyNever(() => api.dismiss(any()));
+      });
+    });
+
+    test('the composer\'s dictation and its notices reach the page with the '
+        'chat, and a notice already said is not said again', () {
+      fakeAsync((async) {
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        verify(() => api.show(_state(chatId: 'chat-ebb'))).called(1);
+
+        page.composerDictation(PlatformNativeChatDictation.listening);
+        async.flushMicrotasks();
+        verify(
+          () => api.update(
+            _state(
+              chatId: 'chat-ebb',
+              dictation: PlatformNativeChatDictation.listening,
+            ),
+          ),
+        ).called(1);
+
+        page.composerNotice('Voice input is not available');
+        async.flushMicrotasks();
+        verify(
+          () => api.update(
+            _state(
+              chatId: 'chat-ebb',
+              dictation: PlatformNativeChatDictation.listening,
+              composerNotice: 'Voice input is not available',
+              composerNoticeRevision: 1,
+            ),
+          ),
+        ).called(1);
+
+        // The chat page builds again with the same facts: nothing new.
+        page.show(_state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        verifyNever(() => api.update(any()));
+      });
+    });
+
+    test('the dictation\'s level goes to the page only while it is up, and '
+        'not each repeat', () {
+      fakeAsync((async) {
+        when(() => api.dictationLevel(any())).thenAnswer((_) async {});
+        page.dictationLevel(4);
+        async.flushMicrotasks();
+        verifyNever(() => api.dictationLevel(any()));
+
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        page
+          ..dictationLevel(4)
+          ..dictationLevel(4);
+        async.elapse(const Duration(milliseconds: 100));
+        page.dictationLevel(6);
+        async.elapse(const Duration(milliseconds: 100));
+        verify(() => api.dictationLevel(4)).called(1);
+        verify(() => api.dictationLevel(6)).called(1);
       });
     });
 
@@ -837,6 +944,9 @@ PlatformNativeChatPageState _state({
   String? readAloudMessageId,
   PlatformNativeChatReadAloud readAloud = PlatformNativeChatReadAloud.idle,
   List<String>? inlineActions,
+  PlatformNativeChatDictation dictation = PlatformNativeChatDictation.idle,
+  String? composerNotice,
+  int composerNoticeRevision = 0,
 }) => PlatformNativeChatPageState(
   chatId: chatId,
   title: title,
@@ -874,4 +984,7 @@ PlatformNativeChatPageState _state({
   readAloudMessageId: readAloudMessageId,
   readAloud: readAloud,
   readAloudUsable: true,
+  dictation: dictation,
+  composerNotice: composerNotice,
+  composerNoticeRevision: composerNoticeRevision,
 );

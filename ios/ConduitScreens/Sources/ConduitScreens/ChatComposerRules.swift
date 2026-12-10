@@ -72,8 +72,13 @@ public enum ComposerRules {
   /// none while it is on its way (the draft comes back when it is
   /// accepted, and anything typed meanwhile would go), else once Flutter's
   /// composer holds the chat's draft (`SharedDraft.composerHolds`).
-  public static func takesTyping(editing: EditState?, composerHolds: Bool) -> Bool {
-    switch editing {
+  /// None while dictation writes the draft either: it applies its words
+  /// only while the draft is what it last wrote.
+  public static func takesTyping(
+    editing: EditState?, composerHolds: Bool, dictation: ChatPageFacts.Dictation = .idle
+  ) -> Bool {
+    if dictation != .idle { return false }
+    return switch editing {
     case .typing: true
     case .sending: false
     case nil: composerHolds
@@ -548,5 +553,64 @@ public enum ComposerLayout {
     let most = (lineHeight * maxLines + insets).rounded(.up)
     let least = max((lineHeight + insets).rounded(.up), pillHeight - 2 * fieldGap)
     return (min(max(fits, least), most), fits > most)
+  }
+}
+
+/// The composer pill while the app dictates: Cancel where plus was, Done
+/// where the microphone was, a level meter where Send was, and the state in
+/// the capsule over the pill.
+public struct DictationFace: Equatable, Sendable {
+  public enum Leading: Equatable, Sendable {
+    case plus
+    case cancel(enabled: Bool)
+  }
+
+  public enum Trailing: Equatable, Sendable {
+    case microphone
+    case done(enabled: Bool)
+    /// The words are being worked out.
+    case working
+  }
+
+  public enum Primary: Equatable, Sendable {
+    case button
+    case meter
+  }
+
+  public enum Status: Equatable, Sendable {
+    case recording
+    case transcribing
+  }
+
+  public var leading: Leading
+  public var trailing: Trailing
+  public var primary: Primary
+  public var status: Status?
+
+  public init(leading: Leading, trailing: Trailing, primary: Primary, status: Status?) {
+    self.leading = leading
+    self.trailing = trailing
+    self.primary = primary
+    self.status = status
+  }
+
+  public init(_ dictation: ChatPageFacts.Dictation) {
+    switch dictation {
+    case .idle:
+      self.init(leading: .plus, trailing: .microphone, primary: .button, status: nil)
+    case .starting:
+      self.init(leading: .cancel(enabled: true), trailing: .done(enabled: false), primary: .meter, status: .recording)
+    case .listening:
+      self.init(leading: .cancel(enabled: true), trailing: .done(enabled: true), primary: .meter, status: .recording)
+    case .transcribing:
+      self.init(leading: .cancel(enabled: false), trailing: .working, primary: .meter, status: .transcribing)
+    }
+  }
+
+  /// How long it has recorded, as "0:07".
+  public static func elapsed(_ seconds: TimeInterval) -> String {
+    let whole = max(0, Int(seconds.rounded(.down)))
+    let rest = whole % 60
+    return "\(whole / 60):\(rest < 10 ? "0" : "")\(rest)"
   }
 }

@@ -223,6 +223,9 @@ send
 stopGenerating
 attachments
 dictation
+stopRecording
+recordingAudio
+transcribingAudio
 regenerate
 noModelsAvailable
 chatDataControlsResponseRunning

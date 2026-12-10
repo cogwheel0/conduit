@@ -5186,6 +5186,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             link.composer?.applyDraft(chatId, text) ?? false,
         openAttachments: () => link.composer?.openAttachments(),
         startDictation: () => link.composer?.startDictation(),
+        stopDictation: () => link.composer?.stopDictation(),
+        cancelDictation: () => link.composer?.cancelDictation(),
+        sendStarted: (send) => link.composer?.sendStarted(send),
+        sendSettled: (send, accepted) =>
+            link.composer?.sendSettled(send, accepted),
         readAloud: (messageIds, version) {
           if (!mounted) return false;
           // What the answer's own footer reads, from the app's transcript,

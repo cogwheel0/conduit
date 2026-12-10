@@ -394,6 +394,38 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertFalse(ComposerRules.takesTyping(editing: nil, composerHolds: false), "the draft is still being read")
   }
 
+  func testTheFieldTakesNoTypingWhileDictationWritesTheDraft() {
+    XCTAssertFalse(
+      ComposerRules.takesTyping(editing: nil, composerHolds: true, dictation: .listening),
+      "dictation applies its words only while the draft is what it last wrote")
+    XCTAssertFalse(ComposerRules.takesTyping(editing: nil, composerHolds: true, dictation: .starting))
+    XCTAssertFalse(ComposerRules.takesTyping(editing: nil, composerHolds: true, dictation: .transcribing))
+    XCTAssertTrue(ComposerRules.takesTyping(editing: nil, composerHolds: true, dictation: .idle))
+  }
+
+  func testThePillWhileDictating() {
+    XCTAssertEqual(
+      DictationFace(.idle),
+      DictationFace(leading: .plus, trailing: .microphone, primary: .button, status: nil))
+    XCTAssertEqual(
+      DictationFace(.starting),
+      DictationFace(leading: .cancel(enabled: true), trailing: .done(enabled: false), primary: .meter, status: .recording))
+    XCTAssertEqual(
+      DictationFace(.listening),
+      DictationFace(leading: .cancel(enabled: true), trailing: .done(enabled: true), primary: .meter, status: .recording))
+    XCTAssertEqual(
+      DictationFace(.transcribing),
+      DictationFace(leading: .cancel(enabled: false), trailing: .working, primary: .meter, status: .transcribing),
+      "the words are on their way: nothing to cancel or finish")
+  }
+
+  func testTheRecordingTimeReadsAsMinutesAndSeconds() {
+    XCTAssertEqual(DictationFace.elapsed(0), "0:00")
+    XCTAssertEqual(DictationFace.elapsed(7.9), "0:07")
+    XCTAssertEqual(DictationFace.elapsed(65), "1:05")
+    XCTAssertEqual(DictationFace.elapsed(-3), "0:00")
+  }
+
   func testAnEditsAnswerEndsOnlyItsOwnSession() {
     var edits = ComposerEditing()
     edits.begin("q1", original: "Low?", conversation: 1)

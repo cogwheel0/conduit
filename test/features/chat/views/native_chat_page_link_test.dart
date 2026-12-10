@@ -34,6 +34,18 @@ class _Composer implements NativeComposerPort {
 
   @override
   void startDictation() {}
+
+  @override
+  void stopDictation() {}
+
+  @override
+  void cancelDictation() {}
+
+  @override
+  void sendStarted(int send) {}
+
+  @override
+  void sendSettled(int send, bool accepted) {}
 }
 
 void main() {
@@ -59,6 +71,8 @@ void main() {
         deletes: false,
         readAloud: PlatformNativeChatReadAloud.idle,
         readAloudUsable: false,
+        dictation: PlatformNativeChatDictation.idle,
+        composerNoticeRevision: 0,
       ),
     ),
   );
@@ -89,6 +103,10 @@ void main() {
       applyDraft: (_, _) => false,
       openAttachments: () {},
       startDictation: () {},
+      stopDictation: () {},
+      cancelDictation: () {},
+      sendStarted: (_) {},
+      sendSettled: (_, _) {},
       readAloud: (_, _) => false,
       stopReadAloud: () {},
       keepReadingPosition: (_) {},

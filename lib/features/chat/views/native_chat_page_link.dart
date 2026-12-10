@@ -56,6 +56,25 @@ class NativeChatPageLink {
     if (composer?.holdsMentions ?? false) _page.flutterPageNeeded();
   }
 
+  /// The composer's dictation, for the page to draw.
+  void composerDictation(PlatformNativeChatDictation dictation) {
+    if (_owns) _page.composerDictation(dictation);
+  }
+
+  /// How loud the dictation hears the person, 0 to 10.
+  void dictationLevel(int level) {
+    if (_owns) _page.dictationLevel(level);
+  }
+
+  /// Says [message], a passing notice the composer would draw under the
+  /// page, on the page; false when the page does not cover it (the
+  /// composer shows it itself).
+  bool composerNotice(String message) {
+    if (!covered) return false;
+    _page.composerNotice(message);
+    return true;
+  }
+
   /// Whether Flutter's page draws a plain page under the native one.
   bool get covered => _owns && _page.covering.value;
 
@@ -148,6 +167,9 @@ class NativeChatPageLink {
         readAloudMessageId: facts.readAloudMessageId,
         readAloud: facts.readAloud,
         readAloudUsable: facts.readAloudUsable,
+        // The composer's; the page merges them in.
+        dictation: PlatformNativeChatDictation.idle,
+        composerNoticeRevision: 0,
       ),
     );
   }
@@ -238,8 +260,24 @@ abstract interface class NativeComposerPort {
   /// Opens the attach menu, as the composer's plus does.
   void openAttachments();
 
-  /// Starts dictation, as the composer's microphone does.
+  /// Starts dictation, as the composer's microphone does, without
+  /// focusing the composer's field.
   void startDictation();
+
+  /// Stops dictating; the words so far stay in the draft.
+  void stopDictation();
+
+  /// Stops dictating without keeping anything: the draft goes back to what
+  /// it was, the recording is discarded, and no audio is sent.
+  void cancelDictation();
+
+  /// The page is about to send the draft as its send [send]: the draft's
+  /// saved recordings are noted for it.
+  void sendStarted(int send);
+
+  /// The page's send [send] was taken ([accepted]): the noted recordings
+  /// are discarded, as the composer's own send discards them.
+  void sendSettled(int send, bool accepted);
 
   /// Whether the draft has a model or a skill picked into it (`@`, `$`):
   /// more than its text, which is all the page mirrors.

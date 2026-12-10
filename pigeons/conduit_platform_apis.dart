@@ -1629,6 +1629,21 @@ enum PlatformNativeChatReadAloud {
   failed,
 }
 
+/// The app's dictation in the composer, as the native chat page draws it.
+enum PlatformNativeChatDictation {
+  idle,
+
+  /// Asked to start: permissions, the engine and the recording getting
+  /// ready.
+  starting,
+
+  /// Listening: the words reach the draft as they come.
+  listening,
+
+  /// Stopped; the server engine is turning the recording into text.
+  transcribing,
+}
+
 class PlatformNativeChatPageState {
   PlatformNativeChatPageState({
     this.chatId,
@@ -1656,6 +1671,9 @@ class PlatformNativeChatPageState {
     this.readAloudMessageId,
     required this.readAloud,
     required this.readAloudUsable,
+    required this.dictation,
+    this.composerNotice,
+    required this.composerNoticeRevision,
   });
 
   /// The app's open chat, as the protocol's `chats.list` names it; null on
@@ -1731,6 +1749,15 @@ class PlatformNativeChatPageState {
 
   /// The app's speech can read (or has not been asked to yet).
   bool readAloudUsable;
+
+  /// The composer's dictation.
+  PlatformNativeChatDictation dictation;
+
+  /// What Flutter's composer would say in a passing notice, which it would
+  /// draw under the page: the page says it once per
+  /// [composerNoticeRevision].
+  String? composerNotice;
+  int composerNoticeRevision;
 }
 
 /// What the native chat page asks Flutter to do.
@@ -1760,8 +1787,25 @@ enum PlatformNativeChatPageHandOffKind {
   /// Step aside, then open the composer's attach menu, as its plus does.
   attach,
 
-  /// Step aside, then start dictation, as the composer's microphone does.
+  /// Start dictation, as the composer's microphone does; the page stays and
+  /// draws it.
   dictate,
+
+  /// Stop dictating: the words so far stay in the draft.
+  stopDictation,
+
+  /// Stop dictating and put the draft back as it was before; the
+  /// recording is discarded.
+  cancelDictation,
+
+  /// The page is about to send the draft as message `revision`: the
+  /// draft's saved recordings are noted.
+  sendStarted,
+
+  /// The send `revision` was taken (`accepted`), or refused: taken, the
+  /// recordings noted for it are discarded, as the composer's own send
+  /// discards them.
+  sendSettled,
 
   /// Read the answer `messageIds` names aloud (a grouped response's in
   /// order, its last the one the reading goes by), or the version `version`
@@ -1785,6 +1829,7 @@ class PlatformNativeChatPageHandOff {
     this.anchorAtEnd,
     this.messageIds,
     this.version,
+    this.accepted,
   });
 
   PlatformNativeChatPageHandOffKind kind;
@@ -1814,6 +1859,9 @@ class PlatformNativeChatPageHandOff {
   /// The version a `readAloud` reads in place of the one answer it names,
   /// as an index into the answer's versions.
   int? version;
+
+  /// Whether the send a `sendSettled` names was taken.
+  bool? accepted;
 }
 
 /// The native chat page, iOS only: a page that owns the screen over the live
@@ -1835,6 +1883,10 @@ abstract class NativeChatPageHostApi {
   /// Takes the page away: sliding out when [stepAside], at once otherwise.
   /// It goes once nothing is presented over it any more.
   void dismiss(bool stepAside);
+
+  /// How loud the dictation hears the person now, 0 to 10, while it
+  /// listens; sent apart from the state, at most a few times a second.
+  void dictationLevel(int level);
 }
 
 @FlutterApi()

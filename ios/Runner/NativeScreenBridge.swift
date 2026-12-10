@@ -380,6 +380,14 @@ extension NativeScreenBridge: NativeChatPageHostApi {
       MainActor.assumeIsolated { leaveChatPage(stepAside: stepAside) }
     #endif
   }
+
+  nonisolated func dictationLevel(level: Int64) throws {
+    #if CONDUIT_NATIVE_SCREENS
+      MainActor.assumeIsolated {
+        if !chatPageLeaving { chatPage?.dictationLevel(Int(level)) }
+      }
+    #endif
+  }
 }
 
 #if CONDUIT_NATIVE_SCREENS
@@ -563,6 +571,13 @@ extension NativeScreenBridge: NativeChatPageHostApi {
             kind: .draft, revision: Int64(revision), text: text, chatId: chatId)
         case .attach: PlatformNativeChatPageHandOff(kind: .attach)
         case .dictate: PlatformNativeChatPageHandOff(kind: .dictate)
+        case .stopDictation: PlatformNativeChatPageHandOff(kind: .stopDictation)
+        case .cancelDictation: PlatformNativeChatPageHandOff(kind: .cancelDictation)
+        case .sendStarted(let number):
+          PlatformNativeChatPageHandOff(kind: .sendStarted, revision: Int64(number))
+        case .sendSettled(let number, let accepted):
+          PlatformNativeChatPageHandOff(
+            kind: .sendSettled, revision: Int64(number), accepted: accepted)
         case .readAloud(let messageIds, let version):
           PlatformNativeChatPageHandOff(
             kind: .readAloud, messageIds: messageIds, version: version.map(Int64.init))
@@ -570,7 +585,7 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         }
       // Whatever shows Flutter's page shows it where the person was reading.
       switch request {
-      case .stepAside, .attach, .dictate, .moreItem:
+      case .stepAside, .attach, .moreItem:
         switch chatPage?.readingPlace() {
         case .end:
           platform.anchorAtEnd = true
@@ -669,7 +684,21 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         regenerates: state.regenerates, deletes: state.deletes,
         inlineActions: state.inlineActions, readAloudMessageId: state.readAloudMessageId,
         readAloud: MessageFacts.ReadAloud(state.readAloud),
-        readAloudUsable: state.readAloudUsable)
+        readAloudUsable: state.readAloudUsable,
+        dictation: ChatPageFacts.Dictation(state.dictation),
+        composerNotice: state.composerNotice,
+        composerNoticeRevision: Int(state.composerNoticeRevision))
+    }
+  }
+
+  extension ChatPageFacts.Dictation {
+    fileprivate init(_ dictation: PlatformNativeChatDictation) {
+      switch dictation {
+      case .idle: self = .idle
+      case .starting: self = .starting
+      case .listening: self = .listening
+      case .transcribing: self = .transcribing
+      }
     }
   }
 
