@@ -150,6 +150,18 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     let codex_id = codex
         .as_ref()
         .map_or_else(|| CODEX_IDS[0].to_string(), |a| a.id.clone());
+    // Its picks as the seed has them: none (an earlier pass saved some).
+    let rpc = cx.update(|cx| cx.global::<AppState>().stores.connection.read(cx).rpc());
+    for key in ["reasoning_effort", "service_tier"] {
+        let _ = rpc
+            .call::<methods::ModelsSetControl>(&SetModelControl {
+                model_id: Some(codex_id.clone()),
+                chat_id: None,
+                key: key.into(),
+                value: None,
+            })
+            .await;
+    }
     pass &= ok(
         &format!(
             "Codex is named \"Agent · model\" and runs on the Build box ({:?})",
@@ -370,14 +382,17 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         has(&controls, "Button", "Regenerate"),
     );
 
-    // ── Turning the terminal off puts the default back ─────────────────
+    // ── Turning the terminal off: New Chat's agent goes, a chat's stays ──
+    // The daemon's rule (`ModelsService._checkNewChat`): a new chat runs on
+    // the terminal selected, so its agent goes with it; a saved chat's own
+    // agent runs on its own terminal and stays.
     in_pane(cx, |p, _, cx| {
         p.composer_store
             .update(cx, |c, cx| c.select_model(&codex_id, cx))
     });
     // The daemon's answer, not the picker's own mark: the composer asks for
     // its options once `models.select` is through.
-    let again = wait_until(cx, Duration::from_secs(30), |cx| {
+    let picked = |cx: &mut App| {
         selected_id(cx).as_deref() == Some(codex_id.as_str())
             && composer(cx).is_some_and(|c| {
                 let c = c.read(cx);
@@ -386,12 +401,52 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
                         .as_ref()
                         .is_some_and(|m| m.model_id.as_deref() == Some(codex_id.as_str()))
             })
-    })
-    .await;
+    };
+    let again = wait_until(cx, Duration::from_secs(30), &picked).await;
     settle(cx, 500).await;
-    pass &= ok("Codex is selected again", again);
+    pass &= ok("Codex is the saved chat's model again", again);
     pass &= ok(
         "the terminal is turned off",
+        choose_terminal(None, cx).await,
+    );
+    // Its own agent stays listed too: the chat runs on its own terminal.
+    settle(cx, 1500).await;
+    pass &= ok(
+        &format!(
+            "without its terminal the saved chat keeps its own agent ({:?})",
+            cx.update(selected_id)
+        ),
+        cx.update(selected_id).as_deref() == Some(codex_id.as_str()),
+    );
+    // New Chat, on the terminal, with Codex picked.
+    pass &= ok(
+        "the Build box is the chats' terminal again",
+        choose_terminal(Some(TERMINAL), cx).await,
+    );
+    new_chat(cx).await;
+    cx.update(|cx| {
+        if let Some(c) = composer(cx) {
+            c.update(cx, |c, cx| c.refresh_models(cx));
+        }
+    });
+    let offered = wait_until(cx, Duration::from_secs(30), |cx| {
+        composer(cx).is_some_and(|c| {
+            c.read(cx)
+                .models
+                .as_ref()
+                .is_some_and(|l| l.agents.iter().any(|a| a.id == codex_id))
+        })
+    })
+    .await;
+    in_pane(cx, |p, _, cx| {
+        p.composer_store
+            .update(cx, |c, cx| c.select_model(&codex_id, cx))
+    });
+    let new_picked = offered && wait_until(cx, Duration::from_secs(30), &picked).await;
+    settle(cx, 500).await;
+    pass &= ok("Codex is New Chat's model", new_picked);
+    pass &= ok(
+        "the terminal is turned off again",
         choose_terminal(None, cx).await,
     );
     let restored = wait_until(cx, Duration::from_secs(30), |cx| {
@@ -406,7 +461,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     .await;
     pass &= ok(
         &format!(
-            "without its terminal the agent gives way to the default model ({:?})",
+            "without its terminal New Chat's agent gives way to the default model ({:?})",
             cx.update(selected_id)
         ),
         restored,
