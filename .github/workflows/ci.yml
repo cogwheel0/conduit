@@ -88,7 +88,7 @@ jobs:
             echo "protocol_swift=$(touches ios/ConduitProtocol packages/conduit_protocol)"
             echo "theme_swift=$(touches ios/ConduitTheme packages/conduit_theme)"
             echo "strings_swift=$(touches ios/ConduitStrings tool/generate_ios_strings.dart tool/src/arb_messages.dart)"
-            echo "screens_swift=$(touches ios/ConduitScreens ios/ConduitProtocol ios/ConduitStrings ios/ConduitTheme packages/conduit_protocol)"
+            echo "screens_swift=$(touches ios/ConduitScreens ios/ConduitProtocol ios/ConduitStrings ios/ConduitTheme packages/conduit_protocol packages/conduit_core/test/fixtures/settings_symbols.json)"
             echo "tailscale_native=$(touches native/tailscale)"
             echo "macos=$macos"
             echo "full=$FULL"
