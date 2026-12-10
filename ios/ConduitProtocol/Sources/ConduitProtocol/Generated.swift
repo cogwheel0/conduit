@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-8ac423738069"
+public let protocolVersion = "wire-a9b4d8ab80a0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -38925,6 +38925,10 @@ public struct InterfaceSettingsPatch: Codable, Equatable, Sendable {
 public enum SettingsRowKind: Codable, Hashable, Sendable {
   /// Leads to the page [SettingsRow.opens] names; with none, a tap acts.
   case navigation
+  /// Text. What is typed stays the client's until the person commits it
+  /// (Done or Return), which sends it; it is sent too before any other row
+  /// of the page acts. A page sent again keeps the text being typed in a
+  /// row whose value did not change, and restarts every other field.
   case textField
   case multilineTextField
   /// Text that is never shown as typed.
@@ -39495,11 +39499,12 @@ public struct SettingsDiscardPrompt: Codable, Equatable, Sendable {
 public struct SettingsPage: Codable, Equatable, Sendable {
   public var id: String
   public var title: String
-  public var subtitle: String?
   public var sections: [SettingsSection]
   /// The row id Done sends, for a page that saves as a whole.
   public var confirmId: String?
   public var confirmLabel: String?
+  /// Asked when the page is left holding text not committed, or [edited].
+  /// With none, leaving drops it unasked.
   public var discardPrompt: SettingsDiscardPrompt?
   /// Working on what Done sent: Done waits, and the rows take no taps.
   public var busy: Bool
@@ -39509,7 +39514,6 @@ public struct SettingsPage: Codable, Equatable, Sendable {
   public init(
     id: String,
     title: String,
-    subtitle: String? = nil,
     sections: [SettingsSection] = [],
     confirmId: String? = nil,
     confirmLabel: String? = nil,
@@ -39519,7 +39523,6 @@ public struct SettingsPage: Codable, Equatable, Sendable {
   ) {
     self.id = id
     self.title = title
-    self.subtitle = subtitle
     self.sections = sections
     self.confirmId = confirmId
     self.confirmLabel = confirmLabel
@@ -39531,7 +39534,6 @@ public struct SettingsPage: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case id
     case title
-    case subtitle
     case sections
     case confirmId
     case confirmLabel
@@ -39544,7 +39546,6 @@ public struct SettingsPage: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decode(String.self, forKey: .id)
     self.title = try container.decode(String.self, forKey: .title)
-    self.subtitle = try container.decodeIfPresent(String.self, forKey: .subtitle)
     self.sections = try container.decodeIfPresent([SettingsSection].self, forKey: .sections) ?? []
     self.confirmId = try container.decodeIfPresent(String.self, forKey: .confirmId)
     self.confirmLabel = try container.decodeIfPresent(String.self, forKey: .confirmLabel)
@@ -39557,7 +39558,6 @@ public struct SettingsPage: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encode(self.title, forKey: .title)
-    try container.encodeIfPresent(self.subtitle, forKey: .subtitle)
     try container.encode(self.sections, forKey: .sections)
     try container.encodeIfPresent(self.confirmId, forKey: .confirmId)
     try container.encodeIfPresent(self.confirmLabel, forKey: .confirmLabel)

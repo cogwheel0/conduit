@@ -26,6 +26,10 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
     /// waiting to be presented meanwhile if something is over Flutter.
     private var chatPage: NativeChatPageController?
     private var chatPageLeaving = false
+    /// The composer's attach panel as Flutter last listed it, and the panel
+    /// the page shows from it, kept up to date.
+    private var chatPageAttachActions: [PlatformKeyboardAttachmentActionConfig] = []
+    private weak var chatPagePanel: NativeKeyboardAttachmentInputView?
     /// Waits for what is presented over Flutter, or over the page, to go.
     private var chatPageWait: Timer?
     private var chatPageSceneObserver: NSObjectProtocol?
@@ -361,7 +365,10 @@ extension NativeScreenBridge: NativeDrawerHostApi {
 extension NativeScreenBridge: NativeChatPageHostApi {
   nonisolated func show(state: PlatformNativeChatPageState) throws -> Bool {
     #if CONDUIT_NATIVE_SCREENS
-      return MainActor.assumeIsolated { showChatPage(ChatPageFacts(state)) }
+      return MainActor.assumeIsolated {
+        chatPageAttach(state.attachActions)
+        return showChatPage(ChatPageFacts(state))
+      }
     #else
       return false
     #endif
@@ -370,6 +377,7 @@ extension NativeScreenBridge: NativeChatPageHostApi {
   nonisolated func update(state: PlatformNativeChatPageState) throws {
     #if CONDUIT_NATIVE_SCREENS
       MainActor.assumeIsolated {
+        chatPageAttach(state.attachActions)
         if !chatPageLeaving { chatPage?.show(ChatPageFacts(state)) }
       }
     #endif
@@ -378,6 +386,31 @@ extension NativeScreenBridge: NativeChatPageHostApi {
   nonisolated func dismiss(stepAside: Bool) throws {
     #if CONDUIT_NATIVE_SCREENS
       MainActor.assumeIsolated { leaveChatPage(stepAside: stepAside) }
+    #endif
+  }
+
+  nonisolated func presentPicker(
+    picker: PlatformNativeChatPicker, fileExtensions: [String]?, token: Int64
+  ) throws {
+    #if CONDUIT_NATIVE_SCREENS
+      MainActor.assumeIsolated {
+        guard !chatPageLeaving, let chatPage else { return }
+        let token = Int(token)
+        switch picker {
+        case .files: chatPage.presentPicker(.files(extensions: fileExtensions), token: token)
+        case .photos: chatPage.presentPicker(.photos, token: token)
+        case .camera: chatPage.presentPicker(.camera, token: token)
+        case .webPage: chatPage.askWebPage(token: token)
+        }
+      }
+    #endif
+  }
+
+  nonisolated func dictationLevel(level: Int64) throws {
+    #if CONDUIT_NATIVE_SCREENS
+      MainActor.assumeIsolated {
+        if !chatPageLeaving { chatPage?.dictationLevel(Int(level)) }
+      }
     #endif
   }
 }
@@ -412,6 +445,23 @@ extension NativeScreenBridge: NativeChatPageHostApi {
       let page = NativeChatPageController(facts: facts, client: connection)
       page.onHandOff = { [weak self] in self?.chatPageHandOff($0) }
       page.onPan = { [weak self] in self?.chatPagePan($0) }
+      page.panelSource = self
+      page.onAttachWebPage = { [weak self] url, token, done in
+        guard let messenger = self?.host?.messenger else {
+          done(.failure(PigeonError(code: "unavailable", message: nil, details: nil)))
+          return
+        }
+        NativeChatPageFlutterApi(binaryMessenger: messenger).attachWebPage(
+          url: url, token: Int64(token)
+        ) { result in
+          MainActor.assumeIsolated {
+            switch result {
+            case .success(let words): done(.success(words))
+            case .failure(let error): done(.failure(error))
+            }
+          }
+        }
+      }
       page.onGone = { [weak self, weak page] in
         guard let page else { return }
         self?.finishChatPage(page)
@@ -546,6 +596,15 @@ extension NativeScreenBridge: NativeChatPageHostApi {
       }
     }
 
+    /// Flutter's attach panel list: kept for the next panel, and shown in
+    /// the one up, in place where only a switch's state changed.
+    private func chatPageAttach(_ actions: [PlatformKeyboardAttachmentActionConfig]?) {
+      // Not listed yet: the last list stays, for plus and its panel.
+      guard let actions, actions != chatPageAttachActions else { return }
+      chatPageAttachActions = actions
+      chatPagePanel?.update(actions: actions.map(NativeKeyboardAttachmentAction.init))
+    }
+
     private func chatPageHandOff(_ request: NativeChatPageController.HandOff) {
       guard let messenger = host?.messenger else { return }
       var platform: PlatformNativeChatPageHandOff =
@@ -563,14 +622,27 @@ extension NativeScreenBridge: NativeChatPageHostApi {
             kind: .draft, revision: Int64(revision), text: text, chatId: chatId)
         case .attach: PlatformNativeChatPageHandOff(kind: .attach)
         case .dictate: PlatformNativeChatPageHandOff(kind: .dictate)
+        case .stopDictation: PlatformNativeChatPageHandOff(kind: .stopDictation)
+        case .cancelDictation: PlatformNativeChatPageHandOff(kind: .cancelDictation)
+        case .sendStarted(let number):
+          PlatformNativeChatPageHandOff(kind: .sendStarted, revision: Int64(number))
+        case .sendSettled(let number, let accepted):
+          PlatformNativeChatPageHandOff(
+            kind: .sendSettled, revision: Int64(number), accepted: accepted)
+        case .attachAction(let id): PlatformNativeChatPageHandOff(kind: .attachAction, text: id)
+        case .attachFiles(let paths, let names, let images, let token):
+          PlatformNativeChatPageHandOff(
+            kind: .attachFiles, revision: Int64(token), paths: paths, names: names, images: images)
+        case .removeAttachment(let key): PlatformNativeChatPageHandOff(kind: .removeAttachment, text: key)
         case .readAloud(let messageIds, let version):
           PlatformNativeChatPageHandOff(
             kind: .readAloud, messageIds: messageIds, version: version.map(Int64.init))
         case .stopReadAloud: PlatformNativeChatPageHandOff(kind: .stopReadAloud)
         }
       // Whatever shows Flutter's page shows it where the person was reading.
+      // An attach action may step aside too (one Flutter's page draws).
       switch request {
-      case .stepAside, .attach, .dictate, .moreItem:
+      case .stepAside, .attach, .moreItem, .attachAction:
         switch chatPage?.readingPlace() {
         case .end:
           platform.anchorAtEnd = true
@@ -669,7 +741,62 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         regenerates: state.regenerates, deletes: state.deletes,
         inlineActions: state.inlineActions, readAloudMessageId: state.readAloudMessageId,
         readAloud: MessageFacts.ReadAloud(state.readAloud),
-        readAloudUsable: state.readAloudUsable)
+        readAloudUsable: state.readAloudUsable,
+        dictation: ChatPageFacts.Dictation(state.dictation),
+        composerNotice: state.composerNotice,
+        composerNoticeRevision: Int(state.composerNoticeRevision),
+        attachOffered: state.attachActions.map { !$0.isEmpty },
+        tray: state.tray.map(ChatPageFacts.TrayItem.init),
+        // The panel's switches that are on show in the pill.
+        activeSwitches: (state.attachActions ?? []).filter { $0.kind == .toggle && $0.selected }.map {
+          ChatPageFacts.ActiveSwitch(id: $0.id, label: $0.label, symbol: $0.sfSymbol)
+        })
+    }
+  }
+
+  extension ChatPageFacts.TrayItem {
+    fileprivate init(_ item: PlatformNativeChatTrayItem) {
+      let status: Status =
+        switch item.status {
+        case .pending: .pending
+        case .uploading: .uploading
+        case .completed: .completed
+        case .failed: .failed
+        }
+      self.init(
+        key: item.key, name: item.name, size: item.size.map { Int($0) }, image: item.image,
+        context: item.context, status: status, progress: item.progress.map { Int($0) },
+        error: item.error, thumbnailPath: item.thumbnailPath)
+    }
+  }
+
+  extension NativeScreenBridge: ChatAttachmentPanelSource {
+    /// The standard page's panel, a page's own instance: its taps answer
+    /// as the standard page's do (a light tap felt, a disabled row nothing).
+    func panel(onSelect: @escaping (_ id: String, _ dismisses: Bool) -> Void) -> UIView? {
+      let actions = chatPageAttachActions.map(NativeKeyboardAttachmentAction.init)
+      guard !actions.isEmpty else { return nil }
+      let panel = NativeKeyboardAttachmentInputView { action in
+        guard action.enabled else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        onSelect(action.id, action.dismissesKeyboard)
+      }
+      panel.update(actions: actions)
+      panel.updatePreferredHeight(
+        NativeKeyboardAttachmentBridge.shared.keyboardHeight, in: chatPage?.view.window)
+      chatPagePanel = panel
+      return panel
+    }
+  }
+
+  extension ChatPageFacts.Dictation {
+    fileprivate init(_ dictation: PlatformNativeChatDictation) {
+      switch dictation {
+      case .idle: self = .idle
+      case .starting: self = .starting
+      case .listening: self = .listening
+      case .transcribing: self = .transcribing
+      }
     }
   }
 

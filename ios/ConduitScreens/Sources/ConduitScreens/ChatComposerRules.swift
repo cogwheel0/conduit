@@ -23,16 +23,65 @@ public enum ComposerRules {
     case stepAside
   }
 
-  public static func button(text: String, answering: Bool) -> Button {
+  public static func button(
+    text: String, tray: [ChatPageFacts.TrayItem] = [], answering: Bool
+  ) -> Button {
     let typed = !trimmed(text).isEmpty
-    if answering, !typed { return .stop }
-    return .send(enabled: typed)
+    // While an answer runs, words go to the standard page's queue, which
+    // takes files still uploading: readiness is an idle send's rule.
+    if answering { return typed ? .send(enabled: true) : .stop }
+    return .send(enabled: sendable(text: text, tray: tray))
   }
 
-  public static func tap(text: String, answering: Bool) -> Tap {
+  public static func tap(
+    text: String, tray: [ChatPageFacts.TrayItem] = [], answering: Bool
+  ) -> Tap {
     let words = trimmed(text)
-    if words.isEmpty { return answering ? .stop : .none }
-    return answering ? .stepAside : .send(words)
+    if answering { return words.isEmpty ? .stop : .stepAside }
+    return sendable(text: text, tray: tray) ? .send(words) : .none
+  }
+
+  /// Whether a send may go out: none while dictation writes the draft,
+  /// from the button, a key or a follow-up alike (Done finishes it first).
+  public static func sends(dictation: ChatPageFacts.Dictation) -> Bool {
+    dictation == .idle
+  }
+
+  /// Whether plus shows: until the app has said its panel lists nothing
+  /// for this chat (`attachOffered` false). Not told yet is not nothing
+  /// offered, so plus never pops in after the page shows.
+  public static func plusShown(attachOffered: Bool?) -> Bool {
+    attachOffered ?? true
+  }
+
+  /// What a send names of the tray it showed (`SendTurn.shownTray`): every
+  /// file that finished uploading and every context attachment. A file
+  /// still on its way stays for the next message, as the standard page's.
+  public static func shownTray(_ tray: [ChatPageFacts.TrayItem]) -> [String] {
+    tray.filter { $0.context || $0.status == .completed }.map(\.key)
+  }
+
+  /// What a send takes of the tray: `files` are drawn with its question,
+  /// `shown` is what it names (`SendTurn.shownTray`). The composer's own
+  /// Send (`draft`) takes what the page showed. A suggestion tapped under an
+  /// answer is not the draft: it takes no files and names no tray, as the
+  /// standard page's leaves the composer's files where they are, so with a
+  /// tray held it is refused and the standard page sends it.
+  public static func sendTakes(_ tray: [ChatPageFacts.TrayItem], draft: Bool)
+    -> (files: [ChatPageFacts.TrayItem], shown: [String]?)
+  {
+    guard draft else { return ([], nil) }
+    return (tray.filter { !$0.context && $0.status == .completed }, shownTray(tray))
+  }
+
+  /// Whether the draft with `tray` sends, as the standard composer's Send
+  /// (`draftHasSendableContent`, every file uploaded): words, or a file that
+  /// finished uploading, and no file still on its way or failed. Context
+  /// alone is no message.
+  public static func sendable(text: String, tray: [ChatPageFacts.TrayItem]) -> Bool {
+    let files = tray.filter { !$0.context }
+    guard files.allSatisfy({ $0.status == .completed }) else { return false }
+    return !trimmed(text).isEmpty || !files.isEmpty
   }
 
   /// Return on a hardware keyboard, with what was held.
@@ -72,8 +121,13 @@ public enum ComposerRules {
   /// none while it is on its way (the draft comes back when it is
   /// accepted, and anything typed meanwhile would go), else once Flutter's
   /// composer holds the chat's draft (`SharedDraft.composerHolds`).
-  public static func takesTyping(editing: EditState?, composerHolds: Bool) -> Bool {
-    switch editing {
+  /// None while dictation writes the draft either: it applies its words
+  /// only while the draft is what it last wrote.
+  public static func takesTyping(
+    editing: EditState?, composerHolds: Bool, dictation: ChatPageFacts.Dictation = .idle
+  ) -> Bool {
+    if dictation != .idle { return false }
+    return switch editing {
     case .typing: true
     case .sending: false
     case nil: composerHolds
@@ -190,6 +244,15 @@ public enum NotSent: Equatable, Sendable {
   case stopped
   /// A LibreChat chat in temporary mode, which LibreChat cannot send.
   case libreChatTemporary
+  /// The tray is not what the page showed (an item gone, or one ready that
+  /// it did not name): it shows the tray as it is now.
+  case trayChanged
+  /// A file it named has not finished uploading.
+  case trayNotReady
+  /// Hermes files outside a Hermes chat, or for a model that is not one.
+  case hermesFiles(notAHermesModel: Bool)
+  /// Context for a Direct connection on the device, which takes none.
+  case contextNotOffered
   /// Anything else, a conflict that does not say a reply runs included.
   case failed
 
@@ -215,12 +278,19 @@ public enum NotSent: Equatable, Sendable {
       case "closed": self = .chatClosed
       case "generating": self = .replyRunning
       case "stopped": self = .stopped
+      case "trayChanged": self = .trayChanged
+      case "trayNotReady": self = .trayNotReady
+      case "hermesFiles": self = .hermesFiles(notAHermesModel: error.args["refusal"] == "notAHermesModel")
       // Saving, deleting, merging, a branch, or one this build does not
       // know: never a reply said to run.
       default: self = .failed
       }
     case .unsupported:
-      self = error.args["reason"] == "libreChatTemporaryChat" ? .libreChatTemporary : .noModels
+      switch error.args["reason"] {
+      case "libreChatTemporaryChat": self = .libreChatTemporary
+      case "contextNotOffered": self = .contextNotOffered
+      default: self = .noModels
+      }
     case .unauthenticated, .notFound, .sessionExpired: self = .notReady
     default: self = .failed
     }
@@ -548,5 +618,123 @@ public enum ComposerLayout {
     let most = (lineHeight * maxLines + insets).rounded(.up)
     let least = max((lineHeight + insets).rounded(.up), pillHeight - 2 * fieldGap)
     return (min(max(fits, least), most), fits > most)
+  }
+}
+
+/// The composer pill while the app dictates: Cancel where plus was, Done
+/// where the microphone was, a level meter where Send was, and the state in
+/// the capsule over the pill.
+public struct DictationFace: Equatable, Sendable {
+  public enum Leading: Equatable, Sendable {
+    case plus
+    case cancel(enabled: Bool)
+  }
+
+  public enum Trailing: Equatable, Sendable {
+    case microphone
+    case done(enabled: Bool)
+    /// The words are being worked out.
+    case working
+  }
+
+  public enum Primary: Equatable, Sendable {
+    case button
+    case meter
+  }
+
+  public enum Status: Equatable, Sendable {
+    case recording
+    case transcribing
+  }
+
+  public var leading: Leading
+  public var trailing: Trailing
+  public var primary: Primary
+  public var status: Status?
+
+  public init(leading: Leading, trailing: Trailing, primary: Primary, status: Status?) {
+    self.leading = leading
+    self.trailing = trailing
+    self.primary = primary
+    self.status = status
+  }
+
+  public init(_ dictation: ChatPageFacts.Dictation) {
+    switch dictation {
+    case .idle:
+      self.init(leading: .plus, trailing: .microphone, primary: .button, status: nil)
+    case .starting:
+      // Nothing is recorded yet: a permission prompt may still be up.
+      self.init(leading: .cancel(enabled: true), trailing: .done(enabled: false), primary: .meter, status: nil)
+    case .listening:
+      self.init(leading: .cancel(enabled: true), trailing: .done(enabled: true), primary: .meter, status: .recording)
+    case .transcribing:
+      self.init(leading: .cancel(enabled: false), trailing: .working, primary: .meter, status: .transcribing)
+    }
+  }
+
+  /// How long it has recorded, as "0:07".
+  public static func elapsed(_ seconds: TimeInterval) -> String {
+    let whole = max(0, Int(seconds.rounded(.down)))
+    let rest = whole % 60
+    return "\(whole / 60):\(rest < 10 ? "0" : "")\(rest)"
+  }
+}
+
+/// The size of a chip in the composer's tray strip. A photo's is fixed:
+/// its picture says what it is. A file's or a context's name is all that
+/// says what it is, so its chip grows with the text size: two lines of the
+/// name under the symbol, and wider so a line keeps a readable stretch.
+public enum ChipSize {
+  public struct Size: Equatable, Sendable {
+    public var width: Double
+    public var height: Double
+
+    public init(width: Double, height: Double) {
+      self.width = width
+      self.height = height
+    }
+  }
+
+  /// T3 Code's chip side.
+  public static let side = 72.0
+  /// The name's size at the largest text sizes: past it the chip would
+  /// crowd the pill out of the screen.
+  public static let captionCap = 24.0
+  /// Room above and below the symbol, its own height, and the gap to the
+  /// name.
+  static let top = 10.0, symbol = 22.0, gap = 4.0, bottom = 8.0
+  static let lineHeight = 1.2
+  static let lines = 2.0
+  /// A line's width in captions: about ten characters of a name.
+  static let widthPerCaption = 6.5
+
+  /// The name's point size for the system's scaled caption size.
+  public static func caption(_ scaled: Double) -> Double {
+    min(max(scaled, 10), captionCap)
+  }
+
+  public static func size(image: Bool, caption: Double) -> Size {
+    guard !image else { return Size(width: side, height: side) }
+    let height = top + symbol + gap + lines * (caption * lineHeight).rounded(.up) + bottom
+    return Size(
+      width: max(side, (caption * widthPerCaption).rounded(.up)),
+      height: max(side, height.rounded(.up)))
+  }
+
+  /// Remove: a 44-point target, centred this far inside the chip's top
+  /// trailing corner, so its 22-point disc sits on the chip.
+  public static let removeTarget = 44.0
+  public static let removeInset = 11.0
+  /// The room the row keeps above its chips, after its last one and
+  /// between two: as much as Remove's target reaches past a chip, so no
+  /// part of it is cut off or under the next chip.
+  public static let rowTop = 11.0
+  public static let rowTrailing = 11.0
+  public static let spacing = 12.0
+
+  /// The strip's one row: as tall as its tallest chip.
+  public static func rowHeight(images: [Bool], caption: Double) -> Double {
+    images.map { size(image: $0, caption: caption).height }.max() ?? side
   }
 }

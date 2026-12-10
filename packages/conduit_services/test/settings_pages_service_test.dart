@@ -124,7 +124,7 @@ void main() {
       check(
         _ids(told.single),
       ).deepEquals(['quick-pill:web', 'quick-pill:image', 'quick-pills-clear']);
-      check(told.single.sections.single.rows.first.value)
+      check(told.single.sections.first.rows.first.value)
           .equals(const SettingsValue(flag: true));
     }
     check(elsewhere).isEmpty();
@@ -161,7 +161,8 @@ void main() {
         .deepEquals(['quick-pill:web', 'quick-pill:image']);
   });
 
-  test('a page opened again is drawn for the kinds named last', () async {
+  test('a page opened again is drawn for the kinds named last, and so is '
+      'the answer to an act still being made', () async {
     final told = attach('phone');
     final plain = service.open(
       'phone',
@@ -179,13 +180,11 @@ void main() {
 
     await setQuickPills(['web']);
     check(told).single
-        .has((page) => page.sections.single.rows.first.kind, 'kind')
+        .has((page) => page.sections.first.rows.first.kind, 'kind')
         .equals(SettingsRowKind.toggle);
-  });
 
-  test('an act answered after its page was opened again is drawn for the '
-      'kinds named last', () async {
-    service.open('phone', _open('quick-pills'));
+    // Asked while the page draws switches, answered after it was opened
+    // again drawing none.
     final answer = service.act(
       'phone',
       const SettingsPageAct(
@@ -198,7 +197,6 @@ void main() {
       'phone',
       _open('quick-pills', kinds: const <SettingsRowKind>[]),
     );
-
     check((await answer).sections.first.rows.first.kind)
         .equals(SettingsRowKind.info);
   });
@@ -233,7 +231,7 @@ void main() {
 
   test('a page the core does not describe is not found', () {
     attach('phone');
-    check(() => service.open('phone', _open('default-model')))
+    check(() => service.open('phone', _open('no-such-page')))
         .throws<RpcError>()
         .has((e) => e.code, 'code')
         .equals(ConduitErrorCodes.notFound);
@@ -270,7 +268,6 @@ void main() {
     const page = core.SettingsPage(
       id: 'sample',
       title: 'Sample',
-      subtitle: 'A sample page',
       confirmId: 'sample-save',
       confirmLabel: 'Done',
       discardPrompt: core.SettingsDiscardPrompt(
@@ -341,7 +338,6 @@ void main() {
     check(settingsPageDto(page).toJson()).deepEquals({
       'id': 'sample',
       'title': 'Sample',
-      'subtitle': 'A sample page',
       'sections': [
         {
           'rows': [

@@ -20,7 +20,10 @@ class _MockPageApi extends Mock implements NativeChatPageHostApi {}
 typedef _Kind = PlatformNativeChatPageHandOffKind;
 
 void main() {
-  setUpAll(() => registerFallbackValue(_state()));
+  setUpAll(() {
+    registerFallbackValue(_state());
+    registerFallbackValue(PlatformNativeChatPicker.files);
+  });
 
   late _MockPageApi api;
   late NativeChatPage page;
@@ -58,6 +61,19 @@ void main() {
         },
         openAttachments: () => did.add('attach'),
         startDictation: () => did.add('dictate'),
+        stopDictation: () => did.add('stop dictating'),
+        cancelDictation: () => did.add('cancel dictating'),
+        sendStarted: (send) => did.add('send $send started'),
+        sendSettled: (send, accepted) =>
+            did.add('send $send ${accepted ? 'taken' : 'refused'}'),
+        runAttachAction: (id) => did.add('panel $id'),
+        attachActionNeedsStandardPage: (id) => id == 'compareModels',
+        attachFiles: (paths, names, images, token) => did.add(
+          'attach ${names.join(',')}${images ? ' as photos' : ''} for $token',
+        ),
+        removeAttachment: (key) => did.add('remove $key'),
+        attachWebPage: (url, token) async =>
+            url.startsWith('https:') && token == 7 ? null : 'Bad',
         readAloud: (messageIds, version) {
           did.add('read ${messageIds.join(',')} version $version');
           return messageIds.isNotEmpty;
@@ -552,8 +568,8 @@ void main() {
       });
     });
 
-    test('the page\'s plus and microphone step aside, then press the '
-        'composer\'s own once the page has gone', () {
+    test('the page\'s plus steps aside, then presses the composer\'s own '
+        'once the page has gone', () {
       fakeAsync((async) {
         shownOn(page, _state(chatId: 'chat-ebb'));
         async.flushMicrotasks();
@@ -564,15 +580,217 @@ void main() {
         check(did).isEmpty();
         page.gone();
         check(did).deepEquals(['attach']);
+      });
+    });
 
-        did.clear();
-        page.show(_state(chatId: 'chat-ebb'));
-        page.handOff(PlatformNativeChatPageHandOff(kind: _Kind.dictate));
+    test('dictation starts, stops and is cancelled with the page up', () {
+      fakeAsync((async) {
+        shownOn(page, _state(chatId: 'chat-ebb'));
         async.flushMicrotasks();
-        check(
-          because: 'the page is away already: pressed at once',
-          did,
-        ).deepEquals(['dictate']);
+
+        for (final kind in [
+          _Kind.dictate,
+          _Kind.stopDictation,
+          _Kind.cancelDictation,
+        ]) {
+          page.handOff(PlatformNativeChatPageHandOff(kind: kind)).ignore();
+        }
+        async.flushMicrotasks();
+        check(did)
+            .deepEquals(['dictate', 'stop dictating', 'cancel dictating']);
+        verifyNever(() => api.dismiss(any()));
+      });
+    });
+
+    test('the composer\'s dictation and its notices reach the page with the '
+        'chat, and a notice already said is not said again', () {
+      fakeAsync((async) {
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        verify(() => api.show(_state(chatId: 'chat-ebb'))).called(1);
+
+        page.composerDictation(PlatformNativeChatDictation.listening);
+        async.flushMicrotasks();
+        verify(
+          () => api.update(
+            _state(
+              chatId: 'chat-ebb',
+              dictation: PlatformNativeChatDictation.listening,
+            ),
+          ),
+        ).called(1);
+
+        page.composerNotice('Voice input is not available');
+        async.flushMicrotasks();
+        verify(
+          () => api.update(
+            _state(
+              chatId: 'chat-ebb',
+              dictation: PlatformNativeChatDictation.listening,
+              composerNotice: 'Voice input is not available',
+              composerNoticeRevision: 1,
+            ),
+          ),
+        ).called(1);
+
+        // The chat page builds again with the same facts: nothing new.
+        page.show(_state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        verifyNever(() => api.update(any()));
+      });
+    });
+
+    test('the dictation\'s level goes to the page only while it is up, and '
+        'not each repeat', () {
+      fakeAsync((async) {
+        when(() => api.dictationLevel(any())).thenAnswer((_) async {});
+        page.dictationLevel(4);
+        async.flushMicrotasks();
+        verifyNever(() => api.dictationLevel(any()));
+
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        page
+          ..dictationLevel(4)
+          ..dictationLevel(4);
+        async.elapse(const Duration(milliseconds: 100));
+        page.dictationLevel(6);
+        async.elapse(const Duration(milliseconds: 100));
+        verify(() => api.dictationLevel(4)).called(1);
+        verify(() => api.dictationLevel(6)).called(1);
+      });
+    });
+
+    test('a panel action runs in place, and one Flutter\'s page draws '
+        'runs once the page has stepped aside', () {
+      fakeAsync((async) {
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+
+        page
+            .handOff(
+              PlatformNativeChatPageHandOff(
+                kind: _Kind.attachAction,
+                text: 'webSearch',
+              ),
+            )
+            .ignore();
+        async.flushMicrotasks();
+        check(did).deepEquals(['panel webSearch']);
+        verifyNever(() => api.dismiss(any()));
+
+        page
+            .handOff(
+              PlatformNativeChatPageHandOff(
+                kind: _Kind.attachAction,
+                text: 'compareModels',
+              ),
+            )
+            .ignore();
+        async.flushMicrotasks();
+        verify(() => api.dismiss(true)).called(1);
+        check(did).deepEquals(['panel webSearch']);
+        page.gone();
+        check(did).deepEquals(['panel webSearch', 'panel compareModels']);
+      });
+    });
+
+    test('picked files, a removal and a web page reach the composer; a pick '
+        'with a name missing is refused', () async {
+      page.handOffs = handOffs();
+      check(
+        await page.handOff(
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.attachFiles,
+            paths: ['/tmp/a', '/tmp/b'],
+            names: ['shore.png', 'dune.png'],
+            images: true,
+            revision: 7,
+          ),
+        ),
+      ).isTrue();
+      check(
+        await page.handOff(
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.attachFiles,
+            paths: ['/tmp/a'],
+            names: [],
+            revision: 7,
+          ),
+        ),
+      ).isFalse();
+      check(
+        await page.handOff(
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.removeAttachment,
+            text: 'file:/tmp/a',
+          ),
+        ),
+      ).isTrue();
+      check(await page.attachWebPage('https://example.com/tides', 7)).isNull();
+      check(await page.attachWebPage('example', 7)).equals('Bad');
+      check(did).deepEquals([
+        'attach shore.png,dune.png as photos for 7',
+        'remove file:/tmp/a',
+      ]);
+    });
+
+    test('the composer\'s panel and tray reach the page, the same again '
+        'sends nothing, and a picker is asked for only while it is up', () {
+      fakeAsync((async) {
+        when(() => api.presentPicker(any(), any(), any()))
+            .thenAnswer((_) async {});
+        page.presentPicker(PlatformNativeChatPicker.photos, null, 1);
+        verifyNever(() => api.presentPicker(any(), any(), any()));
+
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        final actions = [_action('photo')];
+        final tray = [_trayItem('file:/tmp/shore.png')];
+        page.composerAttach(actions, tray);
+        async.flushMicrotasks();
+        verify(
+          () => api.update(
+            _state(chatId: 'chat-ebb', attachActions: actions, tray: tray),
+          ),
+        ).called(1);
+        page.composerAttach(
+          [_action('photo')],
+          [_trayItem('file:/tmp/shore.png')],
+        );
+        async.flushMicrotasks();
+        verifyNever(() => api.update(any()));
+
+        page.presentPicker(PlatformNativeChatPicker.files, ['txt'], 2);
+        verify(
+          () => api.presentPicker(PlatformNativeChatPicker.files, ['txt'], 2),
+        ).called(1);
+      });
+    });
+
+    test('the panel is unknown until the composer lists it, and its last '
+        'list stays when the page shows again for another chat', () {
+      fakeAsync((async) {
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        verify(() => api.show(_state(chatId: 'chat-ebb'))).called(1);
+
+        final actions = [_action('photo')];
+        page.composerAttach(actions, const []);
+        async.flushMicrotasks();
+        page
+          ..gone()
+          ..show(_state(chatId: 'chat-flow'));
+        async.flushMicrotasks();
+        verify(
+          () => api.show(_state(chatId: 'chat-flow', attachActions: actions)),
+        ).called(1);
+
+        // The composer cannot tell yet (a chat loading): the list stays.
+        clearInteractions(api);
+        page.composerAttach(null, const []);
+        async.flushMicrotasks();
+        verifyNever(() => api.update(any()));
       });
     });
 
@@ -837,6 +1055,11 @@ PlatformNativeChatPageState _state({
   String? readAloudMessageId,
   PlatformNativeChatReadAloud readAloud = PlatformNativeChatReadAloud.idle,
   List<String>? inlineActions,
+  PlatformNativeChatDictation dictation = PlatformNativeChatDictation.idle,
+  String? composerNotice,
+  int composerNoticeRevision = 0,
+  List<PlatformKeyboardAttachmentActionConfig>? attachActions,
+  List<PlatformNativeChatTrayItem> tray = const [],
 }) => PlatformNativeChatPageState(
   chatId: chatId,
   title: title,
@@ -874,4 +1097,30 @@ PlatformNativeChatPageState _state({
   readAloudMessageId: readAloudMessageId,
   readAloud: readAloud,
   readAloudUsable: true,
+  dictation: dictation,
+  composerNotice: composerNotice,
+  composerNoticeRevision: composerNoticeRevision,
+  attachActions: attachActions,
+  tray: tray,
+);
+
+PlatformKeyboardAttachmentActionConfig _action(String id) =>
+    PlatformKeyboardAttachmentActionConfig(
+      id: id,
+      label: id,
+      sfSymbol: 'photo',
+      section: 'attachments',
+      kind: PlatformKeyboardAttachmentActionKind.command,
+      enabled: true,
+      selected: false,
+      dismissesKeyboard: true,
+    );
+
+PlatformNativeChatTrayItem _trayItem(String key) => PlatformNativeChatTrayItem(
+  key: key,
+  name: 'shore.png',
+  image: true,
+  context: false,
+  status: PlatformNativeChatTrayStatus.uploading,
+  progress: 40,
 );

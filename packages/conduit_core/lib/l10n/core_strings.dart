@@ -293,6 +293,81 @@ abstract base class CoreStrings {
   ///
   /// Action to clear input or selection.
   String get clear;
+
+  /// Use the default model configured on the server
+  ///
+  /// Explains what the server-provided model setting does.
+  String get autoSelectDescription;
+
+  /// Failed to load models
+  ///
+  /// Error message shown when model list cannot be retrieved.
+  String get failedToLoadModels;
+
+  /// Enter an OpenRouter image model ID. Leave blank to use OpenRouter's default.
+  ///
+  /// Instructions for entering an OpenRouter image model identifier.
+  String get defaultImageGenerationModelDescription;
+
+  /// Discard changes?
+  ///
+  /// Title of the confirmation dialog shown when leaving an editor with unsaved changes.
+  String get workspaceEditorDiscardTitle;
+
+  /// Your unsaved changes will be lost.
+  ///
+  /// Body text of the discard-changes confirmation dialog.
+  String get workspaceEditorDiscardMessage;
+
+  /// Discard
+  ///
+  /// Confirm button label on the discard-changes dialog.
+  String get workspaceEditorDiscardConfirm;
+
+  /// Keep Editing
+  ///
+  /// Cancel button label on the discard-changes dialog.
+  String get workspaceEditorKeepEditing;
+
+  /// Unable to load models.
+  ///
+  /// Error shown when server models cannot be loaded.
+  String get unableToLoadModels;
+
+  /// No accessible models found.
+  ///
+  /// Empty state for model system prompt settings.
+  String get noAccessibleModelsFound;
+
+  /// {count} accessible models
+  ///
+  /// Subtitle showing how many accessible models are listed.
+  String accessibleModelsCount(int count);
+
+  /// {modelName} System Prompt
+  ///
+  /// Title for a model system prompt editor.
+  String modelSystemPromptTitle(Object modelName);
+
+  /// Saved to Open WebUI model params.system.
+  ///
+  /// Description for editable model system prompts.
+  String get modelSystemPromptEditorDescription;
+
+  /// This model has no editable server record.
+  ///
+  /// Snackbar shown when a model cannot be edited on the server.
+  String get modelNoEditableServerRecord;
+
+  /// You do not have write access to this model.
+  ///
+  /// Description shown for read-only model prompt editors.
+  String get modelNoWriteAccessDescription;
+
+  /// Enter system prompt
+  ///
+  /// Hint text for system prompt text fields.
+  String get enterSystemPrompt;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -456,6 +531,51 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get clear => 'Clear';
+
+  @override
+  String get autoSelectDescription => 'Use the default model configured on the server';
+
+  @override
+  String get failedToLoadModels => 'Failed to load models';
+
+  @override
+  String get defaultImageGenerationModelDescription => 'Enter an OpenRouter image model ID. Leave blank to use OpenRouter\'s default.';
+
+  @override
+  String get workspaceEditorDiscardTitle => 'Discard changes?';
+
+  @override
+  String get workspaceEditorDiscardMessage => 'Your unsaved changes will be lost.';
+
+  @override
+  String get workspaceEditorDiscardConfirm => 'Discard';
+
+  @override
+  String get workspaceEditorKeepEditing => 'Keep Editing';
+
+  @override
+  String get unableToLoadModels => 'Unable to load models.';
+
+  @override
+  String get noAccessibleModelsFound => 'No accessible models found.';
+
+  @override
+  String accessibleModelsCount(int count) => '$count accessible models';
+
+  @override
+  String modelSystemPromptTitle(Object modelName) => '$modelName System Prompt';
+
+  @override
+  String get modelSystemPromptEditorDescription => 'Saved to Open WebUI model params.system.';
+
+  @override
+  String get modelNoEditableServerRecord => 'This model has no editable server record.';
+
+  @override
+  String get modelNoWriteAccessDescription => 'You do not have write access to this model.';
+
+  @override
+  String get enterSystemPrompt => 'Enter system prompt';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -619,6 +739,51 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get clear => 'Vymazat';
+
+  @override
+  String get autoSelectDescription => 'Použít výchozí model nastavený na serveru';
+
+  @override
+  String get failedToLoadModels => 'Modely se nepodařilo načíst';
+
+  @override
+  String get defaultImageGenerationModelDescription => 'Zadejte ID obrázkového modelu OpenRouter. Ponechte prázdné pro použití výchozího modelu OpenRouter.';
+
+  @override
+  String get workspaceEditorDiscardTitle => 'Zahodit změny?';
+
+  @override
+  String get workspaceEditorDiscardMessage => 'Neuložené změny budou ztraceny.';
+
+  @override
+  String get workspaceEditorDiscardConfirm => 'Zahodit';
+
+  @override
+  String get workspaceEditorKeepEditing => 'Pokračovat v úpravách';
+
+  @override
+  String get unableToLoadModels => 'Modely nelze načíst.';
+
+  @override
+  String get noAccessibleModelsFound => 'Nebyly nalezeny žádné dostupné modely.';
+
+  @override
+  String accessibleModelsCount(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '1 dostupný model', few: '$count dostupné modely', other: '$count dostupných modelů');
+
+  @override
+  String modelSystemPromptTitle(Object modelName) => 'Systémový prompt modelu $modelName';
+
+  @override
+  String get modelSystemPromptEditorDescription => 'Uloženo do Open WebUI model params.system.';
+
+  @override
+  String get modelNoEditableServerRecord => 'Tento model nemá upravitelný záznam na serveru.';
+
+  @override
+  String get modelNoWriteAccessDescription => 'K tomuto modelu nemáte oprávnění k zápisu.';
+
+  @override
+  String get enterSystemPrompt => 'Zadejte systémový prompt';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -782,6 +947,51 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get clear => 'Leeren';
+
+  @override
+  String get autoSelectDescription => 'Das auf dem Server konfigurierte Standardmodell verwenden';
+
+  @override
+  String get failedToLoadModels => 'Modelle konnten nicht geladen werden';
+
+  @override
+  String get defaultImageGenerationModelDescription => 'Gib die ID eines OpenRouter-Bildmodells ein. Leer lassen, um den OpenRouter-Standard zu verwenden.';
+
+  @override
+  String get workspaceEditorDiscardTitle => 'Änderungen verwerfen?';
+
+  @override
+  String get workspaceEditorDiscardMessage => 'Deine nicht gespeicherten Änderungen gehen verloren.';
+
+  @override
+  String get workspaceEditorDiscardConfirm => 'Verwerfen';
+
+  @override
+  String get workspaceEditorKeepEditing => 'Weiter bearbeiten';
+
+  @override
+  String get unableToLoadModels => 'Modelle konnten nicht geladen werden.';
+
+  @override
+  String get noAccessibleModelsFound => 'Keine zugänglichen Modelle gefunden.';
+
+  @override
+  String accessibleModelsCount(int count) => '$count zugängliche Modelle';
+
+  @override
+  String modelSystemPromptTitle(Object modelName) => '$modelName System-Prompt';
+
+  @override
+  String get modelSystemPromptEditorDescription => 'Wird in Open WebUI unter params.system des Modells gespeichert.';
+
+  @override
+  String get modelNoEditableServerRecord => 'Dieses Modell hat keinen bearbeitbaren Servereintrag.';
+
+  @override
+  String get modelNoWriteAccessDescription => 'Du hast keinen Schreibzugriff auf dieses Modell.';
+
+  @override
+  String get enterSystemPrompt => 'System-Prompt eingeben';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -945,6 +1155,51 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get clear => 'Limpiar';
+
+  @override
+  String get autoSelectDescription => 'Usar el modelo predeterminado configurado en el servidor';
+
+  @override
+  String get failedToLoadModels => 'No se pudieron cargar los modelos';
+
+  @override
+  String get defaultImageGenerationModelDescription => 'Introduce el ID de un modelo de imágenes de OpenRouter. Déjalo en blanco para usar el predeterminado de OpenRouter.';
+
+  @override
+  String get workspaceEditorDiscardTitle => '¿Descartar los cambios?';
+
+  @override
+  String get workspaceEditorDiscardMessage => 'Se perderán los cambios que no hayas guardado.';
+
+  @override
+  String get workspaceEditorDiscardConfirm => 'Descartar';
+
+  @override
+  String get workspaceEditorKeepEditing => 'Seguir editando';
+
+  @override
+  String get unableToLoadModels => 'No se pudieron cargar los modelos.';
+
+  @override
+  String get noAccessibleModelsFound => 'No se encontraron modelos accesibles.';
+
+  @override
+  String accessibleModelsCount(int count) => '$count modelos accesibles';
+
+  @override
+  String modelSystemPromptTitle(Object modelName) => 'Prompt del sistema de $modelName';
+
+  @override
+  String get modelSystemPromptEditorDescription => 'Se guarda en params.system del modelo de Open WebUI.';
+
+  @override
+  String get modelNoEditableServerRecord => 'Este modelo no tiene un registro de servidor editable.';
+
+  @override
+  String get modelNoWriteAccessDescription => 'No tienes acceso de escritura a este modelo.';
+
+  @override
+  String get enterSystemPrompt => 'Introduce el prompt del sistema';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -1108,6 +1363,51 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get clear => 'Effacer';
+
+  @override
+  String get autoSelectDescription => 'Utiliser le modèle par défaut configuré sur le serveur';
+
+  @override
+  String get failedToLoadModels => 'Échec du chargement des modèles';
+
+  @override
+  String get defaultImageGenerationModelDescription => 'Saisissez l’ID d’un modèle d’images OpenRouter. Laissez vide pour utiliser le modèle par défaut d’OpenRouter.';
+
+  @override
+  String get workspaceEditorDiscardTitle => 'Abandonner les modifications ?';
+
+  @override
+  String get workspaceEditorDiscardMessage => 'Vos modifications non enregistrées seront perdues.';
+
+  @override
+  String get workspaceEditorDiscardConfirm => 'Abandonner';
+
+  @override
+  String get workspaceEditorKeepEditing => 'Continuer à modifier';
+
+  @override
+  String get unableToLoadModels => 'Impossible de charger les modèles.';
+
+  @override
+  String get noAccessibleModelsFound => 'Aucun modèle accessible trouvé.';
+
+  @override
+  String accessibleModelsCount(int count) => '$count modèles accessibles';
+
+  @override
+  String modelSystemPromptTitle(Object modelName) => 'Prompt système de $modelName';
+
+  @override
+  String get modelSystemPromptEditorDescription => 'Enregistré dans params.system du modèle Open WebUI.';
+
+  @override
+  String get modelNoEditableServerRecord => 'Ce modèle n’a aucun enregistrement serveur modifiable.';
+
+  @override
+  String get modelNoWriteAccessDescription => 'Vous n’avez pas d’accès en écriture à ce modèle.';
+
+  @override
+  String get enterSystemPrompt => 'Saisir le prompt système';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -1271,6 +1571,51 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get clear => 'Pulisci';
+
+  @override
+  String get autoSelectDescription => 'Usa il modello predefinito configurato sul server';
+
+  @override
+  String get failedToLoadModels => 'Impossibile caricare i modelli';
+
+  @override
+  String get defaultImageGenerationModelDescription => 'Inserisci l’ID di un modello di immagini OpenRouter. Lascia vuoto per usare il modello predefinito di OpenRouter.';
+
+  @override
+  String get workspaceEditorDiscardTitle => 'Annullare le modifiche?';
+
+  @override
+  String get workspaceEditorDiscardMessage => 'Le modifiche non salvate andranno perse.';
+
+  @override
+  String get workspaceEditorDiscardConfirm => 'Scarta modifiche';
+
+  @override
+  String get workspaceEditorKeepEditing => 'Continua a modificare';
+
+  @override
+  String get unableToLoadModels => 'Impossibile caricare i modelli.';
+
+  @override
+  String get noAccessibleModelsFound => 'Nessun modello accessibile trovato.';
+
+  @override
+  String accessibleModelsCount(int count) => '$count modelli accessibili';
+
+  @override
+  String modelSystemPromptTitle(Object modelName) => 'Prompt di sistema di $modelName';
+
+  @override
+  String get modelSystemPromptEditorDescription => 'Salvato in Open WebUI in params.system del modello.';
+
+  @override
+  String get modelNoEditableServerRecord => 'Questo modello non ha un record server modificabile.';
+
+  @override
+  String get modelNoWriteAccessDescription => 'Non hai accesso in scrittura a questo modello.';
+
+  @override
+  String get enterSystemPrompt => 'Inserisci prompt di sistema';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -1434,6 +1779,51 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get clear => 'クリア';
+
+  @override
+  String get autoSelectDescription => 'サーバーで設定された既定のモデルを使用';
+
+  @override
+  String get failedToLoadModels => 'モデルの読み込みに失敗しました';
+
+  @override
+  String get defaultImageGenerationModelDescription => 'OpenRouter の画像モデル ID を入力します。空欄の場合は OpenRouter のデフォルトを使用します。';
+
+  @override
+  String get workspaceEditorDiscardTitle => '変更を破棄しますか？';
+
+  @override
+  String get workspaceEditorDiscardMessage => '保存していない変更は失われます。';
+
+  @override
+  String get workspaceEditorDiscardConfirm => '破棄';
+
+  @override
+  String get workspaceEditorKeepEditing => '編集を続ける';
+
+  @override
+  String get unableToLoadModels => 'モデルを読み込めません。';
+
+  @override
+  String get noAccessibleModelsFound => 'アクセス可能なモデルが見つかりません。';
+
+  @override
+  String accessibleModelsCount(int count) => 'アクセス可能なモデル: $count 件';
+
+  @override
+  String modelSystemPromptTitle(Object modelName) => '$modelName のシステムプロンプト';
+
+  @override
+  String get modelSystemPromptEditorDescription => 'Open WebUI モデルの params.system に保存されます。';
+
+  @override
+  String get modelNoEditableServerRecord => 'このモデルには編集可能なサーバーレコードがありません。';
+
+  @override
+  String get modelNoWriteAccessDescription => 'このモデルへの書き込み権限がありません。';
+
+  @override
+  String get enterSystemPrompt => 'システムプロンプトを入力';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -1597,6 +1987,51 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get clear => '지우기';
+
+  @override
+  String get autoSelectDescription => '서버에 구성된 기본 모델 사용';
+
+  @override
+  String get failedToLoadModels => '모델을 불러오지 못했습니다';
+
+  @override
+  String get defaultImageGenerationModelDescription => 'OpenRouter 이미지 모델 ID를 입력하세요. 비워 두면 OpenRouter 기본값을 사용합니다.';
+
+  @override
+  String get workspaceEditorDiscardTitle => '변경 사항을 버리시겠습니까?';
+
+  @override
+  String get workspaceEditorDiscardMessage => '저장하지 않은 변경 사항이 사라집니다.';
+
+  @override
+  String get workspaceEditorDiscardConfirm => '버리기';
+
+  @override
+  String get workspaceEditorKeepEditing => '계속 편집';
+
+  @override
+  String get unableToLoadModels => '모델을 불러올 수 없습니다.';
+
+  @override
+  String get noAccessibleModelsFound => '접근 가능한 모델을 찾을 수 없습니다.';
+
+  @override
+  String accessibleModelsCount(int count) => '접근 가능한 모델 $count개';
+
+  @override
+  String modelSystemPromptTitle(Object modelName) => '$modelName 시스템 프롬프트';
+
+  @override
+  String get modelSystemPromptEditorDescription => 'Open WebUI 모델 params.system에 저장됩니다.';
+
+  @override
+  String get modelNoEditableServerRecord => '이 모델에는 편집 가능한 서버 기록이 없습니다.';
+
+  @override
+  String get modelNoWriteAccessDescription => '이 모델에 대한 쓰기 권한이 없습니다.';
+
+  @override
+  String get enterSystemPrompt => '시스템 프롬프트 입력';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -1760,6 +2195,51 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get clear => 'Wissen';
+
+  @override
+  String get autoSelectDescription => 'Gebruik het standaardmodel dat op de server is geconfigureerd';
+
+  @override
+  String get failedToLoadModels => 'Kan modellen niet laden';
+
+  @override
+  String get defaultImageGenerationModelDescription => 'Voer de ID van een OpenRouter-afbeeldingsmodel in. Laat leeg om de standaard van OpenRouter te gebruiken.';
+
+  @override
+  String get workspaceEditorDiscardTitle => 'Wijzigingen weggooien?';
+
+  @override
+  String get workspaceEditorDiscardMessage => 'Je niet-opgeslagen wijzigingen gaan verloren.';
+
+  @override
+  String get workspaceEditorDiscardConfirm => 'Weggooien';
+
+  @override
+  String get workspaceEditorKeepEditing => 'Verder bewerken';
+
+  @override
+  String get unableToLoadModels => 'Kan modellen niet laden.';
+
+  @override
+  String get noAccessibleModelsFound => 'Geen toegankelijke modellen gevonden.';
+
+  @override
+  String accessibleModelsCount(int count) => '$count toegankelijke modellen';
+
+  @override
+  String modelSystemPromptTitle(Object modelName) => 'Systeemprompt voor $modelName';
+
+  @override
+  String get modelSystemPromptEditorDescription => 'Opgeslagen in Open WebUI-model params.system.';
+
+  @override
+  String get modelNoEditableServerRecord => 'Dit model heeft geen bewerkbare serverrecord.';
+
+  @override
+  String get modelNoWriteAccessDescription => 'Je hebt geen schrijftoegang tot dit model.';
+
+  @override
+  String get enterSystemPrompt => 'Voer systeemprompt in';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -1923,6 +2403,51 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get clear => 'Wyczyść';
+
+  @override
+  String get autoSelectDescription => 'Użyj domyślnego modelu skonfigurowanego na serwerze';
+
+  @override
+  String get failedToLoadModels => 'Nie udało się wczytać modeli';
+
+  @override
+  String get defaultImageGenerationModelDescription => 'Wpisz identyfikator modelu obrazów OpenRouter. Pozostaw puste, aby użyć domyślnego modelu OpenRouter.';
+
+  @override
+  String get workspaceEditorDiscardTitle => 'Odrzucić zmiany?';
+
+  @override
+  String get workspaceEditorDiscardMessage => 'Niezapisane zmiany zostaną utracone.';
+
+  @override
+  String get workspaceEditorDiscardConfirm => 'Odrzuć';
+
+  @override
+  String get workspaceEditorKeepEditing => 'Kontynuuj edycję';
+
+  @override
+  String get unableToLoadModels => 'Nie można wczytać modeli.';
+
+  @override
+  String get noAccessibleModelsFound => 'Nie znaleziono dostępnych modeli.';
+
+  @override
+  String accessibleModelsCount(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '1 dostępny model', few: '$count dostępne modele', many: '$count dostępnych modeli', other: '$count dostępnego modelu');
+
+  @override
+  String modelSystemPromptTitle(Object modelName) => 'Prompt systemowy modelu $modelName';
+
+  @override
+  String get modelSystemPromptEditorDescription => 'Zapisywane w parametrze params.system modelu Open WebUI.';
+
+  @override
+  String get modelNoEditableServerRecord => 'Ten model nie ma edytowalnego rekordu na serwerze.';
+
+  @override
+  String get modelNoWriteAccessDescription => 'Nie masz uprawnień do zapisu dla tego modelu.';
+
+  @override
+  String get enterSystemPrompt => 'Wpisz prompt systemowy';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -2086,6 +2611,51 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get clear => 'Очистить';
+
+  @override
+  String get autoSelectDescription => 'Использовать модель по умолчанию, настроенную на сервере';
+
+  @override
+  String get failedToLoadModels => 'Не удалось загрузить модели';
+
+  @override
+  String get defaultImageGenerationModelDescription => 'Введите ID модели изображений OpenRouter. Оставьте поле пустым, чтобы использовать модель OpenRouter по умолчанию.';
+
+  @override
+  String get workspaceEditorDiscardTitle => 'Сбросить изменения?';
+
+  @override
+  String get workspaceEditorDiscardMessage => 'Все несохраненные изменения будут потеряны.';
+
+  @override
+  String get workspaceEditorDiscardConfirm => 'Сбросить';
+
+  @override
+  String get workspaceEditorKeepEditing => 'Продолжить редактирование';
+
+  @override
+  String get unableToLoadModels => 'Не удалось загрузить модели.';
+
+  @override
+  String get noAccessibleModelsFound => 'Доступные модели не найдены.';
+
+  @override
+  String accessibleModelsCount(int count) => 'Доступные модели: $count';
+
+  @override
+  String modelSystemPromptTitle(Object modelName) => 'Системный промпт $modelName';
+
+  @override
+  String get modelSystemPromptEditorDescription => 'Сохраняется в Open WebUI в params.system модели.';
+
+  @override
+  String get modelNoEditableServerRecord => 'У этой модели нет редактируемой записи на сервере.';
+
+  @override
+  String get modelNoWriteAccessDescription => 'У вас нет доступа на запись к этой модели.';
+
+  @override
+  String get enterSystemPrompt => 'Введите системный промпт';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -2249,6 +2819,51 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get clear => 'Vymazať';
+
+  @override
+  String get autoSelectDescription => 'Použiť predvolený model nastavený na serveri';
+
+  @override
+  String get failedToLoadModels => 'Modely sa nepodarilo načítať';
+
+  @override
+  String get defaultImageGenerationModelDescription => 'Zadajte ID obrázkového modelu OpenRouter. Ak chcete použiť predvolený model OpenRouter, nechajte pole prázdne.';
+
+  @override
+  String get workspaceEditorDiscardTitle => 'Zahodiť zmeny?';
+
+  @override
+  String get workspaceEditorDiscardMessage => 'Neuložené zmeny sa stratia.';
+
+  @override
+  String get workspaceEditorDiscardConfirm => 'Zahodiť';
+
+  @override
+  String get workspaceEditorKeepEditing => 'Pokračovať v úpravách';
+
+  @override
+  String get unableToLoadModels => 'Modely sa nedajú načítať.';
+
+  @override
+  String get noAccessibleModelsFound => 'Nenašli sa žiadne dostupné modely.';
+
+  @override
+  String accessibleModelsCount(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '1 dostupný model', few: '$count dostupné modely', other: '$count dostupných modelov');
+
+  @override
+  String modelSystemPromptTitle(Object modelName) => 'Systémový prompt modelu $modelName';
+
+  @override
+  String get modelSystemPromptEditorDescription => 'Uložené do Open WebUI model params.system.';
+
+  @override
+  String get modelNoEditableServerRecord => 'Tento model nemá upraviteľný záznam na serveri.';
+
+  @override
+  String get modelNoWriteAccessDescription => 'K tomuto modelu nemáte oprávnenie na zápis.';
+
+  @override
+  String get enterSystemPrompt => 'Zadajte systémový prompt';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -2412,6 +3027,51 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get clear => '清除';
+
+  @override
+  String get autoSelectDescription => '使用服务器上配置的默认模型';
+
+  @override
+  String get failedToLoadModels => '无法加载模型';
+
+  @override
+  String get defaultImageGenerationModelDescription => '输入 OpenRouter 图像模型 ID。留空则使用 OpenRouter 默认模型。';
+
+  @override
+  String get workspaceEditorDiscardTitle => '放弃更改？';
+
+  @override
+  String get workspaceEditorDiscardMessage => '未保存的更改将会丢失。';
+
+  @override
+  String get workspaceEditorDiscardConfirm => '放弃';
+
+  @override
+  String get workspaceEditorKeepEditing => '继续编辑';
+
+  @override
+  String get unableToLoadModels => '无法加载模型。';
+
+  @override
+  String get noAccessibleModelsFound => '未找到可访问的模型。';
+
+  @override
+  String accessibleModelsCount(int count) => '$count 个可访问模型';
+
+  @override
+  String modelSystemPromptTitle(Object modelName) => '$modelName 系统提示词';
+
+  @override
+  String get modelSystemPromptEditorDescription => '保存到 Open WebUI 模型 params.system。';
+
+  @override
+  String get modelNoEditableServerRecord => '此模型没有可编辑的服务器记录。';
+
+  @override
+  String get modelNoWriteAccessDescription => '你没有此模型的写入权限。';
+
+  @override
+  String get enterSystemPrompt => '输入系统提示词';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -2575,4 +3235,49 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get clear => '清除';
+
+  @override
+  String get autoSelectDescription => '使用伺服器上配置的預設模型';
+
+  @override
+  String get failedToLoadModels => '無法加載模型';
+
+  @override
+  String get defaultImageGenerationModelDescription => '輸入 OpenRouter 圖像模型 ID。留空則使用 OpenRouter 預設模型。';
+
+  @override
+  String get workspaceEditorDiscardTitle => '要捨棄變更嗎？';
+
+  @override
+  String get workspaceEditorDiscardMessage => '未儲存的變更將會遺失。';
+
+  @override
+  String get workspaceEditorDiscardConfirm => '捨棄';
+
+  @override
+  String get workspaceEditorKeepEditing => '繼續編輯';
+
+  @override
+  String get unableToLoadModels => '無法載入模型。';
+
+  @override
+  String get noAccessibleModelsFound => '找不到可存取的模型。';
+
+  @override
+  String accessibleModelsCount(int count) => '$count 個可存取模型';
+
+  @override
+  String modelSystemPromptTitle(Object modelName) => '$modelName 系統提示詞';
+
+  @override
+  String get modelSystemPromptEditorDescription => '儲存到 Open WebUI 模型 params.system。';
+
+  @override
+  String get modelNoEditableServerRecord => '此模型沒有可編輯的伺服器記錄。';
+
+  @override
+  String get modelNoWriteAccessDescription => '你沒有此模型的寫入權限。';
+
+  @override
+  String get enterSystemPrompt => '輸入系統提示詞';
 }

@@ -29,10 +29,15 @@ void main() {
   late ScriptedOpenAi other;
   late TurnsService turns;
   final events = EventBus();
+
+  /// Answers whose turn said it ended, and the waits for others.
+  final finished = <String>{};
+  final waiting = <String, Completer<void>>{};
   late DirectFilesService files;
   late Directory held;
   late String model;
   late String otherModel;
+  late Model shown;
 
   setUpAll(() async {
     temporary = Directory.systemTemp.createTempSync('direct-files-test');
@@ -70,6 +75,13 @@ void main() {
       root: held,
     );
     turns = TurnsService(runtime.container, events, directFiles: files);
+    shown = await turns.modelForTurn(model);
+    events.tap((event, _, payload) {
+      if (event != ConduitEvents.turnFinished) return;
+      final id = payload['messageId'] as String;
+      finished.add(id);
+      waiting.remove(id)?.complete();
+    });
   });
 
   tearDownAll(() async {
@@ -107,6 +119,23 @@ void main() {
     sequence: sequence,
   );
 
+  /// Completes once the turn writing [messageId] says it ended.
+  Future<void> answered(String messageId) {
+    if (finished.contains(messageId)) return Future<void>.value();
+    return waiting.putIfAbsent(messageId, Completer<void>.new).future;
+  }
+
+  /// A chat with one answered turn, to send in again.
+  Future<String> answeredChat(String text) async {
+    final started = await turns.send(SendTurn(model: model, text: text));
+    await answered(started.assistantMessageId);
+    return started.chatId;
+  }
+
+  /// A PNG's signature followed by [size] bytes in all.
+  Uint8List picture(int size) => Uint8List(size)
+    ..setAll(0, const <int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+
   /// Refused with [code], and [reason] when given.
   Future<void> refused(Future<Object?> call, String code, {String? reason}) =>
       check(call).throws<RpcError>((error) {
@@ -133,7 +162,7 @@ void main() {
     check(jsonEncode(request)).contains(marker);
     // Gone once the message has it.
     await refused(
-      files.forTurn(<String>[note.id], modelId: model, chatId: null),
+      files.forTurn(<String>[note.id], model: shown, chatId: null),
       ConduitErrorCodes.notFound,
     );
   });
@@ -156,7 +185,7 @@ void main() {
     );
     // Nor for its own model in a chat it was not attached in.
     await refused(
-      files.forTurn(<String>[note.id], modelId: model, chatId: 'chat-other'),
+      files.forTurn(<String>[note.id], model: shown, chatId: 'chat-other'),
       ConduitErrorCodes.conflict,
       reason: 'heldForAnother',
     );
@@ -164,7 +193,7 @@ void main() {
     check(provider.requests.length).equals(heardHere);
     final turn = await files.forTurn(
       <String>[note.id],
-      modelId: model,
+      model: shown,
       chatId: null,
     );
     check(turn.states).length.equals(1);
@@ -246,7 +275,7 @@ void main() {
     check(
       (await files.forTurn(
         <String>[note.id],
-        modelId: model,
+        model: shown,
         chatId: null,
       )).states,
     ).length.equals(1);
@@ -260,7 +289,7 @@ void main() {
     );
     check(result.ok).isTrue();
     await refused(
-      files.forTurn(<String>[note.id], modelId: model, chatId: null),
+      files.forTurn(<String>[note.id], model: shown, chatId: null),
       ConduitErrorCodes.notFound,
     );
   });
@@ -269,7 +298,7 @@ void main() {
     final first = await hold('a.txt', 'first', key: 'k', sequence: 1);
     final second = await hold('a.txt', 'second', key: 'k', sequence: 2);
     await refused(
-      files.forTurn(<String>[first.id], modelId: model, chatId: null),
+      files.forTurn(<String>[first.id], model: shown, chatId: null),
       ConduitErrorCodes.notFound,
     );
     await refused(
@@ -278,7 +307,7 @@ void main() {
     );
     final turn = await files.forTurn(
       <String>[second.id],
-      modelId: model,
+      model: shown,
       chatId: null,
     );
     check(await turn.states.single.file.readAsString()).equals('second');
@@ -333,7 +362,7 @@ void main() {
     addTearDown(() => Process.runSync('chmod', <String>['755', folder]));
     await turns.releaseHeld(HeldFileIds(ids: <String>[note.id]));
     await refused(
-      files.forTurn(<String>[note.id], modelId: model, chatId: null),
+      files.forTurn(<String>[note.id], model: shown, chatId: null),
       ConduitErrorCodes.notFound,
     );
     check(onDisk()).length.equals(1);
@@ -376,28 +405,101 @@ void main() {
     check(onDisk()).isEmpty();
   });
 
-  test('a chat deleted with a file held lets it go', () async {
-    // The answer has ended once its turn says so.
-    final finished = <String>{};
-    String? chatId;
-    final ended = Completer<void>();
-    void endedYet() {
-      if (finished.contains(chatId) && !ended.isCompleted) ended.complete();
-    }
-
-    addTearDown(
-      events.tap((event, _, payload) {
-        if (event != ConduitEvents.turnFinished) return;
-        finished.add(payload['chatId'] as String);
-        endedYet();
-      }),
+  test('two sends begun together in one chat: a file held for one model '
+      'never reaches the other\'s endpoint', () async {
+    final chatId = await answeredChat('Start a race chat');
+    final chat = (await files.chatOf(chatId)).chat;
+    // Each send's picture is read while the other goes on: the first one's
+    // the sooner.
+    final first = picture(1024 * 1024)..setAll(8, utf8.encode('ZQX-RACE-A'));
+    final mine = await files.hold(
+      name: 'heron.png',
+      bytes: first,
+      model: shown,
+      chatId: chatId,
+      chat: chat,
+      contentType: 'image/png',
     );
+    final theirs = await files.hold(
+      name: 'egret.png',
+      bytes: picture(8 * 1024 * 1024),
+      model: await turns.modelForTurn(otherModel),
+      chatId: chatId,
+      chat: chat,
+      contentType: 'image/png',
+    );
+    final heardThere = other.requests.length;
+    final results = await Future.wait(<Future<Object?>>[
+      for (final send in <SendTurn>[
+        SendTurn(
+          chatId: chatId,
+          model: model,
+          text: 'Look at the heron',
+          fileIds: <String>[mine.id],
+        ),
+        SendTurn(
+          chatId: chatId,
+          model: otherModel,
+          text: 'Look at the egret',
+          fileIds: <String>[theirs.id],
+        ),
+      ])
+        turns.send(send).then<Object?>((r) => r, onError: (Object e) => e),
+    ]);
+    final accepted = results.whereType<SendTurnAccepted>().toList();
+    check(accepted).isNotEmpty();
+    for (final turn in accepted) {
+      await answered(turn.assistantMessageId);
+    }
+    check(jsonEncode(other.requests.skip(heardThere).toList()))
+        .not((it) => it.contains(base64Encode(first)));
+    await files.release(<String>[mine.id, theirs.id]);
+  });
+
+  test('a turn\'s held files are judged against the model\'s limits, each '
+      'counted once, before any is read', () async {
+    final notes = <UploadedFile>[
+      for (final name in ['a.txt', 'b.txt', 'c.txt', 'd.txt', 'e.txt'])
+        await hold(name, 'Notes in $name'),
+    ];
+    final target = await turns.modelForTurn(model);
+    final once = await files.forTurn(
+      <String>[notes[0].id, notes[0].id, notes[1].id],
+      model: target,
+      chatId: null,
+    );
+    check(once.states).length.equals(2);
+    await refused(
+      files.forTurn(
+        <String>[for (final note in notes) note.id],
+        model: target,
+        chatId: null,
+      ),
+      ConduitErrorCodes.invalidParams,
+      reason: 'tooManyDocuments',
+    );
+    await files.release(<String>[for (final note in notes) note.id]);
+  });
+
+  test('a held picture let go while its turn reads it is not sent', () async {
+    final pic = await files.hold(
+      name: 'heron.png',
+      bytes: picture(4 * 1024 * 1024),
+      model: shown,
+      chatId: null,
+      chat: null,
+      contentType: 'image/png',
+    );
+    final reading = files.forTurn(<String>[pic.id], model: shown, chatId: null);
+    await files.release(<String>[pic.id]);
+    await refused(reading, ConduitErrorCodes.notFound);
+  });
+
+  test('a chat deleted with a file held lets it go', () async {
     final started = await turns.send(
       SendTurn(model: model, text: 'Start a heron chat'),
     );
-    chatId = started.chatId;
-    endedYet();
-    await ended.future;
+    await answered(started.assistantMessageId);
     final note = await files.hold(
       name: 'heron-notes.txt',
       bytes: bytes('Herons at dawn.'),
@@ -409,7 +511,7 @@ void main() {
     final chats = ChatsService(runtime.container)..directFiles = files;
     await chats.delete(started.chatId);
     await refused(
-      files.forTurn(<String>[note.id], modelId: model, chatId: started.chatId),
+      files.forTurn(<String>[note.id], model: shown, chatId: started.chatId),
       ConduitErrorCodes.notFound,
     );
     check(onDisk()).isEmpty();

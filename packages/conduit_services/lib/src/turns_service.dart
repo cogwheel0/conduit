@@ -1306,8 +1306,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _Claim? claim;
     ComposerTraySend? tray;
     var trayHandedOver = false;
+    var sending = false;
     try {
       claim = await _requireIdle(session);
+      // One send at a time chooses this chat's model, from here until its
+      // turn has started: the core's send reads the selection only then,
+      // and a file held for one model must go to that model.
+      if (session.sending) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          args: <String, String>{'reason': 'generating'},
+          debugMessage: 'that chat is already generating',
+        );
+      }
+      session.sending = sending = true;
       final scope = _actOn(session);
       final shown = request.shownTray;
       if (shown != null) {
@@ -1390,7 +1402,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         }
         directFiles = await store.forTurn(
           request.fileIds,
-          modelId: model.id,
+          model: model,
           chatId: request.chatId,
         );
         account.require('the held files were read');
@@ -1514,6 +1526,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     } finally {
       // Refused before its send began: the tray's files stay as they are.
       if (!trayHandedOver && tray != null) unawaited(tray.release());
+      if (sending) session.sending = false;
       claim?.end();
       _release(session);
     }
@@ -7142,6 +7155,9 @@ final class _ChatSession {
 
   /// Messages in this chat are being deleted.
   bool deleting = false;
+
+  /// A send has chosen this chat's model and its turn has not started.
+  bool sending = false;
 
   /// A Hermes restore took turns off this chat but its transcript could
   /// not be read again: the scope's messages are not current until a read
