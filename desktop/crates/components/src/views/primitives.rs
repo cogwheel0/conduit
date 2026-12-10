@@ -133,6 +133,9 @@ struct Round {
     scales: bool,
     /// The face's debug name (tests).
     face_selector: &'static str,
+    /// How far it has come in (0 … 1 of its size; 1 at rest): a control
+    /// that appears scales its face as a press does, its box kept.
+    appear: f32,
     on_click: Option<ClickHandler>,
 }
 
@@ -148,7 +151,7 @@ fn round(c: Round, window: &mut Window, cx: &mut App) -> Stateful<Div> {
     if disabled && *held.read(cx) {
         held.update(cx, |h, _| *h = false);
     }
-    let s = press_scale(if disabled || !c.scales { 0. } else { p });
+    let s = press_scale(if disabled || !c.scales { 0. } else { p }) * c.appear;
     let down = !disabled && (*held.read(cx) || c.demo == Demo::Pressed);
     let fill = if down {
         c.face.pressed
@@ -198,7 +201,12 @@ fn round(c: Round, window: &mut Window, cx: &mut App) -> Stateful<Div> {
             d.child(ring_overlay(Ring::Outset(radius), &t))
         });
     if disabled {
-        return el;
+        // An unavailable control still says why, when it has a reason
+        // (the send disc waiting on the connection).
+        return match c.tooltip {
+            Some(why) => el.tip(why, None),
+            None => el,
+        };
     }
     let tip = c.tooltip.unwrap_or(c.label);
     track_press(el, held)
@@ -234,6 +242,7 @@ pub struct GlassButton {
     toggled: Option<bool>,
     demo: Demo,
     disabled: bool,
+    appear: f32,
     on_click: Option<ClickHandler>,
 }
 
@@ -249,8 +258,15 @@ impl GlassButton {
             toggled: None,
             demo: Demo::Live,
             disabled: false,
+            appear: 1.,
             on_click: None,
         }
+    }
+    /// How far it has come in as it appears (its face scaled by this, its
+    /// box kept): the scroll-to-bottom button's 0.9 → 1.
+    pub fn appear(mut self, scale: f32) -> Self {
+        self.appear = scale.clamp(0., 1.);
+        self
     }
     /// A button that stays in while what it opens is open (the sidebar's
     /// search): drawn in its pressed fill, and a toggle to VoiceOver.
@@ -315,6 +331,7 @@ impl RenderOnce for GlassButton {
                 keep_colours: false,
                 scales: true,
                 face_selector: "press-face",
+                appear: self.appear,
                 on_click: self.on_click,
             },
             window,
@@ -423,6 +440,7 @@ impl RenderOnce for GlassPair {
                     } else {
                         "press-face"
                     },
+                    appear: 1.,
                     on_click: item.on_click,
                 },
                 window,
@@ -465,8 +483,10 @@ pub struct SendDisc {
     id: ElementId,
     state: DiscState,
     label: SharedString,
+    tooltip: Option<SharedString>,
     shortcut: Option<SharedString>,
     demo: Demo,
+    disabled: bool,
     on_click: Option<ClickHandler>,
 }
 
@@ -476,10 +496,17 @@ impl SendDisc {
             id: id.into(),
             state,
             label: label.into(),
+            tooltip: None,
             shortcut: None,
             demo: Demo::Live,
+            disabled: false,
             on_click: None,
         }
+    }
+    /// What the tooltip says, in place of the label (why it waits).
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(text.into());
+        self
     }
     pub fn shortcut(mut self, keys: Option<SharedString>) -> Self {
         self.shortcut = keys.filter(|k| !k.is_empty());
@@ -487,6 +514,12 @@ impl SendDisc {
     }
     pub fn demo(mut self, demo: Demo) -> Self {
         self.demo = demo;
+        self
+    }
+    /// Unavailable for now (a call not ready yet): dimmed, no press. The
+    /// empty disc is unavailable by its state, in its own colours.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
         self
     }
     pub fn on_click(mut self, handler: ClickHandler) -> Self {
@@ -532,14 +565,15 @@ impl RenderOnce for SendDisc {
                 size,
                 glyph: glyph_size,
                 face,
-                tooltip: None,
+                tooltip: self.tooltip,
                 shortcut: self.shortcut,
                 toggled: None,
                 demo: self.demo,
-                disabled: self.state == DiscState::Empty,
-                keep_colours: true,
+                disabled: self.state == DiscState::Empty || self.disabled,
+                keep_colours: self.state == DiscState::Empty,
                 scales: true,
                 face_selector: "press-face",
+                appear: 1.,
                 on_click: self.on_click,
             },
             window,

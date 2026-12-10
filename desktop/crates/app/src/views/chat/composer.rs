@@ -40,6 +40,7 @@ use conduit_components::views::focus::{
     ControlExt as _, RadioGroupExt as _, Ring, pressed_fill, radio_option_id,
 };
 use conduit_components::views::kit::{IconButton, icon_tile, overlay_shadow};
+use conduit_components::views::primitives::{DiscState, SendDisc};
 use conduit_components::views::shell::ModelPickerButton;
 use conduit_protocol::{
     ComposerMentionDto, ContextAttachmentDto, ContextAttachmentKind, ContextSuggestion,
@@ -3283,15 +3284,22 @@ fn toggle_chip(
         } else {
             gpui_kit::Toggled::False
         })
-        .h(px(28.))
-        .px(px(9.))
+        // SPEC's tool chip: 26 tall, 8 and 10 in, radius 13, the wash with
+        // a hairline in the strong border tone; off, a hairline alone.
+        .h(px(CHIP_HEIGHT))
+        .pl(px(8.))
+        .pr(px(10.))
         .flex()
         .flex_none()
         .items_center()
         .gap(px(5.))
         .rounded_full()
-        .border_1()
-        .border_color(if on { r.border_strong } else { r.border })
+        .map(|d| {
+            conduit_components::views::primitives::hairline(
+                d,
+                if on { r.border_strong } else { r.border },
+            )
+        })
         .when(on, |d| d.bg(r.selected))
         .hover(|s| s.bg(r.hover))
         .active(|s| s.bg(pressed_fill(if on { r.selected } else { r.hover }, t)))
@@ -3299,9 +3307,12 @@ fn toggle_chip(
         .text_size(px(t.metrics.small))
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg)
-        .child(icon(ic, 13., if on { r.selected_icon } else { fg }))
+        .child(icon(ic, 12., if on { r.selected_icon } else { fg }))
         .child(label)
 }
+
+/// A composer chip's height (SPEC: 26).
+const CHIP_HEIGHT: f32 = 26.;
 
 /// What a chip's remove button does.
 type RemoveFn = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -3316,15 +3327,17 @@ fn chip(
     let r = t.roles;
     div()
         .id(ElementId::Name(id.clone().into()))
-        .h(px(26.))
-        .pl(px(9.))
+        .h(px(CHIP_HEIGHT))
+        .pl(px(10.))
         .pr(px(3.))
         .flex()
         .items_center()
         .gap(px(4.))
         .rounded_full()
         .bg(r.selected)
+        .map(|d| conduit_components::views::primitives::hairline(d, r.border_strong))
         .text_size(px(t.metrics.small))
+        .font_weight(FontWeight::MEDIUM)
         .text_color(r.text)
         .child(SharedString::from(label))
         .child(
@@ -3369,7 +3382,7 @@ fn context_chip(
         .id(ElementId::Name(format!("context-{}", c.id).into()))
         .role(Role::Group)
         .aria_label(SharedString::from(format!("{kind}: {}", c.name)))
-        .h(px(26.))
+        .h(px(CHIP_HEIGHT))
         .max_w(px(260.))
         .pl(px(8.))
         .pr(px(3.))
@@ -3378,7 +3391,9 @@ fn context_chip(
         .gap(px(5.))
         .rounded_full()
         .bg(r.selected)
+        .map(|d| conduit_components::views::primitives::hairline(d, r.border_strong))
         .text_size(px(t.metrics.small))
+        .font_weight(FontWeight::MEDIUM)
         .text_color(r.text)
         .child(icon(ic, 12., r.text_subtle))
         .child(
@@ -3441,14 +3456,16 @@ fn attachment_view(
         }))
     });
     let composer = composer.clone();
+    // SPEC's file chip: a 28 plate (radius 6) holding the file's glyph, or
+    // the picture itself.
     let thumb: AnyElement = match &a.image {
         Some(image) => img(image.clone())
-            .size(px(32.))
+            .size(px(28.))
             .rounded(px(6.))
             .into_any_element(),
         None => icon_tile(
             IconName::FileText,
-            32.,
+            28.,
             with_alpha(r.text, if t.dark { 0.12 } else { 0.06 }),
             r.text_subtle,
             6.,
@@ -3460,17 +3477,16 @@ fn attachment_view(
         .role(Role::Group)
         .aria_label(SharedString::from(format!("{}, {detail}", a.name)))
         .relative()
-        .h(px(44.))
-        .w(px(210.))
-        .pl(px(5.))
+        .h(px(40.))
+        .max_w(px(ATTACHMENT_WIDTH))
+        .pl(px(6.))
         .pr(px(6.))
         .flex()
         .items_center()
         .gap(px(8.))
-        .rounded(t.card_radius())
-        .border_1()
-        .border_color(if failed { r.danger } else { r.border })
-        .bg(conduit_components::views::kit::on_raised_fill(t))
+        .rounded(px(10.))
+        .bg(t.colors.card)
+        .when(failed, |d| d.border_1().border_color(r.danger))
         .overflow_hidden()
         .child(thumb)
         .child(
@@ -3490,7 +3506,7 @@ fn attachment_view(
                 .child(
                     div()
                         .truncate()
-                        .text_size(px(t.metrics.caption))
+                        .text_size(px(10.))
                         .text_color(if failed { r.danger } else { r.text_subtle })
                         .child(SharedString::from(detail)),
                 ),
@@ -3514,12 +3530,27 @@ fn attachment_view(
                     .left_0()
                     .bottom_0()
                     .h(px(2.))
-                    .w(px(210. * p))
+                    .w(gpui_kit::relative(p))
                     .bg(r.checked),
             )
         })
         .into_any_element()
 }
+
+/// The send disc's 32 pt place in the row (SPEC: a 28 disc, 30 at
+/// Comfortable, centred where the other controls are 32).
+fn disc_slot(disc: impl IntoElement) -> gpui_kit::Div {
+    div()
+        .size(px(32.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(disc)
+}
+
+/// The widest a file chip grows to hold its name (it hugs shorter ones).
+const ATTACHMENT_WIDTH: f32 = 240.;
 
 fn human_size(bytes: u64) -> String {
     match bytes {
@@ -4558,11 +4589,21 @@ impl Render for ChatComposer {
             frame.fill
         };
         let shadows = frame.shadow;
+        // Grown past one line (or holding a tray): the capsule's corners
+        // ease to 20 (SPEC), as the phone's card. Read from the last frame
+        // laid out, so the radius follows the height it already has.
+        let grown = self
+            .frame_bounds
+            .get()
+            .is_some_and(|b| f32::from(b.size.height) > m.composer_height + 0.5);
+        let radius = if grown {
+            conduit_components::views::composer::COMPOSER_GROWN_RADIUS
+        } else {
+            frame.radius
+        };
 
         let send: AnyElement = if self.streaming {
-            let stop = IconButton::new("stop", IconName::Square, l10n.desktop_stop_generating())
-                .size(32., 13.)
-                .filled(r.primary, r.primary_foreground)
+            let stop = SendDisc::new("stop", DiscState::Streaming, l10n.desktop_stop_generating())
                 .shortcut(conduit_components::views::focus::hints(cx).stop)
                 .on_click(Rc::new({
                     let weak = cx.entity().downgrade();
@@ -4656,18 +4697,19 @@ impl Render for ChatComposer {
                 .items_center()
                 .gap(px(6.))
                 .children(busy_buttons)
-                .child(div().debug_selector(|| "composer-stop".into()).child(stop))
+                .child(disc_slot(stop).debug_selector(|| "composer-stop".into()))
                 .into_any_element()
         } else if self.offers_call(cx) {
             // Nothing to send: a voice call, as on the phone.
             let weak = cx.entity().downgrade();
-            super::call::call_button(
+            disc_slot(super::call::call_button(
                 self.call_ready && !self.offline,
                 Rc::new(move |_, cx| {
                     let _ = weak.update(cx, |_, cx| cx.emit(ChatComposerEvent::StartCall));
                 }),
                 cx,
-            )
+            ))
+            .into_any_element()
         } else {
             // Waiting on the connection: dimmed, its tooltip saying why
             // (the state itself shows once, in the window's pill).
@@ -4681,39 +4723,35 @@ impl Render for ChatComposer {
                 l10n.send()
             };
             let can_send = self.send_offered(cx);
-            let send = IconButton::new("send", IconName::ArrowUp, label)
-                .size(32., 17.)
-                .when_some(waits.clone(), |b, why| b.tooltip(why))
-                .shortcut(if waits.is_some() {
-                    None
+            // R1's send disc: grey with the arrow while there is nothing to
+            // send (out of the key loop: Tab passes it), the strong fill
+            // once there is.
+            let send = SendDisc::new(
+                "send",
+                if can_send {
+                    DiscState::Ready
                 } else {
-                    conduit_components::views::focus::hints(cx).send
-                })
-                // Nothing to send: out of the key loop (Tab passes it).
-                .disabled(!can_send)
-                .filled(
-                    if can_send {
-                        r.primary
-                    } else {
-                        with_alpha(r.text, if t.dark { 0.16 } else { 0.10 })
-                    },
-                    if can_send {
-                        r.primary_foreground
-                    } else {
-                        r.text_faint
-                    },
-                )
-                .on_click(Rc::new({
-                    let weak = cx.entity().downgrade();
-                    move |_, window, cx| {
-                        let _ = weak.update(cx, |c, cx| c.submit(window, cx));
-                    }
-                }))
-                .into_any_element();
+                    DiscState::Empty
+                },
+                label,
+            )
+            .when_some(waits.clone(), |b, why| b.tooltip(why))
+            .shortcut(if waits.is_some() {
+                None
+            } else {
+                conduit_components::views::focus::hints(cx).send
+            })
+            .on_click(Rc::new({
+                let weak = cx.entity().downgrade();
+                move |_, window, cx| {
+                    let _ = weak.update(cx, |c, cx| c.submit(window, cx));
+                }
+            }))
+            .into_any_element();
             // Dimmed with no list for the chat, Send takes no click; a press
             // on it asks for the list again, as Send by keyboard does, and
             // still sends nothing.
-            div()
+            disc_slot(send)
                 .debug_selector(|| "composer-send".into())
                 .on_mouse_down(
                     gpui_kit::MouseButton::Left,
@@ -4723,7 +4761,6 @@ impl Render for ChatComposer {
                         }
                     }),
                 )
-                .child(send)
                 .into_any_element()
         };
 
@@ -4806,54 +4843,59 @@ impl Render for ChatComposer {
         // what was typed then would be neither the draft nor kept apart
         // from it.
         let reading = self.composer.read(cx).draft_reading();
-        let textarea = Textarea::new(&self.input)
-            .appearance(false)
-            .bordered(false)
-            .readonly(dictating || reading)
-            .text_size(px(m.body))
-            .aria_label(l10n.desktop_message_field())
-            .accessibility_id("composer-input")
-            .on_paste(move |item, _, cx| {
-                let interface = crate::stores::interface::InterfaceStore::applied(cx);
-                let file_name = cx.l10n().desktop_pasted_text_file_name();
-                let mut used = false;
-                for entry in item.entries() {
-                    match entry {
-                        ClipboardEntry::Image(image) => {
-                            let image = image.clone();
-                            paste_store.update(cx, |c, cx| c.add_image(&image, cx));
+        // Kit's small text field: 2 above and below a 20 pt line, so with
+        // the 4 round it the row is SPEC's 32 on one line.
+        let textarea = gpui_kit::component::Sizable::with_size(
+            Textarea::new(&self.input),
+            gpui_kit::component::Size::Small,
+        )
+        .appearance(false)
+        .bordered(false)
+        .readonly(dictating || reading)
+        .text_size(px(m.body))
+        .aria_label(l10n.desktop_message_field())
+        .accessibility_id("composer-input")
+        .on_paste(move |item, _, cx| {
+            let interface = crate::stores::interface::InterfaceStore::applied(cx);
+            let file_name = cx.l10n().desktop_pasted_text_file_name();
+            let mut used = false;
+            for entry in item.entries() {
+                match entry {
+                    ClipboardEntry::Image(image) => {
+                        let image = image.clone();
+                        paste_store.update(cx, |c, cx| c.add_image(&image, cx));
+                        used = true;
+                    }
+                    ClipboardEntry::ExternalPaths(paths) => {
+                        let paths = paths.paths().to_vec();
+                        paste_store.update(cx, |c, cx| c.add_paths(&paths, cx));
+                        used = true;
+                    }
+                    // A long paste goes as a text file: in a Hermes chat
+                    // to its gateway, as Hermes Desktop sends it; in an
+                    // Open WebUI chat by the account's Paste Large Text
+                    // as File.
+                    ClipboardEntry::String(text) => {
+                        let (text, name) = (text.text().to_string(), file_name.clone());
+                        let input = paste_input.read(cx);
+                        let field = input.value().to_string();
+                        let after = text_after_paste(input, &text);
+                        if paste_store.update(cx, |c, cx| {
+                            c.paste_to_hermes(
+                                &text,
+                                (&field, &after),
+                                paste_streaming,
+                                name.clone(),
+                                cx,
+                            ) || c.paste_text(&text, &interface, name, cx)
+                        }) {
                             used = true;
-                        }
-                        ClipboardEntry::ExternalPaths(paths) => {
-                            let paths = paths.paths().to_vec();
-                            paste_store.update(cx, |c, cx| c.add_paths(&paths, cx));
-                            used = true;
-                        }
-                        // A long paste goes as a text file: in a Hermes chat
-                        // to its gateway, as Hermes Desktop sends it; in an
-                        // Open WebUI chat by the account's Paste Large Text
-                        // as File.
-                        ClipboardEntry::String(text) => {
-                            let (text, name) = (text.text().to_string(), file_name.clone());
-                            let input = paste_input.read(cx);
-                            let field = input.value().to_string();
-                            let after = text_after_paste(input, &text);
-                            if paste_store.update(cx, |c, cx| {
-                                c.paste_to_hermes(
-                                    &text,
-                                    (&field, &after),
-                                    paste_streaming,
-                                    name.clone(),
-                                    cx,
-                                ) || c.paste_text(&text, &interface, name, cx)
-                            }) {
-                                used = true;
-                            }
                         }
                     }
                 }
-                used
-            });
+            }
+            used
+        });
 
         let menu = self.menu_view(&t, cx);
         let picker = if self.inline_model {
@@ -5065,9 +5107,12 @@ impl Render for ChatComposer {
                 }
             }))
         });
+        // SPEC: "+" as a 32 round icon button, its glyph 18 in the text
+        // colour.
         let plus = IconButton::new("attach", IconName::Plus, l10n.desktop_attach_files())
-            .size(30., 17.)
-            .color(r.text_subtle)
+            .size(32., 18.)
+            .round()
+            .color(r.text)
             .on_click(Rc::new({
                 let weak = cx.entity().downgrade();
                 move |e: &gpui_kit::ClickEvent, window, cx| {
@@ -5102,23 +5147,29 @@ impl Render for ChatComposer {
             .child(
                 div()
                     .id("composer")
+                    .debug_selector(|| "composer-capsule".into())
                     .relative()
                     .w_full()
                     .flex()
                     .flex_col()
-                    .gap(px(4.))
-                    // The phone's composer: a capsule that grows into a
-                    // rounded card as lines and attachments are added.
-                    .rounded(px(frame.radius))
-                    .border_1()
-                    .border_color(if focused {
-                        r.border_strong
-                    } else {
-                        frame.border
+                    .gap(px(6.))
+                    // SPEC's Composer: one floating glass capsule that grows
+                    // into a rounded card as lines and attachments are added.
+                    .rounded(px(radius))
+                    .map(|d| {
+                        conduit_components::views::primitives::hairline(
+                            d,
+                            if focused {
+                                r.border_strong
+                            } else {
+                                frame.border
+                            },
+                        )
                     })
                     .bg(bg)
                     .shadow(shadows)
-                    .p(px(5.))
+                    // The hairline counts in the height: 44 (54) in all.
+                    .p(px(m.composer_padding - conduit_components::theme::HAIRLINE))
                     .child({
                         let at = self.frame_bounds.clone();
                         gpui_kit::canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {})
@@ -5137,9 +5188,8 @@ impl Render for ChatComposer {
                                 .flex()
                                 .flex_wrap()
                                 .gap(px(6.))
-                                .px(px(4.))
-                                .pt(px(3.))
-                                .pb(px(2.))
+                                .px(px(2.))
+                                .pt(px(2.))
                                 .children(attachments),
                         )
                     })
@@ -5152,7 +5202,7 @@ impl Render for ChatComposer {
                                 .flex()
                                 .flex_wrap()
                                 .gap(px(6.))
-                                .px(px(4.))
+                                .px(px(2.))
                                 .pt(px(2.))
                                 .children(chips),
                         )
@@ -5160,10 +5210,10 @@ impl Render for ChatComposer {
                     .child(
                         div()
                             .flex()
-                            .items_center()
-                            // The larger editor keeps + and Send at its
-                            // bottom edge, under the text.
-                            .when(self.expanded, |d| d.items_end())
+                            // Several lines (and the larger editor) keep +,
+                            // the mic and the disc at the bottom edge, under
+                            // the text; on one line all are 32 tall.
+                            .items_end()
                             .gap(px(4.))
                             .when_some(listening_mark, |d, mark| d.child(mark))
                             .when(!dictating, |d| {
@@ -5184,11 +5234,12 @@ impl Render for ChatComposer {
                             })
                             .child(
                                 div()
+                                    .debug_selector(|| "composer-field".into())
                                     .flex_1()
                                     .min_w_0()
                                     .min_h(px(32.))
                                     .px(px(4.))
-                                    .py(px(6.))
+                                    .py(px(4.))
                                     .flex()
                                     .flex_col()
                                     .justify_center()
@@ -5247,6 +5298,9 @@ impl Render for ChatComposer {
                                     // the field's text is.
                                     d.child(
                                         div()
+                                            .h(px(32.))
+                                            .flex()
+                                            .items_center()
                                             .px(px(4.))
                                             .text_size(px(m.small))
                                             .text_color(r.text_subtle)
@@ -5559,6 +5613,36 @@ mod tests {
             window.draw(cx).clear(cx);
         });
         (view, vcx, seen)
+    }
+
+    /// SPEC's Composer: the capsule is 44 tall on one line (54 at
+    /// Comfortable) and its send disc 28 (30).
+    #[gpui_kit::test]
+    fn the_capsule_and_its_disc_follow_the_density(cx: &mut TestAppContext) {
+        let (_, cx, _) = composer(cx);
+        let measure = |cx: &mut VisualTestContext| {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let capsule = cx.debug_bounds("composer-capsule").expect("the capsule");
+            let disc = cx.debug_bounds("press-face").expect("the send disc");
+            (f32::from(capsule.size.height), f32::from(disc.size.width))
+        };
+        let (height, disc) = measure(cx);
+        assert!((height - 44.).abs() < 0.5, "the capsule is {height} tall");
+        assert!((disc - 28.).abs() < 0.5, "the disc is {disc} across");
+
+        cx.update(|_, cx| {
+            let prefs = DesignPrefs {
+                density: conduit_components::theme::Density::Comfortable,
+                ..DesignPrefs::default()
+            };
+            install(
+                ConduitTheme::new("conduit", false, prefs, gpui_kit::black()),
+                cx,
+            );
+        });
+        let (height, disc) = measure(cx);
+        assert!((height - 54.).abs() < 0.5, "the capsule is {height} tall");
+        assert!((disc - 30.).abs() < 0.5, "the disc is {disc} across");
     }
 
     /// [daemon] answers `models.list` with one model to name.

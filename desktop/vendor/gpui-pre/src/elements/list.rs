@@ -1347,7 +1347,12 @@ impl StateInner {
                                 item_ix,
                                 offset_in_item,
                             });
-                        } else if autoscroll_bounds.bottom() > bounds.bottom() {
+                        } else if autoscroll_bounds.bottom()
+                            // Conduit patch 7: the bottom padding is a
+                            // content inset too (a composer floating over
+                            // the list): what sits in it is not in view.
+                            > bounds.bottom() - padding.bottom
+                        {
                             let mut cursor = self.items.cursor::<Count>(());
                             cursor.seek(&Count(item.index), Bias::Right);
                             let mut height = bounds.size.height - padding.top - padding.bottom;
