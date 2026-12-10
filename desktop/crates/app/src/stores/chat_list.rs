@@ -1292,6 +1292,7 @@ impl ChatListStore {
                 id: id.into(),
                 publish,
                 audience,
+                unconfirmed_share_id: None,
             });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;

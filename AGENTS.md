@@ -92,7 +92,7 @@ else's task.
 - **reference sources** means the `openwebui-src`, `librechat-src`, and
   `hermes-src` submodules: upstream code kept to read, never built or shipped.
 
-## The three ways to hurt yourself
+## The four ways to hurt yourself
 
 1. **Acting on what you did not start.** Never `pkill -f`, `killall`, or kill a
    process you found by matching a name or a path. Never shut down, erase, or
@@ -120,6 +120,9 @@ else's task.
    `bin/export_theme_swift.dart` and commit the Mac app's `palettes.json` and
    `ios/ConduitTheme`'s `Generated.swift` with it. The phone's computed
    colours (`lib/src/color_tokens.dart` there) are in `Generated.swift` too.
+4. **Using `git stash`.** Every worktree of the repository shares one stash
+   stack, so a pop can take another agent's work. Never stash; set work aside
+   with a temporary commit.
 
 ## Hit every surface
 
@@ -249,6 +252,9 @@ and say which entries applied:
   contributions follow [CONTRIBUTING.md](CONTRIBUTING.md).
 - Check every bot finding against the source. Fix the real ones and answer the
   false ones with the reason.
+- A review or CI fix loop gets three rounds. If it is not resolved after the
+  third, stop and tell the maintainer what is left, rather than iterating
+  until it is green.
 
 ### Privacy review before pull requests
 
@@ -347,7 +353,12 @@ Most code changes need no documentation change. Agents can read the code.
   an invariant the code cannot show. Do not restate names, narrate steps,
   record history, or explain the fix you just made; the pull request carries
   that.
-- Never add or widen an `// ignore:`, an `analysis_options.yaml` exclusion, or
-  an allow-list entry to make a check pass without the maintainer's sign-off.
+- Hand-written Dart, Swift, Rust, and Kotlin files, tests included, stay under
+  1,500 lines. `tool/file_length_allowlist.yaml` lists the files already over
+  it, and that list only shrinks: split a file rather than raise its ceiling.
+- Remove apparatus freely: a lint, a check script, a config file, an
+  allow-list, or a doc page. Add one, or add or widen an `// ignore:`, an
+  `analysis_options.yaml` exclusion, or an allow-list entry, only with the
+  maintainer's sign-off.
 - If a rule here fights the task in front of you, say so plainly and get the
   maintainer's sign-off before breaking it.

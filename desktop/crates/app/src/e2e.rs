@@ -25,9 +25,10 @@
 //!   kept in Open WebUI, Ollama's models, an MCP server signed in with OAuth
 //!   and its tool called, and web search reaching the request ([`direct`]).
 //! * `attachments-direct`: signed in to the local Open WebUI with the fake
-//!   model saved as a Direct connection, a Direct chat's files are refused
-//!   and the server's file list does not grow; an Open WebUI file is left
-//!   out of a message to the Direct model ([`attachments`]).
+//!   model saved as a Direct connection, a Direct chat's files are held on
+//!   this Mac and reach the Direct endpoint (the picture matched by its
+//!   SHA-256) while the server's file list does not grow; an Open WebUI
+//!   file is left out of a message to the Direct model ([`attachments`]).
 //! * `hermes`: a fresh profile, Hermes in API-server mode against the fake
 //!   Hermes server (`FAKE_HERMES_URL`, `FAKE_HERMES_KEY`), Test, Save, and
 //!   the Hermes-only main frame.

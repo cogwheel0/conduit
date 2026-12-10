@@ -385,12 +385,7 @@ Future<String?> _resolveDirectImageFromOpenWebUi(
           )
         : await api.getFileInfo(fileId);
     requireSourceContext?.call();
-    final contentType =
-        info['meta']?['content_type'] ??
-        info['content_type'] ??
-        info['mime_type'] ??
-        '';
-    final mime = contentType.toString().trim().toLowerCase();
+    final mime = openWebUiFileContentType(info);
     if (!mime.startsWith('image/')) return null;
     requireSourceContext?.call();
     final content =
@@ -415,6 +410,20 @@ Future<String?> _resolveDirectImageFromOpenWebUi(
     requireSourceContext?.call();
     return null;
   }
+}
+
+/// The type an Open WebUI file's record gives it, lower-cased; empty when
+/// it gives none. A Direct model takes such a file only when it is a
+/// picture (`image/`).
+String openWebUiFileContentType(Object? info) {
+  if (info is! Map) return '';
+  final meta = info['meta'];
+  final type =
+      (meta is Map ? meta['content_type'] : null) ??
+      info['content_type'] ??
+      info['mime_type'] ??
+      '';
+  return type.toString().trim().toLowerCase();
 }
 
 @visibleForTesting
