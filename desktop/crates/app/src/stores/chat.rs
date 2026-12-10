@@ -9350,4 +9350,72 @@ mod tests {
             assert!(!s.held_answers.contains("a10"));
         });
     }
+
+    /// The core's shared cases (`transcript/version_pager.json`, the core's
+    /// `assistantVersionPagerIndices` and `…Position`) against the `n / N`
+    /// a stored answer's row carries ([`RowItem::version`]). A Compare
+    /// Models answer's columns come from the daemon (`comparison`, which
+    /// carries each column's answers): the cases whose versions span
+    /// columns are its, not this rule's, and are left out by name.
+    #[gpui_kit::test]
+    fn the_core_shared_version_pager_cases(cx: &mut TestAppContext) {
+        use crate::shared_cases::{cases, same, verdict};
+
+        const THE_DAEMONS: &[&str] = &[
+            "Open WebUI Compare Models: the answer's own column",
+            "Open WebUI Compare Models: another column's latest answer on screen",
+            "Open WebUI Compare Models: a column of one answer has no pager",
+        ];
+        let mut results = vec![];
+        let mut left_out = vec![];
+        for case in cases("transcript/version_pager.json") {
+            let f = case.take(&["message", "activeVersionIndex", "expected"]);
+            let m = f["message"].as_object().unwrap();
+            let column = m.get("modelIdx").and_then(|v| v.as_i64()).unwrap_or(0);
+            let versions = m["versions"].as_array().unwrap();
+            if versions
+                .iter()
+                .any(|v| v.get("modelIdx").and_then(|v| v.as_i64()).unwrap_or(0) != column)
+            {
+                left_out.push(case.name.clone());
+                continue;
+            }
+            let answer = ChatMessageDto {
+                parent_id: Some("q1".into()),
+                versions: versions
+                    .iter()
+                    .map(|v| {
+                        serde_json::from_value(serde_json::json!({
+                            "id": v["id"], "content": "Older words.", "timestampMs": 1,
+                        }))
+                        .unwrap()
+                    })
+                    .collect(),
+                ..message(m["id"].as_str().unwrap(), "assistant", "Newest words.")
+            };
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ChatsGet>(chat(
+                "c1",
+                vec![message("q1", "user", "A question."), answer],
+            ));
+            let (store, _) = open(&daemon, "c1", cx);
+            let active = f["activeVersionIndex"].as_i64().unwrap();
+            if active >= 0 {
+                store.update(cx, |s, cx| {
+                    s.show_version(m["id"].as_str().unwrap(), active as usize, cx)
+                });
+            }
+            let got = store.read_with(cx, |s, _| s.item(Row::Stored(1)).unwrap().version);
+            let indices = f["expected"]["indices"].as_array().unwrap().len();
+            let position = f["expected"]["position"].as_i64().unwrap();
+            // The pager shows with two answers or more, at position + 1.
+            let want = (indices >= 2).then(|| (position as usize + 1, indices));
+            results.push((case.name.clone(), same(got, want)));
+        }
+        assert_eq!(
+            left_out, THE_DAEMONS,
+            "the cases left to the daemon's comparison"
+        );
+        verdict("transcript/version_pager.json", results, &[]);
+    }
 }
