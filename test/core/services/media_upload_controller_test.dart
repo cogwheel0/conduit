@@ -2108,36 +2108,60 @@ void main() {
     },
   );
 
-  test('a send takes only uploaded files; one still uploading stays', () async {
-    FileUploadState file(String name, FileUploadStatus status) =>
-        FileUploadState(
-          file: File('remote://$name'),
-          fileName: name,
-          fileSize: 1,
-          progress: status == FileUploadStatus.completed ? 1 : 0.5,
-          status: status,
-          fileId: status == FileUploadStatus.completed ? name : null,
+  // The composer's own send, and a native page's send through the core's
+  // port (`composerTraySendProvider`), take and retire the same files.
+  for (final viaPort in [false, true]) {
+    test(
+      'a send takes only uploaded files; one still uploading stays '
+      '(${viaPort ? 'through the core\'s port' : 'the composer\'s send'})',
+      () async {
+        FileUploadState file(String name, FileUploadStatus status) =>
+            FileUploadState(
+              file: File('remote://$name'),
+              fileName: name,
+              fileSize: 1,
+              progress: status == FileUploadStatus.completed ? 1 : 0.5,
+              status: status,
+              fileId: status == FileUploadStatus.completed ? name : null,
+            );
+        final uploaded = file('uploaded', FileUploadStatus.completed);
+        final uploading = file('uploading', FileUploadStatus.uploading);
+        final container = ProviderContainer(
+          overrides: [
+            apiServiceProvider.overrideWithValue(null),
+            selectedModelProvider.overrideWith(
+              () => _SeededSelectedModel(null),
+            ),
+            attachedFilesProvider.overrideWith(
+              () => _SeededAttachedFilesNotifier([uploaded, uploading]),
+            ),
+            composerTraySendProvider.overrideWith(
+              (ref) =>
+                  () => captureSentComposerTray(ref),
+            ),
+          ],
         );
-    final uploaded = file('uploaded', FileUploadStatus.completed);
-    final uploading = file('uploading', FileUploadStatus.uploading);
-    final container = ProviderContainer(
-      overrides: [
-        apiServiceProvider.overrideWithValue(null),
-        selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
-        attachedFilesProvider.overrideWith(
-          () => _SeededAttachedFilesNotifier([uploaded, uploading]),
-        ),
-      ],
+        addTearDown(container.dispose);
+        final controller = container.read(mediaUploadControllerProvider);
+
+        final List<FileUploadState> taken;
+        if (viaPort) {
+          final send = container.read(composerTraySendProvider)();
+          taken = send.files;
+          send.retire();
+          send.release();
+        } else {
+          final sent = controller.captureSentAttachments();
+          taken = sent.attachments;
+          await controller.retireAttachmentOwnership(sent);
+          await controller.releaseSentAttachments(sent);
+        }
+
+        expect(taken, [same(uploaded)]);
+        expect(container.read(attachedFilesProvider), [same(uploading)]);
+      },
     );
-    addTearDown(container.dispose);
-    final controller = container.read(mediaUploadControllerProvider);
-
-    final sent = controller.captureSentAttachments();
-    await controller.retireAttachmentOwnership(sent);
-
-    expect(sent.attachments, [same(uploaded)]);
-    expect(container.read(attachedFilesProvider), [same(uploading)]);
-  });
+  }
 
   // Each entry of [finishes] is one send holding the file, done in turn:
   // sent (retired) or not.

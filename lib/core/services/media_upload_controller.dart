@@ -420,9 +420,7 @@ class MediaUploadController {
   MediaAttachmentOwnershipSnapshot captureSentAttachments() {
     final sent = _captureOwnership([
       for (final attachment in _ref.read(attachedFilesProvider))
-        if (attachment.status == FileUploadStatus.completed &&
-            attachment.fileId != null)
-          attachment,
+        if (isSendableTrayFile(attachment)) attachment,
     ]);
     _sending[sent] = {
       for (final owner in sent._attachments) owner.attachment.file.path,
@@ -2862,6 +2860,31 @@ void Function() captureComposerTray(Ref ref) {
         stackTrace: stackTrace,
       );
     }),
+  );
+}
+
+/// The app's `composerTraySendProvider`: the files the composer's own send
+/// takes ([MediaUploadController.captureSentAttachments]), retired and
+/// released as it retires and releases them.
+ComposerTraySend captureSentComposerTray(Ref ref) {
+  final controller = ref.read(mediaUploadControllerProvider);
+  final sent = controller.captureSentAttachments();
+  return (
+    files: sent.attachments,
+    retire: () => unawaited(
+      controller.retireAttachmentOwnership(sent).catchError((
+        Object error,
+        StackTrace stackTrace,
+      ) {
+        DebugLogger.error(
+          'sent-attachment-cleanup-failed',
+          scope: 'media/upload',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }),
+    ),
+    release: () => unawaited(controller.releaseSentAttachments(sent)),
   );
 }
 

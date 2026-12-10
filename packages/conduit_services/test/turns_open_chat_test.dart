@@ -15,6 +15,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         durableCompareSend,
         durableSend,
         webSearchEnabledProvider;
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart'
     show contextAttachmentsProvider;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
@@ -22,6 +23,8 @@ import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelDiscoveryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
+    show markHermesFile;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show kHermesSessionConversationIdPrefix, markNativeHermesConversation;
 import 'package:conduit_core/models/chat_message.dart';
@@ -45,6 +48,7 @@ import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
+import 'package:riverpod/riverpod.dart' show Ref;
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
@@ -67,6 +71,27 @@ void main() {
   late List<EventEnvelope> heard;
   late List<(bool Function(EventEnvelope), Completer<EventEnvelope>)> waiting;
 
+  /// What each send did with the app composer's tray through the core's
+  /// port, by file name: as the app's upload controller stands behind it.
+  late List<String> trayLog;
+
+  ComposerTraySend Function() traySend(Ref ref) => () {
+    final files = <FileUploadState>[
+      for (final file in ref.read(attachedFilesProvider))
+        if (isSendableTrayFile(file)) file,
+    ];
+    final names = files.map((f) => f.fileName).join(',');
+    trayLog.add('take $names'.trim());
+    return (
+      files: files,
+      retire: () {
+        trayLog.add('retire $names'.trim());
+        ref.read(attachedFilesProvider.notifier).releaseIdentical(files);
+      },
+      release: () => trayLog.add('release $names'.trim()),
+    );
+  };
+
   /// The model the app's composer sends with, picked by hand.
   Future<void> pickInApp() async {
     final discovered = await readSettled(
@@ -85,7 +110,11 @@ void main() {
     waiting = <(bool Function(EventEnvelope), Completer<EventEnvelope>)>[];
     temporary = Directory.systemTemp.createTempSync('turns-open-chat');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    trayLog = <String>[];
+    runtime = await startTestCore(
+      temporary,
+      overrides: [composerTraySendProvider.overrideWith(traySend)],
+    );
     addTearDown(runtime.dispose);
     provider = await ScriptedOpenAi.start();
     addTearDown(provider.close);
@@ -156,6 +185,45 @@ void main() {
 
   void show(List<String> chats) =>
       subscribeWindow(events, turns, 'window', chats);
+
+  /// A picture attached in the app's composer, its upload finished (a
+  /// Direct image, as the app prepares one) unless [uploaded] is false.
+  FileUploadState attach(
+    String name, {
+    bool uploaded = true,
+    bool forHermes = false,
+  }) {
+    final file = File('${temporary.path}/$name')
+      ..writeAsBytesSync(utf8.encode(name));
+    final tray = runtime.container.read(attachedFilesProvider.notifier)
+      ..addFiles([LocalAttachment(file: file, displayName: name)]);
+    if (!uploaded) return runtime.container.read(attachedFilesProvider).last;
+    final dataUrl = 'data:image/png;base64,${base64Encode(utf8.encode(name))}';
+    var done = FileUploadState(
+      file: file,
+      fileName: name,
+      fileSize: name.length,
+      progress: 1,
+      status: FileUploadStatus.completed,
+      fileId: dataUrl,
+      isImage: true,
+      base64DataUrl: dataUrl,
+    );
+    if (forHermes) done = markHermesFile(done);
+    tray.updateFileState(file.path, done);
+    return done;
+  }
+
+  List<String> trayNames() => <String>[
+    for (final file in runtime.container.read(attachedFilesProvider))
+      file.fileName,
+  ];
+
+  Matcher refused(String code, [String? reason]) => throwsA(
+    isA<RpcError>()
+        .having((e) => e.code, 'code', code)
+        .having((e) => e.args['reason'], 'reason', reason),
+  );
 
   List<String> heardFor(String messageId) => <String>[
     for (final e in heard)
@@ -624,6 +692,155 @@ void main() {
         <String>['Reef notes'],
       );
       expect(runtime.container.read(chatMessagesProvider).length, before);
+    });
+
+    test('a send in the app\'s open chat that names the tray its page showed '
+        'sending takes exactly those files, retires them once admitted, and '
+        'leaves a file still uploading', () async {
+      final chatId = await chatOpenInApp('first');
+      final harbor = attach('harbor.png');
+      attach('kiln.png', uploaded: false);
+      show(<String>[chatId]);
+
+      final accepted = await turns.send(
+        SendTurn(
+          chatId: chatId,
+          text: 'Which is older?',
+          openChat: true,
+          shownTray: <String>[composerTrayFileKey(harbor)],
+        ),
+      );
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+      await turns.settled(chatId);
+
+      final question = provider.requests.last.lastWhere(
+        (m) => m['role'] == 'user',
+      );
+      expect(jsonEncode(question['content']), contains(harbor.fileId));
+      expect(trayNames(), <String>['kiln.png']);
+      expect(trayLog, <String>[
+        'take harbor.png',
+        'retire harbor.png',
+        'release harbor.png',
+      ]);
+    });
+
+    test('a send naming the tray its page showed is refused, taking nothing, '
+        'while the tray differs from what was shown', () async {
+      final chatId = await chatOpenInApp('first');
+      final before = runtime.container.read(chatMessagesProvider).length;
+      final harbor = attach('harbor.png');
+      final kiln = attach('kiln.png', uploaded: false);
+      final gone = composerTrayFileKey(attach('reef.png'));
+      runtime.container
+          .read(attachedFilesProvider.notifier)
+          .removeFile('${temporary.path}/reef.png');
+      Future<SendTurnAccepted> send(List<String> shown) => turns.send(
+        SendTurn(
+          chatId: chatId,
+          text: 'Which is older?',
+          openChat: true,
+          shownTray: shown,
+        ),
+      );
+
+      // A file the page showed has left the tray.
+      await expectLater(
+        send(<String>[composerTrayFileKey(harbor), gone]),
+        refused(ConduitErrorCodes.conflict, 'trayChanged'),
+      );
+      // A file ready to send that the page did not show.
+      await expectLater(
+        send(const <String>[]),
+        refused(ConduitErrorCodes.conflict, 'trayChanged'),
+      );
+      // A file the page showed has not finished uploading.
+      await expectLater(
+        send(<String>[composerTrayFileKey(harbor), composerTrayFileKey(kiln)]),
+        refused(ConduitErrorCodes.conflict, 'trayNotReady'),
+      );
+
+      expect(trayNames(), <String>['harbor.png', 'kiln.png']);
+      expect(trayLog, isEmpty);
+      expect(runtime.container.read(chatMessagesProvider).length, before);
+    });
+
+    test('a send naming the tray its page showed lets its files go untaken '
+        'when it is refused once it holds them', () async {
+      final chatId = await chatOpenInApp('first');
+      final before = runtime.container.read(chatMessagesProvider).length;
+      final context = runtime.container.read(
+        contextAttachmentsProvider.notifier,
+      )..addNote(noteId: 'note-reef', displayName: 'Reef notes');
+
+      // Context alone is no message.
+      await expectLater(
+        turns.send(
+          SendTurn(
+            chatId: chatId,
+            text: ' ',
+            openChat: true,
+            shownTray: <String>[
+              composerTrayContextKey(
+                runtime.container.read(contextAttachmentsProvider).single,
+              ),
+            ],
+          ),
+        ),
+        refused(ConduitErrorCodes.invalidParams),
+      );
+      expect(trayLog, <String>['take', 'release']);
+      context.clear();
+      trayLog.clear();
+
+      // Read for a Hermes agent: it goes to Hermes or nowhere.
+      final agentFile = attach('log.png', forHermes: true);
+      await expectLater(
+        turns.send(
+          SendTurn(
+            chatId: chatId,
+            text: 'Summarise this',
+            openChat: true,
+            shownTray: <String>[composerTrayFileKey(agentFile)],
+          ),
+        ),
+        refused(ConduitErrorCodes.conflict, 'hermesFiles'),
+      );
+
+      expect(trayNames(), <String>['log.png']);
+      expect(trayLog, <String>['take log.png', 'release log.png']);
+      expect(runtime.container.read(chatMessagesProvider).length, before);
+    });
+
+    test('only a send in the app\'s open chat names the tray its page '
+        'showed, and only as the message\'s files and context', () async {
+      final chatId = await chatOpenInApp('first');
+      final harbor = attach('harbor.png');
+      final shown = <String>[composerTrayFileKey(harbor)];
+
+      await expectLater(
+        turns.send(SendTurn(chatId: chatId, text: 'Hi', shownTray: shown)),
+        refused(ConduitErrorCodes.invalidParams),
+      );
+      await expectLater(
+        turns.send(
+          SendTurn(
+            chatId: chatId,
+            text: 'Hi',
+            openChat: true,
+            fileIds: const <String>['file-1'],
+            shownTray: shown,
+          ),
+        ),
+        refused(ConduitErrorCodes.invalidParams),
+      );
+
+      expect(trayNames(), <String>['harbor.png']);
+      expect(trayLog, isEmpty);
     });
 
     test('chats.get marks the messages the transcript draws no row for, as '
@@ -1178,6 +1395,63 @@ void main() {
       expect(app.read(selectedToolIdsProvider), <String>['tool-kiln']);
       expect(app.read(isManualModelSelectionProvider), isFalse);
       expect(app.read(selectedModelProvider)?.id, 'harbor-model');
+    });
+
+    test('a send in the app\'s open chat that names the tray its page showed '
+        'sends its uploaded file and its context, and they leave the tray '
+        'once the message is admitted', () async {
+      final chatId = await glazeChatOpenInApp();
+      final app = runtime.container;
+      final file = File('${temporary.path}/kiln-log.pdf')
+        ..writeAsBytesSync(utf8.encode('kiln log'));
+      app.read(attachedFilesProvider.notifier).addFiles([
+        LocalAttachment(file: file, displayName: 'kiln-log.pdf'),
+      ]);
+      final uploaded = FileUploadState(
+        file: file,
+        fileName: 'kiln-log.pdf',
+        fileSize: 8,
+        progress: 1,
+        status: FileUploadStatus.completed,
+        fileId: 'file-kiln-log',
+        isImage: false,
+      );
+      app
+          .read(attachedFilesProvider.notifier)
+          .updateFileState(file.path, uploaded);
+      app
+          .read(contextAttachmentsProvider.notifier)
+          .addNote(noteId: 'note-glaze', displayName: 'Glaze notes');
+      final note = app.read(contextAttachmentsProvider).single;
+
+      final accepted = await turns.send(
+        SendTurn(
+          chatId: chatId,
+          text: 'And then?',
+          openChat: true,
+          shownTray: <String>[
+            composerTrayFileKey(uploaded),
+            composerTrayContextKey(note),
+          ],
+        ),
+      );
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+      await appIdle(chatId);
+
+      final sent = jsonEncode(owui.chats.completions.last);
+      expect(sent, contains('file-kiln-log'));
+      expect(sent, contains('note-glaze'));
+      expect(trayNames(), isEmpty);
+      expect(app.read(contextAttachmentsProvider), isEmpty);
+      expect(trayLog, <String>[
+        'take kiln-log.pdf',
+        'retire kiln-log.pdf',
+        'release kiln-log.pdf',
+      ]);
     });
 
     test('a send from a native page through the RPC handler runs on the '

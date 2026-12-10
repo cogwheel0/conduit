@@ -4462,6 +4462,7 @@ impl TurnOptions {
             chat_params: self.chat_params,
             // Only the phone's app has an open chat of its own.
             open_chat: false,
+            shown_tray: None,
         }
     }
 

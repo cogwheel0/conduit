@@ -108,7 +108,7 @@ import 'features/chat/voice_mode/chat_voice_audio_session_coordinator.dart';
 import 'features/chat/voice_mode/chat_voice_mode_controller.dart';
 
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
-    show composerTrayCaptureProvider;
+    show composerTrayCaptureProvider, composerTraySendProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         chatWakelockCoordinatorProvider,
@@ -156,7 +156,8 @@ import 'features/hermes/widgets/hermes_model_switch_prompt.dart';
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
 
 import 'features/chat/services/chat_handoff_host.dart';
-import 'core/services/media_upload_controller.dart' show captureComposerTray;
+import 'core/services/media_upload_controller.dart'
+    show captureComposerTray, captureSentComposerTray;
 
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/openwebui_route_resolver.dart'
@@ -590,6 +591,10 @@ void main() {
           composerTrayCaptureProvider.overrideWith(
             (ref) =>
                 () => captureComposerTray(ref),
+          ),
+          composerTraySendProvider.overrideWith(
+            (ref) =>
+                () => captureSentComposerTray(ref),
           ),
           routeNavigatorProvider.overrideWithValue(const GoRouterNavigator()),
           openExternalUrlProvider.overrideWithValue(

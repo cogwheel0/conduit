@@ -12,6 +12,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/models/file_info.dart';
 
 /// Standard web image formats that LLMs can process directly.
@@ -259,15 +260,56 @@ final composerTrayCaptureProvider = Provider<void Function() Function()>(
   },
 );
 
+/// Whether a send takes [file] from the tray: its upload finished.
+bool isSendableTrayFile(FileUploadState file) =>
+    file.status == FileUploadStatus.completed && file.fileId != null;
+
 /// Whether a draft of [text] and [files] has something to send: words, or a
 /// file that finished uploading. A turn of files alone is answered on every
 /// backend.
 bool draftHasSendableContent(String text, Iterable<FileUploadState> files) =>
-    text.trim().isNotEmpty ||
-    files.any(
-      (file) =>
-          file.status == FileUploadStatus.completed && file.fileId != null,
+    text.trim().isNotEmpty || files.any(isSendableTrayFile);
+
+/// The key a file in the composer's tray goes by outside the app (a native
+/// page's mirror of the tray, `turns.send`'s `shownTray`): its path, which the
+/// tray and its uploads already know it by and which stays the same as its
+/// upload goes on. Never its bytes or a data URL.
+String composerTrayFileKey(FileUploadState file) => 'file:${file.file.path}';
+
+/// The key a context attachment in the composer's tray goes by outside the
+/// app: the id the tray removes it by.
+String composerTrayContextKey(ChatContextAttachment attachment) =>
+    'context:${attachment.id}';
+
+/// One message's hold on the composer tray's files, as the composer's own
+/// send takes them: [files] are the ones that finished uploading. [retire]
+/// takes exactly those from the tray once the message is admitted; [release]
+/// ends the hold without taking them, once the send is done either way.
+typedef ComposerTraySend = ({
+  List<FileUploadState> files,
+  void Function() retire,
+  void Function() release,
+});
+
+/// Takes the tray's files for one message ([ComposerTraySend]). The app
+/// replaces it with its upload controller's, the code its own send runs,
+/// which also keeps a file's staged copy while a send holds it.
+final composerTraySendProvider = Provider<ComposerTraySend Function()>(
+  (ref) => () {
+    final files = [
+      for (final file in ref.read(attachedFilesProvider))
+        if (isSendableTrayFile(file)) file,
+    ];
+    return (
+      files: files,
+      retire: () {
+        final notifier = ref.read(attachedFilesProvider.notifier);
+        notifier.releaseIdentical(files.map(notifier.latest));
+      },
+      release: () {},
     );
+  },
+);
 
 /// A file held by a draft queued behind a running response.
 ///
