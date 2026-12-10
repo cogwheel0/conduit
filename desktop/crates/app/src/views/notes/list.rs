@@ -643,35 +643,20 @@ fn heading_row(
         .aria_expanded(open)
         .aria_label(SharedString::from(format!("{label}, {count}")))
         .w_full()
-        .px(px(28.))
-        .pt(px(14.))
-        .pb(px(4.))
-        .flex()
-        .items_center()
-        .gap(px(6.))
+        .px(px(22.))
+        .pt(px(10.))
         .cursor_pointer()
         .child(
-            div()
-                .text_size(px(t.metrics.small + 0.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(r.text_subtle)
-                .child(label),
+            conduit_components::views::primitives::heading_face(
+                label.into(),
+                Some(if open { 1. } else { 0. }),
+                Some(count.to_string().into()),
+                t,
+            )
+            .id("face")
+            .hover(move |s| s.bg(r.hover))
+            .active(move |s| s.bg(r.pressed)),
         )
-        .child(
-            div()
-                .text_size(px(t.metrics.small))
-                .text_color(r.text_faint)
-                .child(count.to_string()),
-        )
-        .child(icon(
-            if open {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            },
-            11.,
-            r.text_faint,
-        ))
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_group(group, cx)))
 }
 
