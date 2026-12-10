@@ -18,6 +18,7 @@ pub fn component_strings(l: &L10n) -> Strings {
     Strings {
         sidebar: s(l.desktop_sidebar()),
         hide_sidebar: s(l.desktop_menu_hide_sidebar()),
+        show_sidebar: s(l.desktop_menu_show_sidebar()),
         search: s(l.desktop_search()),
         search_chats: s(l.desktop_search_chats()),
         settings: s(l.desktop_settings_title()),

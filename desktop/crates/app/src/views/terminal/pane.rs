@@ -37,6 +37,17 @@ fn option_as_meta(cx: &App) -> bool {
         .is_some_and(|s| s.settings.read(cx).prefs.desktop.terminal_option_as_meta)
 }
 
+/// The toolbar's commands, from the header's More once a narrow header
+/// folds them: show the console or the files; connect or disconnect.
+#[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
+#[action(namespace = conduit_terminal, no_json)]
+pub enum ToolbarCommand {
+    Console,
+    Files,
+    Connect,
+    Disconnect,
+}
+
 /// The toolbar title's server menu: opens server `0`'s pane.
 #[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
 #[action(namespace = conduit_terminal, no_json)]
@@ -436,6 +447,104 @@ impl TerminalPane {
             .update(cx, |s, cx| s.set_value(value, window, cx));
         self.console
             .update(cx, |c, cx| c.set_find(Some(text.to_string()), cx));
+    }
+
+    /// Carries out a folded toolbar control's command.
+    pub fn run_toolbar(
+        &mut self,
+        command: &ToolbarCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match command {
+            ToolbarCommand::Console => self.set_mode(Mode::Console, window, cx),
+            ToolbarCommand::Files => self.set_mode(Mode::Files, window, cx),
+            ToolbarCommand::Connect => self.connect(cx),
+            ToolbarCommand::Disconnect => self.disconnect(cx),
+        }
+    }
+
+    /// The link's state as the toolbar's badge says it, and whether it is
+    /// up (Disconnect) or not (Connect, offered when supported).
+    fn link_state(&self, cx: &App) -> (String, gpui_kit::Hsla, bool, String, bool) {
+        let t = cx.conduit();
+        let l = cx.l10n();
+        let status = self.console.read(cx).status().clone();
+        let supported = matches!(&self.attach, Attach::Ready(a) if a.supported);
+        let (label, tone) = match (&self.attach, &status) {
+            (Attach::Failed, _) | (_, LinkStatus::Failed) => {
+                (l.desktop_terminal_connection_failed(), t.roles.danger)
+            }
+            (Attach::Pending, _) | (_, LinkStatus::Connecting) => {
+                (l.desktop_terminal_connecting(), t.roles.text_subtle)
+            }
+            (_, LinkStatus::Connected) => (l.terminal_connected_status(), t.roles.success),
+            (_, LinkStatus::Disconnected) => {
+                (l.terminal_disconnected_status(), t.roles.text_subtle)
+            }
+        };
+        let connected = matches!(status, LinkStatus::Connected | LinkStatus::Connecting);
+        let link = if connected {
+            l.terminal_disconnect_action()
+        } else if matches!(status, LinkStatus::Disconnected) && self.console.read(cx).painted() > 0
+        {
+            l.desktop_terminal_reconnect()
+        } else {
+            l.terminal_connect_action()
+        };
+        let enabled = connected || supported || matches!(self.attach, Attach::Failed);
+        (label, tone, connected, link, enabled)
+    }
+
+    /// The toolbar's width as [`Self::toolbar`] draws it, from its known
+    /// sizes (the badge's and segments' labels measured): for deciding when
+    /// a narrow header folds it.
+    pub fn toolbar_width(this: &Entity<Self>, window: &Window, cx: &App) -> f32 {
+        let p = this.read(cx);
+        let l = cx.l10n();
+        let m = cx.conduit().metrics;
+        let (badge, ..) = p.link_state(cx);
+        let w = |text: &str, size: f32| {
+            crate::views::panes::text_width(text, size, FontWeight::MEDIUM, window)
+        };
+        let badge = 8. + 6. + 6. + w(&badge, m.small) + 8.;
+        let segment = |label: &str| 12. + 14. + 5. + w(label, m.control - 0.5) + 12.;
+        let switch = 2. + segment(&l.terminal()) + 2. + segment(&l.files()) + 2.;
+        badge + 8. + 30. + 8. + switch
+    }
+
+    /// The toolbar's controls as menu entries, for the header's More once a
+    /// narrow header folds them: the link's state (as a caption), Connect
+    /// or Disconnect, then Terminal and Files with the one shown checked.
+    pub fn toolbar_menu(
+        this: &Entity<Self>,
+        cx: &App,
+    ) -> gpui_kit::component::native_menu::NativeMenu {
+        let p = this.read(cx);
+        let l = cx.l10n();
+        let (badge, _, connected, link, enabled) = p.link_state(cx);
+        gpui_kit::component::native_menu::NativeMenu::new()
+            .menu_with_disabled(badge, true, Box::new(ToolbarCommand::Connect))
+            .menu_with_disabled(
+                link,
+                !enabled,
+                Box::new(if connected {
+                    ToolbarCommand::Disconnect
+                } else {
+                    ToolbarCommand::Connect
+                }),
+            )
+            .separator()
+            .menu_with_check(
+                l.terminal(),
+                p.mode == Mode::Console,
+                Box::new(ToolbarCommand::Console),
+            )
+            .menu_with_check(
+                l.files(),
+                p.mode == Mode::Files,
+                Box::new(ToolbarCommand::Files),
+            )
     }
 
     // ── Drawing ─────────────────────────────────────────────────────────

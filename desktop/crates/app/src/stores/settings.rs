@@ -8,9 +8,7 @@
 
 use std::path::PathBuf;
 
-use conduit_components::theme::{
-    self, AccentPolicy, ConduitTheme, DesignPrefs, ToolbarLayout, UserMessageStyle,
-};
+use conduit_components::theme::{self, AccentPolicy, ConduitTheme, DesignPrefs, UserMessageStyle};
 use gpui_kit::{App, Context, EventEmitter, Hsla};
 
 use crate::keymap::{KeyStroke, Keymap, ShortcutAction};
@@ -68,15 +66,13 @@ pub enum RecordMessage {
 impl EventEmitter<SettingsEvent> for SettingsStore {}
 
 /// The app's settled design: monochrome accent, your messages in
-/// bubbles, the chat title in the toolbar with the model picker in the
-/// composer. Sidebar backdrop and density are settings.
+/// bubbles. Sidebar backdrop and density are settings.
 pub fn design_prefs(appearance: &Appearance) -> DesignPrefs {
     DesignPrefs {
         sidebar: appearance.sidebar.into(),
         accent: AccentPolicy::Mono,
         user_message: UserMessageStyle::Bubble,
         density: appearance.density.into(),
-        toolbar: ToolbarLayout::Pill,
     }
 }
 
@@ -573,7 +569,6 @@ mod tests {
             assert_eq!(t.prefs.sidebar, sidebar);
             assert_eq!(t.prefs.density, Density::Standard);
             assert_eq!(t.prefs.user_message, UserMessageStyle::Bubble);
-            assert_eq!(t.prefs.toolbar, ToolbarLayout::Pill);
             assert_eq!(t.prefs.accent, AccentPolicy::Mono);
             assert_eq!(t.metrics.body, 15.);
             assert_eq!(Theme::global(cx).mode, KitMode::Light);

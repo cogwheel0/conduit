@@ -11,10 +11,9 @@ use gpui_kit::{
 
 use crate::assets::{IconName, icon};
 use crate::strings::ActiveStrings as _;
-use crate::theme::{ActiveConduitTheme, ToolbarLayout, with_alpha};
+use crate::theme::{ActiveConduitTheme, with_alpha};
 use crate::views::kit::{IconButton, icon_tile};
 use crate::views::model::Attachment;
-use crate::views::shell::ModelPickerButton;
 
 /// How the composer's capsule is drawn: its fill, resting outline, corner
 /// radius and shadow. A call's strip, drawn where the composer is, takes
@@ -251,7 +250,6 @@ impl Render for Composer {
             .justify_center()
             .child(disc)
             .into_any_element();
-        let show_model = t.prefs.toolbar == ToolbarLayout::Title;
         // The phone's composer: a capsule with + at the leading edge, the
         // field and the round send button; switches that are on show as
         // chips (the + menu holds them all).
@@ -375,9 +373,6 @@ impl Render for Composer {
                                 .accessibility_id("composer-input"),
                             ),
                     )
-                    .when(show_model, |d| {
-                        d.child(ModelPickerButton::new(self.model.clone()).compact())
-                    })
                     // Dictation, beside Send (the app's composer drives it).
                     .when(!self.streaming, |d| {
                         d.child(

@@ -538,30 +538,34 @@ fn hovering_a_row_never_moves_its_date(cx: &mut TestAppContext) {
     assert_eq!(right(vcx, "with-more"), plain);
 }
 
-/// The chat toolbar as the main window draws it: a control at each end and
-/// the title capsule in the middle.
+/// The chat header as the main window draws it (`v3-chat-light`): the
+/// sidebar's glass toggle, the title block, a situational glass button and
+/// the glass pair.
 struct ToolbarBench;
 
 impl Render for ToolbarBench {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        use conduit_components::views::shell::{ChatToolbar, TitlePill};
-        div().size_full().child(
-            ChatToolbar::new("A chat", "Kestrel 8B")
-                .bare()
-                .leading(IconButton::new(
+        use conduit_components::views::primitives::{GlassButton, GlassPair, PairItem, TitleBlock};
+        use conduit_components::views::shell::MainHeader;
+        div().relative().size_full().child(
+            MainHeader::new("chat-toolbar", "Chat Toolbar")
+                .floating(true)
+                .leading(GlassButton::new(
                     "show-sidebar",
                     IconName::PanelLeft,
-                    "Show Sidebar",
+                    "Hide Sidebar",
                 ))
-                .pill(
-                    TitlePill::new("Kestrel 8B", "Model: Kestrel 8B").title(Some("A chat".into())),
-                )
-                .trailing(IconButton::new(
-                    "temporary-chat",
-                    IconName::CircleDashed,
-                    "Temporary Chat",
+                .title(TitleBlock::new("model-picker", "A chat", "Kestrel 8B"))
+                .trailing(GlassButton::new(
+                    "chat-computer",
+                    IconName::Monitor,
+                    "Computer",
                 ))
-                .trailing(IconButton::new("chat-more", IconName::Ellipsis, "More")),
+                .trailing(GlassPair::new(
+                    "chat-pair",
+                    PairItem::new("new-chat-toolbar", IconName::SquarePen, "New Chat"),
+                    PairItem::new("chat-more", IconName::Ellipsis, "More"),
+                )),
         )
     }
 }
@@ -579,10 +583,10 @@ fn tab_crosses_the_toolbar_left_to_right(cx: &mut TestAppContext) {
     });
     let (_, vcx) = cx.add_window_view(|_, _| ToolbarBench);
     draw(vcx);
-    // Reading order: the sidebar control, the title capsule (the model),
-    // then Temporary Chat and More, never the capsule after its right.
+    // Reading order: the sidebar's toggle, the title block (the model),
+    // then Computer, New Chat and More, never the title after its right.
     let mut xs = vec![];
-    for _ in 0..4 {
+    for _ in 0..5 {
         tab(vcx);
         let ring = vcx.debug_bounds("focus-ring").expect("a focus ring");
         xs.push(f32::from(ring.origin.x));

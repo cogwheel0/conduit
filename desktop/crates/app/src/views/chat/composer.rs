@@ -241,6 +241,9 @@ pub enum PickerAction {
     Approval(String),
 }
 
+/// The model picker's width.
+pub const PICKER_WIDTH: f32 = 320.;
+
 pub struct ChatComposer {
     pub composer: Entity<ComposerStore>,
     pub input: Entity<TextareaState>,
@@ -4169,9 +4172,10 @@ impl ChatComposer {
         Some(
             div()
                 .id("model-menu")
+                .debug_selector(|| "model-menu".into())
                 .role(Role::Dialog)
                 .aria_label(SharedString::from(l10n.desktop_model_menu()))
-                .w(px(320.))
+                .w(px(PICKER_WIDTH))
                 .max_h(px(460.))
                 .p(px(6.))
                 .flex()
