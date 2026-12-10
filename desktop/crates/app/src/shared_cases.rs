@@ -279,23 +279,6 @@ mod rules {
         );
     }
 
-    /// Cases on which the desktop's connection summary differs from the
-    /// core, awaiting the maintainer (see DIFFERENCES.md in the
-    /// shared-case-files report).
-    const CONNECTION_DIFFERENCES: &[(&str, &str)] = &[
-        (
-            "IPv6 loopback, brackets dropped",
-            "the desktop shows [::1] with its brackets; the core drops them. Awaiting \
-             the maintainer, see DIFFERENCES.md",
-        ),
-        (
-            "no scheme",
-            "the desktop shows the whole address (agent.example:8642) when it has no \
-             scheme; the core shows no host. Awaiting the maintainer, see \
-             DIFFERENCES.md",
-        ),
-    ];
-
     /// The core's shared cases (`hermes_connection_summary.json`) against
     /// the desktop's Settings › Hermes summary line
     /// (`settings::hermes::connection_summary`): its kind and host. Whether
@@ -340,11 +323,7 @@ mod rules {
                 )
             })
             .collect();
-        verdict(
-            "hermes_connection_summary.json",
-            results,
-            CONNECTION_DIFFERENCES,
-        );
+        verdict("hermes_connection_summary.json", results, &[]);
     }
 }
 
