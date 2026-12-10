@@ -803,6 +803,9 @@ impl SettingsView {
         self.about_info = None;
         self.about_failed = false;
         self.about_round += 1;
+        self.stores
+            .app_settings
+            .update(cx, |s, cx| s.forget_health(cx));
     }
 
     /// Gives focus back to the window itself (nothing ringed), as it opens.

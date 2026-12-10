@@ -211,6 +211,15 @@ impl AppSettingsStore {
         answer
     }
 
+    /// Another account: the last server's health is not this one's, so
+    /// none shows until this one's is read.
+    pub fn forget_health(&mut self, cx: &mut Context<Self>) {
+        self.health = None;
+        self.reconnect_failed = false;
+        self.refresh_health(cx);
+        cx.notify();
+    }
+
     pub fn refresh_health(&mut self, cx: &mut Context<Self>) {
         let call = self.rpc.call::<methods::DataConnection>(&NoParams);
         self._health = Some(
