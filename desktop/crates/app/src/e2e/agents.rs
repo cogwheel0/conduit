@@ -19,7 +19,7 @@
 //! answers here.
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use conduit_protocol::{ModelControlsQuery, SetModelControl, methods};
 use gpui_kit::{App, AsyncApp, Entity};
@@ -62,7 +62,8 @@ async fn daemon_list(chat: Option<&str>, cx: &mut AsyncApp) -> Option<conduit_pr
 /// Whether the daemon's list for `chat` comes to have `model` picked
 /// (asked again until it does, 30 s at most).
 async fn wait_for_pick(chat: Option<&str>, model: &str, cx: &mut AsyncApp) -> bool {
-    for _ in 0..30 {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
         if daemon_list(chat, cx)
             .await
             .is_some_and(|l| l.selected_id.as_deref() == Some(model))
