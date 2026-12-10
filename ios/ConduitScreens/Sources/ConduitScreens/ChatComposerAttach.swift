@@ -277,13 +277,15 @@
         scroll.isHidden = true
       }
       switchesRow.spacing = 6
-      chipsRow.spacing = 10
+      chipsRow.spacing = CGFloat(ChipSize.spacing)
       chipsRow.isLayoutMarginsRelativeArrangement = true
       // Room above the chips for Remove, which sits on their corner.
-      chipsRow.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 8)
+      chipsRow.directionalLayoutMargins = NSDirectionalEdgeInsets(
+        top: CGFloat(ChipSize.rowTop), leading: 0, bottom: 0, trailing: CGFloat(ChipSize.rowTrailing))
       // Chips of different heights line up at the top, under their Remove.
       chipsRow.alignment = .top
-      chipsHeight = chipsScroll.heightAnchor.constraint(equalToConstant: Self.chipSide + 8)
+      chipsHeight = chipsScroll.heightAnchor.constraint(
+        equalToConstant: Self.chipSide + CGFloat(ChipSize.rowTop))
       chipsHeight.isActive = true
       switchesScroll.heightAnchor.constraint(equalToConstant: 44).isActive = true
       stack.translatesAutoresizingMaskIntoConstraints = false
@@ -347,7 +349,7 @@
         CGFloat(
           ChipSize.rowHeight(
             images: shownTray.map { $0.thumbnailPath != nil }, caption: Double(Self.caption(traitCollection))))
-        + 8
+        + CGFloat(ChipSize.rowTop)
       guard chipsHeight.constant != height else { return }
       chipsHeight.constant = height
       superview?.setNeedsLayout()
@@ -484,8 +486,8 @@
         stateLabel.leadingAnchor.constraint(equalTo: state.leadingAnchor, constant: 6),
         stateLabel.trailingAnchor.constraint(equalTo: state.trailingAnchor, constant: -6),
         stateLabel.centerYAnchor.constraint(equalTo: state.centerYAnchor),
-        remove.centerXAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-        remove.centerYAnchor.constraint(equalTo: topAnchor, constant: 4),
+        remove.centerXAnchor.constraint(equalTo: trailingAnchor, constant: -CGFloat(ChipSize.removeInset)),
+        remove.centerYAnchor.constraint(equalTo: topAnchor, constant: CGFloat(ChipSize.removeInset)),
         remove.widthAnchor.constraint(equalToConstant: 44),
         remove.heightAnchor.constraint(equalToConstant: 44),
         disc.centerXAnchor.constraint(equalTo: remove.centerXAnchor),

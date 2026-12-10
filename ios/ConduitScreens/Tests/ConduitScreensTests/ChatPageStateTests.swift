@@ -501,6 +501,16 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(ChipSize.rowHeight(images: [], caption: regular), 72)
   }
 
+  func testAChipsRemoveTargetIsWholeInsideTheStrip() {
+    // Remove's 44-point target, centred `removeInset` inside the chip's
+    // corner, reaches past the chip by the rest of its half.
+    let reach = ChipSize.removeTarget / 2 - ChipSize.removeInset
+    XCTAssertEqual(ChipSize.removeTarget, 44)
+    XCTAssertLessThanOrEqual(reach, ChipSize.rowTop, "not cut off above the row")
+    XCTAssertLessThanOrEqual(reach, ChipSize.rowTrailing, "not cut off after the last chip")
+    XCTAssertLessThanOrEqual(reach, ChipSize.spacing, "not under the next chip")
+  }
+
   func testPlusShowsUntilTheAppSaysItOffersNothing() {
     XCTAssertTrue(ComposerRules.plusShown(attachOffered: nil), "not told yet is not nothing offered")
     XCTAssertFalse(ComposerRules.plusShown(attachOffered: false))

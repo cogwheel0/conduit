@@ -78,7 +78,9 @@
       case .questionFiles(let files):
         top = 14
         let strip = view("files", FileStrip.init)
-        strip.show(files, trailing: true, actions: actions, strings: context.strings)
+        strip.show(
+          files, trailing: true, actions: actions, strings: context.strings,
+          menu: row.map { $0.kind == .question && $0.parts.isEmpty } ?? false)
         install(strip)
       case .held:
         let label = view("held", CaptionLabel.init)
@@ -193,7 +195,7 @@
       // says whose message it is and carries the message's actions.
       if let strip = body as? FileStrip {
         isAccessibilityElement = false
-        strip.speak(words(), actions: actions())
+        strip.speak(words, actions: actions)
         return
       }
       // With a box inside, the cell is a container: the message's words
@@ -327,6 +329,11 @@
       _ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint
     ) -> UIContextMenuConfiguration? {
       guard let actions, let strings else { return nil }
+      return Self.menu(actions, strings: strings)
+    }
+
+    /// A question's long-press menu, as the core offers it; nil for none.
+    static func menu(_ actions: PageItemCell.Actions, strings: ConduitStrings) -> UIContextMenuConfiguration? {
       let offered = actions.questionMenu()
       guard !offered.isEmpty else { return nil }
       return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
@@ -352,9 +359,11 @@
   /// Files in a row: an image the chat holds inline shows its picture and
   /// opens in Quick Look; any other file is a card that opens the standard
   /// page, which loads it.
-  private final class FileStrip: UIView {
+  private final class FileStrip: UIView, UIContextMenuInteractionDelegate {
     private let scroll = UIScrollView()
     private var names: [String] = []
+    /// A question of files alone has no bubble: its menu is here.
+    private var menu: (PageItemCell.Actions, ConduitStrings)?
     private let stack = UIStackView()
     private var trailing: NSLayoutConstraint!
     private var leading: NSLayoutConstraint!
@@ -381,12 +390,24 @@
         scroll.frameLayoutGuide.heightAnchor.constraint(equalTo: stack.heightAnchor),
       ])
       trailing = stack.widthAnchor.constraint(greaterThanOrEqualTo: scroll.frameLayoutGuide.widthAnchor)
+      addInteraction(UIContextMenuInteraction(delegate: self))
+    }
+
+    func contextMenuInteraction(
+      _ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint
+    ) -> UIContextMenuConfiguration? {
+      guard let (actions, strings) = menu else { return nil }
+      return QuestionBubble.menu(actions, strings: strings)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func show(_ files: [ChatFileDto], trailing alignTrailing: Bool, actions: PageItemCell.Actions, strings: ConduitStrings) {
+    func show(
+      _ files: [ChatFileDto], trailing alignTrailing: Bool, actions: PageItemCell.Actions, strings: ConduitStrings,
+      menu: Bool = false
+    ) {
+      self.menu = menu ? (actions, strings) : nil
       stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
       names = files.map { $0.name.isEmpty ? strings.file : $0.name }
       // A question's files sit over its bubble, on the trailing side.
@@ -399,7 +420,7 @@
         if let data, let picture = InlineImage.thumbnail(data, side: 96) {
           configuration.background.image = picture
           configuration.background.imageContentMode = .scaleAspectFill
-          let button = UIButton(configuration: configuration)
+          let button = FileButton(configuration: configuration)
           button.accessibilityLabel = file.name
           button.addAction(UIAction { _ in actions.previewImage(file) }, for: .primaryActionTriggered)
           button.widthAnchor.constraint(equalToConstant: 96).isActive = true
@@ -411,7 +432,7 @@
           configuration.imagePadding = 6
           configuration.title = file.name.isEmpty ? strings.file : file.name
           configuration.titleLineBreakMode = .byTruncatingMiddle
-          let button = UIButton(configuration: configuration)
+          let button = FileButton(configuration: configuration)
           button.accessibilityHint = strings.nativeChatPageOpensStandardPage
           button.addAction(UIAction { _ in actions.stepAside() }, for: .primaryActionTriggered)
           button.widthAnchor.constraint(lessThanOrEqualToConstant: 220).isActive = true
@@ -421,12 +442,34 @@
     }
 
     /// The message's `words` said before the first file's name, with the
-    /// message's actions on it.
-    func speak(_ words: String, actions: [UIAccessibilityCustomAction]) {
-      guard let first = stack.arrangedSubviews.first(where: { $0 is UIButton }), let name = names.first
+    /// message's actions on it: both worked out when VoiceOver asks, as a
+    /// question's own words are, so a change of the row is heard.
+    func speak(_ words: @escaping () -> String, actions: @escaping () -> [UIAccessibilityCustomAction]) {
+      guard let first = stack.arrangedSubviews.first(where: { $0 is FileButton }) as? FileButton,
+        let name = names.first
       else { return }
-      first.accessibilityLabel = words.isEmpty ? name : "\(words), \(name)"
-      first.accessibilityCustomActions = actions
+      first.spoken = { [words] in
+        let said = words()
+        return said.isEmpty ? name : "\(said), \(name)"
+      }
+      first.spokenActions = actions
+    }
+  }
+
+  /// A file of a question; the first of a question of files alone also
+  /// says the question's words and carries its actions.
+  private final class FileButton: UIButton {
+    var spoken: (() -> String)?
+    var spokenActions: (() -> [UIAccessibilityCustomAction])?
+
+    override var accessibilityLabel: String? {
+      get { spoken?() ?? super.accessibilityLabel }
+      set { super.accessibilityLabel = newValue }
+    }
+
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+      get { spokenActions?() ?? super.accessibilityCustomActions }
+      set { super.accessibilityCustomActions = newValue }
     }
   }
 

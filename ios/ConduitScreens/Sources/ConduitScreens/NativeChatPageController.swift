@@ -66,7 +66,9 @@
       case ended(velocity: Double)
     }
 
-    public var onHandOff: ((HandOff) -> Void)?
+    public var onHandOff: ((HandOff) -> Void)? {
+      didSet { page.appHandOff = onHandOff }
+    }
 
     /// The app's attach panel, which the page shows in place of its
     /// keyboard; without one, plus steps aside to the standard page's.
@@ -401,6 +403,9 @@
       didSet { transcript?.handOff = handOff }
     }
     weak var panelSource: ChatAttachmentPanelSource?
+    /// The app's own hand-off, past the page: a send's answer reaches the
+    /// app even when the page has gone meanwhile.
+    var appHandOff: ((NativeChatPageController.HandOff) -> Void)?
     var onAttachWebPage: ((String, Int, @escaping (Result<String?, Error>) -> Void) -> Void)?
     private let picks = NativePicks()
 
@@ -1067,8 +1072,11 @@
       }
       // What it names of the tray, as the person saw it at the tap.
       let shown = ComposerRules.shownTray(facts.tray)
-      let settle = { [weak self] (accepted: Bool) in
-        if let number { self?.handOff?(.sendSettled(number, accepted: accepted)) }
+      // Held for the life of the send, not the page's: an accepted send
+      // whose page has gone still lets the app discard its recordings.
+      let report = appHandOff
+      let settle = { (accepted: Bool) in
+        if let number { report?(.sendSettled(number, accepted: accepted)) }
       }
       Task { [weak self] in
         do {

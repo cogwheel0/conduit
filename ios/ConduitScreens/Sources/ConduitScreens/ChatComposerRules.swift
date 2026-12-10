@@ -709,6 +709,17 @@ public enum ChipSize {
       height: max(side, height.rounded(.up)))
   }
 
+  /// Remove: a 44-point target, centred this far inside the chip's top
+  /// trailing corner, so its 22-point disc sits on the chip.
+  public static let removeTarget = 44.0
+  public static let removeInset = 11.0
+  /// The room the row keeps above its chips, after its last one and
+  /// between two: as much as Remove's target reaches past a chip, so no
+  /// part of it is cut off or under the next chip.
+  public static let rowTop = 11.0
+  public static let rowTrailing = 11.0
+  public static let spacing = 12.0
+
   /// The strip's one row: as tall as its tallest chip.
   public static func rowHeight(images: [Bool], caption: Double) -> Double {
     images.map { size(image: $0, caption: caption).height }.max() ?? side

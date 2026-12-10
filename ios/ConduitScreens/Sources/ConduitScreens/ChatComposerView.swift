@@ -263,7 +263,8 @@
     /// The tray's chips and the switches that are on, inside the pill.
     func show(tray: [ChatPageFacts.TrayItem], switches: [ChatPageFacts.ActiveSwitch], strings: ConduitStrings) {
       strip.show(tray: tray, switches: switches, strings: strings)
-      let top: CGFloat = strip.isEmpty ? 0 : 6
+      // The chips' row keeps its own room above them, for Remove.
+      let top: CGFloat = strip.isEmpty ? 0 : 2
       if stripTop.constant != top {
         stripTop.constant = top
         superview?.setNeedsLayout()
