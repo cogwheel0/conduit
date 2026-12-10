@@ -308,6 +308,41 @@ impl Daemon for CannedDaemon {
 /// The `hermes` fixture's gateway: one Desktop Gateway connection, its
 /// sessions (one pinned, four archived), three bots, two rooms, its
 /// catalog and four MCP servers. Synthetic throughout.
+#[cfg(test)]
+mod mode_tests {
+    use super::Mode;
+
+    /// A shots folder named like a modifier is a folder, not the modifier.
+    #[test]
+    fn modifiers_are_read_from_options_only() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            Mode::from_args(&args(&["app", "--fixture", "hermes", "--shots", "--alone"])),
+            Some(Mode::Hermes {
+                shots: "--alone".into(),
+                alone: false,
+                long: false
+            })
+        );
+        assert_eq!(
+            Mode::from_args(&args(&[
+                "app",
+                "--fixture",
+                "hermes",
+                "--alone",
+                "--long",
+                "--shots",
+                "out"
+            ])),
+            Some(Mode::Hermes {
+                shots: "out".into(),
+                alone: true,
+                long: true
+            })
+        );
+    }
+}
+
 fn hermes_answer(method: &str, setup: Option<(bool, bool)>) -> Option<Value> {
     let (alone, long) = setup?;
     let now = Local::now().timestamp_millis();
@@ -563,8 +598,8 @@ impl Mode {
             }),
             Some("hermes") => Some(Self::Hermes {
                 shots: PathBuf::from(crate::scripted::value(args, "--shots")?),
-                alone: args.iter().any(|a| a == "--alone"),
-                long: args.iter().any(|a| a == "--long"),
+                alone: crate::scripted::has(args, "--alone"),
+                long: crate::scripted::has(args, "--long"),
             }),
             Some("settings") => Some(Self::Settings {
                 shots: PathBuf::from(crate::scripted::value(args, "--shots")?),
