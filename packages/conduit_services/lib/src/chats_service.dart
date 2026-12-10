@@ -148,6 +148,8 @@ import 'shared_link_chats.dart';
 import 'temporary_chats.dart';
 import 'hermes_service.dart';
 
+part 'chats_service_share.dart';
+
 /// [conversation] as the windows list it, for the account whose signed-in
 /// user is [currentUserId].
 ///
@@ -1436,24 +1438,6 @@ final class ChatsService {
     }
   }
 
-  /// The chat the app shows, when it is [id], as [change] leaves it: the
-  /// app's own pin, archive and move change it as well, and `chats.get`
-  /// reads it for its envelope. A pull keeps the chat it holds as it was.
-  /// Nothing once another account is in charge.
-  void _onOpenChat(
-    String id,
-    AccountScope account,
-    Conversation Function(Conversation open) change,
-  ) {
-    final open = _container.read(activeConversationProvider);
-    if (!account.isCurrent ||
-        open == null ||
-        !conversationMatchesScopedId(open, id)) {
-      return;
-    }
-    _container.read(activeConversationProvider.notifier).set(change(open));
-  }
-
   /// Makes [change], a pin or archive of Open WebUI chat [id] that this
   /// daemon does not write to the chat's row, and notes it, under the
   /// chat's lock: a pull that read the server before then writes nothing
@@ -2013,24 +1997,6 @@ final class ChatsService {
       _announceChange(const ChatsChanged());
     }
     return ChatForked(chatId: copyId);
-  }
-
-  /// Whether [conversation] answers now: a turn of these services, a chat
-  /// the core lists as answering (on the phone, the app runs its own turns,
-  /// which these services never see), or the app's open chat while its
-  /// answer streams, which a server may never report.
-  bool _answersNow(Conversation conversation) {
-    if (turns?.isRunning(conversation.id) ?? false) return true;
-    if (conversationIsAmong(
-      conversation,
-      _container.read(answeringChatIdsProvider),
-    )) {
-      return true;
-    }
-    final open = _container.read(activeConversationProvider);
-    return open != null &&
-        conversationScopedId(open) == conversationScopedId(conversation) &&
-        _container.read(isChatStreamingProvider);
   }
 
   /// A shared chat's link: read through the account in charge when its
@@ -3077,54 +3043,6 @@ final class ChatsService {
       audienceOffered: state.audienceOffered,
     );
   }
-
-  /// What [id]'s share sheet starts from ([lookUpChatShareLink]), its
-  /// link asked of its server unless [askServer] is false.
-  Future<ChatShareLinkState> _shareState(
-    String id, {
-    required bool askServer,
-  }) async {
-    // Neither is loaded here: a Hermes session's chat is its gateway's, and
-    // a temporary one lives in this service alone.
-    if (hermesSessionOf(id) != null) {
-      return _notShared(ShareLinkUnavailable.hermes);
-    }
-    // The app's own open temporary chat is its page's alone: no server has
-    // it to load.
-    if (_temporary.contains(id) || (turns?.appChatTemporary(id) ?? false)) {
-      return _notShared(ShareLinkUnavailable.temporary);
-    }
-    final conversation = await _load(id);
-    try {
-      return await lookUpChatShareLink(
-        _container,
-        conversation,
-        askServer: askServer,
-      );
-    } on OpenWebUiConversationOwnershipException {
-      throw const RpcError(
-        code: ConduitErrorCodes.sessionExpired,
-        args: <String, String>{'reason': 'account'},
-        debugMessage: 'the account changed while the link was read',
-      );
-    }
-  }
-
-  static ChatShareLinkState _notShared(ShareLinkUnavailable why) => (
-    unavailable: why,
-    shareId: '',
-    confirmed: false,
-    canPublish: false,
-    audienceOffered: false,
-  );
-
-  static ChatShareUnavailable _shareUnavailable(ShareLinkUnavailable why) =>
-      switch (why) {
-        ShareLinkUnavailable.onDevice => ChatShareUnavailable.onDevice,
-        ShareLinkUnavailable.temporary => ChatShareUnavailable.temporary,
-        ShareLinkUnavailable.hermes => ChatShareUnavailable.hermes,
-        ShareLinkUnavailable.readOnly => ChatShareUnavailable.readOnly,
-      };
 
   /// The link for [shareId] on the account's server, as the core builds it.
   String? _shareUrl(String shareId) {

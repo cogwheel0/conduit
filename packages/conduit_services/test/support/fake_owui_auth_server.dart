@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/testing/fake_open_webui_server.dart';
 
+import 'fake_owui_envelope_routes.dart';
+
 /// Just enough of an Open WebUI server on a loopback port to sign in to:
 /// health, config, password sign-in (with a second step for the users in
 /// `twoStep`, whose `mfa/verify` takes any code), the current user and
@@ -1465,41 +1467,9 @@ final class FakeOwuiChats {
       stored[id] = copy;
       return json(copy);
     }
-    // A chat moved into a folder, or out of any, as Open WebUI's
-    // `/{id}/folder` does for its owner: unpinned, and unarchived into a
-    // folder; the chat as it is now.
-    final folder = RegExp(r'^/api/v1/chats/([^/]+)/folder$').firstMatch(path);
-    if (post && folder != null && stored.containsKey(folder[1])) {
-      final body =
-          jsonDecode(await utf8.decoder.bind(request).join())
-              as Map<String, dynamic>;
-      final row = stored[folder[1]]!;
-      final folderId = body['folder_id'] as String?;
-      row
-        ..['folder_id'] = folderId
-        ..['pinned'] = false;
-      if (folderId != null) row['archived'] = false;
-      return json(row);
-    }
-    // A chat's pin toggled, as Open WebUI's `/{id}/pin` does: the chat as
-    // it is now.
-    final pin = RegExp(r'^/api/v1/chats/([^/]+)/pin$').firstMatch(path);
-    if (post && pin != null && stored.containsKey(pin[1])) {
-      await request.drain<void>();
-      final row = stored[pin[1]]!;
-      row['pinned'] = row['pinned'] != true;
-      return json(row);
-    }
-    // A chat's archive toggled, as Open WebUI's `/{id}/archive` does: the
-    // chat as it is now.
-    final archive = RegExp(r'^/api/v1/chats/([^/]+)/archive$').firstMatch(path);
-    if (request.method == 'POST' &&
-        archive != null &&
-        stored.containsKey(archive[1])) {
-      await request.drain<void>();
-      final row = stored[archive[1]]!;
-      row['archived'] = row['archived'] != true;
-      return json(row);
+    if (post) {
+      final row = await fakeOwuiEnvelopeRoute(request, path, stored);
+      if (row != null) return json(row);
     }
     // A chat's delete, as Open WebUI answers it: `true`.
     final chatDeleted = RegExp(r'^/api/v1/chats/([^/]+)$').firstMatch(path);
