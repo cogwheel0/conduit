@@ -44,7 +44,7 @@ class _Composer implements NativeComposerPort {
   void stopDictation() {}
 
   @override
-  void cancelDictation() {}
+  Future<void> cancelDictation() async {}
 
   @override
   void sendStarted(int send) {}

@@ -718,6 +718,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   _dictationDraft;
   int _dictationRuns = 0;
 
+  /// The dictation's write to the draft under way, and the run a Cancel
+  /// ended: it takes no more results, and its restore waits for the write.
+  Future<void>? _dictationWrite;
+  int? _dictationCancelled;
+
   /// The draft's saved recordings at each native page send.
   final _nativeSendRecordings = NativeSendRecordings();
   Timer? _contextSuggestionDebounce;
@@ -6351,34 +6356,40 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       });
       _textSub?.cancel();
       _textSub = stream
-          .asyncMap<void>((text) async {
-            final updated = baseText.isEmpty
-                ? text
-                : '${baseText.trimRight()} $text';
-            final copy = MentionTextEditingController();
-            copy.restoreDraft(baseSnapshot);
-            copy.value = TextEditingValue(
-              text: updated,
-              selection: TextSelection.collapsed(offset: updated.length),
-            );
-            final nextSnapshot = copy.snapshotDraft();
-            copy.dispose();
-            if (await _draftBinding?.applyDictation(
-                  origin,
-                  expectedSnapshot,
-                  nextSnapshot,
-                ) ==
-                true) {
-              expectedSnapshot = nextSnapshot;
-              if (_dictationDraft case final draft? when draft.run == run) {
-                _dictationDraft = (
-                  run: run,
-                  origin: draft.origin,
-                  base: draft.base,
-                  expected: nextSnapshot,
-                );
+          .asyncMap<void>((text) {
+            final write = () async {
+              // Cancelled: nothing said after it is kept.
+              if (_dictationCancelled == run) return;
+              final updated = baseText.isEmpty
+                  ? text
+                  : '${baseText.trimRight()} $text';
+              final copy = MentionTextEditingController();
+              copy.restoreDraft(baseSnapshot);
+              copy.value = TextEditingValue(
+                text: updated,
+                selection: TextSelection.collapsed(offset: updated.length),
+              );
+              final nextSnapshot = copy.snapshotDraft();
+              copy.dispose();
+              if (await _draftBinding?.applyDictation(
+                    origin,
+                    expectedSnapshot,
+                    nextSnapshot,
+                  ) ==
+                  true) {
+                expectedSnapshot = nextSnapshot;
+                if (_dictationDraft case final draft? when draft.run == run) {
+                  _dictationDraft = (
+                    run: run,
+                    origin: draft.origin,
+                    base: draft.base,
+                    expected: nextSnapshot,
+                  );
+                }
               }
-            }
+            }();
+            _dictationWrite = write;
+            return write;
           })
           .listen(
             (_) {},
@@ -6448,12 +6459,16 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// it was (only while it is still what dictation last wrote) and the
   /// recording is discarded.
   Future<void> _cancelVoice() async {
-    final draft = _dictationDraft;
     if (!_isRecording && !_startingVoice) return;
+    _dictationCancelled = _dictationDraft?.run;
     ++_voiceStartGeneration;
     final session = _recordingSession;
     await _textSub?.cancel();
     _textSub = null;
+    // A write already under way changes the field before its save is done:
+    // the restore compares against what dictation last wrote, once it is.
+    await _dictationWrite?.catchError((Object _) {});
+    final draft = _dictationDraft;
     await _levelSub?.cancel();
     _levelSub = null;
     try {
@@ -6658,7 +6673,7 @@ final class _NativeComposer implements NativeComposerPort {
   void stopDictation() => _input._stopDictationForNativePage();
 
   @override
-  void cancelDictation() => unawaited(_input._cancelVoice());
+  Future<void> cancelDictation() => _input._cancelVoice();
 
   @override
   void sendStarted(int send) => _input._nativeSendStarted(send);

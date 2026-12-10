@@ -299,8 +299,9 @@ abstract interface class NativeComposerPort {
   void stopDictation();
 
   /// Stops dictating without keeping anything: the draft goes back to what
-  /// it was, the recording is discarded, and no audio is sent.
-  void cancelDictation();
+  /// it was, the recording is discarded, and no audio is sent. Done once
+  /// the returned future is.
+  Future<void> cancelDictation();
 
   /// The page is about to send the draft as its send [send]: the draft's
   /// saved recordings are noted for it.

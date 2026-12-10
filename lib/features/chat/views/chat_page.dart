@@ -5246,7 +5246,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         openAttachments: () => link.composer?.openAttachments(),
         startDictation: () => link.composer?.startDictation(),
         stopDictation: () => link.composer?.stopDictation(),
-        cancelDictation: () => link.composer?.cancelDictation(),
+        cancelDictation: () => unawaited(link.composer?.cancelDictation()),
         sendStarted: (send) => link.composer?.sendStarted(send),
         sendSettled: (send, accepted) =>
             link.composer?.sendSettled(send, accepted),

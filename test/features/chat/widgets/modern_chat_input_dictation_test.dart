@@ -9,7 +9,10 @@ import 'package:conduit/features/chat/providers/composer_draft_provider.dart';
 import '../../../support/native_database.dart';
 
 import 'package:conduit/features/chat/services/voice_input_service.dart';
+import 'package:conduit/features/chat/views/native_chat_page_link.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
+import 'package:conduit/platform/conduit_platform_apis.g.dart';
+import 'package:conduit/platform/native_chat_page.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -38,7 +41,11 @@ void main() {
   late _DictatingVoiceInput voice;
   late ProviderContainer container;
 
-  Future<void> pump(WidgetTester tester, {ComposerDraftContext? draftOwner}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    ComposerDraftContext? draftOwner,
+    NativeChatPageLink? nativePage,
+  }) async {
     sends = [];
     voice = _DictatingVoiceInput();
     container = ProviderContainer(
@@ -85,6 +92,7 @@ void main() {
               onSendMessage: sends.add,
               // As the chat page names it, so text given back reaches it.
               composerTextInsertionTargetId: chatComposerTextInsertionTargetId,
+              nativePage: nativePage,
             ),
           ),
         ),
@@ -255,6 +263,68 @@ void main() {
     }
   });
 
+  testWidgets(
+    'a Cancel while a dictated draft is still saving puts the draft back as '
+    'it was and keeps nothing said',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final store = _HeldDraftStore(db);
+      final ComposerDraftContext owner = (
+        owner: (
+          backend: 'example',
+          account: 'paper',
+          principal: 'reader',
+          session: null,
+        ),
+        scope: 'new:',
+        chatId: '',
+        store: store,
+        temporary: false,
+      );
+      final link = NativeChatPageLink(
+        page: NativeChatPage(api: _PageApi()),
+        onCoveredChanged: () {},
+        handOffs: (_) => _noHandOffs,
+      );
+      addTearDown(link.dispose);
+      try {
+        await pump(tester, draftOwner: owner, nativePage: link);
+        await tester.enterText(find.byType(TextField), 'A small garden.');
+        await tester.pumpAndSettle();
+        link.composer!.startDictation();
+        await pumpDatabaseOperation(tester, () => voice.recordingReady.future);
+        await tester.pumpAndSettle();
+        expect(voice.listening, isTrue);
+
+        // A partial result reaches the field; its save is held open.
+        store.gate = Completer<void>();
+        voice.say('book the table');
+        await tester.pump();
+        expect(composerText(tester), 'A small garden. book the table');
+
+        final cancelled = link.composer!.cancelDictation();
+        await tester.pump();
+        store.gate!.complete();
+        await pumpDatabaseOperation(tester, () => cancelled);
+        await tester.pumpAndSettle();
+        // A result after Cancel is not taken either.
+        voice.say('for eight');
+        await tester.pumpAndSettle();
+
+        expect(composerText(tester), 'A small garden.');
+        final recordings = await pumpDatabaseOperation(
+          tester,
+          () => store.recordings.watch('new:', '').first,
+        );
+        expect(recordings, isEmpty);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        container.dispose();
+        await pumpDatabaseOperation(tester, db.close);
+      }
+    },
+  );
+
   testWidgets('stopping with nothing said sends nothing', (tester) async {
     await pump(tester);
     await startDictation(tester);
@@ -285,6 +355,16 @@ class _DictatingVoiceInput extends VoiceInputService {
   Completer<void>? stopGate;
 
   bool get listening => _run != null;
+
+  /// A partial result while listening.
+  void say(String text) => _run?.add(text);
+
+  @override
+  Future<void> cancelListening() async {
+    final run = _run;
+    _run = null;
+    await run?.close();
+  }
 
   @override
   bool get isSupportedPlatform => true;
@@ -398,3 +478,45 @@ final class _NoProfiles extends DirectConnectionProfilesController {
   @override
   Future<List<DirectConnectionProfile>> build() async => const [];
 }
+
+/// Holds each draft save open while [gate] is pending.
+final class _HeldDraftStore extends ComposerDraftStore {
+  _HeldDraftStore(super.database);
+
+  Completer<void>? gate;
+
+  @override
+  Future<void> save(String scope, String chatId, String content) async {
+    await gate?.future;
+    return super.save(scope, chatId, content);
+  }
+}
+
+class _PageApi implements NativeChatPageHostApi {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
+}
+
+final _noHandOffs = NativeChatPageHandOffs(
+  openSidebar: () {},
+  dragSidebar: () => false,
+  pickModel: () {},
+  newChat: () {},
+  openSettings: () {},
+  runMoreItem: (_, _) {},
+  applyDraft: (_, _) => false,
+  openAttachments: () {},
+  startDictation: () {},
+  stopDictation: () {},
+  cancelDictation: () {},
+  sendStarted: (_) {},
+  sendSettled: (_, _) {},
+  runAttachAction: (_) {},
+  attachActionNeedsStandardPage: (_) => false,
+  attachFiles: (_, _, _) {},
+  removeAttachment: (_) {},
+  attachWebPage: (_) async => null,
+  readAloud: (_, _) => false,
+  stopReadAloud: () {},
+  keepReadingPosition: (_) {},
+);
