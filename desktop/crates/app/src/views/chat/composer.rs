@@ -242,7 +242,7 @@ pub enum PickerAction {
 }
 
 /// The model picker's width.
-pub const PICKER_WIDTH: f32 = 320.;
+pub const PICKER_WIDTH: f32 = 340.;
 
 pub struct ChatComposer {
     pub composer: Entity<ComposerStore>,
@@ -4105,9 +4105,9 @@ impl ChatComposer {
                     .px(px(8.))
                     .pt(px(8.))
                     .pb(px(2.))
-                    .text_size(px(m.caption))
+                    .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(r.text_subtle)
+                    .text_color(r.text_faint)
                     .child(SharedString::from(label))
                     .into_any_element(),
                 PickerRow::Model(model) => {
@@ -4267,10 +4267,12 @@ impl ChatComposer {
                 .p(px(6.))
                 .flex()
                 .flex_col()
-                .rounded(t.overlay_radius())
-                .border_1()
-                .border_color(r.border_strong)
-                .bg(r.overlay)
+                .gap(px(2.))
+                // SPEC "Model Picker": the page, a hairline, radius 12.
+                .rounded(px(12.))
+                .border(px(conduit_components::theme::HAIRLINE))
+                .border_color(r.border)
+                .bg(r.content)
                 .shadow(overlay_shadow(t))
                 .occlude()
                 .on_action(cx.listener(|this, a: &PickerAction, window, cx| {
@@ -4283,7 +4285,8 @@ impl ChatComposer {
                     div()
                         .h(px(m.control_height + 4.))
                         .mx(px(2.))
-                        .mb(px(4.))
+                        .mt(px(2.))
+                        .mb(px(6.))
                         .px(px(8.))
                         .flex()
                         .flex_none()

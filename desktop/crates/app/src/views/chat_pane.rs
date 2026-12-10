@@ -8201,6 +8201,21 @@ mod tests {
             );
         }
 
+        /// The model picker at SPEC's size ("Model Picker"): 340 wide.
+        #[gpui_kit::test]
+        fn the_model_picker_is_specs_width(cx: &mut TestAppContext) {
+            let (_, _, pane, vcx) = bench(cx);
+            vcx.simulate_resize(gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(860.)));
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer.update(cx, |c, cx| c.toggle_picker(window, cx))
+            });
+            vcx.run_until_parked();
+            vcx.update(|window, _| window.refresh());
+            vcx.run_until_parked();
+            let picker = vcx.debug_bounds("model-menu").expect("the picker is open");
+            assert_eq!(f32::from(picker.size.width), 340.);
+        }
+
         /// The header's More › Temporary Chat in a new chat (it replaced the
         /// toolbar's clock): it flips this chat's temporary state whatever
         /// "temporary by default" says, and keeps the chat, its folder and
