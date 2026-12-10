@@ -40,7 +40,7 @@ const FALLBACK: [u32; 6] = [0x8b5cf6, 0x0ea5e9, 0xf97316, 0x10b981, 0xec4899, 0x
 pub fn parse_color(hex: &str) -> Hsla {
     let value = hex
         .strip_prefix('#')
-        .filter(|h| h.len() == 6)
+        .filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()))
         .and_then(|h| u32::from_str_radix(h, 16).ok())
         .unwrap_or(0x8b5cf6);
     gpui_kit::rgb(value).into()
@@ -348,16 +348,6 @@ mod tests {
         assert_eq!(classic_shape("cloud"), "cloud");
     }
 
-    /// Cases on which the desktop differs from the core, awaiting the
-    /// maintainer (see DIFFERENCES.md in the shared-case-files report).
-    const FACE_DIFFERENCES: &[(&str, &str)] = &[(
-        "a signed number is the violet",
-        "the desktop reads `#+12345` as the colour 0x012345 (Rust's \
-         from_str_radix takes a leading +); the core takes only six hex \
-         digits and draws the violet. Awaiting the maintainer, see \
-         DIFFERENCES.md",
-    )];
-
     /// The core's shared cases (`hermes_bot_faces.json`, the core's
     /// `hermesBotFace`, `hermesBotFaceColor`, `hermesBotFaceIsDark` and
     /// `hermesRoomMemberFaceColor`).
@@ -387,7 +377,7 @@ mod tests {
                 (case.name.clone(), same(got, want))
             })
             .collect();
-        verdict("hermes_bot_faces.json", results, FACE_DIFFERENCES);
+        verdict("hermes_bot_faces.json", results, &[]);
 
         let store = HermesRoomsStore::default();
         let results = cases_at("hermes_bot_faces.json", "members")
