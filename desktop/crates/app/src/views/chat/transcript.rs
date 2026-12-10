@@ -736,6 +736,10 @@ impl Transcript {
             return;
         };
         let viewport = self.list.viewport_bounds().size.height;
+        // What a composer floating over the view's bottom leaves of it: an
+        // answer "shows from its start" only if its last line ends above
+        // that (the bottom fade may still cover it, as before).
+        let shown = viewport - px(self.composer_room.get());
         if !pin.decided {
             let text_out = self.rows.get(&pin.key).map(|row| row.text_out(cx));
             let (Some(answer), Some(true)) = (self.answer_height(&pin.key, cx), text_out) else {
@@ -754,7 +758,7 @@ impl Transcript {
                 self.answer_pin = None;
                 return;
             }
-            let at = if shows_from_start(answer, viewport) {
+            let at = if shows_from_start(answer, shown) {
                 PinAt::Start
             } else {
                 PinAt::End
@@ -810,7 +814,7 @@ impl Transcript {
             return;
         }
         match answer {
-            Some(answer) if at == PinAt::Start && !shows_from_start(answer, viewport) => {
+            Some(answer) if at == PinAt::Start && !shows_from_start(answer, shown) => {
                 self.release_pin(now, window, cx);
                 if !cx.reduce_motion() {
                     return;
@@ -2596,6 +2600,41 @@ mod tests {
             f32::from(code.size.height) < 13. * 1.45 * 2.,
             "the line wrapped: {:?} tall",
             code.size.height
+        );
+    }
+
+    /// A finished answer that fits the view but not the room above a
+    /// composer floating over its bottom follows its end, as a taller one
+    /// does: held at its start, its last lines would settle under the
+    /// composer.
+    #[gpui_kit::test]
+    fn an_answer_that_fits_only_under_the_composer_is_not_held_at_its_start(
+        cx: &mut TestAppContext,
+    ) {
+        const ROOM: f32 = 120.;
+        let question = message("u1", "user", "How far is the moon?");
+        let (store, transcript, cx, daemon) =
+            open_with(vec![question.clone(), message("a1", "assistant", "")], cx);
+        transcript.update(cx, |t, _| t.composer_room().set(ROOM));
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        frames_in(&transcript, VIEWPORT, cx);
+        stream(&store, 10, cx);
+        frames_in(&transcript, VIEWPORT, cx);
+        complete_turn(&store, &daemon, &question, 10, cx);
+        frames_in(&transcript, VIEWPORT, cx);
+        frames_in(&transcript, VIEWPORT, cx);
+        let top = f32::from(list.viewport_bounds().top());
+        let (start, _) = painted(&list, 1).expect("the answer is on screen");
+        let answer = answer_end(&transcript, &list, 1, cx) - start;
+        assert!(
+            answer < VIEWPORT && answer > VIEWPORT - ROOM,
+            "the premise: {answer} fits the view but not above the composer"
+        );
+        let end = answer_end(&transcript, &list, 1, cx);
+        let bottom = top + VIEWPORT - ROOM - BOTTOM_INSET;
+        assert!(
+            end <= bottom + 0.5,
+            "the answer ends at {end}, under the composer (above it: {bottom})"
         );
     }
 
