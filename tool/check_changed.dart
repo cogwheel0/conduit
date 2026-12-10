@@ -40,6 +40,8 @@ const List<String> desktopWorkflowPaths = [
   'packages/conduit_services/pubspec.yaml',
   'packages/conduit_core/lib/',
   'packages/conduit_core/pubspec.yaml',
+  // The core's shared case files, which the desktop app's tests run.
+  'packages/conduit_core/test/fixtures/',
   'packages/conduit_markdown/lib/',
   'packages/conduit_markdown/pubspec.yaml',
   '.github/workflows/desktop.yml',

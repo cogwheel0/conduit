@@ -266,7 +266,12 @@ pub fn connection_summary(c: &HermesConnectionDto, l: &L10n) -> String {
     } else {
         l.desktop_hermes_mode_api()
     };
-    let host = crate::views::forms::host_of(&c.base_url);
+    // As the core gives it: the host alone, an IPv6 one without its
+    // brackets, none for an address with no scheme.
+    let host = url::Url::parse(&c.base_url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.trim_matches(['[', ']']).to_string()))
+        .unwrap_or_default();
     let mut parts = vec![mode];
     if !host.is_empty() {
         parts.push(host);
