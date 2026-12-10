@@ -40,6 +40,7 @@ Run: python3 fake_librechat.py --port 19213 [--host 127.0.0.1] [--log FILE]
 import argparse
 import base64
 import copy
+import hashlib
 import json
 import os
 import re
@@ -2072,7 +2073,11 @@ def fake_state(h):
             "shares": STATE.shares,
             "turns": STATE.turns[-20:],
             "sessions": len(STATE.refresh),
-            "files": [dict((k, v) for k, v in f.items() if k != "data") for f in STATE.files.values()],
+            # A file's bytes as their SHA-256, for a test to match what it sent.
+            "files": [
+                dict([(k, v) for k, v in f.items() if k != "data"] + [("sha256", hashlib.sha256(f["data"]).hexdigest())])
+                for f in STATE.files.values()
+            ],
         }
     h.send(200, body)
 
