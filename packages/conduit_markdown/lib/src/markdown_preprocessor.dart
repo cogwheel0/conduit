@@ -32,7 +32,7 @@ class ConduitMarkdownPreprocessor {
     multiLine: true,
   );
   static final _atxEnumRegex = RegExp(
-    r'^(\s{0,3}#{1,6}[ \t]+\d+)\.(\s*)(\S)',
+    r'^(\s{0,3}#{1,6}[ \t]+\d+)\.([ \t]*)(\S)',
     multiLine: true,
   );
   static final _fenceAtBolRegex = RegExp(r'^\s*```', multiLine: true);

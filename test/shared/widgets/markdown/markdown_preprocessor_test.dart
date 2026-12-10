@@ -123,6 +123,7 @@ void main() {
         '- ```\n\n  x\n  ```': '- \n```\n\n  x\n```',
         '**a**\n\n---': '**a**\n\n---',
         '#\n\n1.x': '#\n\n1.x',
+        '# 1.\n\n  1. word': '# 1.\n\n  1. word',
       };
       for (final MapEntry(key: input, value: expected) in cases.entries) {
         check(
