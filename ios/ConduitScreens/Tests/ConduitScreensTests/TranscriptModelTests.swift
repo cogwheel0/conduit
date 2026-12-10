@@ -946,6 +946,24 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(sent.map(\.chatId), ["chat-tide"])
     XCTAssertEqual(sent.map(\.openChat), [true])
     XCTAssertEqual(sent.map(\.text), ["A long survey, please"])
+    XCTAssertEqual(sent.map(\.shownTray), [nil], "names no tray unless asked")
+  }
+
+  func testSendNamesTheTrayThePageShowed() async throws {
+    let model = await started("chat-tide", [])
+    host.answer(
+      Methods.TurnsSend.self,
+      SendTurnAccepted(chatId: "chat-tide", userMessageId: "q9", assistantMessageId: "a9"))
+    try await model.send(
+      "", files: [ChatFileDto(name: "shore.png", image: true)],
+      shownTray: ["file:/tmp/conduit-native-picks/u-shore.png", "context:w1"])
+    try await model.send("Low tide?", shownTray: [])
+    let sent = host.params(Methods.TurnsSend.self)
+    XCTAssertEqual(
+      sent.map(\.shownTray),
+      [["file:/tmp/conduit-native-picks/u-shore.png", "context:w1"], []],
+      "the keys as shown, and an empty tray named as empty")
+    XCTAssertEqual(sent.map(\.text), ["", "Low tide?"])
   }
 
   // MARK: Sending from the page (T1b)

@@ -424,6 +424,14 @@ void main() {
           isImage: false,
         ),
         FileUploadState(
+          file: File('/tmp/conduit-native-picks/u-notes.txt'),
+          fileName: 'notes.txt',
+          fileSize: 12,
+          progress: 1,
+          status: FileUploadStatus.completed,
+          isImage: false,
+        ),
+        FileUploadState(
           file: File('remote://image-3'),
           fileName: 'dune.png',
           fileSize: 10,
@@ -461,6 +469,15 @@ void main() {
         image: false,
         context: false,
         status: PlatformNativeChatTrayStatus.completed,
+      ),
+      // Uploaded but no id yet: no send can take it.
+      PlatformNativeChatTrayItem(
+        key: 'file:/tmp/conduit-native-picks/u-notes.txt',
+        name: 'notes.txt',
+        size: 12,
+        image: false,
+        context: false,
+        status: PlatformNativeChatTrayStatus.pending,
       ),
       PlatformNativeChatTrayItem(
         key: 'file:remote://image-3',

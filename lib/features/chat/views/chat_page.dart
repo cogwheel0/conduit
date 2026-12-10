@@ -2153,7 +2153,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// composer's tray, as its card's remove does.
   void _removeTrayItem(String key) {
     for (final file in ref.read(attachedFilesProvider)) {
-      if (nativeTrayFileKey(file) == key) {
+      if (composerTrayFileKey(file) == key) {
         unawaited(
           ref
               .read(mediaUploadControllerProvider)
@@ -2163,7 +2163,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       }
     }
     for (final attachment in ref.read(contextAttachmentsProvider)) {
-      if (nativeTrayContextKey(attachment) == key) {
+      if (composerTrayContextKey(attachment) == key) {
         ref.read(contextAttachmentsProvider.notifier).remove(attachment.id);
         return;
       }

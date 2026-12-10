@@ -329,8 +329,11 @@ public final class TranscriptModel {
   /// held aside to give back (`onTextBack`); such a refusal throws
   /// `RefusalHeldAside`.
   @discardableResult
+  /// `shownTray` names what the message takes from the app composer's tray,
+  /// as the page showed it (`ComposerRules.shownTray`); `files` are those
+  /// files, drawn with the question.
   public func send(
-    _ text: String, typed: String? = nil, files: [ChatFileDto] = []
+    _ text: String, typed: String? = nil, files: [ChatFileDto] = [], shownTray: [String]? = nil
   ) async throws -> SendTurnAccepted {
     sends += 1
     let id = "sent/\(sends)"
@@ -339,7 +342,8 @@ public final class TranscriptModel {
     rebuild()
     do {
       let accepted = try await client.call(
-        Methods.TurnsSend.self, SendTurn(chatId: chatId, text: text, openChat: true))
+        Methods.TurnsSend.self,
+        SendTurn(chatId: chatId, text: text, openChat: true, shownTray: shownTray))
       if sent?.id == id {
         sent?.userMessageId = accepted.userMessageId
         sent?.chats.insert(accepted.chatId)

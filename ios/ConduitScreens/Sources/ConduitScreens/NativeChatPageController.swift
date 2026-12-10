@@ -1050,12 +1050,15 @@
       let files = facts.tray.filter { !$0.context && $0.status == .completed }.map {
         ChatFileDto(name: $0.name, image: $0.image)
       }
+      // What it names of the tray, as the person saw it at the tap.
+      let shown = ComposerRules.shownTray(facts.tray)
       let settle = { [weak self] (accepted: Bool) in
         if let number { self?.handOff?(.sendSettled(number, accepted: accepted)) }
       }
       Task { [weak self] in
         do {
-          try await model.send(words, typed: typed, files: files)
+          try await model.send(
+            words, typed: typed, files: files, shownTray: shown)
           settle(true)
         } catch let held as RefusalHeldAside {
           settle(false)

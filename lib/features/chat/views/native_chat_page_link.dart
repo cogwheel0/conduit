@@ -376,13 +376,6 @@ class NativeChatPageCover extends ConsumerWidget {
   );
 }
 
-/// The tray item [file] names to the services and to a removal.
-String nativeTrayFileKey(FileUploadState file) => 'file:${file.file.path}';
-
-/// The tray item [attachment] names to the services and to a removal.
-String nativeTrayContextKey(ChatContextAttachment attachment) =>
-    'context:${attachment.id}';
-
 /// The composer's tray as the native page shows it: names, sizes and
 /// states, a local image's file for its thumbnail, never contents. Upload
 /// progress in tens, so a running upload changes the page a few times. A
@@ -395,7 +388,7 @@ List<PlatformNativeChatTrayItem> nativeTrayItems(
 }) => [
   for (final file in files)
     PlatformNativeChatTrayItem(
-      key: nativeTrayFileKey(file),
+      key: composerTrayFileKey(file),
       name: file.fileName,
       size: file.fileSize,
       image: file.isImage ?? false,
@@ -403,7 +396,11 @@ List<PlatformNativeChatTrayItem> nativeTrayItems(
       status: switch (file.status) {
         FileUploadStatus.pending => PlatformNativeChatTrayStatus.pending,
         FileUploadStatus.uploading => PlatformNativeChatTrayStatus.uploading,
-        FileUploadStatus.completed => PlatformNativeChatTrayStatus.completed,
+        // Ready only once a send can take it (`isSendableTrayFile`).
+        FileUploadStatus.completed =>
+          isSendableTrayFile(file)
+              ? PlatformNativeChatTrayStatus.completed
+              : PlatformNativeChatTrayStatus.pending,
         FileUploadStatus.failed => PlatformNativeChatTrayStatus.failed,
       },
       progress: file.status == FileUploadStatus.uploading
@@ -422,7 +419,7 @@ List<PlatformNativeChatTrayItem> nativeTrayItems(
     ),
   for (final attachment in context)
     PlatformNativeChatTrayItem(
-      key: nativeTrayContextKey(attachment),
+      key: composerTrayContextKey(attachment),
       name: attachment.displayName,
       image: false,
       context: true,
