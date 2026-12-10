@@ -78,11 +78,6 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   int _remoteTaskConsecutiveFailures = 0;
   int _remoteTaskCompletionMisses = 0;
   bool _isAppForeground = true;
-
-  /// Whether the host's view draws, so a flush may wait for its next frame.
-  /// Not the same as [_isAppForeground] while a native screen covers the
-  /// view: the app is in front, and no frame comes.
-  bool _isViewDrawing = true;
   Timer? _passiveConversationRefreshTimer;
   bool _taskStatusCheckInFlight = false;
   int _taskStatusGeneration = 0;
@@ -165,9 +160,6 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       // indistinguishable from foreground and is treated as such.
       _isAppForeground = lifecycle.current?.isForeground ?? true;
       _subscriptions.add(lifecycle.changes.listen(_onLifecycleChanged));
-      final view = ref.read(viewLifecycleProvider);
-      _isViewDrawing = view.current?.isForeground ?? true;
-      _subscriptions.add(view.changes.listen(_onViewLifecycleChanged));
       _captureActiveOpenWebUiContext();
       ref.listen(appDatabaseProvider, (_, _) => _onOpenWebUiContextChanged());
       ref.listen(apiServiceProvider, (_, _) => _onOpenWebUiContextChanged());
@@ -4498,16 +4490,6 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (!wasForeground) _wakeRemoteTaskMonitor();
   }
 
-  void _onViewLifecycleChanged(AppLifecyclePhase phase) {
-    _isViewDrawing = phase.isForeground;
-    // A flush waiting for a frame or for the cadence goes now: no frame
-    // comes until the view draws again.
-    if (!_isViewDrawing &&
-        (_streamingContentFrameScheduled || _streamingContentTimer != null)) {
-      _scheduleStreamingContentFrame(reason: _pendingStreamingFlushReason);
-    }
-  }
-
   // Enhanced streaming recovery method similar to OpenWebUI's approach
   void recoverStreamingIfNeeded() {
     if (state.isEmpty) return;
@@ -6033,7 +6015,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (_disposed) {
       return;
     }
-    if (!_isAppForeground || !_isViewDrawing) {
+    if (!_isAppForeground) {
       _streamingContentFrameScheduled = false;
       final flushReason = _pendingStreamingFlushReason;
       _pendingStreamingFlushReason = _StreamingContentFlushReason.cadence;

@@ -123,11 +123,8 @@ class NativeDrawerHandOffs {
 /// The native drawer over the live Flutter view (`NativeDrawerHostApi`): the
 /// drawer layout's [ExternalDrawer] on an iPhone where it is chosen.
 ///
-/// Flutter's view stays in the window and keeps drawing, so none of a
-/// cover's bookkeeping applies: the app's lifecycle is not covered, no
-/// forced frame is needed (`NativeScreens.hostSent` acts only while a cover
-/// is up), and `viewLifecycleProvider` stays resumed, as under Flutter's own
-/// drawer.
+/// Flutter's view stays in the window and keeps drawing, so no forced frame
+/// is needed (`NativeScreens.hostSent` acts only while a screen is pushed).
 class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
   NativeDrawer({NativeDrawerHostApi? api})
     : _api = api ?? NativeDrawerHostApi();
@@ -352,7 +349,7 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
   static void _ignore(Object _) {}
 
   /// Takes the drawer away when [routes], the router's, go somewhere while
-  /// it is up, by the rule a cover follows
+  /// it is up, by the rule a pushed screen follows
   /// ([routeChangeClosesNativeScreen]): a notification tap or a link ends
   /// with the drawer gone and the route shown.
   void followRoutes(ValueListenable<RouteInformation> routes) {

@@ -80,8 +80,21 @@ void main() {
     await initializeDateFormatting('de');
     final monday = DateTime(2026, 1, 5, 9);
     check(
-      formatHermesRoomActivity(monday, locale: 'de', now: DateTime(2026, 1, 7, 12)),
+      formatHermesRoomActivity(
+        monday,
+        yesterday: 'Gestern',
+        locale: 'de',
+        now: DateTime(2026, 1, 7, 12),
+      ),
     ).equals('Mo');
+    check(
+      formatHermesRoomActivity(
+        DateTime(2026, 1, 6, 9),
+        yesterday: 'Gestern',
+        locale: 'de',
+        now: DateTime(2026, 1, 7, 12),
+      ),
+    ).equals('Gestern');
   });
 
   test('a connection is summed up by its kind, host, and plain HTTP by the '

@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:conduit_core/conduit_core.dart'
-    show AppLifecyclePhase, CoverableAppLifecycle;
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -9,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show RouteInformation;
+import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
 import 'package:go_router/go_router.dart'
     show NavigatingType, RouteInformationState;
 
@@ -92,10 +91,15 @@ bool routeChangeClosesNativeScreen(RouteInformation route) =>
       _ => false,
     };
 
+/// Whether a native screen is pushed over Flutter ([NativeScreens.pushed]).
+final nativeScreenPushedProvider = Provider<ValueListenable<bool>>(
+  (ref) => NativeScreens.instance.pushed,
+);
+
 /// Opens native screens over Flutter (`NativeScreenHostApi`). Flutter stays
-/// underneath, as it was, and acts on what the screen hands back once the
-/// screen is gone.
-class NativeScreens implements NativeScreenFlutterApi {
+/// underneath, live, and acts on what the screen hands back once the screen
+/// is gone.
+class NativeScreens {
   NativeScreens({NativeScreenHostApi? api, void Function()? forceFrame})
     : _api = api ?? NativeScreenHostApi(),
       _forceFrame = forceFrame ?? _scheduleForcedFrame;
@@ -116,12 +120,12 @@ class NativeScreens implements NativeScreenFlutterApi {
 
   /// The protocol host sent the native client a message or a byte frame.
   ///
-  /// While a screen covers Flutter's view, Flutter reports `paused` and
-  /// draws no frame, and the engine tells Dart it is idle, which is when
-  /// Dart collects before it must, only after a frame. The garbage of the
-  /// screen's requests would stay until the screen goes. So once the sends
-  /// pause for [settleAfter], one forced frame (drawn nowhere: the covered
-  /// view has no surface) lets the engine tell Dart it is idle.
+  /// While a screen is pushed over Flutter's view, Flutter draws a frame only
+  /// when its own page changes, and the engine tells Dart it is idle, which
+  /// is when Dart collects before it must, only after a frame. The garbage of
+  /// the screen's requests would stay until the screen goes. So once the
+  /// sends pause for [settleAfter], one forced frame, drawn under the screen,
+  /// lets the engine tell Dart it is idle.
   void hostSent() {
     if (!_shown) return;
     _settle?.cancel();
@@ -131,10 +135,13 @@ class NativeScreens implements NativeScreenFlutterApi {
     });
   }
 
-  CoverableAppLifecycle? _lifecycle;
+  final ValueNotifier<bool> _pushed = ValueNotifier<bool>(false);
 
-  /// Whether a screen is shown, from the request until it has gone.
-  bool _shown = false;
+  /// Whether a screen is shown, from the request until it has gone. A chat
+  /// page under it is not seen, though the app is in front.
+  ValueListenable<bool> get pushed => _pushed;
+
+  bool get _shown => _pushed.value;
 
   ValueListenable<RouteInformation>? _routes;
 
@@ -178,13 +185,6 @@ class NativeScreens implements NativeScreenFlutterApi {
     'app.cogwheel.conduit/platform_environment',
   );
 
-  /// Keeps [lifecycle] in front while a screen covers Flutter's view, and
-  /// tells it what iOS says of the window meanwhile.
-  void attach(CoverableAppLifecycle lifecycle) {
-    _lifecycle = lifecycle;
-    NativeScreenFlutterApi.setUp(this);
-  }
-
   /// Takes a shown screen away when [routes], the router's, go somewhere
   /// while it is up ([routeChangeClosesNativeScreen]). The screen itself
   /// changes no route: what it hands back runs once it has gone.
@@ -215,34 +215,6 @@ class NativeScreens implements NativeScreenFlutterApi {
           stackTrace: stackTrace,
         );
       }),
-    );
-  }
-
-  @override
-  void sceneActivationChanged(PlatformSceneActivation activation) {
-    final lifecycle = _lifecycle;
-    if (lifecycle == null) return;
-    lifecycle.coveredSceneChanged(switch (activation) {
-      PlatformSceneActivation.foregroundActive => AppLifecyclePhase.resumed,
-      PlatformSceneActivation.foregroundInactive => AppLifecyclePhase.inactive,
-      PlatformSceneActivation.background => AppLifecyclePhase.paused,
-    });
-    _logLifecycle('scene', lifecycle, {'activation': activation.name});
-  }
-
-  void _logLifecycle(
-    String event,
-    CoverableAppLifecycle lifecycle, [
-    Map<String, Object?> data = const {},
-  ]) {
-    DebugLogger.log(
-      event,
-      scope: 'platform/native-screens',
-      data: {
-        ...data,
-        'covered': lifecycle.isCovered,
-        'phase': lifecycle.current?.name,
-      },
     );
   }
 
@@ -301,17 +273,12 @@ class NativeScreens implements NativeScreenFlutterApi {
   }
 
   Future<NativeScreenOutcome> _show(NativeScreen screen) async {
-    // One screen at a time: a second tap before the first screen covers
-    // Flutter is not a second request, and must not end the first one's
-    // bookkeeping when iOS refuses it.
+    // One screen at a time: a second tap before the first screen is pushed
+    // is not a second request, and must not end the first one's bookkeeping
+    // when iOS refuses it.
     if (_shown) return const NativeScreenClosed();
     final PlatformNativeScreenResult result;
-    final lifecycle = _lifecycle;
-    if (lifecycle != null) {
-      lifecycle.cover();
-      _logLifecycle('cover', lifecycle, {'screen': screen.name});
-    }
-    _shown = true;
+    _pushed.value = true;
     try {
       result = await _api.present(
         PlatformNativeScreenRequest(screen: screen._platform),
@@ -327,14 +294,10 @@ class NativeScreens implements NativeScreenFlutterApi {
       );
       return const NativeScreenUnavailable();
     } finally {
-      _shown = false;
+      // iOS answers once the screen has gone.
+      _pushed.value = false;
       _settle?.cancel();
       _settle = null;
-      // iOS answers once Flutter's view is back, after telling Flutter so.
-      if (lifecycle != null) {
-        lifecycle.uncover();
-        _logLifecycle('uncover', lifecycle, {'screen': screen.name});
-      }
     }
     return switch (result.exit) {
       PlatformNativeScreenExit.unavailable => const NativeScreenUnavailable(),

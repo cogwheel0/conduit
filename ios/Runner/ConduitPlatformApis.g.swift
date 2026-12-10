@@ -293,13 +293,6 @@ enum PlatformNativeScreenExit: Int, CaseIterable {
   case shareChat = 3
 }
 
-/// The activation of the window a native screen covers, as iOS reports it.
-enum PlatformSceneActivation: Int, CaseIterable {
-  case foregroundActive = 0
-  case foregroundInactive = 1
-  case background = 2
-}
-
 /// What a native drawer shows: one value per drawer content.
 enum PlatformNativeDrawerContent: Int, CaseIterable {
   /// The sidebar's Chats history.
@@ -5453,226 +5446,220 @@ private class ConduitPlatformApisPigeonCodecReader: FlutterStandardReader {
     case 140:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformSceneActivation(rawValue: enumResultAsInt)
+        return PlatformNativeDrawerContent(rawValue: enumResultAsInt)
       }
       return nil
     case 141:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformNativeDrawerContent(rawValue: enumResultAsInt)
+        return PlatformNativeDrawerHandOffKind(rawValue: enumResultAsInt)
       }
       return nil
     case 142:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformNativeDrawerHandOffKind(rawValue: enumResultAsInt)
+        return PlatformNativeDrawerHandOffOutcome(rawValue: enumResultAsInt)
       }
       return nil
     case 143:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformNativeDrawerHandOffOutcome(rawValue: enumResultAsInt)
+        return PlatformNativeChatDraftRead(rawValue: enumResultAsInt)
       }
       return nil
     case 144:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformNativeChatDraftRead(rawValue: enumResultAsInt)
+        return PlatformNativeChatReadAloud(rawValue: enumResultAsInt)
       }
       return nil
     case 145:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformNativeChatReadAloud(rawValue: enumResultAsInt)
+        return PlatformNativeChatDictation(rawValue: enumResultAsInt)
       }
       return nil
     case 146:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformNativeChatDictation(rawValue: enumResultAsInt)
+        return PlatformNativeChatPicker(rawValue: enumResultAsInt)
       }
       return nil
     case 147:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformNativeChatPicker(rawValue: enumResultAsInt)
+        return PlatformNativeChatTrayStatus(rawValue: enumResultAsInt)
       }
       return nil
     case 148:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformNativeChatTrayStatus(rawValue: enumResultAsInt)
+        return PlatformNativeChatPageHandOffKind(rawValue: enumResultAsInt)
       }
       return nil
     case 149:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformNativeChatPageHandOffKind(rawValue: enumResultAsInt)
-      }
-      return nil
-    case 150:
-      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
-      if let enumResultAsInt = enumResultAsInt {
         return PlatformBrowserAuthOutcome(rawValue: enumResultAsInt)
       }
       return nil
-    case 151:
+    case 150:
       return PlatformBackgroundStreamLease.fromList(self.readValue() as! [Any?])
-    case 152:
+    case 151:
       return PlatformBackgroundStartRequest.fromList(self.readValue() as! [Any?])
-    case 153:
+    case 152:
       return PlatformBackgroundStopRequest.fromList(self.readValue() as! [Any?])
-    case 154:
+    case 153:
       return PlatformBackgroundKeepAliveRequest.fromList(self.readValue() as! [Any?])
-    case 155:
+    case 154:
       return PlatformBackgroundAudioSessionOwnerRequest.fromList(self.readValue() as! [Any?])
-    case 156:
+    case 155:
       return PlatformServiceFailureEvent.fromList(self.readValue() as! [Any?])
-    case 157:
+    case 156:
       return PlatformTimeLimitWarningEvent.fromList(self.readValue() as! [Any?])
-    case 158:
+    case 157:
       return PlatformStreamsSuspendingEvent.fromList(self.readValue() as! [Any?])
-    case 159:
+    case 158:
       return PlatformBackgroundTaskExtendedEvent.fromList(self.readValue() as! [Any?])
-    case 160:
+    case 159:
       return PlatformAppIntentImagePayload.fromList(self.readValue() as! [Any?])
-    case 161:
+    case 160:
       return PlatformAppIntentResponse.fromList(self.readValue() as! [Any?])
-    case 162:
+    case 161:
       return PlatformNativePasteImageItem.fromList(self.readValue() as! [Any?])
-    case 163:
+    case 162:
       return PlatformNativePastePayload.fromList(self.readValue() as! [Any?])
-    case 164:
+    case 163:
       return PlatformKeyboardAttachmentActionConfig.fromList(self.readValue() as! [Any?])
-    case 165:
+    case 164:
       return PlatformKeyboardAttachmentConfig.fromList(self.readValue() as! [Any?])
-    case 166:
+    case 165:
       return PlatformKeyboardAttachmentActionEvent.fromList(self.readValue() as! [Any?])
-    case 167:
+    case 166:
       return PlatformKeyboardAttachmentVisibilityEvent.fromList(self.readValue() as! [Any?])
-    case 168:
+    case 167:
       return PlatformRect.fromList(self.readValue() as! [Any?])
-    case 169:
+    case 168:
       return PlatformDropdownOption.fromList(self.readValue() as! [Any?])
-    case 170:
+    case 169:
       return PlatformImageViewerItem.fromList(self.readValue() as! [Any?])
-    case 171:
+    case 170:
       return PlatformImageViewerRequest.fromList(self.readValue() as! [Any?])
-    case 172:
+    case 171:
       return PlatformDropdownRequest.fromList(self.readValue() as! [Any?])
-    case 173:
+    case 172:
       return PlatformNativeSheetOption.fromList(self.readValue() as! [Any?])
-    case 174:
+    case 173:
       return PlatformNativeSheetTheme.fromList(self.readValue() as! [Any?])
-    case 175:
+    case 174:
       return PlatformNativeSheetItem.fromList(self.readValue() as! [Any?])
-    case 176:
+    case 175:
       return PlatformNativeSheetRowAction.fromList(self.readValue() as! [Any?])
-    case 177:
+    case 176:
       return PlatformNativeSheetLink.fromList(self.readValue() as! [Any?])
-    case 178:
+    case 177:
       return PlatformNativeSheetSection.fromList(self.readValue() as! [Any?])
-    case 179:
+    case 178:
       return PlatformNativeEditProfileSheetConfig.fromList(self.readValue() as! [Any?])
-    case 180:
+    case 179:
       return PlatformNativeProfileSheetUser.fromList(self.readValue() as! [Any?])
-    case 181:
+    case 180:
       return PlatformNativeSheetDetail.fromList(self.readValue() as! [Any?])
-    case 182:
+    case 181:
       return PlatformNativeSheetMonthCalendar.fromList(self.readValue() as! [Any?])
-    case 183:
+    case 182:
       return PlatformNativeSheetCalendarMark.fromList(self.readValue() as! [Any?])
-    case 184:
+    case 183:
       return PlatformNativeSheetSearch.fromList(self.readValue() as! [Any?])
-    case 185:
+    case 184:
       return PlatformNativeProfileSheetConfig.fromList(self.readValue() as! [Any?])
-    case 186:
+    case 185:
       return PlatformNativeSheetModelOption.fromList(self.readValue() as! [Any?])
-    case 187:
+    case 186:
       return PlatformNativeSheetModelSelectorRequest.fromList(self.readValue() as! [Any?])
-    case 188:
+    case 187:
       return PlatformNativeSheetModelControl.fromList(self.readValue() as! [Any?])
-    case 189:
+    case 188:
       return PlatformNativeSheetOptionsSelectorRequest.fromList(self.readValue() as! [Any?])
-    case 190:
+    case 189:
       return PlatformNativeSheetAlertAction.fromList(self.readValue() as! [Any?])
-    case 191:
+    case 190:
       return PlatformNativeSheetAlertRequest.fromList(self.readValue() as! [Any?])
-    case 192:
+    case 191:
       return PlatformWebSignInRequest.fromList(self.readValue() as! [Any?])
-    case 193:
+    case 192:
       return PlatformNativeSheetDatePickerRequest.fromList(self.readValue() as! [Any?])
-    case 194:
+    case 193:
       return PlatformNativeSheetTextEditorRequest.fromList(self.readValue() as! [Any?])
-    case 195:
+    case 194:
       return PlatformNativeSheetResultRequest.fromList(self.readValue() as! [Any?])
-    case 196:
+    case 195:
       return PlatformNativeSheetApplyDetailPatchRequest.fromList(self.readValue() as! [Any?])
-    case 197:
+    case 196:
       return PlatformNativeSheetControlChangedEvent.fromList(self.readValue() as! [Any?])
-    case 198:
+    case 197:
       return PlatformNativeSheetDetailAppearedEvent.fromList(self.readValue() as! [Any?])
-    case 199:
+    case 198:
       return PlatformNativeSheetModelPinToggledEvent.fromList(self.readValue() as! [Any?])
-    case 200:
+    case 199:
       return PlatformNativeSheetReasoningEffortChangedEvent.fromList(self.readValue() as! [Any?])
-    case 201:
+    case 200:
       return PlatformNativeSheetModelControlChangedEvent.fromList(self.readValue() as! [Any?])
-    case 202:
+    case 201:
       return PlatformNativeEditProfileCommittedEvent.fromList(self.readValue() as! [Any?])
-    case 203:
+    case 202:
       return PlatformNativeSheetActionResult.fromList(self.readValue() as! [Any?])
-    case 204:
+    case 203:
       return PlatformPccStatus.fromList(self.readValue() as! [Any?])
-    case 205:
+    case 204:
       return PlatformPccImage.fromList(self.readValue() as! [Any?])
-    case 206:
+    case 205:
       return PlatformPccMessage.fromList(self.readValue() as! [Any?])
-    case 207:
+    case 206:
       return PlatformPccToolDefinition.fromList(self.readValue() as! [Any?])
-    case 208:
+    case 207:
       return PlatformPccToolCall.fromList(self.readValue() as! [Any?])
-    case 209:
+    case 208:
       return PlatformPccToolResult.fromList(self.readValue() as! [Any?])
-    case 210:
+    case 209:
       return PlatformPccCompletionRequest.fromList(self.readValue() as! [Any?])
-    case 211:
+    case 210:
       return PlatformPccStreamEvent.fromList(self.readValue() as! [Any?])
-    case 212:
+    case 211:
       return PlatformNativeScreenRequest.fromList(self.readValue() as! [Any?])
-    case 213:
+    case 212:
       return PlatformNativeScreenResult.fromList(self.readValue() as! [Any?])
-    case 214:
+    case 213:
       return PlatformNativeDrawerShown.fromList(self.readValue() as! [Any?])
-    case 215:
+    case 214:
       return PlatformNativeDrawerRequest.fromList(self.readValue() as! [Any?])
-    case 216:
+    case 215:
       return PlatformNativeDrawerHandOff.fromList(self.readValue() as! [Any?])
-    case 217:
+    case 216:
       return PlatformNativeChatPageMoreItem.fromList(self.readValue() as! [Any?])
-    case 218:
+    case 217:
       return PlatformNativeChatTrayItem.fromList(self.readValue() as! [Any?])
-    case 219:
+    case 218:
       return PlatformNativeChatPageState.fromList(self.readValue() as! [Any?])
-    case 220:
+    case 219:
       return PlatformNativeChatPageHandOff.fromList(self.readValue() as! [Any?])
-    case 221:
+    case 220:
       return PlatformNativeChatValveTarget.fromList(self.readValue() as! [Any?])
-    case 222:
+    case 221:
       return PlatformNativeChatWebPageRefusal.fromList(self.readValue() as! [Any?])
-    case 223:
+    case 222:
       return PlatformPushSubscription.fromList(self.readValue() as! [Any?])
-    case 224:
+    case 223:
       return PlatformPushToken.fromList(self.readValue() as! [Any?])
-    case 225:
+    case 224:
       return PlatformPushConfig.fromList(self.readValue() as! [Any?])
-    case 226:
+    case 225:
       return PlatformPushMessage.fromList(self.readValue() as! [Any?])
-    case 227:
+    case 226:
       return PlatformPushTap.fromList(self.readValue() as! [Any?])
-    case 228:
+    case 227:
       return PlatformBrowserAuthRequest.fromList(self.readValue() as! [Any?])
-    case 229:
+    case 228:
       return PlatformBrowserAuthResult.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -5715,275 +5702,272 @@ private class ConduitPlatformApisPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? PlatformNativeScreenExit {
       super.writeByte(139)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformSceneActivation {
+    } else if let value = value as? PlatformNativeDrawerContent {
       super.writeByte(140)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformNativeDrawerContent {
+    } else if let value = value as? PlatformNativeDrawerHandOffKind {
       super.writeByte(141)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformNativeDrawerHandOffKind {
+    } else if let value = value as? PlatformNativeDrawerHandOffOutcome {
       super.writeByte(142)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformNativeDrawerHandOffOutcome {
+    } else if let value = value as? PlatformNativeChatDraftRead {
       super.writeByte(143)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformNativeChatDraftRead {
+    } else if let value = value as? PlatformNativeChatReadAloud {
       super.writeByte(144)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformNativeChatReadAloud {
+    } else if let value = value as? PlatformNativeChatDictation {
       super.writeByte(145)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformNativeChatDictation {
+    } else if let value = value as? PlatformNativeChatPicker {
       super.writeByte(146)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformNativeChatPicker {
+    } else if let value = value as? PlatformNativeChatTrayStatus {
       super.writeByte(147)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformNativeChatTrayStatus {
+    } else if let value = value as? PlatformNativeChatPageHandOffKind {
       super.writeByte(148)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformNativeChatPageHandOffKind {
+    } else if let value = value as? PlatformBrowserAuthOutcome {
       super.writeByte(149)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformBrowserAuthOutcome {
-      super.writeByte(150)
-      super.writeValue(value.rawValue)
     } else if let value = value as? PlatformBackgroundStreamLease {
-      super.writeByte(151)
+      super.writeByte(150)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformBackgroundStartRequest {
-      super.writeByte(152)
+      super.writeByte(151)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformBackgroundStopRequest {
-      super.writeByte(153)
+      super.writeByte(152)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformBackgroundKeepAliveRequest {
-      super.writeByte(154)
+      super.writeByte(153)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformBackgroundAudioSessionOwnerRequest {
-      super.writeByte(155)
+      super.writeByte(154)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformServiceFailureEvent {
-      super.writeByte(156)
+      super.writeByte(155)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformTimeLimitWarningEvent {
-      super.writeByte(157)
+      super.writeByte(156)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformStreamsSuspendingEvent {
-      super.writeByte(158)
+      super.writeByte(157)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformBackgroundTaskExtendedEvent {
-      super.writeByte(159)
+      super.writeByte(158)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformAppIntentImagePayload {
-      super.writeByte(160)
+      super.writeByte(159)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformAppIntentResponse {
-      super.writeByte(161)
+      super.writeByte(160)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativePasteImageItem {
-      super.writeByte(162)
+      super.writeByte(161)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativePastePayload {
-      super.writeByte(163)
+      super.writeByte(162)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformKeyboardAttachmentActionConfig {
-      super.writeByte(164)
+      super.writeByte(163)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformKeyboardAttachmentConfig {
-      super.writeByte(165)
+      super.writeByte(164)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformKeyboardAttachmentActionEvent {
-      super.writeByte(166)
+      super.writeByte(165)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformKeyboardAttachmentVisibilityEvent {
-      super.writeByte(167)
+      super.writeByte(166)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformRect {
-      super.writeByte(168)
+      super.writeByte(167)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformDropdownOption {
-      super.writeByte(169)
+      super.writeByte(168)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformImageViewerItem {
-      super.writeByte(170)
+      super.writeByte(169)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformImageViewerRequest {
-      super.writeByte(171)
+      super.writeByte(170)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformDropdownRequest {
-      super.writeByte(172)
+      super.writeByte(171)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetOption {
-      super.writeByte(173)
+      super.writeByte(172)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetTheme {
-      super.writeByte(174)
+      super.writeByte(173)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetItem {
-      super.writeByte(175)
+      super.writeByte(174)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetRowAction {
-      super.writeByte(176)
+      super.writeByte(175)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetLink {
-      super.writeByte(177)
+      super.writeByte(176)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetSection {
-      super.writeByte(178)
+      super.writeByte(177)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeEditProfileSheetConfig {
-      super.writeByte(179)
+      super.writeByte(178)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeProfileSheetUser {
-      super.writeByte(180)
+      super.writeByte(179)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetDetail {
-      super.writeByte(181)
+      super.writeByte(180)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetMonthCalendar {
-      super.writeByte(182)
+      super.writeByte(181)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetCalendarMark {
-      super.writeByte(183)
+      super.writeByte(182)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetSearch {
-      super.writeByte(184)
+      super.writeByte(183)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeProfileSheetConfig {
-      super.writeByte(185)
+      super.writeByte(184)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetModelOption {
-      super.writeByte(186)
+      super.writeByte(185)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetModelSelectorRequest {
-      super.writeByte(187)
+      super.writeByte(186)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetModelControl {
-      super.writeByte(188)
+      super.writeByte(187)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetOptionsSelectorRequest {
-      super.writeByte(189)
+      super.writeByte(188)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetAlertAction {
-      super.writeByte(190)
+      super.writeByte(189)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetAlertRequest {
-      super.writeByte(191)
+      super.writeByte(190)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformWebSignInRequest {
-      super.writeByte(192)
+      super.writeByte(191)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetDatePickerRequest {
-      super.writeByte(193)
+      super.writeByte(192)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetTextEditorRequest {
-      super.writeByte(194)
+      super.writeByte(193)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetResultRequest {
-      super.writeByte(195)
+      super.writeByte(194)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetApplyDetailPatchRequest {
-      super.writeByte(196)
+      super.writeByte(195)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetControlChangedEvent {
-      super.writeByte(197)
+      super.writeByte(196)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetDetailAppearedEvent {
-      super.writeByte(198)
+      super.writeByte(197)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetModelPinToggledEvent {
-      super.writeByte(199)
+      super.writeByte(198)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetReasoningEffortChangedEvent {
-      super.writeByte(200)
+      super.writeByte(199)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetModelControlChangedEvent {
-      super.writeByte(201)
+      super.writeByte(200)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeEditProfileCommittedEvent {
-      super.writeByte(202)
+      super.writeByte(201)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeSheetActionResult {
-      super.writeByte(203)
+      super.writeByte(202)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformPccStatus {
-      super.writeByte(204)
+      super.writeByte(203)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformPccImage {
-      super.writeByte(205)
+      super.writeByte(204)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformPccMessage {
-      super.writeByte(206)
+      super.writeByte(205)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformPccToolDefinition {
-      super.writeByte(207)
+      super.writeByte(206)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformPccToolCall {
-      super.writeByte(208)
+      super.writeByte(207)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformPccToolResult {
-      super.writeByte(209)
+      super.writeByte(208)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformPccCompletionRequest {
-      super.writeByte(210)
+      super.writeByte(209)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformPccStreamEvent {
-      super.writeByte(211)
+      super.writeByte(210)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeScreenRequest {
-      super.writeByte(212)
+      super.writeByte(211)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeScreenResult {
-      super.writeByte(213)
+      super.writeByte(212)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeDrawerShown {
-      super.writeByte(214)
+      super.writeByte(213)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeDrawerRequest {
-      super.writeByte(215)
+      super.writeByte(214)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeDrawerHandOff {
-      super.writeByte(216)
+      super.writeByte(215)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeChatPageMoreItem {
-      super.writeByte(217)
+      super.writeByte(216)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeChatTrayItem {
-      super.writeByte(218)
+      super.writeByte(217)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeChatPageState {
-      super.writeByte(219)
+      super.writeByte(218)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeChatPageHandOff {
-      super.writeByte(220)
+      super.writeByte(219)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeChatValveTarget {
-      super.writeByte(221)
+      super.writeByte(220)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeChatWebPageRefusal {
-      super.writeByte(222)
+      super.writeByte(221)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformPushSubscription {
-      super.writeByte(223)
+      super.writeByte(222)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformPushToken {
-      super.writeByte(224)
+      super.writeByte(223)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformPushConfig {
-      super.writeByte(225)
+      super.writeByte(224)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformPushMessage {
-      super.writeByte(226)
+      super.writeByte(225)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformPushTap {
-      super.writeByte(227)
+      super.writeByte(226)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformBrowserAuthRequest {
-      super.writeByte(228)
+      super.writeByte(227)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformBrowserAuthResult {
-      super.writeByte(229)
+      super.writeByte(228)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -6819,46 +6803,6 @@ class NativeScreenHostApiSetup {
       }
     } else {
       dismissChannel.setMessageHandler(nil)
-    }
-  }
-}
-
-/// What iOS says while a native screen covers Flutter's view. Flutter's own
-/// lifecycle then follows its view, which is out of the window, so it neither
-/// says the app is in front nor hears it leave.
-///
-/// Generated protocol from Pigeon that represents Flutter messages that can be called from Swift.
-protocol NativeScreenFlutterApiProtocol {
-  /// The window's activation changed while a native screen covers it.
-  func sceneActivationChanged(activation activationArg: PlatformSceneActivation, completion: @escaping (Result<Void, PigeonError>) -> Void)
-}
-class NativeScreenFlutterApi: NativeScreenFlutterApiProtocol {
-  private let binaryMessenger: FlutterBinaryMessenger
-  private let messageChannelSuffix: String
-  init(binaryMessenger: FlutterBinaryMessenger, messageChannelSuffix: String = "") {
-    self.binaryMessenger = binaryMessenger
-    self.messageChannelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
-  }
-  var codec: ConduitPlatformApisPigeonCodec {
-    return ConduitPlatformApisPigeonCodec.shared
-  }
-  /// The window's activation changed while a native screen covers it.
-  func sceneActivationChanged(activation activationArg: PlatformSceneActivation, completion: @escaping (Result<Void, PigeonError>) -> Void) {
-    let channelName: String = "dev.flutter.pigeon.conduit.NativeScreenFlutterApi.sceneActivationChanged\(messageChannelSuffix)"
-    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
-    channel.sendMessage([activationArg] as [Any?]) { response in
-      guard let listResponse = response as? [Any?] else {
-        completion(.failure(createConnectionError(withChannelName: channelName)))
-        return
-      }
-      if listResponse.count > 1 {
-        let code: String = listResponse[0] as! String
-        let message: String? = nilOrValue(listResponse[1])
-        let details: String? = nilOrValue(listResponse[2])
-        completion(.failure(PigeonError(code: code, message: message, details: details)))
-      } else {
-        completion(.success(()))
-      }
     }
   }
 }

@@ -3,10 +3,7 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/native_screens.dart';
-import 'package:conduit_core/conduit_core.dart'
-    show AppLifecyclePhase, CoverableAppLifecycle;
 import 'package:conduit_core/models/conversation.dart';
-import 'package:conduit_core/testing.dart' show FakeAppLifecycle;
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
@@ -190,11 +187,13 @@ void main() {
       // A notification opens a chat on the chat page under the screen.
       routes.value = to('/chat', RouteInformationState.go());
       verify(() => api.dismiss()).called(1);
+      check(because: 'pushed until iOS answers', screens.pushed.value).isTrue();
 
       shownBy.complete(
         PlatformNativeScreenResult(exit: PlatformNativeScreenExit.closed),
       );
       check(await showing).isA<NativeScreenClosed>();
+      check(screens.pushed.value).isFalse();
       routes.value = to('/notes', RouteInformationState.go());
       verifyNever(() => api.dismiss());
     });
@@ -309,48 +308,38 @@ void main() {
     },
   );
 
-  test('the app stays in front under the screen, and hears from iOS how '
-      'the window stands meanwhile', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    final view = FakeAppLifecycle();
-    final app = CoverableAppLifecycle(view);
-    final screens = NativeScreens(api: api)..attach(app);
-    addTearDown(() async {
-      NativeScreenFlutterApi.setUp(null);
-      await app.dispose();
-      await view.dispose();
-    });
-    final seen = <AppLifecyclePhase>[];
-    app.changes.listen(seen.add);
-    when(() => api.present(any())).thenAnswer((_) async {
-      check(app.isCovered).isTrue();
-      // Flutter's view leaves the window, the window goes to the background
-      // and comes back, then the screen goes and Flutter has its view back.
-      view.emit(AppLifecyclePhase.paused);
-      check(app.current).equals(AppLifecyclePhase.resumed);
-      screens
-        ..sceneActivationChanged(PlatformSceneActivation.foregroundInactive)
-        ..sceneActivationChanged(PlatformSceneActivation.background)
-        ..sceneActivationChanged(PlatformSceneActivation.foregroundInactive)
-        ..sceneActivationChanged(PlatformSceneActivation.foregroundActive);
-      view.emit(AppLifecyclePhase.resumed);
-      return PlatformNativeScreenResult(exit: PlatformNativeScreenExit.closed);
-    });
-
-    await screens.present(
-      NativeScreen.placeholder,
+  test('says a screen is pushed from the request until iOS answers, once '
+      'per request, a refused or second one included', () async {
+    final screens = NativeScreens(api: api);
+    final seen = <bool>[];
+    screens.pushed.addListener(() => seen.add(screens.pushed.value));
+    final shown = Completer<PlatformNativeScreenResult>();
+    when(() => api.present(any())).thenAnswer((_) => shown.future);
+    Future<NativeScreenOutcome> show() => screens.present(
+      NativeScreen.archivedChats,
       resolveChat: (_, {required sharing}) => null,
       openChat: (_) async {},
       cannotOpen: () {},
     );
 
-    check(app.isCovered).isFalse();
-    check(seen).deepEquals([
-      AppLifecyclePhase.inactive,
-      AppLifecyclePhase.paused,
-      AppLifecyclePhase.inactive,
-      AppLifecyclePhase.resumed,
-    ]);
+    final first = show();
+    check(screens.pushed.value).isTrue();
+    // A second tap while it is up changes nothing.
+    await show();
+    check(seen).deepEquals([true]);
+    shown.complete(
+      PlatformNativeScreenResult(exit: PlatformNativeScreenExit.closed),
+    );
+    await first;
+    check(seen).deepEquals([true, false]);
+
+    // iOS refuses, or has no handler.
+    answer(PlatformNativeScreenExit.unavailable);
+    await show();
+    when(() => api.present(any()))
+        .thenThrow(PlatformException(code: 'channel-error'));
+    await show();
+    check(seen).deepEquals([true, false, true, false, true, false]);
   });
 
   test('lets Dart collect under a screen once the host has stopped sending '

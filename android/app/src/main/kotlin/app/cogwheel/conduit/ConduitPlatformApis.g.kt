@@ -382,19 +382,6 @@ enum class PlatformNativeScreenExit(val raw: Int) {
   }
 }
 
-/** The activation of the window a native screen covers, as iOS reports it. */
-enum class PlatformSceneActivation(val raw: Int) {
-  FOREGROUND_ACTIVE(0),
-  FOREGROUND_INACTIVE(1),
-  BACKGROUND(2);
-
-  companion object {
-    fun ofRaw(raw: Int): PlatformSceneActivation? {
-      return values().firstOrNull { it.raw == raw }
-    }
-  }
-}
-
 /** What a native drawer shows: one value per drawer content. */
 enum class PlatformNativeDrawerContent(val raw: Int) {
   /** The sidebar's Chats history. */
@@ -5519,450 +5506,445 @@ private open class ConduitPlatformApisPigeonCodec : StandardMessageCodec() {
       }
       140.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformSceneActivation.ofRaw(it.toInt())
+          PlatformNativeDrawerContent.ofRaw(it.toInt())
         }
       }
       141.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformNativeDrawerContent.ofRaw(it.toInt())
+          PlatformNativeDrawerHandOffKind.ofRaw(it.toInt())
         }
       }
       142.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformNativeDrawerHandOffKind.ofRaw(it.toInt())
+          PlatformNativeDrawerHandOffOutcome.ofRaw(it.toInt())
         }
       }
       143.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformNativeDrawerHandOffOutcome.ofRaw(it.toInt())
+          PlatformNativeChatDraftRead.ofRaw(it.toInt())
         }
       }
       144.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformNativeChatDraftRead.ofRaw(it.toInt())
+          PlatformNativeChatReadAloud.ofRaw(it.toInt())
         }
       }
       145.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformNativeChatReadAloud.ofRaw(it.toInt())
+          PlatformNativeChatDictation.ofRaw(it.toInt())
         }
       }
       146.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformNativeChatDictation.ofRaw(it.toInt())
+          PlatformNativeChatPicker.ofRaw(it.toInt())
         }
       }
       147.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformNativeChatPicker.ofRaw(it.toInt())
+          PlatformNativeChatTrayStatus.ofRaw(it.toInt())
         }
       }
       148.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformNativeChatTrayStatus.ofRaw(it.toInt())
+          PlatformNativeChatPageHandOffKind.ofRaw(it.toInt())
         }
       }
       149.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformNativeChatPageHandOffKind.ofRaw(it.toInt())
-        }
-      }
-      150.toByte() -> {
-        return (readValue(buffer) as Long?)?.let {
           PlatformBrowserAuthOutcome.ofRaw(it.toInt())
         }
       }
-      151.toByte() -> {
+      150.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformBackgroundStreamLease.fromList(it)
         }
       }
-      152.toByte() -> {
+      151.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformBackgroundStartRequest.fromList(it)
         }
       }
-      153.toByte() -> {
+      152.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformBackgroundStopRequest.fromList(it)
         }
       }
-      154.toByte() -> {
+      153.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformBackgroundKeepAliveRequest.fromList(it)
         }
       }
-      155.toByte() -> {
+      154.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformBackgroundAudioSessionOwnerRequest.fromList(it)
         }
       }
-      156.toByte() -> {
+      155.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformServiceFailureEvent.fromList(it)
         }
       }
-      157.toByte() -> {
+      156.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformTimeLimitWarningEvent.fromList(it)
         }
       }
-      158.toByte() -> {
+      157.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformStreamsSuspendingEvent.fromList(it)
         }
       }
-      159.toByte() -> {
+      158.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformBackgroundTaskExtendedEvent.fromList(it)
         }
       }
-      160.toByte() -> {
+      159.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformAppIntentImagePayload.fromList(it)
         }
       }
-      161.toByte() -> {
+      160.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformAppIntentResponse.fromList(it)
         }
       }
-      162.toByte() -> {
+      161.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativePasteImageItem.fromList(it)
         }
       }
-      163.toByte() -> {
+      162.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativePastePayload.fromList(it)
         }
       }
-      164.toByte() -> {
+      163.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformKeyboardAttachmentActionConfig.fromList(it)
         }
       }
-      165.toByte() -> {
+      164.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformKeyboardAttachmentConfig.fromList(it)
         }
       }
-      166.toByte() -> {
+      165.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformKeyboardAttachmentActionEvent.fromList(it)
         }
       }
-      167.toByte() -> {
+      166.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformKeyboardAttachmentVisibilityEvent.fromList(it)
         }
       }
-      168.toByte() -> {
+      167.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformRect.fromList(it)
         }
       }
-      169.toByte() -> {
+      168.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformDropdownOption.fromList(it)
         }
       }
-      170.toByte() -> {
+      169.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformImageViewerItem.fromList(it)
         }
       }
-      171.toByte() -> {
+      170.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformImageViewerRequest.fromList(it)
         }
       }
-      172.toByte() -> {
+      171.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformDropdownRequest.fromList(it)
         }
       }
-      173.toByte() -> {
+      172.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetOption.fromList(it)
         }
       }
-      174.toByte() -> {
+      173.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetTheme.fromList(it)
         }
       }
-      175.toByte() -> {
+      174.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetItem.fromList(it)
         }
       }
-      176.toByte() -> {
+      175.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetRowAction.fromList(it)
         }
       }
-      177.toByte() -> {
+      176.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetLink.fromList(it)
         }
       }
-      178.toByte() -> {
+      177.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetSection.fromList(it)
         }
       }
-      179.toByte() -> {
+      178.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeEditProfileSheetConfig.fromList(it)
         }
       }
-      180.toByte() -> {
+      179.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeProfileSheetUser.fromList(it)
         }
       }
-      181.toByte() -> {
+      180.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetDetail.fromList(it)
         }
       }
-      182.toByte() -> {
+      181.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetMonthCalendar.fromList(it)
         }
       }
-      183.toByte() -> {
+      182.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetCalendarMark.fromList(it)
         }
       }
-      184.toByte() -> {
+      183.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetSearch.fromList(it)
         }
       }
-      185.toByte() -> {
+      184.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeProfileSheetConfig.fromList(it)
         }
       }
-      186.toByte() -> {
+      185.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetModelOption.fromList(it)
         }
       }
-      187.toByte() -> {
+      186.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetModelSelectorRequest.fromList(it)
         }
       }
-      188.toByte() -> {
+      187.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetModelControl.fromList(it)
         }
       }
-      189.toByte() -> {
+      188.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetOptionsSelectorRequest.fromList(it)
         }
       }
-      190.toByte() -> {
+      189.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetAlertAction.fromList(it)
         }
       }
-      191.toByte() -> {
+      190.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetAlertRequest.fromList(it)
         }
       }
-      192.toByte() -> {
+      191.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformWebSignInRequest.fromList(it)
         }
       }
-      193.toByte() -> {
+      192.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetDatePickerRequest.fromList(it)
         }
       }
-      194.toByte() -> {
+      193.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetTextEditorRequest.fromList(it)
         }
       }
-      195.toByte() -> {
+      194.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetResultRequest.fromList(it)
         }
       }
-      196.toByte() -> {
+      195.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetApplyDetailPatchRequest.fromList(it)
         }
       }
-      197.toByte() -> {
+      196.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetControlChangedEvent.fromList(it)
         }
       }
-      198.toByte() -> {
+      197.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetDetailAppearedEvent.fromList(it)
         }
       }
-      199.toByte() -> {
+      198.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetModelPinToggledEvent.fromList(it)
         }
       }
-      200.toByte() -> {
+      199.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetReasoningEffortChangedEvent.fromList(it)
         }
       }
-      201.toByte() -> {
+      200.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetModelControlChangedEvent.fromList(it)
         }
       }
-      202.toByte() -> {
+      201.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeEditProfileCommittedEvent.fromList(it)
         }
       }
-      203.toByte() -> {
+      202.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeSheetActionResult.fromList(it)
         }
       }
-      204.toByte() -> {
+      203.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformPccStatus.fromList(it)
         }
       }
-      205.toByte() -> {
+      204.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformPccImage.fromList(it)
         }
       }
-      206.toByte() -> {
+      205.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformPccMessage.fromList(it)
         }
       }
-      207.toByte() -> {
+      206.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformPccToolDefinition.fromList(it)
         }
       }
-      208.toByte() -> {
+      207.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformPccToolCall.fromList(it)
         }
       }
-      209.toByte() -> {
+      208.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformPccToolResult.fromList(it)
         }
       }
-      210.toByte() -> {
+      209.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformPccCompletionRequest.fromList(it)
         }
       }
-      211.toByte() -> {
+      210.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformPccStreamEvent.fromList(it)
         }
       }
-      212.toByte() -> {
+      211.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeScreenRequest.fromList(it)
         }
       }
-      213.toByte() -> {
+      212.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeScreenResult.fromList(it)
         }
       }
-      214.toByte() -> {
+      213.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeDrawerShown.fromList(it)
         }
       }
-      215.toByte() -> {
+      214.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeDrawerRequest.fromList(it)
         }
       }
-      216.toByte() -> {
+      215.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeDrawerHandOff.fromList(it)
         }
       }
-      217.toByte() -> {
+      216.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeChatPageMoreItem.fromList(it)
         }
       }
-      218.toByte() -> {
+      217.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeChatTrayItem.fromList(it)
         }
       }
-      219.toByte() -> {
+      218.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeChatPageState.fromList(it)
         }
       }
-      220.toByte() -> {
+      219.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeChatPageHandOff.fromList(it)
         }
       }
-      221.toByte() -> {
+      220.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeChatValveTarget.fromList(it)
         }
       }
-      222.toByte() -> {
+      221.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformNativeChatWebPageRefusal.fromList(it)
         }
       }
-      223.toByte() -> {
+      222.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformPushSubscription.fromList(it)
         }
       }
-      224.toByte() -> {
+      223.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformPushToken.fromList(it)
         }
       }
-      225.toByte() -> {
+      224.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformPushConfig.fromList(it)
         }
       }
-      226.toByte() -> {
+      225.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformPushMessage.fromList(it)
         }
       }
-      227.toByte() -> {
+      226.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformPushTap.fromList(it)
         }
       }
-      228.toByte() -> {
+      227.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformBrowserAuthRequest.fromList(it)
         }
       }
-      229.toByte() -> {
+      228.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformBrowserAuthResult.fromList(it)
         }
@@ -6016,364 +5998,360 @@ private open class ConduitPlatformApisPigeonCodec : StandardMessageCodec() {
         stream.write(139)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformSceneActivation -> {
+      is PlatformNativeDrawerContent -> {
         stream.write(140)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativeDrawerContent -> {
+      is PlatformNativeDrawerHandOffKind -> {
         stream.write(141)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativeDrawerHandOffKind -> {
+      is PlatformNativeDrawerHandOffOutcome -> {
         stream.write(142)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativeDrawerHandOffOutcome -> {
+      is PlatformNativeChatDraftRead -> {
         stream.write(143)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativeChatDraftRead -> {
+      is PlatformNativeChatReadAloud -> {
         stream.write(144)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativeChatReadAloud -> {
+      is PlatformNativeChatDictation -> {
         stream.write(145)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativeChatDictation -> {
+      is PlatformNativeChatPicker -> {
         stream.write(146)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativeChatPicker -> {
+      is PlatformNativeChatTrayStatus -> {
         stream.write(147)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativeChatTrayStatus -> {
+      is PlatformNativeChatPageHandOffKind -> {
         stream.write(148)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativeChatPageHandOffKind -> {
+      is PlatformBrowserAuthOutcome -> {
         stream.write(149)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformBrowserAuthOutcome -> {
-        stream.write(150)
-        writeValue(stream, value.raw.toLong())
-      }
       is PlatformBackgroundStreamLease -> {
-        stream.write(151)
+        stream.write(150)
         writeValue(stream, value.toList())
       }
       is PlatformBackgroundStartRequest -> {
-        stream.write(152)
+        stream.write(151)
         writeValue(stream, value.toList())
       }
       is PlatformBackgroundStopRequest -> {
-        stream.write(153)
+        stream.write(152)
         writeValue(stream, value.toList())
       }
       is PlatformBackgroundKeepAliveRequest -> {
-        stream.write(154)
+        stream.write(153)
         writeValue(stream, value.toList())
       }
       is PlatformBackgroundAudioSessionOwnerRequest -> {
-        stream.write(155)
+        stream.write(154)
         writeValue(stream, value.toList())
       }
       is PlatformServiceFailureEvent -> {
-        stream.write(156)
+        stream.write(155)
         writeValue(stream, value.toList())
       }
       is PlatformTimeLimitWarningEvent -> {
-        stream.write(157)
+        stream.write(156)
         writeValue(stream, value.toList())
       }
       is PlatformStreamsSuspendingEvent -> {
-        stream.write(158)
+        stream.write(157)
         writeValue(stream, value.toList())
       }
       is PlatformBackgroundTaskExtendedEvent -> {
-        stream.write(159)
+        stream.write(158)
         writeValue(stream, value.toList())
       }
       is PlatformAppIntentImagePayload -> {
-        stream.write(160)
+        stream.write(159)
         writeValue(stream, value.toList())
       }
       is PlatformAppIntentResponse -> {
-        stream.write(161)
+        stream.write(160)
         writeValue(stream, value.toList())
       }
       is PlatformNativePasteImageItem -> {
-        stream.write(162)
+        stream.write(161)
         writeValue(stream, value.toList())
       }
       is PlatformNativePastePayload -> {
-        stream.write(163)
+        stream.write(162)
         writeValue(stream, value.toList())
       }
       is PlatformKeyboardAttachmentActionConfig -> {
-        stream.write(164)
+        stream.write(163)
         writeValue(stream, value.toList())
       }
       is PlatformKeyboardAttachmentConfig -> {
-        stream.write(165)
+        stream.write(164)
         writeValue(stream, value.toList())
       }
       is PlatformKeyboardAttachmentActionEvent -> {
-        stream.write(166)
+        stream.write(165)
         writeValue(stream, value.toList())
       }
       is PlatformKeyboardAttachmentVisibilityEvent -> {
-        stream.write(167)
+        stream.write(166)
         writeValue(stream, value.toList())
       }
       is PlatformRect -> {
-        stream.write(168)
+        stream.write(167)
         writeValue(stream, value.toList())
       }
       is PlatformDropdownOption -> {
-        stream.write(169)
+        stream.write(168)
         writeValue(stream, value.toList())
       }
       is PlatformImageViewerItem -> {
-        stream.write(170)
+        stream.write(169)
         writeValue(stream, value.toList())
       }
       is PlatformImageViewerRequest -> {
-        stream.write(171)
+        stream.write(170)
         writeValue(stream, value.toList())
       }
       is PlatformDropdownRequest -> {
-        stream.write(172)
+        stream.write(171)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetOption -> {
-        stream.write(173)
+        stream.write(172)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetTheme -> {
-        stream.write(174)
+        stream.write(173)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetItem -> {
-        stream.write(175)
+        stream.write(174)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetRowAction -> {
-        stream.write(176)
+        stream.write(175)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetLink -> {
-        stream.write(177)
+        stream.write(176)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetSection -> {
-        stream.write(178)
+        stream.write(177)
         writeValue(stream, value.toList())
       }
       is PlatformNativeEditProfileSheetConfig -> {
-        stream.write(179)
+        stream.write(178)
         writeValue(stream, value.toList())
       }
       is PlatformNativeProfileSheetUser -> {
-        stream.write(180)
+        stream.write(179)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetDetail -> {
-        stream.write(181)
+        stream.write(180)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetMonthCalendar -> {
-        stream.write(182)
+        stream.write(181)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetCalendarMark -> {
-        stream.write(183)
+        stream.write(182)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetSearch -> {
-        stream.write(184)
+        stream.write(183)
         writeValue(stream, value.toList())
       }
       is PlatformNativeProfileSheetConfig -> {
-        stream.write(185)
+        stream.write(184)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetModelOption -> {
-        stream.write(186)
+        stream.write(185)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetModelSelectorRequest -> {
-        stream.write(187)
+        stream.write(186)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetModelControl -> {
-        stream.write(188)
+        stream.write(187)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetOptionsSelectorRequest -> {
-        stream.write(189)
+        stream.write(188)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetAlertAction -> {
-        stream.write(190)
+        stream.write(189)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetAlertRequest -> {
-        stream.write(191)
+        stream.write(190)
         writeValue(stream, value.toList())
       }
       is PlatformWebSignInRequest -> {
-        stream.write(192)
+        stream.write(191)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetDatePickerRequest -> {
-        stream.write(193)
+        stream.write(192)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetTextEditorRequest -> {
-        stream.write(194)
+        stream.write(193)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetResultRequest -> {
-        stream.write(195)
+        stream.write(194)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetApplyDetailPatchRequest -> {
-        stream.write(196)
+        stream.write(195)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetControlChangedEvent -> {
-        stream.write(197)
+        stream.write(196)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetDetailAppearedEvent -> {
-        stream.write(198)
+        stream.write(197)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetModelPinToggledEvent -> {
-        stream.write(199)
+        stream.write(198)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetReasoningEffortChangedEvent -> {
-        stream.write(200)
+        stream.write(199)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetModelControlChangedEvent -> {
-        stream.write(201)
+        stream.write(200)
         writeValue(stream, value.toList())
       }
       is PlatformNativeEditProfileCommittedEvent -> {
-        stream.write(202)
+        stream.write(201)
         writeValue(stream, value.toList())
       }
       is PlatformNativeSheetActionResult -> {
-        stream.write(203)
+        stream.write(202)
         writeValue(stream, value.toList())
       }
       is PlatformPccStatus -> {
-        stream.write(204)
+        stream.write(203)
         writeValue(stream, value.toList())
       }
       is PlatformPccImage -> {
-        stream.write(205)
+        stream.write(204)
         writeValue(stream, value.toList())
       }
       is PlatformPccMessage -> {
-        stream.write(206)
+        stream.write(205)
         writeValue(stream, value.toList())
       }
       is PlatformPccToolDefinition -> {
-        stream.write(207)
+        stream.write(206)
         writeValue(stream, value.toList())
       }
       is PlatformPccToolCall -> {
-        stream.write(208)
+        stream.write(207)
         writeValue(stream, value.toList())
       }
       is PlatformPccToolResult -> {
-        stream.write(209)
+        stream.write(208)
         writeValue(stream, value.toList())
       }
       is PlatformPccCompletionRequest -> {
-        stream.write(210)
+        stream.write(209)
         writeValue(stream, value.toList())
       }
       is PlatformPccStreamEvent -> {
-        stream.write(211)
+        stream.write(210)
         writeValue(stream, value.toList())
       }
       is PlatformNativeScreenRequest -> {
-        stream.write(212)
+        stream.write(211)
         writeValue(stream, value.toList())
       }
       is PlatformNativeScreenResult -> {
-        stream.write(213)
+        stream.write(212)
         writeValue(stream, value.toList())
       }
       is PlatformNativeDrawerShown -> {
-        stream.write(214)
+        stream.write(213)
         writeValue(stream, value.toList())
       }
       is PlatformNativeDrawerRequest -> {
-        stream.write(215)
+        stream.write(214)
         writeValue(stream, value.toList())
       }
       is PlatformNativeDrawerHandOff -> {
-        stream.write(216)
+        stream.write(215)
         writeValue(stream, value.toList())
       }
       is PlatformNativeChatPageMoreItem -> {
-        stream.write(217)
+        stream.write(216)
         writeValue(stream, value.toList())
       }
       is PlatformNativeChatTrayItem -> {
-        stream.write(218)
+        stream.write(217)
         writeValue(stream, value.toList())
       }
       is PlatformNativeChatPageState -> {
-        stream.write(219)
+        stream.write(218)
         writeValue(stream, value.toList())
       }
       is PlatformNativeChatPageHandOff -> {
-        stream.write(220)
+        stream.write(219)
         writeValue(stream, value.toList())
       }
       is PlatformNativeChatValveTarget -> {
-        stream.write(221)
+        stream.write(220)
         writeValue(stream, value.toList())
       }
       is PlatformNativeChatWebPageRefusal -> {
-        stream.write(222)
+        stream.write(221)
         writeValue(stream, value.toList())
       }
       is PlatformPushSubscription -> {
-        stream.write(223)
+        stream.write(222)
         writeValue(stream, value.toList())
       }
       is PlatformPushToken -> {
-        stream.write(224)
+        stream.write(223)
         writeValue(stream, value.toList())
       }
       is PlatformPushConfig -> {
-        stream.write(225)
+        stream.write(224)
         writeValue(stream, value.toList())
       }
       is PlatformPushMessage -> {
-        stream.write(226)
+        stream.write(225)
         writeValue(stream, value.toList())
       }
       is PlatformPushTap -> {
-        stream.write(227)
+        stream.write(226)
         writeValue(stream, value.toList())
       }
       is PlatformBrowserAuthRequest -> {
-        stream.write(228)
+        stream.write(227)
         writeValue(stream, value.toList())
       }
       is PlatformBrowserAuthResult -> {
-        stream.write(229)
+        stream.write(228)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -7217,39 +7195,6 @@ interface NativeScreenHostApi {
         } else {
           channel.setMessageHandler(null)
         }
-      }
-    }
-  }
-}
-/**
- * What iOS says while a native screen covers Flutter's view. Flutter's own
- * lifecycle then follows its view, which is out of the window, so it neither
- * says the app is in front nor hears it leave.
- *
- * Generated class from Pigeon that represents Flutter messages that can be called from Kotlin.
- */
-class NativeScreenFlutterApi(private val binaryMessenger: BinaryMessenger, private val messageChannelSuffix: String = "") {
-  companion object {
-    /** The codec used by NativeScreenFlutterApi. */
-    val codec: MessageCodec<Any?> by lazy {
-      ConduitPlatformApisPigeonCodec()
-    }
-  }
-  /** The window's activation changed while a native screen covers it. */
-  fun sceneActivationChanged(activationArg: PlatformSceneActivation, callback: (Result<Unit>) -> Unit)
-{
-    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
-    val channelName = "dev.flutter.pigeon.conduit.NativeScreenFlutterApi.sceneActivationChanged$separatedMessageChannelSuffix"
-    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
-    channel.send(listOf(activationArg)) {
-      if (it is List<*>) {
-        if (it.size > 1) {
-          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
-        } else {
-          callback(Result.success(Unit))
-        }
-      } else {
-        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
       }
     }
   }

@@ -11,7 +11,7 @@ row.
 | --- | --- |
 | App Store builds | Carry no native screens. |
 | iPad | Not offered native screens. |
-| The window | A Swift root holds Flutter's view, always attached. Native screens are still presented over it: the chat page and the drawer are to become its children, and Archived chats a push. |
+| The window | A Swift root holds Flutter's view, always attached, and Archived chats is pushed over it. The chat page and the drawer are still presented over it, and are to become its children. |
 
 ## Screens
 
@@ -38,4 +38,4 @@ yet.
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
 | Where an attached file goes, decided by the core | #1544 | When the composer attaches files: show the core's verdict for each backend (destination, refusal, Direct limits), with the files held in the app's tray. |
-| Settings › Chats, with Message Actions and Quick Actions, described by the core | #1548 | The native sheet to draw the three pages from the core's description instead of the one Flutter app code builds. |
+| Settings › Chats and every page under it (Message Actions, Quick Actions, Default Model, Default Image Generation Model, Prompt Overrides and each model's prompt), described by the core | #1548, #1553 | The native sheet to draw these pages from the core's description instead of the one Flutter app code builds. |
