@@ -129,6 +129,13 @@ fn text_pairs_meet_wcag_aa() {
                     check(&format!("subtle on {layer}"), r.text_subtle, bg, 4.5);
                     check(&format!("faint on {layer}"), r.text_faint, bg, 3.0);
                 }
+                // The overlays' 11 pt labels and meta on their page fill.
+                check(
+                    "overlay caption on the page",
+                    crate::views::kit::overlay_caption(&t),
+                    r.content,
+                    4.5,
+                );
                 // Secondary text (dates, section headers, captions, tool
                 // arguments) on everything it is drawn on.
                 let raised = composite(r.raised, s.panel);

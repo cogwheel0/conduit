@@ -4109,7 +4109,7 @@ impl ChatComposer {
                     .pb(px(2.))
                     .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(r.text_faint)
+                    .text_color(conduit_components::views::kit::overlay_caption(t))
                     .child(SharedString::from(label))
                     .into_any_element(),
                 PickerRow::Model(model) => {
