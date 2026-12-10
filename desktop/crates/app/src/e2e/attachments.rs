@@ -2,10 +2,10 @@
 //! from the server's side. Signed in to the local Open WebUI, with the fake
 //! model saved as a Direct connection:
 //!
-//! * On a chat with the Direct model, a text file and a PNG added as the
-//!   + panel and a drop add them, and a pasted PNG, are refused with the
-//!   notice; nothing is left in the composer, and the server's file list
-//!   (`files.list`, read from the server) does not grow.
+//! * On a chat with the Direct model, a text file and a PNG added by path
+//!   (as the plus panel and a drop add them) and a pasted PNG are refused
+//!   with the notice; nothing is left in the composer, and the server's
+//!   file list (`files.list`, read from the server) does not grow.
 //! * On a chat with an Open WebUI model, a file goes up (the list grows by
 //!   that one). With the Direct model named for the message (`@`) it is
 //!   left out, Send waits, and a Send then reaches neither the server nor
