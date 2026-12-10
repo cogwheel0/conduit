@@ -645,12 +645,13 @@ fn is_hermes_agent(model: &ModelSummary) -> bool {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComposerEvent {
-    /// A file could not be added or uploaded.
-    AttachmentFailed { name: String },
+    /// A file could not be added or uploaded (`id`: its chip, if it has
+    /// one).
+    AttachmentFailed { id: Option<u64>, name: String },
     /// A file attached for another model (or held for another destination)
     /// stays out of the next message, which goes elsewhere now: Try Again
     /// attaches it for where it goes.
-    LeftOutForAnotherModel { name: String },
+    LeftOutForAnotherModel { id: u64, name: String },
     /// Where the next message's files go could not be read: they wait,
     /// and it is asked again.
     VerdictUnavailable,
@@ -666,6 +667,7 @@ pub enum ComposerEvent {
     /// A file for a Direct (or Apple) model was refused by the core's limits
     /// (its reason, `DirectAttachmentRefusal`, with the limit it met).
     DirectFileRefused {
+        id: u64,
         name: String,
         reason: String,
         limit: Option<u64>,
@@ -673,6 +675,9 @@ pub enum ComposerEvent {
     /// Files were offered for a LibreChat model, whose files this app cannot
     /// send yet ([`Files::LibreChat`]).
     LibreChatFilesRefused,
+    /// A file's chip left the composer (removed, sent, tried again, or its
+    /// draft gone): what was said about it goes too.
+    FileGone { id: u64 },
     /// `models.setControl` was refused: the pick was put back.
     ControlNotSaved(String),
     /// `models.select` was refused.
@@ -2902,11 +2907,11 @@ impl ComposerStore {
                         error: "added for Hermes: goes only to its gateway".into(),
                         retry: true,
                     };
-                    left.push(a.name.clone());
+                    left.push((a.local_id, a.name.clone()));
                 }
             }
-            for name in left {
-                cx.emit(ComposerEvent::LeftOutForAnotherModel { name });
+            for (id, name) in left {
+                cx.emit(ComposerEvent::LeftOutForAnotherModel { id, name });
             }
         }
         // Files on Open WebUI go with a message to Open WebUI only: one to
@@ -2962,12 +2967,12 @@ impl ComposerStore {
                     error: "held for another model".into(),
                     retry: a.bytes.is_some(),
                 };
-                left.push(a.name.clone());
+                left.push((a.local_id, a.name.clone()));
             }
         }
         self.release_held_ids(let_go, cx);
-        for name in left {
-            cx.emit(ComposerEvent::LeftOutForAnotherModel { name });
+        for (id, name) in left {
+            cx.emit(ComposerEvent::LeftOutForAnotherModel { id, name });
         }
         let held: Vec<_> = self
             .attachments
@@ -3147,6 +3152,7 @@ impl ComposerStore {
         }
         if self.files() == Files::Gateway {
             cx.emit(ComposerEvent::AttachmentFailed {
+                id: None,
                 name: file.name.clone(),
             });
             return;
@@ -3234,7 +3240,7 @@ impl ComposerStore {
                 a.bytes = None;
             }
             a.state = UploadState::Failed { error, retry };
-            cx.emit(ComposerEvent::AttachmentFailed { name });
+            cx.emit(ComposerEvent::AttachmentFailed { id: Some(id), name });
         }
         cx.notify();
     }
@@ -3274,8 +3280,8 @@ impl ComposerStore {
                 error: "added for another model".into(),
                 retry: true,
             };
-            let name = a.name.clone();
-            cx.emit(ComposerEvent::LeftOutForAnotherModel { name });
+            let (a_id, name) = (a.local_id, a.name.clone());
+            cx.emit(ComposerEvent::LeftOutForAnotherModel { id: a_id, name });
             cx.notify();
             return;
         }
@@ -3313,8 +3319,8 @@ impl ComposerStore {
                         error: "accepted for another destination".into(),
                         retry: true,
                     };
-                    let name = a.name.clone();
-                    cx.emit(ComposerEvent::LeftOutForAnotherModel { name });
+                    let (a_id, name) = (a.local_id, a.name.clone());
+                    cx.emit(ComposerEvent::LeftOutForAnotherModel { id: a_id, name });
                 }
             }
             if files == Files::Unknown && shown {
@@ -3485,9 +3491,9 @@ impl ComposerStore {
                 error: "held for another model".into(),
                 retry: a.bytes.is_some(),
             };
-            let name = a.name.clone();
+            let (a_id, name) = (a.local_id, a.name.clone());
             self.release_held_ids(vec![file_id], cx);
-            cx.emit(ComposerEvent::LeftOutForAnotherModel { name });
+            cx.emit(ComposerEvent::LeftOutForAnotherModel { id: a_id, name });
         } else if to == UploadTo::OpenWebUi {
             // On Open WebUI now, while the message goes elsewhere: left out,
             // and attached again once it goes to Open WebUI
@@ -3504,8 +3510,8 @@ impl ComposerStore {
                 error: "accepted for another destination".into(),
                 retry: a.bytes.is_some(),
             };
-            let name = a.name.clone();
-            cx.emit(ComposerEvent::LeftOutForAnotherModel { name });
+            let (a_id, name) = (a.local_id, a.name.clone());
+            cx.emit(ComposerEvent::LeftOutForAnotherModel { id: a_id, name });
         }
         cx.notify();
     }
@@ -3576,6 +3582,7 @@ impl ComposerStore {
                     retry: bytes.is_some(),
                 };
                 cx.emit(ComposerEvent::DirectFileRefused {
+                    id,
                     name,
                     reason: e.reason.unwrap_or_default(),
                     limit: e.limit,
@@ -3599,6 +3606,8 @@ impl ComposerStore {
             return;
         };
         a.attempt = 1;
+        // What was said about it no longer holds.
+        cx.emit(ComposerEvent::FileGone { id: local_id });
         // Only a file for the Hermes gateway keeps its destination: one for
         // Open WebUI goes where the next message goes now.
         if matches!(a.to, Some(UploadTo::OpenWebUi | UploadTo::Device)) {
@@ -3627,6 +3636,7 @@ impl ComposerStore {
             .filter_map(Attachment::held_id)
             .collect();
         self.attachments.retain(|a| a.local_id != local_id);
+        cx.emit(ComposerEvent::FileGone { id: local_id });
         self.release_held_ids(held, cx);
         self.make_room(cx);
         cx.notify();
@@ -3955,8 +3965,16 @@ impl ComposerStore {
         self.compare_with.clear();
         self.knowledge.clear();
         self.context.clear();
-        self.attachments.clear();
+        let gone = std::mem::take(&mut self.attachments);
+        self.files_gone(&gone, cx);
         cx.notify();
+    }
+
+    /// Chips that left the composer: what was said about each goes too.
+    fn files_gone(&self, gone: &[Attachment], cx: &mut Context<Self>) {
+        for a in gone {
+            cx.emit(ComposerEvent::FileGone { id: a.local_id });
+        }
     }
 
     /// The options for the next turn, with `mentions` from the text. Clears
@@ -4316,6 +4334,7 @@ impl ComposerStore {
             .into_iter()
             .partition(|a| matches!(a.state, UploadState::Done { .. }));
         self.attachments = rest;
+        self.files_gone(&done, cx);
         cx.notify();
         done
     }
@@ -4431,6 +4450,7 @@ impl ComposerStore {
     pub fn take_draft(&mut self, cx: &mut Context<Self>) -> OneShot {
         let mut used = self.one_shot();
         let all = std::mem::take(&mut self.attachments);
+        self.files_gone(&all, cx);
         self.parked
             .extend(all.iter().filter(|a| a.in_flight()).cloned());
         used.attachments = all;
@@ -4542,7 +4562,8 @@ impl ComposerStore {
         self.skill_results.clear();
         self.searched = [None, None, None, None, None];
         self.let_go_held(cx);
-        self.attachments.clear();
+        let gone = std::mem::take(&mut self.attachments);
+        self.files_gone(&gone, cx);
         self.mention = None;
         self.compare_with.clear();
         self.knowledge.clear();
@@ -8721,6 +8742,7 @@ mod tests {
             seen.lock()
                 .unwrap()
                 .contains(&ComposerEvent::LeftOutForAnotherModel {
+                    id: 1,
                     name: "Tide table.txt".into()
                 })
         );
@@ -10132,6 +10154,71 @@ mod tests {
         });
     }
 
+    /// Review (4875553449, 4877531528): every way a chip leaves the
+    /// composer, or is tried again, says which chip, so what was said about
+    /// it goes too; two files of one name are two chips.
+    #[gpui_kit::test]
+    fn a_chip_that_leaves_or_is_tried_again_says_which(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
+        let daemon = FakeDaemon::new();
+        core_verdicts(&daemon, true);
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        models_by_chat(&daemon, LISTS);
+        let refusing: Uploader = Arc::new(|_| {
+            Box::pin(async {
+                Err(UploadError {
+                    message: "too large".into(),
+                    retry: Retry::Manual,
+                    wait: Duration::ZERO,
+                    reason: Some("documentTooLarge".into()),
+                    limit: None,
+                })
+            })
+        });
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(refusing)).with_converter(None));
+        let seen = events(&store, cx);
+        open_chat(&store, "c-direct", cx);
+        let one = a_file("scan.txt");
+        let two = crate::temp_dir_kept_for_test().join("again");
+        std::fs::create_dir_all(&two).unwrap();
+        let two = two.join("scan.txt");
+        std::fs::write(&two, b"Another scan").unwrap();
+        store.update(cx, |s, cx| s.add_paths(&[one, two], cx));
+        cx.run_until_parked();
+        let refused: Vec<u64> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| match e {
+                ComposerEvent::DirectFileRefused { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(refused.len(), 2);
+        assert_ne!(refused[0], refused[1], "two chips, one name");
+        let gone = |seen: &Mutex<Vec<ComposerEvent>>| -> Vec<u64> {
+            seen.lock()
+                .unwrap()
+                .iter()
+                .filter_map(|e| match e {
+                    ComposerEvent::FileGone { id } => Some(*id),
+                    _ => None,
+                })
+                .collect()
+        };
+        let (first, second) = store.read_with(cx, |s, _| {
+            (s.attachments[0].local_id, s.attachments[1].local_id)
+        });
+        store.update(cx, |s, cx| s.remove_attachment(first, cx));
+        assert_eq!(gone(&seen), [first]);
+        store.update(cx, |s, cx| s.retry_attachment(second, cx));
+        assert_eq!(gone(&seen), [first, second], "tried again");
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.discard_message(cx));
+        assert_eq!(gone(&seen), [first, second, second], "emptied unsent");
+    }
+
     /// Review (4873525383): a file added for an `@` model whose verdict is
     /// still out goes nowhere, and when the `@` goes before the verdict
     /// comes, it is not sent where the message goes instead: kept, left
@@ -10162,6 +10249,7 @@ mod tests {
             seen.lock()
                 .unwrap()
                 .contains(&ComposerEvent::LeftOutForAnotherModel {
+                    id: 1,
                     name: "Tide table.txt".into()
                 })
         );
@@ -10427,6 +10515,7 @@ mod tests {
                 seen.lock()
                     .unwrap()
                     .contains(&ComposerEvent::DirectFileRefused {
+                        id: 2,
                         name: "Egret.png".into(),
                         reason: "imagesTooLarge".into(),
                         limit: Some(PICTURES_BUDGET),
@@ -10523,6 +10612,7 @@ mod tests {
                 seen.lock()
                     .unwrap()
                     .contains(&ComposerEvent::DirectFileRefused {
+                        id: 2,
                         name: "Moon phases.txt".into(),
                         reason: reason.into(),
                         limit: Some(limit),
@@ -10991,6 +11081,7 @@ mod tests {
         assert_eq!(
             about_files,
             vec![ComposerEvent::LeftOutForAnotherModel {
+                id: 1,
                 name: "Tide table.txt".into()
             }]
         );

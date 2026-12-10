@@ -33,7 +33,7 @@ use gpui_kit::{
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::chat::{CHAT_EVENTS, ChatStore, ChatStoreEvent, PendingMessage, Subscribe};
-use crate::stores::composer::{ComposerPrefs, ComposerStore};
+use crate::stores::composer::{ComposerEvent, ComposerPrefs, ComposerStore};
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::router::RouterEvent;
 use crate::stores::session::Route;
@@ -97,6 +97,9 @@ pub struct QuickAskView {
     scope: (Option<String>, bool),
     /// A short notice in the footer ("Copied", a failed send).
     notice: Option<String>,
+    /// What the composer's notice in [`Self::notice`] is about, with its
+    /// words: it goes with its file's chip, unless replaced since.
+    notice_about: Option<(String, String)>,
     /// The panel's tint and hairline, and the mask that fades the
     /// transcript's edges into them (made on first draw).
     #[cfg(target_os = "macos")]
@@ -232,12 +235,26 @@ impl QuickAskView {
                     }
                 },
             ),
-            cx.subscribe(&composer_store, |this, _, event, cx| {
+            cx.subscribe(&composer_store, |this, store, event, cx| {
                 let l10n = cx.l10n().clone();
+                let about = super::chat::composer::composer_notice_about(store.entity_id(), event);
+                // A file's notice goes with its chip.
+                if let ComposerEvent::FileGone { .. } = event {
+                    let shown = this.notice_about.take();
+                    if let Some((of, text)) = shown
+                        && of == about
+                        && this.notice.as_ref() == Some(&text)
+                    {
+                        this.notice = None;
+                        cx.notify();
+                    }
+                    return;
+                }
                 // Quick Ask keeps no drafts.
                 let Some(text) = super::chat::composer::composer_notice(&l10n, event) else {
                     return;
                 };
+                this.notice_about = Some((about, text.clone()));
                 this.notice = Some(text);
                 cx.notify();
             }),
@@ -256,6 +273,7 @@ impl QuickAskView {
             generation: 0,
             scope,
             notice: None,
+            notice_about: None,
             #[cfg(target_os = "macos")]
             chrome: Rc::default(),
             focus: cx.focus_handle(),

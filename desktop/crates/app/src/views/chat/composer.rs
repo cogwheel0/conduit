@@ -3419,15 +3419,31 @@ fn context_chip(
         .into_any_element()
 }
 
-/// What a composer notice is about, when it is about one file: a newer
-/// notice about that file replaces it.
-pub(crate) fn composer_notice_about(event: &ComposerEvent) -> Option<String> {
-    match event {
-        ComposerEvent::AttachmentFailed { name }
-        | ComposerEvent::LeftOutForAnotherModel { name }
-        | ComposerEvent::DirectFileRefused { name, .. } => Some(format!("attachment:{name}")),
-        _ => None,
-    }
+/// What a composer notice is about: one file's chip (its id in the
+/// composer `store`), else the notice's kind. A newer notice about the same
+/// replaces the last, and one about a file goes with its chip
+/// ([`ComposerEvent::FileGone`]).
+pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerEvent) -> String {
+    let kind = match event {
+        ComposerEvent::AttachmentFailed { id: Some(id), .. }
+        | ComposerEvent::LeftOutForAnotherModel { id, .. }
+        | ComposerEvent::DirectFileRefused { id, .. }
+        | ComposerEvent::FileGone { id } => return format!("attachment:{store}:{id}"),
+        ComposerEvent::AttachmentFailed { id: None, name } => {
+            return format!("server-file:{store}:{name}");
+        }
+        ComposerEvent::VerdictUnavailable => "verdict",
+        ComposerEvent::HermesFilesRefused => "hermes-files",
+        ComposerEvent::HermesFilesOnlyInHermesChats => "hermes-chats",
+        ComposerEvent::FilesRefusedForMessage => "refused-message",
+        ComposerEvent::LibreChatFilesRefused => "librechat-files",
+        ComposerEvent::ModelNotSelected(_) => "model",
+        ComposerEvent::ControlNotSaved(_) => "control",
+        ComposerEvent::DraftSwitched
+        | ComposerEvent::DraftLoaded { .. }
+        | ComposerEvent::DraftReadEnded => "draft",
+    };
+    format!("composer:{store}:{kind}")
 }
 
 /// The sentence a composer notice shows, or None for an event the
@@ -3435,8 +3451,10 @@ pub(crate) fn composer_notice_about(event: &ComposerEvent) -> Option<String> {
 pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -> Option<String> {
     let count = |limit: &Option<u64>| limit.unwrap_or(0) as i64;
     Some(match event {
-        ComposerEvent::AttachmentFailed { name } => l10n.desktop_attachment_failed(name),
-        ComposerEvent::LeftOutForAnotherModel { name } => l10n.desktop_attachment_left_out(name),
+        ComposerEvent::AttachmentFailed { name, .. } => l10n.desktop_attachment_failed(name),
+        ComposerEvent::LeftOutForAnotherModel { name, .. } => {
+            l10n.desktop_attachment_left_out(name)
+        }
         ComposerEvent::VerdictUnavailable => l10n.desktop_files_verdict_unavailable(),
         ComposerEvent::HermesFilesRefused => l10n.desktop_hermes_files_unavailable(),
         ComposerEvent::HermesFilesOnlyInHermesChats => {
@@ -3448,6 +3466,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             name,
             reason,
             limit,
+            ..
         } => match reason.as_str() {
             "unsupportedDocument" => l10n.desktop_direct_file_unsupported(name),
             "tooManyDocuments" => l10n.desktop_direct_file_too_many_documents(count(limit)),
@@ -3463,7 +3482,8 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
         ComposerEvent::DraftSwitched
         | ComposerEvent::DraftLoaded { .. }
-        | ComposerEvent::DraftReadEnded => return None,
+        | ComposerEvent::DraftReadEnded
+        | ComposerEvent::FileGone { .. } => return None,
     })
 }
 

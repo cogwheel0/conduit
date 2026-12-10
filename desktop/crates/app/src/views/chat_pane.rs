@@ -52,8 +52,8 @@ use crate::stores::chat::{
     Subscribe,
 };
 use crate::stores::composer::{
-    ComposerPrefs, ComposerStore, DraftKey, UploadError, UploadFuture, UploadRequest, UploadTo,
-    Uploader,
+    ComposerEvent, ComposerPrefs, ComposerStore, DraftKey, UploadError, UploadFuture,
+    UploadRequest, UploadTo, Uploader,
 };
 use crate::stores::connection::{ConnectionEvent, ConnectionStore};
 use crate::stores::layout::LayoutStore;
@@ -616,19 +616,24 @@ impl ChatPane {
             }),
             // Toasts dock above the composer.
             cx.observe(&stores.toasts, |_, _, cx| cx.notify()),
-            cx.subscribe(&composer_store, |this, _, event, cx| {
+            cx.subscribe(&composer_store, |this, store, event, cx| {
                 let l10n = cx.l10n().clone();
+                // One notice per file, and per kind: the newest replaces the
+                // last, and a file's goes with its chip.
+                let about = super::chat::composer::composer_notice_about(store.entity_id(), event);
+                if let ComposerEvent::FileGone { .. } = event {
+                    this.stores
+                        .toasts
+                        .update(cx, |t, cx| t.dismiss_about(&about, cx));
+                    return;
+                }
                 // The composer shows its drafts itself.
                 let Some(text) = super::chat::composer::composer_notice(&l10n, event) else {
                     return;
                 };
-                // One notice per file: the newest about it replaces the last.
-                match super::chat::composer::composer_notice_about(event) {
-                    Some(about) => this.stores.toasts.update(cx, |t, cx| {
-                        t.show_about(NoticeLevel::Warning, about, text, cx)
-                    }),
-                    None => this.toast(NoticeLevel::Warning, text, cx),
-                }
+                this.stores.toasts.update(cx, |t, cx| {
+                    t.show_about(NoticeLevel::Warning, about, text, cx)
+                });
             }),
         ];
         let account = stores.accounts.read(cx).scope_key();
@@ -7876,6 +7881,55 @@ mod tests {
                     "no notice"
                 );
             });
+        }
+
+        /// Review (4875553449, 4877531528): a notice is about one chip, not
+        /// a file name: two files named alike keep their own, the same
+        /// words about each show twice, and each goes with its chip.
+        #[gpui_kit::test]
+        fn a_files_notice_is_its_chips_and_goes_with_it(cx: &mut TestAppContext) {
+            let (_daemon, stores, pane, vcx) = bench(cx);
+            use crate::stores::composer::ComposerEvent;
+            let refused = |id: u64| ComposerEvent::DirectFileRefused {
+                id,
+                name: "scan.png".into(),
+                reason: "imagesTooLarge".into(),
+                limit: None,
+            };
+            pane.update(vcx, |p, cx| {
+                p.composer_store.update(cx, |_, cx| {
+                    cx.emit(ComposerEvent::DirectFileRefused {
+                        id: 1,
+                        name: "scan.png".into(),
+                        reason: "noImages".into(),
+                        limit: None,
+                    });
+                    cx.emit(refused(2));
+                    cx.emit(refused(1));
+                    cx.emit(ComposerEvent::VerdictUnavailable);
+                    cx.emit(ComposerEvent::VerdictUnavailable);
+                })
+            });
+            let shown = |vcx: &mut VisualTestContext| {
+                stores.toasts.read_with(vcx, |t, _| {
+                    t.toasts
+                        .iter()
+                        .map(|t| t.message.clone())
+                        .collect::<Vec<_>>()
+                })
+            };
+            let l10n = crate::l10n::L10n::new("en");
+            let too_large = l10n.desktop_direct_file_images_too_large();
+            let waiting = l10n.desktop_files_verdict_unavailable();
+            assert_eq!(
+                shown(vcx),
+                [too_large.clone(), too_large.clone(), waiting.clone()]
+            );
+            pane.update(vcx, |p, cx| {
+                p.composer_store
+                    .update(cx, |_, cx| cx.emit(ComposerEvent::FileGone { id: 1 }))
+            });
+            assert_eq!(shown(vcx), [too_large, waiting]);
         }
 
         #[gpui_kit::test]
