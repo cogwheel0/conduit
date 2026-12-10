@@ -1765,7 +1765,28 @@ async fn sidebar_folders(
         &format!("it is named New Folder ({suggested:?})"),
         suggested.as_deref() == Some("New Folder"),
     );
+    // The name field keeps the keyboard: losing it commits the name as it
+    // stands (an intermittent failure once lost it after the capture).
+    let field_focused = |cx: &mut AsyncApp| {
+        in_main(cx, |mw, window, cx| {
+            mw.sidebar
+                .read(cx)
+                .rename_input()
+                .map(|i| gpui_kit::Focusable::focus_handle(i.read(cx), cx).is_focused(window))
+        })
+        .flatten()
+    };
+    let at_once = field_focused(cx);
+    pass &= ok(
+        &format!("the name field has the keyboard ({at_once:?})"),
+        at_once == Some(true),
+    );
     shoot_main(dir, "sidebar-new-folder", cx).await;
+    let after_shot = field_focused(cx);
+    pass &= ok(
+        &format!("the name field still has the keyboard after the capture ({after_shot:?})"),
+        after_shot == Some(true),
+    );
     let named = ax(main, "sidebar-new-folder", dir, cx).await;
     pass &= ok(
         "the new folder's field is labelled",
