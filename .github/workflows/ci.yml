@@ -573,6 +573,9 @@ jobs:
         with:
           channel: 'stable'
           cache: true
+      # pub get resolves path dependencies under these two submodules.
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - run: flutter pub get
       - name: Enforce the file length cap
         run: dart tool/file_length_check.dart --base-ref "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}"
