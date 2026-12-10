@@ -566,28 +566,15 @@ pub type Press = Rc<dyn Fn(&mut gpui_kit::Window, &mut App)>;
 
 pub fn call_button(enabled: bool, on_click: Press, cx: &App) -> AnyElement {
     let l10n = cx.l10n().clone();
-    let t = cx.conduit().clone();
-    let r = t.roles;
-    IconButton::new(
+    // R1's send disc in its voice state: with nothing typed, the disc
+    // starts a call (dimmed until one can be made), as the phone's did.
+    conduit_components::views::primitives::SendDisc::new(
         "start-call",
-        IconName::AudioWaveform,
+        conduit_components::views::primitives::DiscState::Voice,
         l10n.desktop_start_voice_call(),
     )
-    .size(32., 17.)
     .shortcut(conduit_components::views::focus::hints(cx).voice_call)
     .disabled(!enabled)
-    .filled(
-        if enabled {
-            r.primary
-        } else {
-            with_alpha(r.text, if t.dark { 0.16 } else { 0.10 })
-        },
-        if enabled {
-            r.primary_foreground
-        } else {
-            r.text_faint
-        },
-    )
     .on_click(Rc::new(move |_, window, cx| on_click(window, cx)))
     .into_any_element()
 }

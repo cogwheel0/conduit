@@ -369,8 +369,12 @@ fn activity_line() -> Div {
         .min_w_0()
         .flex()
         .items_center()
-        .gap(px(5.))
+        .gap(px(6.))
 }
+
+/// SPEC's Disclosure Row (reasoning, a tool call, a status line): its
+/// glyph and text at 13 in the secondary tone, in both densities.
+pub const DISCLOSURE_TEXT: f32 = 13.;
 
 /// JSON pretty-printed; a JSON string unwrapped; anything else as it is.
 pub fn pretty(text: &str) -> String {
@@ -967,13 +971,22 @@ impl AssistantRow {
                                             ElementId::Name(
                                                 format!("reasoning-spin-{key}-{i}").into(),
                                             ),
-                                            12.,
+                                            DISCLOSURE_TEXT,
+                                            r.text_subtle,
+                                        ))
+                                    })
+                                    // "Thinking" and "Thought for…" lead with
+                                    // sparkles, as the phone's do.
+                                    .when(!pending, |d| {
+                                        d.child(icon(
+                                            IconName::Sparkles,
+                                            DISCLOSURE_TEXT,
                                             r.text_subtle,
                                         ))
                                     })
                                     .child(
                                         div()
-                                            .text_size(px(m.body))
+                                            .text_size(px(DISCLOSURE_TEXT))
                                             .text_color(r.text_subtle)
                                             .child(SharedString::from(title)),
                                     )
@@ -1121,7 +1134,9 @@ impl AssistantRow {
                         .gap(px(8.))
                         .when(!code.is_empty(), |d| {
                             d.child(
-                                CodeBlock::new(code.clone()).lang(Some(language.to_lowercase())),
+                                CodeBlock::new(code.clone())
+                                    .lang(Some(language.to_lowercase()))
+                                    .fold_key(format!("{key}-run{i}")),
                             )
                         })
                         .when_some(output, |d, o| d.child(mono_box(&l10n.output(), o, &t)))
@@ -1180,7 +1195,12 @@ impl AssistantRow {
                     .flex()
                     .flex_col()
                     .gap(px(8.))
-                    .child(CodeBlock::new(code.clone()).lang(Some(language.to_lowercase())))
+                    // Keyed by its place: its code grows while it runs.
+                    .child(
+                        CodeBlock::new(code.clone())
+                            .lang(Some(language.to_lowercase()))
+                            .fold_key(format!("{key}-run{i}")),
+                    )
                     .when_some(output, |d, o| {
                         d.child(
                             div()
@@ -1236,7 +1256,11 @@ impl AssistantRow {
                         .flex_col()
                         .gap(px(8.))
                         .when(!code.is_empty(), |d| {
-                            d.child(CodeBlock::new(code.clone()).lang(block.language.clone()))
+                            d.child(
+                                CodeBlock::new(code.clone())
+                                    .lang(block.language.clone())
+                                    .fold_key(format!("{key}-run{i}")),
+                            )
                         })
                         .when_some(output, |d, o| d.child(mono_box(&l10n.output(), o, &t)))
                         .when_some(error, |d, e| {
@@ -1550,15 +1574,15 @@ impl AssistantRow {
                             .when(can_open, |d| d.aria_expanded(self.is_open(&x)))
                             .flex()
                             .items_center()
-                            .gap(px(5.))
+                            .gap(px(6.))
                             .h(px(ACTIVITY_ROW))
-                            .text_size(px(m.body))
+                            .text_size(px(DISCLOSURE_TEXT))
                             .text_color(r.text_subtle)
                             .when(can_open, |d| d.cursor_pointer())
                             .when(pending, |d| {
                                 d.child(spinner(
                                     ElementId::Name(format!("status-spin-{key}-{i}").into()),
-                                    12.,
+                                    DISCLOSURE_TEXT,
                                     r.text_subtle,
                                 ))
                             })
@@ -1600,7 +1624,7 @@ impl AssistantRow {
         &self,
         id: String,
         toggle_key: String,
-        _leading: IconName,
+        leading: IconName,
         title: String,
         detail: Option<LineDetail>,
         run: Run,
@@ -1610,7 +1634,6 @@ impl AssistantRow {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let r = t.roles;
-        let m = t.metrics;
         let label = match &detail {
             Some(d) => format!("{title}, {}", d.text),
             None => title.clone(),
@@ -1639,15 +1662,20 @@ impl AssistantRow {
                     .child(
                         activity_line()
                             .when(run == Run::Running, |d| {
-                                d.child(spinner(spin_id, 12., r.text_subtle))
+                                d.child(spinner(spin_id, DISCLOSURE_TEXT, r.text_subtle))
                             })
                             .when(run == Run::Failed, |d| {
-                                d.child(icon(IconName::CircleAlert, 13., r.danger))
+                                d.child(icon(IconName::CircleAlert, DISCLOSURE_TEXT, r.danger))
+                            })
+                            // Done: the call's own glyph (a wrench, a globe
+                            // for a search), as the sheet's finished row.
+                            .when(run == Run::Done, |d| {
+                                d.child(icon(leading, DISCLOSURE_TEXT, r.text_subtle))
                             })
                             .child(
                                 div()
                                     .flex_none()
-                                    .text_size(px(m.body))
+                                    .text_size(px(DISCLOSURE_TEXT))
                                     .text_color(tone)
                                     .child(SharedString::from(title)),
                             )
@@ -1658,7 +1686,7 @@ impl AssistantRow {
                                 d.child(
                                     div()
                                         .flex_none()
-                                        .text_size(px(m.body))
+                                        .text_size(px(DISCLOSURE_TEXT))
                                         .text_color(r.text_faint)
                                         .child("\u{b7}"),
                                 )
@@ -1669,9 +1697,10 @@ impl AssistantRow {
                                         .text_color(r.text_subtle)
                                         .map(|d| {
                                             if detail.mono {
-                                                d.font_family(mono_font()).text_size(px(m.code))
+                                                d.font_family(mono_font())
+                                                    .text_size(px(DISCLOSURE_TEXT - 1.))
                                             } else {
-                                                d.text_size(px(m.body))
+                                                d.text_size(px(DISCLOSURE_TEXT))
                                             }
                                         })
                                         .child(SharedString::from(detail.text)),

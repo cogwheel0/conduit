@@ -806,6 +806,7 @@
   "sendTurnCompare": "SendTurn",
   "sendTurnInFolder": "SendTurn",
   "sendTurnInOpenChat": "SendTurn",
+  "sendTurnShownTray": "SendTurn",
   "serverAddressCheckAnswered": "ServerAddressCheckResult",
   "serverAddressCheckRequest": "ServerAddressCheckRequest",
   "serverAddressCheckUnusable": "ServerAddressCheckResult",

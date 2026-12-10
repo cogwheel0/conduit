@@ -1065,6 +1065,28 @@ const Map<String, String> protocolGoldens = <String, String>{
   "openChat": true
 }''',
 
+  'sendTurnShownTray': r'''
+{
+  "chatId": "chat-1",
+  "text": "Compare these two",
+  "toolIds": [],
+  "knowledge": [],
+  "webSearch": false,
+  "imageGeneration": false,
+  "codeInterpreter": false,
+  "fileIds": [],
+  "context": [],
+  "mentions": [],
+  "filterIds": [],
+  "compareModels": [],
+  "temporary": false,
+  "openChat": true,
+  "shownTray": [
+    "file:/staging/7f3a/harbor.png",
+    "context:5b1e0c2a"
+  ]
+}''',
+
   'steerTurn': r'''
 {
   "chatId": "local:hermes_7c1f",

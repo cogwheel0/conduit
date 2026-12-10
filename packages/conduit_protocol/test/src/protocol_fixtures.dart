@@ -507,6 +507,12 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     text: 'What changed since yesterday?',
     openChat: true,
   ),
+  'sendTurnShownTray': const SendTurn(
+    chatId: 'chat-1',
+    text: 'Compare these two',
+    openChat: true,
+    shownTray: <String>['file:/staging/7f3a/harbor.png', 'context:5b1e0c2a'],
+  ),
   'steerTurn': const SteerTurn(
     chatId: 'local:hermes_7c1f',
     text: 'Use the smaller dataset',
@@ -6432,6 +6438,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'selectModel': SelectModel.fromJson,
       'sendTurn': SendTurn.fromJson,
       'sendTurnInOpenChat': SendTurn.fromJson,
+      'sendTurnShownTray': SendTurn.fromJson,
       'sendTurnCompare': SendTurn.fromJson,
       'steerTurn': SteerTurn.fromJson,
       'steerTurnRedirect': SteerTurn.fromJson,
