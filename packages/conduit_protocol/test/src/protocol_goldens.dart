@@ -6539,6 +6539,113 @@ const Map<String, String> protocolGoldens = <String, String>{
   "contentType": "application/pdf"
 }''',
 
+  'heldFileIds': r'''
+{
+  "ids": [
+    "direct-local:held-0011223344556677"
+  ]
+}''',
+
+  'composerOptionsDirect': r'''
+{
+  "webSearch": false,
+  "imageGeneration": false,
+  "tools": [],
+  "mcpTools": [],
+  "filters": [],
+  "filterDefaults": [],
+  "codeInterpreter": false,
+  "attachments": {
+    "files": true,
+    "serverFiles": false,
+    "images": true,
+    "webPage": false,
+    "mcpContent": false
+  },
+  "skills": false,
+  "context": false,
+  "notes": false,
+  "mentions": false,
+  "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
+  "attachmentRoute": {
+    "destination": "device"
+  },
+  "directLimits": {
+    "images": true,
+    "pdf": false,
+    "maxImages": 5,
+    "maxDocuments": 4,
+    "maxDocumentBytes": 8388608,
+    "maxPdfBytesTotal": 16777216,
+    "maxImageBytesTotal": 20971520,
+    "documentExtensions": [
+      "md",
+      "txt"
+    ]
+  },
+  "imageConversions": [],
+  "compareModels": false,
+  "quickPills": [],
+  "voiceCall": false,
+  "agentChat": false,
+  "ownEffortControl": false
+}''',
+
+  'composerOptionsRefusedFiles': r'''
+{
+  "webSearch": false,
+  "imageGeneration": false,
+  "tools": [],
+  "mcpTools": [],
+  "filters": [],
+  "filterDefaults": [],
+  "codeInterpreter": false,
+  "attachments": {
+    "files": true,
+    "serverFiles": false,
+    "images": true,
+    "webPage": false,
+    "mcpContent": false
+  },
+  "skills": false,
+  "context": false,
+  "notes": false,
+  "mentions": false,
+  "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
+  "attachmentRoute": {
+    "destination": "refused",
+    "sendRefusal": "libreChatChatOtherModel"
+  },
+  "imageConversions": [],
+  "compareModels": false,
+  "quickPills": [],
+  "voiceCall": false,
+  "agentChat": false,
+  "ownEffortControl": false
+}''',
+
+  'attachmentRouteDto': r'''
+{
+  "destination": "refused",
+  "refusal": "hermesTakesNoFiles"
+}''',
+
+  'directAttachmentLimitsDto': r'''
+{
+  "images": false,
+  "pdf": true,
+  "maxImages": 1,
+  "maxDocuments": 4,
+  "maxDocumentBytes": 8388608,
+  "maxPdfBytesTotal": 16777216,
+  "maxImageBytesTotal": 20971520,
+  "documentExtensions": []
+}''',
+
   'networkReport': r'''
 {
   "online": false

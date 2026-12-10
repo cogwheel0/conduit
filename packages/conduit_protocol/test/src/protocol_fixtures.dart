@@ -3376,6 +3376,41 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     size: 182_344,
     contentType: 'application/pdf',
   ),
+  'heldFileIds': const HeldFileIds(
+    ids: <String>['direct-local:held-0011223344556677'],
+  ),
+  'composerOptionsDirect': const ComposerOptions(
+    attachmentRoute: AttachmentRouteDto(destination: 'device'),
+    directLimits: DirectAttachmentLimitsDto(
+      images: true,
+      pdf: false,
+      maxImages: 5,
+      maxDocuments: 4,
+      maxDocumentBytes: 8_388_608,
+      maxPdfBytesTotal: 16_777_216,
+      maxImageBytesTotal: 20_971_520,
+      documentExtensions: <String>['md', 'txt'],
+    ),
+  ),
+  'composerOptionsRefusedFiles': const ComposerOptions(
+    attachmentRoute: AttachmentRouteDto(
+      destination: 'refused',
+      sendRefusal: 'libreChatChatOtherModel',
+    ),
+  ),
+  'attachmentRouteDto': const AttachmentRouteDto(
+    destination: 'refused',
+    refusal: 'hermesTakesNoFiles',
+  ),
+  'directAttachmentLimitsDto': const DirectAttachmentLimitsDto(
+    images: false,
+    pdf: true,
+    maxImages: 1,
+    maxDocuments: 4,
+    maxDocumentBytes: 8_388_608,
+    maxPdfBytesTotal: 16_777_216,
+    maxImageBytesTotal: 20_971_520,
+  ),
   'networkReport': const NetworkReport(online: false),
   'chatSystemPrompt': const ChatSystemPrompt(
     chatId: 'chat-7c1f0b2a',
@@ -6919,6 +6954,11 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'folderSummary': FolderSummary.fromJson,
       'archivedVisibility': ArchivedVisibility.fromJson,
       'uploadedFile': UploadedFile.fromJson,
+      'heldFileIds': HeldFileIds.fromJson,
+      'composerOptionsDirect': ComposerOptions.fromJson,
+      'composerOptionsRefusedFiles': ComposerOptions.fromJson,
+      'attachmentRouteDto': AttachmentRouteDto.fromJson,
+      'directAttachmentLimitsDto': DirectAttachmentLimitsDto.fromJson,
       'networkReport': NetworkReport.fromJson,
       'chatSystemPrompt': ChatSystemPrompt.fromJson,
       'bulkChats': BulkChats.fromJson,
