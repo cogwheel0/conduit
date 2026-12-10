@@ -1004,7 +1004,8 @@ impl ChatComposer {
         self.has_message(cx) && self.composer.read(cx).can_name_model()
     }
 
-    /// Something to send now, the connection up, no file still being read,
+    /// Something to send now, the connection up, no file still being read
+    /// and none shown failed (it would go without it),
     /// the chat's draft read (nothing goes while it is) and no fresh
     /// request's content on its way (it replaces what is shown). Queue, Steer
     /// and Send Next need no more: they go to the turn or chat already
@@ -1014,6 +1015,7 @@ impl ChatComposer {
         let has_text = !self.text(cx).trim().is_empty();
         !self.offline
             && !composer.uploading()
+            && !composer.send_blocked()
             && !composer.draft_reading()
             && !composer.awaiting_content()
             && (has_text || composer.has_attachments())
@@ -1038,6 +1040,15 @@ impl ChatComposer {
     /// which needs no model list.
     fn send_offered(&self, cx: &App) -> bool {
         self.can_send(cx) || (self.queue_offer && self.busy_action(cx).is_some())
+    }
+
+    /// Why Send waits though there is something to send: a file shown
+    /// failed, which the message would go without.
+    fn send_blocked_reason(&self, cx: &App) -> Option<String> {
+        self.composer
+            .read(cx)
+            .send_blocked()
+            .then(|| cx.l10n().desktop_send_blocked_by_failed_attachment())
     }
 
     /// What Enter does while an answer is written: queue (Open WebUI), hand
@@ -2499,8 +2510,10 @@ impl ChatComposer {
             });
         };
         let a = &options.attachments;
-        // A Hermes chat takes no files for now.
-        let takes_files = store.files() != crate::stores::composer::Files::Hermes;
+        // Files go where the next message goes, or are not offered (a
+        // Hermes connection that takes none; Direct, Apple and LibreChat
+        // models for now).
+        let takes_files = store.takes_files();
         let ellipsis = |s: String| format!("{s}\u{2026}");
         item(
             &mut rows,
@@ -3414,7 +3427,14 @@ fn attachment_view(
     let progress = a.progress();
     let failed = a.failed();
     let detail = match (&a.state, progress) {
-        (UploadState::Failed { .. }, _) => l10n.desktop_attachment_failed(&a.name),
+        (UploadState::Failed { .. }, _) => {
+            use crate::stores::composer::Refusal;
+            match a.refusal() {
+                Some(Refusal::NotYetForModel) => l10n.desktop_attachment_not_for_this_model(),
+                Some(Refusal::OpenWebUiOnly) => l10n.desktop_attachment_open_web_ui_only(),
+                None => l10n.desktop_attachment_failed(&a.name),
+            }
+        }
         (UploadState::Converting, _) => l10n.desktop_attachment_converting(),
         (UploadState::Waiting, _) => l10n.desktop_attachment_retrying(),
         (_, Some(p)) => l10n.desktop_uploading_percent((p * 100.) as i64),
@@ -4693,7 +4713,8 @@ impl Render for ChatComposer {
         } else {
             // Waiting on the connection: dimmed, its tooltip saying why
             // (the state itself shows once, in the window's pill).
-            let waits = self.offline_reason.clone().filter(|_| self.offline);
+            let waits = (self.offline_reason.clone().filter(|_| self.offline))
+                .or_else(|| self.send_blocked_reason(cx));
             // Behind an answer that waits in the outbox, Send queues, which
             // needs no model list (as Enter does).
             let label = if self.queue_offer {
@@ -6493,7 +6514,14 @@ mod tests {
         cx.simulate_keystrokes("enter");
         assert!(seen.borrow().is_empty());
         cx.run_until_parked();
-        // No uploader here: the file failed, so text alone may go…
+        // No uploader here: the file failed, and a message never goes
+        // without a file still shown (it would be dropped without a word)…
+        assert!(!view.read_with(cx, |c, cx| c.can_send(cx)));
+        cx.simulate_keystrokes("enter");
+        assert!(seen.borrow().is_empty(), "sent without the failed file");
+        // …so it goes once the file is removed…
+        let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+        cx.update(|_, cx| store.update(cx, |s, cx| s.remove_attachment(id, cx)));
         assert!(view.read_with(cx, |c, cx| c.can_send(cx)));
         // …unless the network is down.
         view.update(cx, |c, _| c.offline = true);
@@ -6505,6 +6533,48 @@ mod tests {
         // While an answer is written, Enter does not send either.
         view.update(cx, |c, _| c.streaming = true);
         cx.simulate_input("next");
+        cx.simulate_keystrokes("enter");
+        assert_eq!(seen.borrow().len(), 1);
+    }
+
+    /// A file shown failed (refused for the model, left out, or not
+    /// uploaded) holds Send and Queue until it is removed or tried again,
+    /// and Send's tooltip says why: a message never goes without it.
+    #[gpui_kit::test]
+    fn a_failed_file_holds_send_and_queue_and_says_why(cx: &mut TestAppContext) {
+        use crate::stores::composer::{Attachment, UploadState};
+        let (view, cx, seen) = composer(cx);
+        let store = view.read_with(cx, |c, _| c.composer.clone());
+        let mut failed = Attachment::uploaded_for_test(0, "tide-table.txt", "file-tide");
+        failed.state = UploadState::Failed {
+            error: "refused".into(),
+            retry: false,
+        };
+        cx.update(|_, cx| store.update(cx, |s, cx| s.adopt_attachments(vec![failed], cx)));
+        cx.simulate_input("Read this");
+        assert!(!view.read_with(cx, |c, cx| c.can_send(cx)));
+        assert_eq!(
+            view.read_with(cx, |c, cx| c.send_blocked_reason(cx)),
+            Some("Remove the files that couldn't be attached, or try them again.".to_string())
+        );
+        cx.simulate_keystrokes("enter");
+        assert!(seen.borrow().is_empty(), "sent without the failed file");
+        // Behind a running answer, Queue waits too.
+        view.update(cx, |c, _| {
+            c.streaming = true;
+            c.queue_offer = true;
+        });
+        assert!(!view.read_with(cx, |c, cx| c.send_offered(cx)));
+        cx.simulate_keystrokes("enter");
+        assert!(seen.borrow().is_empty(), "queued without the failed file");
+        // Removed: the message goes.
+        view.update(cx, |c, _| {
+            c.streaming = false;
+            c.queue_offer = false;
+        });
+        let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+        cx.update(|_, cx| store.update(cx, |s, cx| s.remove_attachment(id, cx)));
+        assert_eq!(view.read_with(cx, |c, cx| c.send_blocked_reason(cx)), None);
         cx.simulate_keystrokes("enter");
         assert_eq!(seen.borrow().len(), 1);
     }
