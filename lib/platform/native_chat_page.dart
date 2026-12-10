@@ -6,7 +6,13 @@ import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart'
-    show NavigatorObserver, Page, Route, RouteInformation;
+    show
+        AnimationStatus,
+        NavigatorObserver,
+        Page,
+        Route,
+        RouteInformation,
+        TransitionRoute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart' show GoRouter;
 
@@ -479,8 +485,8 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   /// Flutter shows over the page by itself: a sheet, a dialog, or a page
   /// pushed without the router (one a native sheet's row hands off, say).
   /// The router does not move for those, and the page would hide them, so
-  /// it goes while one is up and comes back after. A new watch of the same
-  /// navigator replaces the last.
+  /// it goes while one is up and comes back once the last has slid out. A
+  /// new watch of the same navigator replaces the last.
   NavigatorObserver watchNavigator(String name) =>
       _over[name] = _OverChatPage(_scheduleSync);
 
@@ -799,9 +805,22 @@ class _OverChatPage extends NavigatorObserver {
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
       _add(route);
 
+  /// The page comes back once [route] has slid out, not over it as it goes.
+  void _popped(Route<dynamic> route) {
+    final animation = route is TransitionRoute ? route.animation : null;
+    if (animation == null || animation.isDismissed) return _remove(route);
+    void outOfSight(AnimationStatus status) {
+      if (!status.isDismissed) return;
+      animation.removeStatusListener(outOfSight);
+      _remove(route);
+    }
+
+    animation.addStatusListener(outOfSight);
+  }
+
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
-      _remove(route);
+      _popped(route);
 
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>

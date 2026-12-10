@@ -375,7 +375,9 @@ void main() {
     // native sheet's row hands off) does not move the router: the page
     // would hide it.
     testWidgets('a sheet or dialog Flutter shows over the chat takes the '
-        'page away, and closing it brings the page back', (tester) async {
+        'page away, and it comes back once the last has slid out', (
+      tester,
+    ) async {
       final navigator = GlobalKey<NavigatorState>();
       final router = _router(
         navigatorKey: navigator,
@@ -390,17 +392,35 @@ void main() {
       await tester.pump();
       verify(() => api.show(any())).called(1);
 
-      unawaited(
+      void showDialog() => unawaited(
         showGeneralDialog<void>(
           context: navigator.currentContext!,
+          transitionDuration: const Duration(milliseconds: 200),
           pageBuilder: (_, _, _) => const SizedBox(),
         ),
       );
+      showDialog();
       await tester.pump();
       verify(() => api.dismiss(false)).called(1);
       page.gone();
+      await tester.pumpAndSettle();
 
+      // Not over a dialog still sliding out. Its exit starts on the next
+      // frame.
       navigator.currentState!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      verifyNever(() => api.show(any()));
+      // Another one up meanwhile keeps the page away.
+      showDialog();
+      await tester.pumpAndSettle();
+      verifyNever(() => api.show(any()));
+
+      // Back once the last has slid out.
+      navigator.currentState!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      verifyNever(() => api.show(any()));
       await tester.pumpAndSettle();
       verify(() => api.show(any())).called(1);
     });
