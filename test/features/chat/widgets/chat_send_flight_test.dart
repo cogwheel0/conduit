@@ -1,0 +1,262 @@
+import 'package:conduit/features/chat/widgets/chat_send_flight.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final _scopeKey = GlobalKey<ChatSendFlightScopeState>();
+
+final Finder _copy = find.byWidgetPredicate(
+  (widget) => widget.runtimeType.toString() == '_FlightCopy',
+);
+
+Finder _bubble(String id) => find.byKey(ValueKey<String>('bubble-$id'));
+
+class _Harness extends StatefulWidget {
+  const _Harness({
+    required this.controller,
+    required this.messages,
+    this.disableAnimations = false,
+  });
+
+  final TextEditingController controller;
+  final List<String> messages;
+  final bool disableAnimations;
+
+  @override
+  State<_Harness> createState() => _HarnessState();
+}
+
+class _HarnessState extends State<_Harness> {
+  final FocusNode _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const style = TextStyle(fontSize: 16, color: Color(0xFF000000));
+    return MediaQuery(
+      data: MediaQueryData(
+        size: const Size(400, 800),
+        disableAnimations: widget.disableAnimations,
+      ),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Overlay(
+          initialEntries: [
+            OverlayEntry(
+              builder: (context) => ChatSendFlightScope(
+                key: _scopeKey,
+                clipTop: 40,
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          for (final id in widget.messages)
+                            ChatSendFlightTarget(
+                              key: ValueKey<String>('bubble-$id'),
+                              messageId: id,
+                              child: Text('text of $id', style: style),
+                            ),
+                        ],
+                      ),
+                    ),
+                    ChatSendFlightSource(
+                      controller: widget.controller,
+                      child: EditableText(
+                        controller: widget.controller,
+                        focusNode: _focus,
+                        style: style,
+                        cursorColor: const Color(0xFF000000),
+                        backgroundCursorColor: const Color(0xFF808080),
+                        maxLines: 4,
+                        minLines: 1,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+void main() {
+  late TextEditingController controller;
+
+  setUp(() => controller = TextEditingController(text: 'hello there'));
+  tearDown(() => controller.dispose());
+
+  /// Sends the composer's text as message [id], as the chat page does: the
+  /// message is added and the flight launched in the same turn.
+  Future<void> send(
+    WidgetTester tester,
+    String id, {
+    required List<String> before,
+    bool disableAnimations = false,
+  }) async {
+    _scopeKey.currentState!.launch(id);
+    await tester.pumpWidget(
+      _Harness(
+        controller: controller,
+        messages: [...before, id],
+        disableAnimations: disableAnimations,
+      ),
+    );
+  }
+
+  testWidgets('a composer send flies once into its bubble, then settles', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
+    await send(tester, 'b', before: ['a']);
+    await tester.pump(const Duration(milliseconds: 16));
+
+    final scope = _scopeKey.currentState!;
+    expect(scope.isActive, isTrue);
+    expect(_copy, findsOneWidget);
+    expect(tester.renderObject(_bubble('b')), paintsNothing);
+    expect(tester.renderObject(_bubble('a')), paints..paragraph());
+    expect(
+      tester.renderObject(find.byType(ChatSendFlightSource)),
+      paintsNothing,
+    );
+
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(_copy, findsOneWidget);
+    expect(
+      tester.renderObject(_copy),
+      paints
+        ..paragraph()
+        ..paragraph(),
+    );
+    expect(tester.renderObject(_bubble('b')), paintsNothing);
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(scope.isActive, isFalse);
+    expect(_copy, findsNothing);
+    expect(tester.renderObject(_bubble('b')), paints..paragraph());
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
+  testWidgets('the field shows new text typed while the old text flies', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_Harness(controller: controller, messages: []));
+    await send(tester, 'b', before: []);
+    await tester.pump(const Duration(milliseconds: 16));
+    final field = tester.renderObject(find.byType(ChatSendFlightSource));
+    expect(field, paintsNothing);
+
+    controller.text = 'next';
+    await tester.pump();
+    expect(field, paints..paragraph());
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('reduced motion starts no flight', (tester) async {
+    await tester.pumpWidget(
+      _Harness(
+        controller: controller,
+        messages: ['a'],
+        disableAnimations: true,
+      ),
+    );
+    await send(tester, 'b', before: ['a'], disableAnimations: true);
+    await tester.pump(const Duration(milliseconds: 16));
+
+    expect(_scopeKey.currentState!.isActive, isFalse);
+    expect(_copy, findsNothing);
+    expect(tester.renderObject(_bubble('b')), paints..paragraph());
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
+  testWidgets('a message that arrives another way starts no flight', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
+    await tester.pumpWidget(
+      _Harness(controller: controller, messages: ['a', 'b']),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+
+    expect(_scopeKey.currentState!.isActive, isFalse);
+    expect(_copy, findsNothing);
+    expect(tester.renderObject(_bubble('b')), paints..paragraph());
+  });
+
+  testWidgets('a send whose bubble never shows is dropped', (tester) async {
+    await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
+    _scopeKey.currentState!.launch('elsewhere');
+    for (var frame = 0; frame <= 30; frame++) {
+      await tester.pump();
+    }
+
+    expect(_scopeKey.currentState!.isActive, isFalse);
+    expect(_copy, findsNothing);
+    expect(
+      tester.renderObject(find.byType(ChatSendFlightSource)),
+      paints..paragraph(),
+    );
+  });
+
+  testWidgets('switching chat mid-flight ends it with nothing left behind', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
+    await send(tester, 'b', before: ['a']);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(_copy, findsOneWidget);
+
+    await tester.pumpWidget(
+      _Harness(controller: controller, messages: ['other']),
+    );
+    await tester.pump();
+
+    expect(_scopeKey.currentState!.isActive, isFalse);
+    expect(_copy, findsNothing);
+    expect(tester.binding.transientCallbackCount, 0);
+    expect(
+      tester.renderObject(find.byType(ChatSendFlightSource)),
+      paints..paragraph(),
+    );
+  });
+
+  testWidgets('disposing the page mid-flight leaves nothing ticking', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
+    await send(tester, 'b', before: ['a']);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(_copy, findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+
+    expect(_copy, findsNothing);
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
+  testWidgets('a drag on the transcript ends the flight', (tester) async {
+    await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
+    await send(tester, 'b', before: ['a']);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(_copy, findsOneWidget);
+
+    await tester.drag(find.byType(ListView), const Offset(0, 40));
+    await tester.pump();
+
+    expect(_scopeKey.currentState!.isActive, isFalse);
+    expect(_copy, findsNothing);
+    expect(tester.renderObject(_bubble('b')), paints..paragraph());
+    await tester.pumpAndSettle();
+  });
+}

@@ -122,6 +122,7 @@ import '../controllers/composer_recording_session.dart';
 import '../providers/composer_draft_provider.dart';
 import 'composer_recordings.dart';
 import 'chat_draft_queue_sheet.dart';
+import 'chat_send_flight.dart';
 import 'chat_input_intents.dart';
 import 'expanded_text_editor.dart';
 import 'chat_comparison_widgets.dart';
@@ -5117,7 +5118,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     required EdgeInsetsGeometry contentPadding,
     required bool isActive,
   }) {
-    return GestureDetector(
+    final field = GestureDetector(
       key: _textFieldKey,
       behavior: HitTestBehavior.opaque,
       // Exclude from semantics so screen readers interact directly with the
@@ -5351,6 +5352,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         ),
       ),
     );
+    return ChatSendFlightSource(controller: _controller, child: field);
   }
 
   Widget _buildOverflowButton({
