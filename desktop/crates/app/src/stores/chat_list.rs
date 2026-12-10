@@ -762,7 +762,9 @@ impl ChatListStore {
                         })
                     }),
             )
-            .filter(move |c| archived || !c.archived)
+            // A pinned chat is listed whatever the page and drawn under
+            // Pinned, archived or not ([`build_sidebar`]).
+            .filter(move |c| archived || !c.archived || c.pinned)
     }
 
     /// The list sorted into sections, as of `now`.
