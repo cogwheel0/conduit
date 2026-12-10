@@ -386,6 +386,41 @@ void main() {
           ]),
           rules: ['hidden-reachable'],
         ),
+        (
+          name:
+              'a row scrolled below its list: cut text and an undrawn '
+              'control are the scroll, not defects',
+          dump: screen([
+            {'id': 's', 'kind': 'scroll', 'frame': rect(0, 0, 393, 852)},
+            text(
+              't',
+              'Pears',
+              parent: 's',
+              frame: rect(16, 860, 200, 22),
+              extra: {'clip': rect(0, 0, 393, 852)},
+            ),
+            button(
+              'b',
+              parent: 's',
+              frame: rect(16, 900, 361, 86),
+              extra: {'hidden': true},
+            ),
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'an unnamed control inside a named one is read with it',
+          dump: screen([
+            button('row', label: 'Quince', frame: rect(16, 200, 361, 86)),
+            button(
+              'inner',
+              label: '',
+              parent: 'row',
+              frame: rect(16, 200, 361, 86),
+            ),
+          ]),
+          rules: [],
+        ),
       ];
 
   for (final c in cases) {

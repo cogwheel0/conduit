@@ -154,6 +154,20 @@ List<Finding> judgeScreen(Map dump) {
   }
 
   bool inScroll(_Node n) => ancestors(n).any((a) => a.kind == 'scroll');
+
+  // Scrolled partly or wholly out of its scroller: what is cut or not drawn
+  // there comes back with a scroll.
+  bool scrolledOut(_Node n) {
+    final frame = n.frame;
+    final port = ancestors(n)
+        .where((a) => a.kind == 'scroll')
+        .firstOrNull
+        ?.frame;
+    if (frame == null || port == null) return false;
+    final seen = frame.meet(port);
+    return frame.w - seen.w >= 1 || frame.h - seen.h >= 1;
+  }
+
   bool hiddenAt(_Node n) => n.hidden || ancestors(n).any((a) => a.hidden);
   bool disabledAt(_Node n) =>
       !n.enabled || ancestors(n).any((a) => a.control && !a.enabled);
@@ -195,7 +209,7 @@ List<Finding> judgeScreen(Map dump) {
         );
       } else if (n.json['truncated'] == true) {
         add('text-truncated', n, 'its text is cut short');
-      } else if (n.clip != null) {
+      } else if (n.clip != null && !scrolledOut(n)) {
         final need = ScreenRect.read(n.json['textRect']) ?? frame;
         final seen = need.meet(n.clip!);
         final dw = need.w - seen.w, dh = need.h - seen.h;
@@ -251,7 +265,10 @@ List<Finding> judgeScreen(Map dump) {
         );
       }
 
-      if (n.a11y['exposed'] != false && n.label.isEmpty) {
+      // A control inside a named control is read with it.
+      if (n.a11y['exposed'] != false &&
+          n.label.isEmpty &&
+          !ancestors(n).any((a) => a.control && a.label.isNotEmpty)) {
         add('unnamed', n, 'an interactive control with no accessibility name');
       }
     }
@@ -311,6 +328,7 @@ List<Finding> judgeScreen(Map dump) {
     if (n.control &&
         n.frame != null &&
         hiddenAt(n) &&
+        !scrolledOut(n) &&
         n.a11y['exposed'] == true) {
       add(
         'hidden-reachable',
@@ -415,6 +433,16 @@ Future<void> main(List<String> args) async {
   final head =
       '${dump['source'] ?? '?'} on ${dump['platform'] ?? '?'} · '
       '${dump['scheme'] ?? '?'} · ${(dump['nodes'] as List).length} nodes';
+  // A Flutter screen dumped through UIKit is one such: views, and nothing
+  // the rules read.
+  final judged = (dump['nodes'] as List).any(
+    (n) => n is Map && (n['kind'] == 'text' || n['kind'] == 'control'),
+  );
+  if (!judged) {
+    stdout.writeln('$head: no text or controls, so nothing was judged');
+    exitCode = 1;
+    return;
+  }
   if (found.isEmpty) {
     stdout.writeln('$head: no defects');
     return;
