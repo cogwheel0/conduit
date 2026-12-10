@@ -844,7 +844,7 @@ void main() {
 
     test('a record that could not be read is asked for again when the '
         'sign-in is renewed', () async {
-      final expired = server({})..failing = true;
+      final expired = server({});
       final renewed = server({
         'reader': {
           'id': 'reader',
@@ -856,6 +856,13 @@ void main() {
       final pageId = settingsModelPromptPageId('reader');
       final seen = follow(container, pageId);
       await container.read(modelOwnPromptProvider('reader').future);
+      await pumpEventQueue();
+      check(_only(seen.last!).title).equals(_s.modelNoEditableServerRecord);
+
+      // Knowing there was no record is no record to keep: a read that
+      // fails after it is a read that failed.
+      expired.failing = true;
+      container.read(settingsPagesProvider).opened(pageId);
       await pumpEventQueue();
       // Said as a record that could not be read, not as no record.
       check(_only(seen.last!))

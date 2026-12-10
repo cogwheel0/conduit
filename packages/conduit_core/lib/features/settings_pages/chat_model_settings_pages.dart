@@ -268,8 +268,10 @@ final class ModelOwnPromptNotifier extends AsyncNotifier<ModelOwnPrompt?> {
         scope: 'settings/pages',
         data: {'error': error.runtimeType.toString()},
       );
+      // Only a record: knowing there was none is nothing to show in place
+      // of a read that failed.
       if (_known case (:final owner, :final prompt)
-          when owner == (userId, serverId)) {
+          when owner == (userId, serverId) && prompt.editable) {
         return prompt;
       }
       // A sign-in that has run out fails the same way: there is no field
