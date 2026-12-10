@@ -27,10 +27,11 @@ fn open(chat: &str, cx: &mut AsyncApp) -> Option<Entity<ShareSheet>> {
     in_main(cx, move |_, window, cx| share_sheet::open(id, window, cx)).flatten()
 }
 
+/// Whether the sheet's read answered (a share, or a refusal).
 async fn read(sheet: &Entity<ShareSheet>, cx: &mut AsyncApp) -> bool {
     wait_until(cx, Duration::from_secs(20), |cx| {
         let s = sheet.read(cx);
-        s.share.is_some() && !s.busy
+        !s.busy && (s.share.is_some() || s.failure.is_some())
     })
     .await
 }
@@ -98,7 +99,10 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     let made = peer(env, &["chat", &format!("Ridge loop notes {stamp}")])
         .and_then(|v| v["id"].as_str().map(str::to_string));
     let mut pass = ok("Riley's chat is made (owui.sh peer chat)", made.is_some());
-    pass &= ok("chat.share is on", peer(env, &["chat-share", "on"]).is_some());
+    pass &= ok(
+        "chat.share is on",
+        peer(env, &["chat-share", "on"]).is_some(),
+    );
     let Some(chat) = made else {
         return pass;
     };
@@ -121,7 +125,6 @@ async fn limited(
     cx: &mut AsyncApp,
 ) -> bool {
     let l10n = L10n::new("en");
-    // Allowed: Copy Link makes the link.
     let Some(sheet) = open(chat, cx) else {
         return ok("Share Chat opens", false);
     };
@@ -141,9 +144,11 @@ async fn limited(
     close(cx);
     settle(cx, 800).await;
 
-    // Not allowed: the link there is copied as it is. The account's
-    // permissions are read when it signs in, so it signs in again.
-    pass &= ok("chat.share is off", peer(env, &["chat-share", "off"]).is_some());
+    // The core reads an account's permissions when it signs in.
+    pass &= ok(
+        "chat.share is off",
+        peer(env, &["chat-share", "off"]).is_some(),
+    );
     pass &= sign_in(url, email, password, cx).await;
     let Some(sheet) = open(chat, cx) else {
         return ok("Share Chat opens again", false);
@@ -182,7 +187,7 @@ async fn limited(
         copied && failure.is_none() && clipboard(cx) == first && first.is_some(),
     );
 
-    // Deleted: nothing to copy, and why.
+    pass &= fullest_with_a_refusal(&sheet, dir, cx).await;
     sheet.update(cx, |s, cx| s.delete_link(cx));
     let gone = wait_until(cx, Duration::from_secs(20), |cx| {
         let s = sheet.read(cx);
@@ -248,7 +253,6 @@ async fn given(dir: &Path, cx: &mut AsyncApp) -> bool {
         close(cx);
         settle(cx, 800).await;
     }
-    // A refused publish.
     let Some(sheet) = open("given", cx) else {
         return ok("Share Chat opens", false);
     };
@@ -270,4 +274,38 @@ async fn given(dir: &Path, cx: &mut AsyncApp) -> bool {
     close(cx);
     settle(cx, 800).await;
     pass
+}
+
+/// The sheet at its fullest (a link, its address, Copy and Share…, Who Has
+/// Access, Delete This Link) with the longest refusal any locale has: the
+/// rows stay above Done, and Delete can still be reached.
+async fn fullest_with_a_refusal(sheet: &Entity<ShareSheet>, dir: &Path, cx: &mut AsyncApp) -> bool {
+    let longest = crate::l10n::LOCALES
+        .iter()
+        .map(|locale| L10n::new(locale))
+        .flat_map(|l| {
+            [
+                l.desktop_share_chat_account_changed(),
+                l.desktop_share_chat_unsupported(),
+                l.desktop_share_failed(),
+                l.library_access_account_cant_share(),
+            ]
+        })
+        .max_by_key(|t| t.chars().count())
+        .unwrap_or_default();
+    sheet.update(cx, |s, cx| {
+        s.failure = Some(longest.clone());
+        cx.notify();
+    });
+    let controls = look("share-fullest-refused", dir, cx).await;
+    sheet.update(cx, |s, cx| {
+        s.failure = None;
+        cx.notify();
+    });
+    ok(
+        &format!("at its fullest with a refusal, every control is there ({controls:?})"),
+        has(&controls, "Alert", &longest)
+            && has(&controls, "Button", "Delete")
+            && has(&controls, "Button", "Done"),
+    )
 }

@@ -796,8 +796,6 @@ async fn share(
     pass &= ok("Delete This Link removed it", deleted);
     cx.update(crate::views::chat::sheets::close);
     settle(cx, 500).await;
-    // Another user's chat, in a folder they shared: it has no link here,
-    // and the sheet says why in place of its controls.
     if let Some(shared) = inputs.get("OWUI_SHARED_CHAT") {
         let sheet = in_main(cx, move |_, window, cx| {
             crate::views::chat::share_sheet::open(shared, window, cx)

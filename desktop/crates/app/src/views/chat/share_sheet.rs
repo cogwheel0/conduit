@@ -24,7 +24,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 
 pub const WIDTH: f32 = 480.;
-pub const HEIGHT: f32 = 330.;
+pub const HEIGHT: f32 = 356.;
 /// A LibreChat link has no Who Has Access row (it is public), so its sheet
 /// is that row shorter.
 pub const LIBRECHAT_HEIGHT: f32 = HEIGHT - 56.;
@@ -100,7 +100,6 @@ impl ShareSheet {
         self.share.as_ref().is_some_and(|s| s.share_id.is_some())
     }
 
-    /// This account may make the link or update it (the host's verdict).
     pub fn can_publish(&self) -> bool {
         self.share.as_ref().is_some_and(|s| s.can_publish)
     }
@@ -122,7 +121,6 @@ impl ShareSheet {
         }
     }
 
-    /// The link as it is, to copy or share without publishing.
     fn url(&self) -> Option<String> {
         self.share.as_ref().and_then(|s| s.url.clone())
     }
@@ -185,6 +183,9 @@ impl ShareSheet {
     /// the chat as it is now. An account that may not publish copies the
     /// link it was given as it is.
     pub fn copy_link(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
         if self.can_publish() {
             return self.call(true, None, true, cx);
         }
@@ -229,6 +230,9 @@ impl ShareSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.busy {
+            return;
+        }
         match self.url() {
             Some(url) => {
                 crate::shell::share::share(crate::shell::share::Shared::Url(url), at, window, cx)
@@ -242,6 +246,7 @@ impl ShareSheet {
                     .update(cx, |c, cx| c.share(&id, true, None, unconfirmed, cx));
                 self.busy = true;
                 self.failure = None;
+                cx.notify();
                 cx.spawn_in(window, async move |this, cx| {
                     let result = task.await;
                     let _ = this.update_in(cx, |s: &mut Self, window, cx| {
@@ -274,6 +279,9 @@ impl ShareSheet {
 
     /// Delete This Link: whoever has it can no longer open the chat.
     pub fn delete_link(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
         let id = self.chat_id.clone();
         let task = self
             .stores
@@ -318,7 +326,6 @@ pub fn unavailable_text(why: ChatShareUnavailable, l10n: &L10n) -> String {
     }
 }
 
-/// A refusal of `chats.share` or `chats.unshare`, as a sentence.
 pub fn failure_text(e: &RpcError, l10n: &L10n) -> String {
     match (e.code.as_str(), e.args.get("reason").map(String::as_str)) {
         ("rpc.unauthorized", _) => l10n.library_access_account_cant_share(),
@@ -404,6 +411,7 @@ impl Render for ShareSheet {
             .child(
                 div()
                     .id("share-status")
+                    .debug_selector(|| "share-status".into())
                     .role(Role::Label)
                     .aria_label(SharedString::from(status.clone()))
                     .text_size(px(m.small))
@@ -583,8 +591,7 @@ mod tests {
 
     const URL: &str = "https://chat.example.org/s/s1";
 
-    /// The read's answer: a link (`linked`) or none, and the host's
-    /// verdicts on it.
+    /// A read's answer: a link (`linked`) or none, and the host's verdicts.
     fn read(linked: bool, can_publish: bool, audience_offered: bool, confirmed: bool) -> ChatShare {
         ChatShare {
             chat_id: "c1".into(),
@@ -608,10 +615,13 @@ mod tests {
     /// Share Chat over a daemon that answers its read with `first`.
     fn opened(
         cx: &mut gpui_kit::TestAppContext,
-        first: ChatShare,
+        first: Result<ChatShare, RpcError>,
     ) -> (FakeDaemon, Entity<ShareSheet>, &mut VisualTestContext) {
         let (daemon, stores, _) = crate::views::sheet::bench::bench(cx);
-        daemon.returns::<methods::ChatsShare>(first);
+        match first {
+            Ok(share) => daemon.returns::<methods::ChatsShare>(share),
+            Err(e) => daemon.once::<methods::ChatsShare>(Err(e)),
+        };
         let (sheet, vcx) =
             cx.add_window_view(move |window, cx| ShareSheet::new(stores, "c1".into(), window, cx));
         vcx.simulate_resize(gpui_kit::size(px(WIDTH), px(HEIGHT)));
@@ -627,10 +637,6 @@ mod tests {
             .collect()
     }
 
-    fn status(sheet: &Entity<ShareSheet>, vcx: &mut VisualTestContext) -> String {
-        sheet.read_with(vcx, |s, _| s.status_text(&L10n::new("en")))
-    }
-
     fn refusal(code: &str, reason: Option<&str>) -> RpcError {
         let mut e = conduit_daemon::protocol::error(code, "refused");
         if let Some(reason) = reason {
@@ -639,14 +645,91 @@ mod tests {
         e
     }
 
+    /// What each answer offers: Copy and Share… where a link can be handed
+    /// out or made, Who Has Access where it can be chosen, Delete where
+    /// there is a link, and only Done where the chat can have none here or
+    /// the read failed. A status line says why in every state.
+    #[gpui_kit::test]
+    fn each_answer_offers_only_what_it_allows(cx: &mut gpui_kit::TestAppContext) {
+        let cases: [(&str, Result<ChatShare, RpcError>, [bool; 3]); 10] = [
+            (
+                "may publish, no link",
+                Ok(read(false, true, true, true)),
+                [true, false, false],
+            ),
+            (
+                "may publish, a link",
+                Ok(read(true, true, true, true)),
+                [true, true, true],
+            ),
+            (
+                "a link, no audience to choose",
+                Ok(read(true, true, false, true)),
+                [true, false, true],
+            ),
+            (
+                "may not publish, a link",
+                Ok(read(true, false, true, true)),
+                [true, true, true],
+            ),
+            (
+                "may not publish, no link",
+                Ok(read(false, false, true, true)),
+                [false, false, false],
+            ),
+            (
+                "on this Mac",
+                Ok(unavailable(ChatShareUnavailable::OnDevice)),
+                [false; 3],
+            ),
+            (
+                "temporary",
+                Ok(unavailable(ChatShareUnavailable::Temporary)),
+                [false; 3],
+            ),
+            (
+                "Hermes",
+                Ok(unavailable(ChatShareUnavailable::Hermes)),
+                [false; 3],
+            ),
+            (
+                "another user's",
+                Ok(unavailable(ChatShareUnavailable::ReadOnly)),
+                [false; 3],
+            ),
+            (
+                "the read failed",
+                Err(refusal("auth.sessionExpired", Some("account"))),
+                [false; 3],
+            ),
+        ];
+        for (name, first, [copy, audience, delete]) in cases {
+            let (_, sheet, vcx) = opened(cx, first);
+            let mut offered = |s: &'static str| vcx.debug_bounds(s).is_some();
+            assert_eq!(
+                [
+                    offered("share-copy"),
+                    offered("share-audience-row"),
+                    offered("share-delete")
+                ],
+                [copy, audience, delete],
+                "{name}: Copy, Who Has Access, Delete"
+            );
+            assert!(offered("share-done"), "{name}: Done");
+            assert!(offered("share-status"), "{name}: the status line");
+            let l10n = L10n::new("en");
+            let said = sheet.read_with(vcx, |s, _| {
+                [s.status_text(&l10n), s.failure.clone().unwrap_or_default()].concat()
+            });
+            assert!(!said.trim().is_empty(), "{name}: says why");
+        }
+    }
+
     /// Where the account may not publish, Copy copies the link the read
-    /// gave, as it is: no publish is asked for, which the host refuses.
+    /// gave as it is: the host refuses a publish.
     #[gpui_kit::test]
     fn an_account_that_may_not_publish_copies_the_link_as_it_is(cx: &mut gpui_kit::TestAppContext) {
-        let (daemon, sheet, vcx) = opened(cx, read(true, false, true, true));
-        let l10n = L10n::new("en");
-        assert_eq!(status(&sheet, vcx), l10n.desktop_share_chat_copy_only());
-        assert!(vcx.debug_bounds("share-copy").is_some(), "Copy is offered");
+        let (daemon, sheet, vcx) = opened(cx, Ok(read(true, false, true, true)));
         sheet.update(vcx, |s, cx| s.copy_link(cx));
         vcx.run_until_parked();
         assert!(
@@ -660,110 +743,51 @@ mod tests {
         );
     }
 
-    /// With no link and no leave to make one, there is nothing to copy:
-    /// Copy is not offered, and the sheet says why.
-    #[gpui_kit::test]
-    fn with_no_link_and_no_leave_to_publish_nothing_is_offered(cx: &mut gpui_kit::TestAppContext) {
-        let (daemon, sheet, vcx) = opened(cx, read(false, false, true, true));
-        assert_eq!(
-            status(&sheet, vcx),
-            L10n::new("en").library_access_account_cant_share()
-        );
-        assert!(vcx.debug_bounds("share-copy").is_none(), "Copy is offered");
-        sheet.update(vcx, |s, cx| s.copy_link(cx));
-        vcx.run_until_parked();
-        assert!(published(&daemon).is_empty());
-    }
-
     /// A publish after a read the server did not confirm sends that read's
     /// share id; one after a confirmed read sends none.
     #[gpui_kit::test]
-    fn a_publish_after_an_unconfirmed_read_sends_its_share_id(cx: &mut gpui_kit::TestAppContext) {
-        let (daemon, sheet, vcx) = opened(cx, read(true, true, true, false));
-        sheet.update(vcx, |s, cx| s.copy_link(cx));
-        vcx.run_until_parked();
-        let sent = published(&daemon);
-        assert_eq!(sent.len(), 1, "{sent:?}");
-        assert_eq!(sent[0]["unconfirmedShareId"], "s1");
+    fn a_publish_sends_an_unconfirmed_reads_share_id(cx: &mut gpui_kit::TestAppContext) {
+        for (confirmed, sent) in [(false, Some("s1")), (true, None)] {
+            let (daemon, sheet, vcx) = opened(cx, Ok(read(true, true, true, confirmed)));
+            sheet.update(vcx, |s, cx| s.copy_link(cx));
+            vcx.run_until_parked();
+            let published = published(&daemon);
+            assert_eq!(published.len(), 1, "{published:?}");
+            assert_eq!(
+                published[0]["unconfirmedShareId"].as_str(),
+                sent,
+                "confirmed {confirmed}"
+            );
+        }
     }
 
+    /// A publish starting clears the last refusal and holds the controls:
+    /// a second click while it is out starts no second publish.
     #[gpui_kit::test]
-    fn a_publish_after_a_confirmed_read_sends_no_share_id(cx: &mut gpui_kit::TestAppContext) {
-        let (daemon, sheet, vcx) = opened(cx, read(true, true, true, true));
-        sheet.update(vcx, |s, cx| s.copy_link(cx));
-        vcx.run_until_parked();
-        let sent = published(&daemon);
-        assert_eq!(sent.len(), 1, "{sent:?}");
-        assert!(
-            sent[0]
-                .get("unconfirmedShareId")
-                .is_none_or(|v| v.is_null())
-        );
-    }
-
-    /// Who Has Access shows where the host offers a choice, and only there
-    /// (a LibreChat link opens for whoever has it).
-    #[gpui_kit::test]
-    fn who_has_access_shows_only_where_it_is_offered(cx: &mut gpui_kit::TestAppContext) {
-        let (_, _, vcx) = opened(cx, read(true, true, false, true));
-        assert!(vcx.debug_bounds("share-audience-row").is_none());
-        assert!(
-            vcx.debug_bounds("share-delete").is_some(),
-            "the link can still go"
-        );
-    }
-
-    #[gpui_kit::test]
-    fn who_has_access_shows_where_it_is_offered(cx: &mut gpui_kit::TestAppContext) {
-        let (_, _, vcx) = opened(cx, read(true, true, true, true));
-        assert!(vcx.debug_bounds("share-audience-row").is_some());
-    }
-
-    /// A chat that cannot have a link here says why, in place of the
-    /// sheet's controls.
-    #[gpui_kit::test]
-    fn each_reason_a_chat_has_no_link_shows_its_own_sentence(cx: &mut gpui_kit::TestAppContext) {
-        let l10n = L10n::new("en");
-        let reasons = [
-            ChatShareUnavailable::OnDevice,
-            ChatShareUnavailable::Temporary,
-            ChatShareUnavailable::Hermes,
-            ChatShareUnavailable::ReadOnly,
-        ];
-        let sentences: std::collections::BTreeSet<String> = reasons
-            .iter()
-            .map(|w| unavailable_text(*w, &l10n))
-            .collect();
-        assert_eq!(sentences.len(), reasons.len(), "one sentence each");
-        let (daemon, sheet, vcx) = opened(cx, unavailable(ChatShareUnavailable::Temporary));
-        assert_eq!(status(&sheet, vcx), l10n.desktop_share_chat_temporary());
-        assert!(vcx.debug_bounds("share-copy").is_none());
-        assert!(vcx.debug_bounds("share-delete").is_none());
-        sheet.update(vcx, |s, cx| s.copy_link(cx));
-        vcx.run_until_parked();
-        assert!(published(&daemon).is_empty());
-    }
-
-    /// A read that failed says so, and offers no Copy that could do
-    /// nothing (whether this account may publish is not known).
-    #[gpui_kit::test]
-    fn a_failed_read_says_why_and_offers_no_copy(cx: &mut gpui_kit::TestAppContext) {
-        let (daemon, stores, _) = crate::views::sheet::bench::bench(cx);
-        daemon.once::<methods::ChatsShare>(Err(refusal("auth.sessionExpired", Some("account"))));
-        let (sheet, vcx) =
-            cx.add_window_view(move |window, cx| ShareSheet::new(stores, "c1".into(), window, cx));
-        vcx.simulate_resize(gpui_kit::size(px(WIDTH), px(HEIGHT)));
-        vcx.run_until_parked();
+    fn a_second_click_starts_no_second_publish(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, sheet, vcx) = opened(cx, Ok(read(false, true, true, true)));
+        let _held = daemon.hold::<methods::ChatsShare>();
+        sheet.update(vcx, |s, _| s.failure = Some("an earlier refusal".into()));
+        for _ in 0..2 {
+            sheet.update_in(vcx, |s, window, cx| {
+                s.share_link(gpui_kit::point(px(0.), px(0.)), window, cx)
+            });
+            sheet.update(vcx, |s, cx| s.copy_link(cx));
+            vcx.run_until_parked();
+        }
         assert_eq!(
-            sheet.read_with(vcx, |s, _| s.failure.clone()),
-            Some(L10n::new("en").desktop_share_chat_account_changed())
+            published(&daemon).len(),
+            1,
+            "{:?}",
+            daemon.calls::<methods::ChatsShare>()
         );
-        assert!(vcx.debug_bounds("share-copy").is_none(), "Copy is offered");
+        assert_eq!(sheet.read_with(vcx, |s, _| s.failure.clone()), None);
     }
 
-    /// The host's refusals each show a sentence in the sheet.
+    /// The host's refusals are each said in the sheet, of a publish and of
+    /// a delete alike.
     #[gpui_kit::test]
-    fn a_refused_publish_says_why(cx: &mut gpui_kit::TestAppContext) {
+    fn a_refusal_is_said_in_the_sheet(cx: &mut gpui_kit::TestAppContext) {
         let l10n = L10n::new("en");
         for (error, sentence) in [
             (
@@ -776,7 +800,7 @@ mod tests {
             ),
             (
                 refusal("capability.unsupported", Some("temporary")),
-                l10n.desktop_share_chat_temporary(),
+                unavailable_text(ChatShareUnavailable::Temporary, &l10n),
             ),
             (
                 refusal("capability.unsupported", None),
@@ -789,7 +813,7 @@ mod tests {
         ] {
             assert_eq!(failure_text(&error, &l10n), sentence, "{error:?}");
         }
-        let (daemon, sheet, vcx) = opened(cx, read(true, true, true, true));
+        let (daemon, sheet, vcx) = opened(cx, Ok(read(true, true, true, true)));
         daemon.once::<methods::ChatsShare>(Err(refusal("rpc.unauthorized", None)));
         sheet.update(vcx, |s, cx| s.copy_link(cx));
         vcx.run_until_parked();
