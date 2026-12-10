@@ -10094,5 +10094,6 @@
   "tailscaleTailnetLabel": "Tailnet",
   "tailscaleIpLabel": "IP Tailscale",
   "tailscaleAddressCopied": "Skopiowano adres",
-  "tailscalePrivacyNote": "Po włączeniu Conduit łączy się z płaszczyzną sterowania i przekaźnikami DERP Tailscale (lub własnym serwerem Headscale). Logowanie telemetryczne Tailscale jest wyłączone, a klucze węzła pozostają w bezpiecznej pamięci urządzenia."
+  "tailscalePrivacyNote": "Po włączeniu Conduit łączy się z płaszczyzną sterowania i przekaźnikami DERP Tailscale (lub własnym serwerem Headscale). Logowanie telemetryczne Tailscale jest wyłączone, a klucze węzła pozostają w bezpiecznej pamięci urządzenia.",
+  "settingsRowNotAvailable": "Niedostępne w tej wersji"
 }

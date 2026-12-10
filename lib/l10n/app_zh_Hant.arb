@@ -5474,5 +5474,6 @@
   "tailscaleTailnetLabel": "Tailnet",
   "tailscaleIpLabel": "Tailscale IP",
   "tailscaleAddressCopied": "已複製位址",
-  "tailscalePrivacyNote": "啟用後，Conduit 將連線至 Tailscale 控制平面與 DERP 中繼（或你自訂的 Headscale 伺服器）。Tailscale 遙測記錄已停用，節點金鑰僅保存在裝置的安全儲存空間中。"
+  "tailscalePrivacyNote": "啟用後，Conduit 將連線至 Tailscale 控制平面與 DERP 中繼（或你自訂的 Headscale 伺服器）。Tailscale 遙測記錄已停用，節點金鑰僅保存在裝置的安全儲存空間中。",
+  "settingsRowNotAvailable": "此版本無法使用"
 }

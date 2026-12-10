@@ -5,7 +5,16 @@ part 'capabilities.g.dart';
 
 /// A namespace of methods ([ConduitMethods]) that a host may not serve at
 /// all ([Capabilities.notOffered]).
-enum HostNamespace { speech, calls, apple, location }
+enum HostNamespace {
+  speech,
+  calls,
+  apple,
+  location,
+
+  /// Settings described by the core, whose text is in the app's language:
+  /// served only by a host that knows that language.
+  settingsPages,
+}
 
 /// What the currently connected core can actually do.
 ///

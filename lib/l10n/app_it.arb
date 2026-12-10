@@ -5474,5 +5474,6 @@
   "tailscaleTailnetLabel": "Tailnet",
   "tailscaleIpLabel": "IP Tailscale",
   "tailscaleAddressCopied": "Indirizzo copiato",
-  "tailscalePrivacyNote": "Se attivato, Conduit si connette al piano di controllo e ai relay DERP di Tailscale (o al tuo server Headscale personalizzato). La registrazione della telemetria di Tailscale è disabilitata e le chiavi del nodo restano nell'archiviazione sicura del dispositivo."
+  "tailscalePrivacyNote": "Se attivato, Conduit si connette al piano di controllo e ai relay DERP di Tailscale (o al tuo server Headscale personalizzato). La registrazione della telemetria di Tailscale è disabilitata e le chiavi del nodo restano nell'archiviazione sicura del dispositivo.",
+  "settingsRowNotAvailable": "Non disponibile in questa versione"
 }

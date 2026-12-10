@@ -5473,5 +5473,6 @@
   "tailscaleTailnetLabel": "Tailnet",
   "tailscaleIpLabel": "Tailscale-IP",
   "tailscaleAddressCopied": "Adres gekopieerd",
-  "tailscalePrivacyNote": "Wanneer ingeschakeld maakt Conduit verbinding met het Tailscale-besturingsvlak en DERP-relays (of je eigen Headscale-server). Tailscale-telemetrielogging is uitgeschakeld en knooppuntsleutels blijven in de beveiligde opslag van je apparaat."
+  "tailscalePrivacyNote": "Wanneer ingeschakeld maakt Conduit verbinding met het Tailscale-besturingsvlak en DERP-relays (of je eigen Headscale-server). Tailscale-telemetrielogging is uitgeschakeld en knooppuntsleutels blijven in de beveiligde opslag van je apparaat.",
+  "settingsRowNotAvailable": "Niet beschikbaar in deze versie"
 }

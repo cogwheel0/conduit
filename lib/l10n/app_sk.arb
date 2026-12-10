@@ -7602,5 +7602,6 @@
   "tailscaleTailnetLabel": "Tailnet",
   "tailscaleIpLabel": "Tailscale IP",
   "tailscaleAddressCopied": "Adresa skopírovaná",
-  "tailscalePrivacyNote": "Po zapnutí sa Conduit pripojí k riadiacej rovine Tailscale a relé DERP (alebo k vášmu vlastnému serveru Headscale). Telemetrické logovanie Tailscale je zakázané a kľúče uzla zostávajú v zabezpečenom úložisku zariadenia."
+  "tailscalePrivacyNote": "Po zapnutí sa Conduit pripojí k riadiacej rovine Tailscale a relé DERP (alebo k vášmu vlastnému serveru Headscale). Telemetrické logovanie Tailscale je zakázané a kľúče uzla zostávajú v zabezpečenom úložisku zariadenia.",
+  "settingsRowNotAvailable": "V tejto verzii nie je k dispozícii"
 }
