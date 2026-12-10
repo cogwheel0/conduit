@@ -9,7 +9,7 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show selectedModelProvider;
+    show openWebUiAuthSessionEpochProvider, selectedModelProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:checks/checks.dart';
@@ -338,6 +338,21 @@ void main() {
     Process.runSync('chmod', <String>['755', folder]);
     await turns.releaseHeld(const HeldFileIds(ids: <String>[]));
     check(onDisk()).isEmpty();
+  });
+
+  test('a file held for an account that signs out or changes is deleted '
+      'then, with no hold or release after it', () async {
+    final note = await hold('heron-notes.txt', 'Herons at dawn.');
+    check(onDisk()).length.equals(1);
+    // The session in charge ends: a sign-out, or another account.
+    runtime.container.invalidate(openWebUiAuthSessionEpochProvider);
+    runtime.container.read(openWebUiAuthSessionEpochProvider);
+    await pumpEventQueue();
+    check(onDisk()).isEmpty();
+    await refused(
+      files.forTurn(<String>[note.id], modelId: model, chatId: null),
+      ConduitErrorCodes.notFound,
+    );
   });
 
   test('a chat deleted with a file held lets it go', () async {

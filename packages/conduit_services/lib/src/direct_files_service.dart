@@ -9,12 +9,15 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
     show FileUploadState, FileUploadStatus;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show attachmentRouteForChat;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show authStatusProvider, currentUserProvider2;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show loadConversationProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
@@ -34,8 +37,9 @@ import 'settled.dart';
 ///
 /// Lifetime: a file is written by [hold] and deleted when its message has it,
 /// when the composer lets it go (`files.releaseHeld`), when a newer try of
-/// it is held, when another account is in charge at the next hold, when its
-/// chat is deleted ([releaseChat]), and with the folder at [dispose]. A
+/// it is held, as soon as another account is in charge or this one signs
+/// out, when its chat is deleted ([releaseChat]), and with the folder at
+/// [dispose]. A
 /// folder left by a run that ended without [dispose] is deleted by the next
 /// run's [sweep], once no live process holds its lock.
 final class DirectFilesService {
@@ -43,7 +47,9 @@ final class DirectFilesService {
     this._container, {
     required this.resolveModel,
     Directory? root,
-  }) : _root = root;
+  }) : _root = root {
+    _followAccount();
+  }
 
   final ProviderContainer _container;
 
@@ -99,6 +105,36 @@ final class DirectFilesService {
   Future<int>? _swept;
   final Set<Future<void>> _writing = <Future<void>>{};
   bool _disposed = false;
+  final List<ProviderSubscription<Object?>> _accountWatches =
+      <ProviderSubscription<Object?>>[];
+
+  /// Lets go of each file whose account is no longer the one in charge, as
+  /// soon as that changes: a user's files never stay after they sign out. A
+  /// sign-in of the same account still being renewed is waited out.
+  void _followAccount() {
+    void changed(Object? _, Object? _) {
+      for (final entry in _held.entries.toList()) {
+        unawaited(() async {
+          if (!await entry.value.account.sameAccountOnceKnown()) {
+            await _letGo(entry.key);
+          }
+        }());
+      }
+    }
+
+    for (final signal in <ProviderListenable<Object?>>[
+      accountSwitchCountProvider,
+      currentUserProvider2,
+      authStatusProvider,
+    ]) {
+      try {
+        _accountWatches.add(_container.listen<Object?>(signal, changed));
+      } on Object {
+        // A sign the container cannot give (a test's container without it)
+        // never changes: nothing to follow.
+      }
+    }
+  }
 
   int get _heldBytes =>
       _held.values.fold<int>(0, (sum, held) => sum + held.size) +
@@ -226,13 +262,11 @@ final class DirectFilesService {
       );
     }
     bool superseded() => key != null && (_fences[key] ?? -1) > sequence;
-    // Files another account held, and this file's older copies, go first:
-    // their room is free only once their files are.
+    // This file's older copies go first: their room is free only once their
+    // files are.
     await Future.wait([
       for (final entry in _held.entries.toList())
-        if (!entry.value.account.isSameAccount ||
-            (key != null && entry.value.key == key))
-          _letGo(entry.key),
+        if (key != null && entry.value.key == key) _letGo(entry.key),
     ]);
     if (_disposed) throw _stopping;
     if (superseded()) throw _newer;
@@ -444,18 +478,9 @@ final class DirectFilesService {
   /// being held at once, whether or not their files could be deleted yet;
   /// the future ends when that was tried.
   Future<void> release(Iterable<String> fileIds) async {
-    await Future.wait(<Future<void>>[
-      for (final id in fileIds) _letGo(id),
-      ..._otherAccounts(),
-    ]);
+    await Future.wait(<Future<void>>[for (final id in fileIds) _letGo(id)]);
     await _retryUndeleted();
   }
-
-  /// Lets go of the files another account held.
-  Iterable<Future<void>> _otherAccounts() => [
-    for (final entry in _held.entries.toList())
-      if (!entry.value.account.isSameAccount) _letGo(entry.key),
-  ];
 
   Future<void> _retryUndeleted() => Future.wait([
     for (final path in _undeleted.keys.toList()) _delete(File(path)),
@@ -478,6 +503,10 @@ final class DirectFilesService {
   /// then removes the folder with everything in it.
   Future<void> dispose() async {
     _disposed = true;
+    for (final watch in _accountWatches) {
+      watch.close();
+    }
+    _accountWatches.clear();
     await Future.wait(_writing.toList());
     _held.clear();
     _undeleted.clear();
