@@ -468,8 +468,14 @@ async fn services_menu(dir: &Path, cx: &mut AsyncApp) -> bool {
 /// The bundle check's half (`share/e2e-system.sh`): the link to a share the
 /// real extension staged, then "Ask Conduit" through NSPerformService.
 async fn system(dir: &Path, cx: &mut AsyncApp) -> bool {
-    let marker = std::env::var("CONDUIT_SHARE_MARKER")
-        .unwrap_or_else(|_| "Synthetic text from the share driver".into());
+    // Only the script drives it (a signed test bundle with the real
+    // extension, which sets the marker): run alone, nothing would come.
+    let Ok(marker) = std::env::var("CONDUIT_SHARE_MARKER") else {
+        println!(
+            "SMOKE e2e skip share-system: no CONDUIT_SHARE_MARKER (run packaging/macos/share/e2e-system.sh)"
+        );
+        return true;
+    };
     println!("SMOKE share-system ready");
     let filled = wait_until(cx, Duration::from_secs(180), |cx| {
         matches!(selection(cx), Selection::New { .. }) && composer_text(cx).contains(&marker)

@@ -195,32 +195,41 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             .read(cx)
             .notes
             .as_ref()
-            .is_some_and(|n| n.len() == note_count)
+            // The seed's, and any another pass made since.
+            .is_some_and(|n| n.len() >= note_count)
     })
     .await;
     pass &= ok(
-        &format!("the account's {note_count} notes are listed"),
+        &format!("the account's notes are listed (the seed's {note_count} at least)"),
         listed,
     );
     let row = cx.update(|cx| {
         let view = cx.global::<AppState>().main_view.clone()?;
         Some(view.read(cx).sidebar.read(cx).rows().to_vec())
     });
+    // Every note is the Notes row's, a destination at the list's top; the
+    // Notes section below it lists the pinned ones.
+    use crate::views::sidebar_model::{SidebarItem, TopRow};
     pass &= ok(
-        "the Notes section starts with All Notes",
+        "the Notes row at the top opens All Notes",
         row.is_some_and(|rows| {
-            rows.iter()
-                .filter_map(crate::views::sidebar_model::SidebarItem::area_item)
-                .find(|i| i.area() == crate::stores::navigation::Area::Notes)
-                == Some(&AreaItem::AllNotes)
-        }),
+            rows.iter().any(|r| {
+                matches!(
+                    r,
+                    SidebarItem::Top {
+                        row: TopRow::Notes,
+                        ..
+                    }
+                )
+            })
+        }) && TopRow::of_item(&AreaItem::AllNotes) == Some(TopRow::Notes),
     );
     open(AreaItem::AllNotes, cx);
     let rows_ok = wait_until(cx, Duration::from_secs(20), |cx| {
         list(cx).is_some_and(|l| {
             let rows = l.read(cx).rows();
             let notes = rows.iter().filter(|r| matches!(r, Row::Note(_))).count();
-            notes == note_count && matches!(rows.first(), Some(Row::Heading { .. }))
+            notes >= note_count && matches!(rows.first(), Some(Row::Heading { .. }))
         })
     })
     .await;
