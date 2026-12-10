@@ -1564,6 +1564,7 @@
   "desktopHermesCaptionUnreachable": "{connection} · нет подключения",
   "desktopHermesMcpToolsOnTitle": "Инструменты включены",
   "desktopHermesCapabilitiesLink": "Навыки, наборы инструментов и серверы MCP",
+  "desktopHermesCapabilitiesSearch": "Поиск возможностей",
   "desktopChatChangeFailed": "Не удалось применить изменение.",
   "@desktopChatChangeFailed": {
     "placeholders": {

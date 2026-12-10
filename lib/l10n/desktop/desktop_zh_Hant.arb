@@ -1564,6 +1564,7 @@
   "desktopHermesCaptionUnreachable": "{connection} · 無法連線",
   "desktopHermesMcpToolsOnTitle": "工具已開啟",
   "desktopHermesCapabilitiesLink": "技能、工具集與 MCP 伺服器",
+  "desktopHermesCapabilitiesSearch": "搜尋功能",
   "desktopChatChangeFailed": "未能完成變更。",
   "@desktopChatChangeFailed": {
     "placeholders": {

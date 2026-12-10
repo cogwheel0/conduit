@@ -1564,6 +1564,7 @@
   "desktopHermesCaptionUnreachable": "{connection} · connexion impossible",
   "desktopHermesMcpToolsOnTitle": "Outils activés",
   "desktopHermesCapabilitiesLink": "Compétences, ensembles d’outils et serveurs MCP",
+  "desktopHermesCapabilitiesSearch": "Rechercher des capacités",
   "desktopChatChangeFailed": "La modification n'a pas abouti.",
   "@desktopChatChangeFailed": {
     "placeholders": {

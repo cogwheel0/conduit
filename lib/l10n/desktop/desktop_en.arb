@@ -4406,6 +4406,10 @@
   "@desktopHermesCapabilitiesLink": {
     "description": "A row in the desktop's Settings › Hermes that opens the Capabilities page in the main window, where the agent's skills, toolsets and MCP servers are."
   },
+  "desktopHermesCapabilitiesSearch": "Search capabilities",
+  "@desktopHermesCapabilitiesSearch": {
+    "description": "The placeholder of the search field on the desktop's Hermes Capabilities page, which finds skills, toolsets and MCP servers by name or description."
+  },
   "desktopChatChangeFailed": "That change didn't go through.",
   "@desktopChatChangeFailed": {
     "description": "A toast when renaming, pinning, archiving, moving or deleting a conversation failed (the reason goes to the log). One sentence: when the failure is retryable the toast carries its own Try Again button, so the text never asks again."

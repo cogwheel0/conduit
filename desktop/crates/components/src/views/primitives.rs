@@ -1285,7 +1285,18 @@ impl RenderOnce for ConnectionRow {
             .role(Role::Button)
             .aria_label(SharedString::from(spoken))
             .debug_selector(move || selector)
-            .when(self.selected, |d| d.aria_selected(true).bg(r.selected))
+            .when(self.selected, |d| {
+                d.aria_selected(true).child(
+                    // The page's selection wash, inset and rounded as a
+                    // row's (SPEC), never to the card's edge.
+                    div()
+                        .absolute()
+                        .inset(px(3.))
+                        .rounded(px(t.radii().row))
+                        .bg(r.selected),
+                )
+            })
+            .relative()
             .w_full()
             .min_h(px(CONNECTION_ROW))
             .px(px(12.))

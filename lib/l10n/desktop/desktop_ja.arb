@@ -1564,6 +1564,7 @@
   "desktopHermesCaptionUnreachable": "{connection} · 接続できません",
   "desktopHermesMcpToolsOnTitle": "ツールをオン",
   "desktopHermesCapabilitiesLink": "スキル、ツールセット、MCPサーバ",
+  "desktopHermesCapabilitiesSearch": "機能を検索",
   "desktopChatChangeFailed": "変更を適用できませんでした。",
   "@desktopChatChangeFailed": {
     "placeholders": {

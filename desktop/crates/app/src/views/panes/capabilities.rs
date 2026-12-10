@@ -143,7 +143,7 @@ pub struct CapabilitiesPane {
 
 impl CapabilitiesPane {
     pub fn new(stores: Stores, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let placeholder = cx.l10n().desktop_search();
+        let placeholder = cx.l10n().desktop_hermes_capabilities_search();
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let subscriptions = vec![
             cx.observe(&stores.hermes_admin, |_, _, cx| cx.notify()),
@@ -266,9 +266,13 @@ impl Render for CapabilitiesPane {
         let query = self.search.read(cx).value().to_string();
         let search_focused =
             gpui_kit::Focusable::focus_handle(self.search.read(cx), cx).is_focused(window);
-        let field = bare_input(&self.search, l.desktop_search(), t.metrics.control)
-            .accessibility_id("capabilities-search-field")
-            .into_any_element();
+        let field = bare_input(
+            &self.search,
+            l.desktop_hermes_capabilities_search(),
+            t.metrics.control,
+        )
+        .accessibility_id("capabilities-search-field")
+        .into_any_element();
         let search = search_pill(Some(field), search_focused, &t, cx.strings(), None).w(px(260.));
         let list = entries(self.tab, ready_catalog, ready_mcp, &query);
         let chosen = self
@@ -353,14 +357,12 @@ impl Render for CapabilitiesPane {
                         )
                     };
                     match self.tab {
-                        CapTab::Skills => CardRow::new(
-                            SharedString::from(format!("capability-skill-{}", e.key)),
+                        CapTab::Skills => ConnectionRow::new(
+                            format!("capability-skill-{}", e.key),
+                            plate(&e.title),
                             format!("/{}", e.title),
                         )
-                        .when(!e.description.is_empty(), |r| {
-                            r.sublabel(first_line(&e.description))
-                        })
-                        .trailing(Trailing::Chevron)
+                        .meta(first_line(&e.description))
                         .selected(on)
                         .on_click(pick)
                         .into_any_element(),
@@ -368,14 +370,23 @@ impl Render for CapabilitiesPane {
                             let toolset = ready_catalog
                                 .and_then(|c| c.toolsets.iter().find(|t| t.name == e.key));
                             let tools = toolset.map(|t| t.tools.len()).unwrap_or(0);
-                            CardRow::new(
-                                SharedString::from(format!("capability-toolset-{}", e.key)),
+                            let row = ConnectionRow::new(
+                                format!("capability-toolset-{}", e.key),
+                                plate(&e.title),
                                 e.title.clone(),
                             )
-                            .sublabel(l.hermes_tool_count(tools as i64))
-                            .trailing(Trailing::Chevron)
+                            .meta(l.hermes_tool_count(tools as i64))
                             .selected(on)
-                            .on_click(pick)
+                            .on_click(pick);
+                            // On a gateway, whether new sessions get it.
+                            match toolset.filter(|_| gateway) {
+                                Some(t) => row.note(if t.enabled {
+                                    l.desktop_hermes_mcp_tools_on()
+                                } else {
+                                    l.desktop_hermes_mcp_tools_off()
+                                }),
+                                None => row,
+                            }
                             .into_any_element()
                         }
                         CapTab::Mcp => {
@@ -650,28 +661,28 @@ fn detail_head(title: &str, line: &str, description: Option<&str>, cx: &App) -> 
                         ),
                 )
                 .into_any_element(),
-        ],
-        cx,
-    );
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(10.))
-        .child(card)
-        .when_some(
-            description.map(str::trim).filter(|d| !d.is_empty()),
-            |d, text| {
-                d.child(
+        ]
+        .into_iter()
+        // Its description, in the card under the name.
+        .chain(
+            description
+                .map(str::trim)
+                .filter(|d| !d.is_empty())
+                .map(|text| {
                     div()
-                        .px(px(4.))
+                        .px(px(14.))
+                        .pb(px(12.))
                         .text_size(px(13.))
                         .line_height(gpui_kit::relative(1.45))
                         .text_color(r.text)
-                        .child(text.to_string()),
-                )
-            },
+                        .child(text.to_string())
+                        .into_any_element()
+                }),
         )
-        .into_any_element()
+        .collect(),
+        cx,
+    );
+    card.into_any_element()
 }
 
 /// A toolset's or a server's tools, one row each.
