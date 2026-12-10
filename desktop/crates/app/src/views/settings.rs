@@ -714,6 +714,12 @@ impl SettingsView {
         if tab == Tab::Hermes {
             hermes_agent::tab_shown(&stores, cx);
         }
+        // As showing Connections later does.
+        if tab == Tab::Connections {
+            stores
+                .hermes_admin
+                .update(cx, |a, cx| a.refresh_connections(cx));
+        }
         let account = stores.accounts.read(cx).scope_key();
         // The system's answers may have changed since (System Settings).
         crate::desktop::refresh_statuses(cx);
@@ -797,6 +803,9 @@ impl SettingsView {
         self.about_info = None;
         self.about_failed = false;
         self.about_round += 1;
+        self.stores
+            .app_settings
+            .update(cx, |s, cx| s.forget_health(cx));
     }
 
     /// Gives focus back to the window itself (nothing ringed), as it opens.
@@ -812,6 +821,16 @@ impl SettingsView {
         let visible = Tab::visible(&self.stores, cx);
         let query = self.search.read(cx).value().to_string();
         listed_tabs(&visible, &query, cx.l10n())
+    }
+
+    /// A Connections row opening its page: slid in for the pointer, simply
+    /// there for the keyboard (keyboard navigation never animates).
+    pub fn open_from_row(&mut self, tab: Tab, keyboard: bool, cx: &mut Context<Self>) {
+        if keyboard {
+            self.show_tab_now(tab, cx);
+        } else {
+            self.show_tab(tab, cx);
+        }
     }
 
     /// Return in the search field: the first hit opens, as the keyboard
@@ -1779,7 +1798,7 @@ impl SettingsView {
             )
             .into_any_element(),
         ];
-        out.extend(self.about_sections(cx));
+        out.extend(self.about_sections(window, cx));
         out.push(self.updates_section(cx));
         out
     }
@@ -1816,7 +1835,7 @@ impl SettingsView {
     }
 
     /// About's server rows, What's New and the links, and Support Conduit.
-    fn about_sections(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn about_sections(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let l10n = cx.l10n().clone();
         let info = self.about_info.clone().unwrap_or_default();
         let mut out = vec![];
@@ -1864,16 +1883,21 @@ impl SettingsView {
                 .into_any_element(),
             );
         }
-        let link = |id: &'static str,
-                    icon: IconName,
-                    title: String,
-                    subtitle: Option<String>,
-                    url: String| {
+        fn link(
+            id: &'static str,
+            icon: IconName,
+            title: String,
+            subtitle: Option<String>,
+            url: String,
+            window: &mut Window,
+            cx: &mut App,
+        ) -> AnyElement {
             conduit_components::views::kit::nav_row(
                 id,
                 icon,
                 title.into(),
                 subtitle.map(SharedString::from),
+                window,
                 cx,
             )
             .on_click(move |_, _, cx| {
@@ -1882,12 +1906,13 @@ impl SettingsView {
                 }
             })
             .into_any_element()
-        };
+        }
         let whats_new = conduit_components::views::kit::nav_row(
             "about-whats-new",
             IconName::Megaphone,
             l10n.release_notes_title().into(),
             None,
+            window,
             cx,
         )
         .on_click(|_, window, cx| crate::views::release_notes::show_latest(window, cx))
@@ -1898,25 +1923,43 @@ impl SettingsView {
             IconName::ScrollText,
             l10n.open_source_licenses().into(),
             None,
+            window,
             cx,
         )
         .on_click(move |_, _, cx| open_licenses(&repository, cx))
         .into_any_element();
+        let repo = link(
+            "about-repository",
+            IconName::Github,
+            l10n.github_repository(),
+            Some("github.com/cogwheel0/conduit".into()),
+            info.repository_url.clone(),
+            window,
+            cx,
+        );
+        let coffee = link(
+            "about-coffee",
+            IconName::Coffee,
+            l10n.buy_me_a_coffee_title(),
+            Some(l10n.buy_me_a_coffee_subtitle()),
+            info.buy_me_a_coffee_url.clone(),
+            window,
+            cx,
+        );
+        let sponsors = link(
+            "about-sponsors",
+            IconName::Heart,
+            l10n.github_sponsors_title(),
+            Some(l10n.github_sponsors_subtitle()),
+            info.github_sponsors_url.clone(),
+            window,
+            cx,
+        );
         out.push(
             settings_section(
                 SharedString::default(),
                 None,
-                vec![
-                    whats_new,
-                    link(
-                        "about-repository",
-                        IconName::Github,
-                        l10n.github_repository(),
-                        Some("github.com/cogwheel0/conduit".into()),
-                        info.repository_url.clone(),
-                    ),
-                    licenses,
-                ],
+                vec![whats_new, repo, licenses],
                 cx,
             )
             .into_any_element(),
@@ -1925,22 +1968,7 @@ impl SettingsView {
             settings_section(
                 l10n.support_conduit(),
                 Some(l10n.support_conduit_subtitle().into()),
-                vec![
-                    link(
-                        "about-coffee",
-                        IconName::Coffee,
-                        l10n.buy_me_a_coffee_title(),
-                        Some(l10n.buy_me_a_coffee_subtitle()),
-                        info.buy_me_a_coffee_url.clone(),
-                    ),
-                    link(
-                        "about-sponsors",
-                        IconName::Heart,
-                        l10n.github_sponsors_title(),
-                        Some(l10n.github_sponsors_subtitle()),
-                        info.github_sponsors_url.clone(),
-                    ),
-                ],
+                vec![coffee, sponsors],
                 cx,
             )
             .into_any_element(),
@@ -2197,8 +2225,9 @@ impl SettingsView {
         let go =
             |tab: Tab, cx: &mut Context<Self>| -> conduit_components::views::kit::ClickHandler {
                 let view = cx.entity().downgrade();
-                Rc::new(move |_, _, cx| {
-                    let _ = view.update(cx, |v, cx| v.show_tab(tab, cx));
+                Rc::new(move |ev, _, cx| {
+                    let keyboard = ev.is_keyboard();
+                    let _ = view.update(cx, |v, cx| v.open_from_row(tab, keyboard, cx));
                 })
             };
         if has_health {
@@ -2264,12 +2293,9 @@ impl SettingsView {
             })
             .collect();
         // A list that couldn't be read says so, with Retry, rather than
-        // looking like none saved.
-        let failed = {
-            let p = pane.read(cx);
-            p.list.is_none() && p.list_failed
-        };
-        if failed {
+        // looking like none saved -- or, beside one read before, like that
+        // one is current.
+        if pane.read(cx).list_failed {
             let retry_pane = pane.clone();
             direct.push(
                 div()
@@ -2340,6 +2366,25 @@ impl SettingsView {
                 .into_any_element()
             })
             .collect();
+        // As Direct's: a read that failed is not an empty list.
+        if self.stores.hermes_admin.read(cx).connections_failed() {
+            let retry = self.stores.hermes_admin.clone();
+            hermes.push(
+                div()
+                    .debug_selector(|| "connections-hermes-failed".into())
+                    .child(
+                        CardRow::new("connections-hermes-failed", l10n.desktop_action_failed())
+                            .trailing(Trailing::Control(
+                                Button::new("connections-hermes-retry", l10n.retry())
+                                    .on_click(Rc::new(move |_, _, cx| {
+                                        retry.update(cx, |a, cx| a.refresh_connections(cx))
+                                    }))
+                                    .into_any_element(),
+                            )),
+                    )
+                    .into_any_element(),
+            );
+        }
         let add_stores = self.stores.clone();
         // As the Hermes page's button: not once no more can be saved.
         let can_add = hermes_add_offered(self.stores.hermes_admin.read(cx).connections.as_ref());
@@ -2714,7 +2759,7 @@ impl SettingsView {
 
     /// Data: what the app keeps on this Mac (clear it) and the report a bug
     /// needs (export it). Signing out lives in Accounts, once.
-    fn data(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn data(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let l10n = cx.l10n().clone();
         let t = cx.conduit().clone();
         let conn = self.connection.read(cx);
@@ -2780,6 +2825,7 @@ impl SettingsView {
                     IconName::DatabaseBackup,
                     l10n.chat_data_controls_title().into(),
                     None,
+                    window,
                     cx,
                 )
                 .on_click(move |_, _, cx| {
@@ -3143,7 +3189,7 @@ impl Render for SettingsView {
             Tab::Hermes => self.hermes(window, cx),
             Tab::Keyboard => self.keyboard(cx),
             Tab::Desktop => self.desktop(cx),
-            Tab::Data => self.data(cx),
+            Tab::Data => self.data(window, cx),
             Tab::About => self.about(window, cx),
             Tab::Profile => vec![self.profile_pane(window, cx).into_any_element()],
             Tab::Personalization => {
@@ -3229,6 +3275,18 @@ impl Render for SettingsView {
                     }
                 },
             ))
+            // Esc bound to nothing (Stop Generating rebound elsewhere)
+            // reaches the window as a plain key.
+            .on_key_down(
+                cx.listener(|this, ev: &gpui_kit::KeyDownEvent, window, cx| {
+                    if ev.keystroke.key == "escape"
+                        && !ev.keystroke.modifiers.modified()
+                        && this.escape(window, cx)
+                    {
+                        cx.stop_propagation();
+                    }
+                }),
+            )
             .map(|d| crate::menus::app_commands(d, &self.settings, &self.stores.speech, cx))
             .relative()
             .size_full()
@@ -3460,7 +3518,19 @@ fn search_terms(tab: Tab, l: &L10n) -> Vec<String> {
             l.desktop_web_search_region(),
             l.web_search_engine_label(),
         ],
-        Tab::Hermes => vec![l.sidebar_hermes_tab()],
+        Tab::Hermes => vec![
+            l.sidebar_hermes_tab(),
+            l.hermes_enable_title(),
+            l.hermes_connections_section_title(),
+            l.hermes_server_status_title(),
+            l.hermes_capabilities_title(),
+            l.hermes_mcp_servers(),
+            l.hermes_capability_skills(),
+            l.hermes_capability_toolsets(),
+            l.hermes_conversations_title(),
+            l.hermes_scheduled_agents_title(),
+            l.hermes_show_scheduled_runs(),
+        ],
         Tab::Tailscale => vec![
             l.tailscale_enable_label(),
             l.tailscale_devices_section_title(),
@@ -4325,6 +4395,14 @@ mod redesign_tests {
             serde_json::from_value(serde_json::json!({"advancedFeaturesEnabled": true}))
                 .expect("synthetic app settings");
         daemon.returns::<methods::SettingsGet>(app);
+        // A Hermes connection, so the Hermes page draws its settings.
+        let hermes: conduit_protocol::HermesConnections = serde_json::from_value(serde_json::json!({
+            "enabled": true,
+            "activeId": "h1",
+            "connections": [{"id": "h1", "name": "Harbour Hermes", "baseUrl": "https://hermes.example.test", "active": true}],
+        }))
+        .expect("a synthetic list");
+        daemon.returns::<methods::HermesConnectionsList>(hermes);
         let temp = crate::temp_dir_for_test();
         let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
@@ -4548,6 +4626,210 @@ mod redesign_tests {
             "not read again"
         );
         assert!(vcx.debug_bounds("connections-direct-failed").is_none());
+    }
+
+    /// A Settings window over `daemon`, opened on `tab`.
+    fn open_on<'a>(
+        daemon: &FakeDaemon,
+        tab: Tab,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<SettingsView>, &'a mut gpui_kit::VisualTestContext) {
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let rpc = daemon.rpc();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(rpc, &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, stores, tab, window, cx)
+        });
+        draw_settled(vcx);
+        (view, vcx)
+    }
+
+    fn direct_list(ids: &[&str]) -> conduit_protocol::DirectConnectionList {
+        let connections: Vec<serde_json::Value> = ids
+            .iter()
+            .map(|id| serde_json::json!({"id": id, "name": format!("Router {id}"), "kind": "openai", "baseUrl": "https://router.example.test/v1"}))
+            .collect();
+        serde_json::from_value(serde_json::json!({"connections": connections})).expect("a list")
+    }
+
+    fn failure() -> conduit_daemon::protocol::RpcError {
+        conduit_daemon::protocol::error("internal", "synthetic failure")
+    }
+
+    /// Re-reading the Direct list shows it as soon as it arrives, not once
+    /// the slower MCP servers' read is in too.
+    #[gpui_kit::test]
+    fn a_direct_list_read_again_shows_without_waiting_for_mcp(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        let (view, vcx) = open_on(&daemon, Tab::Connections, cx);
+        daemon.returns::<methods::DirectList>(direct_list(&["d1"]));
+        let _held = daemon.hold::<methods::McpList>();
+        view.update(vcx, |v, cx| v.show_tab(Tab::Desktop, cx));
+        view.update(vcx, |v, cx| v.show_tab(Tab::Connections, cx));
+        draw_settled(vcx);
+        assert!(
+            vcx.debug_bounds("connection-direct-d1").is_some(),
+            "held behind MCP"
+        );
+    }
+
+    /// Settings opened straight on Connections (a `conduit://` link) reads
+    /// the Hermes connections, as choosing Connections does.
+    #[gpui_kit::test]
+    fn opening_on_connections_reads_the_hermes_connections(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        let before = daemon.calls::<methods::HermesConnectionsList>().len();
+        let (_view, _vcx) = open_on(&daemon, Tab::Connections, cx);
+        assert!(
+            daemon.calls::<methods::HermesConnectionsList>().len() > before,
+            "not read on opening"
+        );
+    }
+
+    /// Another account in charge forgets the last one's connection health
+    /// (the new server's row shows none until its own arrives).
+    #[gpui_kit::test]
+    fn another_account_forgets_the_last_ones_health(cx: &mut TestAppContext) {
+        use conduit_protocol::{AccountList, ConnectionHealth};
+        let (view, vcx) = open_seeded(cx);
+        let stores = view.read_with(vcx, |v, _| v.stores.clone());
+        let health: ConnectionHealth =
+            serde_json::from_value(serde_json::json!({"available": true, "connected": true}))
+                .expect("health");
+        vcx.update(|_, cx| {
+            stores
+                .app_settings
+                .update(cx, |s, _| s.health = Some(health))
+        });
+        let other: AccountList = serde_json::from_value(serde_json::json!({
+            "accounts": [{
+                "id": "acct-2",
+                "serverId": "srv-2",
+                "connection": {"id": "srv-2", "name": "Harbour", "url": "https://harbour.example.test", "isActive": true},
+                "user": {"name": "Riley Example", "email": "riley@example.test"},
+                "isActive": true,
+                "hasSession": true,
+            }],
+            "activeAccountId": "acct-2",
+        }))
+        .expect("an account");
+        vcx.update(|_, cx| {
+            stores.accounts.update(cx, |a, cx| {
+                a.adopt(other, cx);
+            });
+        });
+        draw_settled(vcx);
+        assert!(
+            vcx.update(|_, cx| stores.app_settings.read(cx).health.is_none()),
+            "the last server's health stayed"
+        );
+    }
+
+    /// A Connections row opened from the keyboard is simply there; from the
+    /// pointer it slides.
+    #[gpui_kit::test]
+    fn a_row_opened_from_the_keyboard_does_not_slide(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let (view, vcx) = open_on(&daemon, Tab::Connections, cx);
+        view.update(vcx, |v, cx| v.open_from_row(Tab::Direct, true, cx));
+        assert!(
+            view.read_with(vcx, |v, _| v.switched.is_none()),
+            "it slid in"
+        );
+        view.update(vcx, |v, cx| v.show_tab_now(Tab::Connections, cx));
+        view.update(vcx, |v, cx| v.open_from_row(Tab::Direct, false, cx));
+        assert!(
+            view.read_with(vcx, |v, _| v.switched.is_some()),
+            "the pointer's slide"
+        );
+    }
+
+    /// Direct's web search settings are read when Direct is shown, even if
+    /// the read Connections started failed.
+    #[gpui_kit::test]
+    fn direct_reads_web_search_when_shown_after_a_failed_read(cx: &mut TestAppContext) {
+        use conduit_protocol::{WebSearchSettings, methods};
+        let daemon = FakeDaemon::new();
+        let (view, vcx) = open_on(&daemon, Tab::Connections, cx);
+        daemon.returns::<methods::WebSearchGet>(WebSearchSettings::default());
+        view.update(vcx, |v, cx| v.show_tab(Tab::Direct, cx));
+        draw_settled(vcx);
+        let pane = view
+            .read_with(vcx, |v, _| v.direct.clone())
+            .expect("the pane");
+        assert!(
+            pane.read_with(vcx, |p, _| p.search.is_some()),
+            "web search not read"
+        );
+    }
+
+    /// A failed re-read says so even with a list shown from before, which
+    /// stays.
+    #[gpui_kit::test]
+    fn a_failed_reread_says_so_beside_the_list_shown(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DirectReload>(direct_list(&["d1"]));
+        let (view, vcx) = open_on(&daemon, Tab::Connections, cx);
+        assert!(vcx.debug_bounds("connection-direct-d1").is_some());
+        daemon.once::<methods::DirectList>(Err(failure()));
+        view.update(vcx, |v, cx| v.show_tab(Tab::Desktop, cx));
+        view.update(vcx, |v, cx| v.show_tab(Tab::Connections, cx));
+        draw_settled(vcx);
+        assert!(
+            vcx.debug_bounds("connection-direct-d1").is_some(),
+            "the list went"
+        );
+        assert!(
+            vcx.debug_bounds("connections-direct-failed").is_some(),
+            "the failure says nothing"
+        );
+    }
+
+    /// A Hermes list that couldn't be read says so with Retry, rather than
+    /// looking like none saved.
+    #[gpui_kit::test]
+    fn a_failed_hermes_read_is_not_an_empty_list(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let (_view, vcx) = open_on(&daemon, Tab::Connections, cx);
+        assert!(
+            vcx.debug_bounds("connections-hermes-failed").is_some(),
+            "a failed read looks like none saved"
+        );
+    }
+
+    /// Esc goes back from a deep page whatever Stop Generating is bound
+    /// to (here ⌘. alone, Esc bound to nothing).
+    #[gpui_kit::test]
+    fn esc_goes_back_when_stop_is_rebound(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.bind_keys([gpui_kit::KeyBinding::new(
+                "cmd-.",
+                crate::actions::StopGenerating,
+                None,
+            )]);
+            cx.on_action(|_: &crate::actions::StopGenerating, _| {});
+        });
+        let (view, vcx) = open(Tab::Direct, cx);
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, _| v.tab), Tab::Connections, "Esc");
+        view.update(vcx, |v, cx| v.show_tab_now(Tab::Direct, cx));
+        vcx.simulate_keystrokes("cmd-.");
+        vcx.run_until_parked();
+        assert_eq!(
+            view.read_with(vcx, |v, _| v.tab),
+            Tab::Direct,
+            "the rebound Stop"
+        );
     }
 
     /// The window opens at SPEC's size, its sidebar SPEC's width.

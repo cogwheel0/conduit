@@ -5,8 +5,9 @@
   import os
 
   /// The native chat page: a page that owns the screen over the live Flutter
-  /// view, presented over full screen so Flutter keeps drawing under it (a
-  /// plain page meanwhile), and showing the app's open chat: a bar with the
+  /// view, a child of the window's root laid over Flutter's view, which keeps
+  /// drawing under it (a plain page meanwhile), and showing the app's open
+  /// chat: a bar with the
   /// sidebar, the chat's title and model, New Chat and More; the chat's
   /// transcript (`ChatTranscriptController`); and under it one floating
   /// stack of the chat's state and the composer, which sends text. What the
@@ -15,8 +16,9 @@
   /// The page asks the app for everything through `onHandOff`. Its own
   /// sideways drag, from anywhere a scroller does not keep it
   /// (`ChatPagePanGate`), goes to `onPan`, which the host turns into the
-  /// drawer's opening drag; the drawer is presented from this page and moves
-  /// its view as it moves Flutter's.
+  /// drawer's opening drag; the drawer moves this page with Flutter's view.
+  /// The host lays it and takes it away (`stop` as it goes); what it opened
+  /// over the window goes with it (`closeOpened`).
   @MainActor
   public final class NativeChatPageController: UINavigationController {
     /// What the page asks the app to do.
@@ -88,9 +90,10 @@
     }
     public var onPan: ((Pan) -> Void)?
 
-    /// Called once the page has left the screen for good: dismissed, or gone
-    /// with its window.
-    public var onGone: (() -> Void)?
+    /// Flutter's view under the page.
+    public weak var flutterView: UIView?
+
+    let opened = OpenedPresentations()
 
     public private(set) var facts: ChatPageFacts
     private let page: ChatPageContentController
@@ -115,9 +118,6 @@
       page = ChatPageContentController(model: model, client: client, strings: strings)
       super.init(nibName: nil, bundle: nil)
       viewControllers = [page]
-      modalPresentationStyle = .overFullScreen
-      // The page's bar and its colours decide the status bar, not Flutter.
-      modalPresentationCapturesStatusBarAppearance = true
       isToolbarHidden = true
       page.handOff = { [weak self] in self?.handOff($0) }
     }
@@ -177,12 +177,6 @@
       page.presentMcpContent()
     }
 
-    /// Closes what the page itself opened over it (Tool settings, MCP
-    /// Content), at once: the page is going, and they go with it.
-    public func dismissOwnSheets() {
-      page.dismissOwnSheets()
-    }
-
     /// Where the person is reading, for the standard page to open there.
     public func readingPlace() -> ReadingPlace? {
       page.readingPlace()
@@ -206,34 +200,36 @@
 
     public override func viewWillAppear(_ animated: Bool) {
       super.viewWillAppear(animated)
-      if underScrollers.isEmpty, let under = presentingViewController?.view {
-        underScrollers = NativeDrawerController.scrollingToTop(in: under)
-        for scrollView in underScrollers { scrollView.scrollsToTop = false }
-      }
+      quietFlutterScrollers()
+    }
+
+    /// Flutter's scrollers under the page stop answering a tap on the status
+    /// bar, which is the transcript's. Asked again once the drawer has gone:
+    /// a drawer that was up as the page came had quieted them itself, and
+    /// puts them back as it goes.
+    public func quietFlutterScrollers() {
+      guard !stopped, let under = flutterView else { return }
+      let found = NativeDrawerController.scrollingToTop(in: under)
+      for scrollView in found { scrollView.scrollsToTop = false }
+      underScrollers += found
     }
 
     public override func viewDidAppear(_ animated: Bool) {
       super.viewDidAppear(animated)
-      // Its keys, not the app's under it.
-      becomeFirstResponder()
+      takeKeys()
       UIAccessibility.post(notification: .screenChanged, argument: nil)
     }
 
-    public override func viewDidDisappear(_ animated: Bool) {
-      super.viewDidDisappear(animated)
-      // A cover presented over it takes it out of the window for a while; it
-      // is gone only once dismissed, or with no presenter left.
-      guard isBeingDismissed || presentingViewController == nil else { return }
-      stop()
-      let onGone = self.onGone
-      self.onGone = nil
-      onGone?()
+    /// Takes the keys from the app's view under it, but not from a field in
+    /// a sheet over the window: UIKit gives them back to the page once that
+    /// goes.
+    public func takeKeys() {
+      if presentedViewController == nil { becomeFirstResponder() }
     }
 
     /// Lets go of the chat: no frame runs and nothing is followed for the
     /// page any more, and Flutter's scrollers answer the status bar again.
-    /// Once; the bridge calls it too when the page goes with its window,
-    /// where no disappearance comes.
+    /// Once, as the page goes.
     public func stop() {
       guard !stopped else { return }
       stopped = true
@@ -241,6 +237,12 @@
       for scrollView in underScrollers { scrollView.scrollsToTop = true }
       underScrollers = []
       if let model { Task { await model.stop() } }
+    }
+
+    /// Closes what the page opened over the window (its pickers, alerts and
+    /// sheets): what they were for belongs to the page.
+    public func closeOpened() {
+      opened.close(from: self)
     }
 
     public override var canBecomeFirstResponder: Bool { true }
@@ -296,7 +298,9 @@
       let text = Self.color(facts.pageTextColor)
       view.tintColor = text
       page.show(facts, content: content, page: Self.color(facts.pageColor), text: text)
+      // The root answers the status bar with this page's.
       setNeedsStatusBarAppearanceUpdate()
+      parent?.setNeedsStatusBarAppearanceUpdate()
     }
 
     // MARK: Leaving
@@ -355,6 +359,8 @@
         blue: CGFloat(argb & 0xFF) / 255, alpha: CGFloat((argb >> 24) & 0xFF) / 255)
     }
   }
+
+  extension NativeChatPageController: OpensPresentations {}
 
   extension NativeChatPageController: UIGestureRecognizerDelegate {
     public func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
@@ -499,6 +505,13 @@
 
     static func strings(_ facts: ChatPageFacts) -> ConduitStrings {
       ConduitStrings(languageTag: facts.languageTag)
+    }
+
+    override func present(
+      _ presented: UIViewController, animated: Bool, completion: (() -> Void)? = nil
+    ) {
+      recordOpened(presented)
+      super.present(presented, animated: animated, completion: completion)
     }
 
     override func viewDidLoad() {
@@ -792,7 +805,7 @@
             }
           }
         })
-      topmost.present(alert, animated: true)
+      presentOnTop(alert)
     }
 
     func presentToolSettings(_ targets: [ToolSettingsTarget]) {
@@ -875,18 +888,13 @@
       if let mcpContent { dress(mcpContent) }
     }
 
-    func dismissOwnSheets() {
-      for sheet in [toolSettings, mcpContent] as [UIViewController?] {
-        guard let sheet, sheet.presentingViewController != nil else { continue }
-        sheet.presentingViewController?.dismiss(animated: false)
-      }
-    }
-
-    /// What is presented over the page now, or the page.
-    private var topmost: UIViewController {
+    /// Presents `alert` over what is presented over the window now, or over
+    /// the page.
+    private func presentOnTop(_ alert: UIViewController) {
       var top: UIViewController = self
       while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
-      return top
+      recordOpened(alert)
+      top.present(alert, animated: true)
     }
 
     /// Says `message` in an alert with OK, once it can be seen.
@@ -932,7 +940,7 @@
             self?.sayWaiting()
           })
       }
-      topmost.present(alert, animated: true)
+      presentOnTop(alert)
     }
     private var waitingToSay = false
 

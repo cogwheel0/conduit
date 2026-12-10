@@ -260,6 +260,9 @@ impl RenderOnce for SettingsWindow {
         )
         .tab_stop(true);
         let list_focused = list_focus.is_focused(window);
+        // The ring marks keyboard focus: a click focuses the list (for the
+        // arrows after it) but leaves no ring until a key is pressed.
+        let key_focused = list_focused && window.last_input_was_keyboard();
         let selected_index = self.tabs.iter().position(|tab| tab.id == self.selected);
         let pressed = crate::views::focus::pressed_fill(r.hover, &t);
         let key_select = self.on_key_select.clone().or(self.on_select.clone());
@@ -374,7 +377,7 @@ impl RenderOnce for SettingsWindow {
                         d.debug_selector(|| "settings-selection".into())
                             .bg(r.selected_material)
                     })
-                    .when(on && list_focused, |d| {
+                    .when(on && key_focused, |d| {
                         d.relative()
                             .child(crate::views::focus::key_selection_ring(7., &t))
                     })

@@ -307,3 +307,20 @@ fn a_disabled_glass_button_keeps_its_tooltip(cx: &mut TestAppContext) {
         "a disabled button lost its tooltip"
     );
 }
+
+/// A status row (Connection Health) is named with its state, which it
+/// draws as text beside it: VoiceOver says "Connection Health, Connected".
+#[test]
+fn a_status_rows_name_carries_its_state() {
+    use super::{Status, Trailing, card_row_spoken};
+    let label = gpui_kit::SharedString::from("Connection Health");
+    let spoken = card_row_spoken(
+        &label,
+        &Trailing::Status(Status::Connected, "Connected".into()),
+    );
+    assert_eq!(spoken.as_ref(), "Connection Health, Connected");
+    assert_eq!(
+        card_row_spoken(&label, &Trailing::Chevron).as_ref(),
+        "Connection Health"
+    );
+}

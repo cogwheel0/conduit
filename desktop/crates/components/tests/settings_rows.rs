@@ -152,19 +152,39 @@ struct Nav;
 impl Render for Nav {
     fn render(
         &mut self,
-        _: &mut gpui_kit::Window,
+        window: &mut gpui_kit::Window,
         cx: &mut gpui_kit::Context<Self>,
     ) -> impl IntoElement {
-        div()
-            .size_full()
-            .child(conduit_components::views::kit::nav_row(
+        div().size_full().child(
+            conduit_components::views::kit::nav_row(
                 "data-controls",
                 IconName::DatabaseBackup,
                 "Data Controls".into(),
                 None,
+                window,
                 cx,
-            ))
+            )
+            .on_click(|_, _, _| {}),
+        )
     }
+}
+
+/// A row that opens a page is a keyboard stop: Tab reaches it, and it
+/// wears the focus ring there.
+#[gpui_kit::test]
+fn a_row_that_opens_a_page_is_a_keyboard_stop(cx: &mut TestAppContext) {
+    setup(cx, Density::Standard);
+    let (_, vcx) = cx.add_window_view(|_, _| Nav);
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.focus_next(cx));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.run_until_parked();
+    assert!(
+        vcx.update(|window, cx| window.focused(cx)).is_some(),
+        "Tab passed it by"
+    );
+    assert!(vcx.debug_bounds("focus-ring").is_some(), "no focus ring");
 }
 
 #[gpui_kit::test]

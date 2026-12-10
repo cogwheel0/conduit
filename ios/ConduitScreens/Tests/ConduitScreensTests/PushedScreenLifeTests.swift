@@ -97,6 +97,11 @@ final class PushedScreenLifeTests: XCTestCase {
       ("nothing asked, the swipe is cancelled, then Back",
         [appeared, screenShown, swipe, swipeCancelled, back],
         [.push, .nothing, .nothing, .nothing, .remove(.closed)]),
+      // Gone with its window under the finger: a late cancellation brings
+      // nothing back.
+      ("a close, the scene ends, the swipe is cancelled",
+        [appeared, screenShown, swipe, close, ended, swipeCancelled, back],
+        [.push, .nothing, .nothing, .nothing, .remove(.closed), .nothing, .nothing]),
     ]
     for (name, events, actions) in cases {
       XCTAssertEqual(run(events), actions, name)
