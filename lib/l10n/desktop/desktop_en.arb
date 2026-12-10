@@ -1301,13 +1301,13 @@
   "@desktopLibreChatFilesUnavailable": {
     "description": "Notice when files are added on the desktop (with +, a drop, a paste or Open With) for a LibreChat account's model: this version cannot send their files to LibreChat yet, and never uploads them to Open WebUI instead. 'LibreChat' is a product name; keep it."
   },
-  "desktopAttachmentNotForThisModel": "Can't attach to this model yet",
+  "desktopAttachmentNotForThisModel": "Not for this model",
   "@desktopAttachmentNotForThisModel": {
-    "description": "Short line under an attachment in the desktop composer, in place of its size, when it is left out because the next message goes to a Direct, Apple or LibreChat model whose files this version cannot send yet. Keep it short (about 30 characters)."
+    "description": "Short line under an attachment in the desktop composer, in place of its size, when it is left out because the next message goes to a Direct, Apple or LibreChat model whose files this version cannot send yet. Keep it short: the chip shows about 18 characters."
   },
-  "desktopAttachmentOpenWebUiOnly": "Only for Open WebUI models",
+  "desktopAttachmentOpenWebUiOnly": "Open WebUI only",
   "@desktopAttachmentOpenWebUiOnly": {
-    "description": "Short line under an attachment in the desktop composer, in place of its size, when the file was uploaded to Open WebUI but the next message now goes to another kind of model: it is left out and goes only with a message to an Open WebUI model. 'Open WebUI' is a product name; keep it. Keep it short (about 30 characters)."
+    "description": "Short line under an attachment in the desktop composer, in place of its size, when the file was uploaded to Open WebUI but the next message now goes to another kind of model: it is left out and goes only with a message to an Open WebUI model. 'Open WebUI' is a product name; keep it. Keep it short: the chip shows about 18 characters."
   },
   "desktopSendBlockedByFailedAttachment": "Remove the files that couldn't be attached, or try them again.",
   "@desktopSendBlockedByFailedAttachment": {

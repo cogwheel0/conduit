@@ -4,8 +4,9 @@
 //!
 //! * On a chat with the Direct model, a text file and a PNG added by path
 //!   (as the plus panel and a drop add them) and a pasted PNG are refused
-//!   with the notice; nothing is left in the composer, and the server's
-//!   file list (`files.list`, read from the server) does not grow.
+//!   with the notice (or held, then refused once New Chat's pick settles);
+//!   none is taken for the model, and the server's file list
+//!   (`files.list`, read from the server) does not grow.
 //! * On a chat with an Open WebUI model, a file goes up (the list grows by
 //!   that one). With the Direct model named for the message (`@`) it is
 //!   left out, Send waits, and a Send then reaches neither the server nor
@@ -113,13 +114,19 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     });
     settle(cx, 1500).await;
     let notice = cx.update(|cx| cx.l10n().desktop_direct_files_unavailable());
-    let (empty, takes) = cx.update(|cx| {
+    // Refused at once, or (added while New Chat's pick still settled) held
+    // and refused once it did: either way nothing is taken for the model.
+    let (refused, takes) = cx.update(|cx| {
         composer(cx).map_or((false, true), |c| {
             let c = c.read(cx);
-            (c.attachments.is_empty(), c.takes_files())
+            let refused = c
+                .attachments
+                .iter()
+                .all(|a| a.refusal() == Some(Refusal::NotYetForModel));
+            (refused, c.takes_files())
         })
     });
-    pass &= ok("nothing is left in the composer", empty);
+    pass &= ok("no file is taken for the Direct model", refused);
     pass &= ok("the + menu offers no files", !takes);
     pass &= ok("the refusal says why", cx.update(toasts).contains(&notice));
     shoot_main(dir, "s1-direct-refused", cx).await;
@@ -132,6 +139,15 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         ),
         after == before,
     );
+    // Removed, so the next chat starts with none.
+    in_pane(cx, |p, _, cx| {
+        p.composer_store.update(cx, |c, cx| {
+            let ids: Vec<u64> = c.attachments.iter().map(|a| a.local_id).collect();
+            for id in ids {
+                c.remove_attachment(id, cx);
+            }
+        })
+    });
 
     // A chat with an Open WebUI model: the file goes up there, and never
     // rides along to the Direct model named for the message.
@@ -178,9 +194,17 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         "the Open WebUI file is left out for the Direct model",
         left_out,
     );
+    // The text typed: Send shows, dimmed, while the file is left out.
+    const ASK: &str = "What does the heron note say?";
+    in_pane(cx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| c.set_text(ASK, window, cx))
+    });
+    settle(cx, 400).await;
+    let blocked = blocked
+        && cx.update(|cx| pane(cx).is_some_and(|p| !p.read(cx).composer.read(cx).can_send(cx)));
     shoot_main(dir, "s1-left-out-send-waits", cx).await;
-    // Send with the text typed: refused while the file is shown left out.
-    send("What does the heron note say?", cx).await;
+    // Send anyway (Enter): refused while the file is shown left out.
+    send(ASK, cx).await;
     settle(cx, 2000).await;
     pass &= ok("Send waits while the file is left out", blocked);
     pass &= ok(
