@@ -429,7 +429,7 @@ Future<void> main(List<String> args) async {
 }
 
 /// The dump a Flutter debug run gives through its `ext.conduit.screenDump`
-/// service extension (lib/core/debug/screen_dump.dart), over the VM
+/// service extension (lib/platform/screen_dump.dart), over the VM
 /// service's HTTP interface.
 Future<Map> flutterDump(String serviceUrl) async {
   var base = Uri.parse(serviceUrl.trim());
