@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-eaf1b97c0956"
+public let protocolVersion = "wire-a9b4d8ab80a0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -16993,6 +16993,15 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// null while the gateway has not said (not reached yet, or a model
   /// whose options do not wait for it): ask again.
   public var hermesFiles: Bool?
+  /// Where files attached now go for the next message, as the core decides
+  /// it for this chat and model (`attachmentRouteForChat`): the composer
+  /// sends a file where this says, or holds it, or refuses it with the
+  /// reason given, and keeps no rule of its own. Null while not known.
+  public var attachmentRoute: AttachmentRouteDto?
+  /// What one message to the model may carry, with
+  /// [AttachmentRouteDto.destination] `device` (a Direct or Apple model):
+  /// the core's `directAttachmentLimits`.
+  public var directLimits: DirectAttachmentLimitsDto?
   /// Image extensions (with the dot, lower case) the composer turns into a
   /// JPEG before uploading, as mobile does: HEIC, RAW and BMP (the core's
   /// `alwaysConvertImageFormats`).
@@ -17045,6 +17054,8 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     redirect: Bool = false,
     hermesPaths: Bool = false,
     hermesFiles: Bool? = nil,
+    attachmentRoute: AttachmentRouteDto? = nil,
+    directLimits: DirectAttachmentLimitsDto? = nil,
     imageConversions: [String] = [],
     compareModels: Bool = false,
     quickPills: [QuickPillOption] = [],
@@ -17070,6 +17081,8 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.redirect = redirect
     self.hermesPaths = hermesPaths
     self.hermesFiles = hermesFiles
+    self.attachmentRoute = attachmentRoute
+    self.directLimits = directLimits
     self.imageConversions = imageConversions
     self.compareModels = compareModels
     self.quickPills = quickPills
@@ -17097,6 +17110,8 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case redirect
     case hermesPaths
     case hermesFiles
+    case attachmentRoute
+    case directLimits
     case imageConversions
     case compareModels
     case quickPills
@@ -17125,6 +17140,8 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.redirect = try container.decodeIfPresent(Bool.self, forKey: .redirect) ?? false
     self.hermesPaths = try container.decodeIfPresent(Bool.self, forKey: .hermesPaths) ?? false
     self.hermesFiles = try container.decodeIfPresent(Bool.self, forKey: .hermesFiles)
+    self.attachmentRoute = try container.decodeIfPresent(AttachmentRouteDto.self, forKey: .attachmentRoute)
+    self.directLimits = try container.decodeIfPresent(DirectAttachmentLimitsDto.self, forKey: .directLimits)
     self.imageConversions = try container.decodeIfPresent([String].self, forKey: .imageConversions) ?? []
     self.compareModels = try container.decodeIfPresent(Bool.self, forKey: .compareModels) ?? false
     self.quickPills = try container.decodeIfPresent([QuickPillOption].self, forKey: .quickPills) ?? []
@@ -17153,6 +17170,8 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.redirect, forKey: .redirect)
     try container.encode(self.hermesPaths, forKey: .hermesPaths)
     try container.encodeIfPresent(self.hermesFiles, forKey: .hermesFiles)
+    try container.encodeIfPresent(self.attachmentRoute, forKey: .attachmentRoute)
+    try container.encodeIfPresent(self.directLimits, forKey: .directLimits)
     try container.encode(self.imageConversions, forKey: .imageConversions)
     try container.encode(self.compareModels, forKey: .compareModels)
     try container.encode(self.quickPills, forKey: .quickPills)
@@ -17334,6 +17353,119 @@ public struct KnowledgeList: Codable, Equatable, Sendable {
 /// every kind but MCP content; a Direct model takes files, images and, with
 /// an enabled MCP server, MCP content; Hermes takes files, and images when
 /// the server reads them; LibreChat files and images.
+/// Where a message's files go (the core's `AttachmentRoute`).
+///
+/// [destination]: `openWebUi` (uploaded to the signed-in server, `/upload`),
+/// `hermes` (held for the Hermes gateway, `/hermes-files`), `device` (held on
+/// this computer and carried by the model's own request, `/direct-files`),
+/// `libreChat` (the LibreChat account's server), `pending` (keep the bytes,
+/// send nowhere yet) or `refused`. [refusal] (`hermesNotItsOwnChat`,
+/// `hermesTakesNoFiles`) or [sendRefusal] (the core's `ChatSendRefusal`,
+/// when the message itself would be refused) says why.
+public struct AttachmentRouteDto: Codable, Equatable, Sendable {
+  public var destination: String
+  public var refusal: String?
+  public var sendRefusal: String?
+
+  public init(
+    destination: String,
+    refusal: String? = nil,
+    sendRefusal: String? = nil
+  ) {
+    self.destination = destination
+    self.refusal = refusal
+    self.sendRefusal = sendRefusal
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case destination
+    case refusal
+    case sendRefusal
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.destination = try container.decode(String.self, forKey: .destination)
+    self.refusal = try container.decodeIfPresent(String.self, forKey: .refusal)
+    self.sendRefusal = try container.decodeIfPresent(String.self, forKey: .sendRefusal)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.destination, forKey: .destination)
+    try container.encodeIfPresent(self.refusal, forKey: .refusal)
+    try container.encodeIfPresent(self.sendRefusal, forKey: .sendRefusal)
+  }
+}
+
+/// What one message to a Direct (or Apple) model may carry (the core's
+/// `DirectAttachmentLimits`). [documentExtensions] are without the dot.
+public struct DirectAttachmentLimitsDto: Codable, Equatable, Sendable {
+  public var images: Bool
+  public var pdf: Bool
+  public var maxImages: Int
+  public var maxDocuments: Int
+  public var maxDocumentBytes: Int
+  public var maxPdfBytesTotal: Int
+  public var maxImageBytesTotal: Int
+  public var documentExtensions: [String]
+
+  public init(
+    images: Bool,
+    pdf: Bool,
+    maxImages: Int,
+    maxDocuments: Int,
+    maxDocumentBytes: Int,
+    maxPdfBytesTotal: Int,
+    maxImageBytesTotal: Int,
+    documentExtensions: [String] = []
+  ) {
+    self.images = images
+    self.pdf = pdf
+    self.maxImages = maxImages
+    self.maxDocuments = maxDocuments
+    self.maxDocumentBytes = maxDocumentBytes
+    self.maxPdfBytesTotal = maxPdfBytesTotal
+    self.maxImageBytesTotal = maxImageBytesTotal
+    self.documentExtensions = documentExtensions
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case images
+    case pdf
+    case maxImages
+    case maxDocuments
+    case maxDocumentBytes
+    case maxPdfBytesTotal
+    case maxImageBytesTotal
+    case documentExtensions
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.images = try container.decode(Bool.self, forKey: .images)
+    self.pdf = try container.decode(Bool.self, forKey: .pdf)
+    self.maxImages = try container.decode(Int.self, forKey: .maxImages)
+    self.maxDocuments = try container.decode(Int.self, forKey: .maxDocuments)
+    self.maxDocumentBytes = try container.decode(Int.self, forKey: .maxDocumentBytes)
+    self.maxPdfBytesTotal = try container.decode(Int.self, forKey: .maxPdfBytesTotal)
+    self.maxImageBytesTotal = try container.decode(Int.self, forKey: .maxImageBytesTotal)
+    self.documentExtensions = try container.decodeIfPresent([String].self, forKey: .documentExtensions) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.images, forKey: .images)
+    try container.encode(self.pdf, forKey: .pdf)
+    try container.encode(self.maxImages, forKey: .maxImages)
+    try container.encode(self.maxDocuments, forKey: .maxDocuments)
+    try container.encode(self.maxDocumentBytes, forKey: .maxDocumentBytes)
+    try container.encode(self.maxPdfBytesTotal, forKey: .maxPdfBytesTotal)
+    try container.encode(self.maxImageBytesTotal, forKey: .maxImageBytesTotal)
+    try container.encode(self.documentExtensions, forKey: .documentExtensions)
+  }
+}
+
 public struct AttachmentAvailability: Codable, Equatable, Sendable {
   public var files: Bool
   /// Files already on the Open WebUI server (`files.list`).
@@ -19915,6 +20047,34 @@ public struct UploadedFile: Codable, Equatable, Sendable {
     try container.encode(self.name, forKey: .name)
     try container.encode(self.size, forKey: .size)
     try container.encodeIfPresent(self.contentType, forKey: .contentType)
+  }
+}
+
+/// Params for `files.releaseHeld`: files held on this computer for a message
+/// not sent (`/direct-files`, `/hermes-files`), let go at once: removed from
+/// the composer, the draft cleared, or the message now going elsewhere.
+/// Ids not held are ignored.
+public struct HeldFileIds: Codable, Equatable, Sendable {
+  public var ids: [String]
+
+  public init(
+    ids: [String] = []
+  ) {
+    self.ids = ids
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case ids
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.ids = try container.decodeIfPresent([String].self, forKey: .ids) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.ids, forKey: .ids)
   }
 }
 
@@ -49031,6 +49191,16 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ServerFileList
   }
 
+  /// Lets go of files held on this computer for a message not sent
+  /// ([ConduitHttpRoutes.directFiles], [ConduitHttpRoutes.hermesFiles]).
+  ///
+  /// `files.releaseHeld`: HeldFileIds -> OkResult.
+  public enum FilesReleaseHeld: ConduitMethod {
+    public static let name = "files.releaseHeld"
+    public typealias Params = ConduitProtocol.HeldFileIds
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
   /// The account's saved prompts, for the composer's `/` menu.
   ///
   /// `prompts.list`: no params -> PromptList.
@@ -52164,6 +52334,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "context.search", params: "ComposerSearch", result: "ContextSuggestions"),
   MethodSpec(name: "context.fetchUrl", params: "FetchUrl", result: "FetchedUrl"),
   MethodSpec(name: "files.list", params: "ComposerSearch", result: "ServerFileList"),
+  MethodSpec(name: "files.releaseHeld", params: "HeldFileIds", result: "OkResult"),
   MethodSpec(name: "prompts.list", params: nil, result: "PromptList"),
   MethodSpec(name: "prompts.render", params: "RenderPrompt", result: "RenderedPrompt"),
   MethodSpec(name: "direct.list", params: nil, result: "DirectConnectionList"),
@@ -53308,6 +53479,7 @@ public enum Conformance {
     "ArchivedVisibility",
     "ArtifactDto",
     "AttachmentAvailability",
+    "AttachmentRouteDto",
     "AuthSnapshot",
     "AuthUser",
     "AutomationDetail",
@@ -53477,6 +53649,7 @@ public enum Conformance {
     "DictationStatus",
     "DictationTarget",
     "DiffLineDto",
+    "DirectAttachmentLimitsDto",
     "DirectConnectionEdit",
     "DirectConnectionList",
     "DirectConnectionSummary",
@@ -53525,6 +53698,7 @@ public enum Conformance {
     "HandoffSettled",
     "HandshakeRequest",
     "HandshakeResponse",
+    "HeldFileIds",
     "HermesAccessHeaderEdit",
     "HermesApprovalModeDto",
     "HermesApprovalModeSet",
@@ -54130,6 +54304,7 @@ public enum Conformance {
     case "ArchivedVisibility": return try json.roundTrip(ArchivedVisibility.self)
     case "ArtifactDto": return try json.roundTrip(ArtifactDto.self)
     case "AttachmentAvailability": return try json.roundTrip(AttachmentAvailability.self)
+    case "AttachmentRouteDto": return try json.roundTrip(AttachmentRouteDto.self)
     case "AuthSnapshot": return try json.roundTrip(AuthSnapshot.self)
     case "AuthUser": return try json.roundTrip(AuthUser.self)
     case "AutomationDetail": return try json.roundTrip(AutomationDetail.self)
@@ -54299,6 +54474,7 @@ public enum Conformance {
     case "DictationStatus": return try json.roundTrip(DictationStatus.self)
     case "DictationTarget": return try json.roundTrip(DictationTarget.self)
     case "DiffLineDto": return try json.roundTrip(DiffLineDto.self)
+    case "DirectAttachmentLimitsDto": return try json.roundTrip(DirectAttachmentLimitsDto.self)
     case "DirectConnectionEdit": return try json.roundTrip(DirectConnectionEdit.self)
     case "DirectConnectionList": return try json.roundTrip(DirectConnectionList.self)
     case "DirectConnectionSummary": return try json.roundTrip(DirectConnectionSummary.self)
@@ -54347,6 +54523,7 @@ public enum Conformance {
     case "HandoffSettled": return try json.roundTrip(HandoffSettled.self)
     case "HandshakeRequest": return try json.roundTrip(HandshakeRequest.self)
     case "HandshakeResponse": return try json.roundTrip(HandshakeResponse.self)
+    case "HeldFileIds": return try json.roundTrip(HeldFileIds.self)
     case "HermesAccessHeaderEdit": return try json.roundTrip(HermesAccessHeaderEdit.self)
     case "HermesApprovalModeDto": return try json.roundTrip(HermesApprovalModeDto.self)
     case "HermesApprovalModeSet": return try json.roundTrip(HermesApprovalModeSet.self)
