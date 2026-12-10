@@ -604,20 +604,7 @@ pub fn sync_state(store: &ChatListStore, l: &L10n) -> SyncState {
 
 /// The bottom bar's caption with Hermes alone: the connection in use, and
 /// whether it answers as its status last said.
-pub fn hermes_caption(
-    connection: &str,
-    status: Option<&crate::stores::hermes_admin::Loaded<conduit_protocol::HermesStatus>>,
-    list_failed: bool,
-    l: &L10n,
-) -> SyncState {
-    use crate::stores::hermes_admin::Loaded;
-    let reachable = match status {
-        // Its conversations could not be read since the status said so.
-        _ if list_failed => Some(false),
-        Some(Loaded::Ready(s)) => Some(s.reachable),
-        Some(Loaded::Failed(_)) => Some(false),
-        Some(Loaded::Loading) | None => None,
-    };
+pub fn hermes_caption(connection: &str, reachable: Option<bool>, l: &L10n) -> SyncState {
     let detail = match reachable {
         Some(true) => l.desktop_hermes_caption_connected(connection),
         Some(false) => l.desktop_hermes_caption_unreachable(connection),
@@ -832,6 +819,9 @@ pub struct SidebarView {
     /// The history just shown kept no keyboard row: one is chosen once its
     /// rows are built, while the list has the keyboard.
     place_cursor: bool,
+    /// Whether the Hermes connection answers, as its latest finished read
+    /// said (status or conversations), and the reads seen so far.
+    hermes_reach: (Option<bool>, u64, u64),
     /// The list had focus when it was last drawn (its selection is drawn
     /// darker, and is the cursor's row).
     list_focused: bool,
@@ -891,6 +881,7 @@ impl SidebarView {
             cx.observe(&stores.navigation, |_, _, cx| cx.notify()),
             cx.observe(&stores.areas, |this, _, cx| {
                 this.resume_note_reveal(cx);
+                this.follow_hermes_reads(cx);
                 cx.notify()
             }),
             cx.observe(&stores.hermes_rooms, |_, _, cx| cx.notify()),
@@ -898,6 +889,7 @@ impl SidebarView {
             cx.observe(&stores.ui_requests, |_, _, cx| cx.notify()),
             cx.observe(&stores.hermes_admin, |this, _, cx| {
                 this.ask_hermes_status(cx);
+                this.follow_hermes_reads(cx);
                 cx.notify()
             }),
             cx.observe(&stores.sections, |_, _, cx| cx.notify()),
@@ -1062,6 +1054,7 @@ impl SidebarView {
             history_places: vec![],
             pending_offset: None,
             place_cursor: false,
+            hermes_reach: (None, 0, 0),
             list_focused: false,
             selected_row: None,
             drop_target: None,
@@ -1951,6 +1944,32 @@ impl SidebarView {
             self.stores
                 .hermes_admin
                 .update(cx, |a, cx| a.refresh_status(cx));
+        }
+    }
+
+    /// Whether the Hermes connection answers, as the footer says it.
+    pub fn hermes_reach(&self, _cx: &App) -> Option<bool> {
+        self.hermes_reach.0
+    }
+
+    /// Takes what the latest finished read says: a status answer, or the
+    /// conversations read (or not). A read under way says nothing.
+    fn follow_hermes_reads(&mut self, cx: &App) {
+        use crate::stores::hermes_admin::Loaded;
+        let admin = self.stores.hermes_admin.read(cx);
+        let (status_seen, list_seen) = (self.hermes_reach.1, self.hermes_reach.2);
+        if admin.status_answers != status_seen {
+            self.hermes_reach.1 = admin.status_answers;
+            self.hermes_reach.0 = match &admin.status {
+                Some(Loaded::Ready(s)) => Some(s.reachable),
+                Some(Loaded::Failed(_)) => Some(false),
+                _ => self.hermes_reach.0,
+            };
+        }
+        let (answers, ok) = self.stores.areas.read(cx).hermes_answers;
+        if answers != list_seen {
+            self.hermes_reach.2 = answers;
+            self.hermes_reach.0 = Some(ok);
         }
     }
 
@@ -6592,15 +6611,11 @@ impl Render for SidebarView {
         let t = cx.conduit().clone();
         let l = cx.l10n().clone();
         let account = footer_account(&self.stores, cx);
+        self.follow_hermes_reads(cx);
         let sync = if crate::views::account_menu::setup(&self.stores, cx)
             == crate::views::account_menu::MenuSetup::Hermes
         {
-            hermes_caption(
-                &account.name,
-                self.stores.hermes_admin.read(cx).status.as_ref(),
-                self.stores.areas.read(cx).failed.contains(&Area::Hermes),
-                &l,
-            )
+            hermes_caption(&account.name, self.hermes_reach(cx), &l)
         } else {
             sync_state(self.stores.chat_list.read(cx), &l)
         };
@@ -6773,56 +6788,20 @@ mod selection_tests {
     /// whether it answers: connected, can't connect, or not known yet.
     #[test]
     fn hermes_alone_names_its_connection_and_whether_it_answers() {
-        use crate::stores::hermes_admin::Loaded;
         let l = L10n::new("en");
-        let status = |reachable: bool| conduit_protocol::HermesStatus {
-            configured: true,
-            reachable,
-            ..Default::default()
-        };
-        let cases = [
-            (
-                Some(Loaded::Ready(status(true))),
-                "Harbour Hermes · connected",
-                Some(true),
-            ),
-            (
-                Some(Loaded::Ready(status(false))),
-                "Harbour Hermes · can't connect",
-                Some(false),
-            ),
-            (
-                Some(Loaded::Failed("down".into())),
-                "Harbour Hermes · can't connect",
-                Some(false),
-            ),
-            (Some(Loaded::Loading), "Harbour Hermes", None),
-            (None, "Harbour Hermes", None),
-        ];
-        for (status, detail, reachable) in cases {
+        for (reach, detail) in [
+            (Some(true), "Harbour Hermes · connected"),
+            (Some(false), "Harbour Hermes · can't connect"),
+            (None, "Harbour Hermes"),
+        ] {
             assert_eq!(
-                hermes_caption("Harbour Hermes", status.as_ref(), false, &l),
+                hermes_caption("Harbour Hermes", reach, &l),
                 SyncState::Connection {
                     detail: detail.into(),
-                    reachable
+                    reachable: reach
                 },
-                "{status:?}"
             );
         }
-        // Its conversations could not be read since: it does not answer now,
-        // whatever the last status said.
-        assert_eq!(
-            hermes_caption(
-                "Harbour Hermes",
-                Some(&Loaded::Ready(status(true))),
-                true,
-                &l
-            ),
-            SyncState::Connection {
-                detail: "Harbour Hermes · can't connect".into(),
-                reachable: Some(false)
-            }
-        );
     }
 
     struct Footer {
@@ -9259,7 +9238,7 @@ mod selection_tests {
     fn hermes_alone_recovers_its_caption(cx: &mut TestAppContext) {
         use conduit_protocol::methods;
         let daemon = FakeDaemon::new();
-        let (stores, _view, vcx) = bench_on(daemon.clone(), cx);
+        let (stores, view, vcx) = bench_on(daemon.clone(), cx);
         stores
             .accounts
             .update(vcx, |a, cx| a.adopt(list(vec![]), cx));
@@ -9296,31 +9275,14 @@ mod selection_tests {
             a.refresh(Area::Hermes, cx);
         });
         vcx.run_until_parked();
-        let caption = |vcx: &mut VisualTestContext| {
-            vcx.update(|_, cx| {
-                hermes_caption(
-                    "Shed gateway",
-                    stores.hermes_admin.read(cx).status.as_ref(),
-                    stores.areas.read(cx).failed.contains(&Area::Hermes),
-                    &L10n::new("en"),
-                )
-            })
+        let reach = |vcx: &mut VisualTestContext| {
+            view.update(vcx, |_, cx| cx.notify());
+            vcx.run_until_parked();
+            view.read_with(vcx, |s, cx| s.hermes_reach(cx))
         };
-        assert!(
-            matches!(
-                caption(vcx),
-                SyncState::Connection {
-                    reachable: Some(false),
-                    ..
-                }
-            ),
-            "down"
-        );
-        // It is back: the conversations read again come in.
-        daemon.returns::<methods::HermesStatus>(
-            serde_json::from_value(serde_json::json!({"configured": true, "reachable": true}))
-                .unwrap(),
-        );
+        assert_eq!(reach(vcx), Some(false), "down");
+        // It is back: the conversations read again come in, so it answers,
+        // whatever the last status said.
         daemon.returns::<methods::HermesSessions>(
             serde_json::from_value(serde_json::json!({"sessions": []})).unwrap(),
         );
@@ -9328,17 +9290,32 @@ mod selection_tests {
             .areas
             .update(vcx, |a, cx| a.refresh(Area::Hermes, cx));
         vcx.run_until_parked();
-        assert!(
-            matches!(
-                caption(vcx),
-                SyncState::Connection {
-                    reachable: Some(true),
-                    ..
-                }
-            ),
-            "still says it can't connect: {:?}",
-            caption(vcx)
+        assert_eq!(reach(vcx), Some(true), "the conversations came back");
+        // Down again; a retry under way says nothing yet.
+        daemon.once::<methods::HermesSessions>(Err(down()));
+        stores
+            .areas
+            .update(vcx, |a, cx| a.refresh(Area::Hermes, cx));
+        vcx.run_until_parked();
+        assert_eq!(reach(vcx), Some(false), "down again");
+        let held = daemon.hold::<methods::HermesSessions>();
+        stores
+            .areas
+            .update(vcx, |a, cx| a.refresh(Area::Hermes, cx));
+        vcx.run_until_parked();
+        assert_eq!(reach(vcx), Some(false), "a retry under way is no recovery");
+        // A later status read that reaches it: the latest answer wins.
+        daemon.returns::<methods::HermesStatus>(
+            serde_json::from_value(serde_json::json!({"configured": true, "reachable": true}))
+                .unwrap(),
         );
+        stores
+            .hermes_admin
+            .update(vcx, |a, cx| a.refresh_status(cx));
+        vcx.run_until_parked();
+        assert_eq!(reach(vcx), Some(true), "the newer status");
+        held.release();
+        vcx.run_until_parked();
     }
 
     /// With Hermes alone the footer's row is the connection switcher: it
