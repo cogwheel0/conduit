@@ -215,6 +215,23 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(NotSent(CancellationError()), .failed)
   }
 
+  func testATrayRefusalSaysWhatChanged() {
+    func reason(_ code: ErrorCode, _ args: [String: String] = [:]) -> NotSent {
+      NotSent(RpcError(code: code, args: args))
+    }
+    XCTAssertEqual(reason(.conflict, ["reason": "trayChanged"]), .trayChanged)
+    XCTAssertEqual(reason(.conflict, ["reason": "trayNotReady"]), .trayNotReady)
+    XCTAssertEqual(
+      reason(.conflict, ["reason": "hermesFiles", "refusal": "notItsOwnChat"]), .hermesFiles(notAHermesModel: false))
+    XCTAssertEqual(
+      reason(.conflict, ["reason": "hermesFiles", "refusal": "notAHermesModel"]), .hermesFiles(notAHermesModel: true))
+    XCTAssertEqual(reason(.unsupported, ["reason": "contextNotOffered"]), .contextNotOffered, "not a missing model")
+    for refused in [NotSent.trayChanged, .trayNotReady, .hermesFiles(notAHermesModel: false), .contextNotOffered] {
+      XCTAssertTrue(SendRecovery.putsTextBack(refused, sameConversation: true), "the text and the tray stay")
+      XCTAssertFalse(SendRecovery.stepsAside(refused, sameConversation: true), "the page shows the tray")
+    }
+  }
+
   func testTheFieldNeverAsksLessThanThePillAndScrollsPastFiveLines() {
     // The body text at the default size: a 20.3 pt line and 8 + 8 insets.
     let one = ComposerLayout.fieldHeight(fits: 37, lineHeight: 20.3, insets: 16, maxLines: 5)
@@ -392,6 +409,135 @@ final class ChatComposerRulesTests: XCTestCase {
       "what is typed after Send would be lost when the draft comes back")
     XCTAssertTrue(ComposerRules.takesTyping(editing: nil, composerHolds: true))
     XCTAssertFalse(ComposerRules.takesTyping(editing: nil, composerHolds: false), "the draft is still being read")
+  }
+
+  func testTheFieldTakesNoTypingWhileDictationWritesTheDraft() {
+    XCTAssertFalse(
+      ComposerRules.takesTyping(editing: nil, composerHolds: true, dictation: .listening),
+      "dictation applies its words only while the draft is what it last wrote")
+    XCTAssertFalse(ComposerRules.takesTyping(editing: nil, composerHolds: true, dictation: .starting))
+    XCTAssertFalse(ComposerRules.takesTyping(editing: nil, composerHolds: true, dictation: .transcribing))
+    XCTAssertTrue(ComposerRules.takesTyping(editing: nil, composerHolds: true, dictation: .idle))
+  }
+
+  func testNothingSendsWhileDictationWritesTheDraft() {
+    XCTAssertTrue(ComposerRules.sends(dictation: .idle))
+    for state in [ChatPageFacts.Dictation.starting, .listening, .transcribing] {
+      XCTAssertFalse(ComposerRules.sends(dictation: state), "Done finishes it first: a follow-up waits too")
+    }
+  }
+
+  func testThePillWhileDictating() {
+    XCTAssertEqual(
+      DictationFace(.idle),
+      DictationFace(leading: .plus, trailing: .microphone, primary: .button, status: nil))
+    XCTAssertEqual(
+      DictationFace(.starting),
+      DictationFace(leading: .cancel(enabled: true), trailing: .done(enabled: false), primary: .meter, status: nil),
+      "nothing is recorded yet (a permission prompt may be up): the capsule says nothing and no clock runs")
+    XCTAssertEqual(
+      DictationFace(.listening),
+      DictationFace(leading: .cancel(enabled: true), trailing: .done(enabled: true), primary: .meter, status: .recording))
+    XCTAssertEqual(
+      DictationFace(.transcribing),
+      DictationFace(leading: .cancel(enabled: false), trailing: .working, primary: .meter, status: .transcribing),
+      "the words are on their way: nothing to cancel or finish")
+  }
+
+  func testSendFollowsTheStandardComposersRuleWithFiles() {
+    func file(_ status: ChatPageFacts.TrayItem.Status) -> ChatPageFacts.TrayItem {
+      ChatPageFacts.TrayItem(key: "file:/tmp/\(status)", name: "shore.png", status: status)
+    }
+    let page = ChatPageFacts.TrayItem(key: "context:c1", name: "Tides", context: true, status: .completed)
+    XCTAssertTrue(ComposerRules.sendable(text: "", tray: [file(.completed)]), "a file alone is a message")
+    XCTAssertFalse(ComposerRules.sendable(text: "", tray: [page]), "context alone is not")
+    XCTAssertTrue(ComposerRules.sendable(text: "Tides?", tray: [page]))
+    XCTAssertFalse(
+      ComposerRules.sendable(text: "Tides?", tray: [file(.completed), file(.uploading)]),
+      "Send waits for every file, as the standard page's")
+    XCTAssertFalse(ComposerRules.sendable(text: "Tides?", tray: [file(.failed)]), "a failed file is removed first")
+    XCTAssertFalse(ComposerRules.sendable(text: " ", tray: []))
+    XCTAssertEqual(ComposerRules.button(text: "", tray: [file(.completed)], answering: false), .send(enabled: true))
+    XCTAssertEqual(ComposerRules.button(text: "", tray: [file(.completed)], answering: true), .stop)
+    XCTAssertEqual(ComposerRules.tap(text: " ", tray: [file(.completed)], answering: false), .send(""))
+    XCTAssertEqual(ComposerRules.tap(text: "Tides?", tray: [file(.pending)], answering: false), .none)
+    // While an answer runs, typed words go to the standard page's queue,
+    // which takes a file still uploading.
+    XCTAssertEqual(
+      ComposerRules.button(text: "Tides?", tray: [file(.uploading)], answering: true), .send(enabled: true))
+    XCTAssertEqual(ComposerRules.tap(text: "Tides?", tray: [file(.uploading)], answering: true), .stepAside)
+    XCTAssertEqual(ComposerRules.tap(text: "", tray: [file(.uploading)], answering: true), .stop)
+  }
+
+  func testASendNamesEveryReadyFileAndAllContextNeverAFileOnItsWay() {
+    let tray = [
+      ChatPageFacts.TrayItem(key: "file:/tmp/a", name: "a.png", status: .completed),
+      ChatPageFacts.TrayItem(key: "file:/tmp/b", name: "b.png", status: .uploading, progress: 40),
+      ChatPageFacts.TrayItem(key: "file:/tmp/c", name: "c.txt", status: .failed, error: "Upload failed"),
+      ChatPageFacts.TrayItem(key: "context:w1", name: "Tides", context: true, status: .completed),
+    ]
+    XCTAssertEqual(ComposerRules.shownTray(tray), ["file:/tmp/a", "context:w1"])
+    XCTAssertEqual(ComposerRules.shownTray([]), [], "named, and empty: the tray is known to be empty")
+  }
+
+  func testAFollowUpTakesNothingFromTheTrayAndNamesNone() {
+    let tray = [
+      ChatPageFacts.TrayItem(key: "file:/tmp/a", name: "a.png", status: .completed),
+      ChatPageFacts.TrayItem(key: "file:/tmp/b", name: "b.png", status: .uploading, progress: 40),
+      ChatPageFacts.TrayItem(key: "context:w1", name: "Tides", context: true, status: .completed),
+    ]
+    let draft = ComposerRules.sendTakes(tray, draft: true)
+    XCTAssertEqual(draft.files.map(\.key), ["file:/tmp/a"], "the question is drawn with its ready files")
+    XCTAssertEqual(draft.shown, ["file:/tmp/a", "context:w1"])
+    let followUp = ComposerRules.sendTakes(tray, draft: false)
+    XCTAssertEqual(followUp.files.map(\.key), [], "a suggestion is not the draft: its files stay")
+    XCTAssertNil(followUp.shown, "and it names no tray, so a held one is refused, not taken")
+    XCTAssertNil(ComposerRules.sendTakes([], draft: false).shown)
+    XCTAssertEqual(ComposerRules.sendTakes([], draft: true).shown, [])
+  }
+
+  func testAFileChipGrowsWithTheTextSizeAndAPhotoChipKeepsItsSide() {
+    // The caption at the default size (caption 2) and at the largest
+    // accessibility size, scaled by the system.
+    let regular = 11.0
+    let largest = 40.0
+    XCTAssertEqual(ChipSize.caption(regular), 11)
+    XCTAssertEqual(ChipSize.caption(largest), ChipSize.captionCap, "capped, as the code box's header is")
+    XCTAssertEqual(ChipSize.size(image: false, caption: regular), .init(width: 72, height: 72))
+    XCTAssertEqual(ChipSize.size(image: true, caption: regular), .init(width: 72, height: 72))
+    let file = ChipSize.size(image: false, caption: ChipSize.caption(largest))
+    XCTAssertGreaterThan(file.height, 72, "taller: two lines of the name under the symbol")
+    XCTAssertGreaterThan(file.width, 72, "wider, so a name keeps more than a few letters a line")
+    XCTAssertEqual(
+      ChipSize.size(image: true, caption: ChipSize.caption(largest)), .init(width: 72, height: 72),
+      "the picture says what it is; VoiceOver has the name")
+    XCTAssertEqual(
+      ChipSize.rowHeight(images: [true, false], caption: ChipSize.caption(largest)), file.height,
+      "one row, as tall as its tallest chip")
+    XCTAssertEqual(ChipSize.rowHeight(images: [], caption: regular), 72)
+  }
+
+  func testAChipsRemoveTargetIsWholeInsideTheStrip() {
+    // Remove's 44-point target, centred `removeInset` inside the chip's
+    // corner, reaches past the chip by the rest of its half.
+    let reach = ChipSize.removeTarget / 2 - ChipSize.removeInset
+    XCTAssertEqual(ChipSize.removeTarget, 44)
+    XCTAssertLessThanOrEqual(reach, ChipSize.rowTop, "not cut off above the row")
+    XCTAssertLessThanOrEqual(reach, ChipSize.rowTrailing, "not cut off after the last chip")
+    XCTAssertLessThanOrEqual(reach, ChipSize.spacing, "not under the next chip")
+  }
+
+  func testPlusShowsUntilTheAppSaysItOffersNothing() {
+    XCTAssertTrue(ComposerRules.plusShown(attachOffered: nil), "not told yet is not nothing offered")
+    XCTAssertFalse(ComposerRules.plusShown(attachOffered: false))
+    XCTAssertTrue(ComposerRules.plusShown(attachOffered: true))
+  }
+
+  func testTheRecordingTimeReadsAsMinutesAndSeconds() {
+    XCTAssertEqual(DictationFace.elapsed(0), "0:00")
+    XCTAssertEqual(DictationFace.elapsed(7.9), "0:07")
+    XCTAssertEqual(DictationFace.elapsed(65), "1:05")
+    XCTAssertEqual(DictationFace.elapsed(-3), "0:00")
   }
 
   func testAnEditsAnswerEndsOnlyItsOwnSession() {

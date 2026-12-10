@@ -946,6 +946,24 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(sent.map(\.chatId), ["chat-tide"])
     XCTAssertEqual(sent.map(\.openChat), [true])
     XCTAssertEqual(sent.map(\.text), ["A long survey, please"])
+    XCTAssertEqual(sent.map(\.shownTray), [nil], "names no tray unless asked")
+  }
+
+  func testSendNamesTheTrayThePageShowed() async throws {
+    let model = await started("chat-tide", [])
+    host.answer(
+      Methods.TurnsSend.self,
+      SendTurnAccepted(chatId: "chat-tide", userMessageId: "q9", assistantMessageId: "a9"))
+    try await model.send(
+      "", files: [ChatFileDto(name: "shore.png", image: true)],
+      shownTray: ["file:/tmp/conduit-native-picks/u-shore.png", "context:w1"])
+    try await model.send("Low tide?", shownTray: [])
+    let sent = host.params(Methods.TurnsSend.self)
+    XCTAssertEqual(
+      sent.map(\.shownTray),
+      [["file:/tmp/conduit-native-picks/u-shore.png", "context:w1"], []],
+      "the keys as shown, and an empty tray named as empty")
+    XCTAssertEqual(sent.map(\.text), ["", "Low tide?"])
   }
 
   // MARK: Sending from the page (T1b)
@@ -1018,6 +1036,42 @@ final class TranscriptModelTests: XCTestCase {
     _ = try? await model.send("Spring tides?")
     XCTAssertEqual(model.rows.map(\.id), ["sent/2"], "the next send replaces it")
     XCTAssertNil(model.rows[0].notSent)
+  }
+
+  func testAQuestionWithFilesShowsThemFromTheTapAndKeepsThemWhenRefused() async {
+    let model = await started("chat-tide", [])
+    let files = [ChatFileDto(name: "shore.png", image: true), ChatFileDto(name: "tides.pdf")]
+    host.fail(Methods.TurnsSend.self, .conflict)
+    do {
+      try await model.send("", files: files)
+      XCTFail("refused")
+    } catch {}
+    XCTAssertEqual(model.rows.map(\.id), ["sent/1"])
+    XCTAssertEqual(model.rows[0].files, files, "the files it took")
+    XCTAssertEqual(model.rows[0].parts, [], "no empty bubble for a message of files alone")
+    XCTAssertEqual(
+      TranscriptItems.items(model.rows).map(\.id), ["sent/1/files", "sent/1/notSent"],
+      "its files, and why it did not go")
+
+    host.answer(
+      Methods.TurnsSend.self,
+      SendTurnAccepted(chatId: "chat-tide", userMessageId: "q1", assistantMessageId: "a1"))
+    _ = try? await model.send("Low tide?", files: [files[0]])
+    XCTAssertEqual(model.rows[0].files, [files[0]])
+    XCTAssertEqual(model.rows[0].parts, [.plain("Low tide?")])
+  }
+
+  func testAStoredQuestionOfFilesAloneDrawsItsFilesAndNoBubble() async {
+    var files = Self.question("q1", "")
+    files.files = [ChatFileDto(name: "shore.png", image: true)]
+    var both = Self.question("q2", "Low tide?")
+    both.files = [ChatFileDto(name: "tides.pdf")]
+    let model = await started("chat-tide", [files, Self.answer("a1", "Noon."), both])
+    XCTAssertEqual(model.rows[0].parts, [], "no empty bubble under its files")
+    XCTAssertEqual(model.rows[0].files, files.files)
+    XCTAssertEqual(model.rows[2].parts, [.plain("Low tide?")])
+    XCTAssertEqual(
+      TranscriptItems.items(model.rows).filter { $0.row == "q1" }.map(\.id), ["q1/files"])
   }
 
   func testASendTheStandardPageTakesOrAnotherChatTookLeavesNoRow() async {
