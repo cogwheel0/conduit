@@ -5,7 +5,6 @@ import 'dart:developer' as developer;
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
-import 'package:clock/clock.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1648,101 +1647,100 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
     final indexById = {
       for (final (index, message) in messages.indexed) message.id: index,
     };
-    final now = clock.now();
-    final days = _timelineDays(messages, now);
     final barBottom =
         MediaQuery.viewPaddingOf(context).top +
         conduitAdaptiveToolbarHeightOf(context);
-    final list = ListView.builder(
-      controller: _scrollController,
-      reverse: true,
-      padding: EdgeInsets.only(
-        top: barBottom + Spacing.md,
-        bottom: Spacing.sm + _composerHeight,
-      ),
-      itemCount: messages.length + (_isLoadingMore ? 1 : 0),
-      findChildIndexCallback: (key) =>
-          key is ValueKey<String> ? indexById[key.value] : null,
-      itemBuilder: (context, index) {
-        if (_isLoadingMore && index == messages.length) {
-          return const Padding(
-            padding: EdgeInsets.all(Spacing.md),
-            child: Center(
-              child: SizedBox(
-                width: 24,
-                height: 24,
-                child: AdaptiveProgressIndicator(strokeWidth: 2),
-              ),
-            ),
-          );
-        }
-        final message = messages[index];
-        final avatarUrl = _resolveAvatarUrl(api, message);
-
-        // Determine the effective sender ID for
-        // grouping consecutive messages (the core's
-        // channelMessageSender).
-        String? senderOf(ChannelMessage m) => channelMessageSender(m);
-
-        // In a reversed list, index+1 is the
-        // message visually above. Show profile
-        // only on the first message of a group.
-        // A private app reply under the message above also starts a group.
-        final prevIndex = index + 1;
-        final showProfile =
-            prevIndex >= messages.length ||
-            senderOf(messages[prevIndex]) != senderOf(message) ||
-            repliesTo(messages[prevIndex]).isNotEmpty;
-
-        final bubble = _MessageBubble(
-          channelId: widget.channelId,
-          onAppReply: ref.read(appRepliesProvider.notifier).add,
-          message: message,
-          avatarUrl: avatarUrl,
-          showProfile: showProfile,
-          currentUserId: currentUserId,
-          isEditing: _editingMessageId == message.id,
-          editController: _editController,
-          onSubmitEdit: () => _submitEdit(message),
-          onCancelEdit: _cancelEditing,
-          contextMenuActions: _buildMessageActions(message),
-          onReactionTap: (emoji) => _toggleReaction(message, emoji),
-          onThreadTap: message.parentId == null
-              ? () => _openThread(message)
-              : null,
-        );
-        final replies = repliesTo(message);
-        return KeyedSubtree(
-          key: ValueKey<String>(message.id),
-          child: TimelineDayRow(
-            place: days[index],
-            now: now,
-            child: replies.isEmpty
-                ? bubble
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      bubble,
-                      for (final reply in replies)
-                        ChannelPrivateAppReply(
-                          key: ValueKey<String>(
-                            'channel-app-reply-${reply.key}',
-                          ),
-                          event: reply,
-                          onDismiss: () => ref
-                              .read(appRepliesProvider.notifier)
-                              .dismiss(reply.key),
-                        ),
-                    ],
-                  ),
-          ),
-        );
-      },
-    );
     return TimelineDayHeaders(
       stickTop: barBottom,
-      now: now,
-      child: list,
+      builder: (context, now) {
+        final days = _timelineDays(messages, now);
+        return ListView.builder(
+          controller: _scrollController,
+          reverse: true,
+          padding: EdgeInsets.only(
+            top: barBottom + Spacing.md,
+            bottom: Spacing.sm + _composerHeight,
+          ),
+          itemCount: messages.length + (_isLoadingMore ? 1 : 0),
+          findChildIndexCallback: (key) =>
+              key is ValueKey<String> ? indexById[key.value] : null,
+          itemBuilder: (context, index) {
+            if (_isLoadingMore && index == messages.length) {
+              return const Padding(
+                padding: EdgeInsets.all(Spacing.md),
+                child: Center(
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: AdaptiveProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              );
+            }
+            final message = messages[index];
+            final avatarUrl = _resolveAvatarUrl(api, message);
+
+            // Determine the effective sender ID for
+            // grouping consecutive messages (the core's
+            // channelMessageSender).
+            String? senderOf(ChannelMessage m) => channelMessageSender(m);
+
+            // In a reversed list, index+1 is the
+            // message visually above. Show profile
+            // only on the first message of a group.
+            // A private app reply under the message above also starts a group.
+            final prevIndex = index + 1;
+            final showProfile =
+                prevIndex >= messages.length ||
+                senderOf(messages[prevIndex]) != senderOf(message) ||
+                repliesTo(messages[prevIndex]).isNotEmpty;
+
+            final bubble = _MessageBubble(
+              channelId: widget.channelId,
+              onAppReply: ref.read(appRepliesProvider.notifier).add,
+              message: message,
+              avatarUrl: avatarUrl,
+              showProfile: showProfile,
+              currentUserId: currentUserId,
+              isEditing: _editingMessageId == message.id,
+              editController: _editController,
+              onSubmitEdit: () => _submitEdit(message),
+              onCancelEdit: _cancelEditing,
+              contextMenuActions: _buildMessageActions(message),
+              onReactionTap: (emoji) => _toggleReaction(message, emoji),
+              onThreadTap: message.parentId == null
+                  ? () => _openThread(message)
+                  : null,
+            );
+            final replies = repliesTo(message);
+            return KeyedSubtree(
+              key: ValueKey<String>(message.id),
+              child: TimelineDayRow(
+                place: days[index],
+                now: now,
+                child: replies.isEmpty
+                    ? bubble
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          bubble,
+                          for (final reply in replies)
+                            ChannelPrivateAppReply(
+                              key: ValueKey<String>(
+                                'channel-app-reply-${reply.key}',
+                              ),
+                              event: reply,
+                              onDismiss: () => ref
+                                  .read(appRepliesProvider.notifier)
+                                  .dismiss(reply.key),
+                            ),
+                        ],
+                      ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 

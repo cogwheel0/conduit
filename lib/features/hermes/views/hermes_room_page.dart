@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -386,68 +385,69 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
       );
     }
     final pending = view.driver?.pendingActions ?? const [];
-    final now = clock.now();
-    // A routing line has no time of its own, so it is in the day of the
-    // message it follows.
-    final days = timelineDays([
-      for (final item in items)
-        switch (item) {
-          HermesRoomMessageItem(:final event) ||
-          HermesRoomNoticeItem(:final event) ||
-          HermesRoomPauseItem(:final event) => event.createdAt,
-          HermesRoomRouteItem() => null,
-        },
-    ], now: now);
-    final rows = <Widget>[
-      if (items.isEmpty)
-        _RoomIntro(
-          key: const ValueKey<String>('hermes-room-intro'),
-          room: room,
-          purpose: view.context?.purpose,
-        ),
-      for (var index = 0; index < items.length; index++)
-        TimelineDayRow(
-          key: ValueKey<String>(items[index].key),
-          place: days[index],
-          now: now,
-          child: HermesRoomTimelineRow(
-            item: items[index],
-            roomId: room.id,
-            previous: index == 0 ? null : items[index - 1],
-            busy: _acting,
-            onContinue: view.gone || view.driver == null
-                ? null
-                : (id) => _act(() => _room.continueDiscussion(id)),
-            // A paused discussion runs no turn, and still ends from its card.
-            onStop: view.gone || view.driver == null ? null : _stop,
-          ),
-        ),
-      for (final action in pending)
-        HermesRoomDecisionCard(
-          key: ValueKey<String>(
-            'hermes-room-action-${action.kind}-${action.taskId}-'
-            '${action.executionGeneration}',
-          ),
-          action: action,
-          room: room,
-          busy: _acting,
-          onAnswer: (action, choice) =>
-              _act(() => _room.answer(action, choice: choice)),
-        ),
-    ];
     return TimelineDayHeaders(
       stickTop: topInset,
-      now: now,
-      child: ListView.builder(
-        key: const ValueKey<String>('hermes-room-timeline'),
-        reverse: true,
-        padding: EdgeInsets.only(
-          top: topInset + Spacing.sm,
-          bottom: Spacing.sm,
-        ),
-        itemCount: rows.length,
-        itemBuilder: (context, index) => rows[rows.length - 1 - index],
-      ),
+      builder: (context, now) {
+        // A routing line has no time of its own, so it is in the day of the
+        // message it follows.
+        final days = timelineDays([
+          for (final item in items)
+            switch (item) {
+              HermesRoomMessageItem(:final event) ||
+              HermesRoomNoticeItem(:final event) ||
+              HermesRoomPauseItem(:final event) => event.createdAt,
+              HermesRoomRouteItem() => null,
+            },
+        ], now: now);
+        final rows = <Widget>[
+          if (items.isEmpty)
+            _RoomIntro(
+              key: const ValueKey<String>('hermes-room-intro'),
+              room: room,
+              purpose: view.context?.purpose,
+            ),
+          for (var index = 0; index < items.length; index++)
+            TimelineDayRow(
+              key: ValueKey<String>(items[index].key),
+              place: days[index],
+              now: now,
+              child: HermesRoomTimelineRow(
+                item: items[index],
+                roomId: room.id,
+                previous: index == 0 ? null : items[index - 1],
+                busy: _acting,
+                onContinue: view.gone || view.driver == null
+                    ? null
+                    : (id) => _act(() => _room.continueDiscussion(id)),
+                // A paused discussion runs no turn, and still ends from its
+                // card.
+                onStop: view.gone || view.driver == null ? null : _stop,
+              ),
+            ),
+          for (final action in pending)
+            HermesRoomDecisionCard(
+              key: ValueKey<String>(
+                'hermes-room-action-${action.kind}-${action.taskId}-'
+                '${action.executionGeneration}',
+              ),
+              action: action,
+              room: room,
+              busy: _acting,
+              onAnswer: (action, choice) =>
+                  _act(() => _room.answer(action, choice: choice)),
+            ),
+        ];
+        return ListView.builder(
+          key: const ValueKey<String>('hermes-room-timeline'),
+          reverse: true,
+          padding: EdgeInsets.only(
+            top: topInset + Spacing.sm,
+            bottom: Spacing.sm,
+          ),
+          itemCount: rows.length,
+          itemBuilder: (context, index) => rows[rows.length - 1 - index],
+        );
+      },
     );
   }
 

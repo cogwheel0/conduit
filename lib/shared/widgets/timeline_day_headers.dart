@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:clock/clock.dart';
 import 'package:conduit_core/utils/recency_sections.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -41,8 +44,9 @@ const timelineDayStuckFadeKey = ValueKey<String>('timeline-day-stuck-fade');
 
 /// A message timeline whose day separators stick under its top edge.
 ///
-/// [child] is the timeline's scroll view; its rows are [TimelineDayRow]s.
-/// While the timeline scrolls, the day of the row at [stickTop] (from the top
+/// [builder] builds the timeline's scroll view, whose rows are
+/// [TimelineDayRow]s, worded against the time it is given. It runs again when
+/// the day changes, at midnight or on coming back to the app. While the timeline scrolls, the day of the row at [stickTop] (from the top
 /// of this widget) is drawn there, and the next day's separator pushes it
 /// away as it arrives. Only the stuck label repaints per scroll frame, and
 /// finding it walks only the rows the list has built.
@@ -50,16 +54,12 @@ class TimelineDayHeaders extends StatefulWidget {
   const TimelineDayHeaders({
     super.key,
     required this.stickTop,
-    required this.now,
-    required this.child,
+    required this.builder,
   });
 
   final double stickTop;
 
-  /// The time day labels are worded against.
-  final DateTime now;
-
-  final Widget child;
+  final Widget Function(BuildContext context, DateTime now) builder;
 
   @override
   State<TimelineDayHeaders> createState() => _TimelineDayHeadersState();
@@ -71,6 +71,35 @@ class _TimelineDayHeadersState extends State<TimelineDayHeaders> {
   final ValueNotifier<bool> _scrolling = ValueNotifier(false);
   _RenderStuckLabel? _label;
   bool _syncScheduled = false;
+  late final AppLifecycleListener _lifecycle;
+  Timer? _dayTimer;
+  DateTime? _dayEnd;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _checkDay);
+  }
+
+  void _checkDay() {
+    if (nextDayStart(clock.now()) != _dayEnd) _dayChanged();
+  }
+
+  void _dayChanged() {
+    if (!mounted) return;
+    // Forgotten so the next build schedules again, even from a timer that
+    // fired just short of midnight.
+    _dayEnd = null;
+    setState(() {});
+  }
+
+  void _watchDay(DateTime now) {
+    final end = nextDayStart(now);
+    if (end == _dayEnd) return;
+    _dayEnd = end;
+    _dayTimer?.cancel();
+    _dayTimer = Timer(end.difference(now), _dayChanged);
+  }
 
   void _markMoved() => _label?.markNeedsPaint();
 
@@ -86,6 +115,8 @@ class _TimelineDayHeadersState extends State<TimelineDayHeaders> {
 
   @override
   void dispose() {
+    _dayTimer?.cancel();
+    _lifecycle.dispose();
     _shown.dispose();
     _scrolling.dispose();
     super.dispose();
@@ -93,6 +124,8 @@ class _TimelineDayHeadersState extends State<TimelineDayHeaders> {
 
   @override
   Widget build(BuildContext context) {
+    final now = clock.now();
+    _watchDay(now);
     return _DayHeadersScope(
       state: this,
       child: Stack(
@@ -112,7 +145,7 @@ class _TimelineDayHeadersState extends State<TimelineDayHeaders> {
                 _markMoved();
                 return false;
               },
-              child: widget.child,
+              child: widget.builder(context, now),
             ),
           ),
           Positioned(
@@ -145,7 +178,7 @@ class _TimelineDayHeadersState extends State<TimelineDayHeaders> {
                           : TimelineDayLabel(
                               key: timelineDayStuckLabelKey,
                               day: day,
-                              now: widget.now,
+                              now: now,
                             ),
                     ),
                   ),
@@ -190,25 +223,25 @@ class TimelineDayRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final place = this.place;
-    if (place == null) return child;
-    final content = place.startsDay
-        ? Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TimelineDayLabel(day: place.day, now: now),
-              child,
-            ],
-          )
-        : child;
+    // The same widgets whether or not a separator shows, with [child] last,
+    // so a separator coming or going keeps the state of the row under it.
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (place != null && place.startsDay)
+          TimelineDayLabel(day: place.day, now: now),
+        child,
+      ],
+    );
     final scope = context
         .getInheritedWidgetOfExactType<_DayHeadersScope>()
         ?.state;
     if (scope == null) return content;
     return _DayRowAnchor(
       state: scope,
-      day: place.day,
-      startsDay: place.startsDay,
+      day: place?.day,
+      startsDay: place?.startsDay ?? false,
       child: content,
     );
   }
@@ -271,7 +304,7 @@ class _DayRowAnchor extends SingleChildRenderObjectWidget {
   });
 
   final _TimelineDayHeadersState state;
-  final TimelineDay day;
+  final TimelineDay? day;
   final bool startsDay;
 
   @override
@@ -290,13 +323,21 @@ class _DayRowAnchor extends SingleChildRenderObjectWidget {
 class _RenderDayRow extends RenderProxyBox {
   _RenderDayRow({
     required _TimelineDayHeadersState state,
-    required this.day,
+    required TimelineDay? day,
     required this.startsDay,
-  }) : _state = state;
+  }) : _state = state,
+       _day = day;
 
   _TimelineDayHeadersState _state;
-  TimelineDay day;
   bool startsDay;
+
+  TimelineDay? get day => _day;
+  TimelineDay? _day;
+  set day(TimelineDay? value) {
+    if (value == _day) return;
+    _day = value;
+    _state._markMoved();
+  }
 
   set state(_TimelineDayHeadersState value) {
     if (identical(value, _state)) return;
@@ -383,7 +424,7 @@ class _RenderStuckLabel extends RenderProxyBox {
     var currentTop = double.negativeInfinity;
     var nextTop = double.infinity;
     for (final row in _state._rows) {
-      if (!row.hasSize) continue;
+      if (row.day == null || !row.hasSize) continue;
       final transform = row.getTransformTo(null);
       // A row the list keeps alive off screen has a zero transform.
       if (transform.determinant() == 0) continue;

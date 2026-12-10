@@ -340,4 +340,31 @@ void main() {
       ]);
     });
   });
+
+  group('nextDayStart', () {
+    test('is the next local midnight, on every day of a year', () {
+      // Read by calendar fields, so a day daylight saving makes 23 or 25
+      // hours long still ends at its own midnight.
+      for (var day = DateTime(2026); day.year == 2026; ) {
+        for (final hour in [0, 12, 23]) {
+          final now = DateTime(day.year, day.month, day.day, hour, 59);
+          final next = nextDayStart(now);
+          final before = DateTime.fromMicrosecondsSinceEpoch(
+            next.microsecondsSinceEpoch - 1,
+          );
+          check((before.month, before.day)).equals((day.month, day.day));
+          check(calendarDaysBetween(now, next)).equals(1);
+          check(next.isAfter(now)).isTrue();
+        }
+        day = DateTime(day.year, day.month, day.day + 1);
+      }
+    });
+
+    test('is the next UTC midnight when now is UTC', () {
+      check(nextDayStart(DateTime.utc(2026, 12, 31, 23, 59, 59)))
+          .equals(DateTime.utc(2027));
+      check(nextDayStart(DateTime.utc(2026, 3, 29)))
+          .equals(DateTime.utc(2026, 3, 30));
+    });
+  });
 }

@@ -229,3 +229,10 @@ List<TimelineDayPlace?> timelineDays(
   }
   return places;
 }
+
+/// When the day [now] is in ends: the next midnight in [now]'s zone, the
+/// local one for a local [now]. Found by calendar date, as a day that
+/// daylight saving shortens or lengthens is not 24 hours long.
+DateTime nextDayStart(DateTime now) => now.isUtc
+    ? DateTime.utc(now.year, now.month, now.day + 1)
+    : DateTime(now.year, now.month, now.day + 1);
