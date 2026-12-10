@@ -68,16 +68,14 @@ ChatSendRoute chatSendRoute(ChatSendRouteFacts facts) {
 /// Whether the send says when its turn reaches its run: a Hermes turn or a
 /// device Direct one. An Open WebUI Direct one, sent through the server,
 /// does not. The composer keeps such a send's draft until then.
-bool chatSendSignalsTurnStart(ChatSendRouteFacts facts) => sendSignalsTurnStart(
-  hermesModel: facts.hermesModel,
-  directBinding: facts.directBinding,
-);
+bool chatSendSignalsTurnStart(ChatSendRouteFacts facts) =>
+    facts.hermesModel || facts.directBinding == DirectModelSource.device;
 
-/// [chatSendSignalsTurnStart] from the only facts it reads.
-bool sendSignalsTurnStart({
-  required bool hermesModel,
-  required DirectModelSource? directBinding,
-}) => hermesModel || directBinding == DirectModelSource.device;
+/// Whether the send takes the composer's context attachments: every route
+/// but a Direct connection's on the device, whose send refuses them
+/// (`DirectChatInputException`) before anything is written.
+bool chatSendTakesContext(ChatSendRouteFacts facts) =>
+    facts.hermesModel || facts.directBinding != DirectModelSource.device;
 
 /// Whether a send made offline is said to be queued: the app has a durable
 /// store and the chat is not temporary, whatever the model.

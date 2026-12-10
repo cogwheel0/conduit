@@ -17393,8 +17393,10 @@ pub struct SendTurn {
     /// (`conflict`) when the tray no longer matches: `trayChanged` (a named
     /// item is gone, or one ready to send is not named), `trayNotReady` (a
     /// named file has not finished uploading), `hermesFiles` (Hermes files
-    /// outside a Hermes chat). Null keeps the rule without it: a send in the
-    /// open chat is refused (`composerHolds`) while the tray holds anything.
+    /// outside a Hermes chat); `rpc.unsupported` with `contextNotOffered`
+    /// when context goes to a Direct connection on the device, which takes
+    /// none. Null keeps the rule without it: a send in the open chat is
+    /// refused (`composerHolds`) while the tray holds anything.
     /// Not with `fileIds`, `context`, `knowledge` or `compareModels`, nor
     /// without `openChat` (`invalidParams`).
     #[serde(default, skip_serializing_if = "Option::is_none")]

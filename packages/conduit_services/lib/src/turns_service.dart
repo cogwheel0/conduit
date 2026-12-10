@@ -20,7 +20,11 @@ import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
-    show sendSignalsTurnStart;
+    show
+        ChatSendRoute,
+        chatSendRoute,
+        chatSendSignalsTurnStart,
+        chatSendTakesContext;
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/chat/utils/message_targeting.dart';
@@ -1455,9 +1459,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// Sends a message in the app's open chat with the composer tray's files
   /// [tray] took and its context, as the app's own send does: the core reads
   /// the context from the tray and clears it once the message has it, and
-  /// [tray] is retired once the send is admitted (a Hermes or device Direct
-  /// turn once it reaches its run, any other once the send returns) and
-  /// released when the send is done.
+  /// [tray] is retired when the app's send retires its files (an Open WebUI
+  /// message once it and its outbox operation are stored, whatever its drain
+  /// then does; a Hermes or device Direct turn once it reaches its run; any
+  /// other once the send returns) and released when the send is done.
   Future<void> _sendShownTray(
     ProviderContainer scope,
     String text,
@@ -1485,17 +1490,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
         );
       }
       final fileIds = <String>[for (final file in tray.files) file.fileId!];
-      // The model the core sends with: the app's selection.
-      final model = scope.read(selectedModelProvider);
-      final signalsTurnStart =
-          model != null &&
-          sendSignalsTurnStart(
-            hermesModel: isHermesModel(model),
-            directBinding: scope
-                .read(directModelRegistryProvider)
-                .resolve(model)
-                ?.source,
-          );
+      // The route the core takes, read as it reads it.
+      final facts = chatSendRouteFactsFor(
+        scope,
+        chat: scope.read(activeConversationProvider),
+      );
+      if (!chatSendTakesContext(facts) &&
+          scope.read(contextAttachmentsProvider).isNotEmpty) {
+        throw const RpcError(
+          code: ConduitErrorCodes.unsupported,
+          args: <String, String>{'reason': 'contextNotOffered'},
+          debugMessage: 'a Direct connection on the device takes no context',
+        );
+      }
+      final signalsTurnStart = chatSendSignalsTurnStart(facts);
       var started = false;
       await durableSend(
         scope,
@@ -1504,6 +1512,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
         toolIds: toolIds.isEmpty ? null : toolIds,
         attachmentStates: tray.files,
         onAssistantPlaceholderCreated: onPlaceholder,
+        // Only on the outbox route: any other refuses a send that asks.
+        onAdmissionCommitted: chatSendRoute(facts) == ChatSendRoute.outbox
+            ? (_) => retire()
+            : null,
         onTurnStarted: () {
           started = true;
           retire();

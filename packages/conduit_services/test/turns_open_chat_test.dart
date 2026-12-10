@@ -75,6 +75,10 @@ void main() {
   /// port, by file name: as the app's upload controller stands behind it.
   late List<String> trayLog;
 
+  /// Runs before every outbox drain while set: a test makes the drain after
+  /// a message is stored fail.
+  Future<void> Function()? drainGate;
+
   ComposerTraySend Function() traySend(Ref ref) => () {
     final files = <FileUploadState>[
       for (final file in ref.read(attachedFilesProvider))
@@ -111,8 +115,10 @@ void main() {
     temporary = Directory.systemTemp.createTempSync('turns-open-chat');
     addTearDown(() => temporary.deleteSync(recursive: true));
     trayLog = <String>[];
+    drainGate = null;
     runtime = await startTestCore(
       temporary,
+      outboxDrainGate: () async => drainGate?.call(),
       overrides: [composerTraySendProvider.overrideWith(traySend)],
     );
     addTearDown(runtime.dispose);
@@ -777,6 +783,9 @@ void main() {
         contextAttachmentsProvider.notifier,
       )..addNote(noteId: 'note-reef', displayName: 'Reef notes');
 
+      final note = composerTrayContextKey(
+        runtime.container.read(contextAttachmentsProvider).single,
+      );
       // Context alone is no message.
       await expectLater(
         turns.send(
@@ -784,16 +793,27 @@ void main() {
             chatId: chatId,
             text: ' ',
             openChat: true,
-            shownTray: <String>[
-              composerTrayContextKey(
-                runtime.container.read(contextAttachmentsProvider).single,
-              ),
-            ],
+            shownTray: <String>[note],
           ),
         ),
         refused(ConduitErrorCodes.invalidParams),
       );
-      expect(trayLog, <String>['take', 'release']);
+      // A Direct connection on the device takes no context, as the app's
+      // own send refuses it: said before anything is written.
+      await expectLater(
+        turns.send(
+          SendTurn(
+            chatId: chatId,
+            text: 'Summarise this',
+            openChat: true,
+            shownTray: <String>[note],
+          ),
+        ),
+        refused(ConduitErrorCodes.unsupported, 'contextNotOffered'),
+      );
+      expect(trayLog, <String>['take', 'release', 'take', 'release']);
+      expect(runtime.container.read(contextAttachmentsProvider), hasLength(1));
+      expect(runtime.container.read(chatMessagesProvider).length, before);
       context.clear();
       trayLog.clear();
 
@@ -1397,28 +1417,79 @@ void main() {
       expect(app.read(selectedModelProvider)?.id, 'harbor-model');
     });
 
+    /// A file attached in the app's composer and uploaded to the server as
+    /// [fileId].
+    FileUploadState attachUploaded(String name, String fileId) {
+      final file = File('${temporary.path}/$name')
+        ..writeAsBytesSync(utf8.encode(name));
+      final uploaded = FileUploadState(
+        file: file,
+        fileName: name,
+        fileSize: name.length,
+        progress: 1,
+        status: FileUploadStatus.completed,
+        fileId: fileId,
+        isImage: false,
+      );
+      runtime.container.read(attachedFilesProvider.notifier)
+        ..addFiles([LocalAttachment(file: file, displayName: name)])
+        ..updateFileState(file.path, uploaded);
+      return uploaded;
+    }
+
+    test('a send naming the tray its page showed retires its files once the '
+        'message is stored, though sending it on then fails, and is answered '
+        'as a send without files is', () async {
+      final chatId = await glazeChatOpenInApp();
+      // The drain after each message is stored fails.
+      drainGate = () async => throw StateError('the outbox drain failed');
+      // What the page is told: accepted and how the turn ends, or refused.
+      Future<String> outcome(SendTurn request) async {
+        final SendTurnAccepted accepted;
+        try {
+          accepted = await turns.send(request);
+        } on RpcError catch (error) {
+          return 'refused ${error.code}';
+        }
+        await hears(
+          (e) =>
+              e.event == ConduitEvents.turnFinished &&
+              e.payload['messageId'] == accepted.assistantMessageId,
+        );
+        final told = heardFor(accepted.assistantMessageId);
+        return 'accepted, then ${told[told.length - 2]}';
+      }
+
+      final textOnly = await outcome(
+        SendTurn(chatId: chatId, text: 'And then?', openChat: true),
+      );
+      final uploaded = attachUploaded('kiln-log.pdf', 'file-kiln-log');
+      final withTray = await outcome(
+        SendTurn(
+          chatId: chatId,
+          text: 'And after that?',
+          openChat: true,
+          shownTray: <String>[composerTrayFileKey(uploaded)],
+        ),
+      );
+      drainGate = null;
+
+      expect(withTray, textOnly);
+      // Stored with the message: never sent again with the next one.
+      expect(trayNames(), isEmpty);
+      expect(trayLog, <String>[
+        'take kiln-log.pdf',
+        'retire kiln-log.pdf',
+        'release kiln-log.pdf',
+      ]);
+    });
+
     test('a send in the app\'s open chat that names the tray its page showed '
         'sends its uploaded file and its context, and they leave the tray '
         'once the message is admitted', () async {
       final chatId = await glazeChatOpenInApp();
       final app = runtime.container;
-      final file = File('${temporary.path}/kiln-log.pdf')
-        ..writeAsBytesSync(utf8.encode('kiln log'));
-      app.read(attachedFilesProvider.notifier).addFiles([
-        LocalAttachment(file: file, displayName: 'kiln-log.pdf'),
-      ]);
-      final uploaded = FileUploadState(
-        file: file,
-        fileName: 'kiln-log.pdf',
-        fileSize: 8,
-        progress: 1,
-        status: FileUploadStatus.completed,
-        fileId: 'file-kiln-log',
-        isImage: false,
-      );
-      app
-          .read(attachedFilesProvider.notifier)
-          .updateFileState(file.path, uploaded);
+      final uploaded = attachUploaded('kiln-log.pdf', 'file-kiln-log');
       app
           .read(contextAttachmentsProvider.notifier)
           .addNote(noteId: 'note-glaze', displayName: 'Glaze notes');
