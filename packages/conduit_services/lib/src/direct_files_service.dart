@@ -390,28 +390,31 @@ final class DirectFilesService {
     return removed;
   }
 
-  /// What a turn to [modelId] in [chatId] (null: a new chat) sends for
+  /// What a turn to [model] in [chatId] (null: a new chat) sends for
   /// [fileIds], as the core takes the phone's tray: the attachment ids and
   /// the files they are read from. Every held id must still be held, for
   /// that model, chat and the account in charge; a file held for another
   /// stays held, for the message it was attached to, and nothing is sent.
+  /// Each file counts once, and all of them together are judged against the
+  /// model's limits before any is read.
   Future<DirectTurnFiles> forTurn(
     List<String> fileIds, {
-    required String modelId,
+    required Model model,
     required String? chatId,
   }) async {
-    for (final id in fileIds) {
+    const gone = RpcError(
+      code: ConduitErrorCodes.notFound,
+      debugMessage: 'a file held on this computer is no longer here',
+    );
+    final unique = fileIds.toSet().toList();
+    final taken = <String, _Held>{};
+    for (final id in unique) {
       final held = _held[id];
       if (held == null) {
-        if (holds(id)) {
-          throw const RpcError(
-            code: ConduitErrorCodes.notFound,
-            debugMessage: 'a file held on this computer is no longer here',
-          );
-        }
+        if (holds(id)) throw gone;
         continue;
       }
-      if (held.modelId != modelId ||
+      if (held.modelId != model.id ||
           held.chatId != chatId ||
           !held.account.isSameAccount) {
         throw const RpcError(
@@ -420,11 +423,50 @@ final class DirectFilesService {
           debugMessage: 'a file held for another message',
         );
       }
+      taken[id] = held;
+    }
+    if (taken.isNotEmpty) {
+      final limits = limitsFor(model);
+      if (limits == null) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          args: <String, String>{'reason': 'notDevice'},
+          debugMessage: 'this model\'s files do not stay on this device',
+        );
+      }
+      // A picture sent inline counts among the message's pictures.
+      final tray = <DirectTrayFile>[
+        for (final id in unique)
+          if (id.startsWith('data:image/'))
+            DirectTrayFile(name: 'image', isImage: true, bytes: id.length),
+      ];
+      for (final held in taken.values) {
+        final isImage = held.imageType != null;
+        final verdict = directFileVerdict(
+          name: held.name,
+          bytes: held.size,
+          isImage: isImage,
+          limits: limits,
+          others: tray,
+        );
+        final refusal = verdict.refusal;
+        if (refusal != null) throw _refused(refusal, verdict.limit);
+        final budget = verdict.imageBudgetBytes;
+        if (budget != null && held.size > budget) {
+          throw _refused(
+            DirectAttachmentRefusal.imagesTooLarge,
+            limits.maxImageBytesTotal,
+          );
+        }
+        tray.add(
+          DirectTrayFile(name: held.name, isImage: isImage, bytes: held.size),
+        );
+      }
     }
     final ids = <String>[];
     final states = <FileUploadState>[];
-    for (final id in fileIds) {
-      final held = _held[id];
+    for (final id in unique) {
+      final held = taken[id];
       if (held == null) {
         ids.add(id);
         continue;
@@ -432,7 +474,12 @@ final class DirectFilesService {
       final image = held.imageType;
       final String attachmentId;
       if (image != null) {
-        final bytes = await held.file.readAsBytes();
+        final Uint8List bytes;
+        try {
+          bytes = await held.file.readAsBytes();
+        } on FileSystemException {
+          throw gone;
+        }
         attachmentId = 'data:$image;base64,${base64Encode(bytes)}';
       } else if (held.pdf) {
         attachmentId =
@@ -454,6 +501,10 @@ final class DirectFilesService {
           base64DataUrl: image != null ? attachmentId : null,
         ),
       );
+    }
+    // Let go while being read (sent elsewhere, removed): not sent.
+    for (final entry in taken.entries) {
+      if (!identical(_held[entry.key], entry.value)) throw gone;
     }
     return DirectTurnFiles(attachmentIds: ids, states: states);
   }
