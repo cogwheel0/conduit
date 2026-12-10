@@ -28,6 +28,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         markAllConversationsReadOffered,
         markAllConversationsReadRetryable,
         markConversationUnread,
+        isChatStreamingProvider,
         openWebUiChatActionAllowedProvider,
         selectChatBranch,
         shareConversationLink,
@@ -1948,7 +1949,13 @@ final class ChatsService {
     final account = AccountScope.capture(_container);
     if (_moved(chatId) case final moved?) chatId = await moved;
     if (_isLibreChat(chatId)) {
-      _refuseWhileAnswering(chatId);
+      if (_answersNow(await _loadFor(account, chatId))) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          args: <String, String>{'reason': 'responseRunning'},
+          debugMessage: 'that chat is still answering',
+        );
+      }
       try {
         final copy = await copyLibreChatConversation(_container, chatId);
         // The copy is the asking account's: another in charge since hears
@@ -1971,7 +1978,7 @@ final class ChatsService {
       copyId = await cloneChatOnServer(
         _container,
         conversation: conversation,
-        answering: () => turns?.isRunning(chatId) ?? false,
+        answering: () => _answersNow(conversation),
       );
     } on ChatBranchException catch (error) {
       throw branchError(error);
@@ -1982,6 +1989,24 @@ final class ChatsService {
       _announceChange(const ChatsChanged());
     }
     return ChatForked(chatId: copyId);
+  }
+
+  /// Whether [conversation] answers now: a turn of these services, a chat
+  /// the core lists as answering (on the phone, the app runs its own turns,
+  /// which these services never see), or the app's open chat while its
+  /// answer streams, which a server may never report.
+  bool _answersNow(Conversation conversation) {
+    if (turns?.isRunning(conversation.id) ?? false) return true;
+    if (conversationIsAmong(
+      conversation,
+      _container.read(answeringChatIdsProvider),
+    )) {
+      return true;
+    }
+    final open = _container.read(activeConversationProvider);
+    return open != null &&
+        conversationScopedId(open) == conversationScopedId(conversation) &&
+        _container.read(isChatStreamingProvider);
   }
 
   /// A shared chat's link: read through the account in charge when its
@@ -2903,7 +2928,18 @@ final class ChatsService {
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
+    final account = AccountScope.capture(_container);
     await _api.moveConversationToFolder(request.chatId, request.folderId);
+    // The chat the app shows is in its new folder too, as the app's own
+    // move leaves it: a pull keeps the chat it holds as it was.
+    final open = _container.read(activeConversationProvider);
+    if (account.isCurrent &&
+        open != null &&
+        conversationMatchesScopedId(open, request.chatId)) {
+      _container
+          .read(activeConversationProvider.notifier)
+          .set(open.copyWith(folderId: request.folderId));
+    }
     await _afterEnvelopeChange(request.chatId);
     return _refresh();
   }

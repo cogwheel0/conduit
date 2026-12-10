@@ -1465,6 +1465,22 @@ final class FakeOwuiChats {
       stored[id] = copy;
       return json(copy);
     }
+    // A chat moved into a folder, or out of any, as Open WebUI's
+    // `/{id}/folder` does for its owner: unpinned, and unarchived into a
+    // folder; the chat as it is now.
+    final folder = RegExp(r'^/api/v1/chats/([^/]+)/folder$').firstMatch(path);
+    if (post && folder != null && stored.containsKey(folder[1])) {
+      final body =
+          jsonDecode(await utf8.decoder.bind(request).join())
+              as Map<String, dynamic>;
+      final row = stored[folder[1]]!;
+      final folderId = body['folder_id'] as String?;
+      row
+        ..['folder_id'] = folderId
+        ..['pinned'] = false;
+      if (folderId != null) row['archived'] = false;
+      return json(row);
+    }
     // A chat's archive toggled, as Open WebUI's `/{id}/archive` does: the
     // chat as it is now.
     final archive = RegExp(r'^/api/v1/chats/([^/]+)/archive$').firstMatch(path);
