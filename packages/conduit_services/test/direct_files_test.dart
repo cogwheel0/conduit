@@ -381,7 +381,7 @@ void main() {
     await pumpEventQueue();
     check(onDisk()).isEmpty();
     await refused(
-      files.forTurn(<String>[note.id], modelId: model, chatId: null),
+      files.forTurn(<String>[note.id], model: shown, chatId: null),
       ConduitErrorCodes.notFound,
     );
   });
