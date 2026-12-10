@@ -340,6 +340,8 @@ result
       'Stable.\n\n[label]: https://example.com "a title"\n\nEnd.',
       'Stable.\r\n\r\n[label]: <https://example.com>\r\n\r\nEnd.',
       'Stable.\n\n```text\n[label]: https://example.com\n```\n\nEnd.',
+      'Intro.\n\n~~~dart\nfinal a = 1;\n\nfinal b = a ** c;\n~~~\n\nAfter **bold** text.',
+      'Intro.\n\n<!--\n\n**comment**\n-->\n\nSee [docs](https://example.com/path) and `code`.',
     ];
 
     for (
