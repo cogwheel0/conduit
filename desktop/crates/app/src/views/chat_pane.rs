@@ -906,6 +906,18 @@ impl ChatPane {
         }
     }
 
+    /// What floats over the transcript's top, which its content clears: the
+    /// header and, while Find is open, the Find bar under it. The one
+    /// source for the transcript's top inset (and so for every reveal).
+    fn apply_top_inset(&self, cx: &mut Context<Self>) {
+        let header = header::height_for(&cx.conduit().metrics);
+        let inset = transcript_top_inset(header, self.find_open);
+        if let Some(chat) = &self.chat {
+            chat.transcript
+                .update(cx, |t, cx| t.set_top_inset(inset, cx));
+        }
+    }
+
     /// This new chat's temporary switch, as the composer's clock flips it:
     /// the choice is recorded (it outlasts "temporary by default") and the
     /// same new chat stays, in its folder, with its settings.
@@ -3924,6 +3936,9 @@ impl ChatPane {
             return;
         };
         self.find_open = true;
+        // The bar's room first: a kept match is revealed below it, not
+        // below the header alone.
+        self.apply_top_inset(cx);
         self.find_input.update(cx, |s, cx| {
             s.focus(window, cx);
             s.select_all(window, cx);
@@ -3943,6 +3958,7 @@ impl ChatPane {
             return;
         }
         self.find_open = false;
+        self.apply_top_inset(cx);
         if let Some(chat) = &self.chat {
             chat.transcript.update(cx, |t, cx| t.set_find(None, cx));
         }
@@ -4841,13 +4857,7 @@ impl Render for ChatPane {
         // The transcript runs under the header: its first row starts below
         // the header's row, and keyboard focus is brought clear of it.
         let header_height = header::height_for(&t.metrics);
-        // While Find is open its bar sits under the header, over the
-        // transcript too.
-        let top_inset = header_height - 4. + if self.find_open { FIND_BAR_HEIGHT } else { 0. };
-        if let Some(chat) = &self.chat {
-            chat.transcript
-                .update(cx, |tr, cx| tr.set_top_inset(top_inset, cx));
-        }
+        self.apply_top_inset(cx);
         let docked = self.docked(window, cx);
         let column = crate::views::chat::column_width(cx);
         let toasts = crate::views::toasts::toast_dock(&self.stores.toasts, window, cx)
@@ -5040,6 +5050,18 @@ fn picker_left(origin: f32, pane: f32, picker: f32) -> f32 {
         return origin;
     }
     origin.min(pane - picker - MARGIN).max(MARGIN)
+}
+
+/// The transcript's top inset under a header `header` tall: the header's
+/// height less 4 (the first row's own room above its text) while Find is
+/// closed; the Find bar's bottom while it is open, so a revealed match
+/// clears the bar entirely.
+fn transcript_top_inset(header: f32, find_open: bool) -> f32 {
+    if find_open {
+        header + FIND_BAR_HEIGHT
+    } else {
+        header - 4.
+    }
 }
 
 /// The Find bar's height, under the header.
@@ -5347,7 +5369,18 @@ fn retitled(was: &Option<(String, String)>, now: &Option<(String, String)>) -> O
 mod header_tests {
     use super::{
         HeaderItem, HeaderState, PairSecond, header_items, picker_left, title_block_label,
+        transcript_top_inset,
     };
+
+    /// The transcript's content clears what floats over it: the header
+    /// (less the first row's own 4 pt of room) with Find closed, the Find
+    /// bar's bottom (52 + 40 = 92 at Standard) with it open.
+    #[test]
+    fn the_transcript_clears_the_find_bars_bottom() {
+        assert_eq!(transcript_top_inset(52., false), 48.);
+        assert_eq!(transcript_top_inset(52., true), 92.);
+        assert_eq!(transcript_top_inset(56., true), 96.);
+    }
 
     /// The model picker hangs from the title block where the pane has room,
     /// and moves in to stay inside it where it has not (a 420 pt pane
@@ -8303,8 +8336,14 @@ mod tests {
             let inset = transcript.read_with(vcx, |t, _| t.top_inset());
             // Row 6 is "Question 3?"; `bounds_for_item` leaves the list's
             // top padding (the inset) out.
-            let top =
-                f32::from(list.bounds_for_item(6).expect("the match is in view").top()) + inset;
+            let status = transcript.read_with(vcx, |t, _| t.find_status());
+            let Some(row) = list.bounds_for_item(6) else {
+                panic!(
+                    "the match's row is not in view: scrolled to {:?}, find {status:?}, {end} rows",
+                    list.logical_scroll_top()
+                );
+            };
+            let top = f32::from(row.top()) + inset;
             let header = conduit_components::views::shell::header::height_for(
                 &vcx.update(|_, cx| conduit_components::ActiveConduitTheme::conduit(&*cx).metrics),
             );
