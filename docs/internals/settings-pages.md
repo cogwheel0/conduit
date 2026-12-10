@@ -60,5 +60,15 @@ app does not get.
   it (`settingsRowFor`). A new kind therefore needs no client check.
 - **Row ids are the core's.** A client sends one back and reads nothing from
   it. Where a row leads is its `opens`, not its id.
+- **Text being typed is the renderer's**, because typing cannot wait for a
+  round trip. A text row sends its text when the person commits it, and a
+  page sent again must keep what is being typed in a row whose value did
+  not change. The core holds no draft for such a row. A page that saves as
+  a whole (`confirmId`) will hold its draft in the core, in a provider that
+  lives while the page is open; none does yet.
+- **A page has no subtitle.** Today's renderers draw a page that is one list
+  with its subtitle as the group's footer and its destructive rows in a
+  group of their own; the core lays that out (`settingsListPage`), so no
+  renderer repeats the rule.
 - **A row is one platform's** by a rule in the core that reads the client's
   platform, never by a check in a renderer.

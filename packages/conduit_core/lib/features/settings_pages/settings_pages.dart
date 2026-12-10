@@ -13,10 +13,17 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import 'chat_model_settings_pages.dart';
 import 'chats_settings_pages.dart';
 import 'models/settings_page.dart';
 import 'settings_row_fallback.dart';
 
+export 'chat_model_settings_pages.dart'
+    show
+        settingsDefaultModelPageId,
+        settingsImageGenerationModelPageId,
+        settingsModelPromptPageId,
+        settingsPromptOverridesPageId;
 export 'chats_settings_pages.dart'
     show
         settingsChatsPageId,
@@ -33,12 +40,9 @@ export 'models/settings_page.dart';
 final settingsPageProvider = Provider.autoDispose
     .family<SettingsPage?, SettingsPageRequest>((ref, request) {
       final strings = ref.watch(coreStringsProvider);
-      final page = chatsSettingsPage(
-        ref,
-        request.pageId,
-        request.client,
-        strings,
-      );
+      final page =
+          chatsSettingsPage(ref, request.pageId, request.client, strings) ??
+          chatModelSettingsPage(ref, request.pageId, strings);
       return page == null
           ? null
           : settingsPageFor(page, request.client, strings);
@@ -73,7 +77,14 @@ final class SettingsPages {
     return _queue = _queue.then((_) async {
       if (!_ref.mounted || owner != _owner()) return;
       try {
-        await actOnChatsSettingsPage(_ref, pageId, rowId, value);
+        // Found without waiting: whichever page acts starts in the turn
+        // the account was just checked in, so what it reads of the account
+        // is the one that asked.
+        if (isChatsSettingsPage(pageId)) {
+          await actOnChatsSettingsPage(_ref, pageId, rowId, value);
+        } else {
+          await actOnChatModelSettingsPage(_ref, pageId, rowId, value);
+        }
       } catch (error, stackTrace) {
         DebugLogger.error(
           'act-failed',

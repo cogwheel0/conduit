@@ -1930,7 +1930,6 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "id": "sample-draft",
   "title": "Sample Draft",
-  "subtitle": "Saved when you tap Done",
   "sections": [],
   "confirmId": "sample-draft-save",
   "confirmLabel": "Done",

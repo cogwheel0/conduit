@@ -6,6 +6,11 @@ part 'settings_page.freezed.dart';
 enum SettingsRowKind {
   /// Leads to the page [SettingsRow.opens] names; with none, a tap acts.
   navigation,
+
+  /// Text. What is typed stays the client's until the person commits it
+  /// (Done or Return), which sends it; it is sent too before any other row
+  /// of the page acts. A page sent again keeps the text being typed in a
+  /// row whose value did not change, and restarts every other field.
   textField,
   multilineTextField,
 
@@ -192,12 +197,14 @@ abstract class SettingsPage with _$SettingsPage {
   const factory SettingsPage({
     required String id,
     required String title,
-    String? subtitle,
     @Default(<SettingsSection>[]) List<SettingsSection> sections,
 
     /// The row id Done sends, for a page that saves as a whole.
     String? confirmId,
     String? confirmLabel,
+
+    /// Asked when the page is left holding text not committed, or [edited].
+    /// With none, leaving drops it unasked.
     SettingsDiscardPrompt? discardPrompt,
 
     /// Working on what Done sent: Done waits, and the rows take no taps.
