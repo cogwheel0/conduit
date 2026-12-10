@@ -125,6 +125,10 @@ pub struct DirectTarget {
     pub tray: Vec<(String, u64, bool)>,
 }
 
+/// How many times `files.releaseHeld` is tried for the same files while
+/// their daemon session lives.
+const RELEASE_TRIES: u32 = 10;
+
 /// One file for `/upload`, or `/hermes-files` ([`Self::to`]).
 pub struct UploadRequest {
     pub name: String,
@@ -3715,19 +3719,37 @@ impl ComposerStore {
     /// `files.releaseHeld`: the daemon lets go of files it holds for a
     /// message that will not take them (Remove, a model change).
     fn release_held_ids(&self, ids: Vec<String>, cx: &mut Context<Self>) {
+        self.release_held_try(ids, 1, cx);
+    }
+
+    /// One try of `files.releaseHeld`. One that fails is tried again, with a
+    /// growing wait, while the daemon session that holds the files lives
+    /// (a new one holds none of them), up to [`RELEASE_TRIES`].
+    fn release_held_try(&self, ids: Vec<String>, try_: u32, cx: &mut Context<Self>) {
         if ids.is_empty() {
             return;
         }
         let call = self
             .rpc
-            .call::<methods::FilesReleaseHeld>(&HeldFileIds { ids });
-        cx.background_executor()
-            .spawn(async move {
-                if let Err(e) = call.await {
-                    log::warn!("files.releaseHeld: {e}");
+            .call::<methods::FilesReleaseHeld>(&HeldFileIds { ids: ids.clone() });
+        let session = self.session;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let Err(e) = call.await else {
+                return;
+            };
+            log::warn!("files.releaseHeld (try {try_}): {e}");
+            if try_ >= RELEASE_TRIES {
+                return;
+            }
+            let wait = HERMES_FILES_RETRY * try_.min(6);
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |s, cx| {
+                if s.session == session {
+                    s.release_held_try(ids, try_ + 1, cx);
                 }
-            })
-            .detach();
+            });
+        })
+        .detach();
     }
 
     /// Some file is still being read or uploaded, or where the next message
@@ -10090,6 +10112,40 @@ mod tests {
                 assert_eq!(target.model, model, "{chat}");
                 assert_eq!(target.chat.as_deref(), Some(chat));
             }
+        }
+    }
+
+    /// Review (4877531605): a release that fails while the daemon session
+    /// that holds the file lives is tried again until it goes through; one
+    /// from a session since ended is not (the new one holds nothing).
+    #[gpui_kit::test]
+    fn a_failed_release_is_tried_again_while_its_session_lives(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
+        for reconnect in [false, true] {
+            let (daemon, store, _asked) = routed_store(LISTS, true, cx);
+            open_chat(&store, "c-direct", cx);
+            let notes = a_file("Tide table.txt");
+            store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+            cx.run_until_parked();
+            daemon.once::<methods::FilesReleaseHeld>(Err(conduit_daemon::protocol::error(
+                "rpc.daemonUnavailable",
+                "busy",
+            )));
+            let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+            store.update(cx, |s, cx| s.remove_attachment(id, cx));
+            cx.run_until_parked();
+            assert_eq!(released(&daemon), ["direct-local:held-Tide table.txt"]);
+            if reconnect {
+                store.update(cx, |s, cx| s.reconnected(cx));
+            }
+            cx.executor().advance_clock(HERMES_FILES_RETRY);
+            cx.run_until_parked();
+            let tries = released(&daemon).len();
+            assert_eq!(
+                tries,
+                if reconnect { 1 } else { 2 },
+                "reconnect: {reconnect}"
+            );
         }
     }
 
