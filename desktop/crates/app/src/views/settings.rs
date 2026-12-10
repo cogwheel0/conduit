@@ -2066,6 +2066,7 @@ impl SettingsView {
             .busy
             .as_ref()
             .and_then(|c| c.account_id().map(str::to_string));
+        let adding = store.adding();
         let health = self.stores.app_settings.read(cx).health.clone();
         // One row per server, in the order its first account is listed.
         let mut servers: Vec<ServerLine> = vec![];
@@ -2095,7 +2096,13 @@ impl SettingsView {
                 row.active_session = a.has_session;
             }
             row.any_session |= a.has_session;
-            row.busy |= busy.as_deref() == Some(a.id.as_str());
+            row.busy |= crate::views::accounts::signing_in(
+                &a.id,
+                a.is_active,
+                a.has_session,
+                busy.as_deref(),
+                adding,
+            );
         }
         let connected = health.as_ref().filter(|h| h.available).map(|h| h.connected);
         let mut owui: Vec<AnyElement> = servers

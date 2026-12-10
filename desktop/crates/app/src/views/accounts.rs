@@ -243,10 +243,14 @@ pub fn accounts_sections(
     let t = cx.conduit().clone();
     let store = stores.accounts.read(cx);
     let rows = device_accounts(stores, cx);
+    let changing = store.busy.as_ref().and_then(|c| c.account_id());
+    let adding = store.adding();
     let busy = store
-        .busy
-        .as_ref()
-        .and_then(|c| c.account_id().map(|id| SharedString::from(id.to_string())));
+        .accounts()
+        .iter()
+        .find(|a| signing_in(&a.id, a.is_active, a.has_session, changing, adding))
+        .map(|a| SharedString::from(a.id.clone()))
+        .or_else(|| changing.map(|id| SharedString::from(id.to_string())));
     let switch = {
         let stores = stores.clone();
         Rc::new(move |id: &str, window: &mut Window, cx: &mut App| {
@@ -283,6 +287,9 @@ pub fn accounts_sections(
         .gap(px(8.))
         .child(
             div()
+                // Wraps before it pushes the button out of a narrow window.
+                .flex_1()
+                .min_w_0()
                 .text_size(px(t.metrics.small))
                 .text_color(t.roles.text_subtle)
                 .child(l10n.accounts_add_account_message()),
@@ -294,4 +301,44 @@ pub fn accounts_sections(
                 .on_click(on_add),
         );
     vec![list, footer.into_any_element()]
+}
+
+/// Whether account `id` is signing in: a change runs on it, or an account
+/// being added is the active one and its first session isn't there yet
+/// (its sign-in runs in the setup window). Such a row says "Signing in…",
+/// never "Sign In Again…".
+pub fn signing_in(
+    id: &str,
+    is_active: bool,
+    has_session: bool,
+    changing: Option<&str>,
+    adding: bool,
+) -> bool {
+    changing == Some(id) || (adding && is_active && !has_session)
+}
+
+#[cfg(test)]
+mod signing_in_tests {
+    use super::signing_in;
+
+    #[test]
+    fn an_account_being_added_signs_in_rather_than_asking_again() {
+        assert!(
+            signing_in("a", true, false, None, true),
+            "first sign-in under way"
+        );
+        assert!(!signing_in("a", true, false, None, false), "a session gone");
+        assert!(
+            !signing_in("b", false, false, None, true),
+            "not the one being added"
+        );
+        assert!(
+            signing_in("b", false, true, Some("b"), false),
+            "a switch running"
+        );
+        assert!(
+            !signing_in("a", true, true, None, true),
+            "already signed in"
+        );
+    }
 }
