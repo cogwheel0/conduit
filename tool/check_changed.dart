@@ -436,12 +436,11 @@ Plan planChecks(
         path.startsWith('ios/ConduitProtocol/'),
   )) {
     steps.add(
-      const Step('Protocol Swift types', [
-        'dart',
-        'run',
-        'tool/generate_swift.dart',
-        '--check',
-      ], directory: 'packages/conduit_protocol'),
+      const Step(
+        'Protocol Swift types',
+        ['dart', 'run', 'tool/generate_swift.dart', '--check'],
+        directory: 'packages/conduit_protocol',
+      ),
     );
   }
 
@@ -451,12 +450,11 @@ Plan planChecks(
         path.startsWith('ios/ConduitTheme/'),
   )) {
     steps.add(
-      const Step('Theme Swift tokens', [
-        'dart',
-        'run',
-        'bin/export_theme_swift.dart',
-        '--check',
-      ], directory: 'packages/conduit_theme'),
+      const Step(
+        'Theme Swift tokens',
+        ['dart', 'run', 'bin/export_theme_swift.dart', '--check'],
+        directory: 'packages/conduit_theme',
+      ),
     );
   }
 
