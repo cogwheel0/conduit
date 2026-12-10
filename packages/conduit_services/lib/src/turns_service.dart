@@ -1500,7 +1500,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         throw const RpcError(
           code: ConduitErrorCodes.unsupported,
           args: <String, String>{'reason': 'contextNotOffered'},
-          debugMessage: 'a Direct connection on the device takes no context',
+          debugMessage: 'this chat\'s model takes no context attachments',
         );
       }
       final signalsTurnStart = chatSendSignalsTurnStart(facts);
