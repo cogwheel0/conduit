@@ -597,3 +597,24 @@ fn another_page_folds_by_its_own_controls(cx: &mut TestAppContext) {
     );
     assert!(items.borrow().is_empty());
 }
+
+/// The title slot's room (the Workspace switcher's, and what folding
+/// measures against) is the pane's width less the header's leading inset,
+/// the toggle and its gap, the drag room and the trailing reservation: one
+/// rule for both, from the same pane width.
+#[test]
+fn the_title_room_is_one_rule_for_folding_and_the_workspace_switcher() {
+    let m = crate::theme::Metrics::for_density(Density::Standard);
+    // 444 pane, 14 in, 14 + 138 (Windows' caption buttons) at the end.
+    let room = header::title_room(444., 14., 152., &m);
+    assert_eq!(room, 444. - 14. - 152. - (32. + 8.) - 8.);
+    // Folding leaves the title its least out of that same room.
+    assert_eq!(
+        header::fold_count(444., 14., 152., &m, 0., &[room - header::TITLE_MIN - 7.], 0.),
+        0
+    );
+    assert_eq!(
+        header::fold_count(444., 14., 152., &m, 0., &[room - header::TITLE_MIN + 1.], 0.),
+        1
+    );
+}
