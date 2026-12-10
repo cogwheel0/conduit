@@ -75,6 +75,7 @@ pub fn component_strings(l: &L10n) -> Strings {
         switch: s(l.accounts_switch()),
         sign_in_again: s(l.desktop_sign_in_again()),
         session_expired: s(l.desktop_session_expired()),
+        signing_in: s(l.desktop_signing_in()),
         more_actions_for: s(l.desktop_more_actions_for(NAME)),
         allow: s(l.desktop_allow()),
         allow_once: s(l.desktop_allow_once()),

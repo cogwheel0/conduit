@@ -3454,6 +3454,10 @@
   "@desktopSettingsDirectTab": {
     "description": "Settings tab for direct (OpenAI-compatible) connections."
   },
+  "desktopSettingsConnectionsTab": "Connections",
+  "@desktopSettingsConnectionsTab": {
+    "description": "Settings: the category listing every connection (Open WebUI servers, Direct connections, Hermes), each opening its own page."
+  },
   "desktopSettingsDataTab": "Data",
   "@desktopSettingsDataTab": {
     "description": "Settings tab about local data and storage."

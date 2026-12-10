@@ -1176,6 +1176,7 @@
   "desktopSettingsAppearanceTab": "화면 모드",
   "desktopSettingsAccountsTab": "계정",
   "desktopSettingsDirectTab": "직접 연결",
+  "desktopSettingsConnectionsTab": "연결",
   "desktopSettingsDataTab": "데이터",
   "desktopNotAvailableYet": "아직 사용할 수 없음",
   "desktopAppearanceTheme": "테마",

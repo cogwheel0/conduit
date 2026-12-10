@@ -576,14 +576,15 @@ impl RenderOnce for Switch {
             .rounded_full()
             .bg(track)
             .active(|s| s.bg(pressed_fill(track, &t)))
-            .p(px(2.))
+            .p(px(1.))
             .flex()
             .when(self.on, |d| d.justify_end())
             .when(self.disabled, |d| d.opacity(0.45))
             .when(!self.disabled, |d| d.cursor_pointer())
             .child(
                 div()
-                    .size(px(14.))
+                    .debug_selector(|| "switch-knob".into())
+                    .size(px(SWITCH_KNOB))
                     .rounded_full()
                     .bg(knob)
                     .shadow(knob_shadow(&t)),
@@ -607,6 +608,9 @@ impl RenderOnce for Switch {
         }
     }
 }
+
+/// A switch's knob (SPEC "Mac Switch": 16 in a 32 × 18 track).
+pub const SWITCH_KNOB: f32 = 16.;
 
 /// A switch's track: the checked colour when on; off, a grey a white knob
 /// stands out on (light #D1D1D1, about System Settings' off track, where
@@ -657,22 +661,22 @@ pub fn warning_row(
     let tone = crate::theme::legible_text(r.warning, r.text, grouped_tones(t).1, 3.0);
     div()
         .w_full()
-        .min_h(px(t.metrics.row_height + 16.))
+        .min_h(px(SETTINGS_ROW_NOTED))
         .px(px(12.))
-        .py(px(8.))
+        .py(px(7.))
         .flex()
         .items_center()
-        .gap(px(12.))
+        .gap(px(8.))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(2.))
+                .gap(px(1.))
                 .child(
                     div()
-                        .text_size(px(t.metrics.control))
+                        .text_size(px(13.))
                         .text_color(r.text)
                         .child(title.into()),
                 )
@@ -689,7 +693,7 @@ pub fn warning_row(
                         .child(
                             div()
                                 .min_w_0()
-                                .text_size(px(t.metrics.small))
+                                .text_size(px(11.))
                                 .text_color(r.text_subtle)
                                 .child(message.into()),
                         ),
@@ -1091,20 +1095,27 @@ pub fn field_fill_hover(t: &ConduitTheme) -> Hsla {
 /// groups.
 pub fn grouped(rows: Vec<AnyElement>, cx: &App) -> Div {
     let t = cx.conduit();
-    let r = t.roles;
-    let (_, card) = grouped_tones(t);
+    let (card, separator) = crate::views::primitives::group_tones(t);
     let n = rows.len();
-    let mut group = div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .rounded(px(12.))
-        .bg(card)
-        .overflow_hidden();
+    let mut group = crate::views::primitives::hairline(
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .rounded(px(t.radii().card))
+            .bg(card)
+            .overflow_hidden(),
+        t.roles.border,
+    );
     for (i, row) in rows.into_iter().enumerate() {
         group = group.child(row);
         if i + 1 < n {
-            group = group.child(div().pl(px(12.)).child(divider(r.divider)));
+            // SPEC: a half-point rule in `separator`, inset to the label.
+            group = group.child(
+                div()
+                    .pl(px(12.))
+                    .child(div().h(px(crate::theme::HAIRLINE)).bg(separator)),
+            );
         }
     }
     group
@@ -1178,22 +1189,29 @@ pub fn nav_row_badged(
         .aria_label(title.clone())
         .when_some(subtitle.clone(), |d, s| d.aria_description(s))
         .w_full()
-        .min_h(px(m.row_height + 20.))
-        .px(px(12.))
-        .py(px(9.))
+        .min_h(px(if subtitle.is_some() {
+            SETTINGS_ROW_NOTED
+        } else {
+            SETTINGS_ROW
+        }))
+        .pr(px(12.))
+        .py(px(7.))
         .flex()
         .items_center()
-        .gap(px(12.))
+        .gap(px(8.))
         .cursor_pointer()
         .hover(|s| s.bg(r.hover))
         .active(|s| s.bg(pressed))
-        .child(icon_tile(
-            leading,
-            32.,
-            with_alpha(r.text, if t.dark { 0.12 } else { 0.06 }),
-            r.text,
-            8.,
-        ))
+        // SPEC "Settings Row": a 40 icon column, the outline glyph 16 in
+        // secondary text (no tile: the redesign is monochrome).
+        .child(
+            div()
+                .w(px(40.))
+                .flex_none()
+                .flex()
+                .justify_center()
+                .child(icon(leading, 16., r.text_subtle)),
+        )
         .child(
             div()
                 .flex_1()
@@ -1206,7 +1224,7 @@ pub fn nav_row_badged(
                         .flex()
                         .items_center()
                         .gap(px(6.))
-                        .text_size(px(m.control + 1.))
+                        .text_size(px(13.))
                         .text_color(r.text)
                         .child(title)
                         .when_some(badge, |d, badge| {
@@ -1226,7 +1244,7 @@ pub fn nav_row_badged(
                 .when_some(subtitle, |d, s| {
                     d.child(
                         div()
-                            .text_size(px(m.small))
+                            .text_size(px(11.))
                             .line_height(relative(1.35))
                             .text_color(r.text_subtle)
                             .child(s),
@@ -1258,14 +1276,21 @@ pub fn setting_row_notes(
 ) -> Div {
     let t = cx.conduit();
     let r = t.roles;
+    // SPEC "Settings Row": at least 40 (54 with a note), growing with long
+    // text; label 13, notes 11 in secondary text. Settings has one density.
+    let least = if notes.is_empty() {
+        SETTINGS_ROW
+    } else {
+        SETTINGS_ROW_NOTED
+    };
     div()
         .w_full()
-        .min_h(px(t.metrics.row_height + 16.))
+        .min_h(px(least))
         .px(px(12.))
-        .py(px(8.))
+        .py(px(7.))
         .flex()
         .items_center()
-        .gap(px(12.))
+        .gap(px(8.))
         .child(
             // min_w_0: a long subtitle wraps instead of pushing the control
             // out of the row.
@@ -1274,19 +1299,28 @@ pub fn setting_row_notes(
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(2.))
+                .gap(px(1.))
                 .child(
                     div()
-                        .text_size(px(t.metrics.control))
+                        .text_size(px(13.))
                         .text_color(r.text)
                         .child(title.into()),
                 )
                 .children(notes.into_iter().map(|note| {
                     div()
-                        .text_size(px(t.metrics.small))
+                        .text_size(px(11.))
+                        .line_height(relative(1.35))
                         .text_color(r.text_subtle)
                         .child(note)
                 })),
         )
-        .child(control)
+        .child(div().flex_none().max_w(px(SETTINGS_TRAILING_MAX)).child(control))
 }
+
+/// A Settings row's least height (SPEC "Settings Row": 40).
+pub const SETTINGS_ROW: f32 = 40.;
+/// A Settings row's least height with a sub-label (SPEC: 54).
+pub const SETTINGS_ROW_NOTED: f32 = 54.;
+/// The widest a row's trailing control gets, so a long label keeps room
+/// beside a pop-up (it ends in an ellipsis instead).
+pub const SETTINGS_TRAILING_MAX: f32 = 320.;

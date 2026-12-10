@@ -751,6 +751,8 @@ pub enum Trailing {
     Value(SharedString),
     /// A control: a switch, a pop-up, a text field, key-caps, a slider.
     Control(AnyElement),
+    /// A connection's state (dot or spinner and its word), then a chevron.
+    Status(Status, SharedString),
 }
 
 /// One row of a [`group_card`] (SPEC "Settings Row"): a 40 pt icon column,
@@ -849,6 +851,16 @@ impl RenderOnce for CardRow {
                     .into_any_element(),
             ),
             Trailing::Control(c) => Some(c),
+            Trailing::Status(status, label) => Some(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(status_line(status, label, cx))
+                    .child(icon(IconName::ChevronRight, 13., r.text_faint))
+                    .into_any_element(),
+            ),
         };
         let main = div()
             .flex_1()
@@ -1007,6 +1019,159 @@ pub fn status_line(status: Status, label: impl Into<SharedString>, cx: &App) -> 
             ),
         })
         .child(label)
+}
+
+/// A connection in a [`group_card`] (SPEC "Connection Row"): a 28 plate
+/// with its letters, the name over its meta, then its state and a
+/// chevron; 50 tall, a half-point rule under it (none on the last). Its
+/// state is the only colour on the page (green connected, red failed);
+/// a connection whose state isn't known shows none, or a plain word.
+#[derive(IntoElement)]
+pub struct ConnectionRow {
+    id: ElementId,
+    letters: SharedString,
+    name: SharedString,
+    meta: SharedString,
+    status: Option<(Status, SharedString)>,
+    /// A plain word in secondary text where no state is known ("Active").
+    note: Option<SharedString>,
+    last: bool,
+    on_click: Option<ClickHandler>,
+}
+
+impl ConnectionRow {
+    pub fn new(
+        id: impl Into<ElementId>,
+        letters: impl Into<SharedString>,
+        name: impl Into<SharedString>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            letters: letters.into(),
+            name: name.into(),
+            meta: SharedString::default(),
+            status: None,
+            note: None,
+            last: false,
+            on_click: None,
+        }
+    }
+    pub fn meta(mut self, meta: impl Into<SharedString>) -> Self {
+        self.meta = meta.into();
+        self
+    }
+    pub fn status(mut self, status: Status, label: impl Into<SharedString>) -> Self {
+        self.status = Some((status, label.into()));
+        self
+    }
+    pub fn note(mut self, note: impl Into<SharedString>) -> Self {
+        self.note = Some(note.into());
+        self
+    }
+    pub fn last(mut self, last: bool) -> Self {
+        self.last = last;
+        self
+    }
+    pub fn on_click(mut self, handler: ClickHandler) -> Self {
+        self.on_click = Some(handler);
+        self
+    }
+}
+
+/// A connection row's least height (SPEC: 50).
+pub const CONNECTION_ROW: f32 = 50.;
+
+impl RenderOnce for ConnectionRow {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.conduit().clone();
+        let r = t.roles;
+        let (_, separator) = group_tones(&t);
+        // Name, meta and state read as one, so VoiceOver says them together.
+        let spoken = [
+            Some(self.name.clone()),
+            (!self.meta.is_empty()).then(|| self.meta.clone()),
+            self.status.as_ref().map(|(_, l)| l.clone()),
+            self.note.clone(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|s| s.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+        let (hover, pressed) = (r.hover, r.pressed);
+        div()
+            .id(self.id)
+            .role(Role::Button)
+            .aria_label(SharedString::from(spoken))
+            .debug_selector(|| "connection-row".into())
+            .w_full()
+            .min_h(px(CONNECTION_ROW))
+            .px(px(12.))
+            .py(px(7.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .when(!self.last, |d| {
+                d.border_b(px(HAIRLINE)).border_color(separator)
+            })
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(pressed))
+            .child(
+                div()
+                    .size(px(28.))
+                    .flex_none()
+                    .rounded(px(7.))
+                    // SPEC `plate`: the text colour at 12%.
+                    .bg(crate::theme::with_alpha(r.text, 0.12))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(10.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(r.text)
+                    .child(self.letters),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(13.))
+                            .text_color(r.text)
+                            .child(self.name),
+                    )
+                    .when(!self.meta.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(r.text_subtle)
+                                .child(self.meta),
+                        )
+                    }),
+            )
+            .when_some(self.status, |d, (status, label)| {
+                d.child(status_line(status, label, cx))
+            })
+            .when_some(self.note, |d, note| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(12.))
+                        .text_color(r.text_subtle)
+                        .child(note),
+                )
+            })
+            .child(icon(IconName::ChevronRight, 13., r.text_faint))
+            .on_click(on_click_or_noop(self.on_click))
+            .keyboard_control(Ring::Inset(0.), window, cx)
+    }
 }
 
 /// A spinner: the loader glyph turning once every 900 ms, as the chat's

@@ -58,6 +58,7 @@ pub mod webhook_editor;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::strings::ActiveStrings as _;
 use conduit_components::assets::IconName;
 use conduit_components::motion::specs;
 use conduit_components::theme;
@@ -67,7 +68,7 @@ use conduit_components::views::focus::{
     ControlExt as _, RadioGroupExt as _, Ring, radio_option_id,
 };
 use conduit_components::views::kit::{
-    Button, IconButton, Segment, Segmented, SelectHandler, Switch, grouped, setting_row,
+    Button, IconButton, Segment, Segmented, SelectHandler, Switch, setting_row,
     warning_row,
 };
 use conduit_components::views::settings::{
@@ -75,10 +76,11 @@ use conduit_components::views::settings::{
     settings_section, stepper_with,
 };
 use conduit_components::views::shortcut_field::ShortcutField;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, Role, SharedString,
+    AnyElement, App, Context, Entity, FocusHandle, Focusable, Role, SharedString,
     Subscription, Window, div, px,
 };
 
@@ -103,10 +105,10 @@ use crate::views::privacy;
 use crate::views::server_form::{ServerForm, ServerFormEvent};
 use crate::views::status::diagnostics_state;
 
-/// Width of the Settings window's tab sidebar.
-pub const SETTINGS_SIDEBAR: f32 = 210.;
-/// The Settings window's size.
-pub const SETTINGS_SIZE: (f32, f32) = (860., 760.);
+/// Width of the Settings window's category sidebar (SPEC: 220).
+pub const SETTINGS_SIDEBAR: f32 = conduit_components::views::settings::SETTINGS_SIDEBAR_WIDTH;
+/// The Settings window's size (SPEC: 900 × 640).
+pub const SETTINGS_SIZE: (f32, f32) = conduit_components::views::settings::SETTINGS_WINDOW_SIZE;
 
 /// The `SettingsChoice` menu an account row's Server Settings… sends (the
 /// server's id).
@@ -132,57 +134,88 @@ pub enum Tab {
     Notifications,
     PersonalConnections,
     Tailscale,
+    /// The connections at a glance: Open WebUI's servers, Direct, Hermes,
+    /// each opening its own page.
+    Connections,
 }
 
 impl Tab {
-    /// General first, as every Mac app's Settings (Mail: General, then
-    /// Accounts); then the phone's groups in the phone's order: the
-    /// account's pages (Profile, Personalization, Connection), the app's
-    /// (Appearance, Chat, Audio, then the Mac's Language and Keyboard), the
-    /// connections (Direct, Hermes), Advanced (Personal Connections, Data
-    /// Controls), and last what is about this Mac and the app (Data,
-    /// About). Notifications follows Profile, as on the phone, and shows for
-    /// every backend (answers notify for all of them).
-    pub const ALL: [Self; 18] = [
-        Self::Desktop,
+    /// The redesign's four groups (INSPIRATION.md, as the phone's cards):
+    /// the account and its connections (Accounts, Connections, Tailscale),
+    /// the app (General, Notifications, AI and Memory), how it looks and
+    /// reads (Appearance, Language, Chats, Voice, Keyboard), and Data and
+    /// About. Then the pages no category lists: Profile (the account item
+    /// opens it) and the deep pages each category's rows push.
+    pub const ALL: [Self; 19] = [
         Self::Accounts,
-        Self::Profile,
+        Self::Connections,
+        Self::Tailscale,
+        Self::Desktop,
         Self::Notifications,
         Self::Personalization,
-        Self::Connection,
         Self::Appearance,
+        Self::Language,
         Self::Chats,
         Self::Audio,
-        Self::Language,
         Self::Keyboard,
-        Self::Direct,
-        Self::Hermes,
-        Self::Tailscale,
-        Self::PersonalConnections,
-        Self::DataControls,
         Self::Data,
         Self::About,
+        Self::Profile,
+        Self::Connection,
+        Self::Direct,
+        Self::Hermes,
+        Self::PersonalConnections,
+        Self::DataControls,
     ];
 
-    /// The pane Settings opens on when nothing asks for another: General.
-    pub const FIRST: Self = Self::ALL[0];
+    /// The page Settings opens on when nothing asks for another: General.
+    pub const FIRST: Self = Self::Desktop;
 
-    /// The group the tab sits in (the list puts room between groups).
+    /// The group the category sits in (the list puts room between groups).
     fn group(self) -> u8 {
         match self {
-            Self::Desktop | Self::Accounts => 0,
-            Self::Profile | Self::Notifications | Self::Personalization | Self::Connection => 1,
-            Self::Appearance | Self::Chats | Self::Audio | Self::Language | Self::Keyboard => 2,
-            Self::Direct | Self::Hermes | Self::Tailscale => 3,
-            Self::PersonalConnections | Self::DataControls => 4,
-            Self::Data | Self::About => 5,
+            Self::Accounts | Self::Connections | Self::Tailscale => 0,
+            Self::Desktop | Self::Notifications | Self::Personalization => 1,
+            Self::Appearance | Self::Language | Self::Chats | Self::Audio | Self::Keyboard => 2,
+            Self::Data | Self::About => 3,
+            // Not listed: the account item, or a parent's row, opens them.
+            Self::Profile
+            | Self::Connection
+            | Self::Direct
+            | Self::Hermes
+            | Self::PersonalConnections
+            | Self::DataControls => 4,
         }
     }
 
-    /// The tabs shown now, as the phone gates its pages: the account's own
-    /// pages need an Open WebUI account, Personalization an Open WebUI
+    /// The page a deep page was pushed from (its back control and ⌘[ go
+    /// there); `None` for a category's own page and for Profile.
+    pub fn parent(self) -> Option<Self> {
+        match self {
+            Self::Connection | Self::Direct | Self::Hermes | Self::PersonalConnections => {
+                Some(Self::Connections)
+            }
+            Self::DataControls => Some(Self::Data),
+            _ => None,
+        }
+    }
+
+    /// Whether the sidebar lists it as a category (Profile is the account
+    /// item; deep pages are reached from their parent's rows).
+    pub fn is_category(self) -> bool {
+        self.group() < 4
+    }
+
+    /// The sidebar item that shows selected while this page shows: its
+    /// own, its parent's, or (Profile) none of the categories.
+    pub fn category(self) -> Self {
+        self.parent().unwrap_or(self)
+    }
+
+    /// The pages shown now, as the phone gates its pages: the account's own
+    /// pages need an Open WebUI account, AI and Memory an Open WebUI
     /// account or a Direct connection (not Hermes alone), and Data Controls
-    /// Advanced too.
+    /// and Personal Connections Advanced too.
     pub fn visible(stores: &Stores, cx: &App) -> Vec<Self> {
         let open_webui = stores.accounts.read(cx).active().is_some();
         let hermes_only = stores.session.read(cx).hermes_only(cx);
@@ -191,6 +224,11 @@ impl Tab {
             .read(cx)
             .settings()
             .advanced_features_enabled;
+        Self::visible_for(open_webui, hermes_only, advanced)
+    }
+
+    /// [`Self::visible`] for what is signed in and turned on.
+    pub fn visible_for(open_webui: bool, hermes_only: bool, advanced: bool) -> Vec<Self> {
         Self::ALL
             .into_iter()
             .filter(|tab| match tab {
@@ -231,13 +269,14 @@ impl Tab {
             Self::Notifications => "notifications",
             Self::PersonalConnections => "personal-connections",
             Self::Tailscale => "tailscale",
+            Self::Connections => "connections",
         }
     }
 
     fn icon(self) -> IconName {
         match self {
-            Self::Appearance => IconName::Palette,
-            Self::Language => IconName::Globe,
+            Self::Appearance => IconName::SunMoon,
+            Self::Language => IconName::Languages,
             Self::Accounts => IconName::Users,
             Self::Direct => IconName::Zap,
             Self::Hermes => IconName::Bot,
@@ -247,18 +286,19 @@ impl Tab {
             Self::Data => IconName::Database,
             Self::About => IconName::Info,
             Self::Profile => IconName::CircleUser,
-            Self::Personalization => IconName::Sparkles,
+            Self::Personalization => IconName::Brain,
             Self::Connection => IconName::Wifi,
             Self::Chats => IconName::MessageSquare,
             Self::Audio => IconName::AudioLines,
             Self::DataControls => IconName::DatabaseBackup,
             Self::Notifications => IconName::Bell,
             Self::PersonalConnections => IconName::Network,
-            Self::Tailscale => IconName::Globe,
+            Self::Tailscale => IconName::Network,
+            Self::Connections => IconName::Plug,
         }
     }
 
-    fn label(self, l10n: &L10n) -> String {
+    pub fn label(self, l10n: &L10n) -> String {
         match self {
             Self::Appearance => l10n.desktop_settings_appearance_tab(),
             Self::Language => l10n.app_language(),
@@ -270,14 +310,16 @@ impl Tab {
             Self::Data => l10n.desktop_settings_data_tab(),
             Self::About => l10n.about_app(),
             Self::Profile => l10n.profile_title(),
-            Self::Personalization => l10n.personalization(),
+            // The phone's name for the page (its prompt, memories, model).
+            Self::Personalization => l10n.ai_and_memory_title(),
             Self::Connection => l10n.settings_data_and_connection(),
             Self::Chats => l10n.chat_settings(),
-            Self::Audio => l10n.audio_settings_title(),
+            Self::Audio => l10n.voice(),
             Self::DataControls => l10n.chat_data_controls_title(),
             Self::Notifications => l10n.notifications_title(),
             Self::PersonalConnections => l10n.personal_connections_title(),
             Self::Tailscale => l10n.tailscale_title(),
+            Self::Connections => l10n.desktop_settings_connections_tab(),
         }
     }
 }
@@ -518,6 +560,8 @@ pub struct SettingsView {
     /// one fades in); `None` while it shows the pane it opened with.
     switched: Option<std::time::Instant>,
     focus: FocusHandle,
+    /// The sidebar's search field: what it holds filters the categories.
+    pub search: Entity<InputState>,
     /// About's developer details (core, protocol, folders) are shown.
     /// Add Account's sheet, while it is down.
     pub add_sheet: Option<AddSheet>,
@@ -579,6 +623,21 @@ impl SettingsView {
         crate::desktop::refresh_statuses(cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(cx.l10n().desktop_search()));
+        subscriptions.push(cx.subscribe_in(
+            &search,
+            window,
+            |this: &mut Self, _, e: &InputEvent, _, cx| match e {
+                InputEvent::Change => cx.notify(),
+                // Return opens the first match.
+                InputEvent::PressEnter { .. } => {
+                    if let Some(tab) = this.listed(cx).first().copied() {
+                        this.show_tab(tab, cx);
+                    }
+                }
+                _ => {}
+            },
+        ));
         Self {
             settings,
             connection,
@@ -600,6 +659,7 @@ impl SettingsView {
             tab,
             switched: None,
             focus,
+            search,
             add_sheet: None,
             _add_sheet: None,
             #[cfg(target_os = "macos")]
@@ -633,6 +693,35 @@ impl SettingsView {
     /// Gives focus back to the window itself (nothing ringed), as it opens.
     pub fn rest_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// What the sidebar lists: the categories shown now, or while the
+    /// search field holds text, every page shown now (categories, Profile
+    /// and the deep pages) whose name or settings match it.
+    pub fn listed(&self, cx: &App) -> Vec<Tab> {
+        let visible = Tab::visible(&self.stores, cx);
+        let query = self.search.read(cx).value().to_string();
+        listed_tabs(&visible, &query, cx.l10n())
+    }
+
+    /// Back from a deep page to the page it was pushed from (its back
+    /// control, ⌘[ and Esc); false on a page with nothing behind it.
+    pub fn go_back(&mut self, cx: &mut Context<Self>) -> bool {
+        match self.tab.parent() {
+            Some(parent) => {
+                self.show_tab(parent, cx);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Esc in the search field: empties it (and the list shows every
+    /// category again).
+    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search
+            .update(cx, |s, cx| s.set_value(String::new(), window, cx));
         cx.notify();
     }
 
@@ -1204,18 +1293,15 @@ impl SettingsView {
         let recording_quick_ask = store.recording_quick_ask;
         let quick_ask_message = store.quick_ask_message.clone();
         let mac = cfg!(target_os = "macos");
-        let mut sections = vec![
-            // What the keycaps do, once, above the groups (as System
-            // Settings › Keyboard Shortcuts says it): how to change one, and
-            // why the dimmed ones can't be.
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(forms::group_footer(l10n.desktop_shortcut_record_help(), cx))
-                .child(forms::group_footer(l10n.desktop_shortcut_fixed_note(), cx))
-                .into_any_element(),
-        ];
+        let mut sections = vec![];
+        // What the keycaps do, once, under the first group's heading (as
+        // System Settings › Keyboard Shortcuts says it): how to change one,
+        // and why the dimmed ones can't be. Never a paragraph floating
+        // between cards.
+        let mut help = Some(SharedString::from(join_sentences(
+            &l10n.desktop_shortcut_record_help(),
+            &l10n.desktop_shortcut_fixed_note(),
+        )));
         for (group, rows_of) in keymap::keyboard_groups() {
             let mut rows = vec![];
             // The note under the group whose row is recording.
@@ -1314,7 +1400,16 @@ impl SettingsView {
                 KeyGroup::HermesJobs => Some(l10n.desktop_keyboard_hermes_jobs_footer().into()),
                 _ => None,
             });
-            sections.push(settings_section(title, footer, rows, cx).into_any_element());
+            sections.push(
+                conduit_components::views::settings::settings_section_noted(
+                    title,
+                    help.take(),
+                    footer,
+                    rows,
+                    cx,
+                )
+                .into_any_element(),
+            );
         }
         // The terminal's Option key: Meta, or the character it types.
         let meta = desktop.terminal_option_as_meta;
@@ -1774,121 +1869,211 @@ impl SettingsView {
             settings_section(SharedString::default(), footer, vec![list], cx).into_any_element(),
         ];
         out.extend(sections);
-        out.extend(self.servers_section(cx));
+        // The servers are on Connections now (the redesign lists every
+        // connection there); signing out stays here, once.
         out.extend(self.sign_out_section(cx));
         out
     }
 
-    /// Accounts › Servers: each saved Open WebUI server, opening its sheet
-    /// (as the phone's Accounts page heads each server's accounts with a
-    /// row to its page).
-    fn servers_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// Settings › Connections: every connection at a glance, each row
+    /// opening its own page or sheet. Open WebUI's servers carry their
+    /// state (the only colour here: green connected, red failed); Direct
+    /// and Hermes open their pages, where their connections are managed.
+    fn connections(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        use conduit_components::views::primitives::{
+            CardRow, ConnectionRow, Status, Trailing, group_card,
+        };
         let l10n = cx.l10n().clone();
-        let t = cx.conduit().clone();
-        let r = t.roles;
+        let st = cx.strings().clone();
+        let visible = Tab::visible(&self.stores, cx);
         let store = self.stores.accounts.read(cx);
-        // One row per server, in the order its first account is listed;
-        // its address in use is the active account's (else the first's).
-        let mut servers: Vec<(String, String, String)> = vec![];
+        let busy = store
+            .busy
+            .as_ref()
+            .and_then(|c| c.account_id().map(str::to_string));
+        let health = self.stores.app_settings.read(cx).health.clone();
+        // One row per server, in the order its first account is listed.
+        let mut servers: Vec<ServerLine> = vec![];
         for a in store.accounts() {
-            match servers.iter_mut().find(|(id, _, _)| *id == a.server_id) {
-                Some(row) if a.is_active => row.2 = a.connection.url.clone(),
-                Some(_) => {}
-                None => servers.push((
-                    a.server_id.clone(),
-                    a.connection.name.clone(),
-                    a.connection.url.clone(),
-                )),
+            let email = a
+                .user
+                .as_ref()
+                .and_then(|u| u.email.clone())
+                .unwrap_or_default();
+            let row = match servers.iter_mut().find(|s| s.id == a.server_id) {
+                Some(row) => row,
+                None => {
+                    servers.push(ServerLine {
+                        id: a.server_id.clone(),
+                        name: a.connection.name.clone(),
+                        url: a.connection.url.clone(),
+                        email: email.clone(),
+                        ..Default::default()
+                    });
+                    servers.last_mut().expect("just pushed")
+                }
+            };
+            if a.is_active {
+                row.url = a.connection.url.clone();
+                row.email = email;
+                row.active = true;
+                row.active_session = a.has_session;
             }
+            row.any_session |= a.has_session;
+            row.busy |= busy.as_deref() == Some(a.id.as_str());
         }
-        if servers.is_empty() {
-            return None;
-        }
-        let hover = r.hover;
-        let pressed = conduit_components::views::focus::pressed_fill(r.hover, &t);
-        let rows: Vec<AnyElement> = servers
+        let connected = health.as_ref().filter(|h| h.available).map(|h| h.connected);
+        let mut owui: Vec<AnyElement> = servers
             .into_iter()
             .enumerate()
-            .map(|(i, (id, name, url))| {
+            .map(|(i, line)| {
+                let name = privacy::name(&line.name, cx);
+                let host = privacy::host(&forms::host_of(&line.url), cx);
+                let email = privacy::email(&line.email, cx);
+                let meta = [host.clone(), email]
+                    .into_iter()
+                    .filter(|p| !p.trim().is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" \u{b7} ");
+                let shown = if name.trim().is_empty() { host } else { name };
+                let mut row = ConnectionRow::new(
+                    SharedString::from(format!("connection-server-{i}")),
+                    "OI",
+                    shown,
+                )
+                .meta(meta);
+                match server_status(&line, connected) {
+                    Some(ServerState::SigningIn) => {
+                        row = row.status(Status::Working, l10n.desktop_signing_in())
+                    }
+                    Some(ServerState::Connected) => {
+                        row = row.status(Status::Connected, l10n.socket_connected())
+                    }
+                    Some(ServerState::Disconnected) => {
+                        row = row.status(Status::Failed, l10n.socket_disconnected())
+                    }
+                    Some(ServerState::SignedOut) => {
+                        row = row.status(Status::Failed, st.session_expired.clone())
+                    }
+                    None => {}
+                }
                 let view = cx.entity().downgrade();
-                let name = privacy::name(&name, cx);
-                let host = privacy::host(&forms::host_of(&url), cx);
-                div()
-                    .id(SharedString::from(format!("server-row-{i}")))
-                    .role(Role::Button)
-                    // With the host the row shows: two servers of one
-                    // name are told apart.
-                    .aria_label(SharedString::from(
-                        [
-                            name.clone(),
-                            host.clone(),
-                            l10n.desktop_server_settings_ellipsis(),
-                        ]
-                        .into_iter()
-                        .filter(|part| !part.trim().is_empty())
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    ))
-                    .w_full()
-                    .px(px(12.))
-                    .py(px(9.))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
-                    .when(i > 0, |d| d.border_t_1().border_color(r.divider))
-                    .keyboard_shadow(cx)
-                    .tip(l10n.desktop_server_settings_ellipsis(), None)
-                    .on_click(move |_, window, cx| {
-                        let _ = view.update(cx, |v, cx| v.open_server(&id, window, cx));
-                    })
-                    .child(conduit_components::assets::icon(
-                        IconName::Server,
-                        15.,
-                        r.text_subtle,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(1.))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(t.metrics.control))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(r.text)
-                                    .child(name),
-                            )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(t.metrics.small))
-                                    .text_color(r.text_subtle)
-                                    .child(host),
-                            ),
-                    )
-                    .child(conduit_components::assets::icon(
-                        IconName::ChevronRight,
-                        13.,
-                        r.text_faint,
-                    ))
-                    .into_any_element()
+                let id = line.id.clone();
+                row.on_click(Rc::new(move |_, window, cx| {
+                    let _ = view.update(cx, |v, cx| v.open_server(&id, window, cx));
+                }))
+                .into_any_element()
             })
             .collect();
-        Some(
+        let has_health = visible.contains(&Tab::Connection);
+        let has_personal = visible.contains(&Tab::PersonalConnections);
+        let add_view = cx.entity().downgrade();
+        owui.push(
+            CardRow::new("connections-add-account", l10n.desktop_add_account_ellipsis())
+                .icon(IconName::Plus)
+                .last(!has_health && !has_personal)
+                .on_click(Rc::new(move |_, window, cx| {
+                    let _ = add_view.update(cx, |v, cx| v.open_add_sheet(window, cx));
+                }))
+                .into_any_element(),
+        );
+        let go = |tab: Tab, cx: &mut Context<Self>| -> conduit_components::views::kit::ClickHandler {
+            let view = cx.entity().downgrade();
+            Rc::new(move |_, _, cx| {
+                let _ = view.update(cx, |v, cx| v.show_tab(tab, cx));
+            })
+        };
+        if has_health {
+            let health_row = CardRow::new("connections-health", l10n.connection_health())
+                .icon(IconName::Activity)
+                .last(!has_personal)
+                .trailing(match connected {
+                    Some(true) => Trailing::Status(Status::Connected, l10n.socket_connected().into()),
+                    Some(false) => {
+                        Trailing::Status(Status::Failed, l10n.socket_disconnected().into())
+                    }
+                    None => Trailing::Chevron,
+                })
+                .on_click(go(Tab::Connection, cx));
+            owui.push(health_row.into_any_element());
+        }
+        if has_personal {
+            owui.push(
+                CardRow::new("connections-personal", l10n.personal_connections_title())
+                    .icon(IconName::Network)
+                    .last(true)
+                    .trailing(Trailing::Chevron)
+                    .on_click(go(Tab::PersonalConnections, cx))
+                    .into_any_element(),
+            );
+        }
+        let direct = CardRow::new("connections-direct", l10n.desktop_settings_direct_tab())
+            .icon(IconName::Zap)
+            .trailing(Trailing::Chevron)
+            .last(true)
+            .on_click(go(Tab::Direct, cx));
+        // Hermes: each saved connection, the one in use marked in words
+        // (the store knows which is in use, not whether it answers).
+        let hermes_list = self
+            .stores
+            .hermes_admin
+            .read(cx)
+            .connections
+            .as_ref()
+            .map(|c| c.connections.clone())
+            .unwrap_or_default();
+        let hermes: Vec<AnyElement> = if hermes_list.is_empty() {
+            vec![
+                CardRow::new("connections-hermes", l10n.desktop_hermes_agent())
+                    .icon(IconName::Bot)
+                    .trailing(Trailing::Chevron)
+                    .last(true)
+                    .on_click(go(Tab::Hermes, cx))
+                    .into_any_element(),
+            ]
+        } else {
+            let n = hermes_list.len();
+            hermes_list
+                .into_iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    let mut row = ConnectionRow::new(
+                        SharedString::from(format!("connection-hermes-{i}")),
+                        "H",
+                        privacy::name(&c.name, cx),
+                    )
+                    .meta(privacy::host(&forms::host_of(&c.base_url), cx))
+                    .last(i + 1 == n);
+                    if c.active {
+                        row = row.note(l10n.active_status());
+                    }
+                    row.on_click(go(Tab::Hermes, cx)).into_any_element()
+                })
+                .collect()
+        };
+        vec![
             settings_section(
-                l10n.desktop_servers_section(),
+                l10n.backend_chooser_open_web_ui_title(),
                 None,
-                vec![grouped(rows, cx).into_any_element()],
+                vec![group_card(owui, cx).into_any_element()],
                 cx,
             )
             .into_any_element(),
-        )
+            settings_section(
+                l10n.desktop_settings_direct_tab(),
+                None,
+                vec![group_card(vec![direct.into_any_element()], cx).into_any_element()],
+                cx,
+            )
+            .into_any_element(),
+            settings_section(
+                l10n.desktop_hermes_agent(),
+                None,
+                vec![group_card(hermes, cx).into_any_element()],
+                cx,
+            )
+            .into_any_element(),
+        ]
     }
 
     /// Accounts › Sign Out, as the phone's Settings ends: the account in
@@ -1899,11 +2084,16 @@ impl SettingsView {
         let active = accounts.active()?.clone();
         let several = accounts.accounts().len() > 1;
         let name = privacy::name(&crate::stores::accounts::display_name(&active), cx);
-        let mut buttons = vec![];
+        use conduit_components::views::primitives::{CardRow, group_card};
+        // Red rows at the end of their card, each asking with its native
+        // sheet (INSPIRATION.md: destructive actions as plain red rows).
+        let mut rows = vec![];
         if several {
             let view = cx.entity().downgrade();
-            buttons.push(
-                Button::new("sign-out-all", l10n.desktop_sign_out_all_ellipsis())
+            rows.push(
+                CardRow::new("sign-out-all", l10n.desktop_sign_out_all_ellipsis())
+                    .icon(IconName::LogOut)
+                    .destructive()
                     .on_click(Rc::new(move |_, window, cx| {
                         let _ = view.update(cx, |v, cx| v.sign_out_all(window, cx));
                     }))
@@ -1911,8 +2101,8 @@ impl SettingsView {
             );
         }
         let id = active.id.clone();
-        buttons.push(
-            Button::new(
+        rows.push(
+            CardRow::new(
                 "sign-out-active",
                 if several {
                     l10n.desktop_sign_out_of(&name)
@@ -1920,7 +2110,9 @@ impl SettingsView {
                     l10n.desktop_sign_out_ellipsis()
                 },
             )
-            .danger()
+            .icon(IconName::LogOut)
+            .destructive()
+            .last(true)
             .on_click(Rc::new(move |_, window, cx| {
                 window.dispatch_action(
                     Box::new(RemoveAccount {
@@ -1932,11 +2124,9 @@ impl SettingsView {
             .into_any_element(),
         );
         Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .child(forms::group_footer(
+            settings_section(
+                SharedString::default(),
+                Some(
                     if several {
                         l10n.accounts_sign_out_confirm_message()
                     } else {
@@ -1944,11 +2134,13 @@ impl SettingsView {
                             l10n.desktop_sign_out_last_footer(),
                             l10n.desktop_sign_out_last_footer_pc(),
                         )
-                    },
-                    cx,
-                ))
-                .child(div().flex().justify_end().gap(px(8.)).children(buttons))
-                .into_any_element(),
+                    }
+                    .into(),
+                ),
+                vec![group_card(rows, cx).into_any_element()],
+                cx,
+            )
+            .into_any_element(),
         )
     }
 
@@ -2246,12 +2438,29 @@ impl SettingsView {
                 },
             )
         };
+        // The account's chat data (Advanced): a deep page of its own.
+        let controls = Tab::visible(&self.stores, cx)
+            .contains(&Tab::DataControls)
+            .then(|| {
+                let view = cx.entity().downgrade();
+                conduit_components::views::kit::nav_row(
+                    "data-controls-row",
+                    IconName::DatabaseBackup,
+                    l10n.chat_data_controls_title().into(),
+                    None,
+                    cx,
+                )
+                .on_click(move |_, _, cx| {
+                    let _ = view.update(cx, |v, cx| v.show_tab(Tab::DataControls, cx));
+                })
+                .into_any_element()
+            });
         // Each row names its subject, its button the verb.
         vec![
             settings_section(
                 SharedString::default(),
                 None,
-                vec![
+                controls.into_iter().chain([
                     setting_row(
                         l10n.desktop_local_data(),
                         Some(clear_local_data_hint(&l10n).into()),
@@ -2262,7 +2471,7 @@ impl SettingsView {
                         cx,
                     )
                     .into_any_element(),
-                ],
+                ]).collect(),
                 cx,
             )
             .into_any_element(),
@@ -2402,67 +2611,6 @@ fn about_header(
         )
 }
 
-/// Why a recorded chord was not taken.
-/// The account's card atop the Settings list, as the phone's Settings
-/// opens: its monogram, name and email (or server).
-fn profile_card(
-    account: &conduit_components::views::model::Account,
-    t: &conduit_components::theme::ConduitTheme,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let r = t.roles;
-    let m = t.metrics;
-    let subtitle = if account.email.is_empty() {
-        account.server.clone()
-    } else {
-        account.email.clone()
-    };
-    div()
-        .id("settings-profile")
-        .role(gpui_kit::Role::Button)
-        .aria_label(account.name.clone())
-        .when(!subtitle.is_empty(), |d| {
-            d.aria_description(subtitle.clone())
-        })
-        .w_full()
-        .p(px(8.))
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .rounded(px(10.))
-        .cursor_pointer()
-        .hover(|s| s.bg(r.hover))
-        .active(|s| s.bg(conduit_components::views::focus::pressed_fill(r.hover, t)))
-        .child(conduit_components::views::sidebar::monogram(
-            &account.initials(),
-            36.,
-            t,
-        ))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(m.control))
-                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                        .text_color(r.sidebar_text)
-                        .child(account.name.clone()),
-                )
-                .when(!subtitle.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .truncate()
-                            .text_size(px(m.small))
-                            .text_color(r.sidebar_text_subtle)
-                            .child(subtitle),
-                    )
-                }),
-        )
-}
-
 fn record_message(m: &RecordMessage, l10n: &L10n) -> String {
     let mac = cfg!(target_os = "macos");
     match m {
@@ -2538,38 +2686,94 @@ impl Render for SettingsView {
         if !visible.contains(&self.tab) {
             self.tab = Tab::FIRST;
         }
-        let tabs: Vec<SettingsTab> = visible
+        let query = self.search.read(cx).value().to_string();
+        let searching = !query.trim().is_empty();
+        let listed = listed_tabs(&visible, &query, &l10n);
+        // The category the page belongs to shows selected; while searching,
+        // the hit that is the page itself.
+        let selected = if searching {
+            self.tab
+        } else {
+            self.tab.category()
+        };
+        let tabs: Vec<SettingsTab> = listed
             .iter()
             .enumerate()
             .map(|(i, tab)| SettingsTab {
                 id: tab.id().into(),
                 label: tab.label(&l10n).into(),
                 icon: tab.icon(),
-                group_start: i > 0 && visible[i - 1].group() != tab.group(),
+                group_start: !searching && i > 0 && listed[i - 1].group() != tab.group(),
             })
             .collect();
         let view = cx.entity().downgrade();
-        // The phone's Settings open on the account's card; here it opens
-        // Accounts.
+        // The account item leads the categories, as System Settings'
+        // account: it opens the account's Profile (the phone's account
+        // card), or Accounts when no Open WebUI account is signed in.
         let account = crate::views::sidebar::footer_account(&self.stores, cx);
+        let subtitle = if account.email.is_empty() {
+            account.server.clone()
+        } else {
+            account.email.clone()
+        };
+        let account_page = if visible.contains(&Tab::Profile) {
+            Tab::Profile
+        } else {
+            Tab::Accounts
+        };
         let card_view = cx.entity().downgrade();
-        let card = profile_card(&account, &t)
-            .keyboard_control(
-                conduit_components::views::focus::Ring::Outset(10.),
-                window,
-                cx,
-            )
-            .on_click(move |_, _, cx| {
-                let _ = card_view.update(cx, |v, cx| v.show_tab(Tab::Accounts, cx));
-            });
-        let mut frame = SettingsWindow::new(tabs, self.tab.id(), SETTINGS_SIDEBAR)
+        let card = conduit_components::views::settings::settings_account_item(
+            &account.initials(),
+            account.name.clone(),
+            subtitle,
+            self.tab == Tab::Profile,
+            &t,
+        )
+        .keyboard_control(conduit_components::views::focus::Ring::Inset(0.), window, cx)
+        .on_click(move |_, _, cx| {
+            let _ = card_view.update(cx, |v, cx| v.show_tab(account_page, cx));
+        });
+        // The search field (R3's pill), and its ⓧ while it holds text.
+        let search_focused =
+            gpui_kit::Focusable::focus_handle(self.search.read(cx), cx).is_focused(window);
+        let clear: Option<conduit_components::views::kit::ClickHandler> = searching.then(|| {
+            let view = cx.entity().downgrade();
+            Rc::new(move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
+                let _ = view.update(cx, |v, cx| v.clear_search(window, cx));
+            }) as conduit_components::views::kit::ClickHandler
+        });
+        let field = conduit_components::views::kit::bare_input(&self.search, l10n.desktop_search(), 13.)
+            .accessibility_id("settings-search-field");
+        let search = conduit_components::views::sidebar::search_pill(
+            Some(field.into_any_element()),
+            search_focused,
+            &t,
+            &cx.strings().clone(),
+            clear,
+        );
+        let mut frame = SettingsWindow::new(tabs, selected.id(), SETTINGS_SIDEBAR)
             .title(l10n.desktop_settings_title())
-            .header(card)
+            .page_title(self.tab.label(&l10n))
+            .search(search)
+            .account(card)
+            .empty(l10n.no_results())
+            .window_title(
+                (!cfg!(target_os = "macos")).then(|| SharedString::from(l10n.desktop_settings_title())),
+            )
             .on_select(Rc::new(move |i, _, cx| {
-                if let Some(tab) = visible.get(i).copied() {
+                if let Some(tab) = listed.get(i).copied() {
                     let _ = view.update(cx, |v, cx| v.show_tab(tab, cx));
                 }
             }));
+        if let Some(parent) = self.tab.parent() {
+            let back_view = cx.entity().downgrade();
+            frame = frame.back(
+                format!("{} {}", l10n.back(), parent.label(&l10n)),
+                Rc::new(move |_, _, cx| {
+                    let _ = back_view.update(cx, |v, cx| v.go_back(cx));
+                }),
+            );
+        }
         let sections = match self.tab {
             Tab::Appearance => self.appearance(window, cx),
             Tab::Language => self.language(window, cx),
@@ -2596,6 +2800,7 @@ impl Render for SettingsView {
                 ]
             }
             Tab::Tailscale => vec![self.tailscale_pane(window, cx).into_any_element()],
+            Tab::Connections => self.connections(cx),
         };
         // A pane replacing another fades in over 100 ms, from the frame the
         // button went down (a plain fade, so Reduce Motion keeps it); the
@@ -2622,10 +2827,223 @@ impl Render for SettingsView {
             .on_action(cx.listener(|this, a: &SettingsChoice, window, cx| {
                 this.choose(&a.menu, &a.value, window, cx);
             }))
+            // ⌘[ (Go › Back) and Esc leave a deep page for its parent; Esc
+            // in the search field empties it first.
+            .on_action(cx.listener(|this, _: &crate::actions::GoBack, _, cx| {
+                this.go_back(cx);
+            }))
+            .on_key_down(cx.listener(|this, ev: &gpui_kit::KeyDownEvent, window, cx| {
+                let k = &ev.keystroke;
+                if k.key != "escape" || k.modifiers.modified() {
+                    return;
+                }
+                let in_search = gpui_kit::Focusable::focus_handle(this.search.read(cx), cx)
+                    .is_focused(window);
+                if in_search && !this.search.read(cx).value().is_empty() {
+                    this.clear_search(window, cx);
+                    cx.stop_propagation();
+                } else if this.go_back(cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .map(|d| crate::menus::app_commands(d, &self.settings, &self.stores.speech, cx))
             .relative()
             .size_full()
             .child(frame)
+    }
+}
+
+/// An Open WebUI server's line on Settings › Connections.
+#[derive(Clone, Debug, Default)]
+struct ServerLine {
+    id: String,
+    name: String,
+    url: String,
+    email: String,
+    /// The account in charge is on this server.
+    active: bool,
+    /// …and its session is there.
+    active_session: bool,
+    /// Some account on it still has a session.
+    any_session: bool,
+    /// An account change on it is running.
+    busy: bool,
+}
+
+/// What a server's row says about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ServerState {
+    SigningIn,
+    Connected,
+    Disconnected,
+    /// Every account on it needs signing in again.
+    SignedOut,
+}
+
+/// A server's state for its row: an account change running on it; the
+/// server in use connected or not (`connected`, from `socket.health`,
+/// `None` while unknown); or every session on it gone. A server that is
+/// neither in use nor signed out says nothing (its state isn't known).
+fn server_status(line: &ServerLine, connected: Option<bool>) -> Option<ServerState> {
+    if line.busy {
+        return Some(ServerState::SigningIn);
+    }
+    if line.active && !line.active_session {
+        return Some(ServerState::SignedOut);
+    }
+    if line.active {
+        return connected.map(|c| {
+            if c {
+                ServerState::Connected
+            } else {
+                ServerState::Disconnected
+            }
+        });
+    }
+    (!line.any_session).then_some(ServerState::SignedOut)
+}
+
+/// What the sidebar lists for `query`: with none, the categories among
+/// `visible` in their order; else every page among `visible` whose name,
+/// or the name of a setting on it, holds the query (case-insensitive), in
+/// the same order.
+pub fn listed_tabs(visible: &[Tab], query: &str, l10n: &L10n) -> Vec<Tab> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return visible.iter().copied().filter(|t| t.is_category()).collect();
+    }
+    visible
+        .iter()
+        .copied()
+        .filter(|tab| {
+            std::iter::once(tab.label(l10n))
+                .chain(search_terms(*tab, l10n))
+                .any(|term| term.to_lowercase().contains(&query))
+        })
+        .collect()
+}
+
+/// The names of the settings on `tab`'s page that Settings' search finds
+/// it by (the labels its rows and headings show).
+fn search_terms(tab: Tab, l: &L10n) -> Vec<String> {
+    match tab {
+        Tab::Desktop => vec![
+            l.desktop_menu_bar_section(),
+            l.desktop_close_to_menu_bar(),
+            l.desktop_launch_at_login(),
+            l.desktop_quick_ask_title(),
+            l.desktop_quick_ask_enabled(),
+            l.desktop_quick_ask_shortcut(),
+        ],
+        Tab::Accounts => vec![
+            l.desktop_add_account_ellipsis(),
+            l.desktop_sign_out_ellipsis(),
+            l.desktop_sign_out_all_ellipsis(),
+        ],
+        Tab::Connections => vec![
+            l.desktop_servers_section(),
+            l.desktop_add_account_ellipsis(),
+            l.desktop_settings_direct_tab(),
+            l.desktop_hermes_agent(),
+        ],
+        Tab::Profile => vec![
+            l.profile_title(),
+            l.account_details(),
+            l.email_label(),
+            l.change_password_title(),
+            l.desktop_two_step_title(),
+            l.api_key(),
+            l.desktop_set_status(),
+        ],
+        Tab::Notifications => vec![
+            l.notifications_enabled_title(),
+            l.notification_system_settings_title(),
+            l.notification_targets_title(),
+        ],
+        Tab::Personalization => vec![
+            l.personalization(),
+            l.default_model(),
+            l.your_system_prompt(),
+            l.memory_title(),
+            l.manage_memories(),
+            l.desktop_user_variables(),
+        ],
+        Tab::Connection => vec![
+            l.transport_mode(),
+            l.connection_health(),
+            l.socket_latency_label(),
+            l.socket_reconnects_label(),
+        ],
+        Tab::Appearance => vec![
+            l.desktop_appearance_theme(),
+            l.theme_light(),
+            l.theme_dark(),
+            l.desktop_palette(),
+            l.desktop_sidebar(),
+            l.desktop_density(),
+            l.desktop_ui_font_size(),
+            l.desktop_text_direction(),
+        ],
+        Tab::Language => vec![l.app_language()],
+        Tab::Chats => vec![
+            l.chat_settings(),
+            l.quick_actions_description(),
+            l.message_actions_title(),
+            l.prompt_overrides_title(),
+            l.desktop_remote_content(),
+            l.desktop_auto_generation_section(),
+            l.desktop_scrolling_section(),
+            l.desktop_default_parameters(),
+        ],
+        Tab::Audio => vec![
+            l.audio_settings_title(),
+            l.voice_call_mode_title(),
+            l.desktop_speech_recognition(),
+            l.stt_transcription_language(),
+            l.stt_settings(),
+            l.tts_settings(),
+            l.tts_voice(),
+            l.tts_playback_speed(),
+            l.voice_provider_title(),
+        ],
+        Tab::Keyboard => vec![
+            l.desktop_quick_ask_title(),
+            l.desktop_terminal_option_as_meta(),
+            l.desktop_shortcut_reset_all(),
+        ],
+        Tab::Direct => vec![
+            l.direct_mcp_servers_title(),
+            l.web_search(),
+            l.sync_direct_history(),
+            l.desktop_images_per_request(),
+            l.direct_context_compaction_title(),
+        ],
+        Tab::Hermes => vec![l.sidebar_hermes_tab()],
+        Tab::Tailscale => vec![
+            l.tailscale_enable_label(),
+            l.tailscale_devices_section_title(),
+            l.tailscale_auth_section_title(),
+        ],
+        Tab::PersonalConnections => vec![l.tool_servers(), l.personal_connections_title()],
+        Tab::DataControls => vec![
+            l.desktop_shared_chats_section(),
+            l.chat_data_controls_backup_section(),
+            l.chat_data_controls_manage_section(),
+        ],
+        Tab::Data => vec![
+            l.desktop_local_data(),
+            l.desktop_diagnostics(),
+            l.desktop_diagnostic_report(),
+            l.desktop_about_logs(),
+        ],
+        Tab::About => vec![
+            l.desktop_software_update(),
+            l.desktop_automatic_update_checks(),
+            l.release_notes_title(),
+            l.open_source_licenses(),
+            l.support_conduit(),
+            l.server_information(),
+        ],
     }
 }
 

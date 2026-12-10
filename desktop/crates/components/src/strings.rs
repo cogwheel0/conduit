@@ -83,6 +83,8 @@ pub struct Strings {
     pub switch: SharedString,
     pub sign_in_again: SharedString,
     pub session_expired: SharedString,
+    /// A connection's state while its sign-in runs ("Signing in…").
+    pub signing_in: SharedString,
     /// `{name}`
     pub more_actions_for: SharedString,
     // Approval cards
@@ -219,6 +221,7 @@ impl Default for Strings {
             switch: s("Switch"),
             sign_in_again: s("Sign In Again…"),
             session_expired: s("Session expired. Sign in to sync this account."),
+            signing_in: s("Signing in\u{2026}"),
             more_actions_for: s("More Actions for {name}"),
             allow: s("Allow"),
             allow_once: s("Allow Once"),

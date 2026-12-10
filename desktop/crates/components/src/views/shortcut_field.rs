@@ -1,10 +1,10 @@
 //! A shortcut field, as System Settings › Keyboard Shortcuts draws one: the
-//! chord in a small field; a click (or Space with it focused) starts
+//! chord as key-caps; a click (or Space with it focused) starts
 //! listening, the field showing "Type Shortcut" in its ring until keys are
 //! pressed or Esc cancels.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{App, ElementId, FontWeight, Role, SharedString, Window, div, px};
+use gpui_kit::{App, ElementId, Role, SharedString, Window, div, px};
 
 use crate::theme::{ActiveConduitTheme, with_alpha};
 use crate::views::focus::{ControlExt as _, Ring, pressed_fill, ring_overlay};
@@ -70,13 +70,78 @@ impl ShortcutField {
     }
 }
 
+/// A chord as the key-caps that draw it, one per key: the Mac's symbols
+/// (`⇧⌘O` → `⇧`, `⌘`, `O`), or the PC's `+`-joined names (`Ctrl+Shift+O`
+/// → `Ctrl`, `Shift`, `O`; `Ctrl++` → `Ctrl`, `+`). A range (`⌘1–⌘8`)
+/// keeps its dash as a cap-less separator, returned as `"–"`.
+pub fn chord_caps(keys: &str) -> Vec<String> {
+    const MODIFIERS: [char; 5] = ['⌃', '⌥', '⇧', '⌘', '\u{1F310}'];
+    let keys = keys.trim();
+    if keys.is_empty() {
+        return vec![];
+    }
+    if let Some((from, to)) = keys.split_once('\u{2013}') {
+        let mut out = chord_caps(from);
+        out.push("\u{2013}".into());
+        out.extend(chord_caps(to));
+        return out;
+    }
+    if keys.chars().count() > 1 && keys.contains('+') && !keys.starts_with('+') {
+        let mut out: Vec<String> = vec![];
+        let mut rest = keys;
+        while let Some(i) = rest.find('+') {
+            if i == 0 {
+                break;
+            }
+            out.push(rest[..i].to_string());
+            rest = &rest[i + 1..];
+        }
+        if !rest.is_empty() {
+            out.push(rest.to_string());
+        }
+        return out;
+    }
+    let mut out: Vec<String> = vec![];
+    let mut key = String::new();
+    for c in keys.chars() {
+        if key.is_empty() && MODIFIERS.contains(&c) {
+            out.push(c.to_string());
+        } else {
+            key.push(c);
+        }
+    }
+    if !key.is_empty() {
+        out.push(key);
+    }
+    out
+}
+
+/// `keys` drawn as key-caps (SPEC "Keycap", 3 apart), a range's dash
+/// between its two chords.
+fn caps(keys: &str, t: &crate::ConduitTheme) -> gpui_kit::Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(3.))
+        .children(chord_caps(keys).into_iter().map(|cap| {
+            if cap == "\u{2013}" {
+                div()
+                    .px(px(2.))
+                    .text_size(px(11.))
+                    .text_color(t.roles.text_subtle)
+                    .child(cap)
+            } else {
+                crate::views::primitives::key_cap(cap, t)
+            }
+        }))
+}
+
 impl RenderOnce for ShortcutField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.conduit().clone();
         let r = t.roles;
         let radius = f32::from(t.control_radius());
-        // A step above the group it sits in (the dark ramp's step 2).
-        let bg = crate::views::kit::field_fill(&t);
         if self.fixed {
             // UIA and AT-SPI name a label by its value (AccessKit's
             // `label_comes_from_value`), not its label: without it Narrator,
@@ -90,21 +155,16 @@ impl RenderOnce for ShortcutField {
                 })
                 .aria_label(self.label)
                 .aria_description(self.keys.clone())
-                .w(px(SHORTCUT_FIELD_WIDTH))
-                .h(px(t.metrics.control_height))
                 .flex_none()
                 .flex()
                 .items_center()
-                .justify_center()
-                .rounded(px(radius))
-                .bg(with_alpha(bg, FIXED_ALPHA))
-                .border_1()
-                .border_color(with_alpha(r.border_strong, FIXED_ALPHA))
-                .text_size(px(t.metrics.control))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(r.text_subtle)
-                .child(self.keys);
+                .justify_end()
+                .opacity(FIXED_ALPHA + 0.25)
+                .child(caps(&self.keys, &t));
         }
+        // Listening: a field holding "Type Shortcut" in its ring, as
+        // AppKit's; otherwise the chord's key-caps, which a click records
+        // over (SPEC: shortcuts drawn as key-caps, recorded inline).
         let el = div()
             .id(self.id)
             .role(Role::Button)
@@ -119,43 +179,58 @@ impl RenderOnce for ShortcutField {
             } else {
                 gpui_kit::Toggled::False
             })
-            .w(px(SHORTCUT_FIELD_WIDTH))
-            .h(px(t.metrics.control_height))
+            .h(px(26.))
             .flex_none()
             .flex()
             .items_center()
-            .justify_center()
+            .justify_end()
             .rounded(px(radius))
-            .bg(bg)
-            .border_1()
-            .border_color(if self.recording {
-                with_alpha(r.text, 0.55)
-            } else {
-                r.border_strong
-            })
             .relative()
-            // Listening: the field wears the ring, as AppKit's does.
             .when(self.recording, |d| {
-                d.child(ring_overlay(Ring::Outset(radius), &t))
+                let bg = crate::views::kit::field_fill(&t);
+                d.w(px(SHORTCUT_FIELD_WIDTH))
+                    .justify_center()
+                    .bg(bg)
+                    .border(px(crate::theme::HAIRLINE))
+                    .border_color(with_alpha(r.text, 0.55))
+                    .child(ring_overlay(Ring::Outset(radius), &t))
+                    .text_size(px(12.))
+                    .text_color(r.text_subtle)
+                    .child(self.placeholder)
             })
-            .text_size(px(t.metrics.control))
-            .when(self.recording, |d| {
-                d.text_color(r.text_subtle).child(self.placeholder)
-            })
-            .when(!self.recording, |d| {
-                d.font_weight(FontWeight::MEDIUM)
-                    .text_color(r.text)
-                    .child(self.keys)
-            })
+            .when(!self.recording, |d| d.px(px(3.)).child(caps(&self.keys, &t)))
             .when(self.disabled, |d| d.opacity(0.45));
         if self.disabled {
             return el;
         }
-        let hover = crate::theme::mix(bg, r.text, if t.dark { 0.06 } else { 0.03 });
         el.cursor_pointer()
-            .hover(|s| s.bg(hover))
-            .active(|s| s.bg(pressed_fill(hover, &t)))
+            .hover(|s| s.bg(r.hover))
+            .active(|s| s.bg(pressed_fill(r.hover, &t)))
             .on_click(on_click_or_noop(self.on_click))
             .keyboard_control(Ring::Outset(radius), window, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chord_caps;
+
+    #[test]
+    fn a_chord_is_one_cap_per_key() {
+        assert_eq!(chord_caps("\u{21E7}\u{2318}O"), ["\u{21E7}", "\u{2318}", "O"]);
+        assert_eq!(chord_caps("\u{2303}\u{2318}Space"), ["\u{2303}", "\u{2318}", "Space"]);
+        assert_eq!(chord_caps("Ctrl+Shift+O"), ["Ctrl", "Shift", "O"]);
+        assert_eq!(chord_caps("Ctrl++"), ["Ctrl", "+"]);
+        assert_eq!(chord_caps("\u{2318},"), ["\u{2318}", ","]);
+        assert_eq!(chord_caps("F11"), ["F11"]);
+        assert_eq!(chord_caps(""), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_range_keeps_its_dash_between_two_chords() {
+        assert_eq!(
+            chord_caps("\u{2318}1\u{2013}\u{2318}8"),
+            ["\u{2318}", "1", "\u{2013}", "\u{2318}", "8"]
+        );
     }
 }
