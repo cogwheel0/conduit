@@ -8,3 +8,4 @@ is listed.
 
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
+| Where an attached file goes, decided by the core | | Take each file's destination and a Direct file's verdict from the core (`attachmentRouteFor`, `directFileVerdict`) instead of deciding them in its upload controller. |
