@@ -78,6 +78,11 @@ void main() {
         completeStreamingMarkdown('**see ![alt](https://example.com/img'),
         '**see** ![alt](https://example.com/img',
       );
+      // A mark in the image's label does not close one before the image.
+      expect(
+        completeStreamingMarkdown('**a ![b** c](https://ex'),
+        '**a** ![b** c](https://ex',
+      );
     });
 
     test('only repairs the trailing block after the last blank line', () {
@@ -150,13 +155,28 @@ void main() {
         '1. Step\n    ```\n    **literal',
         'a `b\n```\nc` **d',
         '> a\n>\n>     **literal',
-        // After a blank line, an indented line may continue a list item or
-        // be code; it is left as it arrived.
-        '- a\n\n    **b',
         '- ~~~\n\n  **literal',
         '- ```\n\n  **literal',
         '- ~~~\n  a\n- ~~~\n\n  **literal',
         '> ~~~\n>\n> **literal',
+        // A fence left of the list item's content ends the item and opens
+        // a code block of its own.
+        '- ~~~\n  code\n~~~\n\n**literal',
+        '- ```\n  code\n```\n\n**literal',
+        '- ~~~\n ~~~\n\n**literal',
+        '- a\n  ~~~\n  x\n~~~\n\n**literal',
+        'Lead in\n    ~~~\n~~~\n\n**literal',
+        // A line that starts no block runs on in a list item's fence.
+        '- k\n  ~~~\nfoo\n\n  **literal',
+        '- ~~~\nfoo\n\n  **literal',
+        '- a\n- \t**literal',
+        // After a blank line, an indented line is code unless it continues
+        // a list item within four columns of the item's content.
+        '- a\n\n      **b',
+        '- a\n# H\n\n    **b',
+        '- # H\nfoo\n\n    **b',
+        'Text\n2. a\n\n    **b',
+        '- a\n\n    b\n# H\n    **c',
       ]) {
         expect(completeStreamingMarkdown(source), source, reason: source);
       }
@@ -177,6 +197,26 @@ void main() {
         completeStreamingMarkdown('Lead in\n    and **more'),
         'Lead in\n    and **more**',
       );
+      expect(
+        completeStreamingMarkdown('- ~~~\n  code\n  ~~~\n\nNow *it'),
+        '- ~~~\n  code\n  ~~~\n\nNow *it*',
+      );
+      // An indented `~~~` continuing a paragraph is text, not a fence.
+      expect(
+        completeStreamingMarkdown('Lead in\n    ~~~\n\nNext **b'),
+        'Lead in\n    ~~~\n\nNext **b**',
+      );
+      for (final (source, repaired) in [
+        ('- a\n\n    **b', '- a\n\n    **b**'),
+        (
+          '1. Step one\n\n    Note: **important',
+          '1. Step one\n\n    Note: **important**',
+        ),
+        ('- a\n  - b\n\n      **c', '- a\n  - b\n\n      **c**'),
+        ('- a\n\n    b\n\n    # The *head', '- a\n\n    b\n\n    # The *head*'),
+      ]) {
+        expect(completeStreamingMarkdown(source), repaired, reason: source);
+      }
     });
 
     test('completes a link only outside code spans and escapes', () {
@@ -232,6 +272,11 @@ void main() {
       expect(streamingMarkdownBlockBoundaries('\$\$\na * b\n\nc'), isEmpty);
       expect(streamingMarkdownBlockBoundaries('\\[\na\n\nx'), isEmpty);
       expect(streamingMarkdownBlockBoundaries('<!--\n\nx\n-->\n\ny'), [13]);
+      // Text after a list item is a checkpoint only once it is unindented.
+      expect(streamingMarkdownBlockBoundaries('- a\n\n'), isEmpty);
+      expect(streamingMarkdownBlockBoundaries('- a\n\n    b'), isEmpty);
+      expect(streamingMarkdownBlockBoundaries('- a\n\nb'), [5]);
+      expect(streamingMarkdownBlockBoundaries('Lead\n    ~~~\n\nNext'), [14]);
     });
 
     test('prepareAssistantMarkdown repairs only while streaming', () {

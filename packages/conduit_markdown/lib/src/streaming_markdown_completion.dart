@@ -26,6 +26,9 @@ final _containerPrefixPattern = RegExp(
   r'^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+[ \t>]*)*',
 );
 final _listMarkerPattern = RegExp(r'[^ \t>]');
+final _listItemPattern = RegExp(
+  r'^ {0,3}(?:[-+*]|(\d{1,9})([.)])) {1,4}(?=[^ \t])',
+);
 final _atxHeadingPattern = RegExp(r'^ {0,3}#{1,6}(?:[ \t]|$)');
 // Thematic breaks and setext underlines (and an empty `-` item): no
 // emphasis pairs across them.
@@ -63,8 +66,9 @@ String completeStreamingMarkdown(String source) {
     return source;
   }
 
-  final blockStart = _trailingOpenBlockStart(source);
-  if (blockStart == null || blockStart >= source.length) return source;
+  final openBlock = _trailingOpenBlock(source);
+  if (openBlock == null || openBlock.start >= source.length) return source;
+  final (start: blockStart, :listColumn) = openBlock;
 
   final head = source.substring(0, blockStart);
   var block = source.substring(blockStart);
@@ -76,7 +80,7 @@ String completeStreamingMarkdown(String source) {
     return source;
   }
 
-  final fences = _fencedRegions(block);
+  final fences = _fencedRegions(block, listColumn);
   if (fences == null) return source;
 
   // Source ranges shown verbatim (fences, code spans, tags, maths), in order.
@@ -115,7 +119,7 @@ String completeStreamingMarkdown(String source) {
       if (_mayStartBlock(block.codeUnitAt(i))) {
         final lineEnd = block.indexOf('\n', i);
         final end = lineEnd < 0 ? block.length : lineEnd;
-        final line = block.substring(i, end);
+        final line = _outdent(block.substring(i, end), listColumn);
         if (_breakLinePattern.hasMatch(line)) {
           clearOpen();
           i = end;
@@ -278,13 +282,13 @@ String completeStreamingMarkdown(String source) {
 
   if (haltedInSpecial) return source;
 
-  var image = '';
   if (imageStart >= 0) {
-    image = block.substring(imageStart);
-    block = block.substring(0, imageStart);
-    for (var k = 0; k < open.length; k += 1) {
-      if ((open[k]?.at ?? -1) >= imageStart) open[k] = null;
-    }
+    // Marks in the unfinished image's label pair only with each other, so
+    // the text before it is completed on its own.
+    final beforeImage = completeStreamingMarkdown(
+      source.substring(0, blockStart + imageStart),
+    );
+    return '$beforeImage${block.substring(imageStart)}';
   }
 
   var trailingCodeClosers = '';
@@ -339,15 +343,16 @@ String completeStreamingMarkdown(String source) {
   if (codeOpen < 0 && _endsInIncompleteLink(body, verbatim)) {
     body = '$body)';
   }
-  return '$head$body$closers$trailing$image';
+  return '$head$body$closers$trailing';
 }
 
 /// The top-level fenced code blocks in [block] as `(start, end)` offsets,
 /// the end at the closing fence's line end (or the block's end), or `null`
 /// when [block] has a construct this repair does not read reliably: a fence
 /// inside a quote, a list item or an indented line, or a line that may be
-/// indented code.
-List<(int, int)>? _fencedRegions(String block) {
+/// indented code. A [listColumn] is the content column of the list item
+/// the block continues.
+List<(int, int)>? _fencedRegions(String block, int? listColumn) {
   final fences = <(int, int)>[];
   String? fence;
   var fenceStart = 0;
@@ -380,10 +385,18 @@ List<(int, int)>? _fencedRegions(String block) {
       continue;
     }
     final unprefixed = line.replaceFirst(_containerPrefixPattern, '');
-    if (unprefixed.length != line.length && _openingFence(unprefixed) != null) {
-      return null;
+    if (unprefixed.length != line.length) {
+      if (_openingFence(unprefixed) != null) return null;
+      // The renderer may read a tab after a list marker as indented code.
+      final prefix = line.substring(0, line.length - unprefixed.length);
+      if (prefix.contains('\t') && _listMarkerPattern.hasMatch(prefix)) {
+        return null;
+      }
     }
-    final content = line.replaceFirst(_quotePrefixPattern, '');
+    final content = _outdent(
+      line.replaceFirst(_quotePrefixPattern, ''),
+      listColumn,
+    );
     // Indented code cannot interrupt a paragraph; anywhere else, such as the
     // block's first line (which may belong to a list above it), it may be
     // code.
@@ -455,18 +468,35 @@ int _linkDestinationEnd(String text, int start) {
 /// at the end of [source], so incremental preparation may checkpoint there.
 List<int> streamingMarkdownBlockBoundaries(String source) {
   final boundaries = <int>[];
-  _trailingOpenBlockStart(source, boundaries);
+  _trailingOpenBlock(source, boundaries);
   return boundaries;
 }
 
 /// Returns the start offset of the trailing open top-level prose block in
-/// [source], or `null` when the source ends inside an open container or its
-/// last block holds an HTML block or starts a `<details>` block, display
-/// math block, or link reference definition.
-int? _trailingOpenBlockStart(String source, [List<int>? boundaries]) {
+/// [source], and the content column of the list item it continues, or
+/// `null` when the source ends inside an open container or its last block
+/// holds an HTML block or starts a `<details>` block, display math block, or
+/// link reference definition.
+({int start, int? listColumn})? _trailingOpenBlock(
+  String source, [
+  List<int>? boundaries,
+]) {
   String? openFence;
   // A fence in a list item or an indented one; its blank lines are code.
   String? nestedFence;
+  // Lines indented less than this are outside the fence's list item, and a
+  // closing fence must be indented within this range. Unknown (`null`)
+  // behind a quote or a tab.
+  int? nestedInside;
+  var nestedCloseMin = 0;
+  var nestedCloseMax = 0;
+  var nestedAfterBlank = false;
+  // An indented fence with no list marker may be indented code, and then a
+  // line in it can open a fence of its own.
+  var nestedMayBeCode = false;
+  // Whether a line outside the fence after a blank line surely starts a new
+  // block.
+  var nestedEndsAtBlank = false;
   RegExp? htmlEnd;
   var detailsDepth = 0;
   var inDoubleDollar = false;
@@ -475,6 +505,17 @@ int? _trailingOpenBlockStart(String source, [List<int>? boundaries]) {
   var lastBlockStart = 0;
   var blockStarted = false;
   var blockHasContainer = false;
+
+  // The content column of the list item the current block is in, while
+  // every line since the item line is one this walk reads with certainty.
+  int? listColumn;
+  String? listDelimiter;
+  var listParagraphOpen = false;
+  // The list context the current block began in, while it holds.
+  int? blockListColumn;
+  // A blank line after a list block is a boundary only if the next block
+  // cannot continue the list item.
+  int? pendingBoundary;
 
   var offset = 0;
   while (offset < source.length) {
@@ -500,28 +541,64 @@ int? _trailingOpenBlockStart(String source, [List<int>? boundaries]) {
     }
 
     if (nestedFence != null) {
-      final prefix = _containerPrefixPattern.stringMatch(line) ?? '';
-      final unprefixed = line.substring(prefix.length);
-      if (_listMarkerPattern.hasMatch(prefix)) {
-        nestedFence = _openingFence(unprefixed) ?? nestedFence;
-      } else if (_closesFence(unprefixed, nestedFence)) {
-        nestedFence = null;
-      }
-      // An unindented line ends the list item, and its fence.
-      if (nestedFence == null ||
-          line.isEmpty ||
-          ' \t>'.codeUnits.contains(line.codeUnitAt(0))) {
-        offset = nextOffset;
-        continue;
+      final blank = line.trim().isEmpty;
+      final inside = nestedInside;
+      if (inside == null) {
+        final prefix = _containerPrefixPattern.stringMatch(line) ?? '';
+        final unprefixed = line.substring(prefix.length);
+        if (_listMarkerPattern.hasMatch(prefix)) {
+          nestedFence = _openingFence(unprefixed) ?? nestedFence;
+        } else if (_closesFence(unprefixed, nestedFence)) {
+          nestedFence = null;
+        }
+        // An unindented line ends the list item, and its fence.
+        if (nestedFence == null ||
+            line.isEmpty ||
+            ' \t>'.codeUnits.contains(line.codeUnitAt(0))) {
+          nestedAfterBlank = blank;
+          offset = nextOffset;
+          continue;
+        }
+      } else {
+        final indent = _leadingSpaces(line);
+        if (blank ||
+            indent >= inside ||
+            line.codeUnitAt(indent) == 0x09 /* \t */ ||
+            // Straight after a code line, the renderer takes a line that
+            // starts no block into the fence lazily.
+            (!nestedAfterBlank && !_startsBlockOutsideList(line))) {
+          if (!blank &&
+              indent >= nestedCloseMin &&
+              indent <= nestedCloseMax &&
+              _closesFence(line.substring(indent), nestedFence)) {
+            nestedFence = null;
+          }
+          if (!blank && nestedMayBeCode) nestedEndsAtBlank = false;
+          nestedAfterBlank = blank;
+          offset = nextOffset;
+          continue;
+        }
       }
       nestedFence = null;
+      // The line is outside the list item; after a blank line it starts a
+      // new block.
+      if (nestedAfterBlank && nestedEndsAtBlank) {
+        boundaries?.add(offset);
+        blockStarted = false;
+      }
     }
 
     final inContainer =
         detailsDepth > 0 || inDoubleDollar || bracketMathDepth > 0;
 
     if (line.trim().isEmpty) {
-      if (!inContainer && newline >= 0) boundaries?.add(nextOffset);
+      if (!inContainer && newline >= 0) {
+        if (listColumn != null) {
+          pendingBoundary = nextOffset;
+        } else {
+          boundaries?.add(nextOffset);
+        }
+      }
       if (!inContainer && blockStarted) {
         lastBlockStart = nextOffset;
         blockStarted = false;
@@ -531,10 +608,61 @@ int? _trailingOpenBlockStart(String source, [List<int>? boundaries]) {
       continue;
     }
 
-    if (!inContainer && !blockStarted) {
+    final blockStart = !inContainer && !blockStarted;
+    if (blockStart) {
       lastBlockStart = offset;
       blockStarted = true;
       blockHasContainer = false;
+      blockListColumn = null;
+      final column = listColumn;
+      if (column != null) {
+        final indent = _leadingSpaces(line);
+        if (indent == 0) {
+          if (pendingBoundary != null) boundaries?.add(pendingBoundary);
+          listColumn = null;
+        } else if (indent >= column &&
+            indent < column + 4 &&
+            line.codeUnitAt(indent) != 0x09 /* \t */) {
+          blockListColumn = column;
+          listParagraphOpen = false;
+        } else {
+          listColumn = null;
+        }
+        pendingBoundary = null;
+      }
+    }
+
+    if (!inContainer) {
+      final indent = _leadingSpaces(line);
+      final item = indent < 4 && _mayStartListItem(line.codeUnitAt(indent))
+          ? _listItemPattern.firstMatch(line)
+          : null;
+      if (item != null && !_breakLinePattern.hasMatch(line)) {
+        final number = item[1];
+        final delimiter = item[2];
+        // An ordered list must start at 1 to interrupt a paragraph.
+        if (!blockStart &&
+            number != null &&
+            int.parse(number) != 1 &&
+            (listColumn == null || listDelimiter != delimiter)) {
+          listColumn = null;
+        } else {
+          listColumn = item.end;
+          listDelimiter = delimiter;
+          listParagraphOpen = _isTextStart(line.codeUnitAt(item.end));
+        }
+      } else if (listColumn != null) {
+        final textStart = _isTextStart(line.codeUnitAt(indent));
+        if (line.codeUnitAt(indent) == 0x09 /* \t */) {
+          listColumn = null;
+        } else if (indent >= listColumn) {
+          listParagraphOpen =
+              textStart && (listParagraphOpen || indent < listColumn + 4);
+        } else if (!listParagraphOpen || !textStart) {
+          // Anything but a lazy paragraph line ends the list item.
+          listColumn = null;
+        }
+      }
     }
 
     // Fences and HTML blocks open only outside `<details>` and display
@@ -542,12 +670,34 @@ int? _trailingOpenBlockStart(String source, [List<int>? boundaries]) {
     if (!inContainer) {
       final fence = _openingFence(line);
       if (fence != null) {
-        openFence = fence;
+        final column = listColumn;
+        if (column != null && _leadingSpaces(line) >= column) {
+          nestedFence = fence;
+          nestedInside = column;
+          nestedCloseMin = column;
+          nestedCloseMax = column + 3;
+          nestedAfterBlank = false;
+          nestedMayBeCode = false;
+          nestedEndsAtBlank = true;
+        } else {
+          openFence = fence;
+        }
+        listColumn = null;
+        blockListColumn = null;
         offset = nextOffset;
         continue;
       }
-      nestedFence = _nestedOpeningFence(line);
-      if (nestedFence != null) {
+      final nested = _nestedOpeningFence(line);
+      if (nested != null) {
+        nestedFence = nested.fence;
+        nestedInside = nested.inside;
+        nestedCloseMin = nested.closeMin;
+        nestedCloseMax = nested.closeMax;
+        nestedAfterBlank = false;
+        nestedMayBeCode = nested.mayBeCode;
+        nestedEndsAtBlank = true;
+        listColumn = null;
+        blockListColumn = null;
         offset = nextOffset;
         continue;
       }
@@ -557,6 +707,8 @@ int? _trailingOpenBlockStart(String source, [List<int>? boundaries]) {
           : null;
       if (html != null) {
         blockHasContainer = true;
+        listColumn = null;
+        blockListColumn = null;
         final end = _htmlBlockEnd(html);
         if (end != null) {
           if (!end.hasMatch(line)) htmlEnd = end;
@@ -607,6 +759,14 @@ int? _trailingOpenBlockStart(String source, [List<int>? boundaries]) {
       }
     }
 
+    if (blockHasContainer ||
+        detailsDepth > 0 ||
+        inDoubleDollar ||
+        bracketMathDepth > 0) {
+      listColumn = null;
+    }
+    if (listColumn != blockListColumn) blockListColumn = null;
+
     offset = nextOffset;
   }
 
@@ -621,7 +781,7 @@ int? _trailingOpenBlockStart(String source, [List<int>? boundaries]) {
     return null;
   }
 
-  return lastBlockStart;
+  return (start: lastBlockStart, listColumn: blockListColumn);
 }
 
 String? _openingFence(String line) {
@@ -635,15 +795,44 @@ String? _openingFence(String line) {
   return fence;
 }
 
-/// The fence a line opens inside a list item or after an indent. A fence in
-/// a quote alone needs no tracking: a blank line ends the quote.
-String? _nestedOpeningFence(String line) {
+/// The fence a line opens inside a list item or after an indent, the least
+/// indent of a line inside its list item, and the indents a closing fence may
+/// have. A fence in a quote alone needs no tracking: a blank line ends the
+/// quote.
+({String fence, int? inside, int closeMin, int closeMax, bool mayBeCode})?
+_nestedOpeningFence(String line) {
   final prefix = _containerPrefixPattern.stringMatch(line) ?? '';
-  if (!_listMarkerPattern.hasMatch(prefix) &&
-      (prefix.isEmpty || prefix.contains('>'))) {
-    return null;
+  final marker = _listMarkerPattern.hasMatch(prefix);
+  if (!marker && (prefix.isEmpty || prefix.contains('>'))) return null;
+  final fence = _openingFence(line.substring(prefix.length));
+  if (fence == null) return null;
+  if (prefix.contains('>') || prefix.contains('\t')) {
+    return (
+      fence: fence,
+      inside: null,
+      closeMin: 0,
+      closeMax: 0,
+      mayBeCode: false,
+    );
   }
-  return _openingFence(line.substring(prefix.length));
+  if (marker) {
+    return (
+      fence: fence,
+      inside: prefix.length,
+      closeMin: prefix.length,
+      closeMax: prefix.length + 3,
+      mayBeCode: false,
+    );
+  }
+  // An indented fence sits zero to three columns right of its list item's
+  // content, so only a closing fence at the same indent surely closes it.
+  return (
+    fence: fence,
+    inside: prefix.length - 3,
+    closeMin: prefix.length,
+    closeMax: prefix.length,
+    mayBeCode: true,
+  );
 }
 
 bool _closesFence(String line, String openFence) {
@@ -853,6 +1042,41 @@ int _markerLengthAt(String block, int at) {
   }
   return 1;
 }
+
+bool _startsBlockOutsideList(String line) =>
+    _openingFence(line) != null ||
+    _listItemPattern.hasMatch(line) ||
+    _atxHeadingPattern.hasMatch(line) ||
+    _breakLinePattern.hasMatch(line) ||
+    line.trimLeft().startsWith('>') ||
+    _htmlBlockStart.hasMatch(line);
+
+bool _mayStartListItem(int unit) =>
+    unit == 0x2D /* - */ ||
+    unit == 0x2B /* + */ ||
+    unit == 0x2A /* * */ ||
+    (unit >= 0x30 && unit <= 0x39);
+
+int _leadingSpaces(String line) {
+  var count = 0;
+  while (count < line.length && line.codeUnitAt(count) == 0x20) {
+    count += 1;
+  }
+  return count;
+}
+
+/// [line] without the first [column] spaces, when it has that many.
+String _outdent(String line, int? column) =>
+    column != null && _leadingSpaces(line) >= column
+    ? line.substring(column)
+    : line;
+
+/// Whether [unit] can only start paragraph text: a letter, or any character
+/// beyond ASCII.
+bool _isTextStart(int unit) =>
+    (unit >= 0x41 && unit <= 0x5A) ||
+    (unit >= 0x61 && unit <= 0x7A) ||
+    unit >= 0x80;
 
 bool _isWhitespace(int unit) =>
     unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0D;
