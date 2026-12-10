@@ -1562,6 +1562,8 @@
   "desktopSynced": "Aktualne",
   "desktopHermesCaptionConnected": "{connection} · połączono",
   "desktopHermesCaptionUnreachable": "{connection} · nie można połączyć",
+  "desktopHermesMcpToolsOnTitle": "Narzędzia włączone",
+  "desktopHermesCapabilitiesLink": "Umiejętności, zestawy narzędzi i serwery MCP",
   "desktopChatChangeFailed": "Nie udało się wprowadzić zmiany.",
   "@desktopChatChangeFailed": {
     "placeholders": {

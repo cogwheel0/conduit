@@ -1562,6 +1562,8 @@
   "desktopSynced": "最新の状態",
   "desktopHermesCaptionConnected": "{connection} · 接続済み",
   "desktopHermesCaptionUnreachable": "{connection} · 接続できません",
+  "desktopHermesMcpToolsOnTitle": "ツールをオン",
+  "desktopHermesCapabilitiesLink": "スキル、ツールセット、MCPサーバ",
   "desktopChatChangeFailed": "変更を適用できませんでした。",
   "@desktopChatChangeFailed": {
     "placeholders": {

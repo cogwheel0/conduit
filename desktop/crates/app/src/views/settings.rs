@@ -3521,9 +3521,7 @@ fn search_terms(tab: Tab, l: &L10n) -> Vec<String> {
             l.hermes_connections_section_title(),
             l.hermes_server_status_title(),
             l.hermes_capabilities_title(),
-            l.hermes_mcp_servers(),
-            l.hermes_capability_skills(),
-            l.hermes_capability_toolsets(),
+            l.desktop_hermes_capabilities_link(),
             l.hermes_conversations_title(),
             l.hermes_scheduled_agents_title(),
             l.hermes_show_scheduled_runs(),
@@ -4839,6 +4837,63 @@ mod redesign_tests {
             view.read_with(vcx, |v, _| v.tab),
             Tab::Direct,
             "the rebound Stop"
+        );
+    }
+
+    /// Skills, toolsets and MCP servers live on the main window's
+    /// Capabilities page now: Settings › Hermes points there instead of
+    /// listing them.
+    #[gpui_kit::test]
+    fn hermes_settings_point_to_capabilities(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesConnectionsList>(
+            serde_json::from_value(serde_json::json!({
+                "enabled": true,
+                "activeId": "h1",
+                "connections": [{"id": "h1", "name": "Harbour Hermes", "mode": "desktop",
+                                 "baseUrl": "http://127.0.0.1:20401", "active": true}],
+            }))
+            .expect("a synthetic list"),
+        );
+        daemon.returns::<methods::HermesCatalog>(
+            serde_json::from_value(serde_json::json!({
+                "skills": [{"name": "tide-tables"}],
+                "toolsets": [{"name": "web", "label": "Web Search", "enabled": true, "tools": ["search"]}],
+                "commands": [],
+            }))
+            .expect("a synthetic catalog"),
+        );
+        daemon.returns::<methods::HermesMcpList>(
+            serde_json::from_value(serde_json::json!({
+                "available": true,
+                "servers": [{"name": "harbour-notes", "description": "https://notes.example.test/mcp", "enabled": true}],
+            }))
+            .expect("synthetic servers"),
+        );
+        let (view, vcx) = open_on(&daemon, Tab::Hermes, cx);
+        draw_settled(vcx);
+        draw_settled(vcx);
+        // Not shown here, so not read for here.
+        assert!(
+            daemon.calls::<methods::HermesCatalog>().is_empty(),
+            "Settings still reads the skills and toolsets"
+        );
+        assert!(
+            daemon.calls::<methods::HermesMcpList>().is_empty(),
+            "Settings still reads the MCP servers"
+        );
+        let link = vcx
+            .debug_bounds("hermes-capabilities-link")
+            .expect("the row that opens Capabilities");
+        vcx.simulate_click(link.center(), gpui_kit::Modifiers::none());
+        vcx.run_until_parked();
+        let stores = view.read_with(vcx, |v, _| v.stores.clone());
+        assert_eq!(
+            vcx.update(|_, cx| stores.navigation.read(cx).selection().clone()),
+            crate::stores::navigation::Selection::Area(
+                crate::stores::navigation::AreaItem::HermesCapabilities
+            )
         );
     }
 

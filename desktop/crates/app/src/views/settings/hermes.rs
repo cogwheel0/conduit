@@ -22,12 +22,11 @@ use std::rc::Rc;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::views::focus::{ControlExt as _, Ring, pressed_fill};
-use conduit_components::views::kit::{Button, IconButton, Switch};
+use conduit_components::views::kit::{Button, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     AppSettingsPatch, HermesConnectionDto, HermesMcpCatalogAdd, HermesMcpCatalogAdded,
-    HermesMcpRef, HermesMcpServerDto, HermesMcpToggle, HermesStatus, NoParams, NoticeLevel,
-    methods,
+    HermesMcpRef, HermesMcpToggle, HermesStatus, NoParams, NoticeLevel, methods,
 };
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
@@ -84,7 +83,6 @@ fn add_from_catalog(
 /// The `SettingsChoice` menu Add from Catalog sends.
 pub const CATALOG_MENU: &str = "hermes-mcp-catalog";
 /// How many skills the Skills row names before "and N more".
-const SKILLS_SHOWN: usize = 12;
 
 /// The pane's sections.
 pub fn sections(
@@ -95,14 +93,12 @@ pub fn sections(
 ) -> Vec<AnyElement> {
     load(stores, cx);
     let l = cx.l10n().clone();
-    let (connections, active, status, catalog, mcp) = {
+    let (connections, active, status) = {
         let admin = stores.hermes_admin.read(cx);
         (
             admin.connections.clone(),
             admin.active().cloned(),
             admin.status.clone(),
-            admin.catalog.clone(),
-            admin.mcp.clone(),
         )
     };
     let Some(list) = connections else {
@@ -160,7 +156,6 @@ pub fn sections(
             window,
             cx,
         ));
-        out.push(mcp_section(stores, mcp.as_ref(), &l, window, cx));
     }
     let jobs = status
         .as_ref()
@@ -170,7 +165,7 @@ pub fn sections(
         out.push(schedules_section(stores, &l, cx));
     }
     out.push(conversations_section(stores, &l, cx));
-    out.extend(catalog_sections(stores, catalog.as_ref(), gateway, &l, cx));
+    out.push(capabilities_link(stores, &l, window, cx));
     if let Some(details) = status
         .as_ref()
         .and_then(Loaded::ready)
@@ -200,10 +195,7 @@ fn load(stores: &Stores, cx: &mut App) {
         .as_ref()
         .is_some_and(|l| l.enabled && l.active_id.is_some());
     let want_status = usable && admin.status.is_none();
-    let want_catalog = usable && admin.catalog.is_none();
-    let want_mcp =
-        usable && admin.mcp.is_none() && admin.active().is_some_and(|c| c.mode == "desktop");
-    if !(want_connections || want_status || want_catalog || want_mcp) {
+    if !(want_connections || want_status) {
         return;
     }
     let store = stores.hermes_admin.clone();
@@ -215,6 +207,31 @@ fn load(stores: &Stores, cx: &mut App) {
             if want_status {
                 a.refresh_status(cx);
             }
+        })
+    });
+}
+
+/// Reads what the Capabilities page shows that has not been read yet: the
+/// skills and toolsets, and on a Desktop Gateway its MCP servers.
+pub(crate) fn load_capabilities(stores: &Stores, cx: &mut App) {
+    let admin = stores.hermes_admin.read(cx);
+    let want_connections = admin.connections.is_none();
+    let usable = admin
+        .connections
+        .as_ref()
+        .is_some_and(|l| l.enabled && l.active_id.is_some());
+    let want_catalog = usable && admin.catalog.is_none();
+    let want_mcp =
+        usable && admin.mcp.is_none() && admin.active().is_some_and(|c| c.mode == "desktop");
+    if !(want_connections || want_catalog || want_mcp) {
+        return;
+    }
+    let store = stores.hermes_admin.clone();
+    cx.defer(move |cx| {
+        store.update(cx, |a, cx| {
+            if want_connections {
+                a.refresh_connections(cx);
+            }
             if want_catalog {
                 a.refresh_catalog(cx);
             }
@@ -223,6 +240,28 @@ fn load(stores: &Stores, cx: &mut App) {
             }
         })
     });
+}
+
+/// Skills, toolsets and MCP servers are on the main window's Capabilities
+/// page: a row that opens it.
+fn capabilities_link(stores: &Stores, l: &L10n, window: &mut Window, cx: &mut App) -> AnyElement {
+    let navigation = stores.navigation.clone();
+    conduit_components::views::kit::nav_row(
+        "hermes-capabilities-link",
+        IconName::Blocks,
+        l.desktop_hermes_capabilities_link().into(),
+        None,
+        window,
+        cx,
+    )
+    .debug_selector(|| "hermes-capabilities-link".into())
+    .on_click(move |_, _, cx| {
+        navigation.update(cx, |n, cx| {
+            n.open_item(crate::stores::navigation::AreaItem::HermesCapabilities, cx)
+        });
+        crate::desktop::show_main(cx);
+    })
+    .into_any_element()
 }
 
 fn note_row(text: String, cx: &App) -> AnyElement {
@@ -677,299 +716,8 @@ fn conversations_section(stores: &Stores, l: &L10n, cx: &mut App) -> AnyElement 
     .into_any_element()
 }
 
-/// The agent's skills and toolsets. On a Desktop Gateway, as on a phone,
-/// its toolsets are switches (for new sessions) and Reload Skills has it
-/// read its skills again; an API server's are only listed.
-fn catalog_sections(
-    stores: &Stores,
-    catalog: Option<&Loaded<conduit_protocol::HermesCatalog>>,
-    gateway: bool,
-    l: &L10n,
-    cx: &mut App,
-) -> Vec<AnyElement> {
-    let t = cx.conduit().clone();
-    let catalog = match catalog {
-        None | Some(Loaded::Loading) => {
-            return vec![
-                settings_section(
-                    l.hermes_capability_skills(),
-                    None,
-                    vec![note_row(l.loading_short(), cx)],
-                    cx,
-                )
-                .into_any_element(),
-            ];
-        }
-        Some(Loaded::Failed(_)) => {
-            return vec![
-                settings_section(
-                    l.hermes_capability_skills(),
-                    None,
-                    vec![note_row(l.desktop_hermes_catalog_failed(), cx)],
-                    cx,
-                )
-                .into_any_element(),
-            ];
-        }
-        Some(Loaded::Ready(catalog)) => catalog,
-    };
-    let skills = if catalog.skills.is_empty() {
-        note_row(l.hermes_no_installed_skills(), cx)
-    } else {
-        let mut named: Vec<String> = catalog
-            .skills
-            .iter()
-            .take(SKILLS_SHOWN)
-            .map(|s| format!("/{}", s.name))
-            .collect();
-        let more = catalog.skills.len().saturating_sub(SKILLS_SHOWN);
-        if more > 0 {
-            named.push(l.desktop_hermes_skills_more(more as i64));
-        }
-        div()
-            .id("hermes-skills")
-            .role(Role::Group)
-            .aria_label(SharedString::from(l.hermes_capability_skills()))
-            .px(px(12.))
-            .py(px(10.))
-            .text_size(px(t.metrics.control))
-            .line_height(gpui_kit::relative(1.45))
-            .text_color(t.roles.text)
-            .child(SharedString::from(named.join("  ")))
-            .into_any_element()
-    };
-    let (busy, reloading) = {
-        let admin = stores.hermes_admin.read(cx);
-        (admin.toolsets_busy.clone(), admin.skills_reloading)
-    };
-    let toolset_rows: Vec<AnyElement> = if gateway && !catalog.toolsets.is_empty() {
-        catalog
-            .toolsets
-            .iter()
-            .map(|toolset| {
-                let label = if toolset.label.trim().is_empty() {
-                    toolset.name.clone()
-                } else {
-                    toolset.label.clone()
-                };
-                let name = toolset.name.clone();
-                let on = toolset.enabled;
-                let stores = stores.clone();
-                settings_row(
-                    None,
-                    label.clone(),
-                    Some(l.hermes_tool_count(toolset.tools.len() as i64).into()),
-                    Switch::new(
-                        ElementId::Name(format!("hermes-toolset-{}", toolset.name).into()),
-                        label,
-                        on,
-                    )
-                    .disabled(busy.contains(&toolset.name))
-                    .on_click(Rc::new(move |_, _, cx| {
-                        let s = stores.clone();
-                        stores
-                            .hermes_admin
-                            .update(cx, |a, cx| a.set_toolset(&s, &name, !on, cx));
-                    })),
-                    cx,
-                )
-                .into_any_element()
-            })
-            .collect()
-    } else {
-        vec![]
-    };
-    let toolsets = if catalog.toolsets.is_empty() {
-        note_row(l.hermes_no_toolsets(), cx)
-    } else if !toolset_rows.is_empty() {
-        div().into_any_element()
-    } else {
-        div()
-            .id("hermes-toolsets")
-            .role(Role::List)
-            .aria_label(SharedString::from(l.hermes_capability_toolsets()))
-            .px(px(12.))
-            .py(px(10.))
-            .flex()
-            .flex_wrap()
-            .gap(px(6.))
-            .children(catalog.toolsets.iter().map(|toolset| {
-                let label = if toolset.label.trim().is_empty() {
-                    toolset.name.clone()
-                } else {
-                    toolset.label.clone()
-                };
-                let count = l.hermes_tool_count(toolset.tools.len() as i64);
-                let r = t.roles;
-                let color = if toolset.enabled {
-                    r.text
-                } else {
-                    r.text_faint
-                };
-                let spoken = format!(
-                    "{label}, {count}, {}",
-                    if toolset.enabled {
-                        l.enabled_label()
-                    } else {
-                        l.disabled_label()
-                    }
-                );
-                div()
-                    .id(ElementId::Name(
-                        format!("hermes-toolset-{}", toolset.name).into(),
-                    ))
-                    .role(Role::ListItem)
-                    .aria_label(SharedString::from(spoken))
-                    .px(px(8.))
-                    .py(px(3.))
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(r.border)
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .text_size(px(t.metrics.small))
-                    .child(div().text_color(color).child(SharedString::from(label)))
-                    .child(
-                        div()
-                            .text_color(r.text_subtle)
-                            .child(SharedString::from(count)),
-                    )
-            }))
-            .into_any_element()
-    };
-    let mut out = vec![
-        settings_section(
-            l.hermes_capability_skills(),
-            (!catalog.skills.is_empty()).then(|| l.desktop_hermes_skills_footer().into()),
-            vec![skills],
-            cx,
-        )
-        .into_any_element(),
-    ];
-    if gateway {
-        let stores = stores.clone();
-        out.push(
-            buttons(vec![
-                Button::new("hermes-reload-skills", l.hermes_reload_skills())
-                    .icon(IconName::RotateCw)
-                    .disabled(reloading)
-                    .on_click(Rc::new(move |_, _, cx| {
-                        let s = stores.clone();
-                        stores
-                            .hermes_admin
-                            .update(cx, |a, cx| a.reload_skills(&s, cx));
-                    }))
-                    .into_any_element(),
-            ])
-            .into_any_element(),
-        );
-    }
-    out.push(
-        settings_section(
-            l.hermes_capability_toolsets(),
-            (!catalog.toolsets.is_empty()).then(|| l.hermes_toolsets_new_sessions().into()),
-            if toolset_rows.is_empty() {
-                vec![toolsets]
-            } else {
-                toolset_rows
-            },
-            cx,
-        )
-        .into_any_element(),
-    );
-    out
-}
-
-fn mcp_section(
-    stores: &Stores,
-    mcp: Option<&Loaded<conduit_protocol::HermesMcpServers>>,
-    l: &L10n,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
-    let (busy, installing) = {
-        let admin = stores.hermes_admin.read(cx);
-        (admin.mcp_busy.clone(), admin.mcp_installing.clone())
-    };
-    let (mut rows, servers) = match mcp {
-        None | Some(Loaded::Loading) => (vec![note_row(l.loading_short(), cx)], None),
-        Some(Loaded::Failed(_)) => (vec![note_row(l.desktop_hermes_mcp_load_failed(), cx)], None),
-        Some(Loaded::Ready(list)) if !list.available => {
-            (vec![note_row(l.desktop_hermes_mcp_unavailable(), cx)], None)
-        }
-        Some(Loaded::Ready(list)) if list.servers.is_empty() => {
-            (vec![note_row(l.desktop_hermes_mcp_empty(), cx)], Some(list))
-        }
-        Some(Loaded::Ready(list)) => (
-            list.servers
-                .iter()
-                .map(|s| {
-                    mcp_row(
-                        s,
-                        list.can_set_api_key,
-                        busy.contains(&s.name),
-                        l,
-                        window,
-                        cx,
-                    )
-                })
-                .collect(),
-            Some(list),
-        ),
-    };
-    // A catalog server Hermes is still building: said until it is listed.
-    for (i, (name, oauth)) in installing.iter().enumerate() {
-        let text = if *oauth {
-            l.hermes_mcp_still_installing_sign_in(name)
-        } else {
-            l.hermes_mcp_still_installing(name)
-        };
-        rows.insert(i, installing_row(name, text, cx));
-    }
-    let section = settings_section(
-        l.hermes_mcp_servers(),
-        Some(l.desktop_hermes_mcp_footer().into()),
-        rows,
-        cx,
-    );
-    let Some(_) = servers else {
-        return section.into_any_element();
-    };
-    let catalog = {
-        let stores = stores.clone();
-        Button::new(
-            "hermes-mcp-catalog",
-            l.desktop_hermes_mcp_add_from_catalog(),
-        )
-        .icon(IconName::ChevronsUpDown)
-        .on_click(Rc::new(move |_, window, cx| {
-            show_catalog(&stores, window, cx)
-        }))
-    };
-    let add = {
-        let stores = stores.clone();
-        Button::new("hermes-mcp-add", l.desktop_hermes_mcp_add_ellipsis())
-            .icon(IconName::Plus)
-            .on_click(Rc::new(move |_, window, cx| {
-                crate::views::hermes_mcp::open_add(&stores, window, cx)
-            }))
-    };
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(10.))
-        .child(section)
-        .child(buttons(vec![
-            catalog.into_any_element(),
-            add.into_any_element(),
-        ]))
-        .into_any_element()
-}
-
 /// "Hermes is still installing …": a status row, announced as it appears.
-fn installing_row(name: &str, text: String, cx: &App) -> AnyElement {
+pub(crate) fn installing_row(name: &str, text: String, cx: &App) -> AnyElement {
     let t = cx.conduit();
     div()
         .id(ElementId::Name(
@@ -993,82 +741,8 @@ fn installing_row(name: &str, text: String, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn mcp_row(
-    s: &HermesMcpServerDto,
-    can_set_key: bool,
-    busy: bool,
-    l: &L10n,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
-    let _ = window;
-    let mut parts = vec![];
-    if !s.description.trim().is_empty() {
-        parts.push(s.description.clone());
-    }
-    parts.push(if s.enabled {
-        l.desktop_hermes_mcp_tools_on()
-    } else {
-        l.desktop_hermes_mcp_tools_off()
-    });
-    if let Some(auth) = s.auth.as_ref().filter(|a| !a.trim().is_empty()) {
-        parts.push(auth.clone());
-    }
-    let mut subtitle = parts.join(" · ");
-    if !s.tools.is_empty() {
-        subtitle.push('\n');
-        subtitle.push_str(&l.desktop_hermes_mcp_tools_list(&s.tools.join(", ")));
-    }
-    let name = s.name.clone();
-    let enabled = s.enabled;
-    let menu = IconButton::new(
-        ElementId::Name(format!("hermes-mcp-menu-{}", s.name).into()),
-        IconName::Ellipsis,
-        l.desktop_hermes_mcp_actions_named(&s.name),
-    )
-    .tooltip(l.desktop_hermes_mcp_actions_named(&s.name))
-    .disabled(busy)
-    .on_click(Rc::new(move |_, window, cx| {
-        let l = cx.l10n().clone();
-        let choice = |action: &str| {
-            Box::new(SettingsChoice {
-                menu: MCP_MENU.into(),
-                value: format!("{action}:{name}"),
-            })
-        };
-        let mut native = NativeMenu::new()
-            .menu(l.desktop_test_connection(), choice("test"))
-            .menu(l.desktop_hermes_mcp_sign_in(), choice("signIn"));
-        if can_set_key {
-            native = native.menu(l.desktop_hermes_mcp_set_api_key(), choice("key"));
-        }
-        native = if enabled {
-            native.menu(l.desktop_hermes_mcp_disable_tools(), choice("disable"))
-        } else {
-            native.menu(l.desktop_hermes_mcp_enable_tools(), choice("enable"))
-        };
-        native
-            .separator()
-            .menu(l.desktop_hermes_mcp_remove_ellipsis(), choice("remove"))
-            .show(window.mouse_position(), window, cx);
-    }));
-    settings_row(
-        None,
-        s.name.clone(),
-        Some(subtitle.into()),
-        if busy {
-            value(l.loading_short(), cx).into_any_element()
-        } else {
-            menu.into_any_element()
-        },
-        cx,
-    )
-    .id(ElementId::Name(format!("hermes-mcp-{}", s.name).into()))
-    .into_any_element()
-}
-
 /// Add from Catalog: a native menu of the servers Hermes offers.
-fn show_catalog(stores: &Stores, window: &mut Window, cx: &mut App) {
+pub(crate) fn show_catalog(stores: &Stores, window: &mut Window, cx: &mut App) {
     let rpc = stores.connection.read(cx).rpc();
     // The answer is shown only while the connection it was asked of is in use.
     let asked = stores.hermes_admin.read(cx).ask_catalog();

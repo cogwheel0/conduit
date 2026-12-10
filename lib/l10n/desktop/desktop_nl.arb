@@ -1562,6 +1562,8 @@
   "desktopSynced": "Bijgewerkt",
   "desktopHermesCaptionConnected": "{connection} · verbonden",
   "desktopHermesCaptionUnreachable": "{connection} · kan geen verbinding maken",
+  "desktopHermesMcpToolsOnTitle": "Tools aan",
+  "desktopHermesCapabilitiesLink": "Skills, toolsets en MCP-servers",
   "desktopChatChangeFailed": "De wijziging is niet doorgevoerd.",
   "@desktopChatChangeFailed": {
     "placeholders": {

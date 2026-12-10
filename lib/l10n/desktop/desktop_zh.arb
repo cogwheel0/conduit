@@ -1562,6 +1562,8 @@
   "desktopSynced": "已是最新",
   "desktopHermesCaptionConnected": "{connection} · 已连接",
   "desktopHermesCaptionUnreachable": "{connection} · 无法连接",
+  "desktopHermesMcpToolsOnTitle": "工具已开启",
+  "desktopHermesCapabilitiesLink": "技能、工具集和 MCP 服务器",
   "desktopChatChangeFailed": "未能完成更改。",
   "@desktopChatChangeFailed": {
     "placeholders": {

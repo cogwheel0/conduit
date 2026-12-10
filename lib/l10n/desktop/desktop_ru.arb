@@ -1562,6 +1562,8 @@
   "desktopSynced": "Обновлено",
   "desktopHermesCaptionConnected": "{connection} · подключено",
   "desktopHermesCaptionUnreachable": "{connection} · нет подключения",
+  "desktopHermesMcpToolsOnTitle": "Инструменты включены",
+  "desktopHermesCapabilitiesLink": "Навыки, наборы инструментов и серверы MCP",
   "desktopChatChangeFailed": "Не удалось применить изменение.",
   "@desktopChatChangeFailed": {
     "placeholders": {
