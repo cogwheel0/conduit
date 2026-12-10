@@ -607,10 +607,13 @@ pub fn sync_state(store: &ChatListStore, l: &L10n) -> SyncState {
 pub fn hermes_caption(
     connection: &str,
     status: Option<&crate::stores::hermes_admin::Loaded<conduit_protocol::HermesStatus>>,
+    list_failed: bool,
     l: &L10n,
 ) -> SyncState {
     use crate::stores::hermes_admin::Loaded;
     let reachable = match status {
+        // Its conversations could not be read since the status said so.
+        _ if list_failed => Some(false),
         Some(Loaded::Ready(s)) => Some(s.reachable),
         Some(Loaded::Failed(_)) => Some(false),
         Some(Loaded::Loading) | None => None,
@@ -891,7 +894,10 @@ impl SidebarView {
             cx.observe(&stores.hermes_rooms, |_, _, cx| cx.notify()),
             // A paused LibreChat reply's row is marked while its card waits.
             cx.observe(&stores.ui_requests, |_, _, cx| cx.notify()),
-            cx.observe(&stores.hermes_admin, |_, _, cx| cx.notify()),
+            cx.observe(&stores.hermes_admin, |this, _, cx| {
+                this.ask_hermes_status(cx);
+                cx.notify()
+            }),
             cx.observe(&stores.sections, |_, _, cx| cx.notify()),
             // Each account keeps its own sections.
             cx.observe(&stores.session, |this, _, cx| {
@@ -1925,6 +1931,23 @@ impl SidebarView {
         self.hovered = None;
         self.end_selection(cx);
         cx.notify();
+    }
+
+    /// With Hermes alone, the bottom bar's caption says whether the
+    /// connection answers: its status, read once a connection is in use
+    /// (again only after a switch forgets it).
+    fn ask_hermes_status(&self, cx: &mut Context<Self>) {
+        if crate::views::account_menu::setup(&self.stores, cx)
+            != crate::views::account_menu::MenuSetup::Hermes
+        {
+            return;
+        }
+        let admin = self.stores.hermes_admin.read(cx);
+        if admin.status.is_none() && admin.active().is_some() {
+            self.stores
+                .hermes_admin
+                .update(cx, |a, cx| a.refresh_status(cx));
+        }
     }
 
     /// The other history's list (the switcher, ⇧⌘]).
@@ -6571,6 +6594,7 @@ impl Render for SidebarView {
             hermes_caption(
                 &account.name,
                 self.stores.hermes_admin.read(cx).status.as_ref(),
+                self.stores.areas.read(cx).failed.contains(&Area::Hermes),
                 &l,
             )
         } else {
@@ -6773,7 +6797,7 @@ mod selection_tests {
         ];
         for (status, detail, reachable) in cases {
             assert_eq!(
-                hermes_caption("Harbour Hermes", status.as_ref(), &l),
+                hermes_caption("Harbour Hermes", status.as_ref(), false, &l),
                 SyncState::Connection {
                     detail: detail.into(),
                     reachable
@@ -6781,6 +6805,20 @@ mod selection_tests {
                 "{status:?}"
             );
         }
+        // Its conversations could not be read since: it does not answer now,
+        // whatever the last status said.
+        assert_eq!(
+            hermes_caption(
+                "Harbour Hermes",
+                Some(&Loaded::Ready(status(true))),
+                true,
+                &l
+            ),
+            SyncState::Connection {
+                detail: "Harbour Hermes · can't connect".into(),
+                reachable: Some(false)
+            }
+        );
     }
 
     struct Footer {
@@ -9173,7 +9211,8 @@ mod selection_tests {
     #[gpui_kit::test]
     fn with_hermes_alone_the_footers_row_is_the_connection_switcher(cx: &mut TestAppContext) {
         use crate::views::account_menu::{self, HermesChoice};
-        let (stores, view, vcx) = bench(cx);
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = bench_on(daemon.clone(), cx);
         // Beside an account the row is the account's, and says so.
         assert_eq!(vcx.update(|_, cx| footer_role(&stores, cx)), None);
         // No account: Hermes alone.
@@ -9220,6 +9259,17 @@ mod selection_tests {
             cx.notify();
         });
         vcx.run_until_parked();
+        // The bottom bar's caption says whether it answers: its status is
+        // read once, not on every redraw.
+        view.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon
+                .calls::<conduit_protocol::methods::HermesStatus>()
+                .len(),
+            1,
+            "the caption's status"
+        );
         let footer = vcx.update(|_, cx| footer_account(&stores, cx));
         assert_eq!(footer.name.as_ref(), "Shed gateway");
         // Its tooltip and VoiceOver's description say what it is now, not
