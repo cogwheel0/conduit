@@ -231,7 +231,12 @@ void main() {
     check(titles()).contains('Weather');
     await container.read(toolsListProvider.future);
 
+    // The account changes, and the app's reset invalidates the list too,
+    // before or after anything has read it again.
     container.read(_account.notifier).becomes('user-2');
+    container.invalidate(toolsListProvider);
+    check(titles()).not((it) => it.contains('Weather'));
+    container.invalidate(toolsListProvider);
     check(titles()).not((it) => it.contains('Weather'));
 
     next.complete(const [Tool(id: 'tides', name: 'Tides')]);
