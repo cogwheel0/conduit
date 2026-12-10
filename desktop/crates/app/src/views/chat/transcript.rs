@@ -1119,9 +1119,12 @@ impl Transcript {
         if self.list.is_following_tail() {
             return false;
         }
-        let max = self.list.max_offset_for_scrollbar().y;
+        // The scrollbar's extent leaves the list's paddings out while the
+        // position runs through them: the end is the extent and both
+        // paddings, as the eased follow measures it.
+        let end = self.list.max_offset_for_scrollbar().y + px(TOP_INSET + self.bottom_inset());
         let at = -self.list.scroll_px_offset_for_scrollbar().y;
-        max - at > px(SCROLL_BUTTON_AFTER)
+        end - at > px(SCROLL_BUTTON_AFTER)
     }
 
     /// The scroll-to-bottom button (SPEC: a 32 glass button with an arrow,
@@ -2665,6 +2668,38 @@ mod tests {
         assert!(
             cx.debug_bounds("scroll-to-bottom").is_some(),
             "not shown after scrolling away"
+        );
+    }
+
+    /// Well above the end by more than the button's threshold, counted
+    /// with the list's paddings (here a floating composer's room), the
+    /// scroll-to-bottom button shows; nearer than that, it does not.
+    #[gpui_kit::test]
+    fn the_buttons_distance_from_the_end_counts_the_paddings(cx: &mut TestAppContext) {
+        let mut messages = vec![];
+        for i in 0..12 {
+            messages.push(message(&format!("u{i}"), "user", "Which glaze?"));
+            messages.push(answer(&format!("a{i}"), 4, &[]));
+        }
+        let (_, transcript, cx, _) = open_with(messages, cx);
+        transcript.update(cx, |t, _| t.composer_room().set(60.));
+        draw(&transcript, cx);
+        transcript.update(cx, |t, cx| t.scroll_to_end(cx));
+        for _ in 0..20 {
+            frame(&transcript, 16, cx);
+        }
+        // 180 above the end: past the 120 pt threshold, though the
+        // scrollbar's extent (no paddings: 12 + 32 + 60 short) says 76.
+        transcript.update(cx, |t, _| {
+            t.stop_following();
+            t.list.scroll_by(px(-180.));
+        });
+        for _ in 0..20 {
+            frame(&transcript, 16, cx);
+        }
+        assert!(
+            cx.debug_bounds("scroll-to-bottom").is_some(),
+            "not shown 180 above the end"
         );
     }
 
