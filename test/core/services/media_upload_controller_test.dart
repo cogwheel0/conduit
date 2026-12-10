@@ -2140,12 +2140,19 @@ void main() {
   });
 
   // Each entry of [finishes] is one send holding the file, done in turn:
-  // sent (retired) or not.
-  for (final (index, (label, cleared, finishes)) in const [
-    ('removed; sent', false, [true]),
-    ('removed; not sent', false, [false]),
-    ('removed; two sends hold it', false, [true, false]),
-    ('cleared with the tray', true, [false]),
+  // sent (retired) or not. [viaPort]: the sends hold it through the core's
+  // port (`composerTraySendProvider`), as a native page's send does.
+  for (final (index, (label, cleared, finishes, viaPort)) in const [
+    ('removed; sent', false, [true], false),
+    ('removed; not sent', false, [false], false),
+    ('removed; two sends hold it', false, [true, false], false),
+    ('cleared with the tray', true, [false], false),
+    (
+      'removed; two sends hold it through the core\'s port',
+      false,
+      [true, false],
+      true,
+    ),
   ].indexed) {
     test('a staged file a send holds keeps its bytes until the last send '
         'holding it is done ($label)', () async {
@@ -2176,12 +2183,27 @@ void main() {
           attachedFilesProvider.overrideWith(
             () => _SeededAttachedFilesNotifier([uploaded]),
           ),
+          composerTraySendProvider.overrideWith(
+            (ref) =>
+                () => captureSentComposerTray(ref),
+          ),
         ],
       );
       addTearDown(container.dispose);
       final controller = container.read(mediaUploadControllerProvider);
       final sends = [
-        for (final _ in finishes) controller.captureSentAttachments(),
+        for (final _ in finishes)
+          if (viaPort)
+            container.read(composerTraySendProvider)()
+          else
+            () {
+              final sent = controller.captureSentAttachments();
+              return (
+                files: sent.attachments,
+                retire: () => controller.retireAttachmentOwnership(sent),
+                release: () => controller.releaseSentAttachments(sent),
+              );
+            }(),
       ];
 
       if (cleared) {
@@ -2193,8 +2215,8 @@ void main() {
 
       for (final (i, sent) in finishes.indexed) {
         expect(await document.exists(), isTrue);
-        if (sent) await controller.retireAttachmentOwnership(sends[i]);
-        await controller.releaseSentAttachments(sends[i]);
+        if (sent) await sends[i].retire();
+        await sends[i].release();
       }
       expect(await document.exists(), isFalse);
     });
