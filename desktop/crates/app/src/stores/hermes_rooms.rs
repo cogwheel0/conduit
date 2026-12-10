@@ -567,6 +567,17 @@ impl HermesRoomsStore {
         self.changed(cx);
     }
 
+    /// Mark All as Read: every room's dot goes at once; the daemon keeps
+    /// them read, and its next list says so too.
+    pub fn clear_unread(&mut self, cx: &mut Context<Self>) {
+        if let Some(rooms) = self.rooms.as_mut() {
+            for room in &mut rooms.rooms {
+                room.unread = false;
+            }
+        }
+        self.changed(cx);
+    }
+
     /// The list as an action answered it.
     pub fn adopt_rooms(&mut self, rooms: HermesRooms, cx: &mut Context<Self>) {
         self.rooms = Some(rooms);

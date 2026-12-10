@@ -1584,6 +1584,13 @@ class RpcSession {
       ConduitMethodSpecs.hermesSessionsUpdate,
       (p) => _requireHermes().update(p),
     );
+    // The rooms first: kept here, they are read at once, before the
+    // gateway is asked about each session.
+    _on(ConduitMethodSpecs.hermesMarkAllRead, (_) async {
+      final hermes = _requireHermes();
+      await _hermesRooms?.markAllSeen();
+      return hermes.markAllRead();
+    });
     _on(
       ConduitMethodSpecs.hermesSessionsContinue,
       (p) => _requireHermes().continueChat(p),

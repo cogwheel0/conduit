@@ -1596,6 +1596,7 @@
     }
   },
   "desktopBulkPartlyFailed": "有 {count} 個聊天未能變更。",
+  "desktopHermesMarkAllReadPartly": "有 {count} 個聊天未能標示為已讀。",
   "@desktopBulkPartlyFailed": {
     "placeholders": {
       "count": {

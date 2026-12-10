@@ -297,6 +297,42 @@ void main() {
     });
 
     test(
+      'Mark All as Read marks each session with news read on the '
+      'gateway; one the gateway refuses keeps its mark and is counted',
+      () async {
+        final unread = {'stored-1': true, 'stored-2': false, 'stored-3': true};
+        listing([
+          for (final MapEntry(:key, :value) in unread.entries)
+            {'id': key, 'title': 'Session $key', 'unread': value},
+        ]);
+        await hermes.sessions();
+        for (final id in unread.keys) {
+          gateway.rest['GET /api/sessions/$id/mutation-snapshot'] = (_, _) =>
+              (200, {'exists': true, 'runtime_revision': 3});
+          gateway.rest['PATCH /api/sessions/$id'] = (_, body) {
+            if (id == 'stored-3') return (500, {'detail': 'no'});
+            unread[id] = (body as Map)['unread'] as bool;
+            listing([
+              for (final MapEntry(:key, :value) in unread.entries)
+                {'id': key, 'title': 'Session $key', 'unread': value},
+            ]);
+            return (200, {'ok': true});
+          };
+        }
+
+        final done = await hermes.markAllRead();
+
+        expect(patches('stored-1').single['unread'], isFalse);
+        expect(patches('stored-2'), isEmpty);
+        expect(done.notMarked, 1);
+        expect(
+          {for (final s in done.sessions.sessions) s.id: s.unread},
+          {'stored-1': false, 'stored-2': false, 'stored-3': true},
+        );
+      },
+    );
+
+    test(
       'Mark as Read is refused where the gateway keeps no read state',
       () async {
         listing([

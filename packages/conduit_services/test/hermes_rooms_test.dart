@@ -550,6 +550,23 @@ void main() {
     expect(list.rooms.single.unread, isFalse);
   });
 
+  test('Mark All as Read reads every room up to what was said, and it '
+      'stays read when the rooms are listed again from scratch', () async {
+    await rooms.rooms('w1');
+    script.state = _roomJson(latest: 7);
+    var list = await rooms.rooms('w1');
+    expect(list.rooms.single.unread, isTrue);
+
+    await rooms.markAllSeen();
+    list = await rooms.rooms('w1');
+    expect(list.rooms.single.unread, isFalse);
+
+    final again = HermesRoomsService(container, events);
+    addTearDown(again.dispose);
+    list = await again.rooms('w1');
+    expect(list.rooms.single.unread, isFalse, reason: 'after a relaunch');
+  });
+
   /// The phone's room page reads the room itself, through the shared
   /// container, and names it in `hermesOpenRoomProvider`: no window watches it.
   test('the room the app shows is read for its row', () async {

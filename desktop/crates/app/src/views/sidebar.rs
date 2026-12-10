@@ -129,6 +129,23 @@ pub struct SelectChats;
 #[action(namespace = conduit_sidebar, no_json)]
 pub struct MarkAllChatsRead;
 
+/// Mark All as Read, from the menu of Hermes's Conversations heading.
+#[derive(Clone, Debug, PartialEq, Default, gpui_kit::Action)]
+#[action(namespace = conduit_sidebar, no_json)]
+pub struct MarkAllHermesRead;
+
+/// An item of the menu of Hermes's Conversations heading, in its order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HermesMenuItem {
+    /// A filter, ticked while on.
+    Filter(HermesFilter, bool),
+    Separator,
+    /// Greyed while nothing is unread.
+    MarkAllRead {
+        enabled: bool,
+    },
+}
+
 /// An item of the Chats heading's menu, in its order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatsMenuItem {
@@ -3434,17 +3451,110 @@ impl SidebarView {
     }
 
     /// Hermes's filter menu, under its button.
+    /// The menu of Hermes's Conversations heading: its filters, then Mark
+    /// All as Read where the Hermes server keeps read state.
+    pub fn hermes_menu_items(&self, cx: &App) -> Vec<HermesMenuItem> {
+        let mut items: Vec<HermesMenuItem> = self
+            .hermes_filters(cx)
+            .into_iter()
+            .map(|(filter, on)| HermesMenuItem::Filter(filter, on))
+            .collect();
+        if self.hermes_keeps_read_state(cx) {
+            items.push(HermesMenuItem::Separator);
+            items.push(HermesMenuItem::MarkAllRead {
+                enabled: self.hermes_any_unread(cx),
+            });
+        }
+        items
+    }
+
     fn hermes_filter_menu(&self, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
         let l = cx.l10n().clone();
         let mut menu = NativeMenu::new();
-        for (filter, on) in self.hermes_filters(cx) {
-            let label = match filter {
-                HermesFilter::Archived => l.desktop_hermes_show_archived(),
-                HermesFilter::ScheduledRuns => l.hermes_show_scheduled_runs(),
+        for item in self.hermes_menu_items(cx) {
+            menu = match item {
+                HermesMenuItem::Filter(filter, on) => {
+                    let label = match filter {
+                        HermesFilter::Archived => l.desktop_hermes_show_archived(),
+                        HermesFilter::ScheduledRuns => l.hermes_show_scheduled_runs(),
+                    };
+                    menu.menu_with_check(label, on, Box::new(HermesListFilter { filter, on: !on }))
+                }
+                HermesMenuItem::Separator => menu.separator(),
+                HermesMenuItem::MarkAllRead { enabled } => menu.menu_with_disabled(
+                    l.desktop_mark_all_read(),
+                    !enabled,
+                    Box::new(MarkAllHermesRead),
+                ),
             };
-            menu = menu.menu_with_check(label, on, Box::new(HermesListFilter { filter, on: !on }));
         }
         menu.show(position, window, cx);
+    }
+
+    /// Whether the Hermes server keeps read state: a session says read or
+    /// unread, or there are rooms (whose read state this Mac keeps).
+    fn hermes_keeps_read_state(&self, cx: &App) -> bool {
+        let sessions = self.stores.areas.read(cx).hermes.iter().any(|h| {
+            h.sessions
+                .iter()
+                .chain(h.archived.iter())
+                .any(|s| s.unread.is_some())
+        });
+        sessions || !self.stores.hermes_rooms.read(cx).room_list().is_empty()
+    }
+
+    /// Whether Mark All as Read on Hermes's side has anything to read: a
+    /// session (archived ones too) or a room with its dot.
+    fn hermes_any_unread(&self, cx: &App) -> bool {
+        let areas = self.stores.areas.read(cx);
+        let sessions = areas
+            .hermes
+            .iter()
+            .flat_map(|h| h.sessions.iter().chain(h.archived.iter()))
+            .any(|s| self.hermes_shows_unread(s, cx));
+        sessions
+            || self
+                .stores
+                .hermes_rooms
+                .read(cx)
+                .room_list()
+                .iter()
+                .any(|r| r.unread)
+    }
+
+    /// Mark All as Read on Hermes's side: every session's and room's dot
+    /// goes at once; one the Hermes server would not mark comes back, and
+    /// a toast says how many.
+    pub fn mark_all_hermes_read(&mut self, cx: &mut Context<Self>) {
+        if !self.hermes_any_unread(cx) {
+            return;
+        }
+        self.stores
+            .hermes_rooms
+            .update(cx, |r, cx| r.clear_unread(cx));
+        let Some(task) = self
+            .stores
+            .areas
+            .update(cx, |a, cx| a.mark_all_hermes_read(cx))
+        else {
+            return;
+        };
+        let toasts = self.stores.toasts.clone();
+        cx.spawn(async move |_, cx| {
+            let result = task.await;
+            cx.update(|cx| {
+                let l = cx.l10n().clone();
+                let text = match result {
+                    Ok(marked) if marked.not_marked > 0 => {
+                        l.desktop_hermes_mark_all_read_partly(marked.not_marked)
+                    }
+                    Ok(_) => return,
+                    Err(_) => l.desktop_chat_change_failed(),
+                };
+                toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+            });
+        })
+        .detach();
     }
 
     /// Opens what holds Hermes session `session`'s row: Pinned, or its
@@ -8828,6 +8938,47 @@ mod selection_tests {
 
     /// Hermes's list in a view: two sessions today, one yesterday, one
     /// pinned, one archived; Hermes's side shown.
+    /// The Conversations heading's menu offers Mark All as Read where the
+    /// Hermes server keeps read state: greyed while nothing is unread, and
+    /// then it asks nothing of the daemon.
+    #[gpui_kit::test]
+    fn hermes_mark_all_read_is_offered_where_read_state_is_kept(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = hermes_body(daemon.clone(), cx);
+        let mark = |view: &Entity<SidebarView>, vcx: &mut VisualTestContext| {
+            view.read_with(vcx, |s, cx| {
+                s.hermes_menu_items(cx).into_iter().find_map(|i| match i {
+                    HermesMenuItem::MarkAllRead { enabled } => Some(enabled),
+                    _ => None,
+                })
+            })
+        };
+        assert_eq!(mark(&view, vcx), None, "no read state kept");
+        let listed = |unread: bool| -> conduit_protocol::HermesSessions {
+            serde_json::from_value(serde_json::json!({
+                "sessions": [
+                    {"id": "t1", "chatId": "local:hermes_t1", "title": "Ferry times",
+                     "unread": unread},
+                    {"id": "t2", "chatId": "local:hermes_t2", "title": "Tide pools",
+                     "unread": false},
+                ],
+            }))
+            .unwrap()
+        };
+        stores
+            .areas
+            .update(vcx, |a, cx| a.adopt_hermes(listed(true), cx));
+        assert_eq!(mark(&view, vcx), Some(true), "one unread");
+        stores
+            .areas
+            .update(vcx, |a, cx| a.adopt_hermes(listed(false), cx));
+        assert_eq!(mark(&view, vcx), Some(false), "all read: greyed");
+        view.update(vcx, |s, cx| s.mark_all_hermes_read(cx));
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::HermesMarkAllRead>().is_empty());
+    }
+
     fn hermes_body(
         daemon: FakeDaemon,
         cx: &mut TestAppContext,

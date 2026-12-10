@@ -2293,6 +2293,11 @@ abstract final class ConduitMethodSpecs {
         params: HermesSessionUpdate.fromJson,
         result: HermesSessions.fromJson,
       );
+  static const hermesMarkAllRead =
+      ConduitMethodSpec<void, HermesMarkedAllRead>(
+        ConduitMethods.hermesMarkAllRead,
+        result: HermesMarkedAllRead.fromJson,
+      );
   static const hermesSessionsContinue =
       ConduitMethodSpec<HermesContinue, HermesSessionDto>(
         ConduitMethods.hermesSessionsContinue,
@@ -3419,6 +3424,7 @@ abstract final class ConduitMethodSpecs {
         hermesDeleteSession,
         hermesForkSession,
         hermesSessionsUpdate,
+        hermesMarkAllRead,
         hermesSessionsContinue,
         hermesHiddenList,
         hermesHistoryBranch,

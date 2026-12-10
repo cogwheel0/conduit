@@ -1596,6 +1596,7 @@
     }
   },
   "desktopBulkPartlyFailed": "{count, plural, =1{1 chat kon niet worden gewijzigd.} other{{count} chats konden niet worden gewijzigd.}}",
+  "desktopHermesMarkAllReadPartly": "{count, plural, =1{1 chat kon niet als gelezen worden gemarkeerd.} other{{count} chats konden niet als gelezen worden gemarkeerd.}}",
   "@desktopBulkPartlyFailed": {
     "placeholders": {
       "count": {

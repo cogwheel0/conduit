@@ -1528,6 +1528,14 @@ abstract final class ConduitMethods {
   /// sessions.
   static const String hermesSessionsUpdate = 'hermes.sessions.update';
 
+  /// Mark All as Read on Hermes's side: every listed session with news
+  /// (conversations and bot chats, archived ones too) marked read on the
+  /// gateway, and every room read up to what was last said. A session the
+  /// gateway refuses keeps its mark and is counted; the rest go on. Answers
+  /// with the sessions as they are after it; the rooms' list follows as
+  /// `hermes.rooms.listChanged`.
+  static const String hermesMarkAllRead = 'hermes.markAllRead';
+
   /// Continues a read-only session's chat in a session this app owns:
   /// Hermes's fork (Continue Here) or a copy; answers with the session to
   /// open.

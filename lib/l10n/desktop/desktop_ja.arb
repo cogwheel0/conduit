@@ -1596,6 +1596,7 @@
     }
   },
   "desktopBulkPartlyFailed": "{count}件のチャットを変更できませんでした。",
+  "desktopHermesMarkAllReadPartly": "{count}件のチャットを既読にできませんでした。",
   "@desktopBulkPartlyFailed": {
     "placeholders": {
       "count": {
