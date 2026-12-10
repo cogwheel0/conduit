@@ -509,7 +509,13 @@ impl RenderOnce for CodeBlock {
         let code = self.code.clone();
         let header_fg = r.text_subtle;
         let preview = shows_preview(self.lang.as_deref(), self.on_preview.is_some());
-        let id = format!("code-{}-{}", lang, self.code.len());
+        // Keyed by the block's place in its message where it has one, so a
+        // block that grows as it streams keeps its sideways scroll and its
+        // fold; by its language and length only where it has none.
+        let id = match &self.fold_key {
+            Some(key) => format!("code-{key}"),
+            None => format!("code-{}-{}", lang, self.code.len()),
+        };
         let hover = r.hover;
         let pressed = crate::views::focus::pressed_fill(r.hover, &t);
         // SPEC's Code Card head: an action is its label alone (11/500 in the
@@ -694,12 +700,51 @@ impl RenderOnce for CodeBlock {
             )
             .when(open, |d| {
                 // Long lines scroll sideways inside the card (SPEC), never
-                // wrap; a vertical wheel goes on to the transcript.
+                // wrap; a vertical wheel goes on to the transcript. Wider
+                // than the card, the body is a scroll view the keyboard
+                // reaches after the head's buttons: ← → a step, Home and End
+                // to the ends.
+                let scroll = window
+                    .use_keyed_state(
+                        ElementId::Name(format!("{id}-scroll").into()),
+                        cx,
+                        |_, _| gpui_kit::ScrollHandle::new(),
+                    )
+                    .read(cx)
+                    .clone();
+                let wide = scroll.max_offset().x > px(0.5);
+                let keys = scroll.clone();
+                let name =
+                    crate::strings::fill(&strings.code_block, &[("name", &language_name(&lang))]);
                 d.child(
                     div()
                         .id(ElementId::Name(format!("{id}-body").into()))
+                        .debug_selector(|| "code-card-body".into())
+                        .track_scroll(&scroll)
                         .overflow_x_scroll()
                         .restrict_scroll_to_axis()
+                        .when(wide, |d| {
+                            d.role(Role::ScrollView)
+                                .aria_label(SharedString::from(name))
+                                .on_key_down(move |e: &gpui_kit::KeyDownEvent, window, cx| {
+                                    if e.keystroke.modifiers.modified() {
+                                        return;
+                                    }
+                                    let max = f32::from(keys.max_offset().x);
+                                    let at = f32::from(keys.offset().x);
+                                    if let Some(next) = code_scroll_step(&e.keystroke.key, at, max)
+                                    {
+                                        keys.set_offset(gpui_kit::point(px(next), px(0.)));
+                                        window.refresh();
+                                        cx.stop_propagation();
+                                    }
+                                })
+                                .keyboard_control(
+                                    Ring::Inset(f32::from(t.card_radius())),
+                                    window,
+                                    cx,
+                                )
+                        })
                         .pt(px(2.))
                         .px(px(12.))
                         .pb(px(12.))
@@ -745,6 +790,21 @@ pub fn code_text(code: &str, styles: &[(std::ops::Range<usize>, HighlightStyle)]
         .cloned()
         .collect();
     StyledText::new(SharedString::from(content)).with_highlights(highlights)
+}
+
+/// How far ← and → move a wide code block sideways.
+pub const CODE_SCROLL_STEP: f32 = 40.;
+
+/// Where a key moves a code block's sideways scroll from `at` (0 at the
+/// start, down to −`max` at the end), or `None` for a key it leaves alone.
+pub fn code_scroll_step(key: &str, at: f32, max: f32) -> Option<f32> {
+    match key {
+        "left" => Some((at + CODE_SCROLL_STEP).min(0.)),
+        "right" => Some((at - CODE_SCROLL_STEP).max(-max)),
+        "home" => Some(0.),
+        "end" => Some(-max),
+        _ => None,
+    }
 }
 
 /// The code card's group (its fold button shows on hover).
