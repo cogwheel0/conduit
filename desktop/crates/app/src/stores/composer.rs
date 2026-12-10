@@ -736,6 +736,9 @@ pub struct ComposerStore {
         Option<DirectAttachmentLimitsDto>,
     )>,
     _mention_route: Option<Task<()>>,
+    /// The selected model's options are being asked again: its verdict is
+    /// not known until they answer.
+    route_pending: bool,
     /// Failed reads of a verdict in a row, and the wait before the next:
     /// the selected model's ([`VERDICT_SELECTED`]) and the `@` model's
     /// ([`VERDICT_MENTION`]), each its own.
@@ -1029,6 +1032,7 @@ impl ComposerStore {
             shown_order: (0, 0, 0),
             selecting: None,
             _options: None,
+            route_pending: false,
             verdict_failures: [0, 0],
             _verdict_retry: [None, None],
             _searches: [None, None, None, None, None],
@@ -1756,6 +1760,7 @@ impl ComposerStore {
         }
         // The options are the shown model's: the next turn goes to it.
         let answers = self.options_key();
+        self.route_pending = true;
         let (chat, model_id, folder) = answers.clone();
         let call =
             self.rpc
@@ -1780,6 +1785,7 @@ impl ComposerStore {
                     if s.scope != scope || s.session != session || s.options_key() != answers {
                         return;
                     }
+                    s.route_pending = false;
                     match options {
                         Ok(options) => {
                             let placed = options.attachment_route.is_some();
@@ -2180,6 +2186,34 @@ impl ComposerStore {
         ));
     }
 
+    /// Where a file held on this computer goes when the message is sent:
+    /// the name of the Direct connection of the model it was held for, or
+    /// `None` with `true` for Apple's on-device model, which keeps it on
+    /// this Mac. None when it is not held here.
+    pub fn held_destination(&self, a: &Attachment) -> Option<(Option<String>, bool)> {
+        if !a.on_device() {
+            return None;
+        }
+        let (model_id, _, _) = a.held_for.as_ref()?;
+        let model = self
+            .models
+            .as_ref()?
+            .models
+            .iter()
+            .chain(self.mention.iter())
+            .find(|m| &m.id == model_id)?;
+        if is_apple_on_device(model) {
+            return Some((None, true));
+        }
+        Some((
+            model
+                .connection
+                .clone()
+                .or_else(|| Some(model.name.clone())),
+            false,
+        ))
+    }
+
     /// The model the person means the next message for: the `@` one, else
     /// the chat's once its own list has answered (before that the list shown
     /// may be the last chat's). None when not known.
@@ -2295,7 +2329,9 @@ impl ComposerStore {
                 _ => None,
             };
         }
-        if !self.models_settled() {
+        // Asked again (another Hermes connection, a reconnect): the last
+        // answer is not this one's until the new one lands.
+        if !self.models_settled() || self.route_pending {
             return None;
         }
         self.answered_options()?.attachment_route.as_ref()
@@ -2310,6 +2346,9 @@ impl ComposerStore {
                 Some((k, _, limits)) if *k == key => limits.as_ref(),
                 _ => None,
             };
+        }
+        if self.route_pending {
+            return None;
         }
         self.answered_options()?.direct_limits.as_ref()
     }
@@ -4440,6 +4479,12 @@ impl ComposerStore {
         // drafts' parked ones too.
         let parked = self.parked.iter().filter_map(Attachment::held_id).collect();
         self.release_held_ids(parked, cx);
+        // A verdict read for the last account is not this one's.
+        self.mention_route = None;
+        self._mention_route = None;
+        self.route_pending = false;
+        self.verdict_failures = [0, 0];
+        self._verdict_retry = [None, None];
         self.scope += 1;
         self.followed_chat = None;
         self.forget_models();
@@ -10331,6 +10376,112 @@ mod tests {
         cx.executor().advance_clock(HERMES_FILES_RETRY);
         cx.run_until_parked();
         store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Device));
+    }
+
+    /// Review (4875553425): an `@` model's verdict read for one account is
+    /// not used for the next: it is asked again.
+    #[gpui_kit::test]
+    fn an_at_models_verdict_is_asked_again_for_another_account(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[("", &["kestrel", DIRECT])];
+        let (daemon, store, _) = routed_store(LISTS, true, cx);
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        let asked_for = |daemon: &FakeDaemon| {
+            daemon
+                .calls::<methods::ComposerOptions>()
+                .iter()
+                .filter(|c| c["modelId"] == json!(DIRECT))
+                .count()
+        };
+        store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
+        cx.run_until_parked();
+        let first = asked_for(&daemon);
+        store.update(cx, |s, cx| s.reset(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
+        cx.run_until_parked();
+        assert_eq!(
+            asked_for(&daemon),
+            first + 1,
+            "the last account's verdict was used"
+        );
+    }
+
+    /// Review (4875607547): while the selected model's options are asked
+    /// again, its last verdict is not used: a file waits, sent nowhere.
+    #[gpui_kit::test]
+    fn the_last_verdict_is_not_used_while_it_is_asked_again(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel"])];
+        let (daemon, store, asked) = routed_store(LISTS, true, cx);
+        open_chat(&store, "c-owui", cx);
+        let held = daemon.hold::<methods::ComposerOptions>();
+        store.update(cx, |s, cx| s.refresh_options(cx));
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Unknown));
+        assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), Vec::<String>::new());
+        drop(held);
+        cx.run_until_parked();
+        assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), vec!["Tide table.txt"]);
+    }
+
+    /// Review (4873525451): a held file's chip says where it goes: the
+    /// Direct connection it was held for, or Apple's on-device model, which
+    /// keeps it on this Mac; its accessible label says the same.
+    #[gpui_kit::test]
+    fn a_held_files_chip_says_where_it_goes(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT]), ("c-apple", &[APPLE])];
+        let l10n = crate::l10n::L10n::new("en");
+        for (chat, want) in [
+            (
+                "c-direct",
+                l10n.desktop_attachment_held_for("Routing probe"),
+            ),
+            ("c-apple", l10n.desktop_attachment_held_for_apple()),
+        ] {
+            let daemon = FakeDaemon::new();
+            core_verdicts(&daemon, true);
+            daemon.returns::<methods::DraftsGet>(Draft::default());
+            daemon.on::<methods::ModelsList>(move |params| {
+                let chat = params.get("chatId").and_then(|c| c.as_str()).unwrap_or("");
+                let (id, capabilities) = if chat == "c-apple" {
+                    (APPLE, json!(["apple_on_device"]))
+                } else {
+                    (DIRECT, json!([]))
+                };
+                Ok(json!({
+                    "models": [{
+                        "id": id,
+                        "name": id,
+                        "connection": "Routing probe",
+                        "capabilities": capabilities,
+                    }],
+                    "selectedId": id,
+                }))
+            });
+            let asked: UploadLog = Arc::default();
+            let rpc = daemon.rpc();
+            let store = cx.new(|_| {
+                ComposerStore::new(rpc, Some(routed_uploader(asked.clone()))).with_converter(None)
+            });
+            let _ = LISTS;
+            open_chat(&store, chat, cx);
+            let notes = a_file("Tide table.txt");
+            store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+            cx.run_until_parked();
+            let goes = store.read_with(cx, |s, _| {
+                let (name, apple) = s.held_destination(&s.attachments[0]).expect("held");
+                crate::views::chat::composer::held_destination_text(&l10n, name.as_deref(), apple)
+            });
+            assert_eq!(goes, want, "{chat}");
+            let label = crate::views::chat::composer::attachment_label(
+                "Tide table.txt",
+                &l10n.desktop_attachment_held_until_sent(),
+                Some(&goes),
+            );
+            assert!(label.ends_with(&want), "{label}");
+        }
     }
 
     /// [`routed_store`] whose uploads each wait for their gate.

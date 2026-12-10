@@ -1297,15 +1297,11 @@
   "@desktopAttachmentWaiting": {
     "description": "Short line under an attachment in the desktop composer, in place of its size, while the file is read and kept until the core says where the next message's files go (its model is still being chosen or confirmed): Send waits. Keep it short: the chip shows about 18 characters."
   },
-  "desktopAttachmentOnThisMac": "On this Mac",
-  "@desktopAttachmentOnThisMac": {
-    "description": "Short line under an attachment in the desktop composer, in place of its size, for a file kept on this computer until it is sent, with the message, in a Direct or Apple model's own request to that model (whose provider may be remote); it is never uploaded to the account's server. Keep it short: the chip shows about 18 characters."
-  },
   "desktopFilesRefusedForMessage": "This model can't take this message now, so no files go with it. Choose another model.",
   "@desktopFilesRefusedForMessage": {
     "description": "Notice when files are added on the desktop for a message the chosen model cannot take now (for example a Direct connection that is no longer available): no file is taken or sent. Says what to do."
   },
-  "desktopDirectFileUnsupported": "This model can't read {name}. Attach a text or Word document instead.",
+  "desktopDirectFileUnsupported": "This model can't read {name}. Attach a text file or a Word (.docx) document instead.",
   "@desktopDirectFileUnsupported": {
     "description": "Notice when a file added on the desktop for a Direct or Apple model is a kind the model cannot read. {name} is the file name. Says what to do.",
     "placeholders": {
@@ -1360,9 +1356,30 @@
       "name": { "type": "String" }
     }
   },
-  "desktopFilesVerdictUnavailable": "Conduit couldn't check where this message's files go. It will try again; until then they stay on this Mac.",
+  "desktopFilesVerdictUnavailable": "Conduit couldn't check where this message's files go, so it won't send them yet. It will try again.",
   "@desktopFilesVerdictUnavailable": {
-    "description": "Notice when the desktop could not read where the next message's attached files go (a Direct model's, an Open WebUI model's or a Hermes agent's): the files wait on this computer, are sent nowhere, and the check is tried again on its own."
+    "description": "Notice when the desktop could not read where the next message's attached files go (a Direct model's, an Open WebUI model's or a Hermes agent's): the files wait in the draft (those already on the server stay there), none is sent, and the check is tried again on its own."
+  },
+  "desktopAttachmentHeldUntilSent": "Held until sent",
+  "@desktopAttachmentHeldUntilSent": {
+    "description": "Short line under an attachment in the desktop composer, in place of its size, for a file held on this computer until the message is sent (a Direct or Apple model's file); the chip's tooltip says where it then goes. Keep it short: the chip shows about 18 characters."
+  },
+  "desktopAttachmentHeldFor": "Held on this Mac. Goes to {connection} with your message.",
+  "@desktopAttachmentHeldFor": {
+    "description": "Tooltip and accessible description of a held attachment chip in the desktop composer: the file stays on this computer until Send, then goes with the message to the Direct connection named {connection}, which may be a remote provider.",
+    "placeholders": {
+      "connection": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopAttachmentHeldForModel": "Held on this Mac. Goes to the model's provider with your message.",
+  "@desktopAttachmentHeldForModel": {
+    "description": "As desktopAttachmentHeldFor, when the Direct connection's name is not known."
+  },
+  "desktopAttachmentHeldForApple": "Held on this Mac for Apple's on-device model. It doesn't leave this Mac.",
+  "@desktopAttachmentHeldForApple": {
+    "description": "Tooltip and accessible description of a held attachment chip for Apple's on-device model: the file is read on this computer and never leaves it."
   },
   "desktopLibreChatFilesUnavailable": "This version can't attach files to LibreChat models yet.",
   "@desktopLibreChatFilesUnavailable": {

@@ -3467,6 +3467,28 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
     })
 }
 
+/// Where a held file goes, as its chip's tooltip and accessible label say.
+pub(crate) fn held_destination_text(
+    l10n: &crate::l10n::L10n,
+    connection: Option<&str>,
+    apple: bool,
+) -> String {
+    match (connection, apple) {
+        (_, true) => l10n.desktop_attachment_held_for_apple(),
+        (Some(name), false) => l10n.desktop_attachment_held_for(name),
+        (None, false) => l10n.desktop_attachment_held_for_model(),
+    }
+}
+
+/// An attachment chip's accessible label: its name, its status, and where a
+/// held file goes.
+pub(crate) fn attachment_label(name: &str, detail: &str, destination: Option<&str>) -> String {
+    match destination {
+        Some(goes) => format!("{name}, {detail}. {goes}"),
+        None => format!("{name}, {detail}"),
+    }
+}
+
 fn attachment_view(
     a: &Attachment,
     composer: &Entity<ComposerStore>,
@@ -3490,11 +3512,19 @@ fn attachment_view(
         (UploadState::Waiting, _) => l10n.desktop_attachment_retrying(),
         // Read, and kept until the core says where the message's files go.
         _ if a.waiting() => l10n.desktop_attachment_waiting(),
-        _ if a.on_device() => l10n.desktop_attachment_on_this_mac(),
+        _ if a.on_device() => l10n.desktop_attachment_held_until_sent(),
         (_, Some(p)) => l10n.desktop_uploading_percent((p * 100.) as i64),
         _ if a.server_file => l10n.composer_attach_server_files(),
         _ => human_size(a.size),
     };
+    // Where a held file goes, said where its status is: a Direct
+    // connection's provider may be remote; Apple's on-device model keeps it
+    // on this Mac.
+    let destination = composer
+        .read(cx)
+        .held_destination(a)
+        .map(|(name, apple)| held_destination_text(&l10n, name.as_deref(), apple));
+    let label = attachment_label(&a.name, &detail, destination.as_deref());
     let id = a.local_id;
     let retry = a.can_retry().then(|| {
         let composer = composer.clone();
@@ -3529,7 +3559,13 @@ fn attachment_view(
     div()
         .id(ElementId::NamedInteger("composer-attachment".into(), id))
         .role(Role::Group)
-        .aria_label(SharedString::from(format!("{}, {detail}", a.name)))
+        .aria_label(SharedString::from(label))
+        .when_some(destination, |d, goes| {
+            d.tooltip(conduit_components::views::focus::tooltip_builder(
+                goes.into(),
+                None,
+            ))
+        })
         .relative()
         .h(px(40.))
         .max_w(px(ATTACHMENT_WIDTH))
