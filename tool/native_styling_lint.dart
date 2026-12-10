@@ -41,6 +41,8 @@ const _fontsBySize = {
   'monospacedDigitSystemFont',
   'system',
 };
+const _sizeLabels = {'ofSize', 'size', 'fixedSize'};
+final _zero = RegExp(r'^\s*0(\.0*)?\s*$');
 const _conversions = {'CGFloat', 'Double', 'Float', 'Int', 'UInt32', 'UInt8'};
 final _scaledSize = RegExp(r'\b(pointSize|scaledValue|systemFontSize)\b');
 final _number = RegExp(
@@ -52,7 +54,7 @@ final _call = RegExp(r'(#colorLiteral|\b[A-Za-z_]\w*)\s*\(');
 /// The raw colours and fonts in [source], as their call text with its
 /// whitespace collapsed, in order.
 List<String> rawStyling(String source) {
-  final code = _blank(_withoutAppKit(source));
+  final code = _withoutAppKit(_blank(source));
   final found = <String>[];
   final scaled = <(int, int)>[];
   for (final match in _call.allMatches(code)) {
@@ -77,7 +79,8 @@ List<String> rawStyling(String source) {
       found.add(text());
       continue;
     }
-    if (_colourTypes.contains(name)) {
+    if (_colourTypes.contains(name) ||
+        (name == 'init' && before.endsWith('.'))) {
       final parts = args.where((a) => _components.contains(a.label)).toList();
       if (parts.isNotEmpty && parts.every((a) => _literal(a.code))) {
         found.add(text());
@@ -99,9 +102,13 @@ List<String> rawStyling(String source) {
       found.add(text());
       continue;
     }
-    if (_fontsBySize.contains(name) || name == 'custom') {
-      final size = args.where((a) => a.label == 'ofSize' || a.label == 'size');
+    final descriptor =
+        name == 'UIFont' && args.any((a) => a.label == 'descriptor');
+    if (_fontsBySize.contains(name) || name == 'custom' || descriptor) {
+      final size = args.where((a) => _sizeLabels.contains(a.label));
       if (size.isEmpty) continue;
+      // Size 0 keeps the descriptor's size, which its text style set.
+      if (descriptor && _zero.hasMatch(size.first.code)) continue;
       if (name == 'custom' || _literal(size.first.code)) {
         found.add(text());
         continue;
@@ -189,9 +196,9 @@ int _closing(String code, int open) {
   return -1;
 }
 
-/// [source] with the lines an iPhone never compiles blanked: the branch of an
-/// `#if canImport(UIKit)` that is not UIKit's, which follows the Mac's
-/// conventions instead.
+/// [source], already through [_blank], with the lines an iPhone never
+/// compiles blanked: the branch of an `#if canImport(UIKit)` that is not
+/// UIKit's, which follows the Mac's conventions instead.
 String _withoutAppKit(String source) {
   // Per open `#if`: whether it tests for UIKit, and whether the branch
   // being read is AppKit's.

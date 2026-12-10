@@ -34,6 +34,10 @@ void main() {
       ['color(0, alpha: 0x99 / 255)'],
     ),
     ('let c = UIColor(hex: "#ff8800")', ['UIColor(hex: "#ff8800")']),
+    (
+      'v.backgroundColor = .init(red: 1, green: 0, blue: 0, alpha: 1)',
+      ['init(red: 1, green: 0, blue: 0, alpha: 1)'],
+    ),
     // Colours that arrive as data, or arithmetic on palette colours.
     (
       'static func color(_ argb: UInt32) -> UIColor {\n  UIColor(\n    red: CGFloat((argb >> 16) & 0xFF) / 255, green: CGFloat((argb >> 8) & 0xFF) / 255,\n    blue: CGFloat(argb & 0xFF) / 255, alpha: 1)\n}',
@@ -69,6 +73,14 @@ void main() {
       'title.font = Self.font(15, .regular, .subheadline)',
       ['font(15, .regular, .subheadline)'],
     ),
+    (
+      'let f = UIFont(descriptor: descriptor, size: 17)',
+      ['UIFont(descriptor: descriptor, size: 17)'],
+    ),
+    (
+      'Text("a").font(.custom("Menlo", fixedSize: 17))',
+      ['custom("Menlo", fixedSize: 17)'],
+    ),
     // Fonts from a text style.
     ('label.font = .preferredFont(forTextStyle: .body)', []),
     (
@@ -87,6 +99,10 @@ void main() {
     ('let s = "UIColor(white: 0.5, alpha: 1) \\(name)"', []),
     (
       '#if canImport(UIKit)\n  let f = UIFont.preferredFont(forTextStyle: .body)\n#else\n  let f = NSFont.boldSystemFont(ofSize: 15)\n#endif',
+      [],
+    ),
+    (
+      '#if canImport(UIKit) // platform\n  let f = UIFont.preferredFont(forTextStyle: .body)\n#else /* Mac */\n  let f = NSFont.systemFont(ofSize: 15)\n#endif',
       [],
     ),
     (
