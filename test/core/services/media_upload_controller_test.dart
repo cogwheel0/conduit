@@ -3334,7 +3334,7 @@ void main() {
     final vectors =
         jsonDecode(
               File(
-                'packages/conduit_core/test/fixtures/attachment_routing.json',
+                'packages/conduit_core/test/fixtures/transcript/attachment_route.json',
               ).readAsStringSync(),
             )
             as Map<String, dynamic>;

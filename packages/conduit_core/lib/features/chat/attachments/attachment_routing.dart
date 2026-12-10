@@ -1,32 +1,17 @@
 // Where an attached file goes, decided by the core and told to the client:
-// the destination for a chat's next message ([attachmentRouteFor]), a
-// Direct model's limits ([directAttachmentLimits]) and one file's verdict
-// under them ([directFileVerdict]). Clients show these verdicts; one that
-// must apply a rule itself runs the cases in
-// `test/fixtures/attachment_routing.json`.
+// the destination for a chat's next message ([attachmentRouteFor], over the
+// facts a send is routed by), a Direct model's limits
+// ([directAttachmentLimits]) and one file's verdict under them
+// ([directFileVerdict]). Clients show these verdicts; one that must apply a
+// rule itself runs the cases in `test/fixtures/transcript/attachment_route.json`.
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show ChatSendRouteFacts;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectMaxDecodedImageBytes;
 import 'package:conduit_core/features/direct_connections/services/direct_local_document_service.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
-    show hasReservedDirectIdentity;
+    show DirectModelSource;
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
-import 'package:conduit_core/features/hermes/models/hermes_model.dart';
-import 'package:conduit_core/features/librechat/models/librechat_model.dart'
-    show isLibreChatModel;
-import 'package:conduit_core/models/model.dart';
-
-/// The kind of backend a model sends through, as far as its files go.
-/// Apple's models are Direct connections.
-enum AttachmentBackend { openWebUi, hermes, direct, libreChat }
-
-/// [model]'s backend, by the provenance only the core can mint (a server's
-/// model id or metadata never makes it another backend's).
-AttachmentBackend attachmentBackendOf(Model model) {
-  if (isHermesModel(model)) return AttachmentBackend.hermes;
-  if (isLibreChatModel(model)) return AttachmentBackend.libreChat;
-  if (hasReservedDirectIdentity(model)) return AttachmentBackend.direct;
-  return AttachmentBackend.openWebUi;
-}
 
 /// Where the next message's files go.
 enum AttachmentDestination {
@@ -59,6 +44,10 @@ enum AttachmentRouteRefusal {
 
   /// The Hermes connection in use takes no files from this host.
   hermesTakesNoFiles,
+
+  /// A LibreChat chat with a model that is not LibreChat's: its send is
+  /// refused, and its files go to no other server meanwhile.
+  libreChatChatOtherModel,
 }
 
 /// The verdict on where a chat's next message's files go.
@@ -88,46 +77,58 @@ final class AttachmentRoute {
   String toString() => 'AttachmentRoute(${toJson()})';
 }
 
-/// Where files attached now go, for a message to a model of [backend]
-/// (null: none chosen yet) in [chatId] (null: a new chat).
+/// Where files attached now go, for the next message as [facts] route it
+/// (`chatSendRouteFactsFor`, the one reading of which backend a send goes
+/// to) in [chatId] (null: a new chat).
 ///
 /// [channel]: a channel's message, which goes to its Open WebUI server.
 /// [hermesTakesFiles]: whether this host can carry files to the Hermes
 /// connection in use (the phone reads them itself; `conduitd` only through
 /// a Desktop Gateway that stages uploads, `hermesConnectionTakesFiles`);
 /// null while that is not known.
-AttachmentRoute attachmentRouteFor({
-  required AttachmentBackend? backend,
+///
+/// A Direct connection reached through an Open WebUI server sends through
+/// that server, so its files go there as the server's own models' do; one
+/// reached from the device (Apple's models too) keeps them on the device.
+AttachmentRoute attachmentRouteFor(
+  ChatSendRouteFacts facts, {
   required String? chatId,
   bool channel = false,
   bool? hermesTakesFiles,
 }) {
   if (channel) return const AttachmentRoute(AttachmentDestination.openWebUi);
-  switch (backend) {
-    case null:
-      return const AttachmentRoute(AttachmentDestination.pending);
-    case AttachmentBackend.hermes:
-      if (!hermesFilesAllowedInChat(chatId)) {
-        return const AttachmentRoute(
-          AttachmentDestination.refused,
-          refusal: AttachmentRouteRefusal.hermesNotItsOwnChat,
-        );
-      }
-      return switch (hermesTakesFiles) {
-        null => const AttachmentRoute(AttachmentDestination.pending),
-        false => const AttachmentRoute(
-          AttachmentDestination.refused,
-          refusal: AttachmentRouteRefusal.hermesTakesNoFiles,
-        ),
-        true => const AttachmentRoute(AttachmentDestination.hermes),
-      };
-    case AttachmentBackend.libreChat:
-      return const AttachmentRoute(AttachmentDestination.libreChat);
-    case AttachmentBackend.direct:
-      return const AttachmentRoute(AttachmentDestination.device);
-    case AttachmentBackend.openWebUi:
-      return const AttachmentRoute(AttachmentDestination.openWebUi);
+  if (!facts.modelSelected) {
+    return const AttachmentRoute(AttachmentDestination.pending);
   }
+  if (facts.hermesModel) {
+    if (!hermesFilesAllowedInChat(chatId)) {
+      return const AttachmentRoute(
+        AttachmentDestination.refused,
+        refusal: AttachmentRouteRefusal.hermesNotItsOwnChat,
+      );
+    }
+    return switch (hermesTakesFiles) {
+      null => const AttachmentRoute(AttachmentDestination.pending),
+      false => const AttachmentRoute(
+        AttachmentDestination.refused,
+        refusal: AttachmentRouteRefusal.hermesTakesNoFiles,
+      ),
+      true => const AttachmentRoute(AttachmentDestination.hermes),
+    };
+  }
+  if (facts.libreChatModel) {
+    return const AttachmentRoute(AttachmentDestination.libreChat);
+  }
+  if (facts.libreChatChat) {
+    return const AttachmentRoute(
+      AttachmentDestination.refused,
+      refusal: AttachmentRouteRefusal.libreChatChatOtherModel,
+    );
+  }
+  if (facts.directBinding == DirectModelSource.device) {
+    return const AttachmentRoute(AttachmentDestination.device);
+  }
+  return const AttachmentRoute(AttachmentDestination.openWebUi);
 }
 
 /// What one message to a Direct (or Apple) model may carry.

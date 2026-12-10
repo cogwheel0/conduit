@@ -4,8 +4,9 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
-import 'package:conduit_core/features/direct_connections/direct_connections.dart';
-import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/chat/services/chat_send_route.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
+    show DirectModelSource;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
@@ -15,32 +16,47 @@ import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
-import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:test/test.dart';
 
-Map<String, dynamic> _vectors() =>
-    jsonDecode(File('test/fixtures/attachment_routing.json').readAsStringSync())
-        as Map<String, dynamic>;
+Map<String, dynamic> _vectors() => jsonDecode(
+  File('test/fixtures/transcript/attachment_route.json').readAsStringSync(),
+) as Map<String, dynamic>;
 
 void main() {
   test('a chat\'s files go where the shared cases say', () {
-    final cases = (_vectors()['routes'] as List).cast<Map<String, dynamic>>();
+    final file = _vectors();
+    final cases = (file['routes'] as List).cast<Map<String, dynamic>>();
     check(cases.length).isGreaterThan(10);
     for (final c in cases) {
-      final backend = c['backend'] as String?;
-      final route = attachmentRouteFor(
-        backend: backend == null
+      final f = {
+        ...file['base'] as Map<String, dynamic>,
+        ...c['facts'] as Map<String, dynamic>,
+      };
+      final binding = f['directBinding'] as String?;
+      final ChatSendRouteFacts facts = (
+        temporaryChat: f['temporaryChat'] as bool,
+        temporaryChatEnabled: f['temporaryChatEnabled'] as bool,
+        hasDatabase: f['hasDatabase'] as bool,
+        reviewerMode: f['reviewerMode'] as bool,
+        modelSelected: f['modelSelected'] as bool,
+        hermesModel: f['hermesModel'] as bool,
+        libreChatModel: f['libreChatModel'] as bool,
+        libreChatChat: f['libreChatChat'] as bool,
+        directBinding: binding == null
             ? null
-            : AttachmentBackend.values.byName(backend),
+            : DirectModelSource.values.byName(binding),
+      );
+      final route = attachmentRouteFor(
+        facts,
         chatId: c['chatId'] as String?,
         channel: c['channel'] as bool? ?? false,
         hermesTakesFiles: c['hermesTakesFiles'] as bool?,
       );
-      check(because: c['name'] as String, route.toJson()).deepEquals({
-        'destination': c['destination'],
-        if (c['refusal'] != null) 'refusal': c['refusal'],
-      });
+      check(
+        because: c['name'] as String,
+        route.toJson(),
+      ).deepEquals(c['expected'] as Map<String, dynamic>);
     }
   });
 
@@ -73,38 +89,6 @@ void main() {
         because: c['name'] as String,
         verdict.toJson(),
       ).deepEquals(c['verdict'] as Map<String, dynamic>);
-    }
-  });
-
-  test('a model\'s backend is the one the core minted it for', () {
-    final direct = DirectModelRegistry().replaceProfileModels(
-      DirectConnectionProfile(
-        id: 'routing-profile',
-        name: 'Routing provider',
-        adapterKey: kOllamaAdapterKey,
-        baseUrl: 'http://localhost:11434',
-      ),
-      [DirectRemoteModel(id: 'local-model')],
-    ).single;
-    final libreChat = libreChatCatalog(
-      startupConfig: const <String, dynamic>{},
-      endpoints: const <String, dynamic>{
-        'openAI': <String, dynamic>{'order': 0},
-      },
-      models: const <String, List<String>>{
-        'openAI': <String>['sample-model'],
-      },
-    ).single;
-    check(attachmentBackendOf(direct)).equals(AttachmentBackend.direct);
-    check(attachmentBackendOf(hermesSyntheticModel()))
-        .equals(AttachmentBackend.hermes);
-    check(attachmentBackendOf(libreChat)).equals(AttachmentBackend.libreChat);
-    // A server's model named like another backend's is the server's.
-    for (final id in [direct.id, libreChat.id, 'hermes:agent:default']) {
-      check(
-        because: id,
-        attachmentBackendOf(Model(id: id, name: id)),
-      ).equals(AttachmentBackend.openWebUi);
     }
   });
 
