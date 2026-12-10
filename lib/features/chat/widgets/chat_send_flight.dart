@@ -197,18 +197,24 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
   }
 
   void _onStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed) _end();
+    if (status == AnimationStatus.completed) _end(arrived: true);
   }
 
-  /// Ends the flight now, wherever it is: both texts show again and the copy
-  /// goes with the next frame.
-  void _end() {
+  /// Ends the flight now, wherever it is: the bubble's text shows again and
+  /// the copy goes with the next frame. The field's shows again too, unless
+  /// the text [arrived] in its bubble: then it stays hidden until its send
+  /// ends or the field changes.
+  void _end({bool arrived = false}) {
     final flight = _flight;
     if (flight == null) return;
     _flight = null;
     _progress.stop();
     flight.target?._setHidden(false);
-    flight.source._setHidden(null);
+    if (arrived) {
+      flight.source._hold();
+    } else {
+      flight.source._setHidden(null);
+    }
     _whenBuildable(() {
       if (mounted && _flight == null && _portal.isShowing) _portal.hide();
     });
@@ -225,7 +231,8 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
   }
 
   bool _onScrollStart(ScrollStartNotification notification) {
-    if (notification.dragDetails != null) _end();
+    // The bubble shows the text as a landing would.
+    if (notification.dragDetails != null) _end(arrived: true);
     return false;
   }
 
@@ -318,6 +325,14 @@ class _Flight {
 /// to a backend can differ from it, as a mention does.
 class ChatSendFlightDraft {
   String? text;
+  VoidCallback? _onSettle;
+
+  /// The send ended, whether it was taken, refused or failed: a field that
+  /// still holds its text shows it again.
+  void settle() {
+    text = null;
+    _onSettle?.call();
+  }
 }
 
 /// The composer's text field, whose text a flight takes off from.
@@ -346,6 +361,15 @@ class _ChatSendFlightSourceState extends State<ChatSendFlightSource> {
   _RenderHideable? _box;
   String? _hiddenWhile;
 
+  /// The text arrived in its bubble before its send ended.
+  bool _holding = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.sent._onSettle = _release;
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -358,11 +382,16 @@ class _ChatSendFlightSourceState extends State<ChatSendFlightSource> {
   @override
   void didUpdateWidget(ChatSendFlightSource oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.sent, widget.sent)) {
+      if (oldWidget.sent._onSettle == _release) oldWidget.sent._onSettle = null;
+      widget.sent._onSettle = _release;
+      _release();
+    }
     if (identical(oldWidget.controller, widget.controller)) return;
     if (_hiddenWhile != null) {
-      oldWidget.controller.removeListener(_syncHidden);
-      widget.controller.addListener(_syncHidden);
-      _syncHidden();
+      oldWidget.controller.removeListener(_onChanged);
+      widget.controller.addListener(_onChanged);
+      _onChanged();
     }
   }
 
@@ -370,13 +399,30 @@ class _ChatSendFlightSourceState extends State<ChatSendFlightSource> {
   void _setHidden(String? text) {
     if (!mounted) return;
     if (_hiddenWhile == null && text != null) {
-      widget.controller.addListener(_syncHidden);
+      widget.controller.addListener(_onChanged);
     } else if (_hiddenWhile != null && text == null) {
-      widget.controller.removeListener(_syncHidden);
+      widget.controller.removeListener(_onChanged);
     }
     _hiddenWhile = text;
+    _holding = false;
     _syncHidden();
   }
+
+  /// Keeps the text that arrived hidden while its send runs on.
+  void _hold() {
+    if (_hiddenWhile == null) return;
+    if (widget.sent.text == null) return _setHidden(null);
+    _holding = true;
+    _syncHidden();
+  }
+
+  void _release() {
+    if (_holding) _setHidden(null);
+  }
+
+  // Any change once the text arrived, a tap that moves the caret too, gives
+  // the field back for good.
+  void _onChanged() => _holding ? _setHidden(null) : _syncHidden();
 
   void _syncHidden() {
     final text = _hiddenWhile;
@@ -385,7 +431,8 @@ class _ChatSendFlightSourceState extends State<ChatSendFlightSource> {
 
   @override
   void dispose() {
-    if (_hiddenWhile != null) widget.controller.removeListener(_syncHidden);
+    if (_hiddenWhile != null) widget.controller.removeListener(_onChanged);
+    if (widget.sent._onSettle == _release) widget.sent._onSettle = null;
     _hiddenWhile = null;
     _box = null;
     _scope?._detachSource(this);

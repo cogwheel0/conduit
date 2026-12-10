@@ -94,7 +94,10 @@ class _HarnessState extends State<_Harness> {
 void main() {
   late TextEditingController controller;
 
-  setUp(() => controller = TextEditingController(text: 'hello there'));
+  setUp(() {
+    controller = TextEditingController(text: 'hello there');
+    _sent.text = null;
+  });
   tearDown(() => controller.dispose());
 
   /// Sends the composer's text as message [id], as the chat page does: the
@@ -165,6 +168,62 @@ void main() {
     await tester.pump();
     expect(field, paints..paragraph());
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  /// The field paints its text.
+  Future<void> expectFieldShows(WidgetTester tester, bool shows) async {
+    await tester.pump();
+    final field = tester.renderObject(find.byType(ChatSendFlightSource));
+    expect(field, shows ? (paints..paragraph()) : paintsNothing);
+  }
+
+  Future<void> sendAndLand(WidgetTester tester) async {
+    await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
+    await send(tester, 'b', before: ['a']);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(_scopeKey.currentState!.isActive, isFalse);
+    expect(_copy, findsNothing);
+  }
+
+  testWidgets('a landed text stays out of the field until its send ends', (
+    tester,
+  ) async {
+    await sendAndLand(tester);
+    await expectFieldShows(tester, false);
+
+    _sent.settle();
+    await expectFieldShows(tester, true);
+  });
+
+  testWidgets('a landed text stays gone once the field is cleared', (
+    tester,
+  ) async {
+    await sendAndLand(tester);
+    controller.clear();
+    await tester.pump();
+    controller.text = 'hello there';
+    await expectFieldShows(tester, true);
+  });
+
+  testWidgets('typing after a landing shows the field at once', (tester) async {
+    await sendAndLand(tester);
+    controller.text = 'hello there!';
+    await expectFieldShows(tester, true);
+  });
+
+  testWidgets('a send that ends while its text flies gives it back', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
+    await send(tester, 'b', before: ['a']);
+    await tester.pump(const Duration(milliseconds: 16));
+    _sent.settle();
+    await expectFieldShows(tester, false);
+
+    await tester.pump(const Duration(seconds: 2));
+    await expectFieldShows(tester, true);
   });
 
   testWidgets('reduced motion starts no flight', (tester) async {
@@ -281,6 +340,9 @@ void main() {
     expect(_scopeKey.currentState!.isActive, isFalse);
     expect(_copy, findsNothing);
     expect(tester.renderObject(_bubble('b')), paints..paragraph());
+    await expectFieldShows(tester, false);
+    _sent.settle();
+    await expectFieldShows(tester, true);
     await tester.pumpAndSettle();
   });
 }
