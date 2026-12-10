@@ -116,6 +116,23 @@ void main() {
       check(result).contains('- \n```python');
     });
 
+    test('fence, heading and label rules keep each match on its line', () {
+      const cases = {
+        '- ```\n  x\n  ```\n\nfoo **a**': '- \n```\n  x\n```\n\nfoo **a**',
+        '*\n\n```': '*\n\n```\n```',
+        '- ```\n\n  x\n  ```': '- \n```\n\n  x\n```',
+        '**a**\n\n---': '**a**\n\n---',
+        '#\n\n1.x': '#\n\n1.x',
+        '# 1.\n\n  1. word': '# 1.\n\n  1. word',
+      };
+      for (final MapEntry(key: input, value: expected) in cases.entries) {
+        check(
+          because: input,
+          ConduitMarkdownPreprocessor.normalize(input),
+        ).equals(expected);
+      }
+    });
+
     test('ensures closing fence on own line', () {
       final result = ConduitMarkdownPreprocessor.normalize(
         '```\nsome code```\n',
