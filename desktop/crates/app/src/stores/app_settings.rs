@@ -267,7 +267,12 @@ impl AppSettingsStore {
     ) {
         use super::connection::ConnectionEvent;
         match event {
-            ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => self.refresh(cx),
+            // Events may have been lost (an account change among them): the
+            // health read before is not shown until it is read again.
+            ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => {
+                self.health = None;
+                self.refresh(cx);
+            }
             ConnectionEvent::Daemon(event) => match event.as_ref() {
                 conduit_protocol::Event::SettingsChanged => self.refresh(cx),
                 conduit_protocol::Event::SocketHealth => self.refresh_health(cx),
@@ -300,6 +305,29 @@ mod tests {
             default_inline_message_actions: vec!["copy".into(), "tts".into()],
             ..desktop_defaults()
         }
+    }
+
+    /// After events were lost (a gap, a new daemon session) another
+    /// account may be in charge: the health read before is not shown.
+    #[gpui_kit::test]
+    fn a_gap_forgets_the_health_read_before(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::SettingsGet>(sample());
+        let held = daemon.hold::<methods::DataConnection>();
+        let store = cx.new(|_| AppSettingsStore::new(daemon.rpc()));
+        store.update(cx, |s, _| {
+            s.health = Some(ConnectionHealth {
+                available: true,
+                connected: true,
+                ..Default::default()
+            })
+        });
+        store.update(cx, |s, cx| {
+            s.on_connection(&super::super::connection::ConnectionEvent::Gap, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(store.read_with(cx, |s, _| s.health.clone()), None);
+        held.release();
     }
 
     #[gpui_kit::test]
