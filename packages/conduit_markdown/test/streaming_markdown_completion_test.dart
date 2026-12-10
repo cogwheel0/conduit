@@ -185,6 +185,7 @@ void main() {
         '- a\n\n    b\n# H\n    **c',
         // Code in a quote in a list item.
         '- a\n\n  >     **literal',
+        '- a\n  >     **literal',
         '1. a\n\n   >     **literal',
         '- a\n\n  > >     **literal',
         // Five spaces after a list marker, or a tab after an empty item,

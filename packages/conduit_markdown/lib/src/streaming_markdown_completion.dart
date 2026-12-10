@@ -440,7 +440,10 @@ List<(int, int)>? _fencedRegions(String block, int? listColumn) {
     // follows an indented line in the quote.
     if (quotes.isNotEmpty) {
       inQuote = true;
-    } else if (_startsBlockOutsideList(outdented)) {
+    } else if (inQuote &&
+        !indented &&
+        _mayStartBlockAfterIndent(outdented) &&
+        _startsBlockOutsideList(outdented)) {
       inQuote = false;
     }
     prevQuoteIndented = inQuote && indented;
@@ -1147,6 +1150,13 @@ bool _mayStartBlock(int unit) =>
     unit == 0x09 ||
     (unit >= 0x30 && unit <= 0x39) ||
     '>#*-+_=`~'.codeUnits.contains(unit);
+
+bool _mayStartBlockAfterIndent(String line) {
+  final indent = _leadingSpaces(line);
+  if (indent >= line.length) return false;
+  final unit = line.codeUnitAt(indent);
+  return unit == 0x3C /* < */ || _mayStartBlock(unit);
+}
 
 bool _isWordChar(int unit) =>
     (unit >= 0x30 && unit <= 0x39) ||
