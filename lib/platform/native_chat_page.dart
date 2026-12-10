@@ -202,9 +202,15 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   String? _notice;
   int _noticeRevision = 0;
 
-  /// What the last notice offers to do about it: its button's label, and
-  /// what the button does.
-  ({String label, void Function() run})? _noticeAction;
+  /// What each notice offers to do about it, by its revision: its button's
+  /// label, and what the button does. An alert stays up, or waits its turn,
+  /// after a later notice comes, so each keeps its own until pressed, the
+  /// page goes, or [keptNoticeActions] later ones push it out.
+  final Map<int, ({String label, void Function() run})> _noticeActions = {};
+
+  /// How many notices' actions are kept: only a draft read or save that
+  /// failed offers one (Retry), and the page says one notice at a time.
+  static const keptNoticeActions = 4;
 
   /// The composer's attach panel (null until the composer has listed it;
   /// kept across pages and chats until it lists it again) and tray.
@@ -375,9 +381,12 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   }) {
     _notice = message;
     _noticeRevision++;
-    _noticeAction = action != null && onAction != null
-        ? (label: action, run: onAction)
-        : null;
+    if (action != null && onAction != null) {
+      _noticeActions[_noticeRevision] = (label: action, run: onAction);
+      _noticeActions.removeWhere(
+        (revision, _) => revision <= _noticeRevision - keptNoticeActions,
+      );
+    }
     _scheduleSync();
   }
 
@@ -437,7 +446,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
       dictation: _dictation,
       composerNotice: _notice,
       composerNoticeRevision: _noticeRevision,
-      composerNoticeAction: _noticeAction?.label,
+      composerNoticeAction: _noticeActions[_noticeRevision]?.label,
       attachActions: _attachActions,
       tray: _tray,
     );
@@ -594,7 +603,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     // to say yet.
     _draftRevision = 0;
     _notice = null;
-    _noticeAction = null;
+    _noticeActions.clear();
     _levelSlot?.cancel();
     _levelSlot = null;
     _levelSent = null;
@@ -734,12 +743,9 @@ class NativeChatPage implements NativeChatPageFlutterApi {
         case PlatformNativeChatPageHandOffKind.stopReadAloud:
           handOffs.stopReadAloud();
         case PlatformNativeChatPageHandOffKind.composerNoticeAction:
-          final action = _noticeAction;
-          // Only the notice on screen: a later one replaced its action.
-          if (action == null || request.revision != _noticeRevision) {
-            return false;
-          }
-          _noticeAction = null;
+          // Each runs once: its alert's Retry, pressed.
+          final action = _noticeActions.remove(request.revision);
+          if (action == null) return false;
           action.run();
       }
       return true;

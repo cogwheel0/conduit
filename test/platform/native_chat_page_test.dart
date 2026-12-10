@@ -683,13 +683,56 @@ void main() {
         check(again).isFalse();
         check(retried).equals(1);
 
-        // A later notice says only; the earlier one's button does nothing.
-        page.composerNotice('Saved', action: 'Retry', onAction: () {});
+        // A later notice comes while the earlier alert is still up or
+        // waiting: the earlier one's Retry still runs, once.
+        var saved = 0;
+        page.composerNotice(
+          'The draft could not be saved',
+          action: 'Retry',
+          onAction: () => saved++,
+        );
         page.composerNotice('Voice input is not available');
-        late bool stale;
-        press(2).then((value) => stale = value);
+        late bool earlier, later, again2;
+        press(2).then((value) => earlier = value);
         async.flushMicrotasks();
-        check(stale).isFalse();
+        press(3).then((value) => later = value);
+        async.flushMicrotasks();
+        press(2).then((value) => again2 = value);
+        async.flushMicrotasks();
+        check(earlier).isTrue();
+        check(saved).equals(1);
+        check(later).isFalse();
+        check(again2).isFalse();
+
+        // Only the last few unanswered Retry buttons are kept.
+        final pressed = <int>[];
+        for (var i = 0; i < NativeChatPage.keptNoticeActions + 1; i++) {
+          page.composerNotice(
+            'Not saved',
+            action: 'Retry',
+            onAction: () {
+              pressed.add(i);
+            },
+          );
+        }
+        late bool oldest, newest;
+        press(4).then((value) => oldest = value);
+        async.flushMicrotasks();
+        press(4 + NativeChatPage.keptNoticeActions)
+            .then((value) => newest = value);
+        async.flushMicrotasks();
+        check(oldest).isFalse();
+        check(newest).isTrue();
+        check(pressed).deepEquals([NativeChatPage.keptNoticeActions]);
+
+        // The page gone, none is kept.
+        page.composerNotice('Not read', action: 'Retry', onAction: () {});
+        page.gone();
+        late bool afterGone;
+        press(5 + NativeChatPage.keptNoticeActions)
+            .then((value) => afterGone = value);
+        async.flushMicrotasks();
+        check(afterGone).isFalse();
       });
     });
 
