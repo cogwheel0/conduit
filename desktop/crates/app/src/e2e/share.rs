@@ -479,10 +479,10 @@ async fn system(dir: &Path, cx: &mut AsyncApp) -> bool {
     // Only the script drives it (a signed test bundle with the real
     // extension, which sets the marker): run alone, nothing would come.
     let Ok(marker) = std::env::var("CONDUIT_SHARE_MARKER") else {
-        println!(
-            "SMOKE e2e skip share-system: no CONDUIT_SHARE_MARKER (run packaging/macos/share/e2e-system.sh)"
+        return skip_pass(
+            "share-system: no CONDUIT_SHARE_MARKER; it runs under \
+             desktop/packaging/macos/share/e2e-system.sh APP --shots DIR",
         );
-        return true;
     };
     println!("SMOKE share-system ready");
     let filled = wait_until(cx, Duration::from_secs(180), |cx| {

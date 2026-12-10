@@ -61,12 +61,15 @@ APP_MESSAGE = {
 
 
 def read_env(path):
+    """KEY=VALUE lines, read as the desktop's `parse_env` reads them."""
     values = {}
     for line in open(path).read().splitlines():
         line = line.strip()
+        if line.startswith('export '):
+            line = line[len('export '):]
         if line and not line.startswith('#') and '=' in line:
             key, value = line.split('=', 1)
-            values[key.strip()] = value.strip()
+            values[key.strip()] = value.strip().strip('"').strip("'")
     return values
 
 

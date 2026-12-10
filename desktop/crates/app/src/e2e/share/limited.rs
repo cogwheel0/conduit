@@ -94,26 +94,28 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or_default();
-    let made = peer(&["chat", &format!("Ridge loop notes {stamp}")])
+    let env = inputs.env_path.as_deref();
+    let made = peer(env, &["chat", &format!("Ridge loop notes {stamp}")])
         .and_then(|v| v["id"].as_str().map(str::to_string));
     let mut pass = ok("Riley's chat is made (owui.sh peer chat)", made.is_some());
-    pass &= ok("chat.share is on", peer(&["chat-share", "on"]).is_some());
+    pass &= ok("chat.share is on", peer(env, &["chat-share", "on"]).is_some());
     let Some(chat) = made else {
         return pass;
     };
     pass &= sign_in(&url, &email, &password, cx).await;
-    pass &= limited(&chat, (&url, &email, &password), dir, cx).await;
+    pass &= limited(&chat, env, (&url, &email, &password), dir, cx).await;
     pass &= given(dir, cx).await;
     close(cx);
     pass &= ok(
         "chat.share is on again",
-        peer(&["chat-share", "on"]).is_some(),
+        peer(env, &["chat-share", "on"]).is_some(),
     );
     pass
 }
 
 async fn limited(
     chat: &str,
+    env: Option<&Path>,
     (url, email, password): (&str, &str, &str),
     dir: &Path,
     cx: &mut AsyncApp,
@@ -141,7 +143,7 @@ async fn limited(
 
     // Not allowed: the link there is copied as it is. The account's
     // permissions are read when it signs in, so it signs in again.
-    pass &= ok("chat.share is off", peer(&["chat-share", "off"]).is_some());
+    pass &= ok("chat.share is off", peer(env, &["chat-share", "off"]).is_some());
     pass &= sign_in(url, email, password, cx).await;
     let Some(sheet) = open(chat, cx) else {
         return ok("Share Chat opens again", false);
