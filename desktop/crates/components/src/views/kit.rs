@@ -47,14 +47,6 @@ pub fn control_shadow(t: &ConduitTheme) -> Vec<BoxShadow> {
 }
 
 /// The shadow under menus, the palette and floating cards.
-/// Small text on an overlay (the palette's and the model picker's 11 pt
-/// labels and meta).
-pub fn overlay_caption(t: &ConduitTheme) -> gpui_kit::Hsla {
-    // Secondary, not tertiary: small text needs 4.5:1 on the page, and
-    // the tertiary tone reaches only about 3.6–3.8 in the light palettes.
-    t.roles.text_subtle
-}
-
 pub fn overlay_shadow(t: &ConduitTheme) -> Vec<BoxShadow> {
     vec![
         // SPEC Overlay: 0/12/32 `shadow-overlay` + 0/1/3 `shadow`.

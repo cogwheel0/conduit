@@ -215,7 +215,7 @@ impl Render for CommandPalette {
                     .pb(px(2.))
                     .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(crate::views::kit::overlay_caption(&t))
+                    .text_color(crate::views::overlays::overlay_caption(&t))
                     .child(section.label.clone()),
             );
             for item in &section.items {
@@ -311,7 +311,7 @@ impl Render for CommandPalette {
                                 div()
                                     .flex_none()
                                     .text_size(px(11.))
-                                    .text_color(crate::views::kit::overlay_caption(&t))
+                                    .text_color(crate::views::overlays::overlay_caption(&t))
                                     .child(tr),
                             )
                         })

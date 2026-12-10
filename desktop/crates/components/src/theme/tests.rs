@@ -132,7 +132,7 @@ fn text_pairs_meet_wcag_aa() {
                 // The overlays' 11 pt labels and meta on their page fill.
                 check(
                     "overlay caption on the page",
-                    crate::views::kit::overlay_caption(&t),
+                    crate::views::overlays::overlay_caption(&t),
                     r.content,
                     4.5,
                 );
