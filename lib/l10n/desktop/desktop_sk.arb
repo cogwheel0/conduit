@@ -1579,6 +1579,7 @@
   "desktopHermesMcpToolsOnTitle": "Nástroje zapnuté",
   "desktopHermesCapabilitiesLink": "Zručnosti, sady nástrojov a servery MCP",
   "desktopHermesCapabilitiesSearch": "Hľadať schopnosti",
+  "desktopBackTo": "Späť na {page}",
   "desktopChatChangeFailed": "Zmenu sa nepodarilo vykonať.",
   "@desktopChatChangeFailed": {
     "placeholders": {

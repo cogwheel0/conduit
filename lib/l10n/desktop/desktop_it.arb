@@ -1579,6 +1579,7 @@
   "desktopHermesMcpToolsOnTitle": "Strumenti attivi",
   "desktopHermesCapabilitiesLink": "Skill, set di strumenti e server MCP",
   "desktopHermesCapabilitiesSearch": "Cerca funzionalità",
+  "desktopBackTo": "Torna a {page}",
   "desktopChatChangeFailed": "Non è stato possibile applicare la modifica.",
   "@desktopChatChangeFailed": {
     "placeholders": {

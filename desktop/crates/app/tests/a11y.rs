@@ -158,6 +158,15 @@ fn the_sidebar_and_palette_are_voiceover_operable() {
     ] {
         missing("palette", "ListBoxOption", label);
     }
+    // A command's shortcut is spoken after its name, as its key-caps show
+    // it.
+    assert!(
+        s["palette"]
+            .iter()
+            .any(|c| c.starts_with("described:ListBoxOption:New Chat:") && c.ends_with('N')),
+        "New Chat's shortcut is not spoken: {:#?}",
+        s["palette"]
+    );
 
     // A query lists the matching chats.
     missing(

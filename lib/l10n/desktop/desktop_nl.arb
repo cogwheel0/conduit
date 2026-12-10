@@ -1579,6 +1579,7 @@
   "desktopHermesMcpToolsOnTitle": "Tools aan",
   "desktopHermesCapabilitiesLink": "Skills, toolsets en MCP-servers",
   "desktopHermesCapabilitiesSearch": "Mogelijkheden zoeken",
+  "desktopBackTo": "Terug naar {page}",
   "desktopChatChangeFailed": "De wijziging is niet doorgevoerd.",
   "@desktopChatChangeFailed": {
     "placeholders": {

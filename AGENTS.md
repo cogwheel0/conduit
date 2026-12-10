@@ -209,6 +209,9 @@ and say which entries applied:
   not what the wire schema gives. It ends by naming the CI jobs it left out.
 - While you iterate, run `flutter test <file>` for the app, or `dart test
   <file>` from a package's own directory.
+- When a test fails and you did not expect it, run `dart run
+  tool/known_failures.dart <results.json | test>` before debugging: it says
+  whether main fails it too, and how often.
 - **Do not run the whole suite** (`dart run tool/run_test_shards.dart`, or a
   bare `flutter test`) unless the maintainer asks, or the change is broad: a
   dependency bump, shared test setup, or `test/flutter_test_config.dart`. CI
@@ -233,6 +236,16 @@ and say which entries applied:
 - A user-visible change gets one pass in the real app, on a simulator, an
   emulator, or the Mac, after everything is integrated. The primary agent does
   it once. Subagents do not boot devices or start builds of their own.
+- After a build, run `dart run tool/evidence.dart built <target>` (`ios-sim`,
+  `android-play`, `android-foss` or `mac`), and before driving it run
+  `dart run tool/evidence.dart check <target>`. When it fails, the build is
+  older than its sources: rebuild with the command it prints instead of
+  driving what is there.
+- `check_changed.dart` records its steps in a local ledger. Record a
+  real-app pass or another check yourself with
+  `dart run tool/evidence.dart record <target> "<short label>" pass`, where
+  the target is a build or `source`; the label never holds output, an
+  address or a path.
 
 ## Pull requests
 
@@ -242,6 +255,9 @@ and say which entries applied:
   the top bars clear of a side safe area". No prefixes and no internal names.
 - Body: the problem in a sentence or two, then how you fixed it, then how you
   checked it and what you could not check.
+  `dart run tool/evidence.dart --draft` drafts that last part: what ran on
+  these exact sources, what ran only on older ones, and what the change
+  reaches that nothing covered. Rerun what is stale before you trust it.
 - UI changes need before and after images. Motion or timing needs a short
   recording. Upload them to the pull request. Never commit them.
 - One request is one pull request, with one exception: a feature that needs
