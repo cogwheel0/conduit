@@ -192,6 +192,25 @@ void main() {
           rules: ['card-invisible'],
         ),
         (
+          name: 'a box wholly covered by a child shows none of its fill',
+          dump: screen([
+            {
+              'id': 'frame',
+              'kind': 'container',
+              'frame': rect(32, 161, 56, 56),
+              'fill': '#FFFFFFFF',
+              'backdrop': '#FFFFFFFF',
+            },
+            {
+              'id': 'picture',
+              'parent': 'frame',
+              'kind': 'container',
+              'frame': rect(32, 161, 56, 56),
+            },
+          ]),
+          rules: [],
+        ),
+        (
           name: 'a page as wide as the screen, filled as its window',
           dump: screen([
             {
@@ -418,6 +437,81 @@ void main() {
               label: '',
               parent: 'row',
               frame: rect(16, 200, 361, 86),
+            ),
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'a page slid off the screen is not judged',
+          dump: screen([
+            button('b', label: '', frame: rect(420, 200, 20, 20)),
+            text('t', 'Figs', frame: rect(420, 100, 0, 22)),
+          ]),
+          rules: ['text-zero'],
+        ),
+        (
+          name:
+              'a system bar places and hit-tests its own items; any other '
+              'bar is judged',
+          dump: screen([
+            {
+              'id': 'tabs',
+              'kind': 'bar',
+              'frame': rect(21, 791, 351, 62),
+              'system': true,
+            },
+            button('a', parent: 'tabs', frame: rect(25, 795, 95, 54)),
+            button('c', parent: 'tabs', frame: rect(300, 800, 32, 21)),
+            {'id': 'own', 'kind': 'bar', 'frame': rect(0, 59, 393, 44)},
+            button('d', parent: 'own', frame: rect(300, 70, 32, 21)),
+          ]),
+          rules: ['small-target'],
+        ),
+        (
+          name:
+              'the system\'s own switch keeps the size the system gives it, '
+              'and its bar names its own back button',
+          dump: screen([
+            button('s', frame: rect(303, 410, 63, 28), extra: {'system': true}),
+            {
+              'id': 'nav',
+              'kind': 'bar',
+              'frame': rect(0, 59, 393, 54),
+              'system': true,
+            },
+            button(
+              'back',
+              label: '',
+              parent: 'nav',
+              frame: rect(16, 64, 44, 44),
+            ),
+          ]),
+          rules: [],
+        ),
+        (
+          name:
+              'a row below the screen in a list taller than it is scrolled '
+              'out, not hidden or clipped',
+          dump: screen([
+            {'id': 'outer', 'kind': 'scroll', 'frame': rect(0, 59, 393, 793)},
+            {
+              'id': 'inner',
+              'parent': 'outer',
+              'kind': 'scroll',
+              'frame': rect(16, 132, 361, 1220),
+            },
+            text(
+              't',
+              'Quinces',
+              parent: 'inner',
+              frame: rect(73, 840, 209, 34),
+              extra: {'clip': rect(0, 59, 393, 793)},
+            ),
+            button(
+              'b',
+              parent: 'inner',
+              frame: rect(303, 948, 63, 44),
+              extra: {'hidden': true},
             ),
           ]),
           rules: [],

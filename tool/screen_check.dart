@@ -32,6 +32,9 @@
 //       "clip": {...},        // the part of frame left by ancestors that clip
 //                             // it, scrollers' viewports excepted
 //       "hidden": false,      // not drawn: hidden, offstage or transparent
+//       "system": true,       // the system's own bar, which places, names
+//                             // and hit-tests its items itself, or its own
+//                             // control at the size the system gives it
 //       "enabled": true,
 //       "text": "Invented", "textRect": {...}, "truncated": false,
 //       "fontSize": 17, "fontWeight": 400,
@@ -160,18 +163,25 @@ List<Finding> judgeScreen(Map dump) {
   }
 
   bool inScroll(_Node n) => ancestors(n).any((a) => a.kind == 'scroll');
+  // A system bar (the probe marks it) places, names and hit-tests its items.
+  bool inSystemBar(_Node n) =>
+      ancestors(n).any((a) => a.kind == 'bar' && a.json['system'] == true);
 
-  // Scrolled partly or wholly out of its scroller: what is cut or not drawn
-  // there comes back with a scroll.
+  // Scrolled partly or wholly out of a scroller it is in, or off the screen
+  // inside one: what is cut or not drawn there comes back with a scroll.
+  ScreenRect? view;
   bool scrolledOut(_Node n) {
     final frame = n.frame;
-    final port = ancestors(n)
-        .where((a) => a.kind == 'scroll')
-        .firstOrNull
-        ?.frame;
-    if (frame == null || port == null) return false;
-    final seen = frame.meet(port);
-    return frame.w - seen.w >= 1 || frame.h - seen.h >= 1;
+    if (frame == null) return false;
+    final ports = [
+      for (final a in ancestors(n))
+        if (a.kind == 'scroll' && a.frame != null) a.frame!,
+    ];
+    if (ports.isEmpty) return false;
+    return [...ports, ?view].any((port) {
+      final seen = frame.meet(port);
+      return frame.w - seen.w >= 1 || frame.h - seen.h >= 1;
+    });
   }
 
   bool hiddenAt(_Node n) => n.hidden || ancestors(n).any((a) => a.hidden);
@@ -185,6 +195,7 @@ List<Finding> judgeScreen(Map dump) {
     'y': 0,
     ...?(dump['screen'] as Map?),
   });
+  view = screen;
   final inset = (dump['safeArea'] as Map?) ?? const {};
   double side(String k) => (inset[k] as num?)?.toDouble() ?? 0;
   final safe = screen == null
@@ -204,6 +215,11 @@ List<Finding> judgeScreen(Map dump) {
   for (final n in nodes) {
     final frame = n.frame;
     if (frame == null || hiddenAt(n)) continue;
+    // Wholly off the screen: a page slid aside, which nobody sees.
+    if (screen != null && frame.w >= 1 && frame.h >= 1) {
+      final seen = frame.meet(screen);
+      if (seen.w <= 0 || seen.h <= 0) continue;
+    }
 
     // Text that does not fit.
     if (n.text.trim().isNotEmpty) {
@@ -244,7 +260,7 @@ List<Finding> judgeScreen(Map dump) {
         if (keyboard != null && keyboard.holdsPoint(at.cx, at.cy)) {
           add('under-keyboard', n, 'its middle is under the keyboard');
         }
-        if (safe != null) {
+        if (safe != null && !inSystemBar(n)) {
           final out = [
             safe.x - at.x,
             safe.y - at.y,
@@ -261,6 +277,8 @@ List<Finding> judgeScreen(Map dump) {
           ? ScreenRect.read({'x': 0, 'y': 0, ...n.json['hit'] as Map})
           : frame;
       if (!disabledAt(n) &&
+          !inSystemBar(n) &&
+          n.json['system'] != true &&
           hit != null &&
           math.min(hit.w, hit.h) < minimum - 0.5) {
         add(
@@ -275,6 +293,7 @@ List<Finding> judgeScreen(Map dump) {
       // target, read with it (Flutter can give a merged one two nodes).
       if (n.a11y['exposed'] != false &&
           n.label.isEmpty &&
+          !inSystemBar(n) &&
           !ancestors(n).any(
             (a) =>
                 a.control &&
@@ -295,7 +314,17 @@ List<Finding> judgeScreen(Map dump) {
         n.json['edge'] != true &&
         fill[3] > 0 &&
         (screen == null || frame.w < screen.w - 1) &&
-        nodes.any((c) => c.parent == n.id)) {
+        nodes.any((c) => c.parent == n.id) &&
+        // A child laid over the whole box (a picture in its frame) is what
+        // shows, not the fill.
+        !nodes.any(
+          (c) =>
+              c.parent == n.id &&
+              c.kind != 'text' &&
+              c.frame != null &&
+              (c.frame!.w - frame.w).abs() < 1 &&
+              (c.frame!.h - frame.h).abs() < 1,
+        )) {
       final under = _flatten(backdrop, scheme);
       if (_near(_over(fill, under), under, 2)) {
         add(
@@ -449,10 +478,16 @@ Future<void> main(List<String> args) async {
   // A Flutter screen dumped through UIKit is one such: views, and nothing
   // the rules read.
   final judged = (dump['nodes'] as List).any(
-    (n) => n is Map && (n['kind'] == 'text' || n['kind'] == 'control'),
+    (n) =>
+        n is Map &&
+        (n['kind'] == 'text' || n['kind'] == 'control') &&
+        n['frame'] is Map &&
+        n['hidden'] != true,
   );
   if (!judged) {
-    stdout.writeln('$head: no text or controls, so nothing was judged');
+    stdout.writeln(
+      '$head: no text or controls with a frame, so nothing was judged',
+    );
     exitCode = 1;
     return;
   }

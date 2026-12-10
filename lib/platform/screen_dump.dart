@@ -282,6 +282,15 @@ class _Walk {
         return (color, d.border != null || (d.boxShadow?.isNotEmpty ?? false));
       }
     }
+    if (r is RenderDecoratedBox &&
+        r.position == DecorationPosition.background &&
+        r.decoration is ShapeDecoration) {
+      final d = r.decoration as ShapeDecoration;
+      if (d.color case final color?) {
+        final outlined = d.shape.dimensions != EdgeInsets.zero;
+        return (color, outlined || (d.shadows?.isNotEmpty ?? false));
+      }
+    }
     if (r is RenderPhysicalModel) return (r.color, r.elevation > 0);
     if (r is RenderPhysicalShape) return (r.color, r.elevation > 0);
     return null;

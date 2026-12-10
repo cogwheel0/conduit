@@ -78,6 +78,16 @@ void main() {
                     ),
                   ),
                 ),
+                const DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: Color(0xFF222222),
+                    shape: RoundedRectangleBorder(),
+                  ),
+                  child: Text(
+                    'Pears',
+                    style: TextStyle(color: Color(0xFFFFFFFF), fontSize: 17),
+                  ),
+                ),
               ],
             ),
           ),
@@ -93,6 +103,8 @@ void main() {
     final send = nodes.singleWhere(
       (n) => (n['a11y'] as Map?)?['label'] == 'Send',
     );
+    // A shaped card's own colour is what its text is drawn on.
+    expect(nodes.singleWhere((n) => n['text'] == 'Pears')['bg'], '#222222FF');
     expect(send['kind'], 'control');
     expect((send['frame']! as Map)['w'], 30);
     final typed = nodes.singleWhere((n) => n['text'] == 'Quinces');

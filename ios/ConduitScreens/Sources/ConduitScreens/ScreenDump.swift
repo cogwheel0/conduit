@@ -76,6 +76,15 @@
     /// The dump of `window`, its nodes back to front.
     public static func dump(_ window: UIWindow) -> [String: Any] {
       var walk = Walk(window: window)
+      // A presented sheet or page covers what is under it, and VoiceOver
+      // stays inside it.
+      var top = window.rootViewController
+      while let next = top?.presentedViewController { top = next }
+      if let container = top?.presentationController?.containerView,
+        top !== window.rootViewController
+      {
+        walk.modal = container
+      }
       walk.view(window, parent: nil, clip: nil, exposedAbove: true)
       let insets = window.safeAreaInsets
       var out: [String: Any] = [
@@ -100,8 +109,17 @@
       let window: UIWindow
       var nodes: [[String: Any]] = []
       var next = 0
+      /// The top presentation's container; its earlier siblings are covered.
+      var modal: UIView?
 
       init(window: UIWindow) { self.window = window }
+
+      func covered(_ v: UIView) -> Bool {
+        guard let modal, v !== modal, let siblings = modal.superview?.subviews,
+          let mine = siblings.firstIndex(of: v), let its = siblings.firstIndex(of: modal)
+        else { return false }
+        return mine < its
+      }
 
       mutating func id() -> String {
         next += 1
@@ -119,17 +137,26 @@
         ]
         if let parent { node["parent"] = parent }
         if let clip { node["clip"] = rect(clip) }
+        // VoiceOver passes over a view it cannot see, and what is under it.
+        let unseen = v.isHidden || v.alpha < 0.01 || covered(v)
         let invisible =
-          v.isHidden || v.alpha < 0.01
+          unseen
           || (clip.map { $0.isEmpty || $0.intersection(frame).isNull } ?? false)
         if invisible { node["hidden"] = true }
-        if let control = v as? UIControl {
+        // A system bar places and hit-tests its own items.
+        // So are its own controls, at the size it gives them.
+        if v is UINavigationBar || v is UITabBar || v is UIToolbar || v is UISwitch
+          || v is UIStepper || v is UISegmentedControl || v is UISlider || v is UIPageControl
+        {
+          node["system"] = true
+        }
+        if let control = v as? UIControl, control.isUserInteractionEnabled {
           node["enabled"] = control.isEnabled
           node["hit"] = hitSize(control)
         } else if traits.contains(.notEnabled) {
           node["enabled"] = false
         }
-        let exposed = exposedAbove && !v.isHidden && v.isAccessibilityElement
+        let exposed = exposedAbove && !unseen && v.isAccessibilityElement
         var a11y: [String: Any] = ["exposed": exposed, "role": role(traits)]
         if let label = v.accessibilityLabel { a11y["label"] = label }
         node["a11y"] = a11y
@@ -145,7 +172,7 @@
           inner = met.isNull ? CGRect(origin: frame.origin, size: .zero) : met
         }
         // UIKit keeps a hidden view's whole subtree from VoiceOver.
-        let childrenExposed = exposedAbove && !v.isHidden && !v.accessibilityElementsHidden
+        let childrenExposed = exposedAbove && !unseen && !v.accessibilityElementsHidden
         for sub in v.subviews {
           view(sub, parent: me, clip: inner, exposedAbove: childrenExposed)
         }
@@ -183,8 +210,9 @@
 
       func kind(of v: UIView) -> String {
         if v is UINavigationBar || v is UITabBar || v is UIToolbar { return "bar" }
-        if v is UIControl { return "control" }
-        if v.isAccessibilityElement, isControl(v.accessibilityTraits) { return "control" }
+        // A control that takes no touches is an ornament: a cell's chevron.
+        if v is UIControl, v.isUserInteractionEnabled { return "control" }
+        if v.isAccessibilityElement, v.isUserInteractionEnabled, isControl(v.accessibilityTraits) { return "control" }
         if v is UIScrollView { return "scroll" }
         if v is UILabel { return "text" }
         return "container"
@@ -270,19 +298,21 @@
         node["fontWeight"] = steps.first { w < $0.0 }?.1 ?? 900
       }
 
+      /// Whether the label's own layout needs more room than it has.
       func truncated(_ label: UILabel) -> Bool {
-        guard !label.adjustsFontSizeToFitWidth, let text = label.attributedText,
-          label.bounds.width > 0
-        else { return false }
-        let width = label.bounds.width
-        if label.numberOfLines == 1 { return text.size().width > width + 1 }
-        let whole = text.boundingRect(
-          with: CGSize(width: width, height: .greatestFiniteMagnitude),
-          options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-        let drawn = label.textRect(
-          forBounds: CGRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude),
-          limitedToNumberOfLines: label.numberOfLines)
-        return whole.height > min(drawn.height, label.bounds.height) + 1
+        guard !label.adjustsFontSizeToFitWidth, label.bounds.width > 0 else { return false }
+        let far = CGFloat.greatestFiniteMagnitude
+        let size = label.bounds.size
+        if label.numberOfLines == 1 {
+          let whole = label.textRect(
+            forBounds: CGRect(x: 0, y: 0, width: far, height: size.height),
+            limitedToNumberOfLines: 1)
+          return whole.width > size.width + 1
+        }
+        let tall = CGRect(x: 0, y: 0, width: size.width, height: far)
+        let whole = label.textRect(forBounds: tall, limitedToNumberOfLines: 0)
+        let drawn = label.textRect(forBounds: tall, limitedToNumberOfLines: label.numberOfLines)
+        return whole.height > min(drawn.height, size.height) + 1
       }
 
       func tone(_ ink: UIColor, _ traits: UITraitCollection) -> String {
