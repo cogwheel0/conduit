@@ -245,36 +245,42 @@ the clear first page by its own rules, and Flutter's view takes the same
 values in the same animation, so Flutter's page moves as a page under a push
 does. Once back at its first page the stack is removed, and only then does
 `present` complete, so Flutter acts on a screen already gone. A request is
-refused (`unavailable`) while anything is presented over the window, since the
-stack would lie under it, and the drawer and the chat page wait for a pushed
-screen to go.
+refused (`unavailable`) while the chat page or the drawer is up, or anything is
+presented over the window, since the stack would lie under it. While a screen
+is pushed the drawer is refused and the chat page waits for it to go.
 
 **The window's root.** In a build with native screens the window's root is
 `WindowRootViewController`
 ([`ConduitSceneDelegate.swift`](../../ios/Runner/ConduitSceneDelegate.swift)),
 a Swift view controller whose child is Flutter's, always attached, its view
-filling the root's content view. A pushed screen's stack is a second child,
-laid over the content view while it is up. The bridges reach the root through
-`NativeScreenRoot`, which `ios/ConduitScreens` declares. A build without them keeps Flutter's controller as the root.
+filling the root's content view. The native screens are children too, never
+presentations: the chat page lies over Flutter's view inside the content view,
+a pushed screen's stack over the content view, and the drawer over everything,
+moving the content view (Flutter's view and the page together). The bridges
+reach the root through `NativeScreenRoot`, which `ios/ConduitScreens`
+declares. A build without them keeps Flutter's controller as the root.
 Nothing a person does should tell the two apart, and UIKit does not make that
 free:
 
-- UIKit presents from the root whichever controller is asked. So whatever is
-  presented over the window has the Swift root as its
-  `presentingViewController`, and the view it finds there is the root's, with
-  Flutter's inside: that is the view the drawer moves. The bridges still get
-  Flutter's own controller, and work in Flutter's own view
+- UIKit presents from the root whichever controller is asked, a child
+  included, and every child reports the root's presented controller as its
+  own. So the app's sheets and the native screens' own pickers and alerts
+  cover the whole window. A child that goes leaves what it presented up, so
+  the chat page and the drawer close what they opened as they go (each
+  presenting controller records it); the app's sheets stay. The bridges still
+  get Flutter's own controller, and work in Flutter's own view
   (`ConduitBridgeHost.presentingViewController`).
-- What falls out of a full-screen presentation (a key press, a touch,
-  VoiceOver's escape) goes to its presenter. The Swift root hands it to
-  Flutter, and Flutter's own responder chain passes the root by on its way
-  out, so Flutter still hears each once. What a pushed screen leaves goes
-  past the root too, and never reaches Flutter.
+- A key press or a touch a native screen leaves goes from it to the window,
+  never to Flutter's page under it. What falls out of a full-screen
+  presentation goes to its presenter, the root, which hands it to Flutter
+  only while no native screen is up; Flutter's own responder chain passes
+  the root by on its way out, so Flutter hears each once.
 - The engine answers `SystemNavigator.pop` by dismissing from Flutter's
   controller unless that is the key window's root. As the root it did
-  nothing on iOS; under the Swift root it takes away whatever is presented
-  over the window. The framework sends one when VoiceOver's escape finds no
-  route to pop.
+  nothing on iOS; under the Swift root it can take away only what is
+  presented over the window (an app sheet, or a picker the chat page opened,
+  without telling its delegate), never a native screen. The framework sends
+  one when VoiceOver's escape finds no route to pop.
 - A plugin that replaces the window's root and later puts Flutter's
   controller back would leave Flutter outside the Swift root.
   `cupertino_native_better`'s tab bar as root does; the app does not use it.
@@ -340,8 +346,8 @@ answer `unavailable`.
 
 **The drawer.** The native chat list is not a cover but a drawer
 (`NativeDrawerHostApi`, [`native_drawer.dart`](../../lib/platform/native_drawer.dart),
-`NativeDrawerController` in `ios/ConduitScreens`): presented over full
-screen, so Flutter's view stays in the window, drawing and in front, and no
+`NativeDrawerController` in `ios/ConduitScreens`): a child of the window's
+root, so Flutter's view stays in the window, drawing and in front, and no
 forced frame is needed. Flutter keeps recognising the opening drag, from anywhere
 on the page, as its own drawer does (`ResponsiveDrawerLayout` with an
 `ExternalDrawer`): only Flutter knows which of its views own a sideways drag
@@ -351,18 +357,17 @@ iOS turns into a signpost of the lag) and the drawer settles on release; its
 own pan, a tap on the page beside it and the escape gesture close it.
 It moves as the sliding sidebar does, in either of Flutter's layouts: the page
 is pushed aside, rounded, veiled and edged on Flutter's spring and thresholds,
-with the settle tap. UIKit moves both the panel and the page (the window's
-root view, which holds Flutter's, by its layer, with the veil and edge drawn
-over it in the drawer) in one animation, so the two cannot drift apart as they would with Flutter's layout
+with the settle tap. UIKit moves both the panel and the page (the root's
+content view, which holds Flutter's view and the chat page, by its layer,
+with the veil and edge drawn over it in the drawer) in one animation, so the two cannot drift apart as they would with Flutter's layout
 pushing the page and UIKit following it a channel hop later; Flutter's
 layout leaves its page where it is while the drawer is external, and sends
 the corner radius and colours it would have used.
 What it hands off is a call Flutter answers, not the answer to a `present`:
 the drawer goes when the work is done or failed (Flutter's message is drawn
 under it), and stays otherwise. Settings and Share are the exceptions, opened
-once the drawer has gone: their sheets present over whatever is on top, and
-would leave with the drawer. A router move takes the drawer away by the
-pushed screen's rule.
+once the drawer has gone, so their sheets rise over a page at rest. A router
+move takes the drawer away by the pushed screen's rule.
 The drawer's Archived panel pages archived chats into the shared list as the
 Archived screen does, but Flutter keeps drawing under a drawer, and its sidebar's
 Chats list, still built there, would set its own choice back on its next
@@ -394,14 +399,18 @@ does (`hermes.rooms.unlist`).
 **The chat page.** The native chat page is a third native screen
 (`NativeChatPageHostApi`, [`native_chat_page.dart`](../../lib/platform/native_chat_page.dart),
 `NativeChatPageController` in `ios/ConduitScreens`): a page that owns the
-screen, presented over full screen like the drawer, and showing the app's
+screen, a child of the window's root like the drawer, and showing the app's
 own open chat. It is up while it is chosen, Flutter's chat page is the
 router's top-most page (read from the router's delegate, which also hears
 pops, where the route information does not) with its tickers on, and the
 person has not stepped aside since the last chat opened. A navigation to the
 chat page by the pushed screen's rule (`routeChangeOpensChatPage`) is how every way
 into a chat ends, so it updates the page instead of closing it, and ends a
-step aside; anything else moves the top-most page and the page goes.
+step aside; anything else moves the top-most page and the page goes. A
+sheet, a dialog or a page Flutter shows over its chat page without the router
+(one a native sheet's row hands off) does not move it, so the page watches
+the root navigator and the chat's branch for those, goes while one is up and
+comes back after.
 Under it Flutter's chat page keeps its state, listeners and composer but
 draws a plain page: inside `ChatPage`'s build the transcript is not built and
 the rest is offstage, unfocusable and muted. It must be inside: muting the
@@ -419,17 +428,21 @@ The page reads its transcript through the app's one client, and a session
 holds one event subscription (the host keeps the last `events.subscribe`), so
 the page's transcript owns it while the page is up: another screen that
 subscribes then takes the page's live answers away.
-The drawer is presented from the page while it is up, and pushes the page
-aside as it pushes Flutter's view. The page's own drag, which UIKit gives a
-scroller inside the page first while that scroller can still scroll that
-way, asks Flutter for the drawer (`NativeDrawer.dragStarted`, so Flutter
-builds the request as for its own drag) and feeds the drawer its moves once
-it arrives. The page never goes with something presented over it: the drawer
-would be dismissed without telling Flutter it had gone, and a sheet without
-answering. It hides at once and goes once nothing is over it; UIKit does not
-tell a presenter that a sheet over it went, so the bridge looks four times a
-second while it waits, as it does for a page asked for while a sheet is over
-Flutter.
+The drawer pushes the page aside with Flutter's view. The page's own drag,
+which UIKit gives a scroller inside the page first while that scroller can
+still scroll that way, asks Flutter for the drawer (`NativeDrawer.dragStarted`,
+so Flutter builds the request as for its own drag) and feeds the drawer its
+moves once it arrives. Nothing presented over the window holds the page:
+asked for under a sheet it lands under it, and asked to go it goes at once,
+closing what it opened (its pickers, alerts and sheets), while the app's
+sheets stay up over Flutter's page and still answer.
+Gone is said by the bridge, not inferred: a full-screen presentation over the
+window (the camera) takes the page out of the window for a while, and a
+child is never dismissed. It is said once however the page ends, the scene
+ending included, and so is the drawer's `closed()`.
+While the native page or the drawer covers Flutter's page, a reply in another
+chat takes the system notification, since Flutter's in-app banner would be
+drawn under it; one in the chat the page shows stays quiet.
 
 **No state restoration.** The app restores none of its own screens: after
 iOS ends it in the background, a launch starts at the splash route. A native

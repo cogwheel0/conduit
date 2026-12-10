@@ -3,21 +3,24 @@
   import UIKit
 
   /// A drawer over the live Flutter view, moving as the sliding Flutter
-  /// sidebar does: presented over full screen, so the view under it stays in
-  /// the window and keeps drawing, its panel slides in from the leading edge
-  /// (the trailing one right to left) and pushes Flutter's page aside, whose
-  /// corners round to the screen's while a grey veil and a hairline edge come
-  /// up on it. Nothing dims it. A light tap marks coming to rest.
+  /// sidebar does: the top child of the window's root, so the view under it
+  /// stays in the window and keeps drawing, its panel slides in from the
+  /// leading edge (the trailing one right to left) and pushes Flutter's page
+  /// aside, whose corners round to the screen's while a grey veil and a
+  /// hairline edge come up on it. Nothing dims it. A light tap marks coming
+  /// to rest.
   ///
   /// The panel and the page are moved together, in one animation, by this
-  /// controller: Flutter's view is the page, moved by its layer, and the
-  /// veil and edge are drawn over it here, so the two cannot drift apart.
+  /// controller: the root's content view (Flutter's view, and the native chat
+  /// page over it) is the page, moved by its layer, and the veil and edge
+  /// are drawn over it here, so the two cannot drift apart.
   ///
   /// Flutter recognises the opening drag and streams it here
   /// (`beginFlutterDrag`, `flutterDragMoved`, `flutterDragEnded`); the
   /// drawer's own pan and a tap on the page beside it close it. Any
   /// movement can be caught by a finger and follows it from where it stands.
-  /// Once closed it puts the page back, dismisses itself and calls `onGone`.
+  /// Once closed it puts the page back, closes what it opened, leaves the
+  /// root and calls `onGone`.
   @MainActor
   public final class NativeDrawerController: UIViewController {
     /// Asks the app to do something for the drawer. Set by the host.
@@ -64,10 +67,10 @@
     private var landing: CADisplayLink?
     private var feedback = DrawerSettleFeedback()
     private let tap = UIImpactFeedbackGenerator(style: .light)
-    /// Its presenter's view (the window's root view, which holds Flutter's,
-    /// or the native chat page's): the page this drawer pushes aside, hidden
-    /// from VoiceOver while the drawer is up (it is not a sibling of the
-    /// drawer, so the drawer being modal alone does not hide it).
+    private weak var root: NativeScreenRoot?
+    /// The root's content view: the page this drawer pushes aside, hidden
+    /// from VoiceOver while the drawer is up (the drawer being modal hides
+    /// its siblings too; this stays as a second hold).
     private weak var under: UIView?
     /// The window's own colour, shown at the page's rounded corners while
     /// the drawer is up, and put back after.
@@ -78,6 +81,7 @@
     private var pageScrollViews: [UIScrollView] = []
     private var tookKeys = false
     private var presentation = DrawerPresentation()
+    let opened = OpenedPresentations()
     /// Where the drawer stood when the drag driving it began: Flutter's
     /// drag, or this drawer's own pan.
     private var flutterDragStart: Double?
@@ -90,16 +94,18 @@
     /// `makeContent` makes what the panel shows, given this drawer to hand
     /// off and close through.
     public init(
-      windowWidth: CGFloat,
+      root: NativeScreenRoot,
       rightToLeft: Bool,
       shown: DrawerShown,
       makeContent: (NativeDrawerController) -> UIViewController
     ) {
+      self.root = root
+      under = root.contentView
       motion = DrawerMotion(
-        width: DrawerMotion.panelWidth(windowWidth: windowWidth), rightToLeft: rightToLeft)
+        width: DrawerMotion.panelWidth(windowWidth: root.contentView.bounds.width),
+        rightToLeft: rightToLeft)
       self.shown = shown
       super.init(nibName: nil, bundle: nil)
-      modalPresentationStyle = .overFullScreen
       content = makeContent(self)
     }
 
@@ -163,7 +169,6 @@
 
     public override func viewWillAppear(_ animated: Bool) {
       super.viewWillAppear(animated)
-      under = presentingViewController?.view
       under?.accessibilityElementsHidden = true
       if let under, pageScrollViews.isEmpty {
         pageScrollViews = Self.scrollingToTop(in: under)
@@ -176,12 +181,6 @@
       apply()
     }
 
-    public override func viewDidDisappear(_ animated: Bool) {
-      super.viewDidDisappear(animated)
-      under?.accessibilityElementsHidden = false
-      restorePage()
-    }
-
     public override var canBecomeFirstResponder: Bool { true }
 
     /// Escape, while the content has not taken the keys for its own.
@@ -192,14 +191,18 @@
 
     // MARK: What the host asks
 
-    /// UIKit has presented the drawer, for the button (`opening`) or for a
-    /// drag. A close asked for before this stands.
-    public func didPresent(opening: Bool) {
-      switch presentation.didPresent(opening: opening) {
-      case .open: open()
-      case .dismiss: leaveScreen()
-      case .stay: break
-      }
+    /// Lays the drawer over the root, sliding in for the button
+    /// (`opening`); a drag moves it otherwise.
+    public func show(opening: Bool) {
+      root?.addDrawer(self)
+      view.layoutIfNeeded()
+      if opening { open() }
+    }
+
+    /// Gone with its window, without the slide.
+    public func end() {
+      _ = interrupt()
+      didClose()
     }
 
     /// Slides the drawer in, as the bar button does.
@@ -284,11 +287,13 @@
       }
     }
 
-    /// The page as it was: in place, square, its window's own colour.
+    /// The page as it was: in place, square, its window's own colour, and
+    /// in reach of VoiceOver.
     private func restorePage() {
       for scrollView in pageScrollViews { scrollView.scrollsToTop = true }
       pageScrollViews = []
       if let under {
+        under.accessibilityElementsHidden = false
         under.transform = .identity
         under.layer.cornerRadius = 0
         under.layer.masksToBounds = false
@@ -389,35 +394,22 @@
 
     private func didOpen() {
       // The keys reach the drawer's shortcuts (its content's, where it has
-      // them), not the app's under it. Once: settling open again leaves
+      // them), not the page's under it. Once: settling open again leaves
       // them where they are, the search field's caret included.
       if !tookKeys { tookKeys = content?.becomeFirstResponder() == true || becomeFirstResponder() }
       UIAccessibility.post(notification: .screenChanged, argument: content?.view)
     }
 
     private func didClose() {
-      guard !gone else { return }
+      guard presentation.leave() else { return }
       gone = true
-      if presentation.didClose() { leaveScreen() }
-    }
-
-    private func leaveScreen() {
-      let presenting = presentingViewController
-      let tookKeys = tookKeys
+      opened.close(from: self)
       restorePage()
-      let finish = { [weak self] in
-        // The keys go back to the app's shortcuts.
-        if tookKeys { presenting?.becomeFirstResponder() }
-        UIAccessibility.post(notification: .screenChanged, argument: nil)
-        let onGone = self?.onGone
-        self?.onGone = nil
-        onGone?()
-      }
-      if let presenting {
-        presenting.dismiss(animated: false, completion: finish)
-      } else {
-        finish()
-      }
+      root?.removeDrawer(self)
+      UIAccessibility.post(notification: .screenChanged, argument: nil)
+      let onGone = self.onGone
+      self.onGone = nil
+      onGone?()
     }
 
     // MARK: Gestures
@@ -446,6 +438,38 @@
         break
       }
     }
+
+    #if DEBUG
+      private static let keysLog = Logger(
+        subsystem: "app.cogwheel.conduit", category: "NativeDrawer")
+
+      /// Says what holds the keys as a row's menu shows or goes: a keyboard
+      /// once rose under one.
+      func logKeys(menuShown: Bool) {
+        let moment = menuShown ? "row-menu-shown" : "row-menu-ended"
+        let holder = keysHolder()
+        Self.keysLog.notice("\(moment, privacy: .public) keys=\(holder, privacy: .public)")
+      }
+
+      private func keysHolder() -> String {
+        KeysProbe.found = nil
+        UIApplication.shared.sendAction(
+          #selector(UIResponder.conduitReportKeys(_:)), to: nil, from: nil, for: nil)
+        guard let holder = KeysProbe.found, !(holder is UIWindow), !(holder is UIApplication),
+          holder !== UIApplication.shared.delegate
+        else { return "none" }
+        let field = holder is UITextInput
+        let chain = sequence(first: holder, next: \.next)
+        if chain.contains(where: { $0 === self }) { return field ? "drawer-field" : "drawer" }
+        if chain.contains(where: { $0 is NativeChatPageController }) {
+          return field ? "page-field" : "page"
+        }
+        if let under, chain.contains(where: { $0 === under }) {
+          return field ? "flutter-text-input" : "flutter"
+        }
+        return "other"
+      }
+    #endif
 
     /// Every scroller under `view` that answers a tap on the status bar.
     static func scrollingToTop(in view: UIView) -> [UIScrollView] {
@@ -486,6 +510,21 @@
       MainActor.assumeIsolated { drawer?.stepLanding() }
     }
   }
+
+  extension NativeDrawerController: OpensPresentations {}
+
+  #if DEBUG
+    @MainActor
+    private enum KeysProbe {
+      static weak var found: UIResponder?
+    }
+
+    extension UIResponder {
+      @objc fileprivate func conduitReportKeys(_ sender: Any?) {
+        KeysProbe.found = self
+      }
+    }
+  #endif
 
   extension NativeDrawerController: UIGestureRecognizerDelegate {
     /// Only a sideways drag moves the drawer; an upright one scrolls what it

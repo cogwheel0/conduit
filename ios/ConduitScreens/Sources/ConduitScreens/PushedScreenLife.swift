@@ -110,7 +110,7 @@ public struct PushedScreenLife: Equatable, Sendable {
   /// The back swipe let go and the screen stayed. What was asked for
   /// meanwhile is done now; a route change wins.
   public mutating func backSwipeCancelled() -> Action {
-    guard swiping else { return .nothing }
+    guard swiping, phase == .shown else { return .nothing }
     swiping = false
     if closeAsked {
       phase = .leaving
@@ -137,6 +137,7 @@ public struct PushedScreenLife: Equatable, Sendable {
 
   private mutating func end() -> Action {
     phase = .gone
+    swiping = false
     return .remove(exit)
   }
 }

@@ -34,6 +34,8 @@ import '../services/notification_tap_router.dart';
 
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
 
+import '../../../platform/native_chat_page.dart'
+    show flutterPageCoveredProvider;
 import '../../../platform/native_screens.dart' show nativeScreenPushedProvider;
 import '../services/notification_router.dart';
 import '../services/notification_sound_service.dart';
@@ -53,6 +55,7 @@ NotificationRouter notificationRouter(Ref ref) {
     // there goes unseen, and the chat under it is not on screen.
     isAppForeground: () =>
         _isAppForeground() && !ref.read(nativeScreenPushedProvider).value,
+    bannerSeen: () => !ref.read(flutterPageCoveredProvider)(),
     localNotifications: ref.read(localNotificationServiceProvider),
     sound: ref.read(notificationSoundServiceProvider),
     showInAppBanner: (n) => _showInAppBanner(ref, n),
