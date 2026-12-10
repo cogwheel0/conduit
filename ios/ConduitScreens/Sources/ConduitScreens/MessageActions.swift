@@ -1,3 +1,4 @@
+import CoreText
 import Foundation
 
 /// An action in a question's long-press menu (the core's
@@ -328,5 +329,12 @@ public enum ActionFit {
       return Fit(inline: kept(from: fixed + sources), sourcesInline: true)
     }
     return Fit(inline: kept(from: fixed), sourcesInline: false)
+  }
+
+  /// The width `text` takes on one line with `attributes` (its font), as
+  /// a label needs it: what the pager's count is fitted at.
+  public static func lineWidth(_ text: String, attributes: [NSAttributedString.Key: Any]) -> Double {
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+    return CTLineGetTypographicBounds(line, nil, nil, nil).rounded(.up)
   }
 }

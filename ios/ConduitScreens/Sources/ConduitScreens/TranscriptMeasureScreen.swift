@@ -903,15 +903,17 @@
       // The transcript alone answers a tap on the status bar.
       scroll.scrollsToTop = false
       title.alpha = 0.6
-      // Small, at the trailing edge: they keep their own size, and the
-      // title takes the rest of the header.
+      // Small, at the trailing edge: Copy keeps its own size, the title
+      // keeps its words, and the way to the standard page truncates first.
+      // Both stop growing at a size the header holds whole.
       for button in [asideButton, copyButton] {
         var configuration = UIButton.Configuration.plain()
         configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
           textStyle: .caption1)
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+          [weak button] in
           var attributes = $0
-          attributes.font = UIFont.preferredFont(forTextStyle: .caption1)
+          attributes.font = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: button?.traitCollection)
           return attributes
         }
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
@@ -920,10 +922,13 @@
         // letter of it.
         configuration.titleLineBreakMode = .byTruncatingTail
         button.configuration = configuration
+        button.maximumContentSizeCategory = .accessibilityMedium
         button.setContentHuggingPriority(.required, for: .horizontal)
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        button.setContentCompressionResistancePriority(.required, for: .vertical)
         button.isHidden = true
       }
+      asideButton.setContentCompressionResistancePriority(.defaultLow - 1, for: .horizontal)
       asideButton.addAction(UIAction { [weak self] _ in self?.onAside?() }, for: .primaryActionTriggered)
       copyButton.addAction(UIAction { [weak self] _ in self?.copy() }, for: .primaryActionTriggered)
       header.axis = .horizontal
@@ -955,6 +960,24 @@
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      asideButton.setNeedsUpdateConfiguration()
+      copyButton.setNeedsUpdateConfiguration()
+    }
+
+    /// Each button answers within 44 points of its middle, though the
+    /// header draws it smaller.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+      guard isUserInteractionEnabled, !isHidden, alpha > 0.01 else { return nil }
+      for button in [copyButton, asideButton] where !button.isHidden && button.isEnabled {
+        let frame = button.convert(button.bounds, to: self)
+        let target = frame.insetBy(dx: min(0, (frame.width - 44) / 2), dy: min(0, (frame.height - 44) / 2))
+        if target.contains(point) { return button }
+      }
+      return super.hitTest(point, with: event)
+    }
 
     /// `title` nil leaves the header empty; `copy` and `aside` name its
     /// buttons, which show only when named.
