@@ -143,6 +143,7 @@ final class AutomationsService {
     // soon.
     await _settle(const Duration(seconds: 2));
     final terminals = await _terminalsSoon();
+    await _hearAgentOf(task, terminals);
     _stillCurrent(owner);
     return _detailOf(task, terminals: terminals);
   }
@@ -157,6 +158,113 @@ final class AutomationsService {
     } on Object {
       return null;
     }
+  }
+
+  /// The coding agents tasks run, by id, as their terminals list them for
+  /// tasks: the editor's own source, so a task's page, the list and the
+  /// editor name an agent as the editor's picker does (`Codex · gpt-5.1`,
+  /// where an Open WebUI 0.13.4 id holds only `gpt-5-1`). For the account
+  /// that heard them only.
+  ({AutomationsOwner owner, Map<String, Model> agents})? _listedAgents;
+
+  /// The agents heard for the account in charge, emptied for another.
+  Map<String, Model>? _agentsHeard() {
+    final owner = _notifier.captureOwner();
+    if (owner == null) return null;
+    final held = _listedAgents;
+    if (held == null || !_notifier.isCurrentOwner(held.owner)) {
+      _listedAgents = (owner: owner, agents: <String, Model>{});
+    }
+    return _listedAgents!.agents;
+  }
+
+  void _heard(Iterable<Model>? agents) {
+    final heard = _agentsHeard();
+    if (heard == null) return;
+    for (final agent in agents ?? const <Model>[]) {
+      if (isTerminalAgentModel(agent)) heard[agent.id] = agent;
+    }
+  }
+
+  /// [modelId]'s name, as its terminal lists the agent; until it has, as
+  /// its id names it.
+  String? _agentName(String modelId) {
+    final id = modelId.trim();
+    return _agentsHeard()?[id]?.name ?? terminalAgentDisplayName(id);
+  }
+
+  TerminalAgentDto? _agentOf(String modelId, {String? terminalName}) {
+    final id = modelId.trim();
+    final listed = _agentsHeard()?[id];
+    return terminalAgentDto(
+      id,
+      terminalName: terminalName,
+      model: listed == null ? null : terminalAgentModelName(listed),
+    );
+  }
+
+  /// Asks [task]'s terminal for the agents it lists for tasks (as the
+  /// editor does, a few seconds at most), when its agent is not heard yet.
+  /// Whether one was heard.
+  Future<bool> _hearAgentOf(
+    Automation task,
+    List<TerminalServerInfo>? terminals,
+  ) async {
+    final id = task.modelId.trim();
+    if (!isTerminalAgentModelId(id)) return false;
+    if (_agentsHeard()?.containsKey(id) ?? true) return false;
+    final draft = AutomationDraft.edit(task);
+    final query = automationAgentQueryFor(
+      draft,
+      terminals,
+      cwd: draft.terminalCwd?.trim(),
+    );
+    final api = _container.read(apiServiceProvider);
+    if (query == null ||
+        api == null ||
+        !_container.read(automationAgentsSupportedProvider)) {
+      return false;
+    }
+    final owner = _notifier.captureOwner();
+    try {
+      final agents = await api
+          .getTerminalAgentModels(
+            terminalId: query.terminalId,
+            terminalName: query.terminalName,
+            cwd: query.cwd,
+            forAutomation: true,
+            automationId: query.automationId,
+          )
+          .timeout(const Duration(seconds: 5));
+      if (owner == null || !_notifier.isCurrentOwner(owner)) return false;
+      _heard(agents);
+      return _agentsHeard()?.containsKey(id) ?? false;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// The list's agents not heard yet, asked of their terminals once each;
+  /// the windows read the list again when any arrives.
+  final Set<String> _agentsAsked = <String>{};
+
+  void _hearListedAgents(List<Automation> tasks) {
+    final unheard = [
+      for (final task in tasks)
+        if (isTerminalAgentModelId(task.modelId.trim()) &&
+            !(_agentsHeard()?.containsKey(task.modelId.trim()) ?? true) &&
+            _agentsAsked.add(task.modelId.trim()))
+          task,
+    ];
+    if (unheard.isEmpty) return;
+    unawaited(() async {
+      final terminals = await _terminalsSoon();
+      var any = false;
+      for (final task in unheard) {
+        any |= await _hearAgentOf(task, terminals);
+      }
+      if (any) _events?.emit(ConduitEventSpecs.automationsChanged, null);
+    }());
   }
 
   Future<AutomationRuns> runs(AutomationRunsQuery query) async {
@@ -369,6 +477,7 @@ final class AutomationsService {
     // editor answers only while it is still open for the account that
     // opened it, with that account's lists.
     _heldAfterWait(token, editor);
+    _heard(editor._agentsValue?.asData?.value);
     final now = editor.optionsFor(draft);
     return AutomationEditor(
       token: token,
@@ -377,7 +486,7 @@ final class AutomationsService {
       models: _modelOptions(now.models),
       terminals: _terminalOptions(now.terminals),
       agentsUnknown: now.agentsUnknown,
-      agentName: terminalAgentDisplayName(draft.modelId.trim()),
+      agentName: _agentName(draft.modelId),
       channels: now.channels == null
           ? null
           : [
@@ -662,6 +771,7 @@ final class AutomationsService {
 
   AutomationList _listOf(AsyncValue<AutomationsData> state) {
     final data = state.asData?.value;
+    if (data != null) _hearListedAgents(data.items);
     if (data == null) {
       final error = state.error;
       return AutomationList(
@@ -691,7 +801,7 @@ final class AutomationsService {
     nextRunAt: _ms(task.nextRunNs),
     lastRunAt: _ms(task.lastRun?.createdAtNs ?? task.lastRunAtNs),
     lastRunFailed: task.lastRun?.succeeded == false,
-    agent: terminalAgentDto(task.modelId.trim()),
+    agent: _agentOf(task.modelId),
   );
 
   AutomationDetail _detailOf(
@@ -719,11 +829,11 @@ final class AutomationsService {
               ?.where((m) => m.id == task.modelId)
               .map((m) => m.name)
               .firstOrNull ??
-          terminalAgentDisplayName(task.modelId.trim()),
+          _agentName(task.modelId),
       terminalId: opened.terminalId,
       terminalName: terminalName,
       workingDirectory: opened.terminalCwd,
-      agent: terminalAgentDto(task.modelId.trim(), terminalName: terminalName),
+      agent: _agentOf(task.modelId, terminalName: terminalName),
       target: task.target.isChannel ? 'channel' : 'chat',
       channelId: channelId,
       channelName: channels

@@ -187,6 +187,24 @@ void main() {
     });
   });
 
+  test("a task's coding agent is named as its terminal lists it, on its "
+      'page, in its editor and in the list', () async {
+    final c = container();
+    await c.read(activeServerProvider.future);
+    final service = AutomationsService(c);
+    addTearDown(service.dispose);
+    // Open WebUI 0.13.4: the id holds only a slug of the agent's model.
+    api.withTerminal = true;
+    api.slugged = true;
+    final page = await service.get(const AutomationRef(id: 't1'));
+    expect(page.modelName, 'Codex · gpt-5.1');
+    expect(page.agent?.model, 'gpt-5.1');
+    final open = await service.editor(const AutomationEditorOpen(id: 't1'));
+    expect(open.agentName, 'Codex · gpt-5.1');
+    final list = await service.list(const AutomationQuery());
+    expect(list.items.single.agent?.model, 'gpt-5.1');
+  });
+
   test("a failed agent question is asked again by the terminals' list", () {
     fakeAsync((time) {
       answeredInThisZone();
@@ -496,7 +514,6 @@ final _benches = <TerminalServerInfo>[
     ),
 ];
 
-
 /// The account's server, answered from memory.
 final class _Api extends ApiService {
   _Api() : super(serverConfig: _server, workerManager: WorkerManager());
@@ -522,6 +539,10 @@ final class _Api extends ApiService {
   /// Each answer names its question by number (`call-<n>`).
   var numbered = false;
 
+  /// Open WebUI 0.13.4's agent: its id holds a slug of the model
+  /// (`gpt-5-1-…`), the terminal lists the model itself (`gpt-5.1`).
+  var slugged = false;
+
   @override
   Future<List<core.Model>> getTerminalAgentModels({
     required String terminalId,
@@ -536,6 +557,15 @@ final class _Api extends ApiService {
     if (!agentsAsked.isCompleted) agentsAsked.complete();
     await (agentHolds[n]?.future ?? agentsListed.future);
     if (n < agentFailures) throw StateError('the terminal is out of reach');
+    if (slugged) {
+      return <core.Model>[
+        core.Model(
+          id: 'agent:$terminalId:codex:gpt-5-1-e7ee8b01',
+          name: 'Codex · gpt-5.1',
+          metadata: const <String, dynamic>{'agentModel': 'gpt-5.1'},
+        ),
+      ];
+    }
     final model = numbered ? 'call-$n' : 'gpt-test';
     return <core.Model>[
       core.Model(id: 'agent:$terminalId:codex:$model', name: 'Codex · $model'),
@@ -555,6 +585,17 @@ final class _Api extends ApiService {
         'server_id': 'north',
         'cwd': '/srv/north-repo',
       },
+    },
+    isActive: true,
+  );
+
+  static final _slugged = Automation(
+    id: 't1',
+    userId: 'user-1',
+    name: 'Nightly lint',
+    data: <String, dynamic>{
+      ..._onTerminal.data,
+      'model_id': 'agent:north:codex:gpt-5-1-e7ee8b01',
     },
     isActive: true,
   );
@@ -579,7 +620,7 @@ final class _Api extends ApiService {
     String? folderId,
     int page = 1,
     required ApiAuthSnapshot authSnapshot,
-  }) async => const AutomationPage(items: [_task], total: 1);
+  }) async => AutomationPage(items: [slugged ? _slugged : _task], total: 1);
 
   @override
   Future<Automation> getAutomation(
@@ -587,7 +628,7 @@ final class _Api extends ApiService {
     required ApiAuthSnapshot authSnapshot,
   }) async {
     if (!asked.isCompleted) asked.complete();
-    return withTerminal ? _onTerminal : _task;
+    return slugged ? _slugged : (withTerminal ? _onTerminal : _task);
   }
 
   @override
