@@ -1261,13 +1261,30 @@ fn hermes_pages(
                 window.resize(size(px(cw::MAIN_WINDOW_SIZE.0), px(cw::MAIN_WINDOW_SIZE.1)))
             });
             stores.navigation.update(cx, |n, cx| n.new_chat(false, cx));
-            stores.toasts.update(cx, |t, cx| {
-                t.show(conduit_protocol::NoticeLevel::Success, "Saved to Notes", cx)
-            });
             for (dark, comfortable) in looks {
                 set(dark, comfortable, cx);
+                // A fresh toast for each shot: one lasts a few seconds, and
+                // a shot takes about two.
+                stores.toasts.update(cx, |t, cx| {
+                    let ids: Vec<u64> = t.toasts.iter().map(|t| t.id).collect();
+                    for id in ids {
+                        t.dismiss(id, cx);
+                    }
+                    t.show(conduit_protocol::NoticeLevel::Success, "Saved to Notes", cx)
+                });
                 settle(cx, 700).await;
+                let shown = stores.toasts.read_with(cx, |t, _| !t.toasts.is_empty());
+                if !shown {
+                    println!("FIXTURE toast gone before its shot");
+                }
+                passed &= shown;
                 passed &= crate::smoke::shoot(handle, name("toast", dark, comfortable), cx).await;
+                // Still up once the shot is taken.
+                let kept = stores.toasts.read_with(cx, |t, _| !t.toasts.is_empty());
+                if !kept {
+                    println!("FIXTURE toast gone during its shot");
+                }
+                passed &= kept;
             }
             stores.palette.update(cx, |p, cx| p.show(cx));
             for (dark, comfortable) in looks {
