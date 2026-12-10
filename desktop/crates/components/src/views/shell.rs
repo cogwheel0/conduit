@@ -10,13 +10,19 @@ use gpui_kit::{
 use crate::assets::{IconName, icon};
 use crate::chrome::{self, Chrome, ChromeStyle};
 use crate::strings::ActiveStrings as _;
-use crate::theme::{ActiveConduitTheme, ToolbarLayout, ui_font, with_alpha};
+use crate::theme::{ActiveConduitTheme, ui_font, with_alpha};
 use crate::views::focus::{ControlExt as _, Ring};
-use crate::views::kit::{IconButton, heading};
-use crate::window::{TOOLBAR_HEIGHT, leading_room, trailing_room};
+use crate::views::kit::heading;
+use crate::views::primitives::{GlassButton, GlassPair, PairItem, TitleBlock, hairline};
+use crate::window::{leading_room, trailing_room};
 
 /// Width of the chat column's text.
 pub const CHAT_COLUMN: f32 = 720.;
+
+/// The sidebar's place in Tab order: first. The content's own header can
+/// then float over the content (drawn after it, for its clicks and paint)
+/// and still come before it in Tab order, in a group after this one.
+pub const SIDEBAR_TAB_GROUP: isize = -2;
 
 /// The window frame: an optional sidebar beside a content column. Overlays
 /// (palette, menus, toasts) are drawn above both.
@@ -106,7 +112,14 @@ impl RenderOnce for MainWindowFrame {
             .font_family(ui_font())
             .text_size(px(t.metrics.body))
             .text_color(r.text)
-            .children(sidebar)
+            .children(sidebar.map(|sidebar| {
+                div()
+                    .flex_none()
+                    .h_full()
+                    .tab_group()
+                    .tab_index(SIDEBAR_TAB_GROUP)
+                    .child(sidebar)
+            }))
             .child(
                 div()
                     .id("content")
@@ -129,16 +142,6 @@ impl RenderOnce for MainWindowFrame {
             )
             .children(chrome.map(|c| chrome::corner_controls(&c, has_sidebar)))
             .children(self.overlays)
-    }
-}
-
-/// A toolbar's capsule: raised on the Mac and Windows; GNOME's header bars
-/// draw their buttons flat.
-fn header_capsule(t: &crate::ConduitTheme, cx: &App) -> Div {
-    if chrome::style(cx) == Some(ChromeStyle::Gnome) {
-        div().flex().items_center()
-    } else {
-        toolbar_capsule(t)
     }
 }
 
@@ -241,226 +244,371 @@ impl RenderOnce for ModelPickerButton {
     }
 }
 
-/// A capsule that groups toolbar controls, as the phone's glass clusters
-/// and macOS 26's toolbar items: a light fill, a hairline and a soft shadow.
+/// A glass capsule that groups a page's own header controls (SPEC "Glass
+/// Pair" generalised: the glass recipe, fully round, padding 2 around
+/// round buttons). Opaque off the Mac and under Reduce Transparency, as
+/// [`ConduitTheme::glass`] is.
+///
+/// [`ConduitTheme::glass`]: crate::ConduitTheme::glass
 pub fn toolbar_capsule(t: &crate::ConduitTheme) -> Div {
-    let r = t.roles;
-    div()
-        .flex()
-        .items_center()
-        .rounded_full()
-        .border_1()
-        .border_color(with_alpha(r.border, if t.dark { 0.9 } else { 0.8 }))
-        .bg(crate::views::kit::raised_fill(t))
-        .shadow(vec![gpui_kit::BoxShadow {
-            color: with_alpha(gpui_kit::black(), if t.dark { 0.35 } else { 0.06 }),
-            offset: gpui_kit::point(px(0.), px(1.)),
-            blur_radius: px(4.),
-            spread_radius: px(0.),
-            inset: false,
-        }])
+    let g = t.glass();
+    hairline(
+        div()
+            .flex()
+            .items_center()
+            .rounded_full()
+            .bg(g.fill)
+            .shadow(g.shadow),
+        g.border,
+    )
 }
 
-/// The phone's header capsule: the chat's title over its model, or the
-/// model alone in a new chat, centred in the toolbar. It opens the model
-/// picker.
-#[derive(IntoElement)]
-pub struct TitlePill {
-    title: Option<SharedString>,
-    /// The title it had, crossfading out (with how far, 0…1).
-    previous: Option<(SharedString, f32)>,
-    model: SharedString,
-    label: SharedString,
-    open: bool,
-    on_click: Option<crate::views::kit::ClickHandler>,
-    /// A Hermes bot's face: the capsule names the bot, whose chat runs on
-    /// its own model (no picker).
-    face: Option<AnyElement>,
-}
+/// The main window's header metrics (SPEC.md "Header (no band)").
+pub mod header {
+    use crate::theme::{Density, Metrics};
+    use crate::window::TOOLBAR_HEIGHT;
 
-impl TitlePill {
-    pub fn new(model: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
-        Self {
-            title: None,
-            previous: None,
-            model: model.into(),
-            label: label.into(),
-            open: false,
-            on_click: None,
-            face: None,
+    /// The toggle's and the pair's distance from the pane's edges.
+    pub const EDGE: f32 = 14.;
+    /// The glass buttons' top.
+    pub const GLASS_TOP: f32 = 12.;
+    /// Between the toggle and the title block, and the least drag room
+    /// between the title block and the trailing controls.
+    pub const TITLE_GAP: f32 = 8.;
+    /// Between trailing glass controls.
+    pub const TRAILING_GAP: f32 = 8.;
+    /// Below the title block, where the model picker hangs (SPEC "Model
+    /// Picker": 7 below it).
+    pub const PICKER_GAP: f32 = 7.;
+
+    /// The header row's height for glass buttons `glass` tall: the
+    /// window-drag strip the controls sit in. As tall as the sidebar's top
+    /// row (52), so the traffic lights centre in both.
+    pub fn height(glass: f32) -> f32 {
+        (GLASS_TOP + glass + 8.).max(TOOLBAR_HEIGHT)
+    }
+
+    /// The header row's height at the theme's density.
+    pub fn height_for(m: &Metrics) -> f32 {
+        height(m.glass_button)
+    }
+
+    /// The title block's top: 10 (Comfortable 11).
+    pub fn title_top(density: Density) -> f32 {
+        match density {
+            Density::Comfortable => 11.,
+            _ => 10.,
         }
     }
-    /// A bot's chat: its face before its name (the model), and no picker.
-    pub fn face(mut self, face: AnyElement) -> Self {
-        self.face = Some(face);
+
+    /// The scroll-edge fade under the header: its height (SPEC: 64,
+    /// Comfortable 80) and the fraction of it that stays the solid page
+    /// colour. Solid down past the title block and the glass buttons, so
+    /// nothing scrolled under the header reads behind its controls, then
+    /// clear by the fade's end. (SPEC's 40% / 55% stopped at 26 / 44, half
+    /// way down the title block.)
+    pub fn fade(m: &Metrics, density: Density) -> (f32, f32) {
+        let height = match density {
+            Density::Comfortable => 80.,
+            _ => 64.,
+        };
+        let controls = (title_top(density) + title_height(m)).max(GLASS_TOP + m.glass_button);
+        (height, (controls.ceil() + 1.) / height)
+    }
+
+    /// The title block's height: its padding and two lines at 1.25.
+    pub fn title_height(m: &Metrics) -> f32 {
+        6. + (m.title + m.model_line) * 1.25
+    }
+
+    /// Where the model picker hangs from a title block whose header leads
+    /// at `inset`: its leading edge and its top.
+    pub fn picker_origin(inset: f32, m: &Metrics, density: Density) -> (f32, f32) {
+        (
+            inset + m.glass_button + TITLE_GAP,
+            title_top(density) + title_height(m) + PICKER_GAP,
+        )
+    }
+
+    /// The least the title block keeps before trailing controls fold away
+    /// (it gives way first, down to this).
+    pub const TITLE_MIN: f32 = 96.;
+
+    /// How many foldable trailing controls (`collapsible`, their widths, in
+    /// fold order) go into the More menu for the rest to fit in `room`
+    /// beside `fixed` (the controls that never fold, with their own gaps),
+    /// `overflow` being what folding adds (a More button where the header
+    /// has none, else 0): none while all fit, else the fewest, all of them
+    /// at worst.
+    pub fn collapse_count(room: f32, fixed: f32, collapsible: &[f32], overflow: f32) -> usize {
+        let width = |k: usize| {
+            let shown = &collapsible[k..];
+            // A More button (and its gap) only when folding adds one.
+            let items = usize::from(fixed > 0.) + shown.len() + usize::from(k > 0 && overflow > 0.);
+            fixed
+                + shown.iter().sum::<f32>()
+                + if k > 0 { overflow } else { 0. }
+                + TRAILING_GAP * items.saturating_sub(1) as f32
+        };
+        (0..=collapsible.len())
+            .find(|&k| width(k) <= room)
+            .unwrap_or(collapsible.len())
+    }
+
+    /// How many of a page's foldable controls (widths in fold order) fold
+    /// into its More menu in a pane `pane` wide whose header leads at
+    /// `inset` and keeps `end` at its trailing edge (the edge and the
+    /// window's controls): a pure function of this frame's width, with the
+    /// title block given way to its least ([`TITLE_MIN`]) first. `more` is
+    /// the width of a More button that folding adds (0 when the header
+    /// already has one).
+    pub fn fold_count(
+        pane: f32,
+        inset: f32,
+        end: f32,
+        m: &Metrics,
+        fixed: f32,
+        foldable: &[f32],
+        more: f32,
+    ) -> usize {
+        collapse_count(
+            title_room(pane, inset, end, m) - TITLE_MIN,
+            fixed,
+            foldable,
+            more,
+        )
+    }
+
+    /// The room a header in a pane `pane` wide leaves its title slot and
+    /// trailing controls together: less its leading inset, the toggle and
+    /// its gap, the least drag room and `end` (the edge and the window's
+    /// controls). The Workspace switcher and folding both measure against
+    /// it, from the same pane width.
+    pub fn title_room(pane: f32, inset: f32, end: f32, m: &Metrics) -> f32 {
+        pane - inset - end - (m.glass_button + TITLE_GAP) - TITLE_GAP
+    }
+
+    /// The trailing reservation of a header beside the sidebar (`shown`) or
+    /// not: the 14 pt edge and the window's own controls.
+    pub fn end_room(sidebar_shown: bool, cx: &gpui_kit::App) -> f32 {
+        EDGE + crate::window::trailing_room(sidebar_shown, cx)
+    }
+
+    /// The leading inset with `covered` points of the traffic lights' room
+    /// (`room`) covered by the sliding sidebar; none covered while it is
+    /// hidden whole, all of it once it shows.
+    pub fn leading_inset(room: f32, covered: f32) -> f32 {
+        (room + TITLE_GAP - covered).max(EDGE)
+    }
+}
+
+/// The main window's header (SPEC "Header (no band)"): a glass sidebar
+/// toggle at the leading edge, the title block 8 after it, and the
+/// trailing glass controls 14 from the trailing edge, in a row the window
+/// is dragged by between them (each OS's way: [`chrome::header_drag`]).
+///
+/// [`MainHeader::floating`] draws it over the content under it (the chat's
+/// transcript), over the scroll-edge fade; the fade is paint only, so
+/// clicks below the row reach the content. In the flow (a page's header)
+/// it takes its row's height.
+#[derive(IntoElement)]
+pub struct MainHeader {
+    id: &'static str,
+    label: SharedString,
+    floating: bool,
+    /// The sidebar's room covered (none: the sidebar shows whole).
+    covered: Option<f32>,
+    inset: Option<f32>,
+    leading: Option<AnyElement>,
+    leading_opacity: f32,
+    title: Option<AnyElement>,
+    /// Trailing controls, leading to trailing. A page folds what does not
+    /// fit into its More menu itself ([`header::fold_count`]).
+    trailing: Vec<AnyElement>,
+}
+
+impl MainHeader {
+    pub fn new(id: &'static str, label: impl Into<SharedString>) -> Self {
+        Self {
+            id,
+            label: label.into(),
+            floating: false,
+            covered: None,
+            inset: None,
+            leading: None,
+            leading_opacity: 1.,
+            title: None,
+            trailing: vec![],
+        }
+    }
+    /// Over the content under it, with the scroll-edge fade.
+    pub fn floating(mut self, floating: bool) -> Self {
+        self.floating = floating;
         self
     }
-    /// The chat's title, drawn over the model.
-    pub fn title(mut self, title: Option<SharedString>) -> Self {
-        self.title = title.filter(|t| !t.is_empty());
+    /// The sidebar is not whole: `covered` points of the window controls'
+    /// room are under it (0 while it is hidden), and the header leads
+    /// after the rest.
+    pub fn sidebar_cover(mut self, covered: f32) -> Self {
+        self.covered = Some(covered);
         self
     }
-    /// The title it had until now, `progress` (0…1) of the way through a
-    /// crossfade into the new one (a chat named after its first answer).
-    pub fn previous(mut self, previous: Option<(SharedString, f32)>) -> Self {
-        self.previous = previous.filter(|(t, p)| !t.is_empty() && *p < 1.);
+    /// A leading inset of its own (the gallery's fixed shots).
+    pub fn inset(mut self, inset: f32) -> Self {
+        self.inset = Some(inset);
         self
     }
-    pub fn open(mut self, open: bool) -> Self {
-        self.open = open;
+    /// The sidebar toggle.
+    pub fn leading(mut self, control: impl IntoElement) -> Self {
+        self.leading = Some(control.into_any_element());
         self
     }
-    pub fn on_click(mut self, handler: crate::views::kit::ClickHandler) -> Self {
-        self.on_click = Some(handler);
+    pub fn leading_opacity(mut self, opacity: f32) -> Self {
+        self.leading_opacity = opacity.clamp(0., 1.);
+        self
+    }
+    /// The title block (or a page's own title control).
+    pub fn title(mut self, title: impl IntoElement) -> Self {
+        self.title = Some(title.into_any_element());
+        self
+    }
+    /// A trailing control, after those added before it.
+    pub fn trailing(mut self, control: impl IntoElement) -> Self {
+        self.trailing.push(control.into_any_element());
         self
     }
 }
 
-impl RenderOnce for TitlePill {
+impl RenderOnce for MainHeader {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.conduit().clone();
-        let r = t.roles;
         let m = t.metrics;
-        if let Some(face) = self.face {
-            // The phone's bot header: the bot's face and name, nothing to
-            // pick.
-            return header_capsule(&t, cx)
-                .id("bot-title")
-                .role(Role::Heading)
-                .aria_label(self.label)
-                .min_h(px(32.))
-                .max_w(px(420.))
-                .pl(px(8.))
-                .pr(px(16.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(face)
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(m.control))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(r.text)
-                        .child(self.model),
-                )
-                .into_any_element();
-        }
-        let has_title = self.title.is_some();
-        header_capsule(&t, cx)
-            .id("model-picker")
-            .role(Role::Button)
+        let density = t.prefs.density;
+        let style = chrome::style(cx);
+        // The row takes presses as the title bar's (the Mac's drag and
+        // double-click, Windows' caption, GNOME's drag), so each control in
+        // it blocks that on every platform: a press on a control is the
+        // control's alone.
+        let inset = self.inset.unwrap_or_else(|| match self.covered {
+            Some(covered) => header::leading_inset(leading_room(cx), covered),
+            None => header::EDGE,
+        });
+        let end = header::EDGE + trailing_room(self.covered.is_none(), cx);
+        let height = header::height_for(&m);
+        let has_leading = self.leading.is_some();
+        let row = chrome::header_drag(self.id, style, window, cx)
+            .role(Role::Toolbar)
             .aria_label(self.label)
-            // The title is read after the model the capsule picks.
-            .when_some(self.title.clone(), |d, title| d.aria_description(title))
-            .aria_expanded(self.open)
-            .min_h(px(if has_title { 36. } else { 30. }))
-            .py(px(3.))
-            .max_w(px(420.))
-            .px(px(16.))
-            .flex_col()
-            .justify_center()
-            .cursor_pointer()
-            .when(self.open, |d| {
-                d.bg(crate::theme::composite(r.selected, r.content))
+            // Over the transcript, the row is the window's: a press between
+            // its controls drags the window and never also starts a
+            // selection in the text under it.
+            .when(self.floating && style != Some(ChromeStyle::Windows), |d| {
+                d.occlude()
             })
-            .hover(|s| s.bg(crate::theme::composite(r.hover, r.content)))
-            .active(|s| {
-                s.bg(crate::theme::composite(
-                    crate::views::focus::pressed_fill(r.hover, &t),
-                    r.content,
-                ))
+            .relative()
+            .h(px(height))
+            .flex_none()
+            .flex()
+            .items_start()
+            .pl(px(inset))
+            .pr(px(end))
+            .when_some(self.leading, |d, leading| {
+                d.child(
+                    div()
+                        .debug_selector(|| "header-leading".into())
+                        .mt(px(header::GLASS_TOP))
+                        .flex_none()
+                        .opacity(self.leading_opacity)
+                        .occlude()
+                        .child(leading),
+                )
             })
             .when_some(self.title, |d, title| {
-                let line = |text: SharedString| {
+                d.child(
                     div()
-                        .max_w_full()
-                        .truncate()
-                        .text_size(px(m.control))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(r.text)
-                        .child(text)
-                };
-                match self.previous {
-                    // The new title fades in where the old one fades out,
-                    // centred on the same line (the capsule takes the new
-                    // one's width).
-                    Some((old, p)) => d.child(
-                        div()
-                            .relative()
-                            .max_w_full()
-                            .flex()
-                            .justify_center()
-                            .child(line(title).opacity(p))
-                            .child(
-                                div()
-                                    .absolute()
-                                    .top_0()
-                                    .left_0()
-                                    .right_0()
-                                    .flex()
-                                    .justify_center()
-                                    .opacity(1. - p)
-                                    .child(line(old)),
-                            ),
-                    ),
-                    None => d.child(line(title)),
-                }
+                        .debug_selector(|| "header-title".into())
+                        .when(has_leading, |d| d.ml(px(header::TITLE_GAP)))
+                        .mt(px(header::title_top(density)))
+                        // A one-line title centres where two lines sit.
+                        .h(px(header::title_height(&m)))
+                        .min_w_0()
+                        .flex_shrink(1.)
+                        .flex()
+                        .items_center()
+                        .occlude()
+                        .child(title),
+                )
             })
+            // The window-drag room between the title and the trailing
+            // controls.
+            .child(div().flex_1().min_w(px(header::TITLE_GAP)))
+            .when(!self.trailing.is_empty(), |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "header-trailing".into())
+                        .mt(px(header::GLASS_TOP))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(header::TRAILING_GAP))
+                        .children(
+                            self.trailing
+                                .into_iter()
+                                .map(|el| div().flex_none().occlude().child(el)),
+                        ),
+                )
+            });
+        if !self.floating {
+            return row.into_any_element();
+        }
+        let page = t.roles.content;
+        let (fade, solid) = header::fade(&m, density);
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(px(fade))
+            // Paint only (no listeners): the content under the fade keeps
+            // its clicks and its text selection.
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(3.))
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(if has_title { m.caption } else { m.control }))
-                            .font_weight(if has_title {
-                                FontWeight::NORMAL
-                            } else {
-                                FontWeight::MEDIUM
-                            })
-                            .text_color(if has_title { r.text_subtle } else { r.text })
-                            .child(self.model),
-                    )
-                    .child(icon(
-                        IconName::ChevronDown,
-                        if has_title { 10. } else { 12. },
-                        r.text_subtle,
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(fade))
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(page, solid),
+                        linear_color_stop(with_alpha(page, 0.), 1.),
                     )),
             )
-            .on_click(crate::views::kit::on_click_or_noop(self.on_click))
-            .keyboard_control(Ring::Outset(18.), window, cx)
+            .child(row)
             .into_any_element()
     }
 }
 
-/// The content column's toolbar, per [`ToolbarLayout`].
+/// The chat's header as the gallery draws it: [`MainHeader`] with the title
+/// block (or "New Chat") over the model and, unless the caller gives its
+/// own, the glass pair. The app builds its [`MainHeader`] itself.
 #[derive(IntoElement)]
 pub struct ChatToolbar {
     title: SharedString,
     model: SharedString,
-    /// Draw a hairline under the toolbar (content scrolled beneath it).
-    scrolled: bool,
-    temporary: bool,
     /// Leave room for the traffic lights (no sidebar).
     inset_for_traffic_lights: bool,
     picker_open: bool,
-    /// Without the trailing buttons (the app draws its own).
+    /// Without the trailing controls.
     bare: bool,
-    /// A control before the title (the app's Show sidebar button when the
-    /// sidebar is hidden).
+    /// The sidebar toggle (a glass button by default).
     leading: Option<AnyElement>,
-    /// While the sidebar slides: the leading padding (the traffic lights'
-    /// room left uncovered) and how far the leading control has faded in.
+    /// While the sidebar slides: the leading inset (the traffic lights'
+    /// room left uncovered) and the toggle's opacity.
     leading_reveal: Option<(f32, f32)>,
-    /// A short status beside the trailing edge ("Read-only" for a chat
-    /// shared with the user).
+    /// "Read-only": the lock and the word before the model.
     note: Option<SharedString>,
-    /// The centred capsule ([`ToolbarLayout::Pill`]).
-    pill: Option<AnyElement>,
-    /// Controls at the trailing edge, grouped in one capsule.
+    /// Trailing controls in place of the glass pair.
     trailing: Vec<AnyElement>,
 }
 
@@ -469,49 +617,34 @@ impl ChatToolbar {
         Self {
             title: title.into(),
             model: model.into(),
-            scrolled: false,
-            temporary: false,
             inset_for_traffic_lights: false,
             picker_open: false,
             bare: false,
             leading: None,
             leading_reveal: None,
             note: None,
-            pill: None,
             trailing: vec![],
         }
     }
-    /// The centred title capsule ([`TitlePill`]).
-    pub fn pill(mut self, pill: impl IntoElement) -> Self {
-        self.pill = Some(pill.into_any_element());
-        self
-    }
-    /// A control at the trailing edge; they share one capsule.
+    /// A trailing control, in place of the glass pair.
     pub fn trailing(mut self, control: impl IntoElement) -> Self {
         self.trailing.push(control.into_any_element());
         self
     }
-    /// A short status pill at the trailing edge, read out as a status.
+    /// A chat that cannot be answered: the lock and `label` before the
+    /// model.
     pub fn note(mut self, label: impl Into<SharedString>) -> Self {
         self.note = Some(label.into());
         self
     }
-    /// A control before the title, after the traffic lights' inset.
+    /// The sidebar toggle.
     pub fn leading(mut self, control: impl IntoElement) -> Self {
         self.leading = Some(control.into_any_element());
         self
     }
-    /// Leaves out the temporary/share/more buttons.
+    /// Without the trailing controls.
     pub fn bare(mut self) -> Self {
         self.bare = true;
-        self
-    }
-    pub fn scrolled(mut self, scrolled: bool) -> Self {
-        self.scrolled = scrolled;
-        self
-    }
-    pub fn temporary(mut self, temporary: bool) -> Self {
-        self.temporary = temporary;
         self
     }
     pub fn inset_for_traffic_lights(mut self) -> Self {
@@ -519,7 +652,7 @@ impl ChatToolbar {
         self
     }
     /// While the sidebar slides over the traffic lights: `inset` points of
-    /// leading padding and the leading control at `opacity`.
+    /// leading inset and the toggle at `opacity`.
     pub fn leading_reveal(mut self, inset: f32, opacity: f32) -> Self {
         self.leading_reveal = Some((inset, opacity.clamp(0., 1.)));
         self
@@ -531,239 +664,69 @@ impl ChatToolbar {
 }
 
 impl RenderOnce for ChatToolbar {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let t = cx.conduit().clone();
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let st = cx.strings().clone();
-        let r = t.roles;
-        let m = t.metrics;
-        let has_title = !self.title.is_empty();
-        let style = chrome::style(cx);
-        // Off the Mac the toolbar takes presses as the title bar's (Windows'
-        // caption; GNOME's drag and double-click), so each control in it
-        // blocks that. GNOME draws its header bar flat.
-        let blocks = style.is_some();
-        let gnome = style == Some(ChromeStyle::Gnome);
+        let gnome = chrome::style(cx) == Some(ChromeStyle::Gnome);
         let sidebar_hidden = self.inset_for_traffic_lights || self.leading_reveal.is_some();
-        let lead_room = leading_room(cx);
-        let trailing_pad = trailing_room(!sidebar_hidden, cx);
-        if t.prefs.toolbar == ToolbarLayout::Pill {
-            let pill = self.pill.unwrap_or_else(|| {
-                TitlePill::new(self.model.clone(), format!("Model: {}", self.model))
-                    .title(has_title.then(|| self.title.clone()))
-                    .open(self.picker_open)
-                    .into_any_element()
-            });
-            let trailing: Vec<AnyElement> = if self.bare || !self.trailing.is_empty() {
-                self.trailing
-            } else if gnome {
-                // The chat's menu; New Chat is the sidebar's header bar's.
-                vec![
-                    IconButton::new("chat-more", IconName::EllipsisVertical, st.more.clone())
-                        .size(30., 16.)
-                        .round()
-                        .into_any_element(),
-                ]
-            } else {
-                vec![
-                    IconButton::new("new-chat-toolbar", IconName::SquarePen, st.new_chat.clone())
-                        .size(30., 16.)
-                        .round()
-                        .into_any_element(),
-                    IconButton::new("chat-more", IconName::Ellipsis, st.more.clone())
-                        .size(30., 16.)
-                        .round()
-                        .into_any_element(),
-                ]
-            };
-            return chrome::header_drag("chat-toolbar", style, window, cx)
-                .role(Role::Toolbar)
-                .aria_label(st.chat_toolbar.clone())
-                .relative()
-                .h(px(TOOLBAR_HEIGHT))
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .pl(px(match self.leading_reveal {
-                    Some((inset, _)) => inset,
-                    None if self.inset_for_traffic_lights => lead_room + 8.,
-                    None => 10.,
-                }))
-                .pr(px(10. + trailing_pad))
-                .when(self.scrolled, |d| d.border_b_1().border_color(r.divider))
-                .when_some(self.leading, |d, leading| {
-                    let opacity = self.leading_reveal.map_or(1., |(_, o)| o);
-                    d.child(
-                        header_capsule(&t, cx)
-                            .when(blocks, |d| d.occlude())
-                            .p(px(2.))
-                            .opacity(opacity)
-                            .child(leading),
-                    )
-                })
-                // The capsule sits at the toolbar's centre whatever is at
-                // its ends, as the phone's header does. It is drawn between
-                // the two ends, so Tab reaches the toolbar left to right.
-                .child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .left(px(120.))
-                        .right(px(120.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(div().flex_none().when(blocks, |d| d.occlude()).child(pill)),
-                )
-                .child(div().flex_1())
-                // A status, not a control: the glyph and words in the
-                // secondary tone, with no fill or outline to press.
-                .when_some(self.note, |d, note| {
-                    d.child(
-                        div()
-                            .id("chat-note")
-                            .role(Role::Status)
-                            .aria_label(note.clone())
-                            .h(px(24.))
-                            .px(px(4.))
-                            .flex()
-                            .items_center()
-                            .gap(px(5.))
-                            .text_size(px(m.small))
-                            .text_color(r.text_subtle)
-                            .child(icon(IconName::Lock, 12., r.text_subtle))
-                            .child(note),
-                    )
-                })
-                .when(!trailing.is_empty(), |d| {
-                    d.child(
-                        header_capsule(&t, cx)
-                            .when(blocks, |d| d.occlude())
-                            .p(px(2.))
-                            .gap(px(2.))
-                            .children(trailing),
-                    )
-                })
-                .into_any_element();
-        }
-        let leading: AnyElement = match t.prefs.toolbar {
-            ToolbarLayout::Pill => unreachable!("drawn above"),
-            ToolbarLayout::Model => div()
-                .flex()
-                .items_center()
-                .min_w_0()
-                .gap(px(4.))
-                .child(ModelPickerButton::new(self.model.clone()).open(self.picker_open))
-                .when(has_title, |d| {
-                    d.child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(m.control))
-                            .text_color(r.text_subtle)
-                            .child(self.title.clone()),
-                    )
-                })
-                .into_any_element(),
-            ToolbarLayout::Title => div()
-                .min_w_0()
-                .px(px(6.))
-                .truncate()
-                .text_size(px(m.control + 1.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if has_title { r.text } else { r.text_subtle })
-                .child(if has_title {
-                    self.title.clone()
-                } else {
-                    st.new_chat.clone()
-                })
-                .into_any_element(),
+        let shown_title = if self.title.is_empty() {
+            st.new_chat.clone()
+        } else {
+            self.title.clone()
         };
-        chrome::header_drag("chat-toolbar", style, window, cx)
-            .role(Role::Toolbar)
-            .aria_label(st.chat_toolbar.clone())
-            .h(px(TOOLBAR_HEIGHT))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .pl(px(match self.leading_reveal {
-                Some((inset, _)) if style.is_some() => inset,
-                _ if self.inset_for_traffic_lights => lead_room + 8.,
-                _ => 10.,
+        let model_line: SharedString = match &self.note {
+            Some(note) => format!("{note} \u{b7} {}", self.model).into(),
+            None => self.model.clone(),
+        };
+        let mut header = MainHeader::new("chat-toolbar", st.chat_toolbar.clone())
+            .floating(true)
+            .leading(self.leading.unwrap_or_else(|| {
+                GlassButton::new(
+                    "show-sidebar",
+                    IconName::PanelLeft,
+                    if sidebar_hidden {
+                        st.show_sidebar.clone()
+                    } else {
+                        st.hide_sidebar.clone()
+                    },
+                )
+                .into_any_element()
             }))
-            .pr(px(12. + trailing_pad))
-            .when(self.scrolled, |d| d.border_b_1().border_color(r.divider))
-            .map(|d| {
-                if blocks {
-                    d.children(self.leading.map(|l| div().flex_none().occlude().child(l)))
-                        .child(div().min_w_0().occlude().child(leading))
-                } else {
-                    d.children(self.leading).child(leading)
-                }
-            })
-            .child(div().flex_1())
-            .when_some(self.note, |d, note| {
-                d.child(
-                    div()
-                        .id("chat-note")
-                        .role(Role::Status)
-                        .aria_label(note.clone())
-                        .h(px(24.))
-                        .px(px(8.))
-                        .flex()
-                        .items_center()
-                        .gap(px(5.))
-                        .rounded_full()
-                        .bg(r.selected)
-                        .text_size(px(m.small))
-                        .text_color(r.text_subtle)
-                        .child(icon(IconName::Users, 13., r.text_subtle))
-                        .child(note),
-                )
-            })
-            .when(self.bare && self.temporary, |d| {
-                d.child(
-                    div()
-                        .id("temporary-badge")
-                        .role(Role::Status)
-                        .aria_label(st.temporary_chat.clone())
-                        .h(px(24.))
-                        .px(px(8.))
-                        .flex()
-                        .items_center()
-                        .gap(px(5.))
-                        .rounded_full()
-                        .bg(r.selected)
-                        .text_size(px(m.small))
-                        .text_color(r.text_subtle)
-                        .child(icon(IconName::ClockFading, 13., r.text_subtle))
-                        .child(st.temporary_chat.clone()),
-                )
-            })
-            .when(!self.bare, |d| {
-                let button = |b: IconButton| div().when(blocks, |d| d.occlude()).child(b);
-                d.child(button(
-                    IconButton::new(
-                        "temporary-chat",
-                        IconName::ClockFading,
-                        st.temporary_chat.clone(),
-                    )
-                    .active(self.temporary),
-                ))
-                .child(button(IconButton::new(
-                    "share-chat",
-                    IconName::Share,
-                    st.share_chat.clone(),
-                )))
-                .child(button(IconButton::new(
+            .title(
+                TitleBlock::new("model-picker", shown_title, model_line)
+                    .read_only(self.note.is_some())
+                    .open(self.picker_open),
+            );
+        header = match self.leading_reveal {
+            // The sidebar is sliding or hidden: the trailing end keeps the
+            // room the window's controls and ☰ take then.
+            Some((inset, opacity)) => header
+                .sidebar_cover(0.)
+                .inset(inset)
+                .leading_opacity(opacity),
+            None if self.inset_for_traffic_lights => header.sidebar_cover(0.),
+            None => header,
+        };
+        if !self.trailing.is_empty() {
+            for control in self.trailing {
+                header = header.trailing(control);
+            }
+        } else if !self.bare {
+            header = header.trailing(GlassPair::new(
+                "chat-pair",
+                PairItem::new("new-chat-toolbar", IconName::SquarePen, st.new_chat.clone()),
+                PairItem::new(
                     "chat-more",
-                    IconName::Ellipsis,
+                    if gnome {
+                        IconName::EllipsisVertical
+                    } else {
+                        IconName::Ellipsis
+                    },
                     st.more.clone(),
-                )))
-            })
-            .into_any_element()
+                )
+                .opens_menu(),
+            ));
+        }
+        header
     }
 }
 
@@ -829,19 +792,11 @@ impl RenderOnce for ChatColumn {
                             .flex()
                             .flex_col()
                             .gap(px(24.))
-                            .pt(px(28.))
+                            // Clear of the header floating over it.
+                            .pt(px(header::height_for(&t.metrics) - 4.))
                             .pb(px(16.))
                             .children(self.messages),
-                    )
-                    // Earlier messages slide under the toolbar through a
-                    // fade rather than a hard cut.
-                    .child(div().absolute().top_0().left_0().right_0().h(px(28.)).bg(
-                        linear_gradient(
-                            180.,
-                            linear_color_stop(content, 0.),
-                            linear_color_stop(with_alpha(content, 0.), 1.),
-                        ),
-                    )),
+                    ),
             )
             .child(
                 div()
@@ -952,3 +907,6 @@ fn suggestion_pill(
         .child(label)
         .on_click(|_, _, _| {})
 }
+
+#[cfg(test)]
+mod tests;

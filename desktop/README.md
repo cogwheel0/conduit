@@ -38,8 +38,8 @@ and renders inactive traffic lights.
 
 Design variants (`--variant key=value,...`; baseline first):
 `sidebar=material|surface`, `accent=mono|system`, `user=plain|bubble`,
-`density=standard|comfortable` (`compact` still reads as standard),
-`toolbar=pill|model|title`. The redesign's primitives have pages of their
+`density=standard|comfortable` (`compact` still reads as standard). The
+redesign's primitives have pages of their
 own (`prim-glass`, `prim-glass-opaque`, `prim-disc-title`,
 `prim-settings`, `prim-sidebar`), each control in its states.
 

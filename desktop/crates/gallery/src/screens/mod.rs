@@ -174,8 +174,8 @@ impl Screen {
     /// the long chat, where two user messages are on screen.
     pub fn variant_keys(self) -> &'static [&'static str] {
         match self {
-            Screen::MainEmpty => &["sidebar", "accent", "density", "toolbar"],
-            Screen::MainStreaming => &["sidebar", "accent", "user", "density", "toolbar"],
+            Screen::MainEmpty => &["sidebar", "accent", "density"],
+            Screen::MainStreaming => &["sidebar", "accent", "user", "density"],
             Screen::MainLong => &["user"],
             Screen::Sidebar => &["sidebar", "accent", "density"],
             Screen::Primitives(primitives::Page::Settings | primitives::Page::GlassOpaque) => &[],
