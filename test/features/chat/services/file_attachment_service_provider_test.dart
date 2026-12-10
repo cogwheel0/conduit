@@ -128,6 +128,27 @@ void main() {
       check(discarded).deepEquals([note.file.path, huge.file.path]);
     });
 
+    test('a converted pick keeps only the converted file: the staged original '
+        'goes at once, and a pick kept as it is loses nothing', () async {
+      final heic = await picked('shore.heic', 30);
+      final note = await picked('tides.txt', 12);
+      final converted = File('${folder.path}/converted.jpg');
+      await converted.writeAsBytes(List.filled(20, 1));
+      final accepted = await acceptPickedAttachments(
+        [heic, note],
+        convertImages: true,
+        convert: (pick) async =>
+            LocalAttachment(file: converted, displayName: 'shore.jpg'),
+        addFiles: (attachments) =>
+            added.addAll(attachments.map((a) => a.file.path)),
+        upload: (attachment, size) async {},
+        discardStaged: (path) async => discarded.add(path),
+      );
+      check(accepted).isTrue();
+      check(added).deepEquals([converted.path, note.file.path]);
+      check(discarded).deepEquals([heic.file.path]);
+    });
+
     test(
       "the composer's own picks are left where its picker put them",
       () async {

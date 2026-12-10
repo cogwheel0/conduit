@@ -311,6 +311,14 @@ Future<bool> acceptPickedAttachments(
     sizes[attachment] = size;
   }
   addFiles(attachments);
+  // A converted pick is sent as its JPEG: the staged original is no one's.
+  if (discardStaged != null) {
+    for (var i = 0; i < picked.length; i++) {
+      if (attachments[i].file.path != picked[i].file.path) {
+        await discardStaged(picked[i].file.path);
+      }
+    }
+  }
   for (final attachment in attachments) {
     unawaited(
       upload(attachment, sizes[attachment]!).catchError((Object _) {
