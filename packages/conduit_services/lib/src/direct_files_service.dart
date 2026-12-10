@@ -17,6 +17,7 @@ import 'package:conduit_core/providers/app_providers.dart'
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'account_scope.dart';
 import 'settled.dart';
 
 /// Implements `POST /direct-files`: a Direct (or Apple) model's files from
@@ -26,36 +27,48 @@ import 'settled.dart';
 /// The core decides whether the chat's files go to this device
 /// ([attachmentRouteForChat]) and whether one file may go with the message
 /// ([directFileVerdict]); this keeps the bytes in a folder of this process's
-/// own and, at send ([forTurn]), names them as the phone's tray does: a
-/// document's file for its text (`direct-local:`), a PDF for a model that
-/// reads PDFs (`direct-openrouter-pdf:`), an image inline.
+/// own, each bound to the model, chat and account it was accepted for, and
+/// at send ([forTurn]) names them as the phone's tray does: a document's file
+/// for its text (`direct-local:`), a PDF for a model that reads PDFs
+/// (`direct-openrouter-pdf:`), an image inline.
+///
+/// Lifetime: a file is written by [hold] and deleted when its message has it,
+/// when the composer lets it go (`files.releaseHeld`), when a newer try of
+/// it is held, when another account is in charge at the next hold, when its
+/// chat is deleted ([releaseChat]), and with the folder at [dispose]. A
+/// folder left by a run that ended without [dispose] is deleted by the next
+/// run's [sweep], once no live process holds its lock.
 final class DirectFilesService {
-  DirectFilesService(this._container, {required this.resolveModel});
+  DirectFilesService(
+    this._container, {
+    required this.resolveModel,
+    Directory? root,
+  }) : _root = root;
 
   final ProviderContainer _container;
 
+  /// Where this service's folder is made, and swept: the system's temporary
+  /// folder unless given.
+  final Directory? _root;
+
+  /// The folders services in this process hold: a file lock tells processes
+  /// apart, not services in one process, so [sweep] skips these itself.
+  static final Set<String> _live = <String>{};
+
   /// The model a message goes to, by its id, as `turns.send` finds it.
   final Future<Model> Function(String id) resolveModel;
-
-  /// The chat [chatId] names, as the core reads it; null for a new chat or
-  /// one that cannot be read (its files then follow a new chat's rule).
-  Future<Conversation?> chatOf(String? chatId) async {
-    if (chatId == null) return null;
-    try {
-      return await readSettled(
-        _container,
-        loadConversationProvider(chatId).future,
-      );
-    } on Object {
-      return null;
-    }
-  }
 
   static const String _token = 'held-';
 
   /// Ids this service gives out: the core's prefix for a document read from
   /// this device, so a turn sends them as the phone's.
   static const String _prefix = '$kDirectLocalDocumentAttachmentPrefix$_token';
+
+  /// The folders this service makes, in the system's temporary folder.
+  static const String folderPrefix = 'conduit-direct-files-';
+
+  /// The file in each folder its process holds locked while it runs.
+  static const String _ownerName = '.owner';
 
   /// Whether [id] names a file held here (never an Open WebUI file).
   static bool holds(String id) => id.startsWith(_prefix);
@@ -68,13 +81,21 @@ final class DirectFilesService {
       kDirectMaxDecodedImageBytes +
       kDirectMaxLocalDocuments * kDirectMaxLocalDocumentBytes;
 
-  final Map<String, _Held> _held = <String, _Held>{};
+  /// The newest try seen of each composer file, kept after its copy is sent
+  /// or let go, so a late older try is never kept. At most [_maxFences] keys,
+  /// the oldest forgotten first; all go with the process. A key is one file
+  /// of one composer for this app run, so an old one is not asked again.
+  static const int _maxFences = 1024;
 
-  /// Files let go whose deletion has not finished, with their sizes.
+  final Map<String, _Held> _held = <String, _Held>{};
+  final Map<String, int> _fences = <String, int>{};
+
+  /// Files let go whose deletion has not finished, or failed, with their
+  /// sizes: counted until gone, and deleted again at each hold and release.
   final Map<String, int> _undeleted = <String, int>{};
   int _reserved = 0;
   int _reading = 0;
-  Future<Directory>? _folder;
+  Future<_Folder>? _folder;
   final Set<Future<void>> _writing = <Future<void>>{};
   bool _disposed = false;
 
@@ -99,23 +120,50 @@ final class DirectFilesService {
 
   static const RpcError _newer = RpcError(
     code: ConduitErrorCodes.conflict,
+    args: <String, String>{'reason': 'superseded'},
     debugMessage: 'a newer copy of this file is held',
+  );
+
+  static const RpcError _unread = RpcError(
+    code: ConduitErrorCodes.conflict,
+    args: <String, String>{'reason': 'notKnown'},
+    debugMessage: 'the chat could not be read',
   );
 
   /// The limits for a message to [model] ([directLimitsFor]).
   DirectAttachmentLimits? limitsFor(Model model) =>
       directLimitsFor(_container, model);
 
-  /// Holds [bytes] for the next message to [model] in [chat] (null: a new
-  /// chat), beside [others] already attached to it. Refused unless the core
-  /// sends the chat's files to this device, and past the core's limits.
+  /// The chat [chatId] names, as the core reads it. [unread]: a chat was
+  /// named but could not be read, so where its files go is not known.
+  Future<({Conversation? chat, bool unread})> chatOf(String? chatId) async {
+    if (chatId == null) return (chat: null, unread: false);
+    try {
+      final chat = await readSettled(
+        _container,
+        loadConversationProvider(chatId).future,
+      );
+      return (chat: chat, unread: false);
+    } on Object {
+      return (chat: null, unread: true);
+    }
+  }
+
+  /// Holds [bytes] for the next message to [model] in [chatId] (null: a new
+  /// chat; [chat] as the core read it), beside [others] already attached to
+  /// it. Refused unless the core sends the chat's files to this device, and
+  /// past the core's limits. The file is bound to that model, chat and the
+  /// account in charge: [forTurn] hands it to no other.
   ///
   /// [key] names the composer's file and [sequence] this try of it: one copy
-  /// is held per key, the newest; an older try finishing late is not kept.
+  /// is held per key, the newest; an older try is refused, whether it
+  /// arrives after the newer one was held, sent or let go, or while it is
+  /// still being written.
   Future<UploadedFile> hold({
     required String name,
     required Uint8List bytes,
     required Model model,
+    required String? chatId,
     required Conversation? chat,
     List<DirectTrayFile> others = const <DirectTrayFile>[],
     String? contentType,
@@ -123,6 +171,13 @@ final class DirectFilesService {
     int sequence = 0,
   }) async {
     if (_disposed) throw _stopping;
+    await _retryUndeleted();
+    if (chatId != null && chat == null) throw _unread;
+    if (key != null) {
+      if ((_fences[key] ?? -1) > sequence) throw _newer;
+      _fence(key, sequence);
+    }
+    final account = AccountScope.capture(_container);
     final route = attachmentRouteForChat(_container, chat: chat, model: model);
     final limits = limitsFor(model);
     if (route.destination != AttachmentDestination.device || limits == null) {
@@ -169,19 +224,17 @@ final class DirectFilesService {
         debugMessage: 'an attachment cannot be empty',
       );
     }
-    if (key != null &&
-        _held.values.any(
-          (held) => held.key == key && held.sequence > sequence,
-        )) {
-      throw _newer;
-    }
-    // The copies this one replaces go first: their room is free only once
-    // their files are.
+    bool superseded() => key != null && (_fences[key] ?? -1) > sequence;
+    // Files another account held, and this file's older copies, go first:
+    // their room is free only once their files are.
     await Future.wait([
       for (final entry in _held.entries.toList())
-        if (key != null && entry.value.key == key) _letGo(entry.key),
+        if (!entry.value.account.isSameAccount ||
+            (key != null && entry.value.key == key))
+          _letGo(entry.key),
     ]);
     if (_disposed) throw _stopping;
+    if (superseded()) throw _newer;
     if (_heldBytes + bytes.length > maxHeldBytes) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -197,26 +250,31 @@ final class DirectFilesService {
       final stem = _randomHex();
       final folder = await (_folder ??= _makeFolder());
       if (_disposed) throw _stopping;
-      file = File('${folder.path}${Platform.pathSeparator}$stem');
+      file = File('${folder.directory.path}${Platform.pathSeparator}$stem');
       await file.writeAsBytes(bytes, flush: true);
       if (_disposed) throw _stopping;
-      if (key != null &&
-          _held.values.any(
-            (held) => held.key == key && held.sequence > sequence,
-          )) {
-        throw _newer;
-      }
+      // Published at once with no wait from this check: only the newest try
+      // of a file is ever held, however the tries overlapped.
+      if (superseded()) throw _newer;
       final id = '$_prefix$stem';
+      final older = [
+        for (final entry in _held.entries)
+          if (key != null && entry.value.key == key) entry.key,
+      ];
       _held[id] = _Held(
         file: file,
         name: name,
         size: bytes.length,
         imageType: image,
         pdf: verdict.kind == DirectFileKind.openRouterPdf,
+        modelId: model.id,
+        chatId: chatId,
+        account: account,
         key: key,
         sequence: sequence,
       );
       file = null;
+      await Future.wait([for (final old in older) _letGo(old)]);
       return UploadedFile(
         id: id,
         name: name,
@@ -224,12 +282,20 @@ final class DirectFilesService {
         contentType: image ?? contentType,
       );
     } finally {
+      // Not held: a partly written or superseded file goes, counted until it
+      // has.
       if (file != null) _undeleted[file.path] = bytes.length;
       _reserved -= bytes.length;
       if (file != null) await _delete(file);
       _writing.remove(written.future);
       written.complete();
     }
+  }
+
+  void _fence(String key, int sequence) {
+    _fences.remove(key);
+    _fences[key] = sequence;
+    if (_fences.length > _maxFences) _fences.remove(_fences.keys.first);
   }
 
   static RpcError _refused(DirectAttachmentRefusal refusal, int? limit) =>
@@ -242,21 +308,75 @@ final class DirectFilesService {
         debugMessage: refusal.message(limit: limit),
       );
 
-  Future<Directory> _makeFolder() async {
+  Future<_Folder> _makeFolder() async {
     try {
-      return await Directory.systemTemp.createTemp('conduit-direct-files-');
+      final root = _root ?? Directory.systemTemp;
+      // Made once a run, by a host that holds files.
+      await sweep(root);
+      final directory = await root.createTemp(folderPrefix);
+      _live.add(directory.path);
+      final owner = await File(
+        '${directory.path}${Platform.pathSeparator}$_ownerName',
+      ).open(mode: FileMode.write);
+      // Held while this process runs; the system lets it go when the process
+      // ends, however it ends ([sweep]).
+      await owner.lock(FileLock.exclusive);
+      return _Folder(directory, owner);
     } on Object {
       _folder = null;
       rethrow;
     }
   }
 
-  /// What a turn to a Direct model sends for [fileIds], as the core takes the
-  /// phone's tray: the attachment ids and the files they are read from. Every
-  /// held id must still be held.
-  Future<DirectTurnFiles> forTurn(List<String> fileIds) async {
-    final ids = <String>[];
-    final states = <FileUploadState>[];
+  /// Deletes the folders runs that ended without [dispose] left in [root]
+  /// (the system's temporary folder): each one whose owner lock no live
+  /// process holds. Another daemon's folder, still locked, is left alone.
+  static Future<int> sweep([Directory? root]) async {
+    final parent = root ?? Directory.systemTemp;
+    var removed = 0;
+    List<FileSystemEntity> entries;
+    try {
+      entries = await parent.list().toList();
+    } on Object {
+      return 0;
+    }
+    for (final entry in entries) {
+      if (entry is! Directory) continue;
+      final base = entry.uri.pathSegments.where((s) => s.isNotEmpty).last;
+      if (!base.startsWith(folderPrefix) || _live.contains(entry.path)) {
+        continue;
+      }
+      final owner = File('${entry.path}${Platform.pathSeparator}$_ownerName');
+      RandomAccessFile? handle;
+      try {
+        handle = await owner.open(mode: FileMode.append);
+        await handle.lock(FileLock.exclusive);
+      } on Object {
+        // Held by a live run, or not one of ours as it stands: left alone.
+        await handle?.close();
+        continue;
+      }
+      await handle.close();
+      try {
+        await entry.delete(recursive: true);
+        removed++;
+      } on Object {
+        // Gone already, or still in use: the next sweep tries again.
+      }
+    }
+    return removed;
+  }
+
+  /// What a turn to [modelId] in [chatId] (null: a new chat) sends for
+  /// [fileIds], as the core takes the phone's tray: the attachment ids and
+  /// the files they are read from. Every held id must still be held, for
+  /// that model, chat and the account in charge; a file held for another
+  /// stays held, for the message it was attached to, and nothing is sent.
+  Future<DirectTurnFiles> forTurn(
+    List<String> fileIds, {
+    required String modelId,
+    required String? chatId,
+  }) async {
     for (final id in fileIds) {
       final held = _held[id];
       if (held == null) {
@@ -266,6 +386,23 @@ final class DirectFilesService {
             debugMessage: 'a file held on this computer is no longer here',
           );
         }
+        continue;
+      }
+      if (held.modelId != modelId ||
+          held.chatId != chatId ||
+          !held.account.isSameAccount) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          args: <String, String>{'reason': 'heldForAnother'},
+          debugMessage: 'a file held for another message',
+        );
+      }
+    }
+    final ids = <String>[];
+    final states = <FileUploadState>[];
+    for (final id in fileIds) {
+      final held = _held[id];
+      if (held == null) {
         ids.add(id);
         continue;
       }
@@ -299,9 +436,22 @@ final class DirectFilesService {
   }
 
   /// Lets go of [fileIds]: sent, removed, or no longer wanted. They stop
-  /// being held at once; the future ends when their files are gone.
-  Future<void> release(Iterable<String> fileIds) =>
-      Future.wait(<Future<void>>[for (final id in fileIds) _letGo(id)]);
+  /// being held at once, whether or not their files could be deleted yet;
+  /// the future ends when that was tried.
+  Future<void> release(Iterable<String> fileIds) async {
+    await Future.wait(<Future<void>>[for (final id in fileIds) _letGo(id)]);
+    await _retryUndeleted();
+  }
+
+  Future<void> _retryUndeleted() => Future.wait([
+    for (final path in _undeleted.keys.toList()) _delete(File(path)),
+  ]);
+
+  /// Lets go of every file held for [chatId]: the chat is gone.
+  Future<void> releaseChat(String chatId) => release([
+    for (final entry in _held.entries)
+      if (entry.value.chatId == chatId) entry.key,
+  ]);
 
   Future<void> _letGo(String id) async {
     final held = _held.remove(id);
@@ -317,14 +467,17 @@ final class DirectFilesService {
     await Future.wait(_writing.toList());
     _held.clear();
     _undeleted.clear();
+    _fences.clear();
     final folder = _folder;
     _folder = null;
     if (folder != null) {
       try {
-        await (await folder).delete(recursive: true);
+        final made = await folder;
+        _live.remove(made.directory.path);
+        await made.owner.close();
+        await made.directory.delete(recursive: true);
       } on Object {
-        // Never made, gone already, or the system's temporary folder is
-        // cleared later.
+        // Never made, gone already, or left for the next run's sweep.
       }
     }
   }
@@ -408,6 +561,15 @@ final class DirectTurnFiles {
   final List<FileUploadState> states;
 }
 
+final class _Folder {
+  const _Folder(this.directory, this.owner);
+
+  final Directory directory;
+
+  /// Locked while this process holds the folder.
+  final RandomAccessFile owner;
+}
+
 final class _Held {
   const _Held({
     required this.file,
@@ -415,6 +577,9 @@ final class _Held {
     required this.size,
     required this.imageType,
     required this.pdf,
+    required this.modelId,
+    required this.chatId,
+    required this.account,
     this.key,
     this.sequence = 0,
   });
@@ -426,6 +591,12 @@ final class _Held {
 
   /// A PDF the model reads itself (`direct-openrouter-pdf:`).
   final bool pdf;
+
+  /// What it was accepted for: the model (a Direct model's id names its
+  /// connection), the chat (null: a new one) and the account in charge.
+  final String modelId;
+  final String? chatId;
+  final AccountScope account;
   final String? key;
   final int sequence;
 }

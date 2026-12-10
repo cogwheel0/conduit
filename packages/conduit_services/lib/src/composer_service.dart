@@ -162,25 +162,36 @@ final class ComposerService {
     final chatId = query.chatId;
     // The chat is read for the account that asked, or not at all.
     if (chatId != null) account.require('the chat is read');
-    final conversation = chatId == null ? null : await _conversation(chatId);
+    final chatRead = chatId == null ? null : await _conversation(chatId);
+    final conversation = chatRead?.chat;
     final agentChat = conversationUsesTerminalAgent(model, conversation);
     final folderTerminal = await _folderTerminal(
       chatId == null ? query.folderId : conversation?.folderId,
       account,
     );
     // Where this message's files go is the core's to say; the composer draws
-    // it and holds no rule of its own. Unread, it is not known: the composer
-    // then keeps a file and sends it nowhere.
+    // it and holds no rule of its own. Not known -- the chat named but not
+    // read, the model asked for not found (the options then show another's),
+    // or the rule not read -- the composer keeps a file and sends it nowhere.
+    final unknown =
+        chatRead?.unread == true ||
+        (query.modelId != null && model?.id != query.modelId);
     AttachmentRoute? route;
-    try {
-      route = attachmentRouteForChat(
-        _container,
-        chat: conversation,
-        model: model,
-        hermesTakesFiles: hermesFiles,
-      );
-    } on Object catch (error) {
-      DebugLogger.error('route-failed', scope: 'daemon/composer', error: error);
+    if (!unknown) {
+      try {
+        route = attachmentRouteForChat(
+          _container,
+          chat: conversation,
+          model: model,
+          hermesTakesFiles: hermesFiles,
+        );
+      } on Object catch (error) {
+        DebugLogger.error(
+          'route-failed',
+          scope: 'daemon/composer',
+          error: error,
+        );
+      }
     }
     final directLimits =
         route?.destination == AttachmentDestination.device && model != null
@@ -293,14 +304,18 @@ final class ComposerService {
     }
   }
 
-  Future<Conversation?> _conversation(String chatId) async {
+  /// The chat [chatId] names; [unread] when it could not be read.
+  Future<({Conversation? chat, bool unread})> _conversation(
+    String chatId,
+  ) async {
     try {
-      return await readSettled(
+      final chat = await readSettled(
         _container,
         loadConversationProvider(chatId).future,
       );
+      return (chat: chat, unread: false);
     } on Object {
-      return null;
+      return (chat: null, unread: true);
     }
   }
 

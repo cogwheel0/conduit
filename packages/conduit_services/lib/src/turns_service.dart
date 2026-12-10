@@ -1388,7 +1388,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
             debugMessage: 'a file held on this computer is no longer here',
           );
         }
-        directFiles = await store.forTurn(request.fileIds);
+        directFiles = await store.forTurn(
+          request.fileIds,
+          modelId: model.id,
+          chatId: request.chatId,
+        );
         account.require('the held files were read');
       }
       // Puts back what this send stored for a new chat, when it is refused

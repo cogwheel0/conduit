@@ -134,6 +134,7 @@ import 'package:riverpod/riverpod.dart';
 import 'account_scope.dart';
 import 'block_parser_worker.dart';
 import 'chat_settings_service.dart';
+import 'direct_files_service.dart';
 import 'event_bus.dart';
 import 'message_blocks.dart';
 import 'queued_completions_service.dart';
@@ -329,6 +330,9 @@ final class ChatsService {
 
   /// The turns service, once the daemon has made it.
   ChatTurns? turns;
+
+  /// Files held on this computer for a chat, let go when it is deleted.
+  DirectFilesService? directFiles;
 
   /// Each assistant message's display blocks, kept between `chats.get`s.
   final MessageBlocks blocks;
@@ -1501,14 +1505,17 @@ final class ChatsService {
 
   /// Deletes through the core, with [id] scoped to LibreChat when this
   /// account would take it for one (a copy not listed yet).
-  Future<void> _deleteConversation(String id) {
-    if (_isDirectLocal(id)) return mutations.deleteConversation(_container, id);
-    if (_isLibreChat(id)) {
-      return mutations.deleteConversation(_container, _libreChatScoped(id));
+  Future<void> _deleteConversation(String id) async {
+    if (_isDirectLocal(id)) {
+      await mutations.deleteConversation(_container, id);
+    } else if (_isLibreChat(id)) {
+      await mutations.deleteConversation(_container, _libreChatScoped(id));
+    } else {
+      // Refused while signed out, as the other Open WebUI writes here are.
+      final _ = _api;
+      await mutations.deleteConversation(_container, id);
     }
-    // Refused while signed out, as the other Open WebUI writes here are.
-    final _ = _api;
-    return mutations.deleteConversation(_container, id);
+    await directFiles?.releaseChat(id);
   }
 
   /// Many conversations at once, one server call each -- Open

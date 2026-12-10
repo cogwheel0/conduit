@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:io';
 
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:stream_channel/stream_channel.dart';
@@ -13,6 +14,7 @@ import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_hermes_gateway.dart';
+import 'support/scripted_openai.dart';
 
 /// The byte routes and tunnels with no HTTP server: what each answers, as
 /// the daemon's shelf adapter passes it on. The token and origin gate is
@@ -228,6 +230,67 @@ void main() {
     expectProblem(answer, 400, ConduitErrorCodes.invalidParams);
     // Read through the first chunk past the limit, and no further.
     expect(pulled, HermesFilesService.largestFile ~/ chunk.length + 1);
+  });
+
+  test('a file whose body runs past its stated length is read no further '
+      'than that length, and nothing is kept', () async {
+    build();
+    final gateway = await FakeHermesGateway.start();
+    addTearDown(gateway.close);
+    await services.hermes.saveSettings(
+      HermesSettingsEdit(
+        baseUrl: gateway.baseUrl,
+        mode: 'desktop',
+        desktopAuthKind: 'legacyToken',
+        legacyToken: 'token',
+      ),
+    );
+    final provider = await ScriptedOpenAi.start();
+    addTearDown(provider.close);
+    final direct = DirectService(runtime.container);
+    await direct.setPreferred(preferred: true);
+    await direct.setHistory(localOnly: true);
+    final saved = await direct.save(
+      DirectConnectionEdit(
+        name: 'Scripted',
+        kind: DirectKind.openai,
+        baseUrl: provider.baseUrl,
+        manualModelIds: const <String>['scripted-model'],
+      ),
+    );
+    final model = DirectModelId.encode(
+      saved.connections.single.id,
+      'scripted-model',
+    );
+    for (final (route, headers) in <(String, Map<String, String>)>[
+      (ConduitHttpRoutes.hermesFiles, const {}),
+      (ConduitHttpRoutes.directFiles, {'x-conduit-model': model}),
+    ]) {
+      var pulled = 0;
+      final chunk = Uint8List(64 * 1024);
+      Stream<List<int>> body() async* {
+        for (var i = 0; i < 64; i++) {
+          pulled++;
+          yield chunk;
+        }
+      }
+
+      final answer = await routes.handle(
+        ByteRequest(
+          method: 'POST',
+          url: Uri.parse(route.substring(1)),
+          headers: <String, String>{
+            'x-conduit-filename': 'tides.txt',
+            'content-length': '1024',
+            'transfer-encoding': 'chunked',
+            ...headers,
+          },
+          read: body,
+        ),
+      )!;
+      expectProblem(answer, 400, ConduitErrorCodes.invalidParams);
+      expect(pulled, 1, reason: route);
+    }
   });
 
   test('each route takes only its own method', () async {

@@ -207,6 +207,7 @@ final class ProtocolServices {
     ports.window.uiRequests.hermesChatOf = turns.hermesChatOf;
     // The list's unread dots and a chat's abilities read the turns.
     chats.turns = turns;
+    chats.directFiles = directFiles;
     // Changing the address in use asks first while one of them answers.
     servers.replies = turns;
     // A Hermes chat's agent cards: its work, its context, its questions.
