@@ -7,6 +7,10 @@ import 'package:conduit_core/features/direct_connections/controllers/direct_conn
 
 import 'direct_custom_headers_controller.dart';
 
+// These provider names also identify the default names of saved profiles.
+const kMiniMaxPresetName = 'MiniMax';
+const kMiniMaxChinaPresetName = 'MiniMax (China)';
+
 /// Owns editable direct-connection fields, draft validation, and presentation
 /// preferences. Persistence and operation state belong to the workflow.
 final class DirectConnectionEditorForm extends ChangeNotifier {
@@ -208,13 +212,13 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
           (name.text == defaultName ||
               name.text == ollamaDefaultName ||
               name.text == openRouterDefaultName ||
-              name.text == 'MiniMax' ||
-              name.text == 'MiniMax (China)')) {
+              name.text == kMiniMaxPresetName ||
+              name.text == kMiniMaxChinaPresetName)) {
         name.text = switch (value) {
           kOllamaAdapterKey => ollamaDefaultName,
           kOpenRouterProviderPreset => openRouterDefaultName,
-          kMiniMaxProviderPreset => 'MiniMax',
-          kMiniMaxCnProviderPreset => 'MiniMax (China)',
+          kMiniMaxProviderPreset => kMiniMaxPresetName,
+          kMiniMaxCnProviderPreset => kMiniMaxChinaPresetName,
           _ => defaultName,
         };
       }

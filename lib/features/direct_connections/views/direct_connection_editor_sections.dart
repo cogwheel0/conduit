@@ -32,10 +32,13 @@ List<AdaptiveDropdownOption<String>> _providerOptions(
     value: kOpenRouterProviderPreset,
     label: l10n.openRouterProviderName,
   ),
-  const AdaptiveDropdownOption(value: kMiniMaxProviderPreset, label: 'MiniMax'),
+  const AdaptiveDropdownOption(
+    value: kMiniMaxProviderPreset,
+    label: kMiniMaxPresetName,
+  ),
   const AdaptiveDropdownOption(
     value: kMiniMaxCnProviderPreset,
-    label: 'MiniMax (China)',
+    label: kMiniMaxChinaPresetName,
   ),
   AdaptiveDropdownOption(value: kOllamaAdapterKey, label: l10n.ollama),
 ];
@@ -193,7 +196,7 @@ final class DirectConnectionProviderSection extends StatelessWidget {
           ),
           UtilitySelectionRow(
             leading: const _ProviderIcon(icon: Icons.api_rounded),
-            title: 'MiniMax',
+            title: kMiniMaxPresetName,
             subtitle: null,
             selected: form.providerPreset == kMiniMaxProviderPreset,
             showDivider: true,
@@ -201,7 +204,7 @@ final class DirectConnectionProviderSection extends StatelessWidget {
           ),
           UtilitySelectionRow(
             leading: const _ProviderIcon(icon: Icons.api_rounded),
-            title: 'MiniMax (China)',
+            title: kMiniMaxChinaPresetName,
             subtitle: null,
             selected: form.providerPreset == kMiniMaxCnProviderPreset,
             showDivider: true,

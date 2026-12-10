@@ -25,80 +25,87 @@ void main() {
       },
     );
 
-    test(
-      '$baseUrl offers M4 and sends the requested native model ID',
-      () async {
-        final transport = _Transport([_completion]);
-        final adapter = _adapter(transport);
-        final models = await adapter.listModels(_profile(baseUrl));
-        expect(models.map((model) => model.id), contains('MiniMax-M4'));
-        final events = await _run(
-          transport,
-          _profile(baseUrl),
-          model: 'MiniMax-M4',
-        );
-        expect(events.whereType<DirectStreamError>(), isEmpty);
-        expect(_body(transport.requests.single)['model'], 'MiniMax-M4');
-      },
-    );
-
-    test('$baseUrl sends images and assistant reasoning unchanged', () async {
+    test('$baseUrl sends M4 to its regional chat endpoint', () async {
       final transport = _Transport([_completion]);
       final events = await _run(
         transport,
         _profile(baseUrl),
-        parameters: const {'reasoning_effort': 'max'},
+        model: 'MiniMax-M4',
       );
       expect(events.whereType<DirectStreamError>(), isEmpty);
       final request = transport.requests.single;
       expect(request.uri.toString(), '$baseUrl/chat/completions');
-      final body = _body(request);
-      expect(body['model'], 'MiniMax-M3.1-Flash');
-      expect(body['reasoning_effort'], 'max');
-      expect(body.containsKey('service_tier'), isFalse);
-      final messages = body['messages'] as List;
-      expect(messages[0]['reasoning_content'], 'Keep this reasoning');
-      expect(messages[1]['content'][1]['image_url']['url'], _image);
+      expect(_body(request)['model'], 'MiniMax-M4');
     });
+  }
 
-    for (final effort in ['low', 'medium', 'high', 'xhigh', 'max']) {
-      test('$baseUrl permits Flash effort $effort', () async {
-        final transport = _Transport([_completion]);
-        final events = await _run(
-          transport,
-          _profile(baseUrl),
-          parameters: {
-            'reasoning_effort': effort,
-            'thinking': {'type': 'adaptive'},
-          },
-        );
-        expect(events.whereType<DirectStreamError>(), isEmpty);
-        expect(_body(transport.requests.single)['reasoning_effort'], effort);
-      });
-    }
+  test('native Flash sends images and assistant reasoning unchanged', () async {
+    final transport = _Transport([_completion]);
+    final events = await _run(
+      transport,
+      _profile(kMiniMaxApiBaseUrl),
+      parameters: const {'reasoning_effort': 'max'},
+    );
+    expect(events.whereType<DirectStreamError>(), isEmpty);
+    final body = _body(transport.requests.single);
+    expect(body['model'], 'MiniMax-M3.1-Flash');
+    expect(body['reasoning_effort'], 'max');
+    expect(body.containsKey('service_tier'), isFalse);
+    final messages = body['messages'] as List;
+    expect(messages[0]['reasoning_content'], 'Keep this reasoning');
+    expect(messages[1]['content'][1]['image_url']['url'], _image);
+  });
 
-    for (final parameters in [
+  for (final effort in ['low', 'medium', 'high', 'xhigh', 'max']) {
+    test('native Flash permits effort $effort', () async {
+      final transport = _Transport([_completion]);
+      final events = await _run(
+        transport,
+        _profile(kMiniMaxApiBaseUrl),
+        parameters: {
+          'reasoning_effort': effort,
+          'thinking': {'type': 'adaptive'},
+        },
+      );
+      expect(events.whereType<DirectStreamError>(), isEmpty);
+      expect(_body(transport.requests.single)['reasoning_effort'], effort);
+    });
+  }
+
+  for (final (url, model, parameters) in [
+    for (final control in <Map<String, dynamic>>[
       {'reasoning_effort': 'none'},
       {
         'thinking': {'type': 'disabled'},
       },
       {'reasoning_split': false},
       {'service_tier': 'priority'},
-    ]) {
-      test(
-        '$baseUrl rejects unsupported Flash controls $parameters before HTTP',
-        () async {
-          final transport = _Transport([]);
-          final events = await _run(
-            transport,
-            _profile(baseUrl),
-            parameters: parameters,
-          );
-          expect(events.whereType<DirectStreamError>().isNotEmpty, isTrue);
-          expect(transport.requests, isEmpty);
-        },
-      );
-    }
+    ])
+      (kMiniMaxApiBaseUrl, 'MiniMax-M3.1-Flash', control),
+    for (final model in [
+      'minimax/minimax-m3.1-flash:free',
+      'minimax/minimax-m4',
+    ])
+      (
+        kOpenRouterApiBaseUrl,
+        model,
+        <String, dynamic>{'reasoning_effort': 'none'},
+      ),
+  ]) {
+    test(
+      '$model rejects unsupported controls $parameters before HTTP',
+      () async {
+        final transport = _Transport([]);
+        final events = await _run(
+          transport,
+          _profile(url),
+          model: model,
+          parameters: parameters,
+        );
+        expect(events.whereType<DirectStreamError>().isNotEmpty, isTrue);
+        expect(transport.requests, isEmpty);
+      },
+    );
   }
 
   test(
@@ -141,7 +148,12 @@ void main() {
       expect(body.containsKey('previous_response_id'), isFalse);
       expect(body.containsKey('conversation'), isFalse);
       final input = body['input'] as List;
-      expect(input.any((dynamic item) => item['type'] == 'reasoning'), isTrue);
+      expect(
+        input.singleWhere((item) => item['type'] == 'reasoning')['summary'],
+        [
+          {'type': 'summary_text', 'text': 'Keep this reasoning'},
+        ],
+      );
       expect(jsonEncode(input), contains(_image));
     },
   );
@@ -241,8 +253,12 @@ void main() {
         if (responses) {
           final input = second['input'] as List;
           expect(
-            input.any((dynamic item) => item['type'] == 'reasoning'),
-            isTrue,
+            input.singleWhere(
+              (item) => item['type'] == 'reasoning' && item['id'] == 'reason-1',
+            )['summary'],
+            [
+              {'type': 'summary_text', 'text': 'Need lookup'},
+            ],
           );
           expect(
             input.any(
@@ -431,29 +447,16 @@ void main() {
     },
   );
 
-  for (final model in [
-    'minimax/minimax-m3.1-flash:free',
-    'minimax/minimax-m4',
-  ]) {
-    test('$model rejects disabled reasoning before HTTP', () async {
-      final transport = _Transport([]);
-      final events = await _run(
-        transport,
-        _profile(kOpenRouterApiBaseUrl),
-        model: model,
-        parameters: const {'reasoning_effort': 'none'},
-      );
-      expect(events.whereType<DirectStreamError>().isNotEmpty, isTrue);
-      expect(transport.requests, isEmpty);
-    });
-  }
-
   test(
     'unrelated providers and lookalike URLs retain their controls',
     () async {
       for (final url in [
         'https://example.com/v1',
         'https://api.minimax.io.example.com/v1',
+        'http://api.minimax.io/v1',
+        'https://api.minimax.io/v2',
+        'https://api.minimax.io',
+        'https://api.minimax.io/v1/extra',
       ]) {
         final transport = _Transport([_completion]);
         final events = await _run(
