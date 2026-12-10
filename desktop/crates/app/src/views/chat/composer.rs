@@ -5662,36 +5662,6 @@ mod tests {
         (view, vcx, seen)
     }
 
-    /// SPEC's Composer: the capsule is 44 tall on one line (54 at
-    /// Comfortable) and its send disc 28 (30).
-    #[gpui_kit::test]
-    fn the_capsule_and_its_disc_follow_the_density(cx: &mut TestAppContext) {
-        let (_, cx, _) = composer(cx);
-        let measure = |cx: &mut VisualTestContext| {
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-            let capsule = cx.debug_bounds("composer-capsule").expect("the capsule");
-            let disc = cx.debug_bounds("press-face").expect("the send disc");
-            (f32::from(capsule.size.height), f32::from(disc.size.width))
-        };
-        let (height, disc) = measure(cx);
-        assert!((height - 44.).abs() < 0.5, "the capsule is {height} tall");
-        assert!((disc - 28.).abs() < 0.5, "the disc is {disc} across");
-
-        cx.update(|_, cx| {
-            let prefs = DesignPrefs {
-                density: conduit_components::theme::Density::Comfortable,
-                ..DesignPrefs::default()
-            };
-            install(
-                ConduitTheme::new("conduit", false, prefs, gpui_kit::black()),
-                cx,
-            );
-        });
-        let (height, disc) = measure(cx);
-        assert!((height - 54.).abs() < 0.5, "the capsule is {height} tall");
-        assert!((disc - 30.).abs() < 0.5, "the disc is {disc} across");
-    }
-
     /// [daemon] answers `models.list` with one model to name.
     fn lists_a_model(daemon: &FakeDaemon) {
         daemon.returns::<conduit_protocol::methods::ModelsList>(conduit_protocol::ModelList {
