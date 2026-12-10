@@ -19,7 +19,7 @@ row.
 | --- | --- | --- |
 | Archived chats | Chosen in Labs | To be the default. |
 | Chat list, with the Hermes history | Chosen in Labs | To be the default. |
-| Chat page | Chosen in Labs, never in a release build | Release builds. Attachments and dictation in the composer. Queueing, sending next and steering while an answer runs. Embeds, Compare Models, changed files, compaction and queued answers, which open Flutter's page. Everything in its More menu, which opens Flutter's page. |
+| Chat page | Chosen in Labs together with the chat list, never in a release build | Release builds. Attachments and dictation in the composer. Queueing, sending next and steering while an answer runs. Embeds, Compare Models, changed files, compaction and queued answers, which open Flutter's page. Everything in its More menu, which opens Flutter's page. |
 | Settings | A native sheet that Flutter app code describes | Its description from the core, over the protocol. |
 | Folder page | No | All of it. |
 | Sign-in, adding a server, the backend chooser, connection issues | No | All of it. |
