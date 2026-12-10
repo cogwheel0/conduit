@@ -64,6 +64,8 @@ import 'platform/wakelock_plus_port.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
 
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show systemLanguageTagsProvider;
 import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
@@ -527,6 +529,16 @@ void main() {
           // next request before the preference write lands.
           appLanguageTagProvider.overrideWith(
             (ref) => ref.watch(appLocaleProvider)?.toLanguageTag(),
+          ),
+          // Every language the device prefers, in order: with none chosen
+          // in the app, the core words its text in the first one the app
+          // has, as the app's own strings are resolved below.
+          systemLanguageTagsProvider.overrideWith(
+            (ref) => [
+              for (final locale
+                  in WidgetsBinding.instance.platformDispatcher.locales)
+                locale.toLanguageTag(),
+            ],
           ),
           // What a push shows when it carries no title of its own, in the
           // app's language; the core cannot localize.

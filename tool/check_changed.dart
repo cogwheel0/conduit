@@ -10,7 +10,7 @@
 // every member that depends on one; the test files beside the changed files,
 // or the whole suite of a member whose tests sit beside no source file; the
 // protocol's generated Rust and Swift, the palettes' generated Swift and the
-// iOS strings generated from the ARBs; and the format and build checks of the
+// iOS and core strings generated from the ARBs; and the format and build checks of the
 // relay and of the desktop app's Cargo workspace.
 //
 // CI still runs the full test suites and the jobs listed at the end of the
@@ -277,6 +277,17 @@ Plan planChecks(
     );
   }
 
+  if (any(_touchesCoreStrings)) {
+    steps.add(
+      const Step('Core strings', [
+        'dart',
+        'run',
+        'tool/generate_core_strings.dart',
+        '--check',
+      ]),
+    );
+  }
+
   final changedMembers = {
     // The workspace resolves into one lockfile, so a new version there can
     // reach any member.
@@ -490,7 +501,8 @@ Plan planChecks(
     if (any(
       (path) =>
           path.startsWith('ios/ConduitStrings/') ||
-          path == 'tool/generate_ios_strings.dart',
+          path == 'tool/generate_ios_strings.dart' ||
+          path == 'tool/src/arb_messages.dart',
     ))
       'iOS strings Swift (swift test)',
     // Mirrors the changes job's `screens_swift` output: the screens' models
@@ -520,7 +532,16 @@ Plan planChecks(
 bool _touchesIosStrings(String path) =>
     RegExp(r'^lib/l10n/app_[^/]+\.arb$').hasMatch(path) ||
     path.startsWith('ios/ConduitStrings/') ||
-    path == 'tool/generate_ios_strings.dart';
+    path == 'tool/generate_ios_strings.dart' ||
+    path == 'tool/src/arb_messages.dart';
+
+/// The inputs and outputs of tool/generate_core_strings.dart: the app's ARB
+/// files, the core's key list and table, and the generator.
+bool _touchesCoreStrings(String path) =>
+    RegExp(r'^lib/l10n/app_[^/]+\.arb$').hasMatch(path) ||
+    path.startsWith('packages/conduit_core/lib/l10n/') ||
+    path == 'tool/generate_core_strings.dart' ||
+    path == 'tool/src/arb_messages.dart';
 
 String _order(String member) => member == appMember ? '~' : member;
 

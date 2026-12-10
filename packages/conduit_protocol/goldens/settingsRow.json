@@ -1,0 +1,14 @@
+{
+  "id": "send-on-enter",
+  "kind": "toggle",
+  "title": "Send with Enter",
+  "symbol": "paperplane",
+  "value": {
+    "flag": false
+  },
+  "options": [],
+  "destructive": false,
+  "accent": false,
+  "checked": false,
+  "disabled": false
+}

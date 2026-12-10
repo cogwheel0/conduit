@@ -8,3 +8,4 @@ is listed.
 
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
+| Settings › Chats, with Message Actions and Quick Actions, described by the core | The one that added this row | To draw the three pages from the core's description (`settingsPageProvider`, read in process) on the iPhone's sheet, the iPad and Android, and to drop Flutter's own description of them. |

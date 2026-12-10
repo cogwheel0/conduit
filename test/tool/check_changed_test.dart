@@ -167,6 +167,7 @@ void main() {
       'ARB descriptions',
       'ARB locales',
       'iOS strings',
+      'Core strings',
       'Analyze app',
     ]);
     // The desktop app builds its strings from the same files.
@@ -174,9 +175,14 @@ void main() {
       plan.leftToCi,
     ).contains('Desktop workflow (cargo tests, builds and the generated code)');
 
-    // The desktop's own strings are not the iPhone's.
+    // The desktop's own strings are not the iPhone's, nor the core's.
     check(_names(_plan(['lib/l10n/desktop/desktop_de.arb'])))
-        .not((it) => it.contains('iOS strings'));
+      ..not((it) => it.contains('iOS strings'))
+      ..not((it) => it.contains('Core strings'));
+    // The core's list of keys is checked against its table.
+    check(
+      _names(_plan(['packages/conduit_core/lib/l10n/core_strings_keys.txt'])),
+    ).contains('Core strings');
   });
 
   test('changes outside Dart run only their own checks', () {

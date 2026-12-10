@@ -1,0 +1,6 @@
+{
+  "id": "overlay",
+  "label": "Show Overlay",
+  "enabled": true,
+  "destructive": false
+}

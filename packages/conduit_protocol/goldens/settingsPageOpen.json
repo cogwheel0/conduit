@@ -1,0 +1,9 @@
+{
+  "pageId": "chats",
+  "platform": "ios",
+  "kinds": [
+    "navigation",
+    "toggle",
+    "info"
+  ]
+}

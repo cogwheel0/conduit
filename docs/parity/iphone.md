@@ -37,3 +37,4 @@ yet.
 
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
+| Settings › Chats, with Message Actions and Quick Actions, described by the core | The one that added this row | The native sheet to draw the three pages from the core's description instead of the one Flutter app code builds. |

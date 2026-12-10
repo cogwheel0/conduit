@@ -1,0 +1,62 @@
+# Settings pages described by the core
+
+On phones, Settings is described once, by the core, and drawn by a generic
+renderer on each platform: which pages there are, their rows, what each row
+shows and what it does. The Mac app does not use this; its Settings is built
+by hand.
+
+The pages the core describes so far are in
+[`settings_pages.dart`](../../packages/conduit_core/lib/features/settings_pages/settings_pages.dart).
+Profile editing, sign-in and account flows, and Calendar are screens, not
+descriptions, and stay out of it.
+
+## The core words these pages
+
+Everywhere else the core sends a key or a code and each UI words it, because
+the core has no locale (`RpcError`, `CoreErrorCode`). Settings pages are the
+one exception: a page arrives with its text already in the app's language.
+A renderer that draws rows by kind would otherwise need every Settings
+string, on every platform, to draw a page it knows nothing about.
+
+- The text comes from
+  [`core_strings.dart`](../../packages/conduit_core/lib/l10n/core_strings.dart),
+  which `tool/generate_core_strings.dart` writes from the ARB files for the
+  keys in `core_strings_keys.txt` beside it. Plurals go through the same
+  `Intl.pluralLogic` call Flutter's generated localizations make, so a string
+  reads the same from either.
+- The core's language is the one chosen in the app, else the device's,
+  resolved by the rule the app uses for its own strings
+  (`coreStringsLocaleFor`). A host must supply both: `appLanguageTagProvider`
+  and `systemLanguageTagsProvider`.
+- Text a server wrote (a model's or a tool's name) is sent as it is.
+- Do not widen the exception. Errors, questions and everything outside
+  `settingsPages.*` still travel as keys and codes.
+
+`conduitd` lists the namespace in `Capabilities.notOffered`: it knows the
+language chosen in Settings but not which one the window resolved from the
+system's list, and its language provider does not follow a change.
+
+## Core first, then a thin service
+
+App Store builds carry no protocol client, so the Flutter app reads these
+pages from the core directly, in process. Everything about a page therefore
+lives in `conduit_core`: the model, the rules, the text, what a row does, and
+the substitution below. `SettingsPagesService` only keeps which session has
+which page open, turns the core's page into the protocol's, and sends
+`settingsPages.changed`. A rule added to the service is a rule the Flutter
+app does not get.
+
+## Traps
+
+- **A page is sent whole, and again on every change**, including one the
+  client caused. A renderer must take a page equal to what it already shows
+  without redrawing: a row the person is dragging, or a switch mid-flip,
+  would otherwise jump.
+- **A client names the row kinds it draws** when it opens a page. The core
+  replaces any other kind with the nearest simpler one that holds the same
+  value, or with the row's title and a line saying this version cannot show
+  it (`settingsRowFor`). A new kind therefore needs no client check.
+- **Row ids are the core's.** A client sends one back and reads nothing from
+  it. Where a row leads is its `opens`, not its id.
+- **A row is one platform's** by a rule in the core that reads the client's
+  platform, never by a check in a renderer.
