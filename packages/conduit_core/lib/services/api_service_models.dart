@@ -255,6 +255,26 @@ mixin _ModelsApi on _ApiServiceBase {
     return null;
   }
 
+  /// [modelId]'s record, or null when the server has none, as for a base
+  /// model. Throws when it could not be read, which [getModelDetails]
+  /// answers as none.
+  Future<Map<String, dynamic>?> getModelRecord(String modelId) async {
+    try {
+      final response = await _dio.get(
+        '/api/v1/models/model',
+        queryParameters: {'id': modelId},
+      );
+      return switch (response.data) {
+        null => null,
+        final Map<String, dynamic> record => record,
+        _ => throw const FormatException('not a model record'),
+      };
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
   Future<Map<String, dynamic>?> updateModel(Map<String, dynamic> model) async {
     final payload = <String, dynamic>{
       'id': model['id'],
