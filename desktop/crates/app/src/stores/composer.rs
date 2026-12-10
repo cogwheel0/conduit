@@ -436,6 +436,11 @@ pub struct Attachment {
     /// ([`Refusal::OpenWebUiOnly`]): attached again as it was once the next
     /// message goes to Open WebUI again.
     kept_file_id: Option<String>,
+    /// The files its last hold on this computer was judged beside, with
+    /// their sizes then ([`ComposerStore::direct_target`]): a refusal for the
+    /// message's limits that comes back after one of them was refused,
+    /// removed or resized (its picture converted) is judged again.
+    judged_with: Vec<(u64, u64)>,
     /// A file held on this computer: the model and chat it was held for
     /// ([`DirectTarget`]), the only message the daemon sends it with.
     held_for: Option<HeldFor>,
@@ -496,6 +501,7 @@ impl Attachment {
             hold_try: 0,
             refused: None,
             kept_file_id: None,
+            judged_with: Vec::new(),
             held_for: None,
             added_for: None,
             over_limit: false,
@@ -2245,15 +2251,7 @@ impl ComposerStore {
     fn direct_target(&self, id: u64) -> DirectTarget {
         let (model, chat, _) = self.held_for_now().unwrap_or_default();
         let tray = self
-            .attachments
-            .iter()
-            // Every file added before this one and not refused, held or still
-            // on its way (read or converted, not placed yet, included):
-            // files added together are counted in order, whichever is read
-            // first, and the last over the limits is the one refused.
-            .filter(|a| {
-                a.local_id < id && matches!(a.to, None | Some(UploadTo::Device)) && !a.failed()
-            })
+            .tray_before(id)
             .map(|a| {
                 let image = a
                     .content_type
@@ -2345,6 +2343,27 @@ impl ComposerStore {
             return None;
         }
         self.answered_options()?.attachment_route.as_ref()
+    }
+
+    /// Every file added before `id` and not refused, held or still on its
+    /// way (read or converted, not placed yet, included): files added
+    /// together are counted in order, whichever is read first, and the last
+    /// over the limits is the one refused.
+    fn tray_before(&self, id: u64) -> impl Iterator<Item = &Attachment> {
+        self.attachments.iter().filter(move |a| {
+            a.local_id < id && matches!(a.to, None | Some(UploadTo::Device)) && !a.failed()
+        })
+    }
+
+    /// Whether a file in the tray `judged` was judged beside has been
+    /// refused, removed or resized since.
+    fn tray_changed(&self, judged: &[(u64, u64)]) -> bool {
+        judged.iter().any(|(id, size)| {
+            !self
+                .attachments
+                .iter()
+                .any(|a| a.local_id == *id && a.size == *size && !a.failed())
+        })
     }
 
     /// What one message to the next message's model may carry, when the
@@ -3217,6 +3236,7 @@ impl ComposerStore {
             hold_try: 0,
             refused: None,
             kept_file_id: None,
+            judged_with: Vec::new(),
             held_for: None,
             added_for,
             over_limit: false,
@@ -3340,6 +3360,8 @@ impl ComposerStore {
             return; // removed while reading
         };
         let total = bytes.len() as u64;
+        // A picture converted is sent, and counted, at its new size.
+        let resized = a.size != total;
         a.size = total;
         a.refused = None;
         a.state = UploadState::Uploading { sent: 0, total };
@@ -3352,10 +3374,16 @@ impl ComposerStore {
         a.to = Some(to);
         let attempt = a.attempt;
         let direct = (to == UploadTo::Device).then(|| self.direct_target(id));
+        let judged: Vec<(u64, u64)> = if direct.is_some() {
+            self.tray_before(id).map(|a| (a.local_id, a.size)).collect()
+        } else {
+            Vec::new()
+        };
         let session = self.session;
         let Some(a) = self.get(id) else {
             return;
         };
+        a.judged_with = judged;
         a.held_for = direct
             .as_ref()
             .map(|d| (d.model.clone(), d.chat.clone(), session));
@@ -3418,6 +3446,11 @@ impl ComposerStore {
             });
         })
         .detach();
+        // Counted at another size beside the files after it: those refused
+        // for the message's limits are judged again.
+        if resized {
+            self.make_room(cx);
+        }
         cx.notify();
     }
 
@@ -3564,6 +3597,23 @@ impl ComposerStore {
             // The core's limits refused it: the sentence says why and what
             // to do; kept for Try Again once the message changes.
             (_, bytes) if e.reason.is_some() => {
+                let over_limit = matches!(
+                    e.reason.as_deref(),
+                    Some("tooManyDocuments" | "pdfsTooLarge" | "tooManyImages" | "imagesTooLarge")
+                );
+                // Judged beside a file refused, removed or resized since: the
+                // tray it was refused for is gone, so it is judged again.
+                if over_limit
+                    && let Some(bytes) = bytes.clone()
+                    && let Some(judged) = self.get(id).map(|a| a.judged_with.clone())
+                    && self.tray_changed(&judged)
+                {
+                    if let Some(a) = self.get(id) {
+                        a.attempt = 1;
+                    }
+                    self.upload(id, bytes, cx);
+                    return;
+                }
                 let Some(a) = self.get(id) else {
                     return;
                 };
@@ -3572,10 +3622,7 @@ impl ComposerStore {
                 // Not a failure: the model does not take it (the chip says
                 // so, the notice says what to do).
                 a.refused = Some(Refusal::NotYetForModel);
-                a.over_limit = matches!(
-                    e.reason.as_deref(),
-                    Some("tooManyDocuments" | "pdfsTooLarge" | "tooManyImages" | "imagesTooLarge")
-                );
+                a.over_limit = over_limit;
                 let frees = !a.over_limit;
                 a.state = UploadState::Failed {
                     error: e.message,
@@ -10433,34 +10480,188 @@ mod tests {
 
     type NamedGates = Arc<Mutex<Vec<(String, futures::channel::oneshot::Sender<()>)>>>;
 
-    /// Holds each file as the daemon does: a picture is counted beside the
-    /// pictures of the tray it comes with, against [`PICTURES_BUDGET`], and
-    /// refused over it. Each answers once the test opens its gate.
+    /// Holds each file as the daemon does, judged when it is asked: a
+    /// `.zip` is not read; a picture is counted beside the tray's pictures
+    /// against [`PICTURES_BUDGET`], a document beside its documents against
+    /// four. Each answers once the test opens its gate.
     fn budget_uploader(gates: NamedGates) -> Uploader {
         Arc::new(move |req: UploadRequest| {
-            let others: u64 = req
+            let tray = req
                 .direct
                 .as_ref()
-                .map_or(0, |t| t.tray.iter().filter(|f| f.2).map(|f| f.1).sum());
-            let over = others + req.bytes.len() as u64 > PICTURES_BUDGET;
+                .map(|t| t.tray.clone())
+                .unwrap_or_default();
+            let image = req
+                .content_type
+                .as_deref()
+                .is_some_and(|t| t.starts_with("image/"));
+            let refusal = if req.name.ends_with(".zip") {
+                Some(("unsupportedDocument", None))
+            } else if image {
+                let others: u64 = tray.iter().filter(|f| f.2).map(|f| f.1).sum();
+                (others + req.bytes.len() as u64 > PICTURES_BUDGET)
+                    .then_some(("imagesTooLarge", Some(PICTURES_BUDGET)))
+            } else {
+                (tray.iter().filter(|f| !f.2).count() >= 4).then_some(("tooManyDocuments", Some(4)))
+            };
             let id = format!("direct-local:held-{}", req.name);
             let (tx, rx) = futures::channel::oneshot::channel();
             gates.lock().unwrap().push((req.name.clone(), tx));
             Box::pin(async move {
                 let _ = rx.await;
-                if over {
-                    Err(UploadError {
-                        message: "pictures too large together".into(),
+                match refusal {
+                    Some((reason, limit)) => Err(UploadError {
+                        message: reason.into(),
                         retry: Retry::Manual,
                         wait: Duration::ZERO,
-                        reason: Some("imagesTooLarge".into()),
-                        limit: Some(PICTURES_BUDGET),
-                    })
-                } else {
-                    uploaded(&id)
+                        reason: Some(reason.into()),
+                        limit,
+                    }),
+                    None => uploaded(&id),
                 }
             })
         })
+    }
+
+    /// Lets `name`'s upload answer, the oldest one waiting.
+    fn open_gate(gates: &NamedGates, name: &str, cx: &mut TestAppContext) {
+        let gate = {
+            let mut gates = gates.lock().unwrap();
+            let at = gates.iter().position(|(n, _)| n == name).expect(name);
+            gates.remove(at).1
+        };
+        let _ = gate.send(());
+        cx.run_until_parked();
+    }
+
+    /// Lets every upload answer, those it starts too.
+    fn open_all_gates(gates: &NamedGates, cx: &mut TestAppContext) {
+        loop {
+            let waiting: Vec<_> = std::mem::take(&mut *gates.lock().unwrap());
+            if waiting.is_empty() {
+                return;
+            }
+            for (_, gate) in waiting {
+                let _ = gate.send(());
+            }
+            cx.run_until_parked();
+        }
+    }
+
+    /// A store whose uploads go through [`budget_uploader`], on a Direct
+    /// chat.
+    fn budget_store(cx: &mut TestAppContext) -> (FakeDaemon, Entity<ComposerStore>, NamedGates) {
+        const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
+        let daemon = FakeDaemon::new();
+        core_verdicts(&daemon, true);
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        models_by_chat(&daemon, LISTS);
+        let gates: NamedGates = Arc::default();
+        let rpc = daemon.rpc();
+        let uploader = budget_uploader(gates.clone());
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)).with_converter(None));
+        open_chat(&store, "c-direct", cx);
+        (daemon, store, gates)
+    }
+
+    /// A picture still being converted, first seen at `size`.
+    fn converting(store: &Entity<ComposerStore>, size: u64, cx: &mut TestAppContext) -> u64 {
+        store.update(cx, |s, _| {
+            s.next_id += 1;
+            let mut heron = Attachment::held_for_test(s.next_id, "Heron.heic", "");
+            heron.to = None;
+            heron.state = UploadState::Converting;
+            heron.size = size;
+            heron.content_type = Some("image/jpeg".into());
+            s.attachments.push(heron);
+            s.next_id
+        })
+    }
+
+    fn done(store: &Entity<ComposerStore>, name: &str, cx: &mut TestAppContext) -> bool {
+        store.read_with(cx, |s, _| {
+            s.attachments
+                .iter()
+                .any(|a| a.name == name && matches!(a.state, UploadState::Done { .. }))
+        })
+    }
+
+    /// Review (4877301619, 4877531582): a picture refused beside one still
+    /// converting, counted at its first size, is judged again once the
+    /// converted picture's own size is known, whichever lands first: the
+    /// refusal or the converted picture.
+    #[gpui_kit::test]
+    fn a_picture_refused_beside_one_converting_is_judged_again_at_its_converted_size(
+        cx: &mut TestAppContext,
+    ) {
+        const MIB: u64 = 1024 * 1024;
+        for refusal_first in [true, false] {
+            let (_daemon, store, gates) = budget_store(cx);
+            let heic = converting(&store, 19 * MIB, cx);
+            let egret = a_picture("Egret.png", 2 * 1024 * 1024);
+            store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&egret), cx));
+            cx.run_until_parked();
+            if refusal_first {
+                open_gate(&gates, "Egret.png", cx);
+                store.read_with(cx, |s, _| assert!(s.attachments[1].failed()));
+            }
+            // The conversion lands: a 1 MB JPEG.
+            store.update(cx, |s, cx| {
+                s.upload(heic, Arc::new(vec![0; MIB as usize]), cx)
+            });
+            cx.run_until_parked();
+            open_all_gates(&gates, cx);
+            assert!(
+                done(&store, "Heron.heic", cx),
+                "refusal first: {refusal_first}"
+            );
+            assert!(
+                done(&store, "Egret.png", cx),
+                "still refused (refusal first: {refusal_first})"
+            );
+        }
+    }
+
+    /// Review (4877531565): a document refused for the message's count
+    /// beside a file refused since (a `.zip` counted while still on its
+    /// way) is judged again without it, whichever refusal lands first.
+    #[gpui_kit::test]
+    fn a_file_refused_beside_one_refused_since_is_judged_again(cx: &mut TestAppContext) {
+        for zip_first in [true, false] {
+            let (_daemon, store, gates) = budget_store(cx);
+            let notes: Vec<PathBuf> = ["a.txt", "b.txt", "c.txt"]
+                .iter()
+                .map(|n| a_file(n))
+                .collect();
+            store.update(cx, |s, cx| s.add_paths(&notes, cx));
+            cx.run_until_parked();
+            open_all_gates(&gates, cx);
+            let seeds = a_file("seeds.zip");
+            let fourth = a_file("d.txt");
+            store.update(cx, |s, cx| s.add_paths(&[seeds, fourth], cx));
+            cx.run_until_parked();
+            let order = if zip_first {
+                ["seeds.zip", "d.txt"]
+            } else {
+                ["d.txt", "seeds.zip"]
+            };
+            for name in order {
+                open_gate(&gates, name, cx);
+            }
+            open_all_gates(&gates, cx);
+            assert!(
+                done(&store, "d.txt", cx),
+                "still refused (zip first: {zip_first})"
+            );
+            store.read_with(cx, |s, _| {
+                let zip = s
+                    .attachments
+                    .iter()
+                    .find(|a| a.name == "seeds.zip")
+                    .unwrap();
+                assert!(zip.failed());
+            });
+        }
     }
 
     /// Review (4875467567), Greptile's case: two pictures for a Direct
