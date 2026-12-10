@@ -1242,8 +1242,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _sendMessage(
         text,
         sentFiles: files,
-        onSendPrepared: (handle) =>
-            _composerSendPrepared(text, handle, onPrepared),
+        onSendPrepared: (handle) => _composerSendPrepared(handle, onPrepared),
         onDraftCommitted: (handle) {
           if (!committed.isCompleted) committed.complete(handle);
         },
@@ -1261,12 +1260,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// A send typed into the composer showed its message: the text flies there.
   void _composerSendPrepared(
-    String text,
     ChatSendPlaceholderHandle handle,
     void Function(ChatSendPlaceholderHandle) onPrepared,
   ) {
     if (handle.userMessageId case final id?) {
-      _sendFlightKey.currentState?.launch(id, text: text);
+      _sendFlightKey.currentState?.launch(id);
     }
     onPrepared(handle);
   }
@@ -1286,8 +1284,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       text,
       sentFiles: files,
       compareModels: models,
-      onSendPrepared: (handle) =>
-          _composerSendPrepared(text, handle, onPrepared),
+      onSendPrepared: (handle) => _composerSendPrepared(handle, onPrepared),
       onComparisonCommitted: (handle) => committed = handle,
     );
     return result.dispatched ? committed : null;

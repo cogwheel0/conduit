@@ -1276,6 +1276,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// (@GPT-4 → <@M:gpt-4|GPT-4>), or, for a LibreChat model, which takes
   /// none, the text as shown -- a mention made before switching to it would
   /// reach LibreChat as markup.
+  final ChatSendFlightDraft _flightDraft = ChatSendFlightDraft();
+
   String _outgoingText() {
     final model = ref.read(selectedModelProvider);
     return (model != null && isLibreChatModel(model)
@@ -1928,6 +1930,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
     // Edits made after this point belong to a newer draft.
     final draftGeneration = _editGeneration;
+    _flightDraft.text = _controller.text;
     // The draft is the user's until the turn is durably admitted: a refusal
     // leaves its text, mentions and attachments exactly where they are.
     final originDraft = ref.read(composerDraftContextProvider);
@@ -5352,7 +5355,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         ),
       ),
     );
-    return ChatSendFlightSource(controller: _controller, child: field);
+    return ChatSendFlightSource(
+      controller: _controller,
+      sent: _flightDraft,
+      child: field,
+    );
   }
 
   Widget _buildOverflowButton({

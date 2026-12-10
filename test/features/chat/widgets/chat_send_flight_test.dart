@@ -10,6 +10,8 @@ final Finder _copy = find.byWidgetPredicate(
 
 Finder _bubble(String id) => find.byKey(ValueKey<String>('bubble-$id'));
 
+final _sent = ChatSendFlightDraft();
+
 class _Harness extends StatefulWidget {
   const _Harness({
     required this.controller,
@@ -67,6 +69,7 @@ class _HarnessState extends State<_Harness> {
                     ),
                     ChatSendFlightSource(
                       controller: widget.controller,
+                      sent: _sent,
                       child: EditableText(
                         controller: widget.controller,
                         focusNode: _focus,
@@ -103,7 +106,8 @@ void main() {
     bool disableAnimations = false,
     String? sent,
   }) async {
-    _scopeKey.currentState!.launch(id, text: sent ?? controller.text);
+    _sent.text = sent ?? controller.text;
+    _scopeKey.currentState!.launch(id);
     await tester.pumpWidget(
       _Harness(
         controller: controller,
@@ -214,7 +218,8 @@ void main() {
 
   testWidgets('a send whose bubble never shows is dropped', (tester) async {
     await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
-    _scopeKey.currentState!.launch('elsewhere', text: controller.text);
+    _sent.text = controller.text;
+    _scopeKey.currentState!.launch('elsewhere');
     for (var frame = 0; frame <= 30; frame++) {
       await tester.pump();
     }

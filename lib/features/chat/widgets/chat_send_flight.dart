@@ -73,11 +73,11 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
   @visibleForTesting
   bool get isActive => _flight != null;
 
-  /// Starts the composer's text, while it still is the sent [text], toward
-  /// the bubble of [messageId], when it
+  /// Starts the composer's text, while it still is the draft that was sent,
+  /// toward the bubble of [messageId], when it
   /// shows within half a second. Never waits: it returns at once, and a
   /// flight it cannot make is skipped.
-  void launch(String messageId, {required String text}) {
+  void launch(String messageId) {
     if (!mounted) return;
     if (_flight?.messageId == messageId) return;
     _end();
@@ -87,7 +87,7 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     final box = _laidOut(source?._box);
     if (source == null || box == null) return;
     // The field may already hold a newer draft than the one that was sent.
-    if (source.widget.controller.text.trim() != text.trim()) return;
+    if (source.widget.controller.text != source.widget.sent.text) return;
     final from = _TextSnapshot.capture(box);
     if (from == null) return;
     final scopeBox = _laidOut(context.findRenderObject() as RenderBox?);
@@ -314,13 +314,23 @@ class _Flight {
   }
 }
 
+/// What the composer's field showed when its draft was sent. The text sent
+/// to a backend can differ from it, as a mention does.
+class ChatSendFlightDraft {
+  String? text;
+}
+
 /// The composer's text field, whose text a flight takes off from.
 class ChatSendFlightSource extends StatefulWidget {
   const ChatSendFlightSource({
     super.key,
     required this.controller,
+    required this.sent,
     required this.child,
   });
+
+  /// The draft the composer last sent, as the field showed it.
+  final ChatSendFlightDraft sent;
 
   /// The field's controller: the field stays hidden only while it still
   /// holds the text that flies.
