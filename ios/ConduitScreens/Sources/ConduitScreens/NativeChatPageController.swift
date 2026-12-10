@@ -1046,12 +1046,16 @@
         number = sends
         handOff?(.sendStarted(sends))
       }
+      // The files the send takes, drawn with its question from the tap.
+      let files = facts.tray.filter { !$0.context && $0.status == .completed }.map {
+        ChatFileDto(name: $0.name, image: $0.image)
+      }
       let settle = { [weak self] (accepted: Bool) in
         if let number { self?.handOff?(.sendSettled(number, accepted: accepted)) }
       }
       Task { [weak self] in
         do {
-          try await model.send(words, typed: typed)
+          try await model.send(words, typed: typed, files: files)
           settle(true)
         } catch let held as RefusalHeldAside {
           settle(false)

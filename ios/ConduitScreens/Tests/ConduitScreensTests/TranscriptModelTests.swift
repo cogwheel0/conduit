@@ -1020,6 +1020,29 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertNil(model.rows[0].notSent)
   }
 
+  func testAQuestionWithFilesShowsThemFromTheTapAndKeepsThemWhenRefused() async {
+    let model = await started("chat-tide", [])
+    let files = [ChatFileDto(name: "shore.png", image: true), ChatFileDto(name: "tides.pdf")]
+    host.fail(Methods.TurnsSend.self, .conflict)
+    do {
+      try await model.send("", files: files)
+      XCTFail("refused")
+    } catch {}
+    XCTAssertEqual(model.rows.map(\.id), ["sent/1"])
+    XCTAssertEqual(model.rows[0].files, files, "the files it took")
+    XCTAssertEqual(model.rows[0].parts, [], "no empty bubble for a message of files alone")
+    XCTAssertEqual(
+      TranscriptItems.items(model.rows).map(\.id), ["sent/1/files", "sent/1/notSent"],
+      "its files, and why it did not go")
+
+    host.answer(
+      Methods.TurnsSend.self,
+      SendTurnAccepted(chatId: "chat-tide", userMessageId: "q1", assistantMessageId: "a1"))
+    _ = try? await model.send("Low tide?", files: [files[0]])
+    XCTAssertEqual(model.rows[0].files, [files[0]])
+    XCTAssertEqual(model.rows[0].parts, [.plain("Low tide?")])
+  }
+
   func testASendTheStandardPageTakesOrAnotherChatTookLeavesNoRow() async {
     let model = await started("chat-tide", [])
     for reason in ["composerHolds", "closed"] {

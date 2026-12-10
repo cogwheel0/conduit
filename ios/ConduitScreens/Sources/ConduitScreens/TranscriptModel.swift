@@ -217,6 +217,8 @@ public final class TranscriptModel {
   private struct Sent {
     var id: String
     var text: String
+    /// The files it took from the app's tray, drawn with it.
+    var files: [ChatFileDto] = []
     var userMessageId: String?
     /// The chat the send made or went to, once it was accepted, and every
     /// id that chat has gone by since.
@@ -327,11 +329,13 @@ public final class TranscriptModel {
   /// held aside to give back (`onTextBack`); such a refusal throws
   /// `RefusalHeldAside`.
   @discardableResult
-  public func send(_ text: String, typed: String? = nil) async throws -> SendTurnAccepted {
+  public func send(
+    _ text: String, typed: String? = nil, files: [ChatFileDto] = []
+  ) async throws -> SendTurnAccepted {
     sends += 1
     let id = "sent/\(sends)"
     let before = Set(stored.filter { $0.role == "user" }.map(\.id))
-    sent = Sent(id: id, text: text, before: before)
+    sent = Sent(id: id, text: text, files: files, before: before)
     rebuild()
     do {
       let accepted = try await client.call(
@@ -1158,10 +1162,14 @@ public final class TranscriptModel {
           ?? self.stored.last { $0.role == "user" && !question.before.contains($0.id) }?.id
         sent = nil
       } else {
+        // A message of files alone has no bubble, only its files.
+        let words = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
         var row = TranscriptRow(
-          id: question.id, kind: .question, parts: [.plain(question.text)], header: nil,
+          id: question.id, kind: .question,
+          parts: words.isEmpty && !question.files.isEmpty ? [] : [.plain(question.text)], header: nil,
           ownsBar: false, live: false)
         row.text = question.text
+        row.files = question.files
         row.notSent = question.refused
         // Not stored: nothing to edit or delete by.
         row.menu = [.copy]
