@@ -130,7 +130,7 @@ fn palette_sections(search: bool) -> Vec<PaletteSection> {
 impl MainScreen {
     pub fn new(screen: Screen, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let composer = cx.new(|cx| {
-            let mut c = Composer::new("Message Conduit", fake::MODEL, window, cx);
+            let mut c = Composer::new("Ask Conduit", fake::MODEL, window, cx);
             c.toggles = vec![ComposerToggle {
                 label: "Web search".into(),
                 icon: IconName::Globe,
