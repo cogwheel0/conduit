@@ -1254,6 +1254,63 @@ fn hermes_pages(
                 passed &= crate::smoke::shoot(handle, name(page_name, dark, comfortable), cx).await;
             }
         }
+        // The overlays over a new chat (beside an account only): a toast,
+        // the ⌘K palette, then the model picker.
+        if !alone {
+            let _ = handle.update(cx, |_, window, _| {
+                window.resize(size(px(cw::MAIN_WINDOW_SIZE.0), px(cw::MAIN_WINDOW_SIZE.1)))
+            });
+            stores.navigation.update(cx, |n, cx| n.new_chat(false, cx));
+            for (dark, comfortable) in looks {
+                set(dark, comfortable, cx);
+                // A fresh toast for each shot: one lasts a few seconds, and
+                // a shot takes about two.
+                stores.toasts.update(cx, |t, cx| {
+                    let ids: Vec<u64> = t.toasts.iter().map(|t| t.id).collect();
+                    for id in ids {
+                        t.dismiss(id, cx);
+                    }
+                    t.show(conduit_protocol::NoticeLevel::Success, "Saved to Notes", cx)
+                });
+                settle(cx, 700).await;
+                let shown = stores.toasts.read_with(cx, |t, _| !t.toasts.is_empty());
+                if !shown {
+                    println!("FIXTURE toast gone before its shot");
+                }
+                passed &= shown;
+                passed &= crate::smoke::shoot(handle, name("toast", dark, comfortable), cx).await;
+                // Still up once the shot is taken.
+                let kept = stores.toasts.read_with(cx, |t, _| !t.toasts.is_empty());
+                if !kept {
+                    println!("FIXTURE toast gone during its shot");
+                }
+                passed &= kept;
+            }
+            stores.palette.update(cx, |p, cx| p.show(cx));
+            for (dark, comfortable) in looks {
+                set(dark, comfortable, cx);
+                settle(cx, 700).await;
+                passed &= crate::smoke::shoot(handle, name("palette", dark, comfortable), cx).await;
+            }
+            stores.palette.update(cx, |p, cx| p.hide(cx));
+            // The picker lists the canned models.
+            view.update(cx, |mw, cx| {
+                let composer = mw.chat_pane.read(cx).composer.read(cx).composer.clone();
+                composer.update(cx, |c, cx| c.refresh_models(cx));
+            });
+            settle(cx, 400).await;
+            let _ = handle.update(cx, |_, window, cx| {
+                view.update(cx, |mw, cx| {
+                    mw.chat_pane
+                        .update(cx, |p, cx| p.open_model_picker(window, cx))
+                })
+            });
+            for (dark, comfortable) in looks {
+                set(dark, comfortable, cx);
+                settle(cx, 700).await;
+                passed &= crate::smoke::shoot(handle, name("picker", dark, comfortable), cx).await;
+            }
+        }
         println!("FIXTURE {}", if passed { "passed" } else { "FAILED" });
         cx.update(|cx| cx.quit());
     })
