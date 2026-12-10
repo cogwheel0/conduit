@@ -1214,8 +1214,10 @@ pub fn nav_row(
     leading: IconName,
     title: SharedString,
     subtitle: Option<SharedString>,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> Stateful<Div> {
+    let _ = window;
     nav_row_badged(id, leading, title, None, subtitle, cx)
 }
 

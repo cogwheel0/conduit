@@ -506,6 +506,11 @@ impl HermesAdminStore {
     // ── Connections ──────────────────────────────────────────────────
 
     /// Reads the switch and the saved connections.
+    /// The last read of the saved connections failed (none taken since).
+    pub fn connections_failed(&self) -> bool {
+        self.connections_failed
+    }
+
     pub fn refresh_connections(&mut self, cx: &mut Context<Self>) {
         let Some(rpc) = self.rpc() else { return };
         let call = rpc.call::<methods::HermesConnectionsList>(&NoParams);
