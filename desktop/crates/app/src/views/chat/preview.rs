@@ -534,6 +534,11 @@ pub fn open_preview_themed(
     };
     #[cfg(target_os = "macos")]
     {
+        // A page in the app's colours keeps to them when the appearance
+        // changes, as the side pane's does; one in colours of its own (a
+        // light page moved from the pane) stays as it is.
+        let follows =
+            theme == PreviewTheme::from_theme(conduit_components::ActiveConduitTheme::conduit(cx));
         macos::open(
             macos::Opened {
                 title,
@@ -543,6 +548,7 @@ pub fn open_preview_themed(
                 html,
             },
             &theme,
+            follows,
             cx,
         )
     }
@@ -754,6 +760,9 @@ mod macos {
         /// Open in Browser couldn't write its page: said where a failed
         /// Save… is.
         browser_failed: bool,
+        /// The colours its page was last loaded in, while it follows the
+        /// app's; `None` for a page in colours of its own.
+        theme: Option<super::PreviewTheme>,
         _reset: Option<Task<()>>,
     }
 
@@ -814,6 +823,15 @@ mod macos {
 
     impl Render for PreviewWindow {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            if let Some(loaded) = &self.theme {
+                let now = super::PreviewTheme::from_theme(cx.conduit());
+                if &now != loaded {
+                    let html = super::preview_document(self.opened.kind, &self.opened.code, &now);
+                    let _ = self.webview.read(cx).raw().load_html(&html);
+                    self.opened.html = html;
+                    self.theme = Some(now);
+                }
+            }
             let t = cx.conduit().clone();
             let r = t.roles;
             let m = t.metrics;
@@ -938,6 +956,7 @@ mod macos {
     pub fn open(
         opened: Opened,
         theme: &super::PreviewTheme,
+        follows: bool,
         cx: &mut App,
     ) -> Option<gpui_kit::AnyWindowHandle> {
         let title = opened.title.clone();
@@ -952,6 +971,7 @@ mod macos {
         let mut options = conduit_components::window::window_options(&title, bounds, false, true);
         options.window_bounds = Some(WindowBounds::Windowed(bounds));
         options.window_min_size = Some(size(px(360.), px(280.)));
+        let kept = follows.then(|| theme.clone());
         let opened = open_window_clear_root(options, cx, |window, cx| {
             let builder = wry::WebViewBuilder::new()
                 .with_incognito(true)
@@ -975,6 +995,7 @@ mod macos {
                 copied: false,
                 save_failed: false,
                 browser_failed: false,
+                theme: kept,
                 _reset: None,
             })
         });
