@@ -99,8 +99,10 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             force: true,
         })
         .await
-        .is_ok_and(|r| r.outcome == LibreChatSignInOutcome::SignedIn);
-    pass &= ok("signed in to the fake LibreChat", signed);
+        .ok()
+        .filter(|r| r.outcome == LibreChatSignInOutcome::SignedIn);
+    pass &= ok("signed in to the fake LibreChat", signed.is_some());
+    let lc_account = signed.and_then(|r| r.account_id);
     in_pane(cx, |p, _, cx| {
         p.composer_store.update(cx, |c, cx| c.refresh_models(cx))
     });
@@ -184,18 +186,24 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
 
     // Back on Open WebUI: the note goes there, and never to LibreChat.
+    // Asked over the LibreChat account in charge, as Settings asks it.
     let switched = match owui_account {
         Some(id) => rpc
             .call::<methods::AccountsSwitch>(&AccountRef {
                 account_id: id,
                 force: true,
-                asked_over: None,
+                asked_over: lc_account,
             })
             .await
+            .inspect_err(|e| log::warn!("accounts.switch: {e}"))
             .is_ok(),
         None => false,
     };
     pass &= ok("the Open WebUI account is in charge again", switched);
+    if !switched {
+        // The note would go with a LibreChat message: not this check.
+        return false;
+    }
     pass &= ok("models.list answered again", wait_models(cx).await);
     pass &= ok(
         "New Chat is on the Open WebUI model",

@@ -312,10 +312,12 @@ def parse_multipart(body, content_type):
     if not match:
         return fields, files
     boundary = ("--" + match.group(2)).encode()
-    for part in body.split(boundary):
-        part = part.strip(b"\r\n")
-        if not part or part == b"--":
-            continue
+    # The framing only: a file's own leading or trailing newlines are its.
+    for part in body.split(boundary)[1:]:
+        if part.startswith(b"--"):
+            break
+        if part.startswith(b"\r\n"):
+            part = part[2:]
         head, _, content = part.partition(b"\r\n\r\n")
         headers = head.decode("utf-8", "replace")
         name = re.search(r'name="([^"]*)"', headers)
