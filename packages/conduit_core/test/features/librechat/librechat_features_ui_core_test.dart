@@ -449,6 +449,84 @@ void main() {
       check(stored.shareId).equals('s1');
     });
 
+    /// The role's shared-link permissions, as LibreChat serves them.
+    void rolePermits({required bool links}) => fake
+      ..on(
+        'GET',
+        '/api/roles/(.+)',
+        (request, match) => FakeLibreChatResponse.json({
+          'permissions': {
+            'SHARED_LINKS': {
+              'CREATE': links,
+              'SHARE': links,
+              'SHARE_PUBLIC': links,
+            },
+          },
+        }),
+      )
+      ..on(
+        'GET',
+        '/api/endpoints',
+        (request, match) => FakeLibreChatResponse.json(<String, Object>{}),
+      );
+
+    test('a share sheet learns of a link made elsewhere before it shows',
+        () async {
+      rolePermits(links: true);
+      fake.on(
+        'GET',
+        '/api/share/link/lc-1',
+        (request, match) =>
+            FakeLibreChatResponse.json({'success': true, 'shareId': 'web'}),
+      );
+      final conversation = await listedChat('lc-1');
+      check(conversation.shareId).isNull();
+
+      final state = await lookUpChatShareLink(container, conversation);
+      check(state.unavailable).isNull();
+      check(state.shareId).equals('web');
+      check(state.confirmed).isTrue();
+      check(state.canPublish).isTrue();
+      // A LibreChat link opens for whoever has it.
+      check(state.audienceOffered).isFalse();
+    });
+
+    test('a role that may not make links still learns of the chat\'s link',
+        () async {
+      rolePermits(links: false);
+      fake.on(
+        'GET',
+        '/api/share/link/lc-1',
+        (request, match) =>
+            FakeLibreChatResponse.json({'success': true, 'shareId': 'web'}),
+      );
+      final state = await lookUpChatShareLink(
+        container,
+        await listedChat('lc-1'),
+      );
+      check(state.shareId).equals('web');
+      check(state.confirmed).isTrue();
+      check(state.canPublish).isFalse();
+    });
+
+    test('a server that cannot say leaves the link the chat holds, '
+        'unconfirmed', () async {
+      rolePermits(links: true);
+      fake.on(
+        'GET',
+        '/api/share/link/lc-1',
+        (request, match) =>
+            FakeLibreChatResponse.text('unavailable', statusCode: 503),
+      );
+      final state = await lookUpChatShareLink(
+        container,
+        await listedChat('lc-1'),
+      );
+      check(state.shareId).equals('');
+      check(state.confirmed).isFalse();
+      check(state.canPublish).isTrue();
+    });
+
     test('a LibreChat link honours a sub-path base', () {
       check(
         buildLibreChatShareUrl(

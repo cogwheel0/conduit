@@ -30,7 +30,10 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         markConversationUnread,
         openWebUiChatActionAllowedProvider,
         selectChatBranch,
-        shareConversationLink;
+        shareConversationLink,
+        lookUpChatShareLink,
+        ChatShareLinkState,
+        ShareLinkUnavailable;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatCapabilitiesProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
@@ -2906,20 +2909,49 @@ final class ChatsService {
   }
 
   /// The chat's link: made, or updated to the chat as it is now
-  /// ([ShareChat.publish]), or only read; and who may open it, set when
-  /// [ShareChat.audience] says (the core's access grants for the chat).
+  /// ([ShareChat.publish]), or only read as its server holds it; who may
+  /// open it, set when [ShareChat.audience] says (the core's access grants
+  /// for the chat); and whether this account may make one. A chat that
+  /// cannot have a link here says why, and nothing more is done for it.
   Future<ChatShare> share(ShareChat request) async {
     if (_moved(request.id) case final moved?) {
       request = request.copyWith(id: await moved);
     }
     final id = request.id;
+    // The server is asked for the link only when nothing is published: a
+    // LibreChat look-up records what it finds, and a publish would then
+    // update a link made elsewhere that the person never saw.
+    final state = await _shareState(id, askServer: !request.publish);
+    if (state.unavailable case final why?) {
+      final unavailable = _shareUnavailable(why);
+      if (request.publish || request.audience != null) {
+        throw RpcError(
+          code: ConduitErrorCodes.unsupported,
+          args: <String, String>{'reason': unavailable.name},
+          debugMessage: 'that chat has no link to share',
+        );
+      }
+      return ChatShare(chatId: id, unavailable: unavailable);
+    }
+    if (request.audience != null && !state.audienceOffered) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'who may open that chat\'s link cannot be chosen',
+      );
+    }
     String? shareId;
     String? url;
+    var confirmed = state.confirmed;
     if (request.publish) {
       try {
-        final link = await shareConversationLink(_container, id);
+        final link = await shareConversationLink(
+          _container,
+          id,
+          unconfirmedShareId: request.unconfirmedShareId,
+        );
         shareId = link.shareId;
         url = link.url;
+        confirmed = true;
       } on Object catch (error) {
         throw RpcError(
           code: ConduitErrorCodes.serverError,
@@ -2928,18 +2960,18 @@ final class ChatsService {
       }
       await _afterEnvelopeChange(id);
       await _refresh();
-    } else {
-      final conversation = await _load(id);
-      shareId = conversation.shareId;
-      if (shareId != null && shareId.isEmpty) shareId = null;
-      url = shareId == null ? null : _shareUrl(shareId);
+    } else if (state.shareId.isNotEmpty) {
+      shareId = state.shareId;
+      url = _shareUrl(shareId);
     }
     ShareAudience? audience;
-    final access = ResourceAccessController.open(
-      _container,
-      kind: ResourceKind.chat,
-      resourceId: id,
-    );
+    final access = state.audienceOffered
+        ? ResourceAccessController.open(
+            _container,
+            kind: ResourceKind.chat,
+            resourceId: id,
+          )
+        : null;
     if (access != null) {
       try {
         var snapshot = await access.load();
@@ -2971,8 +3003,57 @@ final class ChatsService {
       shareId: shareId,
       url: url,
       audience: audience,
+      confirmed: confirmed,
+      canPublish: state.canPublish,
+      audienceOffered: state.audienceOffered,
     );
   }
+
+  /// What [id]'s share sheet starts from ([lookUpChatShareLink]), its
+  /// link asked of its server unless [askServer] is false.
+  Future<ChatShareLinkState> _shareState(
+    String id, {
+    required bool askServer,
+  }) async {
+    // Neither is loaded here: a Hermes session's chat is its gateway's, and
+    // a temporary one lives in this service alone.
+    if (hermesSessionOf(id) != null) {
+      return _notShared(ShareLinkUnavailable.hermes);
+    }
+    if (_temporary.contains(id)) {
+      return _notShared(ShareLinkUnavailable.temporary);
+    }
+    final conversation = await _load(id);
+    try {
+      return await lookUpChatShareLink(
+        _container,
+        conversation,
+        askServer: askServer,
+      );
+    } on OpenWebUiConversationOwnershipException {
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        args: <String, String>{'reason': 'account'},
+        debugMessage: 'the account changed while the link was read',
+      );
+    }
+  }
+
+  static ChatShareLinkState _notShared(ShareLinkUnavailable why) => (
+    unavailable: why,
+    shareId: '',
+    confirmed: false,
+    canPublish: false,
+    audienceOffered: false,
+  );
+
+  static ChatShareUnavailable _shareUnavailable(ShareLinkUnavailable why) =>
+      switch (why) {
+        ShareLinkUnavailable.onDevice => ChatShareUnavailable.onDevice,
+        ShareLinkUnavailable.temporary => ChatShareUnavailable.temporary,
+        ShareLinkUnavailable.hermes => ChatShareUnavailable.hermes,
+        ShareLinkUnavailable.readOnly => ChatShareUnavailable.readOnly,
+      };
 
   /// The link for [shareId] on the account's server, as the core builds it.
   String? _shareUrl(String shareId) {
@@ -3084,7 +3165,20 @@ final class ChatsService {
     }
     await _afterEnvelopeChange(id);
     await _refresh();
-    return ChatShare(chatId: id);
+    // What the sheet offers next. A chat this device cannot read (one from
+    // the shared links' list) is answered with its link gone alone.
+    ChatShareLinkState? state;
+    try {
+      state = await _shareState(id, askServer: false);
+    } on Object {
+      state = null;
+    }
+    return ChatShare(
+      chatId: id,
+      confirmed: true,
+      canPublish: state?.canPublish ?? false,
+      audienceOffered: state?.audienceOffered ?? false,
+    );
   }
 
   ApiService get _api {

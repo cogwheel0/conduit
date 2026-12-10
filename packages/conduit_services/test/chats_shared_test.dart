@@ -1,15 +1,24 @@
 @TestOn('vm')
 library;
 
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageKind;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart'
     show libreChatFileBaseUrlProvider;
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/testing.dart' show openWebUiStorageOpenOverrides;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -46,6 +55,29 @@ final class _SharedApi extends ApiService {
     onPage?.call(0);
     return tags[chatId] ?? const [];
   }
+
+  /// Each chat as the server holds it, by id; a chat not here is one the
+  /// server cannot be reached for.
+  final chats = <String, Map<String, dynamic>>{};
+
+  /// The chats read whole, in order.
+  final chatReads = <String>[];
+
+  @override
+  Future<Map<String, dynamic>?> getChatRaw(
+    String id, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    chatReads.add(id);
+    final chat = chats[id];
+    if (chat == null) {
+      throw DioException.connectionError(
+        requestOptions: RequestOptions(path: '/api/v1/chats/$id'),
+        reason: 'unreachable',
+      );
+    }
+    return chat;
+  }
 }
 
 /// The account's sign-in, which a test moves on as another one signs in on
@@ -61,17 +93,35 @@ Map<String, dynamic> _row(int n, {String? shareId}) => <String, dynamic>{
   'created_at': 1758412800,
 };
 
+const _me = User(
+  id: 'user-1',
+  username: 'ava',
+  email: 'ava@example.com',
+  name: 'Ava',
+  role: 'user',
+);
+
 void main() {
   ProviderContainer containerFor(
     ApiService api, {
     PrimaryAccountKind kind = PrimaryAccountKind.openWebUi,
+    Map<String, Conversation> stored = const {},
   }) {
     final container = ProviderContainer(
       overrides: [
+        ...openWebUiStorageOpenOverrides(),
         apiServiceProvider.overrideWithValue(api),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => _session),
         primaryAccountKindProvider.overrideWithValue(kind),
         libreChatFileBaseUrlProvider.overrideWithValue(null),
+        currentUserProvider2.overrideWith((ref) => _me),
+        // No audience is read: that needs a signed-in session.
+        isAuthenticatedProvider2.overrideWithValue(false),
+        loadConversationProvider.overrideWith((ref, id) async {
+          final chat = stored[id];
+          if (chat == null) throw StateError('no chat $id');
+          return chat;
+        }),
       ],
     );
     addTearDown(container.dispose);
@@ -201,4 +251,111 @@ void main() {
       expect(api.asked, isEmpty);
     },
   );
+
+  group('a chat\'s link, read for a share sheet', () {
+    Conversation chat(String id, {String? shareId, String? userId}) =>
+        Conversation(
+          id: id,
+          title: 'Seed swap',
+          createdAt: DateTime.utc(2026, 9, 21),
+          updatedAt: DateTime.utc(2026, 9, 21),
+          shareId: shareId,
+          userId: userId,
+        );
+
+    test(
+      'is the one the server holds, which this device has not heard of',
+      () async {
+        final api = _SharedApi(const [])
+          ..chats['chat-1'] = {'id': 'chat-1', 'share_id': 'share-9'};
+        final share = await ChatsService(
+          containerFor(api, stored: {'chat-1': chat('chat-1')}),
+        ).share(const ShareChat(id: 'chat-1', publish: false));
+        expect(api.chatReads, ['chat-1']);
+        expect(share.shareId, 'share-9');
+        expect(share.url, 'https://owui.example/s/share-9');
+        expect(share.confirmed, isTrue);
+        expect(share.canPublish, isTrue);
+        expect(share.audienceOffered, isTrue);
+        expect(share.unavailable, isNull);
+      },
+    );
+
+    test('is none when the server says the link has gone', () async {
+      final api = _SharedApi(const [])
+        ..chats['chat-1'] = {'id': 'chat-1', 'share_id': null};
+      final share = await ChatsService(
+        containerFor(
+          api,
+          stored: {'chat-1': chat('chat-1', shareId: 'share-old')},
+        ),
+      ).share(const ShareChat(id: 'chat-1', publish: false));
+      expect(share.shareId, isNull);
+      expect(share.url, isNull);
+      expect(share.confirmed, isTrue);
+    });
+
+    test('is the one this device holds, unconfirmed, when the server cannot '
+        'answer', () async {
+      final api = _SharedApi(const []);
+      final share = await ChatsService(
+        containerFor(
+          api,
+          stored: {'chat-1': chat('chat-1', shareId: 'share-old')},
+        ),
+      ).share(const ShareChat(id: 'chat-1', publish: false));
+      expect(api.chatReads, ['chat-1']);
+      expect(share.shareId, 'share-old');
+      expect(share.confirmed, isFalse);
+      expect(share.canPublish, isTrue);
+    });
+
+    for (final (kind, id, why) in [
+      (
+        'kept on this device',
+        'direct-local:chat-2',
+        ChatShareUnavailable.onDevice,
+      ),
+      ('of a Hermes session', 'local:hermes_s1', ChatShareUnavailable.hermes),
+      ('temporary', 'local:chat-3', ChatShareUnavailable.temporary),
+    ]) {
+      test('is not offered for a chat $kind, and no server is asked', () async {
+        final api = _SharedApi(const []);
+        // As the core loads it: a Direct chat is known by where it is kept.
+        final stored = id.startsWith('direct-local:')
+            ? withChatStorageProvenance(chat(id), ChatStorageKind.directLocal)
+            : chat(id);
+        final service = ChatsService(containerFor(api, stored: {id: stored}));
+        final share = await service.share(ShareChat(id: id, publish: false));
+        expect(share.unavailable, why);
+        expect(share.shareId, isNull);
+        expect(share.canPublish, isFalse);
+        expect(share.audienceOffered, isFalse);
+        await expectLater(
+          service.share(ShareChat(id: id)),
+          throwsA(
+            isA<RpcError>()
+                .having((e) => e.code, 'code', ConduitErrorCodes.unsupported)
+                .having((e) => e.args['reason'], 'reason', why.name),
+          ),
+        );
+        expect(api.chatReads, isEmpty);
+      });
+    }
+
+    test(
+      'is not offered for another user\'s chat in a shared folder',
+      () async {
+        final api = _SharedApi(const []);
+        final share = await ChatsService(
+          containerFor(
+            api,
+            stored: {'chat-4': chat('chat-4', userId: 'user-2')},
+          ),
+        ).share(const ShareChat(id: 'chat-4', publish: false));
+        expect(share.unavailable, ChatShareUnavailable.readOnly);
+        expect(api.chatReads, isEmpty);
+      },
+    );
+  });
 }
