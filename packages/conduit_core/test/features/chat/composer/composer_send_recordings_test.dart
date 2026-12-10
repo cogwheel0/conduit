@@ -42,4 +42,29 @@ void main() {
     });
     check(await sends.settle(9, accepted: true)).isFalse();
   });
+
+  test('two sends settled out of order each discard only their own', () async {
+    final discarded = <String>[];
+    Future<void> discard(String id) async => discarded.add(id);
+    final sends = NativeSendRecordings();
+    sends.note(11, Future.value(['rec-a']), discard);
+    sends.note(12, Future.value(['rec-b']), discard);
+
+    check(await sends.settle(12, accepted: false)).isTrue();
+    check(await sends.settle(11, accepted: true)).isTrue();
+    check(discarded).deepEquals(['rec-a']);
+  });
+
+  test('a send noted again while its number is pending discards nothing, '
+      'whichever answer comes', () async {
+    final discarded = <String>[];
+    Future<void> discard(String id) async => discarded.add(id);
+    final sends = NativeSendRecordings();
+    sends.note(1, Future.value(['rec-a']), discard);
+    sends.note(1, Future.value(['rec-b']), discard);
+
+    check(await sends.settle(1, accepted: true)).isTrue();
+    check(await sends.settle(1, accepted: false)).isTrue();
+    check(discarded).isEmpty();
+  });
 }

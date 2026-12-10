@@ -11,6 +11,10 @@ final class NativeSendRecordings {
         ({Future<List<String>> ids, Future<void> Function(String) discard})
       >{};
 
+  /// Sends whose number was noted twice while pending: which answer is
+  /// whose cannot be told, so none of them discards anything.
+  final _clashed = <int>{};
+
   /// Send [send] starts with the draft's recordings [ids], which [discard]
   /// removes from the draft's own store.
   void note(
@@ -20,6 +24,10 @@ final class NativeSendRecordings {
   ) {
     // A refused send never reads them: its failure must not go unheard.
     ids.ignore();
+    if (_noted.remove(send) != null || _clashed.contains(send)) {
+      _clashed.add(send);
+      return;
+    }
     _noted[send] = (ids: ids, discard: discard);
   }
 
@@ -27,7 +35,11 @@ final class NativeSendRecordings {
   /// could not be read or discarded.
   Future<bool> settle(int send, {required bool accepted}) async {
     final noted = _noted.remove(send);
-    if (noted == null || !accepted) return true;
+    if (noted == null) {
+      _clashed.remove(send);
+      return true;
+    }
+    if (!accepted) return true;
     try {
       for (final id in await noted.ids) {
         await noted.discard(id);

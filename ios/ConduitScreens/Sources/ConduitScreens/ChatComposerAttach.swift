@@ -96,7 +96,32 @@
 
     fileprivate func hand(_ staged: [(URL, String)], images: Bool, token: Int) {
       guard !staged.isEmpty else { return }
-      onPicked?(staged.map(\.0.path), staged.map(\.1), images, token)
+      guard let onPicked else {
+        Self.discard(staged)
+        return
+      }
+      onPicked(staged.map(\.0.path), staged.map(\.1), images, token)
+    }
+
+    /// Gives `staged` to `picks`, or, with no one left to take them (the
+    /// page went while they loaded), removes the copies: none stays on disk.
+    nonisolated static func deliver(
+      _ staged: [(URL, String)], to picks: NativePicks?, images: Bool, token: Int
+    ) {
+      // Weakly across the hop: the page's picks live only as long as it.
+      DispatchQueue.main.async { [weak picks] in
+        MainActor.assumeIsolated {
+          if let picks {
+            picks.hand(staged, images: images, token: token)
+          } else {
+            discard(staged)
+          }
+        }
+      }
+    }
+
+    nonisolated static func discard(_ staged: [(URL, String)]) {
+      for (copy, _) in staged { try? FileManager.default.removeItem(at: copy) }
     }
   }
 
@@ -132,9 +157,9 @@
           lock.unlock()
         }
       }
-      group.notify(queue: .main) { [weak self] in
+      group.notify(queue: .global(qos: .userInitiated)) { [weak self] in
         let ordered = staged.sorted { $0.0 < $1.0 }.map { ($0.1, $0.2) }
-        self?.hand(ordered, images: true, token: token)
+        NativePicks.deliver(ordered, to: self, images: true, token: token)
       }
     }
   }
@@ -162,7 +187,7 @@
             try? FileManager.default.removeItem(at: temporary)
           }
         }
-        DispatchQueue.main.async { self?.hand(staged, images: true, token: token) }
+        NativePicks.deliver(staged, to: self, images: true, token: token)
       }
     }
 
@@ -182,7 +207,7 @@
           // The picker's own copy (asCopy) is ours to remove.
           try? FileManager.default.removeItem(at: url)
         }
-        DispatchQueue.main.async { self?.hand(staged, images: false, token: token) }
+        NativePicks.deliver(staged, to: self, images: false, token: token)
       }
     }
   }

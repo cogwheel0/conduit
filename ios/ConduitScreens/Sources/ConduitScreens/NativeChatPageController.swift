@@ -444,9 +444,9 @@
     /// A refused send's text on its way back into the field, kept until
     /// Flutter's composer, which keeps the draft, has taken it.
     private var heldText: SendRecovery.HeldText?
-    /// The page's sends of the draft, counted for the app to note each
-    /// one's saved recordings.
-    private var sends = 0
+    /// Sends of the draft, counted for the app to note each one's saved
+    /// recordings: across every page, as the app's composer outlives one.
+    private static var sends = 0
     /// The chat's state the capsule shows when nothing is dictated.
     private var status: String?
     /// When the dictation began recording, and the capsule's clock.
@@ -1062,9 +1062,9 @@
       // discards them once the send is taken, as its own send does.
       var number: Int?
       if typed != nil {
-        sends += 1
-        number = sends
-        handOff?(.sendStarted(sends))
+        Self.sends += 1
+        number = Self.sends
+        handOff?(.sendStarted(Self.sends))
       }
       // The files the send takes, drawn with its question from the tap.
       let files = facts.tray.filter { !$0.context && $0.status == .completed }.map {
