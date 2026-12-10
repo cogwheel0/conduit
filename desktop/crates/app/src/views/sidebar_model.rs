@@ -152,11 +152,18 @@ pub fn build_sidebar<Tz: TimeZone>(list: &ChatList, now: &DateTime<Tz>) -> Sideb
     } else {
         &[]
     };
-    let by_id: HashMap<&str, &FolderSummary> = listed.iter().map(|f| (f.id.as_str(), f)).collect();
+    // A folder id listed twice is one folder, the first copy.
+    let mut by_id: HashMap<&str, &FolderSummary> = HashMap::new();
+    for f in listed {
+        by_id.entry(f.id.as_str()).or_insert(f);
+    }
     // Each folder's parent, when it has one that exists and no cycle.
     let mut children_of: HashMap<&str, Vec<&str>> = HashMap::new();
     let mut roots: Vec<&str> = vec![];
-    for folder in listed {
+    for folder in listed
+        .iter()
+        .filter(|f| std::ptr::eq(*f, by_id[f.id.as_str()]))
+    {
         match folder
             .parent_id
             .as_deref()
@@ -3591,20 +3598,12 @@ mod tests {
 
     /// Cases on which the desktop differs from the core, awaiting the
     /// maintainer (see DIFFERENCES.md in the shared-case-files report).
-    const SIDEBAR_DIFFERENCES: &[(&str, &str)] = &[
-        (
-            "folders that are each other's parent stop, and are left out with their chats",
-            "the desktop breaks a parent loop and shows the looping folders at the top \
+    const SIDEBAR_DIFFERENCES: &[(&str, &str)] = &[(
+        "folders that are each other's parent stop, and are left out with their chats",
+        "the desktop breaks a parent loop and shows the looping folders at the top \
              level with their chats; the core leaves them and their chats out. Awaiting \
              the maintainer, see DIFFERENCES.md",
-        ),
-        (
-            "a folder listed twice does not nest inside itself",
-            "the desktop shows a folder id listed twice as two top-level folders (its \
-             chats under the first); the core shows it once. Awaiting the maintainer, \
-             see DIFFERENCES.md",
-        ),
-    ];
+    )];
 
     #[test]
     fn the_core_shared_sidebar_cases() {
