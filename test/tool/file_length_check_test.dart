@@ -1,8 +1,13 @@
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/file_length_check.dart';
+
+/// A message that holds [part].
+Condition<Object?> _has(String part) =>
+    (it) => it.isA<String>().contains(part);
 
 void main() {
   test('the cap skips generated, vendored and reference code', () {
@@ -14,7 +19,7 @@ void main() {
       'desktop/crates/app/src/views/chat.rs',
       'android/app/src/main/kotlin/MainActivity.kt',
     ]) {
-      expect(isCapped(path), isTrue, reason: path);
+      check(because: path, isCapped(path)).isTrue();
     }
     for (final path in [
       'lib/models/chat.g.dart',
@@ -32,14 +37,14 @@ void main() {
       'hermes-src/agent.rs',
       'README.md',
     ]) {
-      expect(isCapped(path), isFalse, reason: path);
+      check(because: path, isCapped(path)).isFalse();
     }
   });
 
   test('lines count as wc -l does, plus an unterminated last line', () {
-    expect(countLines(''), 0);
-    expect(countLines('a\nb\n'), 2);
-    expect(countLines('a\nb'), 2);
+    check(countLines('')).equals(0);
+    check(countLines('a\nb\n')).equals(2);
+    check(countLines('a\nb')).equals(2);
   });
 
   test(
@@ -50,32 +55,30 @@ void main() {
         'shrunk.dart': 1600,
         'gone.dart': 1600,
       };
-      expect(
+      check(
         checkLengths({
           'big.dart': 1590,
           'shrunk.dart': 1500,
           'new.dart': 1501,
           'small.dart': 1500,
         }, allowlist),
-        [
-          contains('shrunk.dart is 1500 lines, under the cap'),
-          contains('new.dart is 1501 lines, over the cap'),
-          contains('gone.dart is gone'),
-        ],
-      );
-      expect(checkLengths({'big.dart': 1601}, {'big.dart': 1600}), [
-        contains('big.dart grew to 1601 lines'),
+      ).deepEquals([
+        _has('shrunk.dart is 1500 lines, under the cap'),
+        _has('new.dart is 1501 lines, over the cap'),
+        _has('gone.dart is gone'),
       ]);
+      check(checkLengths({'big.dart': 1601}, {'big.dart': 1600}))
+          .deepEquals([_has('big.dart grew to 1601 lines')]);
     },
   );
 
   test('the list only shrinks against its baseline', () {
     final baseline = {'a.dart': 1600, 'b.dart': 1700};
-    expect(checkAllowlistGrowth(baseline, {'a.dart': 1550}), isEmpty);
-    expect(checkAllowlistGrowth(baseline, {'a.dart': 1601, 'c.dart': 1501}), [
-      contains('a.dart: ceiling raised'),
-      contains('c.dart joined'),
-    ]);
+    check(checkAllowlistGrowth(baseline, {'a.dart': 1550})).isEmpty();
+    check(checkAllowlistGrowth(baseline, {'a.dart': 1601, 'c.dart': 1501}))
+        .deepEquals([_has('a.dart: ceiling raised'), _has('c.dart joined')]);
+    // With nothing over the cap, the list written is one the check reads.
+    check(readAllowlist(formatAllowlist({'a.dart': 10}))).isEmpty();
   });
 
   test('CLI checks the working tree and the committed list', () async {
@@ -97,10 +100,10 @@ void main() {
         'commit.gpgsign=false',
         ...args,
       ], workingDirectory: root.path);
-      expect(result.exitCode, 0, reason: result.stderr.toString());
+      check(because: '${result.stderr}', result.exitCode).equals(0);
     }
 
-    Future<ProcessResult> check() => Process.run('dart', [
+    Future<ProcessResult> run() => Process.run('dart', [
       File('tool/file_length_check.dart').absolute.path,
       '--root',
       root.path,
@@ -112,15 +115,16 @@ void main() {
     await git(['init', '--quiet']);
     await git(['add', '.']);
     await git(['commit', '--quiet', '-m', 'Baseline']);
-    final clean = await check();
-    expect(clean.exitCode, 0, reason: clean.stderr.toString());
+    final clean = await run();
+    check(because: '${clean.stderr}', clean.exitCode).equals(0);
 
     write('lib/big.dart', 1601);
     list('  lib/big.dart: 1601\n');
     write('lib/new.dart', 1501);
-    final grown = await check();
-    expect(grown.exitCode, 1);
-    expect(grown.stderr, contains('lib/big.dart: ceiling raised'));
-    expect(grown.stderr, contains('lib/new.dart is 1501 lines, over the cap'));
-  }, timeout: const Timeout(Duration(minutes: 2)));
+    final grown = await run();
+    check(grown.exitCode).equals(1);
+    check('${grown.stderr}')
+      ..contains('lib/big.dart: ceiling raised')
+      ..contains('lib/new.dart is 1501 lines, over the cap');
+  });
 }

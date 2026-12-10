@@ -124,7 +124,7 @@ String formatAllowlist(Map<String, int> lengths) {
     '# tool/file_length_check.dart enforces, each with the most lines it may',
     '# have. This list only shrinks.',
     'version: 1',
-    'files:',
+    over.isEmpty ? 'files: {}' : 'files:',
     for (final entry in over) '  ${entry.key}: ${entry.value}',
     '',
   ].join('\n');
