@@ -7,6 +7,8 @@ import 'dart:typed_data';
 import 'dart:io';
 
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show openWebUiAuthSessionEpochProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:stream_channel/stream_channel.dart';
@@ -232,19 +234,8 @@ void main() {
     expect(pulled, HermesFilesService.largestFile ~/ chunk.length + 1);
   });
 
-  test('a file whose body runs past its stated length is read no further '
-      'than that length, and nothing is kept', () async {
-    build();
-    final gateway = await FakeHermesGateway.start();
-    addTearDown(gateway.close);
-    await services.hermes.saveSettings(
-      HermesSettingsEdit(
-        baseUrl: gateway.baseUrl,
-        mode: 'desktop',
-        desktopAuthKind: 'legacyToken',
-        legacyToken: 'token',
-      ),
-    );
+  /// A Direct model on a scripted endpoint, its files held on this computer.
+  Future<String> directModel() async {
     final provider = await ScriptedOpenAi.start();
     addTearDown(provider.close);
     final direct = DirectService(runtime.container);
@@ -258,10 +249,49 @@ void main() {
         manualModelIds: const <String>['scripted-model'],
       ),
     );
-    final model = DirectModelId.encode(
-      saved.connections.single.id,
-      'scripted-model',
+    return DirectModelId.encode(saved.connections.single.id, 'scripted-model');
+  }
+
+  test('an upload to /direct-files is held for the account in charge as it '
+      'arrived: one that changes before the body ends holds nothing', () async {
+    build();
+    final model = await directModel();
+    Stream<List<int>> body() async* {
+      yield utf8.encode('Herons at dawn. ');
+      // Another session takes charge between the headers and the body's end.
+      runtime.container.invalidate(openWebUiAuthSessionEpochProvider);
+      runtime.container.read(openWebUiAuthSessionEpochProvider);
+      yield utf8.encode('Egrets at dusk.');
+    }
+
+    final answer = await routes.handle(
+      ByteRequest(
+        method: 'POST',
+        url: Uri.parse(ConduitHttpRoutes.directFiles.substring(1)),
+        headers: <String, String>{
+          'x-conduit-filename': 'heron-notes.txt',
+          'x-conduit-model': model,
+        },
+        read: body,
+      ),
+    )!;
+    expectProblem(answer, 401, ConduitErrorCodes.sessionExpired);
+  });
+
+  test('a file whose body runs past its stated length is read no further '
+      'than that length, and nothing is kept', () async {
+    build();
+    final gateway = await FakeHermesGateway.start();
+    addTearDown(gateway.close);
+    await services.hermes.saveSettings(
+      HermesSettingsEdit(
+        baseUrl: gateway.baseUrl,
+        mode: 'desktop',
+        desktopAuthKind: 'legacyToken',
+        legacyToken: 'token',
+      ),
     );
+    final model = await directModel();
     for (final (route, headers) in <(String, Map<String, String>)>[
       (ConduitHttpRoutes.hermesFiles, const {}),
       (ConduitHttpRoutes.directFiles, {'x-conduit-model': model}),

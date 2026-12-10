@@ -401,6 +401,8 @@ final class ProtocolByteRoutes {
       );
     }
     try {
+      // Judged as the request arrived: the account, the model and the chat.
+      final account = store.accountNow();
       final model = await store.resolveModel(modelId);
       final read = await store.chatOf(chatId);
       // No further than counted: a stated length is the limit, whatever
@@ -417,6 +419,7 @@ final class ProtocolByteRoutes {
         contentType: request.headers['content-type'],
         key: key,
         sequence: sequence,
+        account: account,
       );
       return ByteResponse(
         200,

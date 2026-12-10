@@ -167,6 +167,9 @@ final class DirectFilesService {
     debugMessage: 'the chat could not be read',
   );
 
+  /// The account in charge now, for a hold whose request arrives now.
+  AccountScope accountNow() => AccountScope.capture(_container);
+
   /// The limits for a message to [model] ([directLimitsFor]).
   DirectAttachmentLimits? limitsFor(Model model) =>
       directLimitsFor(_container, model);
@@ -190,7 +193,9 @@ final class DirectFilesService {
   /// chat; [chat] as the core read it), beside [others] already attached to
   /// it. Refused unless the core sends the chat's files to this device, and
   /// past the core's limits. The file is bound to that model, chat and the
-  /// account in charge: [forTurn] hands it to no other.
+  /// account in charge as the request arrived ([account], else now): it is
+  /// refused, and nothing kept, when that account is no longer in charge
+  /// once the file is written. [forTurn] hands it to no other.
   ///
   /// [key] names the composer's file and [sequence] this try of it: one copy
   /// is held per key, the newest; an older try is refused, whether it
@@ -206,15 +211,26 @@ final class DirectFilesService {
     String? contentType,
     String? key,
     int sequence = 0,
+    AccountScope? account,
   }) async {
     if (_disposed) throw _stopping;
+    final asked = account ?? AccountScope.capture(_container);
+    void sameAccount() {
+      if (asked.isSameAccount) return;
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        args: <String, String>{'reason': 'account'},
+        debugMessage: 'the account changed before the file was held',
+      );
+    }
+
+    sameAccount();
     await _retryUndeleted();
     if (chatId != null && chat == null) throw _unread;
     if (key != null) {
       if ((_fences[key] ?? -1) > sequence) throw _newer;
       _fence(key, sequence);
     }
-    final account = AccountScope.capture(_container);
     final route = attachmentRouteForChat(_container, chat: chat, model: model);
     final limits = limitsFor(model);
     if (route.destination != AttachmentDestination.device || limits == null) {
@@ -288,9 +304,11 @@ final class DirectFilesService {
       file = File('${folder.directory.path}${Platform.pathSeparator}$stem');
       await file.writeAsBytes(bytes, flush: true);
       if (_disposed) throw _stopping;
-      // Published at once with no wait from this check: only the newest try
-      // of a file is ever held, however the tries overlapped.
+      // Published at once with no wait from these checks: only the newest
+      // try of a file is ever held, however the tries overlapped, and only
+      // for the account that sent it.
       if (superseded()) throw _newer;
+      sameAccount();
       final id = '$_prefix$stem';
       final older = [
         for (final entry in _held.entries)
@@ -304,7 +322,7 @@ final class DirectFilesService {
         pdf: verdict.kind == DirectFileKind.openRouterPdf,
         modelId: model.id,
         chatId: chatId,
-        account: account,
+        account: asked,
         key: key,
         sequence: sequence,
       );
