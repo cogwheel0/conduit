@@ -106,6 +106,13 @@
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
+    override func present(
+      _ presented: UIViewController, animated: Bool, completion: (() -> Void)? = nil
+    ) {
+      recordOpened(presented)
+      super.present(presented, animated: animated, completion: completion)
+    }
+
     override func viewDidLoad() {
       super.viewDidLoad()
       view.backgroundColor = .clear

@@ -41,6 +41,8 @@ typedef PushCovers = bool Function(AppNotification notification);
 
 bool _noPush(AppNotification notification) => false;
 
+bool _bannerAlwaysSeen() => true;
+
 /// The single decision point for whether and how to surface a classified
 /// [AppNotification]. UI-free and dependency-injected so every gating branch is
 /// unit-testable. The widget/provider layer supplies the collaborators.
@@ -49,6 +51,7 @@ class NotificationRouter {
     required AppSettings Function() readSettings,
     required ActiveView Function() readActiveView,
     required bool Function() isAppForeground,
+    bool Function() bannerSeen = _bannerAlwaysSeen,
     required LocalNotificationService localNotifications,
     required NotificationSoundService sound,
     required void Function(AppNotification) showInAppBanner,
@@ -63,6 +66,7 @@ class NotificationRouter {
        _pushCovers = pushCovers,
        _readActiveView = readActiveView,
        _isAppForeground = isAppForeground,
+       _bannerSeen = bannerSeen,
        _localNotifications = localNotifications,
        _sound = sound,
        _showInAppBanner = showInAppBanner,
@@ -89,6 +93,10 @@ class NotificationRouter {
   final AppSettings Function() _readSettings;
   final ActiveView Function() _readActiveView;
   final bool Function() _isAppForeground;
+
+  /// Whether a banner drawn over the app's page would be seen: not while a
+  /// native page covers it.
+  final bool Function() _bannerSeen;
   final LocalNotificationService _localNotifications;
   final NotificationSoundService _sound;
   final void Function(AppNotification) _showInAppBanner;
@@ -263,11 +271,12 @@ class NotificationRouter {
       if (signedOutSince()) return NotificationSurface.suppressed;
     }
 
-    // 7. Exactly one primary surface, chosen by lifecycle. Unlike Open WebUI's
-    // web client (which can show an in-app toast AND a browser Notification at
-    // once), a foregrounded mobile app only needs the in-app banner; the OS
-    // notification is the background affordance.
-    if (foreground) {
+    // 7. Exactly one primary surface, chosen by lifecycle as it stands after
+    // the sound. Unlike Open WebUI's web client (which can show an in-app
+    // toast AND a browser Notification at once), a foregrounded mobile app
+    // only needs the in-app banner; the OS notification is the background
+    // affordance, and stands in for a banner nobody would see.
+    if (_isAppForeground() && _bannerSeen()) {
       if (settings.notificationInAppBanner) {
         _showInAppBanner(notification);
         return NotificationSurface.banner;

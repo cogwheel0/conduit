@@ -28,6 +28,7 @@ import 'package:conduit/features/notifications/services/local_notification_servi
 import 'package:conduit/features/notifications/services/notification_router.dart';
 import 'package:conduit/features/notifications/services/notification_sound_service.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
+import 'package:conduit/platform/native_chat_page.dart' show NativeChatPage;
 import 'package:conduit/platform/native_screens.dart'
     show nativeScreenPushedProvider;
 import 'package:conduit/shared/services/navigation_service.dart';
@@ -342,15 +343,18 @@ void main() {
 
   // A native screen pushed over the app hides Flutter's page though the app
   // is in front: a banner drawn there would go unseen, and the chat under it
-  // is not on screen.
-  group('with a native screen pushed over the app', () {
+  // is not on screen. The native chat page and the drawer hide it too, but
+  // the chat the page shows is on screen.
+  group('with a native screen over the app', () {
+    late _ShownNotifications local;
+
     Future<NotificationSurface> route(
       AppNotification notification, {
-      required bool pushed,
+      bool pushed = false,
     }) {
       final screen = ValueNotifier<bool>(pushed);
       addTearDown(screen.dispose);
-      final local = _ShownNotifications();
+      local = _ShownNotifications();
       final container = ProviderContainer(
         overrides: [
           appSettingsProvider.overrideWithValue(settings),
@@ -377,18 +381,41 @@ void main() {
 
     test('a reply in another chat shows as a system notification, and as '
         'the banner with nothing pushed', () async {
-      check(await route(reply('chat-other', 'k-1'), pushed: true))
-          .equals(NotificationSurface.system);
-      check(await route(reply('chat-other', 'k-2'), pushed: false))
-          .equals(NotificationSurface.banner);
+      check(
+        await route(reply('chat-other', 'k-1'), pushed: true),
+      ).equals(NotificationSurface.system);
+      check(local.shown).deepEquals(['chat-other']);
+      check(
+        await route(reply('chat-other', 'k-2')),
+      ).equals(NotificationSurface.banner);
+      check(local.shown).isEmpty();
     });
 
     test('a reply in the chat under the screen alerts, and stays quiet with '
         'nothing pushed', () async {
-      check(await route(reply('chat-open', 'k-3'), pushed: true))
-          .equals(NotificationSurface.system);
-      check(await route(reply('chat-open', 'k-4'), pushed: false))
-          .equals(NotificationSurface.suppressed);
+      check(
+        await route(reply('chat-open', 'k-3'), pushed: true),
+      ).equals(NotificationSurface.system);
+      check(local.shown).deepEquals(['chat-open']);
+      check(
+        await route(reply('chat-open', 'k-4')),
+      ).equals(NotificationSurface.suppressed);
+      check(local.shown).isEmpty();
+    });
+
+    test('under the native chat page, a reply in another chat shows as a '
+        'system notification, and one in its chat stays quiet', () async {
+      final page = NativeChatPage.instance.covering;
+      page.value = true;
+      addTearDown(() => page.value = false);
+      check(
+        await route(reply('chat-other', 'k-5')),
+      ).equals(NotificationSurface.system);
+      check(local.shown).deepEquals(['chat-other']);
+      check(
+        await route(reply('chat-open', 'k-6')),
+      ).equals(NotificationSurface.suppressed);
+      check(local.shown).isEmpty();
     });
   });
 

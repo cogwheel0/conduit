@@ -354,6 +354,9 @@
         popover.sourceRect = CGRect(
           x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
       }
+      // Whichever list presents (the Archived panel has no override of its
+      // own), the screen holding it closes this when it goes.
+      presenter.recordOpened(controller)
       presenter.present(controller, animated: true)
     }
   }

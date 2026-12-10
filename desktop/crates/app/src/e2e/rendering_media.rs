@@ -595,6 +595,9 @@ async fn diagrams(dir: &Path, cx: &mut AsyncApp) -> bool {
     settle(cx, 800).await;
     let fits = in_main(cx, |mw, window, cx| mw.side_pane_fits(window, cx)) == Some(true);
     pass &= ok("a narrow main window has no room for the side pane", !fits);
+    // Opened in dark; its light shot then follows a switch while it is open.
+    cx.update(|cx| crate::smoke::set_mode(crate::prefs::ThemeMode::Dark, cx));
+    settle(cx, 400).await;
     let before = windows(cx);
     let clicked = click_in_answer("Button", |l| l == "Open in Preview", cx).await;
     settle(cx, 1500).await;
@@ -606,12 +609,29 @@ async fn diagrams(dir: &Path, cx: &mut AsyncApp) -> bool {
     for w in new {
         shoot_both_modes(w, dir, "media-diagram-preview", cx).await;
         close(w, cx);
+        let light = canvas_brightness(&dir.join("media-diagram-preview-light.png"));
+        let dark = canvas_brightness(&dir.join("media-diagram-preview-dark.png"));
+        pass &= ok(
+            &format!(
+                "the Preview window's page follows the appearance (light {light:?}, dark {dark:?})"
+            ),
+            light.is_some_and(|l| l > 0.7) && dark.is_some_and(|d| d < 0.3),
+        );
     }
     if let Some(size) = wide {
         in_main(cx, |_, window, _| window.resize(size));
     }
     settle(cx, 300).await;
     pass
+}
+
+/// How bright a Preview window's page is in shot `path` (0 black, 1
+/// white): a spot of its canvas left of the diagram, under the toolbar.
+fn canvas_brightness(path: &Path) -> Option<f32> {
+    let image = image::open(path).ok()?.to_rgb8();
+    let (w, h) = image.dimensions();
+    let [r, g, b] = image.get_pixel(w / 10, h / 2).0;
+    Some((r as f32 + g as f32 + b as f32) / (3. * 255.))
 }
 
 /// Whether the main window's side pane is open.
