@@ -412,19 +412,19 @@ List<(int, int)>? _fencedRegions(String block, int? listColumn) {
       listColumn,
     ).replaceFirst(_quotePrefixPattern, '');
     // Indented code cannot interrupt a paragraph; anywhere else, such as the
-    // block's first line (which may belong to a list above it) or a quote
-    // that opens here, it may be code.
+    // block's first line (which may belong to a list above it), it may be
+    // code.
     if (prevEndsParagraph && _indentedCodePattern.hasMatch(content)) {
       return null;
     }
+    // So may the text after a quote that opens here or follows a tab.
     final container = _containerPrefixPattern.stringMatch(line) ?? '';
+    final lastQuote = container.lastIndexOf('>');
     final quoteDepth = '>'.allMatches(container).length;
-    if (quoteDepth > prevQuoteDepth &&
+    final tab = container.indexOf('\t');
+    if ((quoteDepth > prevQuoteDepth || (tab >= 0 && tab < lastQuote)) &&
         _indentedCodePattern.hasMatch(
-          line.substring(container.lastIndexOf('>') + 1).replaceFirst(
-            _quoteGapPattern,
-            '',
-          ),
+          line.substring(lastQuote + 1).replaceFirst(_quoteGapPattern, ''),
         )) {
       return null;
     }

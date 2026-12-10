@@ -187,6 +187,7 @@ void main() {
         '*\n\t    **literal',
         '- *\n\t>     **literal',
         '- *h\n\t>     **literal',
+        '>- *h\n\t>     **literal',
         '>- ~~~\n ```\n\n**literal',
         // A quote opened under a paragraph starts with code.
         'y\n>     **literal',
