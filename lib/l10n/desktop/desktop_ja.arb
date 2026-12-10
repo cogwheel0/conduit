@@ -470,6 +470,7 @@
   "desktopHermesFilesOnlyInHermesChats": "Hermes がファイルを受け付けるのは、Hermes 自身のチャットだけです。",
   "desktopAttachmentWaiting": "モデルを待機中",
   "desktopFilesRefusedForMessage": "このモデルは今このメッセージを受け取れないため、ファイルは送信されません。別のモデルを選んでください。",
+  "desktopHeldFilesNotCompared": "このMacに保持されたファイルは追加したモデルにだけ送られるため、このメッセージは比較に送れません。比較かファイルを削除してください。",
   "desktopDirectFileUnsupported": "このモデルは{name}を読み込めません。代わりにテキストファイルかWord文書（.docx）を添付してください。",
   "desktopDirectFileTooManyDocuments": "{count, plural, other{このモデルが受け取れる文書は1件のメッセージにつき{count}件までです。別の文書を追加するには1件削除してください。}}",
   "desktopDirectFileDocumentTooLarge": "{name}はこのモデルには大きすぎます。より小さい文書を添付してください。",

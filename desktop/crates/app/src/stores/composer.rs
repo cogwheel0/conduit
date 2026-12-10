@@ -682,6 +682,9 @@ pub enum ComposerEvent {
         reason: String,
         limit: Option<u64>,
     },
+    /// A comparison was chosen beside a file held on this computer
+    /// ([`ComposerStore::compares_held_files`]): nothing was sent.
+    HeldFilesNotCompared,
     /// Files were offered for a LibreChat model, whose files this app cannot
     /// send yet ([`Files::LibreChat`]).
     LibreChatFilesRefused,
@@ -3784,6 +3787,28 @@ impl ComposerStore {
         self.attachments.iter().any(Attachment::failed)
     }
 
+    /// A comparison chosen beside a file held on this computer, which goes
+    /// with one model's own request only: the message is not sent until one
+    /// of them goes.
+    pub fn compares_held_files(&self) -> bool {
+        !self.compare_with.is_empty()
+            && self
+                .attachments
+                .iter()
+                .any(|a| a.to == Some(UploadTo::Device))
+    }
+
+    /// Whether the message may be queued behind a running answer: not with
+    /// a file held on this computer for an `@` model, whose files go with
+    /// that model's own request, never the queued one.
+    pub fn queueable(&self) -> bool {
+        !(self.mention.is_some()
+            && self
+                .attachments
+                .iter()
+                .any(|a| a.to == Some(UploadTo::Device) || a.waiting()))
+    }
+
     /// Something to send besides text.
     pub fn has_attachments(&self) -> bool {
         self.attachments
@@ -4068,6 +4093,11 @@ impl ComposerStore {
         // A file not ready yet (still read, converted, held or waiting to
         // be placed) keeps the message and its file, whoever sends.
         if self.send_blocked() || self.uploading() {
+            return None;
+        }
+        // The daemon refuses it: said before anything is taken.
+        if self.compares_held_files() {
+            cx.emit(ComposerEvent::HeldFilesNotCompared);
             return None;
         }
         let options = self.turn_options(mentions);

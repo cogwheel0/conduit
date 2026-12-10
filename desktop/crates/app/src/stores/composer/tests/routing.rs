@@ -583,6 +583,40 @@ fn a_file_added_before_a_folders_model_lands_goes_for_that_model(cx: &mut TestAp
     store.read_with(cx, |s, _| assert_eq!(s.attachments[0].refusal(), None));
 }
 
+/// Review (4877531622): a comparison chosen beside a file held on this
+/// computer for an `@` Direct model is refused before anything is taken,
+/// with its own notice; and Queue is not offered for such a message.
+#[gpui_kit::test]
+fn a_held_file_is_never_compared_nor_queued(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", "owl", DIRECT])];
+    let (_daemon, store, _asked) = routed_store(LISTS, true, cx);
+    let seen = events(&store, cx);
+    open_chat(&store, "c-owui", cx);
+    store.update(cx, |s, cx| {
+        s.toggle_compare_with(model("owl", "Owl"), cx);
+        s.set_mention(Some(model(DIRECT, "Direct")), cx);
+    });
+    cx.run_until_parked();
+    assert!(
+        store.read_with(cx, |s, _| s.queueable()),
+        "nothing held yet"
+    );
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        assert!(s.take_turn(vec![], cx).is_none(), "taken");
+        assert_eq!(s.attachments.len(), 1, "the file went");
+        assert_eq!(s.compare_with.len(), 1, "the comparison went");
+        assert!(!s.queueable(), "queued with a held file");
+    });
+    assert!(
+        seen.lock()
+            .unwrap()
+            .contains(&ComposerEvent::HeldFilesNotCompared)
+    );
+}
+
 /// Review (4873525485): another Hermes connection asks the `@` model's
 /// verdict again; the one read of the last connection is not kept.
 #[gpui_kit::test]

@@ -470,6 +470,7 @@
   "desktopHermesFilesOnlyInHermesChats": "Hermes przyjmuje pliki tylko we własnych czatach.",
   "desktopAttachmentWaiting": "Czeka na model",
   "desktopFilesRefusedForMessage": "Ten model nie może teraz przyjąć tej wiadomości, więc żadne pliki z nią nie pójdą. Wybierz inny model.",
+  "desktopHeldFilesNotCompared": "Plik przechowywany na tym Macu trafia tylko do modelu, dla którego został dodany, więc ta wiadomość nie może trafić do porównania. Usuń porównanie lub plik.",
   "desktopDirectFileUnsupported": "Ten model nie może odczytać pliku {name}. Załącz zamiast tego plik tekstowy lub dokument Word (.docx).",
   "desktopDirectFileTooManyDocuments": "{count, plural, =1{Ten model przyjmuje 1 dokument na wiadomość. Usuń go, aby dodać inny.} few{Ten model przyjmuje do {count} dokumentów na wiadomość. Usuń jeden, aby dodać kolejny.} many{Ten model przyjmuje do {count} dokumentów na wiadomość. Usuń jeden, aby dodać kolejny.} other{Ten model przyjmuje do {count} dokumentów na wiadomość. Usuń jeden, aby dodać kolejny.}}",
   "desktopDirectFileDocumentTooLarge": "Plik {name} jest za duży dla tego modelu. Załącz mniejszy dokument.",

@@ -1766,8 +1766,11 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let why = cx.l10n().desktop_send_blocked_by_failed_attachment();
-        self.toast(NoticeLevel::Warning, why, cx);
+        // A comparison refused beside a held file says so itself.
+        if !self.composer_store.read(cx).compares_held_files() {
+            let why = cx.l10n().desktop_send_blocked_by_failed_attachment();
+            self.toast(NoticeLevel::Warning, why, cx);
+        }
         self.composer.update(cx, |c, cx| {
             c.recordings_kept(recordings, cx);
             c.restore_with(text, mentions, window, cx)

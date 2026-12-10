@@ -1042,7 +1042,13 @@ impl ChatComposer {
     /// answer that waits in the outbox, Queue would queue as Enter does,
     /// which needs no model list.
     fn send_offered(&self, cx: &App) -> bool {
-        self.can_send(cx) || (self.queue_offer && self.busy_action(cx).is_some())
+        self.can_send(cx) || (self.queues(cx) && self.busy_action(cx).is_some())
+    }
+
+    /// Queue is offered, and the message may be queued (not with a file held
+    /// on this computer for an `@` model).
+    fn queues(&self, cx: &App) -> bool {
+        self.queue_offer && self.composer.read(cx).queueable()
     }
 
     /// Why Send waits though there is something to send: a file shown
@@ -1059,13 +1065,11 @@ impl ChatComposer {
     fn busy_action(&self, cx: &App) -> Option<bool> {
         // The queue is offered behind a running answer, and behind one that
         // waits in the outbox (nothing streams, Send shows).
-        if !(self.streaming || self.queue_offer)
-            || !self.has_message(cx)
-            || self.text(cx).trim().is_empty()
-        {
+        let queues = self.queues(cx);
+        if !(self.streaming || queues) || !self.has_message(cx) || self.text(cx).trim().is_empty() {
             return None;
         }
-        if self.queue_offer && self.follow_ups {
+        if queues && self.follow_ups {
             Some(true)
         } else if self.steers(cx) {
             Some(false)
@@ -4762,7 +4766,7 @@ impl Render for ChatComposer {
                 .or_else(|| self.send_blocked_reason(cx));
             // Behind an answer that waits in the outbox, Send queues, which
             // needs no model list (as Enter does).
-            let label = if self.queue_offer {
+            let label = if self.queues(cx) {
                 l10n.desktop_queue_message()
             } else {
                 l10n.send()

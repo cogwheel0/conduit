@@ -20,6 +20,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::HermesFilesRefused => "hermes-files",
         ComposerEvent::HermesFilesOnlyInHermesChats => "hermes-chats",
         ComposerEvent::FilesRefusedForMessage => "refused-message",
+        ComposerEvent::HeldFilesNotCompared => "not-compared",
         ComposerEvent::LibreChatFilesRefused => "librechat-files",
         ComposerEvent::ModelNotSelected(_) => "model",
         ComposerEvent::ControlNotSaved(_) => "control",
@@ -45,6 +46,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             l10n.desktop_hermes_files_only_in_hermes_chats()
         }
         ComposerEvent::FilesRefusedForMessage => l10n.desktop_files_refused_for_message(),
+        ComposerEvent::HeldFilesNotCompared => l10n.desktop_held_files_not_compared(),
         // The core's reason (`DirectAttachmentRefusal`) and the limit it met.
         ComposerEvent::DirectFileRefused {
             name,

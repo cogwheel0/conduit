@@ -470,6 +470,7 @@
   "desktopHermesFilesOnlyInHermesChats": "Hermes 只在它自己的聊天中接受檔案。",
   "desktopAttachmentWaiting": "等待模型",
   "desktopFilesRefusedForMessage": "此模型現在無法接收這則訊息，因此不會隨訊息傳送檔案。請選擇其他模型。",
+  "desktopHeldFilesNotCompared": "保留在這台 Mac 上的檔案只會傳給加入它時所選的模型，因此這則訊息無法用於比較。請移除比較或該檔案。",
   "desktopDirectFileUnsupported": "此模型無法讀取 {name}。請改為附加文字檔或 Word 文件（.docx）。",
   "desktopDirectFileTooManyDocuments": "{count, plural, other{此模型每則訊息最多接收 {count} 份文件。請移除一份後再新增。}}",
   "desktopDirectFileDocumentTooLarge": "{name} 對此模型來說太大。請附加較小的文件。",
