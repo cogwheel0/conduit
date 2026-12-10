@@ -146,7 +146,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     shoot_main(dir, "s3-direct-on-this-mac", cx).await;
     pass &= ok(
         "no file reached Open WebUI from the Direct chat",
-        server_files(&rpc).await.unwrap_or_default() == before,
+        server_files(&rpc).await.as_ref() == Some(&before),
     );
     // A file the model does not read: refused, with what to do.
     let one = vec![seeds.clone()];
@@ -209,7 +209,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     pass &= ok(
         "still no file on Open WebUI",
-        server_files(&rpc).await.unwrap_or_default() == before,
+        server_files(&rpc).await.as_ref() == Some(&before),
     );
 
     // A file held for the Direct model, then an Open WebUI model picked: it
@@ -240,7 +240,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     pass &= ok("left out once an Open WebUI model is picked", left_out);
     pass &= ok(
         "and never uploaded there",
-        server_files(&rpc).await.unwrap_or_default() == before,
+        server_files(&rpc).await.as_ref() == Some(&before),
     );
     clear_attachments(cx);
 
@@ -293,7 +293,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     pass &= ok(
         "and nothing reached Open WebUI",
-        server_files(&rpc).await.unwrap_or_default() == before,
+        server_files(&rpc).await.as_ref() == Some(&before),
     );
     clear_attachments(cx);
 
@@ -325,7 +325,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     pass &= ok(
         "and never uploaded to Open WebUI",
-        server_files(&rpc).await.unwrap_or_default() == before,
+        server_files(&rpc).await.as_ref() == Some(&before),
     );
     shoot_main(dir, "s3-at-model-gone-left-out", cx).await;
     // Review (4877531598): Try Again clicked for the `@` Direct model while
@@ -351,7 +351,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     pass &= ok(
         "and still never uploaded to Open WebUI",
-        server_files(&rpc).await.unwrap_or_default() == before,
+        server_files(&rpc).await.as_ref() == Some(&before),
     );
     clear_attachments(cx);
 
@@ -373,7 +373,11 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     })
     .await;
     pass &= ok("the file goes up for the Open WebUI model", uploaded);
-    let with_one = server_files(&rpc).await.unwrap_or_default();
+    // A list that cannot be read says nothing about what reached it: the
+    // checks below fail then, not compare against an empty one.
+    let with_one = server_files(&rpc).await;
+    pass &= ok("the server's file list is read again", with_one.is_some());
+    let with_one = with_one.unwrap_or_default();
     pass &= ok(
         "the server's list grew by that file",
         with_one.len() == before.len() + 1,
@@ -411,7 +415,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     pass &= ok("the words stay in the composer, unsent", unsent);
     pass &= ok(
         "nothing more reached Open WebUI",
-        server_files(&rpc).await.unwrap_or_default() == with_one,
+        server_files(&rpc).await.as_ref() == Some(&with_one),
     );
     pass &= ok(
         "the Direct endpoint got no request",
