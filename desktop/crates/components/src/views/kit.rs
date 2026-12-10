@@ -1254,12 +1254,14 @@ pub fn nav_row_badged(
         .active(|s| s.bg(pressed))
         // SPEC "Settings Row": a 40 icon column, the outline glyph 16 in
         // secondary text (no tile: the redesign is monochrome).
+        // The column is 40 with the row's 8 pt gap in it, as `row_frame`:
+        // the glyph's centre at 20, the label at 40.
         .child(
             div()
-                .w(px(40.))
+                .w(px(SETTINGS_LABEL_INSET - 8.))
                 .flex_none()
                 .flex()
-                .justify_center()
+                .pl(px(12.))
                 .child(icon(leading, 16., r.text_subtle)),
         )
         .child(
