@@ -164,7 +164,6 @@ final class _OpenPage {
 SettingsPage settingsPageDto(core.SettingsPage page) => SettingsPage(
   id: page.id,
   title: page.title,
-  subtitle: page.subtitle,
   sections: [
     for (final section in page.sections)
       SettingsSection(

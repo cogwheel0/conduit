@@ -176,8 +176,10 @@ void main() {
           models: c.models,
         );
         check(_ids(page)).deepEquals(c.rows);
-        check(page.subtitle)
-            .equals(c.load == SettingsLoad.loading ? _s.loadingShort : null);
+        // While it waits, the one group says so under its row too.
+        if (c.load == SettingsLoad.loading) {
+          check(page.sections.single.footer).equals(_s.loadingShort);
+        }
       });
     }
 
@@ -431,7 +433,7 @@ void main() {
         SettingsLoad.ready,
         chosen: ['tides', 'filter:polite', 'gone'],
       );
-      check({for (final row in some.sections.single.rows) row.id: ?row.value})
+      check({for (final row in some.sections.first.rows) row.id: ?row.value})
           .deepEquals({
             'quick-pill:web': const SettingsValue.flag(false),
             'quick-pill:image': const SettingsValue.flag(false),
@@ -439,6 +441,8 @@ void main() {
             'quick-pill:tides': const SettingsValue.flag(true),
             'quick-pill:filter:polite': const SettingsValue.flag(true),
           });
+      // Clear loses something, so it is in a group of its own.
+      check(_ids(some).last).deepEquals(['quick-pills-clear']);
       check(_row(some, 'quick-pills-clear').destructive).isTrue();
       check(_ids(page(SettingsLoad.ready, chosen: ['gone'])).single)
           .not((ids) => ids.contains('quick-pills-clear'));
