@@ -18,11 +18,19 @@ final class FlutterConduitBridgeHost: ConduitBridgeHost {
   }
 
   var presentingViewController: UIViewController? {
-    UIApplication.shared.connectedScenes
+    let root = UIApplication.shared.connectedScenes
       .compactMap { $0 as? UIWindowScene }
       .flatMap(\.windows)
       .first { $0.isKeyWindow }?
       .rootViewController
+    #if CONDUIT_NATIVE_SCREENS
+      // The bridges ask Flutter's controller and work in its view, as when
+      // it was the window's root.
+      if let windowRoot = root as? WindowRootViewController {
+        return windowRoot.flutterViewController
+      }
+    #endif
+    return root
   }
 
   var activeWindowScene: UIWindowScene? {
