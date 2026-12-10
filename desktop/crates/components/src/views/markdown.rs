@@ -219,6 +219,7 @@ impl MarkdownPlugin for BlockMath {
 struct CodeData {
     lang: Option<String>,
     code: String,
+    at: usize,
 }
 
 /// Fenced code as a [`CodeBlock`]; previewable languages get Preview when
@@ -247,6 +248,8 @@ impl MarkdownPlugin for CodeBlockPlugin {
                 CodeData {
                     lang: c.lang.clone(),
                     code: c.value.clone(),
+                    // Where it starts: it stays put as code streams into it.
+                    at: node.position().map_or(0, |p| p.start.offset),
                 },
             )
             .text(c.value.clone()),
@@ -257,8 +260,11 @@ impl MarkdownPlugin for CodeBlockPlugin {
         let data = node.data::<CodeData>().cloned().unwrap_or(CodeData {
             lang: None,
             code: String::new(),
+            at: 0,
         });
-        let block = CodeBlock::new(data.code.clone()).lang(data.lang.clone());
+        let block = CodeBlock::new(data.code.clone())
+            .lang(data.lang.clone())
+            .fold_key(format!("md-{}", data.at));
         match (self.on_preview, data.lang) {
             (Some(open), Some(lang)) if previewable(&lang) => {
                 let code = data.code;

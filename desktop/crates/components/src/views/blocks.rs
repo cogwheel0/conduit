@@ -270,7 +270,11 @@ pub fn code_interpreter(
         .flex()
         .flex_col()
         .gap(px(8.))
-        .child(CodeBlock::new(code.clone()).lang(Some(language.to_lowercase())))
+        .child(
+            CodeBlock::new(code.clone())
+                .lang(Some(language.to_lowercase()))
+                .fold_key(format!("{id}-run")),
+        )
         .when_some(output, |d, o| d.child(mono_box(&st.output, o, &t)))
         .into_any_element();
     disclosure_card(

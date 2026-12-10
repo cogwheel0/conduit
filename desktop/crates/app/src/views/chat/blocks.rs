@@ -1134,7 +1134,9 @@ impl AssistantRow {
                         .gap(px(8.))
                         .when(!code.is_empty(), |d| {
                             d.child(
-                                CodeBlock::new(code.clone()).lang(Some(language.to_lowercase())),
+                                CodeBlock::new(code.clone())
+                                    .lang(Some(language.to_lowercase()))
+                                    .fold_key(format!("{key}-run{i}")),
                             )
                         })
                         .when_some(output, |d, o| d.child(mono_box(&l10n.output(), o, &t)))
@@ -1193,7 +1195,12 @@ impl AssistantRow {
                     .flex()
                     .flex_col()
                     .gap(px(8.))
-                    .child(CodeBlock::new(code.clone()).lang(Some(language.to_lowercase())))
+                    // Keyed by its place: its code grows while it runs.
+                    .child(
+                        CodeBlock::new(code.clone())
+                            .lang(Some(language.to_lowercase()))
+                            .fold_key(format!("{key}-run{i}")),
+                    )
                     .when_some(output, |d, o| {
                         d.child(
                             div()
@@ -1249,7 +1256,11 @@ impl AssistantRow {
                         .flex_col()
                         .gap(px(8.))
                         .when(!code.is_empty(), |d| {
-                            d.child(CodeBlock::new(code.clone()).lang(block.language.clone()))
+                            d.child(
+                                CodeBlock::new(code.clone())
+                                    .lang(block.language.clone())
+                                    .fold_key(format!("{key}-run{i}")),
+                            )
                         })
                         .when_some(output, |d, o| d.child(mono_box(&l10n.output(), o, &t)))
                         .when_some(error, |d, e| {
