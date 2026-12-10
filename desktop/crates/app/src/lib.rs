@@ -42,6 +42,8 @@ pub mod prefs;
 #[cfg(all(target_os = "macos", feature = "harness"))]
 pub mod rooms_fixture;
 pub mod scripted;
+#[cfg(test)]
+mod shared_cases;
 pub mod shell;
 #[cfg(target_os = "macos")]
 pub mod smoke;

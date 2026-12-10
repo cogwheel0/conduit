@@ -22,6 +22,8 @@ on:
       - 'packages/conduit_services/pubspec.yaml'
       - 'packages/conduit_core/lib/**'
       - 'packages/conduit_core/pubspec.yaml'
+      # The core's shared case files, which the app's tests run.
+      - 'packages/conduit_core/test/fixtures/**'
       - 'packages/conduit_markdown/lib/**'
       - 'packages/conduit_markdown/pubspec.yaml'
       # The workspace lockfile pins the packages conduitd is built from.
@@ -41,6 +43,7 @@ on:
       - 'assets/computer/**'
       - 'assets/chartjs.min.js'
       - 'apps/daemon/native/**'
+      - 'packages/conduit_core/test/fixtures/**'
       - 'apps/daemon/pubspec.yaml'
       - 'native/tailscale/**'
       - 'packages/conduit_services/pubspec.yaml'
@@ -121,6 +124,7 @@ jobs:
           if git diff --name-only HEAD^1 HEAD -- \
               desktop lib/l10n assets/model_logos assets/computer \
               assets/chartjs.min.js packages/conduit_protocol \
+              packages/conduit_core/test/fixtures \
               .github/workflows/desktop.yml | grep -q .; then
             workspace=true
           fi
