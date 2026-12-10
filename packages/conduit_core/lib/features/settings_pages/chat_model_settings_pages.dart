@@ -228,8 +228,14 @@ final class ModelOwnPromptNotifier extends AsyncNotifier<ModelOwnPrompt?> {
   /// the record of. A read that fails for that account keeps it.
   ({(String?, String?) owner, ModelOwnPrompt prompt})? _known;
 
+  /// Counts the builds and the saves held, so only the newest writes
+  /// [_known]. The notifier outlives its builds, and an older read can
+  /// answer after a newer read or a save.
+  var _generation = 0;
+
   @override
   Future<ModelOwnPrompt?> build() async {
+    final generation = ++_generation;
     ref.watch(_modelPromptOpens(modelId));
     final serverId = ref.watch(
       apiServiceProvider.select((api) => api?.serverConfig.id),
@@ -247,7 +253,14 @@ final class ModelOwnPromptNotifier extends AsyncNotifier<ModelOwnPrompt?> {
               writable: modelRecordWritable(record),
               prompt: modelSystemPromptOf(record) ?? '',
             );
-      if (ref.mounted) _known = (owner: owner, prompt: prompt);
+      if (generation == _generation) {
+        _known = (owner: owner, prompt: prompt);
+      } else if (_known case (owner: final known, prompt: final kept)
+          when known == owner) {
+        // A newer read or a save has answered since this read was asked
+        // for: what it left stands.
+        return kept;
+      }
       return prompt;
     } catch (error) {
       DebugLogger.warning(
@@ -274,6 +287,7 @@ final class ModelOwnPromptNotifier extends AsyncNotifier<ModelOwnPrompt?> {
 
   /// Holds [prompt] as what the server keeps, for [owner], without reading.
   void _hold((String?, String?) owner, ModelOwnPrompt prompt) {
+    _generation++;
     _known = (owner: owner, prompt: prompt);
     state = AsyncData(prompt);
   }

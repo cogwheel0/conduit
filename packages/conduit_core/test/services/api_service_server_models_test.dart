@@ -41,7 +41,7 @@ final class _Record implements HttpClientAdapter {
   _Record(this.status, this.body);
 
   final int status;
-  final Object body;
+  final Object? body;
 
   @override
   Future<ResponseBody> fetch(
@@ -94,8 +94,9 @@ void main() {
       check(record?['id']).equals(expected);
     });
   }
-  for (final (name, status, body) in <(String, int, Object)>[
+  for (final (name, status, body) in <(String, int, Object?)>[
     ('a sign-in that has run out', 401, {'detail': 'Not authenticated'}),
+    ('an answer with no body', 200, null),
     ('a server error', 500, {'detail': 'busy'}),
     ('an answer that is not a record', 200, ['model-lark']),
   ]) {

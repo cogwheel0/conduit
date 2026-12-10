@@ -85,12 +85,27 @@ final class _Api extends ApiService {
   /// Whether a read fails, as one with a sign-in that has run out does.
   var failing = false;
 
+  /// When set, each read waits on a completer of its own, added here.
+  List<Completer<void>>? heldReads;
+  Completer<void>? updating;
+
   @override
   Future<Map<String, dynamic>?> getModelRecord(String modelId) async {
     reads++;
+    // What the server holds when the read reaches it.
+    final record = switch (records[modelId]) {
+      null => null,
+      final record => {...record},
+    };
+    final failed = failing;
     await reading?.future;
-    if (failing) throw StateError('unreachable');
-    return records[modelId];
+    if (heldReads case final held?) {
+      final read = Completer<void>();
+      held.add(read);
+      await read.future;
+    }
+    if (failed) throw StateError('unreachable');
+    return record;
   }
 
   @override
@@ -108,6 +123,7 @@ final class _Api extends ApiService {
     String? systemPrompt,
   ) async {
     saved.add((modelId, systemPrompt));
+    await updating?.future;
     final kept = systemPrompt?.trim() ?? '';
     final record = records[modelId] = {
       ...records[modelId]!,
@@ -691,6 +707,56 @@ void main() {
           (row) => row.value,
           'value',
         ).equals(const SettingsValue.text('Changed.'));
+
+      Future<void> openAgain() async {
+        container.read(settingsPagesProvider).opened(pageId);
+        await pumpEventQueue();
+      }
+
+      Future<void> heldAfterAFailedRead(String prompt) async {
+        check(_only(again.last!).value).equals(SettingsValue.text(prompt));
+        api
+          ..heldReads = null
+          ..failing = true;
+        await openAgain();
+        check(_only(again.last!).value).equals(SettingsValue.text(prompt));
+      }
+
+      // Two reads that answer out of order: the one asked for last is the
+      // page's, and the record kept when a later read fails.
+      api
+        ..failing = false
+        ..heldReads = [];
+      api.records['sample/writer']!['params'] = {'system': 'Older.'};
+      await openAgain();
+      api.records['sample/writer']!['params'] = {'system': 'Newer.'};
+      await openAgain();
+      final [older, newer] = api.heldReads!;
+      newer.complete();
+      await pumpEventQueue();
+      older.complete();
+      await pumpEventQueue();
+      await heldAfterAFailedRead('Newer.');
+
+      // Opened again while a save waits for the server: the save is newer
+      // than the read, which answers with the prompt from before it.
+      api
+        ..failing = false
+        ..heldReads = []
+        ..updating = Completer<void>();
+      final save = act(
+        container,
+        pageId,
+        'model-system-prompt:sample%2Fwriter',
+        const SettingsValue.text('Saved.'),
+      );
+      await pumpEventQueue();
+      await openAgain();
+      api.updating!.complete();
+      await save;
+      api.heldReads!.single.complete();
+      await pumpEventQueue();
+      await heldAfterAFailedRead('Saved.');
     });
 
     test(
