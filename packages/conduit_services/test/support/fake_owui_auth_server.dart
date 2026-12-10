@@ -1481,6 +1481,15 @@ final class FakeOwuiChats {
       if (folderId != null) row['archived'] = false;
       return json(row);
     }
+    // A chat's pin toggled, as Open WebUI's `/{id}/pin` does: the chat as
+    // it is now.
+    final pin = RegExp(r'^/api/v1/chats/([^/]+)/pin$').firstMatch(path);
+    if (post && pin != null && stored.containsKey(pin[1])) {
+      await request.drain<void>();
+      final row = stored[pin[1]]!;
+      row['pinned'] = row['pinned'] != true;
+      return json(row);
+    }
     // A chat's archive toggled, as Open WebUI's `/{id}/archive` does: the
     // chat as it is now.
     final archive = RegExp(r'^/api/v1/chats/([^/]+)/archive$').firstMatch(path);

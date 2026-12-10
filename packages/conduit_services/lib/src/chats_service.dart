@@ -1399,7 +1399,9 @@ final class ChatsService {
     } else if (_isLibreChat(id)) {
       await pinConversation(_container, _libreChatScoped(id), value);
     } else {
+      final account = AccountScope.capture(_container);
       await _onServer(id, (api) => api.pinConversation(id, value));
+      _onOpenChat(id, account, (open) => open.copyWith(pinned: value));
     }
     return _refresh();
   }
@@ -1421,13 +1423,35 @@ final class ChatsService {
       return archiveConversation(_container, _libreChatScoped(id), value);
     }
     // The chat the app shows leaves the screen by the core's rule, as the
-    // sidebar's archive leaves it.
+    // sidebar's archive leaves it; brought back, it stays, unarchived.
+    final account = AccountScope.capture(_container);
     await archiveOpenWebUiConversation(
       _container,
       id,
       value,
       () => _onServer(id, (api) => api.archiveConversation(id, value)),
     );
+    if (!value) {
+      _onOpenChat(id, account, (open) => open.copyWith(archived: false));
+    }
+  }
+
+  /// The chat the app shows, when it is [id], as [change] leaves it: the
+  /// app's own pin, archive and move change it as well, and `chats.get`
+  /// reads it for its envelope. A pull keeps the chat it holds as it was.
+  /// Nothing once another account is in charge.
+  void _onOpenChat(
+    String id,
+    AccountScope account,
+    Conversation Function(Conversation open) change,
+  ) {
+    final open = _container.read(activeConversationProvider);
+    if (!account.isCurrent ||
+        open == null ||
+        !conversationMatchesScopedId(open, id)) {
+      return;
+    }
+    _container.read(activeConversationProvider.notifier).set(change(open));
   }
 
   /// Makes [change], a pin or archive of Open WebUI chat [id] that this
@@ -2930,16 +2954,11 @@ final class ChatsService {
     }
     final account = AccountScope.capture(_container);
     await _api.moveConversationToFolder(request.chatId, request.folderId);
-    // The chat the app shows is in its new folder too, as the app's own
-    // move leaves it: a pull keeps the chat it holds as it was.
-    final open = _container.read(activeConversationProvider);
-    if (account.isCurrent &&
-        open != null &&
-        conversationMatchesScopedId(open, request.chatId)) {
-      _container
-          .read(activeConversationProvider.notifier)
-          .set(open.copyWith(folderId: request.folderId));
-    }
+    _onOpenChat(
+      request.chatId,
+      account,
+      (open) => open.copyWith(folderId: request.folderId),
+    );
     await _afterEnvelopeChange(request.chatId);
     return _refresh();
   }

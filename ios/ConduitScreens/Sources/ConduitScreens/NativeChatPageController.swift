@@ -1362,6 +1362,7 @@
         title: nil, image: UIImage(systemName: "ellipsis.circle"), primaryAction: nil,
         menu: moreMenu(content, extras: folds ? extras.map(\.action) : []))
       more.accessibilityLabel = strings.more
+      moreButton = more
       navigationItem.rightBarButtonItems = [more] + trailing
     }
 
@@ -1373,6 +1374,19 @@
     private var lastBar: (content: ChatPageContent, strings: ConduitStrings, text: UIColor)?
     /// Save Chat is on its way.
     private var saving = false
+    /// The bar's More button, where what its menu opens comes from.
+    private weak var moreButton: UIBarButtonItem?
+
+    /// What the More menu opens (Share Chat, Export, a prompt) comes from
+    /// the More button, where the person's finger is, as a popover would.
+    private func anchorToMore(_ controller: UIViewController) {
+      guard let popover = controller.popoverPresentationController else { return }
+      if let moreButton {
+        popover.sourceItem = moreButton
+      } else {
+        popover.sourceView = view
+      }
+    }
 
     override func viewWillLayoutSubviews() {
       super.viewWillLayoutSubviews()
@@ -1490,7 +1504,10 @@
 
     private lazy var rowMenus: ChatRowMenus? = pageActions.map { actions in
       let menus = ChatRowMenus(target: actions, presenter: self)
-      menus.presentOnTop = { [weak self] in self?.presentOnTop($0) }
+      menus.presentOnTop = { [weak self] in
+        self?.anchorToMore($0)
+        self?.presentOnTop($0)
+      }
       return menus
     }
 
@@ -1608,7 +1625,7 @@
       }
       let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
       sheet.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: folder) }
-      sheet.popoverPresentationController?.sourceView = view
+      anchorToMore(sheet)
       presentOnTop(sheet)
       if file.hasUnsyncedChanges { say(strings.chatExportUnsentNote) }
     }
@@ -1665,7 +1682,7 @@
         sheet.addAction(shareAction(row, share, conversation: conversation))
       }
       sheet.addAction(UIAlertAction(title: strings.cancel, style: .cancel))
-      sheet.popoverPresentationController?.sourceView = view
+      anchorToMore(sheet)
       presentOnTop(sheet)
     }
 
@@ -1753,7 +1770,7 @@
     private func systemShare(_ link: String) {
       let item: Any = URL(string: link) ?? link
       let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
-      sheet.popoverPresentationController?.sourceView = view
+      anchorToMore(sheet)
       presentOnTop(sheet)
     }
 
@@ -1770,7 +1787,7 @@
           })
       }
       sheet.addAction(UIAlertAction(title: strings.cancel, style: .cancel))
-      sheet.popoverPresentationController?.sourceView = view
+      anchorToMore(sheet)
       presentOnTop(sheet)
     }
 

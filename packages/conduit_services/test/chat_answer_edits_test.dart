@@ -297,6 +297,47 @@ void main() {
     );
   });
 
+  test('a pin of the open chat reaches the chat the app shows, and the '
+      'chat as it is read', () async {
+    await signIn();
+    await answeredChat();
+    final open = await runtime.container.read(
+      loadConversationProvider(chatId).future,
+    );
+    runtime.container.read(activeConversationProvider.notifier).set(open);
+
+    await chats.setPinned(chatId, value: true);
+
+    expect(owui.chats.stored[chatId]?['pinned'], isTrue);
+    expect(runtime.container.read(activeConversationProvider)?.pinned, isTrue);
+    expect((await chats.get(chatId))?.summary.pinned, isTrue);
+  });
+
+  test('an unarchive of the open chat reaches the chat the app shows, and '
+      'the chat as it is read', () async {
+    await signIn();
+    await answeredChat(pull: false);
+    owui.chats.stored[chatId]!['archived'] = true;
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+    final open = await runtime.container.read(
+      loadConversationProvider(chatId).future,
+    );
+    runtime.container
+        .read(activeConversationProvider.notifier)
+        .set(open.copyWith(archived: true));
+
+    await chats.setArchived(chatId, value: false);
+
+    expect(owui.chats.stored[chatId]?['archived'], isFalse);
+    expect(
+      runtime.container.read(activeConversationProvider)?.archived,
+      isFalse,
+    );
+    expect((await chats.get(chatId))?.summary.archived, isFalse);
+  });
+
   test('an edit whose chat is read after the account changed is refused, '
       'and written to neither account', () async {
     await signIn();
