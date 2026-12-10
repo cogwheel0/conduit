@@ -1157,7 +1157,13 @@ pub fn grouped_inset(rows: Vec<AnyElement>, inset: f32, cx: &App) -> Div {
             group = group.child(
                 div()
                     .pl(px(inset))
-                    .child(div().h(px(crate::theme::HAIRLINE)).bg(separator)),
+                    // A border, not a 0.5 pt fill: a fill that thin rounds
+                    // away on a 1x display.
+                    .child(
+                        div()
+                            .border_t(px(crate::theme::HAIRLINE))
+                            .border_color(separator),
+                    ),
             );
         }
     }

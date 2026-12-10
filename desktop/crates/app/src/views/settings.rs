@@ -818,6 +818,23 @@ impl SettingsView {
         }
     }
 
+    /// Esc in the window: empties the search field while it has the
+    /// keyboard and holds text, else leaves a deep page (instantly). False
+    /// when it did neither, so the key goes on.
+    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let in_search =
+            gpui_kit::Focusable::focus_handle(self.search.read(cx), cx).is_focused(window);
+        if in_search && !self.search.read(cx).value().is_empty() {
+            self.clear_search(window, cx);
+            true
+        } else if self.go_back(cx) {
+            self.switched = None;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Esc in the search field: empties it (and the list shows every
     /// category again).
     fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3056,23 +3073,25 @@ impl Render for SettingsView {
                     this.switched = None;
                 }
             }))
-            .on_key_down(
-                cx.listener(|this, ev: &gpui_kit::KeyDownEvent, window, cx| {
-                    let k = &ev.keystroke;
-                    if k.key != "escape" || k.modifiers.modified() {
-                        return;
-                    }
-                    let in_search = gpui_kit::Focusable::focus_handle(this.search.read(cx), cx)
-                        .is_focused(window);
-                    if in_search && !this.search.read(cx).value().is_empty() {
-                        this.clear_search(window, cx);
-                        cx.stop_propagation();
-                    } else if this.go_back(cx) {
-                        this.switched = None;
+            // Esc: the app binds it to Stop Generating, which takes the key
+            // before any key-down listener (and before a field's own
+            // Escape), so it is taken here as that action. In the search
+            // field it empties it; on a deep page it goes back; otherwise it
+            // goes on as before.
+            .capture_action(
+                cx.listener(|this, _: &crate::actions::StopGenerating, window, cx| {
+                    if this.escape(window, cx) {
                         cx.stop_propagation();
                     }
                 }),
             )
+            .capture_action(cx.listener(
+                |this, _: &gpui_kit::component::input::Escape, window, cx| {
+                    if this.escape(window, cx) {
+                        cx.stop_propagation();
+                    }
+                },
+            ))
             .map(|d| crate::menus::app_commands(d, &self.settings, &self.stores.speech, cx))
             .relative()
             .size_full()
@@ -4023,6 +4042,16 @@ mod redesign_tests {
     /// from; on a category's own page they do nothing.
     #[gpui_kit::test]
     fn back_and_escape_leave_a_deep_page_for_its_parent(cx: &mut TestAppContext) {
+        // As the app binds it: Esc is Stop Generating, handled app-wide,
+        // which takes the key before any view's key-down listener.
+        cx.update(|cx| {
+            cx.bind_keys([gpui_kit::KeyBinding::new(
+                "escape",
+                crate::actions::StopGenerating,
+                None,
+            )]);
+            cx.on_action(|_: &crate::actions::StopGenerating, _| {});
+        });
         let (view, vcx) = open(Tab::Direct, cx);
         vcx.dispatch_action(crate::actions::GoBack);
         vcx.run_until_parked();
