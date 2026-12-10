@@ -268,20 +268,30 @@ impl DirectPane {
         let list = rpc.call::<methods::DirectList>(&NoParams);
         let mcp = rpc.call::<methods::McpList>(&NoParams);
         let options = rpc.call::<methods::DirectOptions>(&NoParams);
+        // The list lands on its own (Connections waits for it), not behind
+        // the MCP servers' read.
         cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
-                let (list, mcp) = (list.await, mcp.await);
+                let list = list.await;
                 let _ = this.update(cx, |s, cx| {
                     match list {
                         Ok(l) => s.adopt_list(l),
                         Err(_) => s.list_failed = true,
                     }
-                    if let Ok(m) = mcp {
-                        s.mcp = Some(m);
-                        s.mcp_failed = false;
-                    }
                     cx.notify();
                 });
+            },
+        )
+        .detach();
+        cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+                if let Ok(m) = mcp.await {
+                    let _ = this.update(cx, |s, cx| {
+                        s.mcp = Some(m);
+                        s.mcp_failed = false;
+                        cx.notify();
+                    });
+                }
                 if let Ok(o) = options.await {
                     let _ = this.update(cx, |s, cx| {
                         s.options = Some(o);
