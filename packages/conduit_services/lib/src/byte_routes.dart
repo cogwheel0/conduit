@@ -108,7 +108,8 @@ final class ProtocolByteRoutes {
        _media = media;
 
   /// Whether this host holds a Direct model's files itself
-  /// (`/direct-files`): not the phone's, whose tray holds them.
+  /// (`/direct-files`), and sends a LibreChat model's (`/librechat-files`):
+  /// not the phone's, whose tray does both.
   final bool holdsDirectFiles;
 
   /// The services once built; none while the core starts.
@@ -154,6 +155,9 @@ final class ProtocolByteRoutes {
     if (path == ConduitHttpRoutes.upload) return _upload(request);
     if (path == ConduitHttpRoutes.hermesFiles) return _hermesFile(request);
     if (path == ConduitHttpRoutes.directFiles) return _directFile(request);
+    if (path == ConduitHttpRoutes.libreChatFiles) {
+      return _libreChatFile(request);
+    }
     if (path == ConduitHttpRoutes.terminalUpload) {
       return _terminalUpload(request);
     }
@@ -577,6 +581,103 @@ final class ProtocolByteRoutes {
       );
     } finally {
       services.hermesFiles.endRead(reading);
+    }
+  }
+
+  /// `POST /librechat-files` -- a file for a message to a LibreChat model,
+  /// sent at once to the LibreChat server of the account in use as the
+  /// request began ([LibreChatFilesService]); it never reaches Open WebUI.
+  /// The headers read are those `ConduitHttpRoutes.libreChatFiles` names.
+  Future<ByteResponse> _libreChatFile(ByteRequest request) async {
+    if (!holdsDirectFiles) {
+      return _problem(
+        501,
+        ConduitErrorCodes.unsupported,
+        'this host sends its own files',
+        args: const <String, String>{'reason': 'sentByApp'},
+      );
+    }
+    final services = _services();
+    if (services == null || !services.isAttached) {
+      return _problem(
+        503,
+        ConduitErrorCodes.daemonUnavailable,
+        'core starting',
+      );
+    }
+    if (request.method != 'POST') {
+      return const ByteResponse(405, body: 'POST only');
+    }
+    final String name;
+    final String modelId;
+    try {
+      name = Uri.decodeComponent(request.headers['x-conduit-filename'] ?? '');
+      modelId = Uri.decodeComponent(request.headers['x-conduit-model'] ?? '');
+    } on Object {
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'a header is not percent-encoded',
+      );
+    }
+    if (name.trim().isEmpty || modelId.trim().isEmpty) {
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'needs x-conduit-filename and x-conduit-model',
+      );
+    }
+    final attempt =
+        int.tryParse(request.headers['x-conduit-attempt'] ?? '') ?? 1;
+    final files = services.libreChatFiles;
+    // The account the request began under: a body still arriving when
+    // another is in use never goes to that account's server.
+    final account = files.accountNow();
+    try {
+      final (:api, :target) = await files.targetFor(modelId, account: account);
+      // Past the server's own limit: refused before the body is read.
+      final limit = await files.limitOf(api);
+      ByteResponse tooLarge() => _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'larger than the LibreChat server takes',
+        args: <String, String>{'reason': 'tooLarge', 'limit': '$limit'},
+      );
+      final length = int.tryParse(request.headers['content-length'] ?? '');
+      if (length != null && length > limit) return tooLarge();
+      final bytes = await _collectUpTo(request.read(), limit: limit);
+      if (bytes == null) return tooLarge();
+      final uploaded = await files.upload(
+        api: api,
+        target: target,
+        account: account,
+        name: name,
+        bytes: bytes,
+        contentType: request.headers['content-type'],
+      );
+      return ByteResponse(
+        200,
+        body: jsonEncode(uploaded.toJson()),
+        headers: const <String, String>{
+          'content-type': 'application/json',
+          ...byteRouteCorsHeaders,
+        },
+      );
+    } on RpcError catch (error) {
+      return _problem(
+        error.code == ConduitErrorCodes.conflict ? 409 : _statusFor(error),
+        error.code,
+        error.debugMessage,
+        args: error.args.isEmpty ? null : error.args,
+      );
+    } on Object catch (error, stack) {
+      return _problem(
+        502,
+        ConduitErrorCodes.serverError,
+        'could not send the file to LibreChat',
+        args: uploadRetryArgs(error, attempt),
+        failure: ByteFailure('librechat file failed', error, stack),
+      );
     }
   }
 

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart' show CancelToken, DioException, RequestOptions;
+import 'package:image/image.dart' show findDecoderForData;
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
@@ -54,6 +55,19 @@ String? libreChatMimeType(String fileName) {
     'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     _ => null,
   };
+}
+
+/// A picture's size from its header, which LibreChat files apart as an
+/// image ([uploadLibreChatAttachment]'s `imageSize`); null for one it cannot
+/// read, which then goes as a file.
+({int width, int height})? libreChatImageSize(Uint8List bytes) {
+  try {
+    final info = findDecoderForData(bytes)?.startDecode(bytes);
+    if (info == null || info.width <= 0 || info.height <= 0) return null;
+    return (width: info.width, height: info.height);
+  } on Object {
+    return null;
+  }
 }
 
 /// Uploads one attachment to [target]'s LibreChat server, which keeps it

@@ -74,6 +74,14 @@ pub mod routes {
     /// in `args.reason`, with `args.limit`.
     pub const DIRECT_FILES: &str = "/direct-files";
 
+    /// `POST`, the file's bytes as the raw body: a file for the next message
+    /// to a LibreChat model, sent at once to the LibreChat server of the
+    /// account in use, which keeps it for the turn that names its id. Taken
+    /// only when the core's verdict is `libreChat`. Headers as `/upload`'s,
+    /// and `x-conduit-model` (required). A refusal past the server's limit
+    /// carries `args.limit`; a failure the `/upload` retry args.
+    pub const LIBRECHAT_FILES: &str = "/librechat-files";
+
     /// `GET`: a file from the server, fetched with its credentials.
     pub fn file(server_id: &str, file_id: &str) -> String {
         format!("/files/{server_id}/{file_id}")

@@ -35,6 +35,7 @@ import 'hermes_cards_service.dart';
 import 'hermes_rooms_service.dart';
 import 'hermes_service.dart';
 import 'integrations_service.dart';
+import 'librechat_files_service.dart';
 import 'librechat_service.dart';
 import 'local_transcriber.dart';
 import 'mcp_apps_service.dart';
@@ -195,6 +196,10 @@ final class ProtocolServices {
       container,
       resolveModel: (id) => turns.modelForTurn(id),
       readChat: (id) => turns.readChat(id),
+    );
+    _libreChatFiles = LibreChatFilesService(
+      container,
+      resolveModel: (id) => turns.modelForTurn(id),
     );
     _uiRequests = UiRequestsService(events);
     // The core's own prompts, raised from any chat's turn, reach the windows
@@ -382,6 +387,8 @@ final class ProtocolServices {
   HermesFilesService get hermesFiles => _hermesFiles!;
   DirectFilesService? _directFiles;
   DirectFilesService get directFiles => _directFiles!;
+  LibreChatFilesService? _libreChatFiles;
+  LibreChatFilesService get libreChatFiles => _libreChatFiles!;
   UiRequestsService? _uiRequests;
   UiRequestsService get uiRequests => _uiRequests!;
   ChatPromptsService? _chatPrompts;

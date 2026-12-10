@@ -2109,6 +2109,18 @@ abstract final class ConduitHttpRoutes {
   /// phone's own host refuses it (501): its tray holds its files.
   static const String directFiles = '/direct-files';
 
+  /// `POST`, the file's bytes as the raw body: a file for a message to a
+  /// LibreChat model, sent at once to the LibreChat server of the account in
+  /// use, which keeps it for the turn that names its `id`. Taken only for a
+  /// model whose files go to LibreChat (`reason: notLibreChat`, 409,
+  /// otherwise). Headers as [upload]'s, with `x-conduit-model` (required,
+  /// percent-encoded). Refused (400, `args.limit`) past the server's own
+  /// limit before the body is read, and (`auth.sessionExpired`) when another
+  /// LibreChat account came into use meanwhile; a failure carries the
+  /// `/upload` retry args. The phone's own host refuses it (501): its tray
+  /// sends its files.
+  static const String libreChatFiles = '/librechat-files';
+
   /// `GET /media/image?url=` and `GET /media/pdf?url=` -- a picture or a
   /// PDF an answer links to on another site, fetched for the window: no
   /// cookies or credentials, no `Referer`, never retried, and refused past
