@@ -1142,12 +1142,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   /// The attach panel the native page shows: this composer's own list, read
   /// through [read] (the native page's cover watches through it).
-  List<PlatformKeyboardAttachmentActionConfig> _nativePageAttachActions(
+  List<PlatformKeyboardAttachmentActionConfig>? _nativePageAttachActions(
     ComposerRead read,
   ) {
-    if (!mounted || _isDeactivated || !widget.enabled) return const [];
+    // Not ready (a chat loading): it cannot tell, which is not "nothing".
+    if (!mounted || _isDeactivated || !widget.enabled) return null;
     final l10n = AppLocalizations.of(context);
-    if (l10n == null) return const [];
+    if (l10n == null) return null;
     final connections = _currentNativeConnections(read);
     // A connection row toggles for the account its list was built for.
     _nativeConnectionsOwner = connections.owner;
@@ -6667,7 +6668,7 @@ final class _NativeComposer implements NativeComposerPort {
       unawaited(_input._nativeSendSettled(send, accepted));
 
   @override
-  List<PlatformKeyboardAttachmentActionConfig> attachActions(
+  List<PlatformKeyboardAttachmentActionConfig>? attachActions(
     ComposerRead read,
   ) => _input._nativePageAttachActions(read);
 

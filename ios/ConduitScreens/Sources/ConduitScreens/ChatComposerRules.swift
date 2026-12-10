@@ -40,6 +40,13 @@ public enum ComposerRules {
     return answering ? .stepAside : .send(words)
   }
 
+  /// Whether plus shows: until the app has said its panel lists nothing
+  /// for this chat (`attachOffered` false). Not told yet is not nothing
+  /// offered, so plus never pops in after the page shows.
+  public static func plusShown(attachOffered: Bool?) -> Bool {
+    attachOffered ?? true
+  }
+
   /// What a send names of the tray it showed (`SendTurn.shownTray`): every
   /// file that finished uploading and every context attachment. A file
   /// still on its way stays for the next message, as the standard page's.

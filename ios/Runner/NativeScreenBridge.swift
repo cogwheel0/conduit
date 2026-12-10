@@ -595,8 +595,9 @@ extension NativeScreenBridge: NativeChatPageHostApi {
 
     /// Flutter's attach panel list: kept for the next panel, and shown in
     /// the one up, in place where only a switch's state changed.
-    private func chatPageAttach(_ actions: [PlatformKeyboardAttachmentActionConfig]) {
-      guard actions != chatPageAttachActions else { return }
+    private func chatPageAttach(_ actions: [PlatformKeyboardAttachmentActionConfig]?) {
+      // Not listed yet: the last list stays, for plus and its panel.
+      guard let actions, actions != chatPageAttachActions else { return }
       chatPageAttachActions = actions
       chatPagePanel?.update(actions: actions.map(NativeKeyboardAttachmentAction.init))
     }
@@ -740,10 +741,10 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         dictation: ChatPageFacts.Dictation(state.dictation),
         composerNotice: state.composerNotice,
         composerNoticeRevision: Int(state.composerNoticeRevision),
-        attachOffered: !state.attachActions.isEmpty,
+        attachOffered: state.attachActions.map { !$0.isEmpty },
         tray: state.tray.map(ChatPageFacts.TrayItem.init),
         // The panel's switches that are on show in the pill.
-        activeSwitches: state.attachActions.filter { $0.kind == .toggle && $0.selected }.map {
+        activeSwitches: (state.attachActions ?? []).filter { $0.kind == .toggle && $0.selected }.map {
           ChatPageFacts.ActiveSwitch(id: $0.id, label: $0.label, symbol: $0.sfSymbol)
         })
     }

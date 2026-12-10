@@ -193,8 +193,9 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   String? _notice;
   int _noticeRevision = 0;
 
-  /// The composer's attach panel and tray.
-  List<PlatformKeyboardAttachmentActionConfig> _attachActions = const [];
+  /// The composer's attach panel (null until the composer has listed it;
+  /// kept across pages and chats until it lists it again) and tray.
+  List<PlatformKeyboardAttachmentActionConfig>? _attachActions;
   List<PlatformNativeChatTrayItem> _tray = const [];
 
   /// The dictation's level: the last sent, and the latest waiting for the
@@ -295,13 +296,15 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   }
 
   /// The composer's attach panel and tray changed (or not: the same again
-  /// sends nothing).
+  /// sends nothing). Null [actions]: the composer cannot tell yet, and the
+  /// last list stays.
   void composerAttach(
-    List<PlatformKeyboardAttachmentActionConfig> actions,
+    List<PlatformKeyboardAttachmentActionConfig>? actions,
     List<PlatformNativeChatTrayItem> tray,
   ) {
-    if (listEquals(actions, _attachActions) && listEquals(tray, _tray)) return;
-    _attachActions = actions;
+    final listed = actions ?? _attachActions;
+    if (listEquals(listed, _attachActions) && listEquals(tray, _tray)) return;
+    _attachActions = listed;
     _tray = tray;
     _scheduleSync();
   }

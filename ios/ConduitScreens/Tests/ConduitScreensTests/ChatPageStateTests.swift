@@ -488,6 +488,12 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(ChipSize.rowHeight(images: [], caption: regular), 72)
   }
 
+  func testPlusShowsUntilTheAppSaysItOffersNothing() {
+    XCTAssertTrue(ComposerRules.plusShown(attachOffered: nil), "not told yet is not nothing offered")
+    XCTAssertFalse(ComposerRules.plusShown(attachOffered: false))
+    XCTAssertTrue(ComposerRules.plusShown(attachOffered: true))
+  }
+
   func testTheRecordingTimeReadsAsMinutesAndSeconds() {
     XCTAssertEqual(DictationFace.elapsed(0), "0:00")
     XCTAssertEqual(DictationFace.elapsed(7.9), "0:07")

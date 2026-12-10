@@ -1724,7 +1724,7 @@ class PlatformNativeChatPageState {
     required this.dictation,
     this.composerNotice,
     required this.composerNoticeRevision,
-    required this.attachActions,
+    this.attachActions,
     required this.tray,
   });
 
@@ -1812,8 +1812,9 @@ class PlatformNativeChatPageState {
   int composerNoticeRevision;
 
   /// The composer's attach panel, as the standard page's plus lists it for
-  /// the chat's backend and model; empty: plus is hidden.
-  List<PlatformKeyboardAttachmentActionConfig> attachActions;
+  /// the chat's backend and model; empty: plus is hidden; null: not listed
+  /// yet (plus shows, with the last list the page had).
+  List<PlatformKeyboardAttachmentActionConfig>? attachActions;
 
   /// The composer's tray: its files and context.
   List<PlatformNativeChatTrayItem> tray;

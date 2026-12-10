@@ -795,6 +795,32 @@ void main() {
       });
     });
 
+    test('the panel is unknown until the composer lists it, and its last '
+        'list stays when the page shows again for another chat', () {
+      fakeAsync((async) {
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        verify(() => api.show(_state(chatId: 'chat-ebb'))).called(1);
+
+        final actions = [_action('photo')];
+        page.composerAttach(actions, const []);
+        async.flushMicrotasks();
+        page
+          ..gone()
+          ..show(_state(chatId: 'chat-flow'));
+        async.flushMicrotasks();
+        verify(
+          () => api.show(_state(chatId: 'chat-flow', attachActions: actions)),
+        ).called(1);
+
+        // The composer cannot tell yet (a chat loading): the list stays.
+        clearInteractions(api);
+        page.composerAttach(null, const []);
+        async.flushMicrotasks();
+        verifyNever(() => api.update(any()));
+      });
+    });
+
     test('a step aside carries where the person was reading to Flutter\'s '
         'page, the latest message included', () {
       fakeAsync((async) {
@@ -1059,7 +1085,7 @@ PlatformNativeChatPageState _state({
   PlatformNativeChatDictation dictation = PlatformNativeChatDictation.idle,
   String? composerNotice,
   int composerNoticeRevision = 0,
-  List<PlatformKeyboardAttachmentActionConfig> attachActions = const [],
+  List<PlatformKeyboardAttachmentActionConfig>? attachActions,
   List<PlatformNativeChatTrayItem> tray = const [],
 }) => PlatformNativeChatPageState(
   chatId: chatId,

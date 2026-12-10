@@ -4690,9 +4690,10 @@ data class PlatformNativeChatPageState (
   val composerNoticeRevision: Long,
   /**
    * The composer's attach panel, as the standard page's plus lists it for
-   * the chat's backend and model; empty: plus is hidden.
+   * the chat's backend and model; empty: plus is hidden; null: not listed
+   * yet (plus shows, with the last list the page had).
    */
-  val attachActions: List<PlatformKeyboardAttachmentActionConfig>,
+  val attachActions: List<PlatformKeyboardAttachmentActionConfig>? = null,
   /** The composer's tray: its files and context. */
   val tray: List<PlatformNativeChatTrayItem>
 )
@@ -4727,7 +4728,7 @@ data class PlatformNativeChatPageState (
       val dictation = pigeonVar_list[25] as PlatformNativeChatDictation
       val composerNotice = pigeonVar_list[26] as String?
       val composerNoticeRevision = pigeonVar_list[27] as Long
-      val attachActions = pigeonVar_list[28] as List<PlatformKeyboardAttachmentActionConfig>
+      val attachActions = pigeonVar_list[28] as List<PlatformKeyboardAttachmentActionConfig>?
       val tray = pigeonVar_list[29] as List<PlatformNativeChatTrayItem>
       return PlatformNativeChatPageState(chatId, title, model, showsModel, readOnly, temporary, hermes, answering, moreItems, moreRevision, rightToLeft, languageTag, pageColor, pageTextColor, draft, draftChatId, draftRead, draftRevision, sendOnEnter, regenerates, deletes, inlineActions, readAloudMessageId, readAloud, readAloudUsable, dictation, composerNotice, composerNoticeRevision, attachActions, tray)
     }

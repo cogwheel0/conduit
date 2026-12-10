@@ -668,11 +668,19 @@
     /// edit takes no attachments).
     private func showTray() {
       let editing = editingQuestion != nil
-      composer.attachOffered = facts.attachOffered && !editing
+      composer.attachOffered = ComposerRules.plusShown(attachOffered: facts.attachOffered) && !editing
       composer.show(
         tray: editing ? [] : facts.tray, switches: editing ? [] : facts.activeSwitches, strings: strings)
       if editing, composer.panelShown { composer.showPanel(nil) }
+      if panelWaiting, facts.attachOffered != nil {
+        panelWaiting = false
+        if facts.attachOffered == true, !editing, !composer.panelShown { togglePanel() }
+      }
     }
+
+    /// Plus was tapped before the app had listed the panel's entries: it
+    /// opens once they arrive, never empty.
+    private var panelWaiting = false
 
     /// Plus: the app's panel in the keyboard's place, or the keyboard back.
     /// Without the app's panel, the standard page's plus.
@@ -685,9 +693,13 @@
         handOff?(.attach)
         return
       }
-      guard composer.takesTyping,
+      guard composer.takesTyping else { return }
+      guard
         let panel = source.panel(onSelect: { [weak self] id, dismisses in self?.panelPicked(id, dismisses) })
-      else { return }
+      else {
+        panelWaiting = facts.attachOffered == nil
+        return
+      }
       composer.showPanel(panel)
     }
 

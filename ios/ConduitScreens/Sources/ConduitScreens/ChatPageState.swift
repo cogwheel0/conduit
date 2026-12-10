@@ -86,8 +86,9 @@ public struct ChatPageFacts: Equatable, Sendable {
   /// once per `composerNoticeRevision`.
   public var composerNotice: String?
   public var composerNoticeRevision: Int
-  /// The composer's plus offers something (its panel lists anything).
-  public var attachOffered: Bool
+  /// The composer's plus offers something (its panel lists anything); nil
+  /// until the app has said.
+  public var attachOffered: Bool?
   /// The composer's tray: its files and context, as the chips show them.
   public var tray: [TrayItem]
   public struct TrayItem: Equatable, Sendable {
@@ -155,7 +156,7 @@ public struct ChatPageFacts: Equatable, Sendable {
     inlineActions: [String]? = nil, readAloudMessageId: String? = nil,
     readAloud: MessageFacts.ReadAloud = .idle, readAloudUsable: Bool = true,
     dictation: Dictation = .idle, composerNotice: String? = nil, composerNoticeRevision: Int = 0,
-    attachOffered: Bool = false, tray: [TrayItem] = [], activeSwitches: [ActiveSwitch] = []
+    attachOffered: Bool? = nil, tray: [TrayItem] = [], activeSwitches: [ActiveSwitch] = []
   ) {
     self.chatId = chatId
     self.title = title
@@ -203,7 +204,7 @@ extension ChatPageFacts {
     facts.dictation = .idle
     facts.composerNotice = nil
     facts.composerNoticeRevision = 0
-    facts.attachOffered = false
+    facts.attachOffered = nil
     facts.tray = []
     facts.activeSwitches = []
     return facts

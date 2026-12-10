@@ -53,7 +53,7 @@ class _Composer implements NativeComposerPort {
   void sendSettled(int send, bool accepted) {}
 
   @override
-  List<PlatformKeyboardAttachmentActionConfig> attachActions(
+  List<PlatformKeyboardAttachmentActionConfig>? attachActions(
     T Function<T>(ProviderListenable<T> provider) read,
   ) => const [];
 

@@ -4594,8 +4594,9 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
   var composerNotice: String? = nil
   var composerNoticeRevision: Int64
   /// The composer's attach panel, as the standard page's plus lists it for
-  /// the chat's backend and model; empty: plus is hidden.
-  var attachActions: [PlatformKeyboardAttachmentActionConfig]
+  /// the chat's backend and model; empty: plus is hidden; null: not listed
+  /// yet (plus shows, with the last list the page had).
+  var attachActions: [PlatformKeyboardAttachmentActionConfig]? = nil
   /// The composer's tray: its files and context.
   var tray: [PlatformNativeChatTrayItem]
 
@@ -4630,7 +4631,7 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
     let dictation = pigeonVar_list[25] as! PlatformNativeChatDictation
     let composerNotice: String? = nilOrValue(pigeonVar_list[26])
     let composerNoticeRevision = pigeonVar_list[27] as! Int64
-    let attachActions = pigeonVar_list[28] as! [PlatformKeyboardAttachmentActionConfig]
+    let attachActions: [PlatformKeyboardAttachmentActionConfig]? = nilOrValue(pigeonVar_list[28])
     let tray = pigeonVar_list[29] as! [PlatformNativeChatTrayItem]
 
     return PlatformNativeChatPageState(

@@ -96,7 +96,7 @@ class NativeChatPageLink {
   void watchComposer(WidgetRef ref, {required String hermesFilesOnly}) {
     if (!_owns) return;
     _page.composerAttach(
-      composer?.attachActions(ref.watch) ?? const [],
+      composer?.attachActions(ref.watch),
       nativeTrayItems(
         ref.watch(attachedFilesProvider),
         ref.watch(contextAttachmentsProvider),
@@ -200,7 +200,6 @@ class NativeChatPageLink {
         // The composer's; the page merges them in.
         dictation: PlatformNativeChatDictation.idle,
         composerNoticeRevision: 0,
-        attachActions: const [],
         tray: const [],
       ),
     );
@@ -316,8 +315,9 @@ abstract interface class NativeComposerPort {
   bool get holdsMentions;
 
   /// The attach panel as the standard page's plus lists it now, its
-  /// providers read through [read].
-  List<PlatformKeyboardAttachmentActionConfig> attachActions(
+  /// providers read through [read]; null while it cannot tell (the composer
+  /// is not ready yet, as while a chat loads).
+  List<PlatformKeyboardAttachmentActionConfig>? attachActions(
     T Function<T>(ProviderListenable<T> provider) read,
   );
 
