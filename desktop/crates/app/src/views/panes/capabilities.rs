@@ -181,7 +181,7 @@ impl CapabilitiesPane {
         cx.notify();
     }
 
-    fn choose(&mut self, key: String, cx: &mut Context<Self>) {
+    pub(crate) fn choose(&mut self, key: String, cx: &mut Context<Self>) {
         self.chosen.insert(self.tab, key);
         self.pushed = true;
         cx.notify();

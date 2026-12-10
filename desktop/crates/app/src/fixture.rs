@@ -1229,6 +1229,31 @@ fn hermes_pages(
             passed &=
                 crate::smoke::shoot(handle, name("capabilities", dark, comfortable), cx).await;
         }
+        // The narrowest window: one column, then a server's detail pushed.
+        let _ = handle.update(cx, |_, window, _| {
+            window.resize(size(px(cw::MAIN_WINDOW_MIN.0), px(cw::MAIN_WINDOW_MIN.1)))
+        });
+        let page = view.update(cx, |mw, cx| mw.area_pane.read(cx).capabilities.clone());
+        for pushed in [false, true] {
+            if let Some(page) = &page {
+                page.update(cx, |p, cx| {
+                    p.show_tab(CapTab::Mcp, cx);
+                    if pushed {
+                        p.choose("harbour-notes".into(), cx);
+                    }
+                });
+            }
+            let page_name = if pushed {
+                "narrow-detail"
+            } else {
+                "narrow-list"
+            };
+            for (dark, comfortable) in looks {
+                set(dark, comfortable, cx);
+                settle(cx, 700).await;
+                passed &= crate::smoke::shoot(handle, name(page_name, dark, comfortable), cx).await;
+            }
+        }
         println!("FIXTURE {}", if passed { "passed" } else { "FAILED" });
         cx.update(|cx| cx.quit());
     })
