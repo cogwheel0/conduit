@@ -9252,6 +9252,95 @@ mod selection_tests {
         );
     }
 
+    /// After an outage the caption follows the reads that come back: the
+    /// conversations read again bring a fresh status, and "can't connect"
+    /// gives way to "connected".
+    #[gpui_kit::test]
+    fn hermes_alone_recovers_its_caption(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        let (stores, _view, vcx) = bench_on(daemon.clone(), cx);
+        stores
+            .accounts
+            .update(vcx, |a, cx| a.adopt(list(vec![]), cx));
+        stores.session.update(vcx, |s, cx| {
+            s.hermes = Some(
+                serde_json::from_value(serde_json::json!({
+                    "enabled": true, "baseUrl": "http://shed.example.org:8470", "usable": true,
+                }))
+                .unwrap(),
+            );
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                hermes: true,
+                hermes_only: true,
+                ..Default::default()
+            });
+            s.preview_route(Some(crate::stores::session::Route::Main), cx)
+        });
+        // The gateway is down: the status and the conversations fail.
+        let down = || conduit_daemon::protocol::error("hermes.unreachable", "gateway down");
+        daemon.once::<methods::HermesStatus>(Err(down()));
+        daemon.once::<methods::HermesSessions>(Err(down()));
+        stores.hermes_admin.update(vcx, |a, cx| {
+            a.connections = Some(
+                serde_json::from_value(serde_json::json!({
+                    "enabled": true, "activeId": "shed",
+                    "connections": [{"id": "shed", "name": "Shed gateway", "active": true}],
+                }))
+                .unwrap(),
+            );
+            cx.notify();
+        });
+        stores.areas.update(vcx, |a, cx| {
+            a.set_wanted(&[Area::Hermes], cx);
+            a.refresh(Area::Hermes, cx);
+        });
+        vcx.run_until_parked();
+        let caption = |vcx: &mut VisualTestContext| {
+            vcx.update(|_, cx| {
+                hermes_caption(
+                    "Shed gateway",
+                    stores.hermes_admin.read(cx).status.as_ref(),
+                    stores.areas.read(cx).failed.contains(&Area::Hermes),
+                    &L10n::new("en"),
+                )
+            })
+        };
+        assert!(
+            matches!(
+                caption(vcx),
+                SyncState::Connection {
+                    reachable: Some(false),
+                    ..
+                }
+            ),
+            "down"
+        );
+        // It is back: the conversations read again come in.
+        daemon.returns::<methods::HermesStatus>(
+            serde_json::from_value(serde_json::json!({"configured": true, "reachable": true}))
+                .unwrap(),
+        );
+        daemon.returns::<methods::HermesSessions>(
+            serde_json::from_value(serde_json::json!({"sessions": []})).unwrap(),
+        );
+        stores
+            .areas
+            .update(vcx, |a, cx| a.refresh(Area::Hermes, cx));
+        vcx.run_until_parked();
+        assert!(
+            matches!(
+                caption(vcx),
+                SyncState::Connection {
+                    reachable: Some(true),
+                    ..
+                }
+            ),
+            "still says it can't connect: {:?}",
+            caption(vcx)
+        );
+    }
+
     /// With Hermes alone the footer's row is the connection switcher: it
     /// names the connection in use over its host and follows a switch; its
     /// menu leads with the saved connections (the one in use ticked) and

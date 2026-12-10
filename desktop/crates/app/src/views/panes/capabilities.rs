@@ -421,15 +421,16 @@ impl Render for CapabilitiesPane {
         }
         if self.tab == CapTab::Mcp && ready_mcp.is_some() {
             let (add, catalog_add) = (self.stores.clone(), self.stores.clone());
-            rows.push(
+            rows.push(tagged(
+                "capabilities-add-mcp",
                 CardRow::new("capabilities-add-mcp", l.desktop_hermes_mcp_add_ellipsis())
                     .icon(IconName::Plus)
                     .on_click(Rc::new(move |_, window, cx| {
                         crate::views::hermes_mcp::open_add(&add, window, cx)
-                    }))
-                    .into_any_element(),
-            );
-            rows.push(
+                    })),
+            ));
+            rows.push(tagged(
+                "capabilities-mcp-catalog",
                 CardRow::new(
                     "capabilities-mcp-catalog",
                     l.desktop_hermes_mcp_add_from_catalog(),
@@ -438,9 +439,8 @@ impl Render for CapabilitiesPane {
                 .last(true)
                 .on_click(Rc::new(move |_, window, cx| {
                     settings_hermes::show_catalog(&catalog_add, window, cx)
-                }))
-                .into_any_element(),
-            );
+                })),
+            ));
         }
         let mut list_column = div()
             .flex()
@@ -456,7 +456,8 @@ impl Render for CapabilitiesPane {
         if self.tab == CapTab::Skills && gateway && ready_catalog.is_some() {
             let stores = self.stores.clone();
             list_column = list_column.child(
-                div().flex().child(
+                div().flex().child(tagged(
+                    "capabilities-reload-skills",
                     Button::new("capabilities-reload-skills", l.hermes_reload_skills())
                         .icon(IconName::RotateCw)
                         .disabled(reloading)
@@ -466,7 +467,7 @@ impl Render for CapabilitiesPane {
                                 .hermes_admin
                                 .update(cx, |a, cx| a.reload_skills(&s, cx));
                         })),
-                ),
+                )),
             );
         }
         // The chosen entry's detail.
@@ -501,7 +502,8 @@ impl Render for CapabilitiesPane {
                                         l.desktop_hermes_mcp_tools_on_title(),
                                     )
                                     .sublabel(l.hermes_toolsets_new_sessions())
-                                    .trailing(Trailing::Control(
+                                    .trailing(Trailing::Control(tagged(
+                                        "capability-toolset-switch",
                                         Switch::new("capability-toolset-switch", title.clone(), on)
                                             .disabled(toolsets_busy.contains(&ts.name))
                                             .on_click(Rc::new(move |_, _, cx| {
@@ -509,9 +511,8 @@ impl Render for CapabilitiesPane {
                                                 stores.hermes_admin.update(cx, |a, cx| {
                                                     a.set_toolset(&s, &name, !on, cx)
                                                 });
-                                            }))
-                                            .into_any_element(),
-                                    ))
+                                            })),
+                                    )))
                                     .last(true)
                                     .into_any_element(),
                                 ],
@@ -588,6 +589,24 @@ impl Render for CapabilitiesPane {
                     ),
             )
     }
+}
+
+/// `el`, findable by `selector` (the tests click it).
+fn tagged(selector: &'static str, el: impl IntoElement) -> AnyElement {
+    div()
+        .debug_selector(move || selector.into())
+        .child(el)
+        .into_any_element()
+}
+
+/// Below this width (the page's own) the list and the detail don't fit
+/// side by side: the page is one column, the chosen item's detail pushed
+/// over the list with a back control.
+pub const STACK_BELOW: f32 = 0.;
+
+/// Whether the page, `width` wide, is one column.
+pub fn stacked(width: f32) -> bool {
+    width < STACK_BELOW
 }
 
 /// A description's first line, for a row's second line.
@@ -774,54 +793,60 @@ fn mcp_detail(
             l.desktop_hermes_mcp_tools_on_title(),
         )
         .icon(IconName::Wrench)
-        .trailing(Trailing::Control(
+        .trailing(Trailing::Control(tagged(
+            "capability-mcp-tools-switch",
             Switch::new(
                 "capability-mcp-tools-switch",
                 l.desktop_hermes_mcp_tools_on_title(),
                 s.enabled,
             )
             .disabled(busy)
-            .on_click(act(if s.enabled { "disable" } else { "enable" }))
-            .into_any_element(),
-        ))
+            .on_click(act(if s.enabled { "disable" } else { "enable" })),
+        )))
         .last(!can_set_key)
         .into_any_element(),
     );
     if can_set_key {
-        facts.push(
+        facts.push(tagged(
+            "capability-mcp-key",
             CardRow::new("capability-mcp-key", l.api_key())
                 .icon(IconName::KeyRound)
                 .trailing(Trailing::Chevron)
                 .last(true)
-                .on_click(act("key"))
-                .into_any_element(),
-        );
+                .on_click(act("key")),
+        ));
     }
     let actions = vec![
-        CardRow::new("capability-mcp-test", l.desktop_test_connection())
-            .icon(IconName::Zap)
-            .trailing(Trailing::Chevron)
-            .demo(if busy {
-                conduit_components::views::primitives::Demo::Disabled
-            } else {
-                conduit_components::views::primitives::Demo::Live
-            })
-            .on_click(act("test"))
-            .into_any_element(),
-        CardRow::new("capability-mcp-sign-in", l.desktop_hermes_mcp_sign_in())
-            .icon(IconName::LogOut)
-            .trailing(Trailing::Chevron)
-            .on_click(act("signIn"))
-            .into_any_element(),
-        CardRow::new(
+        tagged(
+            "capability-mcp-test",
+            CardRow::new("capability-mcp-test", l.desktop_test_connection())
+                .icon(IconName::Zap)
+                .trailing(Trailing::Chevron)
+                .demo(if busy {
+                    conduit_components::views::primitives::Demo::Disabled
+                } else {
+                    conduit_components::views::primitives::Demo::Live
+                })
+                .on_click(act("test")),
+        ),
+        tagged(
+            "capability-mcp-sign-in",
+            CardRow::new("capability-mcp-sign-in", l.desktop_hermes_mcp_sign_in())
+                .icon(IconName::LogOut)
+                .trailing(Trailing::Chevron)
+                .on_click(act("signIn")),
+        ),
+        tagged(
             "capability-mcp-remove",
-            l.desktop_hermes_mcp_remove_ellipsis(),
-        )
-        .icon(IconName::Trash)
-        .destructive()
-        .last(true)
-        .on_click(act("remove"))
-        .into_any_element(),
+            CardRow::new(
+                "capability-mcp-remove",
+                l.desktop_hermes_mcp_remove_ellipsis(),
+            )
+            .icon(IconName::Trash)
+            .destructive()
+            .last(true)
+            .on_click(act("remove")),
+        ),
     ];
     div()
         .flex()
@@ -863,6 +888,20 @@ mod tests {
             ],
         }))
         .expect("synthetic servers")
+    }
+
+    /// Side by side while the list, the gap, the padding and a usable
+    /// detail fit; one column below that, so nothing is ever clipped.
+    #[test]
+    fn a_narrow_page_is_one_column() {
+        assert!(!stacked(1000.), "a wide page");
+        // The supported narrowest window leaves about 444 for the page.
+        assert!(stacked(444.), "the narrowest window");
+        assert!(
+            stacked(700.),
+            "list 390 + gap 20 + padding 56 leaves the detail too little"
+        );
+        assert!(!stacked(800.));
     }
 
     #[test]
