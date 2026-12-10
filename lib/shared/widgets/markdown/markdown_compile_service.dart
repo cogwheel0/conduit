@@ -92,7 +92,9 @@ class MarkdownCompileService {
   final StreamingMarkdownPreparationEngine _fallbackPrepareEngine =
       StreamingMarkdownPreparationEngine();
   static const int _settledPreparedMemoMaxEntries = 128;
-  static const int _settledPreparedMemoMaxEntryLength = 65536;
+  // Weight-bounded LRU; an entry heavier than the whole budget is refused.
+  static const int _settledPreparedMemoMaxWeight = 8388608;
+  int _settledPreparedMemoWeight = 0;
   final LinkedHashMap<String, String> _settledPreparedMemo =
       LinkedHashMap<String, String>();
   final Map<String, Future<CompiledMarkdownDocument>> _inFlight =
@@ -147,6 +149,7 @@ class MarkdownCompileService {
 
   void handleMemoryPressure() {
     _settledPreparedMemo.clear();
+    _settledPreparedMemoWeight = 0;
     retireIdleWorkers(clearCompiledCache: true);
   }
 
@@ -166,14 +169,24 @@ class MarkdownCompileService {
   }
 
   void memoizeSettledPrepared(String content, String preparedContent) {
-    if (content.isEmpty ||
-        content.length > _settledPreparedMemoMaxEntryLength) {
+    final entryWeight = content.length + preparedContent.length;
+    if (content.isEmpty || entryWeight > _settledPreparedMemoMaxWeight) {
       return;
     }
-    _settledPreparedMemo.remove(content);
+    final previous = _settledPreparedMemo.remove(content);
+    if (previous != null) {
+      _settledPreparedMemoWeight -= content.length + previous.length;
+    }
     _settledPreparedMemo[content] = preparedContent;
-    while (_settledPreparedMemo.length > _settledPreparedMemoMaxEntries) {
-      _settledPreparedMemo.remove(_settledPreparedMemo.keys.first);
+    _settledPreparedMemoWeight += entryWeight;
+    while (_settledPreparedMemoWeight > _settledPreparedMemoMaxWeight ||
+        _settledPreparedMemo.length > _settledPreparedMemoMaxEntries) {
+      final firstContent = _settledPreparedMemo.keys.first;
+      final evicted = _settledPreparedMemo.remove(firstContent);
+      if (evicted == null) {
+        break;
+      }
+      _settledPreparedMemoWeight -= firstContent.length + evicted.length;
     }
   }
 
