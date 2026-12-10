@@ -1254,6 +1254,40 @@ fn hermes_pages(
                 passed &= crate::smoke::shoot(handle, name(page_name, dark, comfortable), cx).await;
             }
         }
+        // The overlays over a new chat (beside an account only): a toast,
+        // the ⌘K palette, then the model picker.
+        if !alone {
+            let _ = handle.update(cx, |_, window, _| {
+                window.resize(size(px(cw::MAIN_WINDOW_SIZE.0), px(cw::MAIN_WINDOW_SIZE.1)))
+            });
+            stores.navigation.update(cx, |n, cx| n.new_chat(false, cx));
+            stores.toasts.update(cx, |t, cx| {
+                t.show(conduit_protocol::NoticeLevel::Success, "Saved to Notes", cx)
+            });
+            for (dark, comfortable) in looks {
+                set(dark, comfortable, cx);
+                settle(cx, 700).await;
+                passed &= crate::smoke::shoot(handle, name("toast", dark, comfortable), cx).await;
+            }
+            stores.palette.update(cx, |p, cx| p.show(cx));
+            for (dark, comfortable) in looks {
+                set(dark, comfortable, cx);
+                settle(cx, 700).await;
+                passed &= crate::smoke::shoot(handle, name("palette", dark, comfortable), cx).await;
+            }
+            stores.palette.update(cx, |p, cx| p.hide(cx));
+            let _ = handle.update(cx, |_, window, cx| {
+                view.update(cx, |mw, cx| {
+                    mw.chat_pane
+                        .update(cx, |p, cx| p.open_model_picker(window, cx))
+                })
+            });
+            for (dark, comfortable) in looks {
+                set(dark, comfortable, cx);
+                settle(cx, 700).await;
+                passed &= crate::smoke::shoot(handle, name("picker", dark, comfortable), cx).await;
+            }
+        }
         println!("FIXTURE {}", if passed { "passed" } else { "FAILED" });
         cx.update(|cx| cx.quit());
     })
