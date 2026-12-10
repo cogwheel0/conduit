@@ -99,12 +99,8 @@ void _expectDecodes(
 }
 
 Set<String> _declaredMethodNames() {
-  final source = File('lib/src/methods.dart').readAsStringSync();
-  // Only `ConduitMethods`; `ConduitHttpRoutes` follows it.
-  final methods = source.substring(
-    0,
-    source.indexOf('abstract final class ConduitHttpRoutes'),
-  );
+  // Only `ConduitMethods`: `ConduitHttpRoutes` is in a file of its own.
+  final methods = File('lib/src/methods.dart').readAsStringSync();
   final constant = RegExp(r"static const String (\w+) =\s*'([^']+)';");
   return <String>{
     for (final match in constant.allMatches(methods))

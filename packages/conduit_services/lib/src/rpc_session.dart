@@ -61,6 +61,8 @@ import 'admin_service.dart';
 import 'profile_service.dart';
 import 'release_notes_rpc_service.dart';
 
+part 'rpc_session_hermes_sessions.dart';
+
 /// The services that need the core. The daemon swaps in a full set when the
 /// core attaches; until then every one is null.
 final class CoreServices {
@@ -1567,39 +1569,7 @@ class RpcSession {
     _on(ConduitMethodSpecs.hermesStatus, (_) => _requireHermes().status());
     _on(ConduitMethodSpecs.hermesSignIn, (p) => _requireHermes().signIn(p));
     _on(ConduitMethodSpecs.hermesSignOut, (_) => _requireHermes().signOut());
-    _on(ConduitMethodSpecs.hermesSessions, (_) => _requireHermes().sessions());
-    _on(
-      ConduitMethodSpecs.hermesRenameSession,
-      (p) => _requireHermes().rename(p),
-    );
-    _on(
-      ConduitMethodSpecs.hermesDeleteSession,
-      (p) => _requireHermes().delete(p.id),
-    );
-    _on(
-      ConduitMethodSpecs.hermesForkSession,
-      (p) => _requireHermes().fork(p.id),
-    );
-    _on(
-      ConduitMethodSpecs.hermesSessionsUpdate,
-      (p) => _requireHermes().update(p),
-    );
-    // The rooms first: kept here, they are read at once, before the
-    // gateway is asked about each session.
-    _on(ConduitMethodSpecs.hermesMarkAllRead, (_) async {
-      final hermes = _requireHermes();
-      await _hermesRooms?.markAllSeen();
-      return hermes.markAllRead();
-    });
-    _on(
-      ConduitMethodSpecs.hermesSessionsContinue,
-      (p) => _requireHermes().continueChat(p),
-    );
-    _on(ConduitMethodSpecs.hermesHiddenList, (_) => _requireHermes().hidden());
-    _on(
-      ConduitMethodSpecs.hermesSessionsSearch,
-      (p) => _requireHermes().search(p),
-    );
+    _registerHermesSessions();
     _on(
       ConduitMethodSpecs.hermesRollbackList,
       (p) => _requireHermes().checkpoints(p),
