@@ -2,6 +2,7 @@
 //! menu-bar scene.
 
 use conduit_components::ActiveConduitTheme;
+use conduit_components::ActiveStrings as _;
 use conduit_components::assets::{IconName, brand_mark, icon};
 use conduit_components::theme::{self, Density, SidebarStyle};
 use conduit_components::views::kit::Button;
@@ -104,32 +105,21 @@ impl Render for SettingsScreen {
         } else {
             "appearance"
         };
-        let mut window = SettingsWindow::new(default_tabs(), tab, SETTINGS_SIDEBAR).header(
-            div()
-                .p(px(8.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .child(conduit_components::views::sidebar::monogram("SR", 36., &t))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .text_size(px(t.metrics.control))
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                .text_color(t.roles.sidebar_text)
-                                .child("Sam Rivera"),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(t.metrics.small))
-                                .text_color(t.roles.sidebar_text_subtle)
-                                .child("sam@example.org"),
-                        ),
-                ),
-        );
+        let mut window = SettingsWindow::new(default_tabs(), tab, SETTINGS_SIDEBAR)
+            .search(conduit_components::views::sidebar::search_pill(
+                None,
+                false,
+                &t,
+                &cx.strings().clone(),
+                None,
+            ))
+            .account(conduit_components::views::settings::settings_account_item(
+                "SR",
+                "Sam Rivera".into(),
+                "sam@example.org".into(),
+                false,
+                &t,
+            ));
         if self.screen == Screen::Accounts {
             window = window
                 .section(

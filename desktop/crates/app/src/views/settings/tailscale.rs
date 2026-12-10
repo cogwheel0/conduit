@@ -1,10 +1,12 @@
 //! Settings › Tailscale and shared Tailscale device picker / routing helpers
 //! for server and connection forms.
 
+use conduit_components::assets::IconName;
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::views::kit::{Button, Segment, Segmented, Switch, setting_row};
+use conduit_components::views::kit::{Button, Segment, Segmented, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{NoticeLevel, TailscaleConfigPatchDto, TailscalePeerDto};
 use gpui_kit::component::input::InputState;
@@ -59,7 +61,14 @@ pub fn server_routing_row(
         }));
     }
     let control = div().when(locked, |d| d.opacity(0.45)).child(control);
-    setting_row(l10n.tailscale_server_routing_label(), None, control, cx).into_any_element()
+    settings_row(
+        Some(IconName::Split),
+        l10n.tailscale_server_routing_label(),
+        None,
+        control,
+        cx,
+    )
+    .into_any_element()
 }
 
 /// Device chips the picker shows before its Show All chip.
@@ -333,7 +342,8 @@ impl Render for TailscalePane {
         }));
 
         let mut status_rows = vec![
-            setting_row(
+            settings_row(
+                Some(IconName::Network),
                 l10n.tailscale_enable_label(),
                 Some(SharedString::from(if st.native_available {
                     l10n.tailscale_enable_description()
@@ -344,12 +354,20 @@ impl Render for TailscalePane {
                 cx,
             )
             .into_any_element(),
-            setting_row(l10n.account_status(), None, status_indicator, cx).into_any_element(),
+            settings_row(
+                Some(IconName::Wifi),
+                l10n.account_status(),
+                None,
+                status_indicator,
+                cx,
+            )
+            .into_any_element(),
         ];
 
         if let Some(tailnet) = st.tailnet_name.as_deref().filter(|s| !s.is_empty()) {
             status_rows.push(
-                setting_row(
+                settings_row(
+                    Some(IconName::Globe),
                     l10n.tailscale_tailnet_label(),
                     None,
                     value(tailnet.to_string(), cx),
@@ -360,7 +378,8 @@ impl Render for TailscalePane {
         }
         if let Some(ip) = st.self_ip.as_deref().filter(|s| !s.is_empty()) {
             status_rows.push(
-                setting_row(
+                settings_row(
+                    Some(IconName::Hash),
                     l10n.tailscale_ip_label(),
                     None,
                     value(ip.to_string(), cx),
@@ -371,7 +390,8 @@ impl Render for TailscalePane {
         }
         if let Some(dns) = st.self_dns_name.as_deref().filter(|s| !s.is_empty()) {
             status_rows.push(
-                setting_row(
+                settings_row(
+                    Some(IconName::Laptop),
                     l10n.tailscale_hostname_label(),
                     None,
                     value(dns.to_string(), cx),
@@ -383,7 +403,8 @@ impl Render for TailscalePane {
         if cfg.enabled && st.native_available {
             let ts_refresh = self.stores.tailscale.clone();
             status_rows.push(
-                setting_row(
+                settings_row(
+                    None,
                     SharedString::default(),
                     st.error_message.clone().map(SharedString::from),
                     Button::new("tailscale-refresh", l10n.retry())
@@ -399,8 +420,14 @@ impl Render for TailscalePane {
             // A sign-out that could not tell the tailnet, or could not remove
             // what was stored, leaves Tailscale off and says why.
             status_rows.push(
-                setting_row(SharedString::default(), Some(warning.into()), div(), cx)
-                    .into_any_element(),
+                settings_row(
+                    None,
+                    SharedString::default(),
+                    Some(warning.into()),
+                    div(),
+                    cx,
+                )
+                .into_any_element(),
             );
         }
 
@@ -438,8 +465,14 @@ impl Render for TailscalePane {
                     l10n.tailscale_status_needs_login(),
                     None,
                     vec![
-                        setting_row(l10n.tailscale_sign_in_button(), None, auth_controls, cx)
-                            .into_any_element(),
+                        settings_row(
+                            Some(IconName::User),
+                            l10n.tailscale_sign_in_button(),
+                            None,
+                            auth_controls,
+                            cx,
+                        )
+                        .into_any_element(),
                     ],
                     cx,
                 )
@@ -527,7 +560,8 @@ impl Render for TailscalePane {
                 cx,
             )
             .into_any_element(),
-            setting_row(
+            settings_row(
+                None,
                 SharedString::default(),
                 auth_subtitle,
                 buttons(action_buttons),
@@ -535,8 +569,10 @@ impl Render for TailscalePane {
             )
             .into_any_element(),
         ];
+        // Text fields in a form's own rows (labels at its 12 pt inset): the
+        // form's rules, not the glyph column's.
         sections.push(
-            settings_section(
+            conduit_components::views::settings::settings_form_section(
                 l10n.tailscale_auth_section_title(),
                 Some(l10n.tailscale_control_url_helper().into()),
                 node_rows,
@@ -555,7 +591,8 @@ impl Render for TailscalePane {
         if st.state == "connected" {
             let peer_rows: Vec<AnyElement> = if st.peers.is_empty() {
                 vec![
-                    setting_row(l10n.tailscale_devices_empty(), None, div(), cx).into_any_element(),
+                    settings_row(None, l10n.tailscale_devices_empty(), None, div(), cx)
+                        .into_any_element(),
                 ]
             } else {
                 st.peers
@@ -616,7 +653,7 @@ impl Render for TailscalePane {
                                 ),
                             );
                         }
-                        setting_row(title, subtitle, right, cx).into_any_element()
+                        settings_row(None, title, subtitle, right, cx).into_any_element()
                     })
                     .collect()
             };
