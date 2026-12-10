@@ -271,6 +271,11 @@ async fn read_only(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         &format!("its messages are shown ({} articles)", articles.len()),
         articles.len() >= 2,
     );
+    let said: Vec<&String> = controls
+        .iter()
+        .filter(|c| c.contains("Read-only"))
+        .collect();
+    println!("SMOKE ro said {said:?}");
     pass &= ok(
         "the toolbar says Read-only",
         has(&controls, "Status", "Read-only"),
@@ -344,7 +349,17 @@ async fn shared_folder(
     );
     let id = chat.to_string();
     in_main(cx, move |mw, _, cx| {
-        mw.sidebar.update(cx, |s, cx| s.hover(Some(&id), cx))
+        mw.sidebar.update(cx, |s, cx| {
+            // The list draws (and VoiceOver reaches) only the rows on
+            // screen: the shared folder is below the destinations.
+            let at = s.rows().iter().position(|r| {
+                matches!(r, crate::views::sidebar_model::SidebarItem::Chat { chat, .. } if chat.id == id)
+            });
+            if let Some(at) = at {
+                s.scroll_to_top(at.saturating_sub(1));
+            }
+            s.hover(Some(&id), cx)
+        })
     });
     settle(cx, 400).await;
     shoot_main(dir, "sidebar-shared-folder", cx).await;
