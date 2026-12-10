@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/channel_message.dart';
@@ -15,6 +16,7 @@ import 'package:conduit_core/features/channels/providers/channel_app_replies.dar
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit/shared/widgets/adaptive_toolbar_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/timeline_day_headers.dart';
 import 'package:conduit/features/channels/views/channel_page.dart';
 import 'package:conduit/features/channels/widgets/channel_app_content.dart';
 import 'package:conduit/features/channels/widgets/thread_panel.dart';
@@ -68,6 +70,109 @@ void main() {
       expect(visible!.bottom, closeTo(tester.getRect(composer).top, 0.01));
       expect(visible.height, greaterThan(0));
     }
+  });
+
+  testWidgets('days are separated, and the day read at the top sticks there', (
+    tester,
+  ) async {
+    await withClock(Clock.fixed(DateTime(2026, 11, 8, 18)), () async {
+      // Five tall messages a day over three days, newest first as the server
+      // answers.
+      final api = _ChannelApi(
+        messages: [
+          for (final day in [8, 7, 6])
+            for (var hour = 14; hour >= 10; hour--)
+              {
+                ..._messageJson(List.filled(4, 'Nov $day, $hour h').join('\n')),
+                'id': 'message-$day-$hour',
+                'created_at':
+                    DateTime(2026, 11, day, hour).microsecondsSinceEpoch * 1000,
+              },
+        ],
+      );
+      final container = _appRigContainer(api);
+      addTearDown(container.dispose);
+      await _pumpChannelPage(tester, container);
+      await tester.pumpAndSettle();
+
+      final headers = find.byType(TimelineDayHeaders);
+      final list = find.descendant(
+        of: headers,
+        matching: find.byType(Scrollable),
+      );
+      final position = tester.state<ScrollableState>(list.first).position;
+      final line =
+          tester.getTopLeft(headers).dy +
+          tester.widget<TimelineDayHeaders>(headers).stickTop;
+      Finder separator(String label) => find.descendant(
+        of: list.first,
+        matching: find.widgetWithText(TimelineDayLabel, label),
+      );
+      String? stuck() {
+        final label = find.byKey(timelineDayStuckLabelKey);
+        if (label.evaluate().isEmpty) return null;
+        return tester.widget<Text>(
+          find.descendant(of: label, matching: find.byType(Text)),
+        ).data;
+      }
+
+      // Puts the top of [label]'s separator [below] the stuck line.
+      Future<void> placeSeparator(String label, double below) async {
+        position.jumpTo(0);
+        await tester.pump();
+        await tester.scrollUntilVisible(
+          separator(label),
+          100,
+          scrollable: list.first,
+        );
+        await tester.ensureVisible(separator(label));
+        await tester.pumpAndSettle();
+        final top = tester.getTopLeft(separator(label)).dy;
+        // Reversed: more scroll offset moves the rows down.
+        position.jumpTo(position.pixels + line + below - top);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      const older = 'Friday, November 6';
+      for (final label in ['Today', 'Yesterday', older]) {
+        await tester.ensureVisible(separator(label));
+        await tester.pumpAndSettle();
+        check(separator(label).evaluate()).length.equals(1);
+      }
+      check(find.textContaining('Nov 6, 10 h').evaluate()).isNotEmpty();
+
+      // Yesterday's separator arriving pushes the older day's label; the
+      // label names Yesterday once the separator reaches the line.
+      await placeSeparator('Yesterday', 6);
+      check(stuck()).equals(older);
+      await placeSeparator('Yesterday', -6);
+      check(stuck()).equals('Yesterday');
+
+      await placeSeparator('Today', 6);
+      check(stuck()).equals('Yesterday');
+      await placeSeparator('Today', -6);
+      check(stuck()).equals('Today');
+
+      // Back at the newest message, the bottom row's day is stuck.
+      position.jumpTo(0);
+      await tester.pump();
+      await tester.pump();
+      check(stuck()).equals('Today');
+
+      // The stuck label shows only while the list moves.
+      double shown() => tester
+          .widget<AnimatedOpacity>(find.byKey(timelineDayStuckFadeKey))
+          .opacity;
+      check(shown()).equals(0);
+      final drag = await tester.startGesture(tester.getCenter(list.first));
+      await drag.moveBy(const Offset(0, 60));
+      await tester.pump();
+      check(shown()).equals(1);
+      await drag.up();
+      await tester.pumpAndSettle();
+      check(shown()).equals(0);
+    });
   });
 
   testWidgets('a posted message is stored at once and gets its sender later', (

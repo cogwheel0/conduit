@@ -145,3 +145,87 @@ List<RecencyGroup<T>> groupByRecency<T>(
       (section: section, items: List<T>.unmodifiable(grouped[section]!)),
   ];
 }
+
+/// How a message timeline names a day in its separators: "Today",
+/// "Yesterday", else the date.
+enum TimelineDayKind { today, yesterday, date }
+
+/// A calendar day of a message timeline.
+@immutable
+final class TimelineDay {
+  const TimelineDay(this.date, this.kind);
+
+  /// Midnight of the day, in the zone the timeline was read in.
+  final DateTime date;
+
+  final TimelineDayKind kind;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TimelineDay && other.date == date && other.kind == kind;
+
+  @override
+  int get hashCode => Object.hash(date, kind);
+
+  @override
+  String toString() => 'TimelineDay(${date.toIso8601String()}, ${kind.name})';
+}
+
+/// Where a timeline row sits among the days: its [day], and whether a day
+/// separator goes above it ([startsDay]).
+typedef TimelineDayPlace = ({TimelineDay day, bool startsDay});
+
+/// The day of each row of a message timeline, given each row's [timestamps]
+/// oldest first, when it is [now].
+///
+/// Days are calendar days in the zone of [now], as [recencySectionFor] counts
+/// them, and a timestamp later than [now] counts as today. A row without a
+/// timestamp is in the day of the row before it, and rows before the first
+/// timestamp are in that first timestamp's day; with no timestamp at all
+/// every row is null. Days never go back down the list: a row stamped earlier
+/// than the row before it, from clock skew or a late delivery, stays in the
+/// day of the row before, so one day is never split into two separators. A
+/// separator starts the first row and each row whose day is later than the
+/// day of the row before it.
+List<TimelineDayPlace?> timelineDays(
+  List<DateTime?> timestamps, {
+  required DateTime now,
+}) {
+  DateTime midnightOf(DateTime timestamp) {
+    final zoned = now.isUtc ? timestamp.toUtc() : timestamp.toLocal();
+    return now.isUtc
+        ? DateTime.utc(zoned.year, zoned.month, zoned.day)
+        : DateTime(zoned.year, zoned.month, zoned.day);
+  }
+
+  final firstTimed = timestamps.indexWhere((t) => t != null);
+  if (firstTimed < 0) return List.filled(timestamps.length, null);
+  final today = midnightOf(now);
+  DateTime dateOf(DateTime timestamp) {
+    final date = midnightOf(timestamp);
+    return date.isAfter(today) ? today : date;
+  }
+
+  TimelineDay dayOf(DateTime date) {
+    final days = calendarDaysBetween(date, today);
+    return TimelineDay(
+      date,
+      days <= 0
+          ? TimelineDayKind.today
+          : days == 1
+          ? TimelineDayKind.yesterday
+          : TimelineDayKind.date,
+    );
+  }
+
+  var current = dateOf(timestamps[firstTimed]!);
+  final places = <TimelineDayPlace?>[];
+  for (var index = 0; index < timestamps.length; index++) {
+    final timestamp = timestamps[index];
+    final date = timestamp == null ? current : dateOf(timestamp);
+    final startsDay = index == 0 || date.isAfter(current);
+    if (date.isAfter(current)) current = date;
+    places.add((day: dayOf(current), startsDay: startsDay));
+  }
+  return places;
+}

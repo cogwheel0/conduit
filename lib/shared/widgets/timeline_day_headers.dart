@@ -1,0 +1,417 @@
+import 'package:conduit_core/utils/recency_sections.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../theme/theme_extensions.dart';
+
+/// A day separator's words: "Today", "Yesterday", else the date in
+/// [locale]'s own form, with the year only when it is not [now]'s.
+String timelineDayLabel(
+  TimelineDay day,
+  AppLocalizations l10n, {
+  required String locale,
+  required DateTime now,
+}) {
+  switch (day.kind) {
+    case TimelineDayKind.today:
+      return l10n.today;
+    case TimelineDayKind.yesterday:
+      return l10n.yesterday;
+    case TimelineDayKind.date:
+      final verified = Intl.verifiedLocale(
+        locale,
+        DateFormat.localeExists,
+        onFailure: (_) => 'en',
+      );
+      final format = day.date.year == now.year
+          ? DateFormat.MMMMEEEEd(verified)
+          : DateFormat.yMMMMEEEEd(verified);
+      return format.format(day.date);
+  }
+}
+
+/// The key of the label [TimelineDayHeaders] sticks under its top edge.
+const timelineDayStuckLabelKey = ValueKey<String>('timeline-day-stuck');
+
+/// The key of the fade that shows the stuck label only while the list moves.
+const timelineDayStuckFadeKey = ValueKey<String>('timeline-day-stuck-fade');
+
+/// A message timeline whose day separators stick under its top edge.
+///
+/// [child] is the timeline's scroll view; its rows are [TimelineDayRow]s.
+/// While the timeline scrolls, the day of the row at [stickTop] (from the top
+/// of this widget) is drawn there, and the next day's separator pushes it
+/// away as it arrives. Only the stuck label repaints per scroll frame, and
+/// finding it walks only the rows the list has built.
+class TimelineDayHeaders extends StatefulWidget {
+  const TimelineDayHeaders({
+    super.key,
+    required this.stickTop,
+    required this.now,
+    required this.child,
+  });
+
+  final double stickTop;
+
+  /// The time day labels are worded against.
+  final DateTime now;
+
+  final Widget child;
+
+  @override
+  State<TimelineDayHeaders> createState() => _TimelineDayHeadersState();
+}
+
+class _TimelineDayHeadersState extends State<TimelineDayHeaders> {
+  final Set<_RenderDayRow> _rows = {};
+  final ValueNotifier<TimelineDay?> _shown = ValueNotifier(null);
+  final ValueNotifier<bool> _scrolling = ValueNotifier(false);
+  _RenderStuckLabel? _label;
+  bool _syncScheduled = false;
+
+  void _markMoved() => _label?.markNeedsPaint();
+
+  void _scheduleSync() {
+    if (_syncScheduled) return;
+    _syncScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _syncScheduled = false;
+      if (mounted) _shown.value = _label?._resolvedDay;
+    });
+    SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void dispose() {
+    _shown.dispose();
+    _scrolling.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _DayHeadersScope(
+      state: this,
+      child: Stack(
+        children: [
+          NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              if (notification is ScrollStartNotification) {
+                _scrolling.value = true;
+              } else if (notification is ScrollEndNotification) {
+                _scrolling.value = false;
+              }
+              _markMoved();
+              return false;
+            },
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: (_) {
+                _markMoved();
+                return false;
+              },
+              child: widget.child,
+            ),
+          ),
+          Positioned(
+            top: widget.stickTop,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: _StuckLabelSlot(
+                  state: this,
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _scrolling,
+                    // Shown at once when the list moves; it lingers, then
+                    // fades, once the list rests.
+                    builder: (context, scrolling, child) => AnimatedOpacity(
+                      key: timelineDayStuckFadeKey,
+                      opacity: scrolling ? 1 : 0,
+                      duration: scrolling
+                          ? const Duration(milliseconds: 120)
+                          : const Duration(milliseconds: 1400),
+                      curve: scrolling
+                          ? Curves.easeOut
+                          : const Interval(0.8, 1, curve: Curves.easeOut),
+                      child: child,
+                    ),
+                    child: ValueListenableBuilder<TimelineDay?>(
+                      valueListenable: _shown,
+                      builder: (context, day, _) => day == null
+                          ? const SizedBox.shrink()
+                          : TimelineDayLabel(
+                              key: timelineDayStuckLabelKey,
+                              day: day,
+                              now: widget.now,
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DayHeadersScope extends InheritedWidget {
+  const _DayHeadersScope({required this.state, required super.child});
+
+  final _TimelineDayHeadersState state;
+
+  @override
+  bool updateShouldNotify(_DayHeadersScope oldWidget) =>
+      state != oldWidget.state;
+}
+
+/// One row of a [TimelineDayHeaders] timeline, with its day's separator
+/// above it when it starts the day. A row without a [place] has no day and
+/// is passed over when finding the day to stick.
+class TimelineDayRow extends StatelessWidget {
+  const TimelineDayRow({
+    super.key,
+    required this.place,
+    required this.now,
+    required this.child,
+  });
+
+  final TimelineDayPlace? place;
+
+  /// The time the separator's words are worded against.
+  final DateTime now;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final place = this.place;
+    if (place == null) return child;
+    final content = place.startsDay
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TimelineDayLabel(day: place.day, now: now),
+              child,
+            ],
+          )
+        : child;
+    final scope = context
+        .getInheritedWidgetOfExactType<_DayHeadersScope>()
+        ?.state;
+    if (scope == null) return content;
+    return _DayRowAnchor(
+      state: scope,
+      day: place.day,
+      startsDay: place.startsDay,
+      child: content,
+    );
+  }
+}
+
+/// A small centred day label, read as a header.
+class TimelineDayLabel extends StatelessWidget {
+  const TimelineDayLabel({super.key, required this.day, required this.now});
+
+  final TimelineDay day;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.conduitTheme;
+    final label = timelineDayLabel(
+      day,
+      AppLocalizations.of(context)!,
+      locale: Localizations.localeOf(context).toLanguageTag(),
+      now: now,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Spacing.sm),
+      child: Center(
+        child: Semantics(
+          header: true,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.surfaceContainer,
+              borderRadius: BorderRadius.circular(AppBorderRadius.round),
+              border: Border.all(color: theme.cardBorder, width: 0.5),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: Spacing.sm + Spacing.xs,
+                vertical: Spacing.xs,
+              ),
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: AppTypography.labelSmallStyle.copyWith(
+                  color: theme.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DayRowAnchor extends SingleChildRenderObjectWidget {
+  const _DayRowAnchor({
+    required this.state,
+    required this.day,
+    required this.startsDay,
+    required super.child,
+  });
+
+  final _TimelineDayHeadersState state;
+  final TimelineDay day;
+  final bool startsDay;
+
+  @override
+  _RenderDayRow createRenderObject(BuildContext context) =>
+      _RenderDayRow(state: state, day: day, startsDay: startsDay);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderDayRow renderObject) {
+    renderObject
+      ..state = state
+      ..day = day
+      ..startsDay = startsDay;
+  }
+}
+
+class _RenderDayRow extends RenderProxyBox {
+  _RenderDayRow({
+    required _TimelineDayHeadersState state,
+    required this.day,
+    required this.startsDay,
+  }) : _state = state;
+
+  _TimelineDayHeadersState _state;
+  TimelineDay day;
+  bool startsDay;
+
+  set state(_TimelineDayHeadersState value) {
+    if (identical(value, _state)) return;
+    if (attached) {
+      _state._rows.remove(this);
+      value._rows.add(this);
+    }
+    _state = value;
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _state._rows.add(this);
+    _state._markMoved();
+  }
+
+  @override
+  void detach() {
+    _state._rows.remove(this);
+    _state._markMoved();
+    super.detach();
+  }
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    _state._markMoved();
+  }
+}
+
+class _StuckLabelSlot extends SingleChildRenderObjectWidget {
+  const _StuckLabelSlot({required this.state, required super.child});
+
+  final _TimelineDayHeadersState state;
+
+  @override
+  _RenderStuckLabel createRenderObject(BuildContext context) =>
+      _RenderStuckLabel(state);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderStuckLabel renderObject,
+  ) {
+    renderObject.state = state;
+  }
+}
+
+/// Finds the day to stick when it paints, after the list has laid out, so
+/// the label moves in the same frame as the rows.
+class _RenderStuckLabel extends RenderProxyBox {
+  _RenderStuckLabel(this._state);
+
+  _TimelineDayHeadersState _state;
+  TimelineDay? _resolvedDay;
+
+  set state(_TimelineDayHeadersState value) {
+    if (identical(value, _state)) return;
+    if (identical(_state._label, this)) _state._label = null;
+    _state = value;
+    if (attached) value._label = this;
+  }
+
+  @override
+  bool get isRepaintBoundary => true;
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _state._label = this;
+  }
+
+  @override
+  void detach() {
+    if (identical(_state._label, this)) _state._label = null;
+    super.detach();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final line = localToGlobal(Offset.zero).dy;
+    _RenderDayRow? current;
+    var currentTop = double.negativeInfinity;
+    var nextTop = double.infinity;
+    for (final row in _state._rows) {
+      if (!row.hasSize) continue;
+      final transform = row.getTransformTo(null);
+      // A row the list keeps alive off screen has a zero transform.
+      if (transform.determinant() == 0) continue;
+      final top = MatrixUtils.transformPoint(transform, Offset.zero).dy;
+      if (top <= line) {
+        if (top > currentTop) {
+          current = row;
+          currentTop = top;
+        }
+      } else if (row.startsDay && top < nextTop) {
+        nextTop = top;
+      }
+    }
+    final day = current?.day;
+    if (day != _resolvedDay) {
+      _resolvedDay = day;
+      _state._scheduleSync();
+    }
+    final child = this.child;
+    if (child == null || day == null || day != _state._shown.value) return;
+    final height = child.size.height;
+    final push = (nextTop - (line + height)).clamp(-height, 0.0);
+    if (push <= -height) return;
+    context.pushClipRect(
+      needsCompositing,
+      offset,
+      Offset.zero & Size(size.width, height),
+      (context, offset) => context.paintChild(child, offset.translate(0, push)),
+    );
+  }
+}

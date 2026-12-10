@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit/features/hermes/views/hermes_room_page.dart';
 import 'package:conduit/features/hermes/widgets/hermes_room_timeline.dart';
 import 'package:conduit/features/hermes/widgets/hermes_rooms_section.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
+import 'package:conduit/shared/widgets/timeline_day_headers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
@@ -18,6 +20,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/utils/recency_sections.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -58,12 +61,14 @@ HermesRoomEvent _event(
   Map<String, Object?> payload, {
   Map<String, Object?>? actor,
   String? id,
+  DateTime? at,
 }) => HermesRoomEvent.fromJson({
   'seq': seq,
   'kind': kind,
   'event_id': id ?? 'e$seq',
   'actor': ?actor,
   'payload': payload,
+  if (at != null) 'created_at': at.millisecondsSinceEpoch / 1000,
 })!;
 
 final class _StatusAdapter implements HttpClientAdapter {
@@ -586,6 +591,54 @@ void main() {
       check(room.answers).deepEquals([('task-9', 'once')]);
 
       await unmount(tester);
+    });
+
+    testWidgets('separates the days of its messages', (tester) async {
+      await withClock(Clock.fixed(DateTime(2026, 11, 8, 18)), () async {
+        await pumpRoom(
+          tester,
+          HermesRoomView(
+            loaded: true,
+            snapshot: HermesRoomState(
+              room: _room,
+              context: const HermesRoomContext(),
+              driver: const HermesRoomDriverStatus(),
+            ),
+            events: [
+              _event(
+                1,
+                'message.user',
+                {'text': 'Plan the week', 'thread_id': 'm1'},
+                actor: {'kind': 'user', 'id': 'desktop'},
+                id: 'm1',
+                at: DateTime(2026, 11, 7, 23, 59),
+              ),
+              _event(
+                2,
+                'message.user',
+                {'text': 'And the weekend', 'thread_id': 'm2'},
+                actor: {'kind': 'user', 'id': 'desktop'},
+                id: 'm2',
+                at: DateTime(2026, 11, 8),
+              ),
+            ],
+          ),
+        );
+
+        final labels = tester
+            .widgetList<TimelineDayLabel>(
+              find.descendant(
+                of: find.byKey(const ValueKey('hermes-room-timeline')),
+                matching: find.byType(TimelineDayLabel),
+              ),
+            )
+            .map((label) => label.day.kind);
+        check(labels.toList()).unorderedEquals([
+          TimelineDayKind.yesterday,
+          TimelineDayKind.today,
+        ]);
+        await unmount(tester);
+      });
     });
 
     testWidgets('a paused discussion with nothing running ends from its '

@@ -259,4 +259,85 @@ void main() {
       check(at(instant)).equals(RecencyStampKind.yesterday);
     });
   });
+
+  group('timelineDays', () {
+    final now = DateTime(2026, 11, 8, 0, 30);
+
+    List<(DateTime, TimelineDayKind, bool)?> at(List<DateTime?> timestamps) => [
+      for (final place in timelineDays(timestamps, now: now))
+        place == null
+            ? null
+            : (place.day.date, place.day.kind, place.startsDay),
+    ];
+
+    test('starts a day at local midnight, with a message on it', () {
+      check(
+        at([
+          DateTime(2026, 11, 6, 12),
+          DateTime(2026, 11, 7, 23, 59, 59),
+          DateTime(2026, 11, 8),
+          DateTime(2026, 11, 8, 0, 10),
+        ]),
+      ).deepEquals([
+        (DateTime(2026, 11, 6), TimelineDayKind.date, true),
+        (DateTime(2026, 11, 7), TimelineDayKind.yesterday, true),
+        (DateTime(2026, 11, 8), TimelineDayKind.today, true),
+        (DateTime(2026, 11, 8), TimelineDayKind.today, false),
+      ]);
+    });
+
+    test('a row without a time is in the day of the row before it', () {
+      check(
+        at([null, DateTime(2026, 11, 7, 9), null, DateTime(2026, 11, 8, 0, 1)]),
+      ).deepEquals([
+        (DateTime(2026, 11, 7), TimelineDayKind.yesterday, true),
+        (DateTime(2026, 11, 7), TimelineDayKind.yesterday, false),
+        (DateTime(2026, 11, 7), TimelineDayKind.yesterday, false),
+        (DateTime(2026, 11, 8), TimelineDayKind.today, true),
+      ]);
+      check(at([null, null])).deepEquals([null, null]);
+      check(at([])).isEmpty();
+    });
+
+    test('a row out of order never splits a day in two', () {
+      check(
+        at([
+          DateTime(2026, 11, 7, 9),
+          DateTime(2026, 11, 8, 0, 5),
+          DateTime(2026, 11, 7, 23),
+          DateTime(2026, 11, 9, 8),
+          DateTime(2026, 11, 8, 0, 20),
+        ]),
+      ).deepEquals([
+        (DateTime(2026, 11, 7), TimelineDayKind.yesterday, true),
+        (DateTime(2026, 11, 8), TimelineDayKind.today, true),
+        (DateTime(2026, 11, 8), TimelineDayKind.today, false),
+        // Later than now, from clock skew: still today.
+        (DateTime(2026, 11, 8), TimelineDayKind.today, false),
+        (DateTime(2026, 11, 8), TimelineDayKind.today, false),
+      ]);
+    });
+
+    test('reads UTC instants on the local calendar day', () {
+      final places = at([
+        DateTime(2026, 11, 7, 23, 55).toUtc(),
+        DateTime(2026, 11, 8, 0, 5).toUtc(),
+      ]);
+      check(places).deepEquals([
+        (DateTime(2026, 11, 7), TimelineDayKind.yesterday, true),
+        (DateTime(2026, 11, 8), TimelineDayKind.today, true),
+      ]);
+    });
+
+    test('reads UTC days when now is UTC', () {
+      final places = timelineDays([
+        DateTime.utc(2026, 11, 7, 23, 59),
+        DateTime.utc(2026, 11, 8),
+      ], now: DateTime.utc(2026, 11, 8, 0, 30));
+      check(places.map((place) => place!.day.date).toList()).deepEquals([
+        DateTime.utc(2026, 11, 7),
+        DateTime.utc(2026, 11, 8),
+      ]);
+    });
+  });
 }

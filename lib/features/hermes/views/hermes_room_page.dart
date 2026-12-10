@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +10,7 @@ import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
+import 'package:conduit_core/utils/recency_sections.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/services/navigation_service.dart';
@@ -17,6 +19,7 @@ import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/adaptive_route_shell.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../../../shared/widgets/timeline_day_headers.dart';
 import '../../navigation/utils/chat_list_back.dart';
 import '../../navigation/widgets/sidebar_page_leading_button.dart';
 import '../widgets/hermes_room_avatars.dart';
@@ -383,6 +386,18 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
       );
     }
     final pending = view.driver?.pendingActions ?? const [];
+    final now = clock.now();
+    // A routing line has no time of its own, so it is in the day of the
+    // message it follows.
+    final days = timelineDays([
+      for (final item in items)
+        switch (item) {
+          HermesRoomMessageItem(:final event) ||
+          HermesRoomNoticeItem(:final event) ||
+          HermesRoomPauseItem(:final event) => event.createdAt,
+          HermesRoomRouteItem() => null,
+        },
+    ], now: now);
     final rows = <Widget>[
       if (items.isEmpty)
         _RoomIntro(
@@ -391,17 +406,21 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
           purpose: view.context?.purpose,
         ),
       for (var index = 0; index < items.length; index++)
-        HermesRoomTimelineRow(
+        TimelineDayRow(
           key: ValueKey<String>(items[index].key),
-          item: items[index],
-          roomId: room.id,
-          previous: index == 0 ? null : items[index - 1],
-          busy: _acting,
-          onContinue: view.gone || view.driver == null
-              ? null
-              : (id) => _act(() => _room.continueDiscussion(id)),
-          // A paused discussion runs no turn, and still ends from its card.
-          onStop: view.gone || view.driver == null ? null : _stop,
+          place: days[index],
+          now: now,
+          child: HermesRoomTimelineRow(
+            item: items[index],
+            roomId: room.id,
+            previous: index == 0 ? null : items[index - 1],
+            busy: _acting,
+            onContinue: view.gone || view.driver == null
+                ? null
+                : (id) => _act(() => _room.continueDiscussion(id)),
+            // A paused discussion runs no turn, and still ends from its card.
+            onStop: view.gone || view.driver == null ? null : _stop,
+          ),
         ),
       for (final action in pending)
         HermesRoomDecisionCard(
@@ -416,12 +435,19 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
               _act(() => _room.answer(action, choice: choice)),
         ),
     ];
-    return ListView.builder(
-      key: const ValueKey<String>('hermes-room-timeline'),
-      reverse: true,
-      padding: EdgeInsets.only(top: topInset + Spacing.sm, bottom: Spacing.sm),
-      itemCount: rows.length,
-      itemBuilder: (context, index) => rows[rows.length - 1 - index],
+    return TimelineDayHeaders(
+      stickTop: topInset,
+      now: now,
+      child: ListView.builder(
+        key: const ValueKey<String>('hermes-room-timeline'),
+        reverse: true,
+        padding: EdgeInsets.only(
+          top: topInset + Spacing.sm,
+          bottom: Spacing.sm,
+        ),
+        itemCount: rows.length,
+        itemBuilder: (context, index) => rows[rows.length - 1 - index],
+      ),
     );
   }
 

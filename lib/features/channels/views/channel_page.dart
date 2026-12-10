@@ -5,6 +5,7 @@ import 'dart:developer' as developer;
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,6 +24,7 @@ import '../../../core/services/native_sheet_bridge.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../../core/utils/model_icon_utils.dart';
 
+import 'package:conduit_core/utils/recency_sections.dart';
 import 'package:conduit_core/utils/user_avatar_utils.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
@@ -37,6 +39,7 @@ import '../../../shared/widgets/model_avatar.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/themed_sheets.dart';
+import '../../../shared/widgets/timeline_day_headers.dart';
 import '../../../shared/widgets/user_avatar.dart';
 import '../../chat/services/file_attachment_service.dart';
 import '../../chat/widgets/modern_chat_input.dart';
@@ -90,6 +93,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
   bool _channelReloadScheduled = false;
   int _operationGeneration = 0;
   bool _mutePending = false;
+  List<ChannelMessage>? _daysFor;
+  DateTime? _daysAt;
+  List<TimelineDayPlace?> _days = const [];
 
   bool _ownsChannelRequest(
     ApiService api,
@@ -1642,11 +1648,16 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
     final indexById = {
       for (final (index, message) in messages.indexed) message.id: index,
     };
-    return ListView.builder(
+    final now = clock.now();
+    final days = _timelineDays(messages, now);
+    final barBottom =
+        MediaQuery.viewPaddingOf(context).top +
+        conduitAdaptiveToolbarHeightOf(context);
+    final list = ListView.builder(
       controller: _scrollController,
       reverse: true,
       padding: EdgeInsets.only(
-        top: Spacing.md,
+        top: barBottom + Spacing.md,
         bottom: Spacing.sm + _composerHeight,
       ),
       itemCount: messages.length + (_isLoadingMore ? 1 : 0),
@@ -1703,25 +1714,52 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
         final replies = repliesTo(message);
         return KeyedSubtree(
           key: ValueKey<String>(message.id),
-          child: replies.isEmpty
-              ? bubble
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    bubble,
-                    for (final reply in replies)
-                      ChannelPrivateAppReply(
-                        key: ValueKey<String>('channel-app-reply-${reply.key}'),
-                        event: reply,
-                        onDismiss: () => ref
-                            .read(appRepliesProvider.notifier)
-                            .dismiss(reply.key),
-                      ),
-                  ],
-                ),
+          child: TimelineDayRow(
+            place: days[index],
+            now: now,
+            child: replies.isEmpty
+                ? bubble
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      bubble,
+                      for (final reply in replies)
+                        ChannelPrivateAppReply(
+                          key: ValueKey<String>(
+                            'channel-app-reply-${reply.key}',
+                          ),
+                          event: reply,
+                          onDismiss: () => ref
+                              .read(appRepliesProvider.notifier)
+                              .dismiss(reply.key),
+                        ),
+                    ],
+                  ),
+          ),
         );
       },
     );
+    return TimelineDayHeaders(
+      stickTop: barBottom,
+      now: now,
+      child: list,
+    );
+  }
+
+  /// Each message's day, by the core's rule, newest first as [messages] is.
+  List<TimelineDayPlace?> _timelineDays(
+    List<ChannelMessage> messages,
+    DateTime now,
+  ) {
+    final today = DateTime(now.year, now.month, now.day);
+    if (!identical(messages, _daysFor) || today != _daysAt) {
+      _daysFor = messages;
+      _daysAt = today;
+      _days = timelineDays([
+        for (final message in messages.reversed) message.createdDateTime,
+      ], now: now).reversed.toList(growable: false);
+    }
+    return _days;
   }
 
   Widget _buildComposerOverlay(
