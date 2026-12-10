@@ -268,6 +268,25 @@ impl DirectPane {
         let list = rpc.call::<methods::DirectList>(&NoParams);
         let mcp = rpc.call::<methods::McpList>(&NoParams);
         let options = rpc.call::<methods::DirectOptions>(&NoParams);
+        // Connections makes the pane without showing it: web search, read
+        // only by Direct's page, may still be missing on its first visit.
+        let search = self
+            .search
+            .is_none()
+            .then(|| rpc.call::<methods::WebSearchGet>(&NoParams));
+        if let Some(search) = search {
+            cx.spawn(
+                async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+                    if let Ok(w) = search.await {
+                        let _ = this.update(cx, |s, cx| {
+                            s.search = Some(w);
+                            cx.notify();
+                        });
+                    }
+                },
+            )
+            .detach();
+        }
         // The list lands on its own (Connections waits for it), not behind
         // the MCP servers' read.
         cx.spawn(
