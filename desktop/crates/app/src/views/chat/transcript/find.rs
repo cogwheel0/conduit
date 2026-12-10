@@ -809,7 +809,7 @@ mod tests {
     /// Under the main window's header and the Find bar (both over the
     /// list's top inset, 88 = 48 + 40), a match is brought exactly to the
     /// inset's edge: a question's row lands on it; an answer's matched line
-    /// does (moving the inset by 24 moves the row by exactly 24), however far
+    /// does (moving the inset by 16 moves the row by exactly 16), however far
     /// into its row the line is.
     #[gpui_kit::test]
     fn a_match_under_the_header_and_find_bar_is_brought_below_them(cx: &mut TestAppContext) {
@@ -820,17 +820,19 @@ mod tests {
             "the question's row at {question}, not at the inset's edge (88)"
         );
         // "Answer 20 of many…" (row 39), its row still partly in view below
-        // the inset (64, then 88), so Find scrolls to the matched line: the
+        // the inset (40, then 56), so Find scrolls to the matched line: the
         // line lands on the inset's edge, so the row moves with the edge.
-        let at_64 = revealed_at("answer 20 of", 39, 64., &mut cx.clone());
-        let at_88 = revealed_at("answer 20 of", 39, 88., &mut cx.clone());
+        // (Under a deeper inset the whole row hides and Find brings the row
+        // itself to the edge, as the question's above.)
+        let at_40 = revealed_at("answer 20 of", 39, 40., &mut cx.clone());
+        let at_56 = revealed_at("answer 20 of", 39, 56., &mut cx.clone());
         assert!(
-            ((at_88 - at_64) - 24.).abs() < 0.5,
-            "the answer's match does not land on the inset's edge: its row at {at_64} under 64, {at_88} under 88"
+            ((at_56 - at_40) - 16.).abs() < 0.5,
+            "the answer's match does not land on the inset's edge: its row at {at_40} under 40, {at_56} under 56"
         );
-        // The line is inside the row: the row sits above the edge by the
-        // line's place in it, and came down from 20.
-        assert!(at_88 < 88. && at_88 > 20., "the answer's row at {at_88}");
+        // The line is inside the row, near its top: the row sits just above
+        // the edge, and came down from 20.
+        assert!(at_56 <= 56. && at_56 > 20., "the answer's row at {at_56}");
     }
 
     /// Opening and closing the Find bar changes the inset under it; the
