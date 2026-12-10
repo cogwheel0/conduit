@@ -997,6 +997,19 @@ fn settings_pages(
             let _ = handle.update(cx, |_, window, _| {
                 window.resize(size(px(cw::MAIN_WINDOW_MIN.0), px(cw::MAIN_WINDOW_MIN.1)))
             });
+            // The Direct pane reads its list through the connection store,
+            // which never connects here: it is handed the canned list.
+            let list: Option<conduit_protocol::DirectConnectionList> =
+                serde_json::from_value(worst_direct()).ok();
+            let _ = handle.update(cx, |_, window, cx| {
+                view.update(cx, |v, cx| {
+                    let pane = v.direct_pane(window, cx);
+                    pane.update(cx, |p, cx| {
+                        p.list = list;
+                        cx.notify();
+                    });
+                })
+            });
         }
         let looks: &[(bool, bool, &str)] = if worst {
             &[(false, false, "light")]
