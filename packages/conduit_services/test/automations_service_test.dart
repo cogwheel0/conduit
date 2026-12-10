@@ -45,11 +45,15 @@ void main() {
   late _Api api;
   late Object epoch;
   late Completer<void> modelsListed;
+  late Completer<void> terminalsListed;
+  late Completer<void> terminalsAsked;
 
   setUp(() {
     api = _Api();
     epoch = Object();
     modelsListed = Completer<void>()..complete();
+    terminalsListed = Completer<void>()..complete();
+    terminalsAsked = Completer<void>();
   });
   tearDown(() => api.dispose());
 
@@ -72,7 +76,11 @@ void main() {
         modelsProvider.overrideWith(() => _Models(() => modelsListed.future)),
         channelsListProvider.overrideWith(_Channels.new),
         foldersProvider.overrideWith(_Folders.new),
-        automationTerminalsProvider.overrideWith((ref) async => _benches),
+        automationTerminalsProvider.overrideWith((ref) async {
+          if (!terminalsAsked.isCompleted) terminalsAsked.complete();
+          await terminalsListed.future;
+          return _benches;
+        }),
       ],
       retry: (_, _) => null,
     );
@@ -84,6 +92,7 @@ void main() {
   /// in its zone (a future completed outside it would never be heard).
   void answeredInThisZone() {
     modelsListed = Completer<void>()..complete();
+    terminalsListed = Completer<void>()..complete();
     api.agentsListed = Completer<void>()..complete();
   }
 
@@ -203,6 +212,71 @@ void main() {
     expect(open.agentName, 'Codex · gpt-5.1');
     final list = await service.list(const AutomationQuery());
     expect(list.items.single.agent?.model, 'gpt-5.1');
+  });
+
+  test("a task's agent lookup waiting when another account signs in asks "
+      "nothing of that account's server", () async {
+    final c = container();
+    await c.read(activeServerProvider.future);
+    final service = AutomationsService(c);
+    addTearDown(service.dispose);
+    api.withTerminal = true;
+    api.slugged = true;
+    // Ava's task page waits for the terminals before it names the agent.
+    terminalsListed = Completer<void>();
+    c.invalidate(automationTerminalsProvider);
+    terminalsAsked = Completer<void>();
+    final page = _Outcome(service.get(const AutomationRef(id: 't1')));
+    await terminalsAsked.future;
+    // Another account signs in, on a server of its own, meanwhile.
+    final ava = api;
+    final next = _Api();
+    addTearDown(ava.dispose);
+    api = next;
+    signInAnother(c);
+    c.read(apiServiceProvider);
+    await c.pump();
+    terminalsListed.complete();
+    for (var i = 0; i < 1000 && !page.done; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(page.done, isTrue);
+    expect(
+      next.agentCalls,
+      0,
+      reason: "Ava's terminal and task asked of the next server",
+    );
+    expect(page.reason, 'accountChanged');
+  });
+
+  test("a list's agent lookup that failed is asked again by a later list, "
+      'and the agent then goes by its listed name', () async {
+    final c = container();
+    await c.read(activeServerProvider.future);
+    final service = AutomationsService(c);
+    addTearDown(service.dispose);
+    api.slugged = true;
+    // The terminal cannot be reached the first time it is asked.
+    api.agentFailures = 1;
+    Future<String?> listedModel() async {
+      final list = await service.list(const AutomationQuery());
+      return list.items.single.agent?.model;
+    }
+
+    expect(await listedModel(), 'gpt-5-1');
+    for (var i = 0; i < 200 && api.agentCalls < 1; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    await pumpEventQueue();
+    expect(api.agentCalls, 1);
+    // A later list asks again; its answer names the agent.
+    await listedModel();
+    for (var i = 0; i < 200 && api.agentCalls < 2; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    await pumpEventQueue();
+    expect(api.agentCalls, 2);
+    expect(await listedModel(), 'gpt-5.1');
   });
 
   test("a failed agent question is asked again by the terminals' list", () {
