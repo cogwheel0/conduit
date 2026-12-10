@@ -45,7 +45,9 @@ final class DirectFilesService {
     required this.resolveModel,
     required this.readChat,
     Directory? root,
-  }) : _root = root {
+    Future<void> Function()? beforeOwned,
+  }) : _root = root,
+       _beforeOwned = beforeOwned {
     _followAccount();
   }
 
@@ -54,6 +56,9 @@ final class DirectFilesService {
   /// Where this service's folder is made, and swept: the system's temporary
   /// folder unless given.
   final Directory? _root;
+
+  /// Waited for between making a folder and taking its lock: a test's gate.
+  final Future<void> Function()? _beforeOwned;
 
   /// The folders services in this process hold: a file lock tells processes
   /// apart, not services in one process, so [sweep] skips these itself.
@@ -77,6 +82,12 @@ final class DirectFilesService {
   /// The file in each folder its process holds locked while it runs.
   static const String _ownerName = '.owner';
 
+  /// A folder being made, under a name [sweep] never takes: it is renamed
+  /// to [folderPrefix] only once its lock is held, so an unlocked folder of
+  /// that name was left by a process that has ended. One a process ended
+  /// in while making holds no file, only its lock's.
+  static const String _makingPrefix = '.conduit-direct-files-new-';
+
   /// Whether [id] names a file held here (never an Open WebUI file).
   static bool holds(String id) => id.startsWith(_prefix);
 
@@ -97,12 +108,19 @@ final class DirectFilesService {
   final Map<String, _Held> _held = <String, _Held>{};
   final Map<String, int> _fences = <String, int>{};
 
+  /// Tries of each key still on their way: their key's fence is kept until
+  /// they end, however many other keys come meanwhile.
+  final Map<String, int> _tries = <String, int>{};
+
   /// Files let go whose deletion has not finished, or failed, with their
   /// sizes: counted until gone, and deleted again at each hold and release.
   final Map<String, int> _undeleted = <String, int>{};
   int _reserved = 0;
   int _reading = 0;
   Future<_Folder>? _folder;
+
+  /// [_folder], once made.
+  _Folder? _made;
   Future<int>? _swept;
   final Set<Future<void>> _writing = <Future<void>>{};
   bool _disposed = false;
@@ -227,7 +245,47 @@ final class DirectFilesService {
     if (key != null) {
       if ((_fences[key] ?? -1) > sequence) throw _newer;
       _fence(key, sequence);
+      _tries[key] = (_tries[key] ?? 0) + 1;
     }
+    try {
+      return await _judgeAndWrite(
+        name: name,
+        bytes: bytes,
+        model: model,
+        chatId: chatId,
+        chat: chat,
+        others: others,
+        contentType: contentType,
+        key: key,
+        sequence: sequence,
+        account: asked,
+        sameAccount: sameAccount,
+      );
+    } finally {
+      if (key != null) {
+        final left = (_tries[key] ?? 1) - 1;
+        if (left > 0) {
+          _tries[key] = left;
+        } else {
+          _tries.remove(key);
+        }
+      }
+    }
+  }
+
+  Future<UploadedFile> _judgeAndWrite({
+    required String name,
+    required Uint8List bytes,
+    required Model model,
+    required String? chatId,
+    required Conversation? chat,
+    required List<DirectTrayFile> others,
+    required String? contentType,
+    required String? key,
+    required int sequence,
+    required AccountScope account,
+    required void Function() sameAccount,
+  }) async {
     final route = attachmentRouteForChat(_container, chat: chat, model: model);
     final limits = limitsFor(model);
     if (route.destination != AttachmentDestination.device || limits == null) {
@@ -296,10 +354,20 @@ final class DirectFilesService {
     File? file;
     try {
       final stem = _randomHex();
-      final folder = await (_folder ??= _makeFolder());
+      var folder = await (_folder ??= _makeFolder());
       if (_disposed) throw _stopping;
       file = File('${folder.directory.path}${Platform.pathSeparator}$stem');
-      await file.writeAsBytes(bytes, flush: true);
+      try {
+        await file.writeAsBytes(bytes, flush: true);
+      } on FileSystemException {
+        if (await folder.directory.exists()) rethrow;
+        // The folder went while this was written: once more, in a new one.
+        _lost(folder);
+        folder = await (_folder ??= _makeFolder());
+        if (_disposed) throw _stopping;
+        file = File('${folder.directory.path}${Platform.pathSeparator}$stem');
+        await file.writeAsBytes(bytes, flush: true);
+      }
       if (_disposed) throw _stopping;
       // Published at once with no wait from these checks: only the newest
       // try of a file is ever held, however the tries overlapped, and only
@@ -319,7 +387,7 @@ final class DirectFilesService {
         pdf: verdict.kind == DirectFileKind.openRouterPdf,
         modelId: model.id,
         chatId: chatId,
-        account: asked,
+        account: account,
         key: key,
         sequence: sequence,
       );
@@ -345,7 +413,14 @@ final class DirectFilesService {
   void _fence(String key, int sequence) {
     _fences.remove(key);
     _fences[key] = sequence;
-    if (_fences.length > _maxFences) _fences.remove(_fences.keys.first);
+    if (_fences.length <= _maxFences) return;
+    // The oldest key with no try on its way: one still being written keeps
+    // the fence that refuses it.
+    for (final old in _fences.keys) {
+      if (_tries.containsKey(old)) continue;
+      _fences.remove(old);
+      return;
+    }
   }
 
   static const String _inlineTooLarge = 'inline image too large';
@@ -360,21 +435,51 @@ final class DirectFilesService {
         debugMessage: refusal.message(limit: limit),
       );
 
+  /// Forgets [folder], gone from under this service (a cleaner, or a sweep
+  /// that took it for a dead run's): the files held in it went with it, and
+  /// the next hold makes a new one.
+  void _lost(_Folder folder) {
+    if (identical(_made, folder)) {
+      _made = null;
+      _folder = null;
+      _live.remove(folder.directory.path);
+      unawaited(folder.owner.close().then((_) {}, onError: (Object _) {}));
+    }
+    final inside = '${folder.directory.path}${Platform.pathSeparator}';
+    _held.removeWhere((_, held) => held.file.path.startsWith(inside));
+    _undeleted.removeWhere((path, _) => path.startsWith(inside));
+  }
+
   Future<_Folder> _makeFolder() async {
+    Directory? making;
+    RandomAccessFile? owner;
     try {
       final root = _root ?? Directory.systemTemp;
       await sweepLeftovers();
-      final directory = await root.createTemp(folderPrefix);
-      _live.add(directory.path);
-      final owner = await File(
-        '${directory.path}${Platform.pathSeparator}$_ownerName',
-      ).open(mode: FileMode.write);
+      making = await root.createTemp(_makingPrefix);
+      owner = await File('${making.path}${Platform.pathSeparator}$_ownerName')
+          .open(mode: FileMode.write);
+      await _beforeOwned?.call();
       // Held while this process runs; the system lets it go when the process
       // ends, however it ends ([sweep]).
       await owner.lock(FileLock.exclusive);
-      return _Folder(directory, owner);
+      final suffix = making.uri.pathSegments
+          .where((s) => s.isNotEmpty)
+          .last
+          .substring(_makingPrefix.length);
+      final directory = await making.rename(
+        '${root.path}${Platform.pathSeparator}$folderPrefix$suffix',
+      );
+      _live.add(directory.path);
+      return _made = _Folder(directory, owner);
     } on Object {
       _folder = null;
+      try {
+        await owner?.close();
+        await making?.delete(recursive: true);
+      } on Object {
+        // Gone already: nothing of a file was in it.
+      }
       rethrow;
     }
   }
@@ -598,6 +703,7 @@ final class DirectFilesService {
     _fences.clear();
     final folder = _folder;
     _folder = null;
+    _made = null;
     if (folder != null) {
       try {
         final made = await folder;

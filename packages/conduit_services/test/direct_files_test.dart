@@ -18,6 +18,7 @@ import 'package:conduit_core/providers/app_providers.dart'
     show openWebUiAuthSessionEpochProvider, selectedModelProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/account_scope.dart';
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 
@@ -141,6 +142,45 @@ void main() {
   /// A PNG's signature followed by [size] bytes in all.
   Uint8List picture(int size) => Uint8List(size)
     ..setAll(0, const <int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+
+  /// A service of its own in a folder of its own: [beforeOwned] gates the
+  /// moment between making its folder and taking the folder's lock.
+  DirectFilesService serviceAt(
+    String name, {
+    Future<void> Function()? beforeOwned,
+  }) {
+    final service = DirectFilesService(
+      runtime.container,
+      resolveModel: (id) => turns.modelForTurn(id),
+      readChat: (id) => turns.readChat(id),
+      root: Directory('${temporary.path}/$name')..createSync(),
+      beforeOwned: beforeOwned,
+    );
+    addTearDown(service.dispose);
+    return service;
+  }
+
+  Directory rootOf(String name) => Directory('${temporary.path}/$name');
+
+  /// [text] held by [service] for a new chat with the scripted model.
+  Future<UploadedFile> holdAt(
+    DirectFilesService service,
+    String name,
+    String text, {
+    String? key,
+    int sequence = 0,
+    AccountScope? account,
+  }) => service.hold(
+    name: name,
+    bytes: bytes(text),
+    model: shown,
+    chatId: null,
+    chat: null,
+    contentType: 'text/plain',
+    key: key,
+    sequence: sequence,
+    account: account,
+  );
 
   /// Refused by the core's send: its files were held for another model.
   Future<void> heldForAnotherModel(Future<Object?> send) => check(send)
@@ -329,49 +369,142 @@ void main() {
     check(onDisk()).isEmpty();
   });
 
-  test('two tries of one file written at once leave exactly the newest, '
-      'however their writes overlap', () async {
-    // Begun together, and the older still being written (a larger file)
-    // when the newer arrives.
-    final older = 'older ${'x' * (1024 * 1024)}';
-    for (final (key, wait) in <(String, bool)>[
-      ('together', false),
-      ('mid', true),
-    ]) {
-      Future<UploadedFile?> tryOf(String text, int sequence) => hold(
-        'c.txt',
-        text,
-        key: key,
-        sequence: sequence,
-      ).then<UploadedFile?>((file) => file, onError: (_) => null);
-      final first = tryOf(older, 3);
-      if (wait) await Future<void>.delayed(Duration.zero);
-      final second = tryOf('newer', 4);
-      final kept = (await Future.wait([first, second])).nonNulls.toList();
-      final left = onDisk();
-      check(left, because: key).length.equals(1);
-      check(await left.single.readAsString(), because: key).equals('newer');
-      await files.release(<String>[for (final file in kept) file.id]);
-      check(onDisk()).isEmpty();
-    }
+  test('an older try still being written when a newer is held is refused, '
+      'and only the newest is on disk', () async {
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    final service = serviceAt(
+      'overlap',
+      beforeOwned: () {
+        reached.complete();
+        return open.future;
+      },
+    );
+    final older = holdAt(service, 'c.txt', 'older', key: 'c', sequence: 3);
+    await reached.future;
+    final newer = holdAt(service, 'c.txt', 'newer', key: 'c', sequence: 4);
+    open.complete();
+    await refused(older, ConduitErrorCodes.conflict, reason: 'superseded');
+    final kept = await newer;
+    final left = onDisk(rootOf('overlap'));
+    check(left).length.equals(1);
+    check(await left.single.readAsString()).equals('newer');
+    await service.release(<String>[kept.id]);
+    check(onDisk(rootOf('overlap'))).isEmpty();
+  });
+
+  test('a try still on its way keeps its fence, however many other files '
+      'come meanwhile', () async {
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    final service = serviceAt(
+      'fences',
+      beforeOwned: () {
+        reached.complete();
+        return open.future;
+      },
+    );
+    final older = holdAt(service, 'c.txt', 'older', key: 'c', sequence: 1);
+    await reached.future;
+    final newer = holdAt(service, 'c.txt', 'newer', key: 'c', sequence: 2);
+    final others = <Future<UploadedFile>>[
+      for (var i = 0; i < 1100; i++)
+        holdAt(service, 'n$i.txt', 'note $i', key: 'other-$i'),
+    ];
+    await pumpEventQueue();
+    open.complete();
+    await refused(older, ConduitErrorCodes.conflict, reason: 'superseded');
+    final kept = await newer;
+    final rest = await Future.wait(others);
+    await service.release(<String>[kept.id, for (final file in rest) file.id]);
+  });
+
+  test('a daemon making its folder keeps it from another daemon\'s sweep, '
+      'and both hold their files', () async {
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    final making = serviceAt(
+      'shared',
+      beforeOwned: () {
+        reached.complete();
+        return open.future;
+      },
+    );
+    final first = holdAt(making, 'a.txt', 'first');
+    await reached.future;
+    // Another daemon on the same folder, sweeping as it starts.
+    final other = DirectFilesService(
+      runtime.container,
+      resolveModel: (id) => turns.modelForTurn(id),
+      readChat: (id) => turns.readChat(id),
+      root: rootOf('shared'),
+    );
+    addTearDown(other.dispose);
+    await holdAt(other, 'b.txt', 'second');
+    open.complete();
+    await first;
+    check(
+      [for (final file in onDisk(rootOf('shared'))) file.readAsStringSync()]
+        ..sort(),
+    ).deepEquals(<String>['first', 'second']);
+  });
+
+  test('a folder whose setup failed leaves nothing, and the next hold makes '
+      'one', () async {
+    var failing = true;
+    final service = serviceAt(
+      'setup',
+      beforeOwned: () async {
+        if (!failing) return;
+        failing = false;
+        throw const FileSystemException('the lock could not be taken');
+      },
+    );
+    await check(holdAt(service, 'a.txt', 'first'))
+        .throws<FileSystemException>();
+    check(rootOf('setup').listSync()).isEmpty();
+    final kept = await holdAt(service, 'b.txt', 'second');
+    check([for (final file in onDisk(rootOf('setup'))) file.readAsStringSync()])
+        .deepEquals(<String>['second']);
+    await service.release(<String>[kept.id]);
+  });
+
+  test('a folder gone from under a daemon is made again, and what it held '
+      'there is no longer held', () async {
+    final service = serviceAt('vanished');
+    final lost = await holdAt(service, 'a.txt', 'first');
+    onDisk(rootOf('vanished')).single.parent.deleteSync(recursive: true);
+    final kept = await holdAt(service, 'b.txt', 'second');
+    check([
+      for (final file in onDisk(rootOf('vanished'))) file.readAsStringSync(),
+    ]).deepEquals(<String>['second']);
+    await refused(
+      service.forTurn(<String>[lost.id], model: shown, chatId: null),
+      ConduitErrorCodes.notFound,
+    );
+    await service.release(<String>[kept.id]);
   });
 
   test('a file whose deletion failed is let go, and deleted at the next '
       'release', () async {
     final note = await hold('heron-notes.txt', 'Herons at dawn.');
-    final folder = onDisk().single.parent.path;
-    // A folder nothing can be deleted from.
-    Process.runSync('chmod', <String>['555', folder]);
-    addTearDown(() => Process.runSync('chmod', <String>['755', folder]));
+    final path = onDisk().single.path;
+    // Something in the way of the delete: a folder where the file was.
+    File(path).deleteSync();
+    Directory(path).createSync();
+    File('$path/x').writeAsStringSync('in the way');
     await turns.releaseHeld(HeldFileIds(ids: <String>[note.id]));
     await refused(
       files.forTurn(<String>[note.id], model: shown, chatId: null),
       ConduitErrorCodes.notFound,
     );
-    check(onDisk()).length.equals(1);
-    Process.runSync('chmod', <String>['755', folder]);
+    check(FileSystemEntity.typeSync(path))
+        .equals(FileSystemEntityType.directory);
+    // Out of the way again, as a file: the next release deletes it.
+    Directory(path).deleteSync(recursive: true);
+    File(path).writeAsStringSync('Herons at dawn.');
     await turns.releaseHeld(const HeldFileIds(ids: <String>[]));
-    check(onDisk()).isEmpty();
+    check(File(path).existsSync()).isFalse();
   });
 
   test('a file held for an account that signs out or changes is deleted '
@@ -391,21 +524,28 @@ void main() {
 
   test('a hold whose account changed before its file was kept is refused, '
       'and nothing is on disk', () async {
-    final asked = files.accountNow();
-    final writing = files.hold(
-      name: 'heron-notes.txt',
-      bytes: bytes('Herons at dawn. ${'x' * (1024 * 1024)}'),
-      model: await turns.modelForTurn(model),
-      chatId: null,
-      chat: null,
-      account: asked,
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    final service = serviceAt(
+      'account',
+      beforeOwned: () {
+        reached.complete();
+        return open.future;
+      },
     );
-    // The session in charge ends while the file is being written.
-    await Future<void>.delayed(Duration.zero);
+    final writing = holdAt(
+      service,
+      'heron-notes.txt',
+      'Herons at dawn.',
+      account: service.accountNow(),
+    );
+    await reached.future;
+    // The session in charge ends before the file is written.
     runtime.container.invalidate(openWebUiAuthSessionEpochProvider);
     runtime.container.read(openWebUiAuthSessionEpochProvider);
+    open.complete();
     await refused(writing, ConduitErrorCodes.sessionExpired, reason: 'account');
-    check(onDisk()).isEmpty();
+    check(onDisk(rootOf('account'))).isEmpty();
   });
 
   test('two sends begun together in one chat: a file held for one model '
