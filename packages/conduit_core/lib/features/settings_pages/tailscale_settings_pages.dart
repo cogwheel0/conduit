@@ -429,13 +429,16 @@ Future<void> actOnTailscaleSettingsPage(
   }
 }
 
-/// Opens the node's sign-in link in the browser, only when it is `https`:
-/// the link is the control server's, and nothing else goes to a browser.
+/// Opens the node's sign-in link in the browser, only when it is a web
+/// link: it is the control server's text, and a control server of one's own
+/// may be plain `http`.
 Future<void> _openSignIn(Ref ref) async {
   final link = ref.read(tailscaleControllerProvider).status.authUrl;
   if (link == null || link.isEmpty) return;
   final url = Uri.tryParse(link);
-  if (url == null || url.scheme != 'https' || url.host.isEmpty) {
+  if (url == null ||
+      (url.scheme != 'https' && url.scheme != 'http') ||
+      url.host.isEmpty) {
     // Its scheme alone: the rest of a sign-in link can be a credential.
     DebugLogger.warning(
       'sign-in-refused',

@@ -445,12 +445,15 @@ void main() {
           .contains(_en.tailscaleAddressCopied);
     });
 
-    test('Sign In opens only an https link, and logs a refusal without its '
+    test('Sign In opens only a web link, and logs a refusal without its '
         'query', () async {
       await pumpEventQueue();
       for (final link in [
-        'http://login.example.com/a/abc?token=refused-secret',
+        'conduit://login.example.com/a/abc?token=refused-secret',
         'javascript:alert(1)',
+        'https:///a/abc',
+        // A control server of one's own may be plain http.
+        'http://headscale.example.test/a/abc',
         'https://login.example.com/a/abc',
       ]) {
         runtime.emit(
@@ -462,11 +465,13 @@ void main() {
         await pumpEventQueue();
         await act('tailscale.sign-in');
       }
-      check(browser.opened)
-          .deepEquals([Uri.parse('https://login.example.com/a/abc')]);
+      check(browser.opened).deepEquals([
+        Uri.parse('http://headscale.example.test/a/abc'),
+        Uri.parse('https://login.example.com/a/abc'),
+      ]);
       check(logs.lines.join('\n')).not((it) => it.contains('refused-secret'));
       check(logs.lines.where((line) => line.contains('sign-in-refused'))).length
-          .equals(2);
+          .equals(3);
     });
   });
 }
