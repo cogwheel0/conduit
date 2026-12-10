@@ -343,7 +343,8 @@ pub mod header {
     pub fn collapse_count(room: f32, fixed: f32, collapsible: &[f32], overflow: f32) -> usize {
         let width = |k: usize| {
             let shown = &collapsible[k..];
-            let items = usize::from(fixed > 0.) + shown.len() + usize::from(k > 0);
+            // A More button (and its gap) only when folding adds one.
+            let items = usize::from(fixed > 0.) + shown.len() + usize::from(k > 0 && overflow > 0.);
             fixed
                 + shown.iter().sum::<f32>()
                 + if k > 0 { overflow } else { 0. }
