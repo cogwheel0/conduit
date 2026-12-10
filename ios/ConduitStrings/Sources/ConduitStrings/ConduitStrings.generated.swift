@@ -4058,7 +4058,7 @@ extension ConduitStrings {
 
   /// This model cannot take web pages or knowledge. Remove them and send again.
   ///
-  /// After 'Not sent ·' on the native iPhone chat page: the message was not sent because the chat's model (a connection on this device) cannot take attached web pages or knowledge bases.
+  /// After 'Not sent ·' on the native iPhone chat page: the message was not sent because the chat's model cannot take attached web pages or knowledge bases (a LibreChat model, or a connection on this device).
   public var nativeChatPageContextNotOffered: String { self.table.text("nativeChatPageContextNotOffered") }
 
   /// Waiting for a file to finish uploading
