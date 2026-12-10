@@ -25,6 +25,7 @@ final _quotePrefixPattern = RegExp(r'^(?: {0,3}>[ \t]?)+');
 final _containerPrefixPattern = RegExp(
   r'^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+[ \t>]*)*',
 );
+final _listMarkerPattern = RegExp(r'[^ \t>]');
 final _atxHeadingPattern = RegExp(r'^ {0,3}#{1,6}(?:[ \t]|$)');
 // Thematic breaks and setext underlines (and an empty `-` item): no
 // emphasis pairs across them.
@@ -93,6 +94,8 @@ String completeStreamingMarkdown(String source) {
   var codeOpenRun = 0;
   var haltedInSpecial = false;
   var clearAtLineStart = false;
+  final labels = <int>[];
+  var imageStart = -1;
 
   var i = 0;
   while (i < block.length) {
@@ -210,11 +213,28 @@ String completeStreamingMarkdown(String source) {
       continue;
     }
 
-    // A link destination is not prose: skip `(…)` after `]`.
-    if (c == 0x5D /* ] */ &&
-        i + 1 < block.length &&
-        block.codeUnitAt(i + 1) == 0x28 /* ( */) {
-      i = _linkDestinationEnd(block, i + 2);
+    if (c == 0x5B /* [ */) {
+      labels.add(i);
+      i += 1;
+      continue;
+    }
+
+    // A link destination is not prose: skip `(…)` after `]`. An image whose
+    // destination is still streaming is left as it is, label included.
+    if (c == 0x5D /* ] */) {
+      final label = labels.isEmpty ? -1 : labels.removeLast();
+      if (i + 1 < block.length && block.codeUnitAt(i + 1) == 0x28 /* ( */) {
+        final end = _linkDestinationEnd(block, i + 2);
+        if (end >= 0) {
+          i = end;
+          continue;
+        }
+        if (label > 0 && block.codeUnitAt(label - 1) == 0x21 /* ! */) {
+          imageStart = label - 1;
+        }
+        break;
+      }
+      i += 1;
       continue;
     }
 
@@ -257,6 +277,15 @@ String completeStreamingMarkdown(String source) {
   }
 
   if (haltedInSpecial) return source;
+
+  var image = '';
+  if (imageStart >= 0) {
+    image = block.substring(imageStart);
+    block = block.substring(0, imageStart);
+    for (var k = 0; k < open.length; k += 1) {
+      if ((open[k]?.at ?? -1) >= imageStart) open[k] = null;
+    }
+  }
 
   var trailingCodeClosers = '';
   if (codeOpen >= 0) {
@@ -310,7 +339,7 @@ String completeStreamingMarkdown(String source) {
   if (codeOpen < 0 && _endsInIncompleteLink(body, verbatim)) {
     body = '$body)';
   }
-  return '$head$body$closers$trailing';
+  return '$head$body$closers$trailing$image';
 }
 
 /// The top-level fenced code blocks in [block] as `(start, end)` offsets,
@@ -372,11 +401,30 @@ List<(int, int)>? _fencedRegions(String block) {
 }
 
 /// The offset after the link destination (and title) that starts at
-/// [start], just after `](`; the end of [text] when it has not closed yet.
+/// [start], just after `](`, or -1 when it runs to the end of [text] open.
 int _linkDestinationEnd(String text, int start) {
   var depth = 0;
   var quote = 0;
-  for (var i = start; i < text.length; i += 1) {
+  var from = start;
+  while (from < text.length &&
+      (text.codeUnitAt(from) == 0x20 || text.codeUnitAt(from) == 0x09)) {
+    from += 1;
+  }
+  // Parentheses inside `<…>` are part of the destination.
+  if (from < text.length && text.codeUnitAt(from) == 0x3C /* < */) {
+    for (from += 1; ; from += 1) {
+      if (from >= text.length) return -1;
+      final unit = text.codeUnitAt(from);
+      if (unit == 0x0A) return from;
+      if (unit == 0x5C /* \ */) {
+        from += 1;
+      } else if (unit == 0x3E /* > */) {
+        from += 1;
+        break;
+      }
+    }
+  }
+  for (var i = from; i < text.length; i += 1) {
     final unit = text.codeUnitAt(i);
     if (unit == 0x5C /* \ */) {
       i += 1;
@@ -397,7 +445,7 @@ int _linkDestinationEnd(String text, int start) {
       return i;
     }
   }
-  return text.length;
+  return -1;
 }
 
 /// The offsets just after the blank lines in [source] that
@@ -417,6 +465,8 @@ List<int> streamingMarkdownBlockBoundaries(String source) {
 /// math block, or link reference definition.
 int? _trailingOpenBlockStart(String source, [List<int>? boundaries]) {
   String? openFence;
+  // A fence in a list item or an indented one; its blank lines are code.
+  String? nestedFence;
   RegExp? htmlEnd;
   var detailsDepth = 0;
   var inDoubleDollar = false;
@@ -449,6 +499,24 @@ int? _trailingOpenBlockStart(String source, [List<int>? boundaries]) {
       continue;
     }
 
+    if (nestedFence != null) {
+      final prefix = _containerPrefixPattern.stringMatch(line) ?? '';
+      final unprefixed = line.substring(prefix.length);
+      if (_listMarkerPattern.hasMatch(prefix)) {
+        nestedFence = _openingFence(unprefixed) ?? nestedFence;
+      } else if (_closesFence(unprefixed, nestedFence)) {
+        nestedFence = null;
+      }
+      // An unindented line ends the list item, and its fence.
+      if (nestedFence == null ||
+          line.isEmpty ||
+          ' \t>'.codeUnits.contains(line.codeUnitAt(0))) {
+        offset = nextOffset;
+        continue;
+      }
+      nestedFence = null;
+    }
+
     final inContainer =
         detailsDepth > 0 || inDoubleDollar || bracketMathDepth > 0;
 
@@ -475,6 +543,11 @@ int? _trailingOpenBlockStart(String source, [List<int>? boundaries]) {
       final fence = _openingFence(line);
       if (fence != null) {
         openFence = fence;
+        offset = nextOffset;
+        continue;
+      }
+      nestedFence = _nestedOpeningFence(line);
+      if (nestedFence != null) {
         offset = nextOffset;
         continue;
       }
@@ -538,6 +611,7 @@ int? _trailingOpenBlockStart(String source, [List<int>? boundaries]) {
   }
 
   if (openFence != null ||
+      nestedFence != null ||
       htmlEnd != null ||
       detailsDepth > 0 ||
       inDoubleDollar ||
@@ -559,6 +633,17 @@ String? _openingFence(String line) {
     return null;
   }
   return fence;
+}
+
+/// The fence a line opens inside a list item or after an indent. A fence in
+/// a quote alone needs no tracking: a blank line ends the quote.
+String? _nestedOpeningFence(String line) {
+  final prefix = _containerPrefixPattern.stringMatch(line) ?? '';
+  if (!_listMarkerPattern.hasMatch(prefix) &&
+      (prefix.isEmpty || prefix.contains('>'))) {
+    return null;
+  }
+  return _openingFence(line.substring(prefix.length));
 }
 
 bool _closesFence(String line, String openFence) {
@@ -695,10 +780,9 @@ bool _isListStar(String block, int index) {
   if (index + 1 >= block.length) return false;
   final next = block.codeUnitAt(index + 1);
   if (next != 0x20 && next != 0x09) return false;
-  final lineStart = block.lastIndexOf('\n', index == 0 ? 0 : index - 1) + 1;
-  final prefix = index == 0 ? '' : block.substring(lineStart, index);
-  for (var i = 0; i < prefix.length; i += 1) {
-    final unit = prefix.codeUnitAt(i);
+  for (var i = index - 1; i >= 0; i -= 1) {
+    final unit = block.codeUnitAt(i);
+    if (unit == 0x0A) break;
     if (unit != 0x20 && unit != 0x09 && unit != 0x3E /* > */) return false;
   }
   return true;
@@ -735,11 +819,16 @@ bool _endsInIncompleteLink(String body, List<(int, int)> verbatim) {
     for (var at = paren - 2; at >= 0; at -= 1) {
       final text = body.codeUnitAt(at);
       if (text == 0x0A) break;
-      if (_escapedAt(body, at)) continue;
-      if (text == 0x5D /* ] */ && !inVerbatim(at)) break;
-      if (text == 0x5B /* [ */ && !inVerbatim(at)) {
-        return at == 0 || body.codeUnitAt(at - 1) != 0x21 /* ! */;
+      if (text != 0x5B /* [ */ && text != 0x5D /* ] */) continue;
+      if (_escapedAt(body, at) || inVerbatim(at)) continue;
+      if (text == 0x5D /* ] */) break;
+      // A `)` inside an unfinished `<…>` address would not make a link.
+      if (paren + 1 < body.length &&
+          body.codeUnitAt(paren + 1) == 0x3C /* < */ &&
+          !body.endsWith('>')) {
+        return false;
       }
+      return at == 0 || body.codeUnitAt(at - 1) != 0x21 /* ! */;
     }
   }
   return false;

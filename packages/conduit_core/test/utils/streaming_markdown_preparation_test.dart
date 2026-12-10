@@ -394,6 +394,9 @@ result
       '- a\n\n    Note **b** here.',
       '# Title\n<span>\n**x** y',
       'Run `2*3` and [docs](https://example.com/a*b) for x**2 + y**2.',
+      '- ~~~\n\n  **literal\n  ~~~\n\nAfter **bold** text.',
+      'Look ![**alt**](https://example.com/img) and **more**.',
+      '**See [docs](<https://example.com/(>) now**',
     ];
 
     for (

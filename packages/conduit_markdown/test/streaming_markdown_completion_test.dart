@@ -68,6 +68,16 @@ void main() {
         completeStreamingMarkdown('look ![chart](https://example.com/img'),
         'look ![chart](https://example.com/img',
       );
+      for (final source in [
+        '![**alt](https://example.com/img',
+        '[see ![img](https://example.com/img',
+      ]) {
+        expect(completeStreamingMarkdown(source), source, reason: source);
+      }
+      expect(
+        completeStreamingMarkdown('**see ![alt](https://example.com/img'),
+        '**see** ![alt](https://example.com/img',
+      );
     });
 
     test('only repairs the trailing block after the last blank line', () {
@@ -143,12 +153,20 @@ void main() {
         // After a blank line, an indented line may continue a list item or
         // be code; it is left as it arrived.
         '- a\n\n    **b',
+        '- ~~~\n\n  **literal',
+        '- ```\n\n  **literal',
+        '- ~~~\n  a\n- ~~~\n\n  **literal',
+        '> ~~~\n>\n> **literal',
       ]) {
         expect(completeStreamingMarkdown(source), source, reason: source);
       }
       expect(
         completeStreamingMarkdown('Example:\n~~~text\n**literal\n~~~\nNow *it'),
         'Example:\n~~~text\n**literal\n~~~\nNow *it*',
+      );
+      expect(
+        completeStreamingMarkdown('- ~~~\n\n  **x\n  ~~~\n\nNow *it'),
+        '- ~~~\n\n  **x\n  ~~~\n\nNow *it*',
       );
       expect(
         completeStreamingMarkdown('~~~\n**x\n~~~\nNow *it'),
@@ -166,6 +184,7 @@ void main() {
         'see `[x](url`',
         r'see \[x](url',
         r'see [x\](url',
+        'see [docs](<https://example.com/a',
       ]) {
         expect(completeStreamingMarkdown(source), source, reason: source);
       }
@@ -174,6 +193,10 @@ void main() {
         r'see \*a [b](url)',
       );
       expect(completeStreamingMarkdown('see [`a`](url'), 'see [`a`](url)');
+      expect(
+        completeStreamingMarkdown('see [docs](<https://example.com/a>'),
+        'see [docs](<https://example.com/a>)',
+      );
     });
 
     test('reads no marks in a link destination', () {
@@ -181,6 +204,7 @@ void main() {
         '[docs](https://example.com/a*b)',
         '[docs](https://example.com/*a) and [b](u "t*")',
         "**See [docs](https://example.com/it's) now**",
+        '**See [docs](<https://example.com/(>) now**',
       ]) {
         expect(completeStreamingMarkdown(source), source, reason: source);
       }
