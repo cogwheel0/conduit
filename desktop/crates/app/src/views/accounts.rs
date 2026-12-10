@@ -243,10 +243,20 @@ pub fn accounts_sections(
     let t = cx.conduit().clone();
     let store = stores.accounts.read(cx);
     let rows = device_accounts(stores, cx);
+    let changing = signing_in_id(store.busy.as_ref());
+    let adding = store.adding();
+    let signing = store
+        .accounts()
+        .iter()
+        .find(|a| signing_in(&a.id, a.is_active, a.has_session, changing, adding))
+        .map(|a| SharedString::from(a.id.clone()));
+    // Any change running on an account holds its buttons (a removal too).
     let busy = store
         .busy
         .as_ref()
-        .and_then(|c| c.account_id().map(|id| SharedString::from(id.to_string())));
+        .and_then(|c| c.account_id())
+        .map(|id| SharedString::from(id.to_string()))
+        .or_else(|| signing.clone());
     let switch = {
         let stores = stores.clone();
         Rc::new(move |id: &str, window: &mut Window, cx: &mut App| {
@@ -264,6 +274,7 @@ pub fn accounts_sections(
         on_sign_in: Some(sign_in),
         on_more: Some(on_more),
         busy,
+        signing_in: signing,
     };
     let list: AnyElement = if rows.is_empty() {
         grouped(
@@ -283,6 +294,9 @@ pub fn accounts_sections(
         .gap(px(8.))
         .child(
             div()
+                // Wraps before it pushes the button out of a narrow window.
+                .flex_1()
+                .min_w_0()
                 .text_size(px(t.metrics.small))
                 .text_color(t.roles.text_subtle)
                 .child(l10n.accounts_add_account_message()),
@@ -294,4 +308,68 @@ pub fn accounts_sections(
                 .on_click(on_add),
         );
     vec![list, footer.into_any_element()]
+}
+
+/// The account a running change signs in to: a switch's (a removal or a
+/// sign-out signs out, so it never reads "Signing in…").
+pub fn signing_in_id(change: Option<&crate::stores::accounts::AccountChange>) -> Option<&str> {
+    match change {
+        Some(crate::stores::accounts::AccountChange::Switch { account_id }) => Some(account_id),
+        _ => None,
+    }
+}
+
+/// Whether account `id` is signing in: a change runs on it, or an account
+/// being added is the active one and its first session isn't there yet
+/// (its sign-in runs in the setup window). Such a row says "Signing in…",
+/// never "Sign In Again…".
+pub fn signing_in(
+    id: &str,
+    is_active: bool,
+    has_session: bool,
+    changing: Option<&str>,
+    adding: bool,
+) -> bool {
+    changing == Some(id) || (adding && is_active && !has_session)
+}
+
+#[cfg(test)]
+mod signing_in_tests {
+    use super::signing_in;
+
+    #[test]
+    fn removing_an_account_is_not_signing_in_to_it() {
+        use super::signing_in_id;
+        use crate::stores::accounts::AccountChange;
+        let remove = AccountChange::Remove {
+            account_id: "a".into(),
+        };
+        let switch = AccountChange::Switch {
+            account_id: "a".into(),
+        };
+        assert_eq!(signing_in_id(Some(&remove)), None);
+        assert_eq!(signing_in_id(Some(&switch)), Some("a"));
+        assert_eq!(signing_in_id(None), None);
+    }
+
+    #[test]
+    fn an_account_being_added_signs_in_rather_than_asking_again() {
+        assert!(
+            signing_in("a", true, false, None, true),
+            "first sign-in under way"
+        );
+        assert!(!signing_in("a", true, false, None, false), "a session gone");
+        assert!(
+            !signing_in("b", false, false, None, true),
+            "not the one being added"
+        );
+        assert!(
+            signing_in("b", false, true, Some("b"), false),
+            "a switch running"
+        );
+        assert!(
+            !signing_in("a", true, true, None, true),
+            "already signed in"
+        );
+    }
 }

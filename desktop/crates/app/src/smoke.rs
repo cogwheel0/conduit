@@ -199,7 +199,8 @@ fn window_rect(handle: AnyWindowHandle, cx: &mut App) -> Option<CGRect> {
         .ok()
 }
 
-pub(crate) async fn shoot(handle: AnyWindowHandle, out: PathBuf, cx: &mut AsyncApp) {
+/// Shoots `handle` to `out`; whether the file was written.
+pub(crate) async fn shoot(handle: AnyWindowHandle, out: PathBuf, cx: &mut AsyncApp) -> bool {
     cx.update(|cx| {
         // Every pass that shoots (the fixtures' too) has the backdrop, so a
         // material never samples another app's windows.
@@ -220,21 +221,38 @@ pub(crate) async fn shoot(handle: AnyWindowHandle, out: PathBuf, cx: &mut AsyncA
             .ok()
             .flatten();
         let path = out.to_string_lossy().to_string();
-        match number.map(|n| conduit_components::capture::capture_window(n, &path)) {
-            Some(Ok((w, h))) => println!("SMOKE shot {} ({w}x{h})", out.display()),
-            Some(Err(e)) => println!("SMOKE FAILED shot {}: {e}", out.display()),
-            None => println!("SMOKE FAILED shot {}: window gone", out.display()),
-        }
-        return;
+        return match number.map(|n| conduit_components::capture::capture_window(n, &path)) {
+            Some(Ok((w, h))) => {
+                println!("SMOKE shot {} ({w}x{h})", out.display());
+                true
+            }
+            Some(Err(e)) => {
+                println!("SMOKE FAILED shot {}: {e}", out.display());
+                false
+            }
+            None => {
+                println!("SMOKE FAILED shot {}: window gone", out.display());
+                false
+            }
+        };
     }
     // This process's windows only (the window, its sheets and menus, the
     // backdrop under it), front to back, within the window's rect.
     let rect = cx.update(|cx| window_rect(handle, cx));
     let windows = crate::shell::grab::own_window_ids();
     match rect.map(|r| capture_windows(&windows, Some(r), &out.to_string_lossy())) {
-        Some(Ok((w, h))) => println!("SMOKE shot {} ({w}x{h})", out.display()),
-        Some(Err(e)) => println!("SMOKE FAILED shot {}: {e}", out.display()),
-        None => println!("SMOKE FAILED shot {}: window gone", out.display()),
+        Some(Ok((w, h))) => {
+            println!("SMOKE shot {} ({w}x{h})", out.display());
+            true
+        }
+        Some(Err(e)) => {
+            println!("SMOKE FAILED shot {}: {e}", out.display());
+            false
+        }
+        None => {
+            println!("SMOKE FAILED shot {}: window gone", out.display());
+            false
+        }
     }
 }
 
