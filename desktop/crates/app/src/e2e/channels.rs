@@ -37,11 +37,16 @@ use crate::stores::navigation::{Area, AreaItem};
 use crate::stores::session::Route;
 use crate::views::channels::{ChannelCommand, ChannelMenu, ChannelPane};
 
-/// The peer helper: Riley, acting on the local server.
-pub(super) fn peer(args: &[&str]) -> Option<serde_json::Value> {
+/// The peer helper: Riley, acting on the local server the pass's env file
+/// (`env`, the one `--e2e-env` chose) describes.
+pub(super) fn peer(env: Option<&Path>, args: &[&str]) -> Option<serde_json::Value> {
     let script =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tool/local_owui/owui.sh");
-    let out = Command::new(script).arg("peer").args(args).output().ok()?;
+    let mut command = Command::new(script);
+    if let Some(env) = env {
+        command.env("CONDUIT_OWUI_ENV", env);
+    }
+    let out = command.arg("peer").args(args).output().ok()?;
     if !out.status.success() {
         println!(
             "SMOKE note peer {} failed: {}",
@@ -177,7 +182,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         .get("OWUI_SECOND_NAME")
         .unwrap_or_else(|| "Riley Example".into());
     // The app's card goes in before the first read of the channel.
-    let app_card = peer(&["app", &trail]);
+    let app_card = peer(inputs.env_path.as_deref(), &["app", &trail]);
     let mut pass = ok(
         "an app's card is in trail-crew (owui.sh peer app)",
         app_card.is_some(),
@@ -185,7 +190,11 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     // An unread message of this pass's own: another pass may have read the
     // seed's already. (One: each peer call signs in, and the server limits
     // how often.)
-    let posted = peer(&["post", &trail, "Meet at the trailhead at eight."]).is_some();
+    let posted = peer(
+        inputs.env_path.as_deref(),
+        &["post", &trail, "Meet at the trailhead at eight."],
+    )
+    .is_some();
     pass &= ok("Riley posts a message in trail-crew", posted);
 
     let routed = wait_until(cx, Duration::from_secs(90), |cx| {
@@ -323,7 +332,10 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         .unwrap_or_default();
 
     // ── Riley: a post, a reaction and typing, live ────────────────────
-    let water = peer(&["post", &trail, &format!("Water stop at the ridge ({tag})")]);
+    let water = peer(
+        inputs.env_path.as_deref(),
+        &["post", &trail, &format!("Water stop at the ridge ({tag})")],
+    );
     pass &= ok("Riley posted (peer)", water.is_some());
     let water_id = water
         .as_ref()
@@ -339,7 +351,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         "a post in the channel in front leaves it read",
         cx.update(|cx| channel(&trail, cx).is_some_and(|c| c.unread == 0)),
     );
-    peer(&["react", &trail, &mine, "👍"]);
+    peer(inputs.env_path.as_deref(), &["react", &trail, &mine, "👍"]);
     let reacted = wait_until(cx, Duration::from_secs(15), |cx| {
         message_by_id(&mine, cx).is_some_and(|m| {
             m.reactions
@@ -351,7 +363,8 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     pass &= ok("Riley's reaction arrives live", reacted);
     let typing_peer = {
         let trail = trail.clone();
-        std::thread::spawn(move || peer(&["typing", &trail, "5"]))
+        let env = inputs.env_path.clone();
+        std::thread::spawn(move || peer(env.as_deref(), &["typing", &trail, "5"]))
     };
     let typing = wait_until(cx, Duration::from_secs(12), |cx| {
         store(cx).is_some_and(|s| !s.read(cx).typing.is_empty())
@@ -592,7 +605,10 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         })
         .await;
         settle(cx, 800).await;
-        peer(&["post", &trail, "Forecast moved: rain after two"]);
+        peer(
+            inputs.env_path.as_deref(),
+            &["post", &trail, "Forecast moved: rain after two"],
+        );
         let counted = wait_until(cx, Duration::from_secs(15), |cx| {
             channel(&trail, cx).is_some_and(|c| c.unread >= 1)
         })
@@ -633,10 +649,13 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     }
 
     // ── A direct message from Riley ───────────────────────────────────
-    let dm = peer(&[
-        "dm",
-        &format!("Hi from the trail, see you Saturday ({tag})"),
-    ]);
+    let dm = peer(
+        inputs.env_path.as_deref(),
+        &[
+            "dm",
+            &format!("Hi from the trail, see you Saturday ({tag})"),
+        ],
+    );
     let dm_id = dm
         .as_ref()
         .and_then(|v| v["channel"].as_str())

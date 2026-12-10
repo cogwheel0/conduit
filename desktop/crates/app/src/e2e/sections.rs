@@ -144,7 +144,8 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     // have read the seed's.
     let trail = inputs.get("OWUI_CHANNEL");
     let posted = trail.as_deref().is_some_and(|t| {
-        super::channels::peer(&["post", t, &format!("Sections check {}", run_tag())]).is_some()
+        let text = format!("Sections check {}", run_tag());
+        super::channels::peer(inputs.env_path.as_deref(), &["post", t, &text]).is_some()
     });
     let routed = wait_until(cx, Duration::from_secs(90), |cx| {
         current_route(cx) != Route::Unknown
