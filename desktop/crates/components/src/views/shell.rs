@@ -33,6 +33,10 @@ pub struct MainWindowFrame {
     sidebar_reveal: f32,
     sidebar_width: Option<f32>,
     content: AnyElement,
+    /// The sidebar's trailing edge: drawn over the content's border (where
+    /// it is dragged from either side), and reached by Tab right after the
+    /// sidebar, before the content, on every page.
+    sidebar_edge: Option<AnyElement>,
     overlays: Vec<AnyElement>,
 }
 
@@ -43,6 +47,7 @@ impl MainWindowFrame {
             sidebar_reveal: 1.,
             sidebar_width: None,
             content: content.into_any_element(),
+            sidebar_edge: None,
             overlays: vec![],
         }
     }
@@ -59,6 +64,11 @@ impl MainWindowFrame {
     /// The sidebar's width (none: the theme's): the width its edge kept.
     pub fn sidebar_width(mut self, width: f32) -> Self {
         self.sidebar_width = Some(width);
+        self
+    }
+    /// The sidebar's trailing edge (its splitter), drawn over the border.
+    pub fn sidebar_edge(mut self, edge: impl IntoElement) -> Self {
+        self.sidebar_edge = Some(edge.into_any_element());
         self
     }
     pub fn overlay(mut self, overlay: impl IntoElement) -> Self {
@@ -141,6 +151,19 @@ impl RenderOnce for MainWindowFrame {
                     .child(self.content),
             )
             .children(chrome.map(|c| chrome::corner_controls(&c, has_sidebar)))
+            // The sidebar's own Tab index: after the sidebar's stops (its
+            // group comes first in the tree), before the header's and the
+            // content's.
+            .children(self.sidebar_edge.map(|edge| {
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .tab_group()
+                    .tab_index(SIDEBAR_TAB_GROUP)
+                    .child(edge)
+            }))
             .children(self.overlays)
     }
 }
