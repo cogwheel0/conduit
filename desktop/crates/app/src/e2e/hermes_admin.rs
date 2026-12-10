@@ -9,6 +9,7 @@
 //! again with its kept token; a second connection saved beside it, and
 //! switched to from the sidebar's switcher and back from Settings, the
 //! sessions following each time; an MCP server added (a command), tested,
+//! shown on the main window's Capabilities page,
 //! given an API key and removed, and Hermes's catalog read (gateway A
 //! through `catalog_proxy.py`'s synthetic catalog): an entry asking for a
 //! required and an optional value added through its sheet, with Hermes
@@ -554,12 +555,12 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     let pane_ax = shoot_settings(dir, "hermes-admin-settings", cx).await;
     pass &= ok(
-        "the pane lists the connection with Edit…, the status, and the MCP actions",
+        "the pane lists the connection with Edit…, the status, and the way to Capabilities",
         has(&pane_ax, "Button", A_NAME)
             && has(&pane_ax, "Button", "Edit…")
             && has(&pane_ax, "Button", "Refresh")
             && has(&pane_ax, "Button", "Review Schedules")
-            && has(&pane_ax, "Button", "Add Server…"),
+            && has(&pane_ax, "Button", "Skills, Toolsets and MCP Servers"),
     );
 
     // ── Edit and test it: its token is kept, unseen ──────────────────
@@ -738,10 +739,32 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     pass &= catalog_values(&entries, inputs, dir, cx).await;
     settle(cx, 400).await;
-    let with_mcp = shoot_settings(dir, "hermes-admin-settings-mcp", cx).await;
+    // The server on the main window's Capabilities page, chosen: its
+    // detail's actions.
+    open_item(AreaItem::HermesCapabilities, cx);
+    settle(cx, 800).await;
+    let shown = in_main(cx, |mw, _, cx| {
+        let page = mw.area_pane.read(cx).capabilities.clone();
+        page.map(|p| {
+            p.update(cx, |p, cx| {
+                p.show_tab(crate::views::panes::capabilities::CapTab::Mcp, cx)
+            })
+        })
+        .is_some()
+    })
+    .unwrap_or(false);
+    settle(cx, 600).await;
+    let with_mcp = match cx.update(main_window).map(|(handle, _)| handle) {
+        Some(main) => ax(main, "hermes-admin-capabilities-mcp", dir, cx).await,
+        None => vec![],
+    };
+    shoot_main(dir, "hermes-admin-capabilities-mcp", cx).await;
     pass &= ok(
-        "the server's row has its labelled menu button",
-        has(&with_mcp, "Button", &format!("Actions for {MCP}")),
+        "Capabilities shows the server with its actions",
+        shown
+            && has(&with_mcp, "Button", MCP)
+            && has(&with_mcp, "Button", "Test Connection")
+            && has(&with_mcp, "Button", "Remove…"),
     );
     choose_mcp(
         crate::views::settings::hermes::MCP_MENU,
