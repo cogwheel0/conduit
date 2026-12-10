@@ -1007,8 +1007,14 @@ mod tests {
     #[test]
     fn focus_starts_on_a_lone_heading() {
         let today = Section::Date(DateBucket::Today);
-        let r = vec![SidebarItem::Header(today, Some(true))];
-        assert_eq!(initial_cursor(&r, None), Some(KeyRow::Section(today)));
+        let r = vec![SidebarItem::Header(today, Some(false))];
+        let cursor = initial_cursor(&r, None);
+        assert_eq!(cursor, Some(KeyRow::Section(today)));
+        // Right opens it from there.
+        assert_eq!(
+            navigate(&r, Some(0), ListKey::Right),
+            ListMove::ToggleSection(today)
+        );
     }
 
     /// Where Go › an area lands, for each shape the list takes.
