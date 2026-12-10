@@ -278,12 +278,15 @@ const _maxPickedImageBytes = 20 * 1024 * 1024;
 /// Files, Photos and Camera do: photos converted first when
 /// [convertImages] (its own picker converts as it picks; the native chat
 /// page's does not), the whole pick refused, silently, when an image is
-/// over 20 MB, otherwise each added to the tray ([addFiles]) and uploaded
+/// over 20 MB, or when [owns] says the chat, account or model the picker
+/// was opened for is no longer the one shown (the pick would go to another
+/// backend), otherwise each added to the tray ([addFiles]) and uploaded
 /// ([upload]) with its size. False when refused; [discardStaged] then
 /// removes copies made only for this pick (the native page's).
 Future<bool> acceptPickedAttachments(
   List<LocalAttachment> picked, {
   required bool convertImages,
+  required bool Function() owns,
   required void Function(List<LocalAttachment> attachments) addFiles,
   required Future<void> Function(LocalAttachment attachment, int size) upload,
   Future<LocalAttachment> Function(LocalAttachment picked) convert =
@@ -294,23 +297,35 @@ Future<bool> acceptPickedAttachments(
     for (final pick in picked)
       convertImages && pick.isImage ? await convert(pick) : pick,
   ];
+  Future<bool> refuse() async {
+    if (discardStaged != null) {
+      for (final path in {
+        for (final pick in picked) pick.file.path,
+        for (final attachment in attachments) attachment.file.path,
+      }) {
+        await discardStaged(path);
+      }
+    }
+    return false;
+  }
+
   final sizes = <LocalAttachment, int>{};
   for (final attachment in attachments) {
     final size = await attachment.file.length();
-    if (attachment.isImage && size > _maxPickedImageBytes) {
-      if (discardStaged != null) {
-        for (final path in {
-          for (final pick in picked) pick.file.path,
-          for (final attachment in attachments) attachment.file.path,
-        }) {
-          await discardStaged(path);
-        }
-      }
-      return false;
-    }
+    if (attachment.isImage && size > _maxPickedImageBytes) return refuse();
     sizes[attachment] = size;
   }
+  if (!owns()) return refuse();
   addFiles(attachments);
+  // Each upload is the tray item's from here: a Remove while the originals
+  // are cleaned up below finds it.
+  for (final attachment in attachments) {
+    unawaited(
+      upload(attachment, sizes[attachment]!).catchError((Object _) {
+        DebugLogger.log('picked-upload-failed', scope: 'chat/attachments');
+      }),
+    );
+  }
   // A converted pick is sent as its JPEG: the staged original is no one's.
   if (discardStaged != null) {
     for (var i = 0; i < picked.length; i++) {
@@ -318,13 +333,6 @@ Future<bool> acceptPickedAttachments(
         await discardStaged(picked[i].file.path);
       }
     }
-  }
-  for (final attachment in attachments) {
-    unawaited(
-      upload(attachment, sizes[attachment]!).catchError((Object _) {
-        DebugLogger.log('picked-upload-failed', scope: 'chat/attachments');
-      }),
-    );
   }
   return true;
 }

@@ -618,7 +618,7 @@ enum class PlatformNativeChatPageHandOffKind(val raw: Int) {
   /**
    * Attach the files the page picked and copied (`paths`, shown as
    * `names`), as the composer's own Files (or, with `images`, Photos and
-   * Camera) attaches its picks.
+   * Camera) attaches its picks; `revision` is the picker's token.
    */
   ATTACH_FILES(15),
   /** Take the tray item `text` (its key) out of the tray. */
@@ -7402,10 +7402,12 @@ interface NativeChatPageHostApi {
   /**
    * Presents [picker] from the page, for the composer, which has checked
    * the chat takes what it picks: what is picked comes back as an
-   * `attachFiles` hand-off, a web page's address through `attachWebPage`.
+   * `attachFiles` hand-off with [token] as its `revision`, a web page's
+   * address through `attachWebPage` with [token]. The composer takes it
+   * only while the chat, account and model it was asked for still show.
    * [fileExtensions] limits the Files picker; null: any file.
    */
-  fun presentPicker(picker: PlatformNativeChatPicker, fileExtensions: List<String>?)
+  fun presentPicker(picker: PlatformNativeChatPicker, fileExtensions: List<String>?, token: Long)
 
   companion object {
     /** The codec used by NativeChatPageHostApi. */
@@ -7494,8 +7496,9 @@ interface NativeChatPageHostApi {
             val args = message as List<Any?>
             val pickerArg = args[0] as PlatformNativeChatPicker
             val fileExtensionsArg = args[1] as List<String>?
+            val tokenArg = args[2] as Long
             val wrapped: List<Any?> = try {
-              api.presentPicker(pickerArg, fileExtensionsArg)
+              api.presentPicker(pickerArg, fileExtensionsArg, tokenArg)
               listOf(null)
             } catch (exception: Throwable) {
               ConduitPlatformApisPigeonUtils.wrapError(exception)
@@ -7558,15 +7561,15 @@ class NativeChatPageFlutterApi(private val binaryMessenger: BinaryMessenger, pri
   }
   /**
    * Reads the web page at [url] into the composer's context, as the
-   * standard page's Web Page does; null when it did, else why not, in the
-   * app's words.
+   * standard page's Web Page does, for the address asked for with [token];
+   * null when it did, else why not, in the app's words.
    */
-  fun attachWebPage(urlArg: String, callback: (Result<String?>) -> Unit)
+  fun attachWebPage(urlArg: String, tokenArg: Long, callback: (Result<String?>) -> Unit)
 {
     val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
     val channelName = "dev.flutter.pigeon.conduit.NativeChatPageFlutterApi.attachWebPage$separatedMessageChannelSuffix"
     val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
-    channel.send(listOf(urlArg)) {
+    channel.send(listOf(urlArg, tokenArg)) {
       if (it is List<*>) {
         if (it.size > 1) {
           callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))

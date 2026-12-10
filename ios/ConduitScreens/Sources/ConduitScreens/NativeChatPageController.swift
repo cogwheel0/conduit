@@ -48,7 +48,8 @@
       case attachAction(String)
       /// Attach the files the page's pickers picked and copied, shown as
       /// `names`; photos when `images`.
-      case attachFiles(paths: [String], names: [String], images: Bool)
+      /// `token` is the one the app opened the picker with.
+      case attachFiles(paths: [String], names: [String], images: Bool, token: Int)
       /// Take the tray item `key` out of the composer's tray.
       case removeAttachment(String)
       /// Read the answer `messageIds` names aloud (a response's in order),
@@ -73,9 +74,10 @@
       didSet { page.panelSource = panelSource }
     }
 
-    /// Reads a web page into the composer's context: the answer is nil when
-    /// it did, else why not, in the app's words.
-    public var onAttachWebPage: ((String, @escaping (Result<String?, Error>) -> Void) -> Void)? {
+    /// Reads a web page into the composer's context, for the picker token
+    /// it was asked with: the answer is nil when it did, else why not, in
+    /// the app's words.
+    public var onAttachWebPage: ((String, Int, @escaping (Result<String?, Error>) -> Void) -> Void)? {
       didSet { page.onAttachWebPage = onAttachWebPage }
     }
     public var onPan: ((Pan) -> Void)?
@@ -142,15 +144,17 @@
 
     /// Presents a system picker for the app's composer, which has checked
     /// the chat takes what it picks.
-    public func presentPicker(_ picker: ChatPicker) {
+    /// `token` goes back with what it picks.
+    public func presentPicker(_ picker: ChatPicker, token: Int) {
       guard isViewLoaded, presentedViewController == nil else { return }
-      page.presentPicker(picker)
+      page.presentPicker(picker, token: token)
     }
 
-    /// Asks for a web page's address for the app's composer.
-    public func askWebPage() {
+    /// Asks for a web page's address for the app's composer; `token` goes
+    /// back with it.
+    public func askWebPage(token: Int) {
       guard isViewLoaded, presentedViewController == nil else { return }
-      page.askWebPage()
+      page.askWebPage(token: token)
     }
 
     /// Where the person is reading, for the standard page to open there.
@@ -397,7 +401,7 @@
       didSet { transcript?.handOff = handOff }
     }
     weak var panelSource: ChatAttachmentPanelSource?
-    var onAttachWebPage: ((String, @escaping (Result<String?, Error>) -> Void) -> Void)?
+    var onAttachWebPage: ((String, Int, @escaping (Result<String?, Error>) -> Void) -> Void)?
     private let picks = NativePicks()
 
     private let model: TranscriptModel?
@@ -502,8 +506,8 @@
       composer.onRemoveAttachment = { [weak self] key in self?.handOff?(.removeAttachment(key)) }
       composer.onSwitchOff = { [weak self] id in self?.handOff?(.attachAction(id)) }
       composer.onShowAttachmentError = { [weak self] words in self?.say(words) }
-      picks.onPicked = { [weak self] paths, names, images in
-        self?.handOff?(.attachFiles(paths: paths, names: names, images: images))
+      picks.onPicked = { [weak self] paths, names, images, token in
+        self?.handOff?(.attachFiles(paths: paths, names: names, images: images, token: token))
       }
 
       stopReading.configuration?.image = UIImage(systemName: "speaker.wave.2")
@@ -711,14 +715,14 @@
       handOff?(.attachAction(id))
     }
 
-    func presentPicker(_ picker: ChatPicker) {
+    func presentPicker(_ picker: ChatPicker, token: Int) {
       composer.endEditing()
-      picks.present(picker, from: self)
+      picks.present(picker, token: token, from: self)
     }
 
     /// The standard page's Web Page, asked here: the address, then the
     /// app reads the page; asked again with the app's words when it cannot.
-    func askWebPage(url: String = "", message: String? = nil) {
+    func askWebPage(token: Int, url: String = "", message: String? = nil) {
       composer.endEditing()
       let alert = UIAlertController(
         title: strings.webPage, message: message ?? strings.attachWebpageDescription, preferredStyle: .alert)
@@ -735,12 +739,12 @@
         UIAlertAction(title: strings.attach, style: .default) { [weak self, weak alert] _ in
           guard let self, let onAttachWebPage = self.onAttachWebPage else { return }
           let typed = alert?.textFields?.first?.text ?? ""
-          onAttachWebPage(typed) { [weak self] result in
+          onAttachWebPage(typed, token) { [weak self] result in
             guard let self else { return }
             switch result {
             case .success(nil): break
-            case .success(let words?): self.askWebPage(url: typed, message: words)
-            case .failure: self.askWebPage(url: typed, message: self.strings.errorMessage)
+            case .success(let words?): self.askWebPage(token: token, url: typed, message: words)
+            case .failure: self.askWebPage(token: token, url: typed, message: self.strings.errorMessage)
             }
           }
         })

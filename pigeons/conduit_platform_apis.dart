@@ -1874,7 +1874,7 @@ enum PlatformNativeChatPageHandOffKind {
 
   /// Attach the files the page picked and copied (`paths`, shown as
   /// `names`), as the composer's own Files (or, with `images`, Photos and
-  /// Camera) attaches its picks.
+  /// Camera) attaches its picks; `revision` is the picker's token.
   attachFiles,
 
   /// Take the tray item `text` (its key) out of the tray.
@@ -1970,11 +1970,14 @@ abstract class NativeChatPageHostApi {
 
   /// Presents [picker] from the page, for the composer, which has checked
   /// the chat takes what it picks: what is picked comes back as an
-  /// `attachFiles` hand-off, a web page's address through `attachWebPage`.
+  /// `attachFiles` hand-off with [token] as its `revision`, a web page's
+  /// address through `attachWebPage` with [token]. The composer takes it
+  /// only while the chat, account and model it was asked for still show.
   /// [fileExtensions] limits the Files picker; null: any file.
   void presentPicker(
     PlatformNativeChatPicker picker,
     List<String>? fileExtensions,
+    int token,
   );
 }
 
@@ -1988,10 +1991,10 @@ abstract class NativeChatPageFlutterApi {
   void gone();
 
   /// Reads the web page at [url] into the composer's context, as the
-  /// standard page's Web Page does; null when it did, else why not, in the
-  /// app's words.
+  /// standard page's Web Page does, for the address asked for with [token];
+  /// null when it did, else why not, in the app's words.
   @async
-  String? attachWebPage(String url);
+  String? attachWebPage(String url, int token);
 }
 
 /// Android only. Writes images to the shared Pictures collection.

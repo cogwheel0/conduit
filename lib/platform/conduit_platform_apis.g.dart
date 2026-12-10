@@ -377,7 +377,7 @@ enum PlatformNativeChatPageHandOffKind {
 
   /// Attach the files the page picked and copied (`paths`, shown as
   /// `names`), as the composer's own Files (or, with `images`, Photos and
-  /// Camera) attaches its picks.
+  /// Camera) attaches its picks; `revision` is the picker's token.
   attachFiles,
 
   /// Take the tray item `text` (its key) out of the tray.
@@ -8361,11 +8361,14 @@ class NativeChatPageHostApi {
 
   /// Presents [picker] from the page, for the composer, which has checked
   /// the chat takes what it picks: what is picked comes back as an
-  /// `attachFiles` hand-off, a web page's address through `attachWebPage`.
+  /// `attachFiles` hand-off with [token] as its `revision`, a web page's
+  /// address through `attachWebPage` with [token]. The composer takes it
+  /// only while the chat, account and model it was asked for still show.
   /// [fileExtensions] limits the Files picker; null: any file.
   Future<void> presentPicker(
     PlatformNativeChatPicker picker,
     List<String>? fileExtensions,
+    int token,
   ) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.conduit.NativeChatPageHostApi.presentPicker$pigeonVar_messageChannelSuffix';
@@ -8375,7 +8378,7 @@ class NativeChatPageHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
-      <Object?>[picker, fileExtensions],
+      <Object?>[picker, fileExtensions, token],
     );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
@@ -8397,9 +8400,9 @@ abstract class NativeChatPageFlutterApi {
   void gone();
 
   /// Reads the web page at [url] into the composer's context, as the
-  /// standard page's Web Page does; null when it did, else why not, in the
-  /// app's words.
-  Future<String?> attachWebPage(String url);
+  /// standard page's Web Page does, for the address asked for with [token];
+  /// null when it did, else why not, in the app's words.
+  Future<String?> attachWebPage(String url, int token);
 
   static void setUp(
     NativeChatPageFlutterApi? api, {
@@ -8470,8 +8473,9 @@ abstract class NativeChatPageFlutterApi {
         pigeonVar_channel.setMessageHandler((Object? message) async {
           final List<Object?> args = message! as List<Object?>;
           final String arg_url = args[0]! as String;
+          final int arg_token = args[1]! as int;
           try {
-            final String? output = await api.attachWebPage(arg_url);
+            final String? output = await api.attachWebPage(arg_url, arg_token);
             return wrapResponse(result: output);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

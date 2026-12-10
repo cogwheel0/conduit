@@ -89,9 +89,11 @@ void main() {
       List<LocalAttachment> picks, {
       bool convertImages = false,
       bool staged = true,
+      bool Function()? owns,
     }) => acceptPickedAttachments(
       picks,
       convertImages: convertImages,
+      owns: owns ?? () => true,
       convert: (pick) async => LocalAttachment(
         file: pick.file,
         displayName: '${pick.displayName}.jpg',
@@ -110,6 +112,41 @@ void main() {
       check(added).deepEquals(['tides.txt', 'shore.png']);
       check(uploaded).deepEquals(['tides.txt 12', 'shore.png 30']);
       check(discarded).isEmpty();
+    });
+
+    test('a pick that comes back after its chat, account or model changed is '
+        'not taken, and its staged copies go', () async {
+      final photo = await picked('shore.png', 30);
+      var owned = true;
+      check(
+        await accept([photo], convertImages: true, owns: () => owned = false),
+      ).isFalse();
+      check(owned).isFalse();
+      check(added).isEmpty();
+      check(uploaded).isEmpty();
+      check(discarded).deepEquals([photo.file.path]);
+    });
+
+    test('a converted pick uploads before its staged original is cleaned up, '
+        'so a removal meanwhile finds its upload', () async {
+      final heic = await picked('shore.heic', 30);
+      final converted = File('${folder.path}/converted.jpg');
+      await converted.writeAsBytes(List.filled(20, 1));
+      List<String>? uploadedAtCleanup;
+      final accepted = await acceptPickedAttachments(
+        [heic],
+        convertImages: true,
+        owns: () => true,
+        convert: (pick) async =>
+            LocalAttachment(file: converted, displayName: 'shore.jpg'),
+        addFiles: (attachments) =>
+            added.addAll(attachments.map((a) => a.displayName)),
+        upload: (attachment, size) async =>
+            uploaded.add(attachment.displayName),
+        discardStaged: (path) async => uploadedAtCleanup ??= [...uploaded],
+      );
+      check(accepted).isTrue();
+      check(uploadedAtCleanup).isNotNull().deepEquals(['shore.jpg']);
     });
 
     test('photos are converted first when the picker did not', () async {
@@ -137,6 +174,7 @@ void main() {
       final accepted = await acceptPickedAttachments(
         [heic, note],
         convertImages: true,
+        owns: () => true,
         convert: (pick) async =>
             LocalAttachment(file: converted, displayName: 'shore.jpg'),
         addFiles: (attachments) =>

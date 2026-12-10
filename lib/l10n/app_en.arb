@@ -12303,6 +12303,10 @@
   "@nativeChatPageContextNotOffered": {
     "description": "After 'Not sent ·' on the native iPhone chat page: the message was not sent because the chat's model cannot take attached web pages or knowledge bases (a LibreChat model, or a connection on this device)."
   },
+  "attachmentOwnerChanged": "The chat or model changed while you were choosing. Nothing was attached.",
+  "@attachmentOwnerChanged": {
+    "description": "Shown when a photo, file or web page picked for a message comes back after the chat, the account or the model changed: so it does not go to another chat or server, nothing was attached."
+  },
   "chatListSectionExpanded": "Expanded",
   "@chatListSectionExpanded": {
     "description": "Spoken by VoiceOver after the name of a section or folder in the native chat list (iOS 17 and earlier) when it is open and shows its chats. One word."

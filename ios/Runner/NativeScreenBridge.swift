@@ -390,16 +390,17 @@ extension NativeScreenBridge: NativeChatPageHostApi {
   }
 
   nonisolated func presentPicker(
-    picker: PlatformNativeChatPicker, fileExtensions: [String]?
+    picker: PlatformNativeChatPicker, fileExtensions: [String]?, token: Int64
   ) throws {
     #if CONDUIT_NATIVE_SCREENS
       MainActor.assumeIsolated {
         guard !chatPageLeaving, let chatPage else { return }
+        let token = Int(token)
         switch picker {
-        case .files: chatPage.presentPicker(.files(extensions: fileExtensions))
-        case .photos: chatPage.presentPicker(.photos)
-        case .camera: chatPage.presentPicker(.camera)
-        case .webPage: chatPage.askWebPage()
+        case .files: chatPage.presentPicker(.files(extensions: fileExtensions), token: token)
+        case .photos: chatPage.presentPicker(.photos, token: token)
+        case .camera: chatPage.presentPicker(.camera, token: token)
+        case .webPage: chatPage.askWebPage(token: token)
         }
       }
     #endif
@@ -445,12 +446,14 @@ extension NativeScreenBridge: NativeChatPageHostApi {
       page.onHandOff = { [weak self] in self?.chatPageHandOff($0) }
       page.onPan = { [weak self] in self?.chatPagePan($0) }
       page.panelSource = self
-      page.onAttachWebPage = { [weak self] url, done in
+      page.onAttachWebPage = { [weak self] url, token, done in
         guard let messenger = self?.host?.messenger else {
           done(.failure(PigeonError(code: "unavailable", message: nil, details: nil)))
           return
         }
-        NativeChatPageFlutterApi(binaryMessenger: messenger).attachWebPage(url: url) { result in
+        NativeChatPageFlutterApi(binaryMessenger: messenger).attachWebPage(
+          url: url, token: Int64(token)
+        ) { result in
           MainActor.assumeIsolated {
             switch result {
             case .success(let words): done(.success(words))
@@ -627,8 +630,9 @@ extension NativeScreenBridge: NativeChatPageHostApi {
           PlatformNativeChatPageHandOff(
             kind: .sendSettled, revision: Int64(number), accepted: accepted)
         case .attachAction(let id): PlatformNativeChatPageHandOff(kind: .attachAction, text: id)
-        case .attachFiles(let paths, let names, let images):
-          PlatformNativeChatPageHandOff(kind: .attachFiles, paths: paths, names: names, images: images)
+        case .attachFiles(let paths, let names, let images, let token):
+          PlatformNativeChatPageHandOff(
+            kind: .attachFiles, revision: Int64(token), paths: paths, names: names, images: images)
         case .removeAttachment(let key): PlatformNativeChatPageHandOff(kind: .removeAttachment, text: key)
         case .readAloud(let messageIds, let version):
           PlatformNativeChatPageHandOff(

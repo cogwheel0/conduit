@@ -5417,6 +5417,7 @@
   "nativeChatPageAttachmentUploading": "Envoi en cours",
   "nativeChatPageTrayChanged": "Les pièces jointes ont changé. Vérifiez-les et renvoyez.",
   "nativeChatPageContextNotOffered": "Ce modèle n’accepte ni pages web ni connaissances. Retirez-les et renvoyez.",
+  "attachmentOwnerChanged": "La discussion ou le modèle a changé pendant votre choix. Rien n’a été joint.",
   "chatListSectionExpanded": "Développé",
   "chatListSectionCollapsed": "Réduit",
   "archivedChatsEmpty": "Aucune discussion archivée",

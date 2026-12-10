@@ -444,7 +444,7 @@ enum PlatformNativeChatPageHandOffKind: Int, CaseIterable {
   case attachAction = 14
   /// Attach the files the page picked and copied (`paths`, shown as
   /// `names`), as the composer's own Files (or, with `images`, Photos and
-  /// Camera) attaches its picks.
+  /// Camera) attaches its picks; `revision` is the picker's token.
   case attachFiles = 15
   /// Take the tray item `text` (its key) out of the tray.
   case removeAttachment = 16
@@ -7015,9 +7015,11 @@ protocol NativeChatPageHostApi {
   func dictationLevel(level: Int64) throws
   /// Presents [picker] from the page, for the composer, which has checked
   /// the chat takes what it picks: what is picked comes back as an
-  /// `attachFiles` hand-off, a web page's address through `attachWebPage`.
+  /// `attachFiles` hand-off with [token] as its `revision`, a web page's
+  /// address through `attachWebPage` with [token]. The composer takes it
+  /// only while the chat, account and model it was asked for still show.
   /// [fileExtensions] limits the Files picker; null: any file.
-  func presentPicker(picker: PlatformNativeChatPicker, fileExtensions: [String]?) throws
+  func presentPicker(picker: PlatformNativeChatPicker, fileExtensions: [String]?, token: Int64) throws
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -7096,7 +7098,9 @@ class NativeChatPageHostApiSetup {
     }
     /// Presents [picker] from the page, for the composer, which has checked
     /// the chat takes what it picks: what is picked comes back as an
-    /// `attachFiles` hand-off, a web page's address through `attachWebPage`.
+    /// `attachFiles` hand-off with [token] as its `revision`, a web page's
+    /// address through `attachWebPage` with [token]. The composer takes it
+    /// only while the chat, account and model it was asked for still show.
     /// [fileExtensions] limits the Files picker; null: any file.
     let presentPickerChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeChatPageHostApi.presentPicker\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
@@ -7104,8 +7108,9 @@ class NativeChatPageHostApiSetup {
         let args = message as! [Any?]
         let pickerArg = args[0] as! PlatformNativeChatPicker
         let fileExtensionsArg: [String]? = nilOrValue(args[1])
+        let tokenArg = args[2] as! Int64
         do {
-          try api.presentPicker(picker: pickerArg, fileExtensions: fileExtensionsArg)
+          try api.presentPicker(picker: pickerArg, fileExtensions: fileExtensionsArg, token: tokenArg)
           reply(wrapResult(nil))
         } catch {
           reply(wrapError(error))
@@ -7124,9 +7129,9 @@ protocol NativeChatPageFlutterApiProtocol {
   /// The page has gone, or did not show after all.
   func gone(completion: @escaping (Result<Void, PigeonError>) -> Void)
   /// Reads the web page at [url] into the composer's context, as the
-  /// standard page's Web Page does; null when it did, else why not, in the
-  /// app's words.
-  func attachWebPage(url urlArg: String, completion: @escaping (Result<String?, PigeonError>) -> Void)
+  /// standard page's Web Page does, for the address asked for with [token];
+  /// null when it did, else why not, in the app's words.
+  func attachWebPage(url urlArg: String, token tokenArg: Int64, completion: @escaping (Result<String?, PigeonError>) -> Void)
 }
 class NativeChatPageFlutterApi: NativeChatPageFlutterApiProtocol {
   private let binaryMessenger: FlutterBinaryMessenger
@@ -7180,12 +7185,12 @@ class NativeChatPageFlutterApi: NativeChatPageFlutterApiProtocol {
     }
   }
   /// Reads the web page at [url] into the composer's context, as the
-  /// standard page's Web Page does; null when it did, else why not, in the
-  /// app's words.
-  func attachWebPage(url urlArg: String, completion: @escaping (Result<String?, PigeonError>) -> Void) {
+  /// standard page's Web Page does, for the address asked for with [token];
+  /// null when it did, else why not, in the app's words.
+  func attachWebPage(url urlArg: String, token tokenArg: Int64, completion: @escaping (Result<String?, PigeonError>) -> Void) {
     let channelName: String = "dev.flutter.pigeon.conduit.NativeChatPageFlutterApi.attachWebPage\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
-    channel.sendMessage([urlArg] as [Any?]) { response in
+    channel.sendMessage([urlArg, tokenArg] as [Any?]) { response in
       guard let listResponse = response as? [Any?] else {
         completion(.failure(createConnectionError(withChannelName: channelName)))
         return

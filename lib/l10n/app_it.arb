@@ -5417,6 +5417,7 @@
   "nativeChatPageAttachmentUploading": "Caricamento in corso",
   "nativeChatPageTrayChanged": "Gli allegati sono cambiati. Controllali e invia di nuovo.",
   "nativeChatPageContextNotOffered": "Questo modello non accetta pagine web né conoscenza. Rimuovili e invia di nuovo.",
+  "attachmentOwnerChanged": "La chat o il modello è cambiato mentre sceglievi. Non è stato allegato nulla.",
   "chatListSectionExpanded": "Espanso",
   "chatListSectionCollapsed": "Compresso",
   "archivedChatsEmpty": "Nessuna chat archiviata",

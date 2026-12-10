@@ -120,16 +120,21 @@ class NativeChatPageHandOffs {
   final bool Function(String id) attachActionNeedsStandardPage;
 
   /// Attaches the files the page's pickers picked and copied ([paths],
-  /// shown as [names]; photos when [images]).
-  final void Function(List<String> paths, List<String> names, bool images)
+  /// shown as [names]; photos when [images]) for the picker [token].
+  final void Function(
+    List<String> paths,
+    List<String> names,
+    bool images,
+    int token,
+  )
   attachFiles;
 
   /// Takes the tray item [key] out of the composer's tray.
   final void Function(String key) removeAttachment;
 
-  /// Reads the web page at [url] into the composer's context; null when it
-  /// did, else why not.
-  final Future<String?> Function(String url) attachWebPage;
+  /// Reads the web page at [url] into the composer's context, for the
+  /// picker [token]; null when it did, else why not.
+  final Future<String?> Function(String url, int token) attachWebPage;
 
   /// Reads the answer [messageIds] names aloud (a grouped response's in
   /// order), or the [version] shown in its place, as its footer's Read aloud
@@ -309,14 +314,16 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     _scheduleSync();
   }
 
-  /// Has the page present [picker] for the composer, while it is up.
+  /// Has the page present [picker] for the composer, while it is up; what
+  /// it picks comes back with [token].
   void presentPicker(
     PlatformNativeChatPicker picker,
     List<String>? extensions,
+    int token,
   ) {
     if (_phase != _Phase.showing) return;
     unawaited(
-      api.presentPicker(picker, extensions).catchError((
+      api.presentPicker(picker, extensions, token).catchError((
         Object error,
         StackTrace stack,
       ) {
@@ -666,8 +673,11 @@ class NativeChatPage implements NativeChatPageFlutterApi {
         case PlatformNativeChatPageHandOffKind.attachFiles:
           final paths = [...?request.paths];
           final names = [...?request.names];
-          if (paths.isEmpty || paths.length != names.length) return false;
-          handOffs.attachFiles(paths, names, request.images ?? false);
+          final token = request.revision;
+          if (paths.isEmpty || paths.length != names.length || token == null) {
+            return false;
+          }
+          handOffs.attachFiles(paths, names, request.images ?? false, token);
         case PlatformNativeChatPageHandOffKind.removeAttachment:
           final key = request.text;
           if (key == null) return false;
@@ -688,12 +698,12 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   }
 
   @override
-  Future<String?> attachWebPage(String url) async {
+  Future<String?> attachWebPage(String url, int token) async {
     final handOffs = this.handOffs;
     // The page says the app's error wording for a failure it is told.
     if (handOffs == null) throw StateError('no chat page');
     try {
-      return await handOffs.attachWebPage(url);
+      return await handOffs.attachWebPage(url, token);
     } on Object catch (error, stackTrace) {
       _logFailure('attach-web-page', error, stackTrace);
       rethrow;

@@ -82,12 +82,14 @@ class NativeChatPageLink {
     return true;
   }
 
-  /// Has the page present [picker] for the composer.
+  /// Has the page present [picker] for the composer; what it picks comes
+  /// back with [token].
   void presentPicker(
     PlatformNativeChatPicker picker,
     List<String>? extensions,
+    int token,
   ) {
-    if (covered) _page.presentPicker(picker, extensions);
+    if (covered) _page.presentPicker(picker, extensions, token);
   }
 
   /// What the composer's plus and tray hold, as the cover over Flutter's

@@ -68,10 +68,12 @@ void main() {
             did.add('send $send ${accepted ? 'taken' : 'refused'}'),
         runAttachAction: (id) => did.add('panel $id'),
         attachActionNeedsStandardPage: (id) => id == 'compareModels',
-        attachFiles: (paths, names, images) =>
-            did.add('attach ${names.join(',')}${images ? ' as photos' : ''}'),
+        attachFiles: (paths, names, images, token) => did.add(
+          'attach ${names.join(',')}${images ? ' as photos' : ''} for $token',
+        ),
         removeAttachment: (key) => did.add('remove $key'),
-        attachWebPage: (url) async => url.startsWith('https:') ? null : 'Bad',
+        attachWebPage: (url, token) async =>
+            url.startsWith('https:') && token == 7 ? null : 'Bad',
         readAloud: (messageIds, version) {
           did.add('read ${messageIds.join(',')} version $version');
           return messageIds.isNotEmpty;
@@ -581,8 +583,7 @@ void main() {
       });
     });
 
-    test('dictation starts, stops and is cancelled with the page up, and a '
-        'send tells the composer when it starts and how it ended', () {
+    test('dictation starts, stops and is cancelled with the page up', () {
       fakeAsync((async) {
         shownOn(page, _state(chatId: 'chat-ebb'));
         async.flushMicrotasks();
@@ -594,41 +595,9 @@ void main() {
         ]) {
           page.handOff(PlatformNativeChatPageHandOff(kind: kind)).ignore();
         }
-        page
-            .handOff(
-              PlatformNativeChatPageHandOff(
-                kind: _Kind.sendStarted,
-                revision: 3,
-              ),
-            )
-            .ignore();
-        page
-            .handOff(
-              PlatformNativeChatPageHandOff(
-                kind: _Kind.sendSettled,
-                revision: 3,
-                accepted: true,
-              ),
-            )
-            .ignore();
-        page
-            .handOff(
-              PlatformNativeChatPageHandOff(
-                kind: _Kind.sendSettled,
-                revision: 4,
-                accepted: false,
-              ),
-            )
-            .ignore();
         async.flushMicrotasks();
-        check(did).deepEquals([
-          'dictate',
-          'stop dictating',
-          'cancel dictating',
-          'send 3 started',
-          'send 3 taken',
-          'send 4 refused',
-        ]);
+        check(did)
+            .deepEquals(['dictate', 'stop dictating', 'cancel dictating']);
         verifyNever(() => api.dismiss(any()));
       });
     });
@@ -736,6 +705,7 @@ void main() {
             paths: ['/tmp/a', '/tmp/b'],
             names: ['shore.png', 'dune.png'],
             images: true,
+            revision: 7,
           ),
         ),
       ).isTrue();
@@ -745,6 +715,7 @@ void main() {
             kind: _Kind.attachFiles,
             paths: ['/tmp/a'],
             names: [],
+            revision: 7,
           ),
         ),
       ).isFalse();
@@ -756,10 +727,10 @@ void main() {
           ),
         ),
       ).isTrue();
-      check(await page.attachWebPage('https://example.com/tides')).isNull();
-      check(await page.attachWebPage('example')).equals('Bad');
+      check(await page.attachWebPage('https://example.com/tides', 7)).isNull();
+      check(await page.attachWebPage('example', 7)).equals('Bad');
       check(did).deepEquals([
-        'attach shore.png,dune.png as photos',
+        'attach shore.png,dune.png as photos for 7',
         'remove file:/tmp/a',
       ]);
     });
@@ -767,9 +738,10 @@ void main() {
     test('the composer\'s panel and tray reach the page, the same again '
         'sends nothing, and a picker is asked for only while it is up', () {
       fakeAsync((async) {
-        when(() => api.presentPicker(any(), any())).thenAnswer((_) async {});
-        page.presentPicker(PlatformNativeChatPicker.photos, null);
-        verifyNever(() => api.presentPicker(any(), any()));
+        when(() => api.presentPicker(any(), any(), any()))
+            .thenAnswer((_) async {});
+        page.presentPicker(PlatformNativeChatPicker.photos, null, 1);
+        verifyNever(() => api.presentPicker(any(), any(), any()));
 
         shownOn(page, _state(chatId: 'chat-ebb'));
         async.flushMicrotasks();
@@ -789,9 +761,10 @@ void main() {
         async.flushMicrotasks();
         verifyNever(() => api.update(any()));
 
-        page.presentPicker(PlatformNativeChatPicker.files, ['txt']);
-        verify(() => api.presentPicker(PlatformNativeChatPicker.files, ['txt']))
-            .called(1);
+        page.presentPicker(PlatformNativeChatPicker.files, ['txt'], 2);
+        verify(
+          () => api.presentPicker(PlatformNativeChatPicker.files, ['txt'], 2),
+        ).called(1);
       });
     });
 

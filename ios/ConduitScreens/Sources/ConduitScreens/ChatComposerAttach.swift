@@ -38,10 +38,14 @@
     nonisolated private static let log = Logger(
       subsystem: "app.cogwheel.conduit", category: "native-chat-page")
 
-    /// The picked files' paths and names, and whether they are photos.
-    var onPicked: ((_ paths: [String], _ names: [String], _ images: Bool) -> Void)?
+    /// The picked files' paths and names, whether they are photos, and the
+    /// token the app opened the picker with.
+    var onPicked: ((_ paths: [String], _ names: [String], _ images: Bool, _ token: Int) -> Void)?
+    /// The open picker's token: what it picks goes back with it.
+    private var token = 0
 
-    func present(_ picker: ChatPicker, from page: UIViewController) {
+    func present(_ picker: ChatPicker, token: Int, from page: UIViewController) {
+      self.token = token
       switch picker {
       case .photos:
         var configuration = PHPickerConfiguration()
@@ -90,7 +94,7 @@
 
     fileprivate func hand(_ staged: [(URL, String)], images: Bool) {
       guard !staged.isEmpty else { return }
-      onPicked?(staged.map(\.0.path), staged.map(\.1), images)
+      onPicked?(staged.map(\.0.path), staged.map(\.1), images, token)
     }
   }
 
