@@ -61,6 +61,19 @@ public enum ComposerRules {
     tray.filter { $0.context || $0.status == .completed }.map(\.key)
   }
 
+  /// What a send takes of the tray: `files` are drawn with its question,
+  /// `shown` is what it names (`SendTurn.shownTray`). The composer's own
+  /// Send (`draft`) takes what the page showed. A suggestion tapped under an
+  /// answer is not the draft: it takes no files and names no tray, as the
+  /// standard page's leaves the composer's files where they are, so with a
+  /// tray held it is refused and the standard page sends it.
+  public static func sendTakes(_ tray: [ChatPageFacts.TrayItem], draft: Bool)
+    -> (files: [ChatPageFacts.TrayItem], shown: [String]?)
+  {
+    guard draft else { return ([], nil) }
+    return (tray.filter { !$0.context && $0.status == .completed }, shownTray(tray))
+  }
+
   /// Whether the draft with `tray` sends, as the standard composer's Send
   /// (`draftHasSendableContent`, every file uploaded): words, or a file that
   /// finished uploading, and no file still on its way or failed. Context

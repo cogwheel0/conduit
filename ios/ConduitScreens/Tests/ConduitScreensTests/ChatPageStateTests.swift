@@ -480,6 +480,22 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(ComposerRules.shownTray([]), [], "named, and empty: the tray is known to be empty")
   }
 
+  func testAFollowUpTakesNothingFromTheTrayAndNamesNone() {
+    let tray = [
+      ChatPageFacts.TrayItem(key: "file:/tmp/a", name: "a.png", status: .completed),
+      ChatPageFacts.TrayItem(key: "file:/tmp/b", name: "b.png", status: .uploading, progress: 40),
+      ChatPageFacts.TrayItem(key: "context:w1", name: "Tides", context: true, status: .completed),
+    ]
+    let draft = ComposerRules.sendTakes(tray, draft: true)
+    XCTAssertEqual(draft.files.map(\.key), ["file:/tmp/a"], "the question is drawn with its ready files")
+    XCTAssertEqual(draft.shown, ["file:/tmp/a", "context:w1"])
+    let followUp = ComposerRules.sendTakes(tray, draft: false)
+    XCTAssertEqual(followUp.files.map(\.key), [], "a suggestion is not the draft: its files stay")
+    XCTAssertNil(followUp.shown, "and it names no tray, so a held one is refused, not taken")
+    XCTAssertNil(ComposerRules.sendTakes([], draft: false).shown)
+    XCTAssertEqual(ComposerRules.sendTakes([], draft: true).shown, [])
+  }
+
   func testAFileChipGrowsWithTheTextSizeAndAPhotoChipKeepsItsSide() {
     // The caption at the default size (caption 2) and at the largest
     // accessibility size, scaled by the system.

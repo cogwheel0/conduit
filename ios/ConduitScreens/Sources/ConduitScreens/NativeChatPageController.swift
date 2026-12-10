@@ -1066,12 +1066,11 @@
         number = Self.sends
         handOff?(.sendStarted(Self.sends))
       }
-      // The files the send takes, drawn with its question from the tap.
-      let files = facts.tray.filter { !$0.context && $0.status == .completed }.map {
-        ChatFileDto(name: $0.name, image: $0.image)
-      }
-      // What it names of the tray, as the person saw it at the tap.
-      let shown = ComposerRules.shownTray(facts.tray)
+      // What the send takes of the tray, as the person saw it at the tap:
+      // the files drawn with its question, and what it names.
+      let taken = ComposerRules.sendTakes(facts.tray, draft: typed != nil)
+      let files = taken.files.map { ChatFileDto(name: $0.name, image: $0.image) }
+      let shown = taken.shown
       // Held for the life of the send, not the page's: an accepted send
       // whose page has gone still lets the app discard its recordings.
       let report = appHandOff
