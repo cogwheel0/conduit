@@ -199,7 +199,9 @@ pub fn banner(window: &mut Window, cx: &mut App) -> Option<Div> {
     Some(
         div()
             .absolute()
-            .top(px(conduit_components::window::TOOLBAR_HEIGHT + 6.))
+            .top(px(conduit_components::views::shell::header::height_for(
+                &cx.conduit().metrics,
+            ) + 6.))
             .left_0()
             .right_0()
             .flex()

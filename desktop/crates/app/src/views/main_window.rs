@@ -116,6 +116,29 @@ impl ContentWidth {
     }
 }
 
+/// The width of the main pane this frame (the chat, or another area's
+/// page), set by the main window before it draws: the window's content less
+/// the sidebar's shown part and the side pane beside a chat. Headers fold
+/// what does not fit from it, every frame, with nothing kept between frames.
+#[derive(Clone, Copy, Debug)]
+pub struct PaneWidth(pub f32);
+
+impl Global for PaneWidth {}
+
+impl PaneWidth {
+    /// This frame's width, or the window's when nothing set one.
+    pub fn of(window: &Window, cx: &App) -> f32 {
+        cx.try_global::<Self>()
+            .map_or(f32::from(window.viewport_size().width), |w| w.0)
+    }
+
+    /// The main pane's width beside a sidebar `sidebar` wide showing
+    /// `reveal` of itself and a side pane `side` wide.
+    pub fn compute(content: f32, sidebar: f32, reveal: f32, side: Option<f32>) -> f32 {
+        (content - sidebar * reveal - side.unwrap_or(0.)).max(0.)
+    }
+}
+
 /// What the window shows. When it changes, focus leaves the page that went
 /// (as AppKit's first responder does when a window's content is swapped).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -660,6 +683,13 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let side = self.side_pane_beside_chat(reveal, window, cx);
+        cx.set_global(PaneWidth(PaneWidth::compute(
+            ContentWidth::of(window, cx),
+            SidebarWidth::of(cx),
+            reveal,
+            side,
+        )));
         let content: AnyElement = if self.shows_chat(cx) {
             let chat = self.chat_pane.clone().into_any_element();
             match self.side_pane(reveal, window, cx) {
@@ -755,6 +785,19 @@ impl MainWindow {
         let sidebar = SidebarWidth::of(cx) * reveal;
         let available = ContentWidth::of(window, cx) - sidebar;
         crate::views::side_pane::fitted_width(available, wanted)
+    }
+
+    /// The side pane's width beside the chat this frame, when it shows.
+    #[cfg(target_os = "macos")]
+    fn side_pane_beside_chat(&self, reveal: f32, window: &Window, cx: &App) -> Option<f32> {
+        (self.shows_chat(cx) && self.layout.read(cx).state.side_pane_open)
+            .then(|| self.side_pane_width(reveal, window, cx))
+            .flatten()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn side_pane_beside_chat(&self, _: f32, _: &Window, _: &App) -> Option<f32> {
+        None
     }
 
     /// Whether the side pane has room in this window now: Preview on a block

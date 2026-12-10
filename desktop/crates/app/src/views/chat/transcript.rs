@@ -196,6 +196,9 @@ pub struct Transcript {
     /// surface is translucent and the window masks GPUI's layer instead
     /// (Quick Ask).
     painted_fades: bool,
+    /// The room above the first row ([`TOP_INSET`] by default; under the
+    /// main window's floating header, its height and a little more).
+    top_inset: f32,
     /// Find in Chat, while its bar is open.
     find: Option<find::Finder>,
     /// A row's Usage or Versions popover, and the one fading out.
@@ -340,8 +343,8 @@ const ANSWER_ACTIONS: f32 = super::rows::rhythm::ACTIONS_GAP + super::rows::rhyt
 /// start, its row begins `TOP_INSET` down and its text ends an action row
 /// above the row's end: it does when that last line ends inside the view,
 /// under the bottom fade at worst, the actions and suggestions below.
-fn shows_from_start(answer: Pixels, viewport: Pixels) -> bool {
-    f32::from(answer) - ANSWER_ACTIONS + TOP_INSET <= f32::from(viewport)
+fn shows_from_start(answer: Pixels, viewport: Pixels, top_inset: f32) -> bool {
+    f32::from(answer) - ANSWER_ACTIONS + top_inset <= f32::from(viewport)
 }
 
 impl Transcript {
@@ -450,6 +453,7 @@ impl Transcript {
             focus: cx.focus_handle(),
             last_focus: None,
             painted_fades: true,
+            top_inset: TOP_INSET,
             find: None,
             row_popover: None,
             leaving_row_popover: None,
@@ -568,6 +572,30 @@ impl Transcript {
 
     /// The fade at each edge, in points.
     pub const EDGE_FADE: f32 = TOP_FADE;
+
+    /// Leaves `inset` points above the first row: the room a header
+    /// floating over the list takes. The list runs under it; a row that
+    /// takes keyboard focus is brought clear of it.
+    pub fn set_top_inset(&mut self, inset: f32, cx: &mut Context<Self>) {
+        let delta = inset - self.top_inset;
+        if delta == 0. {
+            return;
+        }
+        self.top_inset = inset;
+        // What is being read stays where it is on screen (the inset grows
+        // over it): the scroll moves by the same amount, across row
+        // boundaries (only the list's very top stops it). A list following
+        // its end keeps the end where it is anyway.
+        if !self.follows_end() {
+            self.list.scroll_by(px(delta));
+        }
+        cx.notify();
+    }
+
+    /// The room above the first row (see [`Self::set_top_inset`]).
+    pub fn top_inset(&self) -> f32 {
+        self.top_inset
+    }
 
     pub fn list_state(&self) -> &ListState {
         &self.list
@@ -758,7 +786,7 @@ impl Transcript {
                 self.answer_pin = None;
                 return;
             }
-            let at = if shows_from_start(answer, shown) {
+            let at = if shows_from_start(answer, shown, self.top_inset) {
                 PinAt::Start
             } else {
                 PinAt::End
@@ -814,7 +842,9 @@ impl Transcript {
             return;
         }
         match answer {
-            Some(answer) if at == PinAt::Start && !shows_from_start(answer, shown) => {
+            Some(answer)
+                if at == PinAt::Start && !shows_from_start(answer, shown, self.top_inset) =>
+            {
                 self.release_pin(now, window, cx);
                 if !cx.reduce_motion() {
                     return;
@@ -942,13 +972,13 @@ impl Transcript {
             &self.newest,
             NewestAnswer::Done { key, suggestions: true } if *key == pin.key
         );
-        let room = viewport - px(TOP_INSET + self.bottom_inset());
+        let room = viewport - px(self.top_inset + self.bottom_inset());
         let crowds = if suggestions > px(0.) {
             suggestions > room / 2.
         } else {
             coming
         };
-        crowds.then(|| (answer + px(TOP_INSET + self.bottom_inset()) - viewport).max(px(0.)))
+        crowds.then(|| (answer + px(self.top_inset + self.bottom_inset()) - viewport).max(px(0.)))
     }
 
     /// Where the eased follow stops short of the list's end: the scroll
@@ -1056,9 +1086,10 @@ impl Transcript {
         // The end as last laid out: the rows, the list's insets above and
         // below them (the end stays clear of the fade over the composer),
         // the viewport.
-        let mut end =
-            (f32::from(self.list.max_offset_for_scrollbar().y) + TOP_INSET + self.bottom_inset())
-                .max(0.);
+        let mut end = (f32::from(self.list.max_offset_for_scrollbar().y)
+            + self.top_inset
+            + self.bottom_inset())
+        .max(0.);
         // A pinned tall answer's own end, when that comes first.
         let stop = self.chase_stop(cx).filter(|(at, ..)| *at < end);
         if let Some((at, ..)) = stop {
@@ -2013,10 +2044,18 @@ impl Render for Transcript {
         let has_older = store.has_older();
         let loading_older = store.loading_older();
         let content = r.content;
+        // Pinned to the top, it clears whatever floats over the list's top
+        // inset (the main window's header and Find bar).
+        let older_top = if self.top_inset > TOP_INSET {
+            self.top_inset + 8.
+        } else {
+            8.
+        };
         let older = ((has_older || loading_older) && self.at_top).then(|| {
             div()
+                .debug_selector(|| "load-older".into())
                 .absolute()
-                .top(px(8.))
+                .top(px(older_top))
                 .left_0()
                 .right_0()
                 .flex()
@@ -2081,27 +2120,30 @@ impl Render for Transcript {
                     cx.processor(|this, ix, _, cx| this.render_row(ix, cx)),
                 )
                 .size_full()
-                .pt(px(TOP_INSET))
+                .pt(px(self.top_inset))
                 .pb(px(self.bottom_inset())),
             )
-            // Earlier messages slide under the toolbar through a fade.
+            // Earlier messages slide under the toolbar through a fade (a
+            // floating header draws its own, taller one).
             .when(self.painted_fades, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right_0()
-                        .h(px(TOP_FADE))
-                        .bg(gpui_kit::linear_gradient(
-                            180.,
-                            gpui_kit::linear_color_stop(content, 0.),
-                            gpui_kit::linear_color_stop(
-                                conduit_components::theme::with_alpha(content, 0.),
-                                1.,
-                            ),
-                        )),
-                )
+                d.when(self.top_inset <= TOP_INSET, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .right_0()
+                            .h(px(TOP_FADE))
+                            .bg(gpui_kit::linear_gradient(
+                                180.,
+                                gpui_kit::linear_color_stop(content, 0.),
+                                gpui_kit::linear_color_stop(
+                                    conduit_components::theme::with_alpha(content, 0.),
+                                    1.,
+                                ),
+                            )),
+                    )
+                })
                 // ...and later ones under the composer the same way, so the
                 // column's two edges match.
                 // Under a floating composer the fade covers it and SPEC's
@@ -2341,6 +2383,44 @@ mod tests {
     fn height(list: &ListState, ix: usize) -> f32 {
         let (top, bottom) = painted(list, ix).expect("the row is on screen");
         bottom - top
+    }
+
+    /// Load Older Messages, pinned to the transcript's top, sits below a
+    /// header floating over the list (and the Find bar under it): 8 below
+    /// the inset they take, not 8 from the list's top edge under them.
+    #[gpui_kit::test]
+    fn load_older_sits_below_the_floating_header(cx: &mut TestAppContext) {
+        let mut messages = vec![];
+        for i in 0..225 {
+            messages.push(message(&format!("u{i}"), "user", "Which glaze?"));
+            messages.push(answer(&format!("a{i}"), 1, &[]));
+        }
+        let (store, transcript, cx, _daemon) = open_with(messages, cx);
+        assert!(store.read_with(cx, |s, _| s.has_older()), "no older page");
+        for inset in [48., 88.] {
+            transcript.update(cx, |t, cx| t.set_top_inset(inset, cx));
+            let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+            list.scroll_to(ListOffset {
+                item_ix: 0,
+                offset_in_item: px(0.),
+            });
+            // At the top, as a scroll there would mark it (the button shows
+            // only then).
+            transcript.update(cx, |t, cx| {
+                t.at_top = true;
+                cx.notify();
+            });
+            draw(&transcript, cx);
+            draw(&transcript, cx);
+            let button = cx
+                .debug_bounds("load-older")
+                .expect("Load Older Messages is shown at the top");
+            assert!(
+                f32::from(button.top()) >= inset + 8. - 0.5,
+                "under a {inset} pt inset, Load Older Messages at {:?}",
+                button.top()
+            );
+        }
     }
 
     /// An answer open for editing keeps its row (and the draft in it) when

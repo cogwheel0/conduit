@@ -121,7 +121,9 @@ pub struct Placement {
     /// ☰.
     pub main_menu: Slot,
     pub sidebar_toggle: Slot,
-    /// `None` while the sidebar shows: New Chat is its first row then.
+    /// New Chat: the content header's glass pair (the redesign keeps it
+    /// there with the sidebar shown too; `None` is kept for a header that
+    /// has none).
     pub new_chat: Option<Slot>,
     /// The window controls the layout puts at the start, and at the end.
     pub start_controls: Slot,
@@ -131,9 +133,10 @@ pub struct Placement {
 impl Placement {
     pub fn of(style: ChromeStyle, sidebar_shown: bool) -> Self {
         use {Edge::*, Header::*};
-        // Without the sidebar the content's header takes everything; New
-        // Chat goes to its end, as the Mac's toolbar takes it. With the
-        // sidebar, New Chat is the sidebar's first row, in no header.
+        // The content's header leads with the sidebar's toggle and ends
+        // with New Chat (its glass pair) whether or not the sidebar shows,
+        // as the Mac's does (`v3-win11-chat-light`, `v3-gnome-chat-light`).
+        // Without the sidebar it takes the window's controls and ☰ too.
         if !sidebar_shown {
             return Self {
                 main_menu: Slot(
@@ -150,12 +153,11 @@ impl Placement {
             };
         }
         match style {
-            // ☰ in the traffic lights' place, the toggle after it, as the
-            // Mac has them.
+            // ☰ in the traffic lights' place, as the Mac has them.
             ChromeStyle::Windows => Self {
                 main_menu: Slot(Sidebar, Start),
-                sidebar_toggle: Slot(Sidebar, Start),
-                new_chat: None,
+                sidebar_toggle: Slot(Content, Start),
+                new_chat: Some(Slot(Content, End)),
                 start_controls: Slot(Sidebar, Start),
                 end_controls: Slot(Content, End),
             },
@@ -164,7 +166,7 @@ impl Placement {
             ChromeStyle::Gnome => Self {
                 main_menu: Slot(Sidebar, End),
                 sidebar_toggle: Slot(Content, Start),
-                new_chat: None,
+                new_chat: Some(Slot(Content, End)),
                 start_controls: Slot(Sidebar, Start),
                 end_controls: Slot(Content, End),
             },
@@ -394,12 +396,14 @@ mod tests {
     const CONTENT_END: Slot = Slot(Header::Content, Edge::End);
 
     #[test]
-    fn windows_moves_the_menu_and_toggle_to_the_chat_toolbar_when_the_sidebar_hides() {
+    fn windows_moves_the_menu_to_the_chat_header_when_the_sidebar_hides() {
         let shown = Placement::of(ChromeStyle::Windows, true);
         assert_eq!(shown.main_menu, SIDEBAR_START);
-        assert_eq!(shown.sidebar_toggle, SIDEBAR_START);
-        // New Chat is the sidebar's first row: in no header.
-        assert_eq!(shown.new_chat, None);
+        // The redesign's header (`v3-win11-chat-light`): the toggle leads
+        // the chat's header and New Chat is in its glass pair, whether or
+        // not the sidebar shows.
+        assert_eq!(shown.sidebar_toggle, CONTENT_START);
+        assert_eq!(shown.new_chat, Some(CONTENT_END));
         assert_eq!(shown.end_controls, CONTENT_END);
         let hidden = Placement::of(ChromeStyle::Windows, false);
         assert_eq!(hidden.main_menu, CONTENT_START);
@@ -412,7 +416,7 @@ mod tests {
     #[test]
     fn gnome_keeps_the_toggle_in_the_chat_header_and_moves_the_menu_there_when_hidden() {
         let shown = Placement::of(ChromeStyle::Gnome, true);
-        assert_eq!(shown.new_chat, None);
+        assert_eq!(shown.new_chat, Some(CONTENT_END));
         assert_eq!(shown.main_menu, SIDEBAR_END);
         assert_eq!(shown.sidebar_toggle, CONTENT_START);
         // Controls the layout puts at the start sit in the sidebar's header

@@ -269,3 +269,41 @@ fn the_working_status_spins_unless_motion_is_reduced(cx: &mut TestAppContext) {
         );
     }
 }
+
+/// A disabled glass button still shows its tooltip on hover (saying why it
+/// is off), as the icon buttons did: only its press and click go.
+struct DisabledWithTip;
+
+impl Render for DisabledWithTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(
+            GlassButton::new("save-chat", IconName::Save, "Save Chat")
+                .tooltip("Wait for the current answer to finish, or stop it.")
+                .disabled(true),
+        )
+    }
+}
+
+#[gpui_kit::test]
+fn a_disabled_glass_button_keeps_its_tooltip(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(crate::theme::ConduitTheme::new_on(
+            "conduit",
+            false,
+            crate::theme::DesignPrefs::default(),
+            gpui_kit::blue(),
+            true,
+        ));
+    });
+    let (_, vcx) = cx.add_window_view(|_, _| DisabledWithTip);
+    vcx.run_until_parked();
+    vcx.simulate_mouse_move(point(px(16.), px(16.)), None, Modifiers::default());
+    vcx.executor().advance_clock(Duration::from_millis(2000));
+    vcx.run_until_parked();
+    vcx.update(|window, _| window.refresh());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("tooltip").is_some(),
+        "a disabled button lost its tooltip"
+    );
+}
