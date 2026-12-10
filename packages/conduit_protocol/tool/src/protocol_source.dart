@@ -225,7 +225,9 @@ final class ProtocolSource {
       enums.where((e) => e.name == name).firstOrNull;
 
   bool isType(String name) =>
-      dto(name) != null || enumDef(name) != null || handWritten.contains(name);
+      dto(name) != null ||
+      enumDef(name) != null ||
+      handWritten.contains(name);
 
   String topString(String name) {
     final value = topConsts[name];
