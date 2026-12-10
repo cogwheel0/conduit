@@ -224,12 +224,47 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             })
         }) && TopRow::of_item(&AreaItem::AllNotes) == Some(TopRow::Notes),
     );
-    open(AreaItem::AllNotes, cx);
+    // The row itself, as a click on it: its pane is All Notes.
+    in_main(cx, |mw, window, cx| {
+        mw.sidebar
+            .update(cx, |s, cx| s.go_to_top(TopRow::Notes, window, cx))
+    });
+    let all = wait_until(cx, Duration::from_secs(10), |cx| {
+        cx.global::<AppState>()
+            .stores
+            .navigation
+            .read(cx)
+            .selected_item()
+            == Some(&AreaItem::AllNotes)
+    })
+    .await;
+    pass &= ok("the Notes row opens All Notes", all);
+    // Every stored note listed, and nothing else.
     let rows_ok = wait_until(cx, Duration::from_secs(20), |cx| {
+        let mut stored: Vec<String> = cx
+            .global::<AppState>()
+            .stores
+            .areas
+            .read(cx)
+            .notes
+            .iter()
+            .flatten()
+            .map(|n| n.id.clone())
+            .collect();
+        stored.sort();
         list(cx).is_some_and(|l| {
             let rows = l.read(cx).rows();
-            let notes = rows.iter().filter(|r| matches!(r, Row::Note(_))).count();
-            notes >= note_count && matches!(rows.first(), Some(Row::Heading { .. }))
+            let mut shown: Vec<String> = rows
+                .iter()
+                .filter_map(|r| match r {
+                    Row::Note(n) => Some(n.id.clone()),
+                    Row::Heading { .. } => None,
+                })
+                .collect();
+            shown.sort();
+            !stored.is_empty()
+                && shown == stored
+                && matches!(rows.first(), Some(Row::Heading { .. }))
         })
     })
     .await;
