@@ -727,6 +727,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// recording has begun, it is the last run's.
   int? _recordingSessionRun;
 
+  /// Whether the draft was empty when the native page's panel was last
+  /// listed from here.
+  bool? _listedForEmptyDraft;
+
   /// The draft's saved recordings at each native page send.
   final _nativeSendRecordings = NativeSendRecordings();
   Timer? _contextSuggestionDebounce;
@@ -1092,6 +1096,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// Only once the chat's saved draft has been read: the page's field takes
   /// typing, and a refused send's text, only for a chat it holds.
   void _tellNativePageDraft() {
+    // Save as Note and Compare Models follow whether words are typed: the
+    // native page's panel is listed again when that changes, not per key.
+    final empty = _controller.text.trim().isEmpty;
+    if (widget.nativePage != null && empty != _listedForEmptyDraft) {
+      _listedForEmptyDraft = empty;
+      widget.nativePage!.composerActions(_nativePageAttachActions(ref.read));
+    }
     final chat = _draftChat;
     if (chat == null || !(_draftBinding?.settled ?? false)) return;
     widget.nativePage?.composerDraft(

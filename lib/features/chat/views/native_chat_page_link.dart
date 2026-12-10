@@ -107,6 +107,12 @@ class NativeChatPageLink {
     );
   }
 
+  /// The attach panel as the composer lists it now, apart from the cover's
+  /// watch: some entries follow the draft, which the cover does not hear.
+  void composerActions(List<PlatformKeyboardAttachmentActionConfig>? actions) {
+    if (_owns) _page.composerAttach(actions, null);
+  }
+
   /// Whether Flutter's page draws a plain page under the native one.
   bool get covered => _owns && _page.covering.value;
 

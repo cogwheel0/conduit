@@ -395,6 +395,32 @@ void main() {
     },
   );
 
+  testWidgets(
+    "the native page's panel is listed again when the draft's emptiness "
+    'changes, not on every keystroke',
+    (tester) async {
+      final page = _ListingPage();
+      final link = NativeChatPageLink(
+        page: page,
+        onCoveredChanged: () {},
+        handOffs: (_) => _noHandOffs,
+      );
+      addTearDown(link.dispose);
+      await pump(tester, nativePage: link);
+      page.listings = 0;
+
+      await tester.enterText(find.byType(TextField), 'A');
+      await tester.enterText(find.byType(TextField), 'Ab');
+      await tester.enterText(find.byType(TextField), 'Abc');
+      await tester.pump();
+      expect(page.listings, 1, reason: 'Save as Note and Compare need words');
+
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pump();
+      expect(page.listings, 2);
+    },
+  );
+
   testWidgets('stopping with nothing said sends nothing', (tester) async {
     await pump(tester);
     await startDictation(tester);
@@ -626,5 +652,20 @@ final class _HeldRecordings extends ComposerRecordingStore {
       chatId: chatId,
       onFailure: onFailure,
     );
+  }
+}
+
+/// Counts the composer's listings of the attach panel.
+class _ListingPage extends NativeChatPage {
+  _ListingPage() : super(api: _PageApi());
+
+  int listings = 0;
+
+  @override
+  void composerAttach(
+    List<PlatformKeyboardAttachmentActionConfig>? actions,
+    List<PlatformNativeChatTrayItem>? tray,
+  ) {
+    listings++;
   }
 }

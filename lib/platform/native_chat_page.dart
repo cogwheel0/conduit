@@ -302,15 +302,16 @@ class NativeChatPage implements NativeChatPageFlutterApi {
 
   /// The composer's attach panel and tray changed (or not: the same again
   /// sends nothing). Null [actions]: the composer cannot tell yet, and the
-  /// last list stays.
+  /// last list stays; null [tray]: unchanged.
   void composerAttach(
     List<PlatformKeyboardAttachmentActionConfig>? actions,
-    List<PlatformNativeChatTrayItem> tray,
+    List<PlatformNativeChatTrayItem>? tray,
   ) {
     final listed = actions ?? _attachActions;
-    if (listEquals(listed, _attachActions) && listEquals(tray, _tray)) return;
+    final held = tray ?? _tray;
+    if (listEquals(listed, _attachActions) && listEquals(held, _tray)) return;
     _attachActions = listed;
-    _tray = tray;
+    _tray = held;
     _scheduleSync();
   }
 
