@@ -21,11 +21,12 @@ fn rows(cx: &mut VisualTestContext) -> (ListState, Vec<FocusHandle>) {
     (state, handles)
 }
 
-struct Rows(ListState, Vec<FocusHandle>);
+struct Rows(ListState, Vec<FocusHandle>, f32);
 
 impl Render for Rows {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let handles = self.1.clone();
+        let pad = self.2;
         list(self.0.clone(), move |ix, _, _| {
             div()
                 .h(px(ROW))
@@ -35,11 +36,17 @@ impl Render for Rows {
         })
         .w_full()
         .h_full()
+        .pt(px(pad))
     }
 }
 
 fn draw(state: &ListState, handles: &[FocusHandle], cx: &mut VisualTestContext) {
-    let rows = Rows(state.clone(), handles.to_vec());
+    draw_padded(state, handles, 0., cx);
+}
+
+/// The list with `pad` points of top padding: a header floating over it.
+fn draw_padded(state: &ListState, handles: &[FocusHandle], pad: f32, cx: &mut VisualTestContext) {
+    let rows = Rows(state.clone(), handles.to_vec(), pad);
     cx.draw(
         point(px(0.), px(0.)),
         size(px(100.), px(VIEWPORT)),
@@ -132,4 +139,28 @@ fn a_clicked_control_does_not_scroll(cx: &mut TestAppContext) {
             offset_in_item: px(0.)
         }
     );
+}
+
+/// Under a header floating over the list (its top padding), a control Tab
+/// reaches is brought clear of the header, not only of the list's edge:
+/// a row 36 down sits inside a 60 pt header although it is past the
+/// 24 pt reveal inset.
+#[gpui_kit::test]
+fn a_control_focused_under_a_floating_header_is_brought_below_it(cx: &mut TestAppContext) {
+    const PAD: f32 = 60.;
+    let cx = cx.add_empty_window();
+    let (state, handles) = rows(cx);
+    state.scroll_to(ListOffset {
+        item_ix: 4,
+        offset_in_item: px(PAD - 36.),
+    });
+    draw_padded(&state, &handles, PAD, cx);
+    assert_eq!(row_top(&state, 4) + PAD, 36.);
+
+    focus_by_keyboard(&handles[4], cx);
+    draw_padded(&state, &handles, PAD, cx);
+
+    // On screen (`row_top` leaves the padding out): the inset below the
+    // header.
+    assert_eq!(row_top(&state, 4) + PAD, PAD + INSET);
 }

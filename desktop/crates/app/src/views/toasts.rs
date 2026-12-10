@@ -72,7 +72,9 @@ pub fn toast_overlay(store: &Entity<ToastStore>, window: &mut Window, cx: &mut A
     Some(
         div()
             .absolute()
-            .top(px(conduit_components::window::TOOLBAR_HEIGHT + 4.))
+            .top(px(conduit_components::views::shell::header::height_for(
+                &cx.conduit().metrics,
+            ) + 4.))
             .left_0()
             .right_0()
             .px(px(16.))

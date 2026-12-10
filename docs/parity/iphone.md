@@ -11,7 +11,7 @@ row.
 | --- | --- |
 | App Store builds | Carry no native screens. |
 | iPad | Not offered native screens. |
-| The window | Flutter's. Native screens are shown over it. |
+| The window | A Swift root holds Flutter's view, always attached. Native screens are still presented over it: the chat page and the drawer are to become its children, and Archived chats a push. |
 
 ## Screens
 
@@ -37,3 +37,4 @@ yet.
 
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
+| Where an attached file goes, decided by the core | #1544 | When the composer attaches files: show the core's verdict for each backend (destination, refusal, Direct limits), with the files held in the app's tray. |

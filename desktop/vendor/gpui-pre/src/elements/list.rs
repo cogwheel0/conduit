@@ -1313,7 +1313,10 @@ impl StateInner {
                         // position below them. One that really sits above the
                         // viewport is revealed from the top, from its own index.
                         let above_viewport = item.index < layout_response.scroll_top.item_ix;
-                        if above_viewport || autoscroll_bounds.top() < bounds.top() {
+                        // Conduit patch 6: the top padding is a content
+                        // inset (a header floating over the list): what sits
+                        // in it is not in view.
+                        if above_viewport || autoscroll_bounds.top() < bounds.top() + padding.top {
                             let mut item_ix = item.index;
                             let mut offset_in_item = autoscroll_bounds.top() - item_origin.y;
 

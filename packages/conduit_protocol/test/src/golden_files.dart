@@ -28,7 +28,9 @@ String fixtureTypeName(Object fixture) {
 ///   [ConduitMethodSpecs] and [ConduitEventSpecs] rather than from the
 ///   source, so a test can hold generated code to what the daemon actually
 ///   registers.
-Map<String, String> expectedGoldenFiles() {
+Map<String, String> expectedGoldenFiles({
+  String protocolVersion = kConduitProtocolVersion,
+}) {
   String json(Object? value) => '${goldenEncoder.convert(value)}\n';
 
   final names = protocolFixtures.keys.toList()..sort();
@@ -39,7 +41,7 @@ Map<String, String> expectedGoldenFiles() {
       for (final name in names) name: fixtureTypeName(protocolFixtures[name]!),
     }),
     'specs.json': json(<String, Object?>{
-      'protocolVersion': kConduitProtocolVersion,
+      'protocolVersion': protocolVersion,
       // The transport's constants, for ports of subprotocol.dart.
       'appOrigin': kConduitAppOrigin,
       'subprotocol': kConduitSubprotocol,

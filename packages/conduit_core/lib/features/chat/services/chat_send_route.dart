@@ -89,3 +89,69 @@ bool chatSendMayQueueOffline(ChatSendRouteFacts facts) =>
     !facts.reviewerMode &&
     !facts.temporaryChatEnabled &&
     !facts.temporaryChat;
+
+/// Why a new message will not be sent, as the send refuses it before
+/// anything is written. Each reason is one of the send's own checks.
+enum ChatSendRefusal {
+  /// No model is chosen (`isSendBlocked`).
+  noModel,
+
+  /// A LibreChat chat with a model that is not LibreChat's: "A LibreChat
+  /// chat continues only with a LibreChat model." (`_sendMessageInternal`).
+  libreChatChatOtherModel,
+
+  /// A LibreChat model in a chat that is not LibreChat's: "A LibreChat model
+  /// can only continue a LibreChat chat." (`_sendLibreChatMessage`).
+  libreChatModelOtherChat,
+
+  /// A LibreChat model starting a new chat with the temporary-chat switch
+  /// on (`LibreChatTemporaryChatException`).
+  libreChatTemporaryChat,
+
+  /// A Direct (or Apple) model the app minted whose connection is gone (a
+  /// removed profile): `isSendBlocked` refuses it before anything is sent.
+  /// Its trusted origin decides, not its id: a server's own model whose id
+  /// merely starts with `direct:` is the server's.
+  directModelUnavailable,
+
+  /// A chat kept on the device by a Direct connection, continued with a
+  /// model that is not one (`isModelCompatibleWithConversation`).
+  directChatOtherModel,
+}
+
+/// Why the send will refuse the next message, or null when it will try it,
+/// checked in the send's order. [newChat]: no chat is open yet.
+/// [directLocalChat]: the open chat is kept on the device by a Direct
+/// connection. [directModelUnbound]: the chosen model was minted as a Direct
+/// one and its connection is gone ([facts]' `directBinding` is null then),
+/// as `isSendBlocked` reads it. Both are required: `chatSendRefusalFor`
+/// reads them with the facts.
+///
+/// What the facts do not carry is not decided here: an answer still running
+/// (the message waits or is queued), no server session (nothing reaches the
+/// server without one, an upload included), a deleted chat (refused by the
+/// protocol's send before the core is asked), and what the server itself
+/// refuses.
+ChatSendRefusal? chatSendRefusal(
+  ChatSendRouteFacts facts, {
+  required bool newChat,
+  required bool directLocalChat,
+  required bool directModelUnbound,
+}) {
+  if (facts.libreChatModel) {
+    if (!newChat && !facts.libreChatChat) {
+      return ChatSendRefusal.libreChatModelOtherChat;
+    }
+    if (newChat && facts.temporaryChatEnabled) {
+      return ChatSendRefusal.libreChatTemporaryChat;
+    }
+    return null;
+  }
+  if (facts.libreChatChat) return ChatSendRefusal.libreChatChatOtherModel;
+  if (!facts.modelSelected) return ChatSendRefusal.noModel;
+  if (directModelUnbound) return ChatSendRefusal.directModelUnavailable;
+  if (directLocalChat && facts.directBinding != DirectModelSource.device) {
+    return ChatSendRefusal.directChatOtherModel;
+  }
+  return null;
+}
