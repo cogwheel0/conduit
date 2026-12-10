@@ -496,6 +496,14 @@ void main() {
     });
 
     test('a page whose id names no model is not described', () async {
+      // One that does is a model's prompt page, by whatever id.
+      for (final model in ['m1', 'org/model:7b', 'auto-select']) {
+        check(
+          because: model,
+          isSettingsModelPromptPageId(settingsModelPromptPageId(model)),
+        ).isTrue();
+      }
+      check(isSettingsModelPromptPageId(settingsChatsPageId)).isFalse();
       final container = containerWith();
       final ref = container.read(_ref);
       for (final id in [
@@ -505,6 +513,7 @@ void main() {
         'model-prompt:%FF',
         'model-prompt',
       ]) {
+        check(because: id, isSettingsModelPromptPageId(id)).isFalse();
         check(
           because: id,
           container.read(settingsPageProvider(_page(id))),
