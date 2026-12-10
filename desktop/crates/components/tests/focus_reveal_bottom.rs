@@ -5,9 +5,9 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AppContext as _, Context, Element as _, FocusHandle, InteractiveElement, IntoElement,
-    ListAlignment, ListOffset, ListState, ParentElement, Render, Styled, TestAppContext,
-    VisualTestContext, Window, div, list, point, px, size,
+    Context, FocusHandle, InteractiveElement, IntoElement, ListAlignment, ListOffset, ListState,
+    ParentElement, Render, Styled, TestAppContext, VisualTestContext, Window, div, list, point, px,
+    size,
 };
 
 const ROWS: usize = 10;
