@@ -349,15 +349,16 @@ async fn shared_folder(
         loaded && inside.len() == 2 && inside.iter().all(|(_, ro)| *ro),
     );
     let id = chat.to_string();
+    let shared = folder_id.to_string();
     in_main(cx, move |mw, _, cx| {
         mw.sidebar.update(cx, |s, cx| {
             // The list draws (and VoiceOver reaches) only the rows on
             // screen: the shared folder is below the destinations.
             let at = s.rows().iter().position(|r| {
-                matches!(r, crate::views::sidebar_model::SidebarItem::Chat { chat, .. } if chat.id == id)
+                matches!(r, crate::views::sidebar_model::SidebarItem::Folder { folder, .. } if folder.id == shared)
             });
             if let Some(at) = at {
-                s.scroll_to_top(at.saturating_sub(1));
+                s.scroll_to_top(at);
             }
             s.hover(Some(&id), cx)
         })
