@@ -292,6 +292,27 @@ pub fn state_page(
         .into_any_element()
 }
 
+/// `text`'s width at `size` and `weight` in this window's font: a control's
+/// known size, for deciding what a narrow header folds.
+pub fn text_width(text: &str, size: f32, weight: FontWeight, window: &Window) -> f32 {
+    let mut font = window.text_style().font();
+    font.weight = weight;
+    let run = gpui_kit::TextRun {
+        len: text.len(),
+        font,
+        color: gpui_kit::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    f32::from(
+        window
+            .text_system()
+            .shape_line(text.to_string().into(), px(size), &[run], None)
+            .width,
+    )
+}
+
 /// A page's title block without a picker: its title over where it is
 /// (one line when `subtitle` is empty), read as the page's heading.
 fn page_title(title: &str, subtitle: &str) -> AnyElement {
@@ -582,18 +603,65 @@ impl Render for AreaPane {
             toolbar = toolbar.sidebar_cover(covered);
         }
         // The page's own controls: a note's or a channel's (each in its
-        // glass capsule), a room's, a terminal's.
-        // Narrow, they fold into the header's overflow button once the
-        // title is at its least: a note's controls; a channel's two (60 pt)
-        // always fit.
-        if let Some(el) = trailing {
-            toolbar = match &item {
-                AreaItem::Note(_) => toolbar.trailing_collapsible(el),
-                _ => toolbar.trailing(el),
-            };
+        // glass capsule), a room's, a terminal's. Narrow, a note's or a
+        // terminal's fold whole into More once the title is at its least,
+        // decided from this frame's width alone (their known sizes); a
+        // channel's two and a room's two always fit.
+        let note_pane = match &item {
+            AreaItem::Note(_) => self.notes.read(cx).note_pane().cloned(),
+            _ => None,
+        };
+        let group_width = match (&note_pane, terminal.as_ref()) {
+            (Some(note), _) => note.read(cx).toolbar_width(window, cx),
+            (None, Some(pane)) => {
+                crate::views::terminal::pane::TerminalPane::toolbar_width(pane, window, cx)
+            }
+            _ => 0.,
+        };
+        let folds = group_width > 0.
+            && header::fold_count(
+                crate::views::main_window::PaneWidth::of(window, cx),
+                inset,
+                header::end_room(covered.is_none(), cx),
+                &t.metrics,
+                0.,
+                &[group_width],
+                t.metrics.glass_button,
+            ) > 0;
+        if folds {
+            let (note, term) = (note_pane.clone(), terminal.clone());
+            toolbar = toolbar.trailing(
+                GlassButton::new("header-more", IconName::Ellipsis, l.more()).on_click(Rc::new(
+                    move |e, window, cx| {
+                        let menu = match (&note, &term) {
+                            (Some(note), _) => note.read(cx).toolbar_menu(cx),
+                            (None, Some(pane)) => {
+                                // Its commands go through the pane, as its
+                                // server menu's do.
+                                let focus = gpui_kit::Focusable::focus_handle(pane.read(cx), cx);
+                                window.focus(&focus, cx);
+                                Some(crate::views::terminal::pane::TerminalPane::toolbar_menu(
+                                    pane, cx,
+                                ))
+                            }
+                            _ => None,
+                        };
+                        if let Some(menu) = menu {
+                            menu.show(e.position(), window, cx);
+                        }
+                    },
+                )),
+            );
+        } else if let Some(pane) = terminal.as_ref() {
+            toolbar = toolbar.trailing(crate::views::terminal::pane::TerminalPane::toolbar(
+                pane, window, cx,
+            ));
+        }
+        if let Some(el) = trailing.filter(|_| !(folds && note_pane.is_some())) {
+            toolbar = toolbar.trailing(el);
         }
         if let Some(actions) = room_actions {
-            toolbar = toolbar.trailing_collapsible(
+            toolbar = toolbar.trailing(
                 toolbar_capsule(&t)
                     .p(px(2.))
                     .flex()
@@ -601,13 +669,17 @@ impl Render for AreaPane {
                     .children(actions),
             );
         }
-        if let Some(pane) = terminal.as_ref() {
-            toolbar = toolbar.trailing_collapsible(
-                crate::views::terminal::pane::TerminalPane::toolbar(pane, window, cx),
-            );
-        }
         div()
             .id("area-pane")
+            .on_action(cx.listener(
+                |this, a: &crate::views::terminal::pane::ToolbarCommand, window, cx| {
+                    if let Some(AreaItem::Terminal(id)) = this.item(cx)
+                        && let Some(pane) = this.terminals.get(&id).cloned()
+                    {
+                        pane.update(cx, |p, cx| p.run_toolbar(a, window, cx));
+                    }
+                },
+            ))
             .on_action(cx.listener(
                 |this, a: &crate::views::terminal::pane::SwitchServer, _, cx| {
                     let item = AreaItem::Terminal(a.0.clone());

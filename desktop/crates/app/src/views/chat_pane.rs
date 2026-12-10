@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex};
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::IconName;
+use conduit_components::theme::Metrics;
 use conduit_components::views::kit::{Button, IconButton, bare_input};
 use conduit_components::views::primitives::{GlassButton, GlassPair, PairItem, TitleBlock};
 use conduit_components::views::shell::{MainHeader, header};
@@ -179,8 +180,9 @@ pub struct ChatPane {
     /// The toolbar's title as last drawn (with its chat), and the one it
     /// is crossfading from (a chat named after its first answer).
     title_shown: Option<(String, String)>,
-    /// The pane's width as last laid out (the model picker stays inside it).
-    width: std::rc::Rc<std::cell::Cell<f32>>,
+    /// The header's controls folded into More this frame (from this
+    /// frame's width; More lists them).
+    folded: Vec<HeaderItem>,
     title_change: Option<(String, std::time::Instant)>,
     /// A queued message being edited in place.
     queue_edit: Option<QueueEditing>,
@@ -646,7 +648,7 @@ impl ChatPane {
             home: None,
             keyboard_asked: None,
             title_shown: None,
-            width: Default::default(),
+            folded: vec![],
             title_change: None,
             queue_edit: None,
             hermes_queue_edits: Default::default(),
@@ -863,6 +865,47 @@ impl ChatPane {
     }
 
     /// A temporary chat with messages is open: Save Chat applies.
+    /// The header's folded controls as More's entries, in fold order, each
+    /// doing what its button did (labels as the buttons read them now).
+    pub fn folded_menu_items(&self, cx: &App) -> Vec<(String, Box<dyn gpui_kit::Action>)> {
+        let l10n = cx.l10n();
+        self.folded
+            .iter()
+            .filter_map(|item| match item {
+                HeaderItem::Computer => Some((
+                    l10n.computer_title(),
+                    Box::new(crate::actions::OpenComputer) as Box<dyn gpui_kit::Action>,
+                )),
+                HeaderItem::SidePane => {
+                    let open = cx
+                        .try_global::<crate::AppState>()
+                        .is_some_and(|s| s.layout.read(cx).state.side_pane_open);
+                    Some((
+                        if open {
+                            l10n.desktop_menu_hide_side_pane()
+                        } else {
+                            l10n.desktop_menu_show_side_pane()
+                        },
+                        Box::new(crate::actions::ToggleSidePane) as Box<dyn gpui_kit::Action>,
+                    ))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The chat's Computer, as its header button opens it.
+    pub fn open_computer(&mut self, cx: &mut Context<Self>) {
+        if let Some(offer) = self.computer.clone().filter(|c| c.available()) {
+            crate::views::terminal::computer::open(
+                self.stores.clone(),
+                offer.chat_id.clone(),
+                offer.status.clone(),
+                cx,
+            );
+        }
+    }
+
     /// This new chat's temporary switch, as the composer's clock flips it:
     /// the choice is recorded (it outlasts "temporary by default") and the
     /// same new chat stays, in its folder, with its settings.
@@ -4397,6 +4440,9 @@ pub fn register_actions(cx: &mut App) {
         }
     });
     cx.on_action(|_: &CopyLastResponse, cx| with_pane(cx, |p, _, cx| p.copy_last_response(cx)));
+    cx.on_action(|_: &crate::actions::OpenComputer, cx| {
+        with_pane(cx, |p, _, cx| p.open_computer(cx))
+    });
     cx.on_action(|_: &crate::actions::ToggleTemporaryChat, cx| {
         with_pane(cx, |p, _, cx| p.toggle_temporary(cx))
     });
@@ -4619,7 +4665,19 @@ impl Render for ChatPane {
         } else {
             IconName::Ellipsis
         };
-        for item in header_items(&state) {
+        // Narrow, Computer and then the side pane fold into More (the
+        // pair's, or one added where the header has none), from this frame's
+        // width alone.
+        let plan = fold_header(
+            header_items(&state),
+            crate::views::main_window::PaneWidth::of(window, cx),
+            inset,
+            header::end_room(covered.is_none(), cx),
+            &t.metrics,
+        );
+        self.folded = plan.folded.clone();
+        let folded_entries = Rc::new(self.folded_menu_items(cx));
+        for item in plan.shown {
             toolbar = match item {
                 HeaderItem::LiveConnection => {
                     let pane = cx.entity().downgrade();
@@ -4653,7 +4711,7 @@ impl Render for ChatPane {
                 HeaderItem::Computer => {
                     let offer = self.computer.clone();
                     let stores = self.stores.clone();
-                    toolbar.trailing_collapsible(
+                    toolbar.trailing(
                         GlassButton::new("chat-computer", IconName::Monitor, l10n.computer_title())
                             .on_click(Rc::new(move |_, _, cx| {
                                 if let Some(offer) = &offer {
@@ -4671,7 +4729,7 @@ impl Render for ChatPane {
                     let open = cx
                         .try_global::<crate::AppState>()
                         .is_some_and(|s| s.layout.read(cx).state.side_pane_open);
-                    toolbar.trailing_collapsible(
+                    toolbar.trailing(
                         GlassButton::new(
                             "toggle-side-pane",
                             IconName::PanelRight,
@@ -4730,25 +4788,43 @@ impl Render for ChatPane {
                         new_chat(),
                         PairItem::new("chat-more", more_glyph, l10n.more())
                             .opens_menu()
-                            .on_click(Rc::new(move |e, window, cx| {
-                                gpui_kit::component::native_menu::NativeMenu::new()
-                                    .menu_with_check(
-                                        label.clone(),
-                                        temporary,
-                                        Box::new(crate::actions::ToggleTemporaryChat),
-                                    )
-                                    .show(e.position(), window, cx);
-                            })),
+                            .on_click({
+                                let folded = folded_entries.clone();
+                                Rc::new(move |e, window, cx| {
+                                    let menu = gpui_kit::component::native_menu::NativeMenu::new()
+                                        .menu_with_check(
+                                            label.clone(),
+                                            temporary,
+                                            Box::new(crate::actions::ToggleTemporaryChat),
+                                        );
+                                    with_entries(menu, &folded).show(e.position(), window, cx);
+                                })
+                            }),
                     ))
                 }
             };
         }
+        // A header with no More (a temporary chat's, another user's) gets
+        // one for what folded.
+        if plan.add_more {
+            let folded = folded_entries.clone();
+            toolbar = toolbar.trailing(
+                GlassButton::new("header-more", more_glyph, l10n.more()).on_click(Rc::new(
+                    move |e, window, cx| {
+                        with_entries(gpui_kit::component::native_menu::NativeMenu::new(), &folded)
+                            .show(e.position(), window, cx);
+                    },
+                )),
+            );
+        }
         // The picker hangs from the title block's leading edge, 7 below it,
         // and grows from that corner (SPEC "Model Picker").
         let (picker_x, picker_y) = header::picker_origin(inset, &t.metrics, t.prefs.density);
+        // Inside the pane as it is this frame (the side pane beside it, the
+        // sidebar hidden or not), whenever it opens or the pane resizes.
         let picker_x = picker_left(
             picker_x,
-            self.width.get(),
+            crate::views::main_window::PaneWidth::of(window, cx),
             crate::views::chat::composer::PICKER_WIDTH,
         );
         let picker = self
@@ -4916,15 +4992,6 @@ impl Render for ChatPane {
             .size_full()
             .flex()
             .flex_col()
-            .child({
-                let width = self.width.clone();
-                gpui_kit::canvas(
-                    move |bounds, _, _| width.set(f32::from(bounds.size.width)),
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full()
-            })
             .child(body)
             // Over the transcript (drawn after it, so it takes its own
             // clicks and paints over what scrolls under it), but first in
@@ -5020,6 +5087,76 @@ enum HeaderItem {
     NewChat,
     /// The glass pair: New Chat and the second button.
     Pair(PairSecond),
+}
+
+/// What a chat header shows and folds this frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HeaderPlan {
+    shown: Vec<HeaderItem>,
+    /// Into More, in fold order.
+    folded: Vec<HeaderItem>,
+    /// A More button joins the header (it has none of its own).
+    add_more: bool,
+}
+
+/// `items` (from [`header_items`]) in a pane `pane` wide whose header leads
+/// at `inset` and keeps `end` at its trailing edge: Computer, then the side
+/// pane, fold into More once the title block is at its least. A pure
+/// function of this frame's width.
+fn fold_header(items: Vec<HeaderItem>, pane: f32, inset: f32, end: f32, m: &Metrics) -> HeaderPlan {
+    let glass = m.glass_button;
+    let pair = 2. * glass - 4.;
+    let foldable = |i: &HeaderItem| matches!(i, HeaderItem::Computer | HeaderItem::SidePane);
+    let width = |i: &HeaderItem| match i {
+        HeaderItem::Pair(_) => pair,
+        _ => glass,
+    };
+    let fixed: Vec<f32> = items.iter().filter(|i| !foldable(i)).map(width).collect();
+    let fixed_w =
+        fixed.iter().sum::<f32>() + header::TRAILING_GAP * fixed.len().saturating_sub(1) as f32;
+    // Fold order: Computer, then the side pane.
+    let mut order: Vec<HeaderItem> = items.iter().copied().filter(foldable).collect();
+    order.sort_by_key(|i| usize::from(*i == HeaderItem::SidePane));
+    let widths: Vec<f32> = order.iter().map(width).collect();
+    let has_more = items.iter().any(|i| {
+        matches!(
+            i,
+            HeaderItem::Pair(PairSecond::More) | HeaderItem::Pair(PairSecond::NewChatMenu)
+        )
+    });
+    let k = header::fold_count(
+        pane,
+        inset,
+        end,
+        m,
+        fixed_w,
+        &widths,
+        if has_more { 0. } else { glass },
+    );
+    let folded: Vec<HeaderItem> = order[..k].to_vec();
+    HeaderPlan {
+        shown: items.into_iter().filter(|i| !folded.contains(i)).collect(),
+        add_more: k > 0 && !has_more,
+        folded,
+    }
+}
+
+/// `menu` with `entries` added (after a separator when it has items).
+fn with_entries(
+    menu: gpui_kit::component::native_menu::NativeMenu,
+    entries: &[(String, Box<dyn gpui_kit::Action>)],
+) -> gpui_kit::component::native_menu::NativeMenu {
+    if entries.is_empty() {
+        return menu;
+    }
+    let menu = if menu.is_empty() {
+        menu
+    } else {
+        menu.separator()
+    };
+    entries.iter().fold(menu, |m, (label, action)| {
+        m.menu(label.clone(), action.boxed_clone())
+    })
 }
 
 /// The header's trailing controls for `s` (`v3-chat-light`): the
@@ -5223,6 +5360,87 @@ mod header_tests {
         assert_eq!(picker_left(54., 240., 320.), 8.);
         // Not laid out yet: as hung.
         assert_eq!(picker_left(54., 0., 320.), 54.);
+    }
+
+    /// At the narrowest pane (444) on each platform's chrome, both
+    /// densities: Computer, then the side pane, fold into More where the
+    /// header has no room for them; Live Updates and the pair never do;
+    /// what stays fits beside the title block at its least.
+    #[test]
+    fn a_narrow_chat_header_folds_computer_then_the_side_pane_into_more() {
+        use conduit_components::chrome::{ButtonLayout, ChromeStyle, Rooms};
+        use conduit_components::theme::{Density, Metrics};
+        use conduit_components::views::shell::header;
+        let busy = HeaderState {
+            live_down: true,
+            computer: true,
+            side_pane: true,
+            ..plain()
+        };
+        let rooms =
+            |style: ChromeStyle, buttons: &ButtonLayout| Rooms::of(style, buttons, true, true).end;
+        for (platform, end) in [
+            ("Mac", header::EDGE),
+            (
+                "Windows",
+                header::EDGE + rooms(ChromeStyle::Windows, &ButtonLayout::windows()),
+            ),
+            (
+                "GNOME",
+                header::EDGE + rooms(ChromeStyle::Gnome, &ButtonLayout::gnome()),
+            ),
+        ] {
+            for density in [Density::Standard, Density::Comfortable] {
+                let m = Metrics::for_density(density);
+                let plan = super::fold_header(header_items(&busy), 444., header::EDGE, end, &m);
+                let what = format!("{platform} {density:?}");
+                // Fold order, and never the warning or the pair.
+                let order = [HeaderItem::Computer, HeaderItem::SidePane];
+                assert_eq!(plan.folded, order[..plan.folded.len()].to_vec(), "{what}");
+                assert!(plan.shown.contains(&HeaderItem::LiveConnection), "{what}");
+                assert!(
+                    plan.shown.contains(&HeaderItem::Pair(PairSecond::More)),
+                    "{what}"
+                );
+                assert!(!plan.add_more, "{what}: the pair has More");
+                // What stays fits beside the title at its least.
+                let room = 444.
+                    - header::EDGE
+                    - end
+                    - (m.glass_button + header::TITLE_GAP)
+                    - header::TITLE_MIN
+                    - header::TITLE_GAP;
+                let widths: Vec<f32> = plan
+                    .shown
+                    .iter()
+                    .map(|i| match i {
+                        HeaderItem::Pair(_) => 2. * m.glass_button - 4.,
+                        _ => m.glass_button,
+                    })
+                    .collect();
+                let used =
+                    widths.iter().sum::<f32>() + header::TRAILING_GAP * (widths.len() - 1) as f32;
+                assert!(used <= room + 0.5, "{what}: {used} in {room}");
+            }
+        }
+        // Windows' caption buttons leave no room: both fold there.
+        let m = Metrics::for_density(Density::Standard);
+        let windows = header::EDGE + rooms(ChromeStyle::Windows, &ButtonLayout::windows());
+        let plan = super::fold_header(header_items(&busy), 444., header::EDGE, windows, &m);
+        assert_eq!(
+            plan.folded,
+            vec![HeaderItem::Computer, HeaderItem::SidePane]
+        );
+        // The same header wide again: nothing stays folded.
+        let plan = super::fold_header(header_items(&busy), 1000., header::EDGE, windows, &m);
+        assert!(plan.folded.is_empty());
+        // A temporary chat's header has no More: folding adds one.
+        let temporary = HeaderState {
+            temporary: true,
+            ..busy
+        };
+        let plan = super::fold_header(header_items(&temporary), 444., header::EDGE, windows, &m);
+        assert!(plan.add_more && !plan.folded.is_empty());
     }
 
     /// A read-only chat's title block says so, as its model line shows.
@@ -5454,7 +5672,11 @@ fn show_chat_menu(
         return;
     };
     let sidebar = view.read(cx).sidebar.clone();
-    let leading = view.read(cx).chat_pane.read(cx).more_menu_items(cx);
+    // What the header folded (from its narrow width), then the chat's own
+    // commands.
+    let pane = view.read(cx).chat_pane.clone();
+    let mut leading = pane.read(cx).folded_menu_items(cx);
+    leading.extend(pane.read(cx).more_menu_items(cx));
     // A Hermes session's chat: its session's commands.
     if let Some(session) = crate::stores::navigation::hermes_session_of(&chat_id) {
         let session = session.to_string();
@@ -7613,6 +7835,30 @@ mod tests {
                 "the folder's prompt and knowledge were left out"
             );
             assert_eq!(sent[0]["model"], "trip-model", "not the folder's model");
+        }
+
+        /// The model picker stays inside the pane as it is this frame: a 420
+        /// pt chat beside the side pane (the sidebar hidden, Comfortable),
+        /// not the window's width or a width measured before.
+        #[gpui_kit::test]
+        fn the_model_picker_is_clamped_by_this_frames_pane_width(cx: &mut TestAppContext) {
+            let (_, _, pane, vcx) = bench(cx);
+            vcx.simulate_resize(gpui_kit::size(gpui_kit::px(1000.), gpui_kit::px(700.)));
+            vcx.update(|_, cx| {
+                cx.set_global(crate::views::main_window::PaneWidth(420.));
+            });
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer.update(cx, |c, cx| c.toggle_picker(window, cx))
+            });
+            vcx.run_until_parked();
+            vcx.update(|window, _| window.refresh());
+            vcx.run_until_parked();
+            let picker = vcx.debug_bounds("model-menu").expect("the picker is open");
+            assert!(
+                f32::from(picker.right()) <= 420. - 8. + 0.5,
+                "the picker ends at {:?}, past the 420 pt pane",
+                picker.right()
+            );
         }
 
         /// The header's More › Temporary Chat in a new chat (it replaced the

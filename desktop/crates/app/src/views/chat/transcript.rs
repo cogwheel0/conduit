@@ -1909,10 +1909,18 @@ impl Render for Transcript {
         let has_older = store.has_older();
         let loading_older = store.loading_older();
         let content = r.content;
+        // Pinned to the top, it clears whatever floats over the list's top
+        // inset (the main window's header and Find bar).
+        let older_top = if self.top_inset > TOP_INSET {
+            self.top_inset + 8.
+        } else {
+            8.
+        };
         let older = ((has_older || loading_older) && self.at_top).then(|| {
             div()
+                .debug_selector(|| "load-older".into())
                 .absolute()
-                .top(px(8.))
+                .top(px(older_top))
                 .left_0()
                 .right_0()
                 .flex()
@@ -2231,6 +2239,38 @@ mod tests {
     fn height(list: &ListState, ix: usize) -> f32 {
         let (top, bottom) = painted(list, ix).expect("the row is on screen");
         bottom - top
+    }
+
+    /// Load Older Messages, pinned to the transcript's top, sits below a
+    /// header floating over the list (and the Find bar under it): 8 below
+    /// the inset they take, not 8 from the list's top edge under them.
+    #[gpui_kit::test]
+    fn load_older_sits_below_the_floating_header(cx: &mut TestAppContext) {
+        let mut messages = vec![];
+        for i in 0..225 {
+            messages.push(message(&format!("u{i}"), "user", "Which glaze?"));
+            messages.push(answer(&format!("a{i}"), 1, &[]));
+        }
+        let (store, transcript, cx, _daemon) = open_with(messages, cx);
+        assert!(store.read_with(cx, |s, _| s.has_older()), "no older page");
+        for inset in [48., 88.] {
+            transcript.update(cx, |t, cx| t.set_top_inset(inset, cx));
+            let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+            list.scroll_to(ListOffset {
+                item_ix: 0,
+                offset_in_item: px(0.),
+            });
+            draw(&transcript, cx);
+            draw(&transcript, cx);
+            let button = cx
+                .debug_bounds("load-older")
+                .expect("Load Older Messages is shown at the top");
+            assert!(
+                f32::from(button.top()) >= inset + 8. - 0.5,
+                "under a {inset} pt inset, Load Older Messages at {:?}",
+                button.top()
+            );
+        }
     }
 
     /// An answer open for editing keeps its row (and the draft in it) when

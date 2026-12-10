@@ -14,7 +14,7 @@ use gpui_kit::{
 
 use super::{MainHeader, header};
 use crate::assets::IconName;
-use crate::theme::{ConduitTheme, Density, DesignPrefs};
+use crate::theme::{ActiveConduitTheme as _, ConduitTheme, Density, DesignPrefs};
 use crate::views::primitives::{GlassButton, GlassPair, PairItem, TitleBlock};
 use crate::window::TRAFFIC_LIGHTS_WIDTH;
 
@@ -383,17 +383,37 @@ fn collapsible_controls_fold_away_earliest_first_once_the_title_is_at_its_least(
     assert_eq!(collapse_count(10., 60., &[], 32.), 0);
 }
 
-/// A header at the narrowest pane (444: the content keeps that much at
-/// the window's minimum width, the sidebar giving way) on each platform's
-/// chrome, with a page's wide controls (a terminal's, 300) that may fold
-/// and the glass pair that never does.
+/// A page's foldable group: its known width and the More items it turns
+/// into when folded.
+#[derive(Clone, Copy)]
+struct Group {
+    width: f32,
+    items: &'static [&'static str],
+}
+
+/// A terminal's controls (300) and a note's (186).
+const TERMINAL: Group = Group {
+    width: 300.,
+    items: &["Terminal", "Files", "Connect"],
+};
+const NOTE: Group = Group {
+    width: 186.,
+    items: &["Attach File…", "Start Dictation", "Share Access…"],
+};
+
+/// A page's header as the app builds one: the group folds into the More
+/// menu (the pair's) by [`header::fold_count`] on this frame's pane width,
+/// with nothing carried from one frame to the next. `menu` is what More
+/// would list this frame.
 struct NarrowBench {
     style: Option<crate::chrome::ChromeStyle>,
     menu: gpui_kit::Entity<crate::chrome::MainMenu>,
+    group: Group,
+    more_items: Rc<std::cell::RefCell<Vec<&'static str>>>,
 }
 
 impl Render for NarrowBench {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let chrome = self.style.map(|style| {
             let mut c = gnome_chrome(self.menu.clone());
             c.style = style;
@@ -403,59 +423,110 @@ impl Render for NarrowBench {
             c
         });
         cx.set_global(crate::chrome::ActiveChrome(chrome));
-        let header = MainHeader::new("area-pane-toolbar", "Terminal")
+        let m = cx.conduit().metrics;
+        let pane = f32::from(window.viewport_size().width);
+        let folded = header::fold_count(
+            pane,
+            header::EDGE,
+            header::end_room(true, cx),
+            &m,
+            60.,
+            &[self.group.width],
+            0.,
+        );
+        *self.more_items.borrow_mut() = if folded > 0 {
+            self.group.items.to_vec()
+        } else {
+            vec![]
+        };
+        let mut header = MainHeader::new("area-pane-toolbar", "Terminal")
             .leading(GlassButton::new(
                 "show-sidebar",
                 IconName::PanelLeft,
                 "Hide Sidebar",
             ))
-            .title(TitleBlock::new("area-pane-title", LONG_TITLE, LONG_MODEL))
-            .trailing_collapsible(
+            .title(TitleBlock::new("area-pane-title", LONG_TITLE, LONG_MODEL));
+        if folded == 0 {
+            header = header.trailing(
                 div()
                     .debug_selector(|| "wide-controls".into())
-                    .w(px(300.))
+                    .w(px(self.group.width))
                     .h(px(32.)),
-            )
-            .trailing(GlassPair::new(
-                "chat-pair",
-                PairItem::new("new-chat-toolbar", IconName::SquarePen, "New Chat"),
-                PairItem::new("chat-more", IconName::Ellipsis, "More"),
-            ));
+            );
+        }
+        header = header.trailing(GlassPair::new(
+            "chat-pair",
+            PairItem::new("new-chat-toolbar", IconName::SquarePen, "New Chat"),
+            PairItem::new("chat-more", IconName::Ellipsis, "More").opens_menu(),
+        ));
         div().relative().size_full().child(header)
     }
 }
 
+fn narrow(
+    cx: &mut TestAppContext,
+    style: Option<crate::chrome::ChromeStyle>,
+    density: Density,
+    group: Group,
+) -> (
+    gpui_kit::Entity<NarrowBench>,
+    Rc<std::cell::RefCell<Vec<&'static str>>>,
+    &mut VisualTestContext,
+) {
+    cx.update(|cx| {
+        cx.set_global(ConduitTheme::new_on(
+            "conduit",
+            false,
+            DesignPrefs {
+                density,
+                ..DesignPrefs::default()
+            },
+            gpui_kit::blue(),
+            style.is_none(),
+        ));
+        cx.set_global(crate::strings::Strings::default());
+    });
+    let more_items = Rc::new(std::cell::RefCell::new(vec![]));
+    let items = more_items.clone();
+    let (view, vcx) = cx.add_window_view(move |window, cx| {
+        let build: crate::chrome::MenuItems = Rc::new(|_, _| vec![]);
+        let menu = cx.new(|cx| {
+            crate::chrome::MainMenu::new(
+                crate::chrome::ChromeStyle::Gnome,
+                "Main Menu",
+                build,
+                window,
+                cx,
+            )
+        });
+        NarrowBench {
+            style,
+            menu,
+            group,
+            more_items: items,
+        }
+    });
+    (view, more_items, vcx)
+}
+
+fn draw_at(vcx: &mut VisualTestContext, width: f32) {
+    vcx.simulate_resize(size(px(width), px(480.)));
+    vcx.update(|window, _| window.refresh());
+    vcx.run_until_parked();
+}
+
+/// At the narrowest pane (444: the content keeps that much at the window's
+/// minimum width, the sidebar giving way) on each platform's chrome, both
+/// densities: the title gives way, a terminal's controls fold into More
+/// (listed there), and nothing overlaps the window's controls or the title.
 #[gpui_kit::test]
 fn at_the_narrowest_pane_nothing_overlaps_on_any_platform(cx: &mut TestAppContext) {
     use crate::chrome::ChromeStyle;
     for style in [None, Some(ChromeStyle::Windows), Some(ChromeStyle::Gnome)] {
         for density in [Density::Standard, Density::Comfortable] {
             let mut cx = cx.clone();
-            cx.update(|cx| {
-                cx.set_global(ConduitTheme::new_on(
-                    "conduit",
-                    false,
-                    DesignPrefs {
-                        density,
-                        ..DesignPrefs::default()
-                    },
-                    gpui_kit::blue(),
-                    style.is_none(),
-                ));
-                cx.set_global(crate::strings::Strings::default());
-            });
-            let (_, vcx) = cx.add_window_view(move |window, cx| {
-                let build: crate::chrome::MenuItems = Rc::new(|_, _| vec![]);
-                let menu = cx.new(|cx| {
-                    crate::chrome::MainMenu::new(ChromeStyle::Gnome, "Main Menu", build, window, cx)
-                });
-                NarrowBench { style, menu }
-            });
-            vcx.simulate_resize(size(px(444.), px(480.)));
-            for _ in 0..3 {
-                vcx.update(|window, _| window.refresh());
-                vcx.run_until_parked();
-            }
+            let (_, items, vcx) = narrow(&mut cx, style, density, TERMINAL);
+            draw_at(vcx, 444.);
             let end =
                 vcx.update(|_, cx| crate::chrome::active(cx).map_or(0., |c| c.rooms(true).end));
             let what = format!("{style:?} {density:?}");
@@ -472,19 +543,54 @@ fn at_the_narrowest_pane_nothing_overlaps_on_any_platform(cx: &mut TestAppContex
             );
             assert!(
                 vcx.debug_bounds("wide-controls").is_none(),
-                "{what}: the wide controls should have folded away"
+                "{what}: the terminal's controls should have folded"
             );
-            // Folded, not lost: the overflow button opens them.
-            let overflow = vcx.debug_bounds("header-trailing").unwrap();
-            vcx.simulate_click(
-                point(overflow.origin.x + px(10.), overflow.origin.y + px(10.)),
-                Modifiers::default(),
-            );
-            vcx.run_until_parked();
-            assert!(
-                vcx.debug_bounds("wide-controls").is_some(),
-                "{what}: the overflow panel does not hold the folded controls"
+            assert_eq!(
+                *items.borrow(),
+                TERMINAL.items.to_vec(),
+                "{what}: More does not list the folded controls"
             );
         }
     }
+}
+
+/// Folding is decided from this frame's width alone: the same header made
+/// wide again after being narrow shows its controls, and More lists
+/// nothing folded (no width kept from before).
+#[gpui_kit::test]
+fn widened_again_nothing_stays_folded(cx: &mut TestAppContext) {
+    let (_, items, vcx) = narrow(
+        cx,
+        Some(crate::chrome::ChromeStyle::Windows),
+        Density::Standard,
+        TERMINAL,
+    );
+    draw_at(vcx, 444.);
+    assert!(!items.borrow().is_empty());
+    draw_at(vcx, 1000.);
+    assert!(vcx.debug_bounds("wide-controls").is_some(), "still folded");
+    assert!(
+        items.borrow().is_empty(),
+        "More still lists {:?}",
+        items.borrow()
+    );
+}
+
+/// Another page in the same header at the same width folds by its own
+/// controls' sizes: a terminal's fold where a note's fit.
+#[gpui_kit::test]
+fn another_page_folds_by_its_own_controls(cx: &mut TestAppContext) {
+    let (view, items, vcx) = narrow(cx, None, Density::Standard, TERMINAL);
+    draw_at(vcx, 444.);
+    assert_eq!(*items.borrow(), TERMINAL.items.to_vec());
+    view.update(vcx, |b, cx| {
+        b.group = NOTE;
+        cx.notify();
+    });
+    draw_at(vcx, 444.);
+    assert!(
+        vcx.debug_bounds("wide-controls").is_some(),
+        "the note's controls folded"
+    );
+    assert!(items.borrow().is_empty());
 }

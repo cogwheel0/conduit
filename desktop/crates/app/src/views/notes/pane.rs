@@ -2145,6 +2145,106 @@ impl NotePane {
         )
     }
 
+    /// The toolbar's width as [`Self::toolbar`] draws it: its known sizes
+    /// (28 pt buttons 2 apart in a capsule padded 2, the Pages button's
+    /// label measured), for deciding when a narrow header folds it.
+    pub fn toolbar_width(&self, window: &Window, cx: &App) -> f32 {
+        if self.load != Load::Ready {
+            return 0.;
+        }
+        let editable = self.editable();
+        let can_share = self.detail.as_ref().is_some_and(|d| d.summary.can_share);
+        let buttons = 1 + if editable { 4 } else { 0 } + usize::from(can_share);
+        let pages = (!self.pages().is_empty()).then(|| {
+            let l = self.l(cx);
+            let label = self
+                .pages()
+                .iter()
+                .find(|p| p.id == self.page_id)
+                .map(|p| p.title.clone())
+                .unwrap_or_else(|| l.note_pages());
+            let m = cx.conduit().metrics;
+            12. + 14.
+                + 6.
+                + crate::views::panes::text_width(&label, m.control, FontWeight::MEDIUM, window)
+                + 12.
+        });
+        // The buttons, the Pages button, the hidden 6 pt spacer at the end.
+        let items = buttons + usize::from(pages.is_some()) + 1;
+        buttons as f32 * 28. + pages.unwrap_or(0.) + 6. + 2. * (items - 1) as f32 + 4.
+    }
+
+    /// The toolbar's controls as menu entries, for the header's More once a
+    /// narrow header folds them: Pages, Attach File, Dictation, Record
+    /// Audio, AI Actions, Share Access, then the note's own menu, each
+    /// doing what its button does.
+    pub fn toolbar_menu(&self, cx: &App) -> Option<NativeMenu> {
+        if self.load != Load::Ready {
+            return None;
+        }
+        let l = self.l(cx);
+        let id = self.id.clone();
+        let command = |command: Command| -> Box<dyn gpui_kit::Action> {
+            Box::new(PaneCommand {
+                note_id: id.clone(),
+                command,
+            })
+        };
+        let mut menu = NativeMenu::new();
+        let pages = self.pages().to_vec();
+        if !pages.is_empty() {
+            let mut sub = NativeMenu::new();
+            for page in &pages {
+                let indent = "    ".repeat(page.depth.max(0) as usize);
+                sub = sub.menu_with_check(
+                    format!("{indent}{}", page.title),
+                    page.id == self.page_id,
+                    command(Command::ShowPage(page.id.clone())),
+                );
+            }
+            menu = menu.submenu(l.note_pages(), sub);
+        }
+        if self.editable() {
+            let dictating = self.dictation.read(cx).is_active();
+            menu = menu
+                .menu(l.desktop_attach_file(), command(Command::AttachFile))
+                .menu(
+                    if dictating {
+                        l.desktop_stop_dictation()
+                    } else {
+                        l.start_dictation()
+                    },
+                    command(Command::Dictate),
+                )
+                .menu_with_disabled(
+                    l.record_audio(),
+                    self.recorder.is_some(),
+                    command(Command::RecordAudio),
+                )
+                .submenu(
+                    l.desktop_note_ai_actions(),
+                    NativeMenu::new()
+                        .menu(l.generate_title(), command(Command::GenerateTitle))
+                        .menu(l.enhance_note(), command(Command::Enhance)),
+                );
+        }
+        if let Some(d) = self.detail.as_ref() {
+            if d.summary.can_share {
+                menu = menu.menu(
+                    l.desktop_share_access_ellipsis(),
+                    Box::new(super::NoteMenu {
+                        note_id: id.clone(),
+                        command: super::NoteCommand::Share,
+                    }),
+                );
+            }
+            menu = menu
+                .separator()
+                .submenu(l.more(), super::note_menu(&d.summary, &l));
+        }
+        Some(menu)
+    }
+
     fn format_bar(&mut self, t: &ConduitTheme, cx: &mut Context<Self>) -> AnyElement {
         let l = self.l(cx);
         let r = t.roles;
