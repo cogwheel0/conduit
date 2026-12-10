@@ -162,7 +162,6 @@ void main() {
         // A fence left of the list item's content ends the item and opens
         // a code block of its own.
         '- ~~~\n  code\n~~~\n\n**literal',
-        '- ```\n  code\n```\n\n**literal',
         '- ~~~\n ~~~\n\n**literal',
         '- a\n  ~~~\n  x\n~~~\n\n**literal',
         'Lead in\n    ~~~\n~~~\n\n**literal',
@@ -187,6 +186,7 @@ void main() {
         '* d\n\n    *     **literal',
         '*\n\t    **literal',
         '- *\n\t>     **literal',
+        '- *h\n\t>     **literal',
         '>- ~~~\n ```\n\n**literal',
         // A quote opened under a paragraph starts with code.
         'y\n>     **literal',
@@ -233,6 +233,9 @@ void main() {
         ('- a\n\n    b\n\n    # The *head', '- a\n\n    b\n\n    # The *head*'),
         // The fence is indented within the item, so it closes at the item's
         // content column.
+        // The app's preprocessing moves a backtick fence in a list item to
+        // the left margin, where the next fence line closes it.
+        ('- ```\n  code\n```\n\n**b', '- ```\n  code\n```\n\n**b**'),
         (
           '- a\n    ~~~\n    code\n  ~~~\n\n  After **b',
           '- a\n    ~~~\n    code\n  ~~~\n\n  After **b**',

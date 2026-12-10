@@ -22,6 +22,7 @@ final _detailsClosePattern = RegExp(r'</details>', caseSensitive: false);
 final _referenceDefinitionPattern = RegExp(r'^ {0,3}\[[^\]\n]+\]:');
 final _indentedCodePattern = RegExp(r'^(?: {4}| {0,3}\t)');
 final _quotePrefixPattern = RegExp(r'^(?: {0,3}>[ \t]?)+');
+final _quoteGapPattern = RegExp(r'^[ \t]');
 final _containerPrefixPattern = RegExp(
   r'^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+[ \t>]*)*',
 );
@@ -406,15 +407,25 @@ List<(int, int)>? _fencedRegions(String block, int? listColumn) {
         return null;
       }
     }
-    final outdented = _outdent(line, listColumn);
-    final quote = _quotePrefixPattern.stringMatch(outdented) ?? '';
-    final content = outdented.substring(quote.length);
-    final quoteDepth = '>'.allMatches(quote).length;
+    final content = _outdent(
+      line,
+      listColumn,
+    ).replaceFirst(_quotePrefixPattern, '');
     // Indented code cannot interrupt a paragraph; anywhere else, such as the
     // block's first line (which may belong to a list above it) or a quote
     // that opens here, it may be code.
-    if ((prevEndsParagraph || quoteDepth > prevQuoteDepth) &&
-        _indentedCodePattern.hasMatch(content)) {
+    if (prevEndsParagraph && _indentedCodePattern.hasMatch(content)) {
+      return null;
+    }
+    final container = _containerPrefixPattern.stringMatch(line) ?? '';
+    final quoteDepth = '>'.allMatches(container).length;
+    if (quoteDepth > prevQuoteDepth &&
+        _indentedCodePattern.hasMatch(
+          line.substring(container.lastIndexOf('>') + 1).replaceFirst(
+            _quoteGapPattern,
+            '',
+          ),
+        )) {
       return null;
     }
     prevEndsParagraph =
@@ -502,7 +513,7 @@ List<int> streamingMarkdownBlockBoundaries(String source) {
   String? nestedFence;
   // Lines indented less than this are outside the fence's list item, and a
   // closing fence must be indented within this range. Unknown (`null`)
-  // behind a quote or a tab, and for an indented backtick fence.
+  // behind a quote or a tab, and for a backtick fence.
   int? nestedInside;
   var nestedCloseMin = 0;
   var nestedCloseMax = 0;
@@ -686,24 +697,30 @@ List<int> streamingMarkdownBlockBoundaries(String source) {
     if (!inContainer) {
       final column = listColumn;
       final indent = _leadingSpaces(line);
-      final inItem = column != null && indent >= column;
-      final fence =
-          _openingFence(line) ??
-          (inItem && indent < column + 4
-              ? _openingFence(line.substring(column))
-              : null);
+      // The app's preprocessing moves a backtick fence in a list item to the
+      // left margin, so only a tilde fence is read as the item's.
+      final itemFence =
+          column != null && indent >= column && indent < column + 4
+          ? _openingFence(line.substring(column))
+          : null;
+      if (column != null &&
+          itemFence != null &&
+          itemFence.codeUnitAt(0) == 0x7E /* ~ */) {
+        nestedFence = itemFence;
+        nestedInside = column;
+        nestedCloseMin = column;
+        nestedCloseMax = column + 3;
+        nestedAfterBlank = false;
+        nestedMayBeCode = false;
+        nestedEndsAtBlank = true;
+        listColumn = null;
+        blockListColumn = null;
+        offset = nextOffset;
+        continue;
+      }
+      final fence = _openingFence(line);
       if (fence != null) {
-        if (inItem) {
-          nestedFence = fence;
-          nestedInside = column;
-          nestedCloseMin = column;
-          nestedCloseMax = column + 3;
-          nestedAfterBlank = false;
-          nestedMayBeCode = false;
-          nestedEndsAtBlank = true;
-        } else {
-          openFence = fence;
-        }
+        openFence = fence;
         listColumn = null;
         blockListColumn = null;
         offset = nextOffset;
@@ -828,11 +845,11 @@ _nestedOpeningFence(String line) {
   if (!marker && (prefix.isEmpty || prefix.contains('>'))) return null;
   final fence = _openingFence(line.substring(prefix.length));
   if (fence == null) return null;
-  // The app's preprocessing moves an indented backtick fence to the left
-  // margin, so where it ends is not read from its indent.
+  // The app's preprocessing moves a backtick fence to the left margin, so
+  // where it ends is not read from its list item or indent.
   if (prefix.contains('>') ||
       prefix.contains('\t') ||
-      (!marker && fence.codeUnitAt(0) == 0x60)) {
+      fence.codeUnitAt(0) == 0x60 /* ` */) {
     return (
       fence: fence,
       inside: null,
