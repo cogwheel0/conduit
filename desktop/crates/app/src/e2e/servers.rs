@@ -214,9 +214,12 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     // sheet (named for the server and its state).
     let host = cx.update(|cx| {
         let s = cx.global::<AppState>().stores.accounts.read(cx);
-        s.active()
+        let host = s
+            .active()
             .map(|a| crate::views::forms::host_of(&a.connection.url))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // As the row shows it (masked under --shots).
+        crate::views::privacy::host(&host, cx)
     });
     let Some(settings) = settings_tab(Tab::Connections, dir, "accounts-servers", cx).await else {
         return ok("Settings › Connections opened", false);

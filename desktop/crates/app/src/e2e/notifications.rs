@@ -271,11 +271,13 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             Tab::visible(&stores, cx)
         });
         pass &= ok(
-            "Notifications follows Profile in Settings",
+            // The redesign's second group: General, Notifications, AI and
+            // Memory (Profile is the sidebar's account item now).
+            "Notifications follows General in Settings",
             listed
                 .iter()
                 .position(|t| *t == Tab::Notifications)
-                .is_some_and(|i| i > 0 && listed[i - 1] == Tab::Profile),
+                .is_some_and(|i| i > 0 && listed[i - 1] == Tab::Desktop),
         );
     }
 
