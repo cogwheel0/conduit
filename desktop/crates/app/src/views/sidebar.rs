@@ -7065,6 +7065,49 @@ mod selection_tests {
         assert!(!stores.chat_list.read_with(vcx, |c, _| c.is_searching()));
     }
 
+    /// Whether the list's sections sit under headings (the inset Load More
+    /// and the hints take) is the composed sections' own: the destination
+    /// rows and Channels' channels above them, open or closed, change
+    /// nothing.
+    #[gpui_kit::test]
+    fn channels_open_or_closed_leaves_the_sections_inset_alone(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
+        main_with(
+            &stores,
+            conduit_protocol::Capabilities {
+                channels: true,
+                ..Default::default()
+            },
+            vcx,
+        );
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        stores.areas.update(vcx, |a, cx| {
+            a.channels = Some(vec![
+                serde_json::from_value(serde_json::json!({"id": "harbour", "name": "harbour"}))
+                    .unwrap(),
+            ]);
+            cx.notify()
+        });
+        vcx.run_until_parked();
+        let shown = |open: bool, vcx: &mut VisualTestContext| {
+            stores.sections.update(vcx, |s, cx| {
+                s.set_collapsed(Area::Channels.id(), !open, cx)
+            });
+            vcx.run_until_parked();
+            view.update(vcx, |s, cx| {
+                s.rebuild_if_needed(cx);
+                assert_eq!(
+                    s.rows.iter().any(|r| r.area_item().is_some_and(|i| i.area() == Area::Channels)),
+                    open
+                );
+                s.areas_shown
+            })
+        };
+        // The composed list starts with the Folders heading.
+        assert!(shown(false, vcx), "Channels closed");
+        assert!(shown(true, vcx), "Channels open");
+    }
+
     /// Find opened from a chat's name field: the name field goes (its name
     /// saved), so Esc in the empty search field gives the keyboard to the
     /// message field, not to the field that is gone.
