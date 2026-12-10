@@ -469,6 +469,34 @@ void main() {
     await service.release(<String>[kept.id]);
   });
 
+  test('an upload on its way to a chat that is deleted is refused, and '
+      'nothing is on disk', () async {
+    final chatId = await answeredChat('Start a chat to delete');
+    final chat = (await files.chatOf(chatId)).chat;
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    final service = serviceAt(
+      'deleted',
+      beforeOwned: () {
+        reached.complete();
+        return open.future;
+      },
+    );
+    final writing = service.hold(
+      name: 'heron-notes.txt',
+      bytes: bytes('Herons at dawn.'),
+      model: shown,
+      chatId: chatId,
+      chat: chat,
+    );
+    await reached.future;
+    // As deleting the chat does.
+    await service.releaseChat(chatId);
+    open.complete();
+    await refused(writing, ConduitErrorCodes.conflict, reason: 'chatDeleted');
+    check(onDisk(rootOf('deleted'))).isEmpty();
+  });
+
   test('a folder gone from under a daemon is made again, and what it held '
       'there is no longer held', () async {
     final service = serviceAt('vanished');

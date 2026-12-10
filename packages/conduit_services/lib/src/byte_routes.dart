@@ -364,7 +364,7 @@ final class ProtocolByteRoutes {
       return _problem(
         400,
         ConduitErrorCodes.invalidParams,
-        'a header is not percent-encoded',
+        'a header is malformed',
       );
     }
     if (name.trim().isEmpty || modelId.trim().isEmpty) {
@@ -464,9 +464,12 @@ final class ProtocolByteRoutes {
     final kindAt = entry.lastIndexOf(':');
     final sizeAt = entry.lastIndexOf(':', kindAt - 1);
     if (kindAt <= 0 || sizeAt <= 0) throw const FormatException('tray');
+    final bytes = int.parse(entry.substring(sizeAt + 1, kindAt));
+    // A size below nothing would leave more room than there is.
+    if (bytes < 0) throw const FormatException('tray');
     return DirectTrayFile(
       name: Uri.decodeComponent(entry.substring(0, sizeAt)),
-      bytes: int.parse(entry.substring(sizeAt + 1, kindAt)),
+      bytes: bytes,
       isImage: entry.substring(kindAt + 1) == 'image',
     );
   }

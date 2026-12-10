@@ -108,6 +108,11 @@ final class DirectFilesService {
   final Map<String, _Held> _held = <String, _Held>{};
   final Map<String, int> _fences = <String, int>{};
 
+  /// Chats deleted while this runs, newest last: a hold for one still on its
+  /// way when it went is refused. At most [_maxFences], the oldest forgotten
+  /// first; by then no upload begun before it is still being read.
+  final Set<String> _deletedChats = <String>{};
+
   /// Tries of each key still on their way: their key's fence is kept until
   /// they end, however many other keys come meanwhile.
   final Map<String, int> _tries = <String, int>{};
@@ -374,6 +379,13 @@ final class DirectFilesService {
       // for the account that sent it.
       if (superseded()) throw _newer;
       sameAccount();
+      if (chatId != null && _deletedChats.contains(chatId)) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          args: <String, String>{'reason': 'chatDeleted'},
+          debugMessage: 'the chat was deleted',
+        );
+      }
       final id = '$_prefix$stem';
       final older = [
         for (final entry in _held.entries)
@@ -676,11 +688,20 @@ final class DirectFilesService {
     for (final path in _undeleted.keys.toList()) _delete(File(path)),
   ]);
 
-  /// Lets go of every file held for [chatId]: the chat is gone.
-  Future<void> releaseChat(String chatId) => release([
-    for (final entry in _held.entries)
-      if (entry.value.chatId == chatId) entry.key,
-  ]);
+  /// Lets go of every file held for [chatId], and refuses any still on its
+  /// way to it: the chat is gone.
+  Future<void> releaseChat(String chatId) {
+    _deletedChats
+      ..remove(chatId)
+      ..add(chatId);
+    if (_deletedChats.length > _maxFences) {
+      _deletedChats.remove(_deletedChats.first);
+    }
+    return release([
+      for (final entry in _held.entries)
+        if (entry.value.chatId == chatId) entry.key,
+    ]);
+  }
 
   Future<void> _letGo(String id) async {
     final held = _held.remove(id);

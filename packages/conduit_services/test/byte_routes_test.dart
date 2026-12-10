@@ -252,6 +252,27 @@ void main() {
     return DirectModelId.encode(saved.connections.single.id, 'scripted-model');
   }
 
+  test('an upload to /direct-files naming a file below nothing in the tray '
+      'is refused, unread', () async {
+    build();
+    final model = await directModel();
+    final answer = await routes.handle(
+      ByteRequest(
+        method: 'POST',
+        url: Uri.parse(ConduitHttpRoutes.directFiles.substring(1)),
+        headers: <String, String>{
+          'x-conduit-filename': 'heron.png',
+          'x-conduit-model': model,
+          'content-type': 'image/png',
+          // A 19 MiB picture already attached, and one that takes it back.
+          'x-conduit-tray': 'big.png:19922944:image,neg.png:-19922944:image',
+        },
+        read: () => Stream<List<int>>.value(Uint8List(2 * 1024 * 1024)),
+      ),
+    )!;
+    expectProblem(answer, 400, ConduitErrorCodes.invalidParams);
+  });
+
   test('an upload to /direct-files is held for the account in charge as it '
       'arrived: one that changes before the body ends holds nothing', () async {
     build();
