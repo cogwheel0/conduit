@@ -1,5 +1,5 @@
 //! How the app reaches the daemon, ported from `subprotocol.dart`,
-//! `protocol_version.dart` and `ConduitHttpRoutes` in `methods.dart`.
+//! `protocol_version.dart` and `ConduitHttpRoutes` in `http_routes.dart`.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;

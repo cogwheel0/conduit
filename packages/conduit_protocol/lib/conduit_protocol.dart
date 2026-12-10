@@ -44,6 +44,7 @@ export 'src/mcp.dart';
 export 'src/mcp_apps.dart';
 export 'src/memories.dart';
 export 'src/messages.dart';
+export 'src/http_routes.dart';
 export 'src/methods.dart';
 export 'src/models.dart';
 export 'src/notes.dart';
