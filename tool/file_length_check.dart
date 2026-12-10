@@ -105,15 +105,20 @@ List<String> checkLengths(
 }
 
 /// Errors for entries [candidate] adds to, or raises above, [baseline].
+/// [lengthAtBase] gives a file's lines on the baseline: an entry may be as
+/// high as the file already was there, which is how the list catches up with
+/// a base branch that grew a file before the list reached it.
 List<String> checkAllowlistGrowth(
   Map<String, int> baseline,
-  Map<String, int> candidate,
-) => [
+  Map<String, int> candidate, {
+  int? Function(String path)? lengthAtBase,
+}) => [
   for (final MapEntry(key: path, value: ceiling) in candidate.entries)
-    if (baseline[path] == null)
-      '$path joined $allowlistPath; the list only shrinks'
-    else if (ceiling > baseline[path]!)
-      '$path: ceiling raised from ${baseline[path]} to $ceiling',
+    if (ceiling > (baseline[path] ?? maxLines) &&
+        ceiling > (lengthAtBase?.call(path) ?? 0))
+      baseline[path] == null
+          ? '$path joined $allowlistPath; the list only shrinks'
+          : '$path: ceiling raised from ${baseline[path]} to $ceiling',
 ];
 
 String formatAllowlist(Map<String, int> lengths) {
@@ -191,7 +196,16 @@ Future<void> main(List<String> args) async {
       '${baseRef ?? 'HEAD'}:$allowlistPath',
     ], root);
     if (previous != null) {
-      errors.addAll(checkAllowlistGrowth(readAllowlist(previous), allowlist));
+      errors.addAll(
+        checkAllowlistGrowth(
+          readAllowlist(previous),
+          allowlist,
+          lengthAtBase: (path) {
+            final text = _git(['show', '${baseRef ?? 'HEAD'}:$path'], root);
+            return text == null ? null : countLines(text);
+          },
+        ),
+      );
     } else if (_git(['rev-parse', '--verify', baseRef ?? 'HEAD'], root) ==
         null) {
       errors.add('Invalid baseline ref: $baseRef');
