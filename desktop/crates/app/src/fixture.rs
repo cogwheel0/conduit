@@ -144,6 +144,8 @@ struct CannedDaemon {
     worst: bool,
     /// `settings`: Advanced on, so every gated Settings page shows.
     advanced: bool,
+    /// `hermes`: (alone, a long connection name).
+    hermes: Option<(bool, bool)>,
 }
 
 /// Every area on, every workspace section managed: the perf pass's
@@ -275,6 +277,9 @@ impl Daemon for CannedDaemon {
             "composer.options" => Ok(
                 json!({"webSearch": true, "imageGeneration": false, "tools": [], "mcpTools": []}),
             ),
+            other if self.hermes.is_some() && hermes_answer(other, self.hermes).is_some() => {
+                Ok(hermes_answer(other, self.hermes).unwrap_or_default())
+            }
             "accounts.list" if self.worst => Ok(worst_accounts()),
             "settings.get" if self.advanced => Ok(json!({"advancedFeaturesEnabled": true})),
             "direct.reload" | "direct.list" if self.worst => Ok(worst_direct()),
@@ -298,6 +303,119 @@ impl Daemon for CannedDaemon {
         };
         Box::pin(async move { answer })
     }
+}
+
+/// The `hermes` fixture's gateway: one Desktop Gateway connection, its
+/// sessions (one pinned, four archived), three bots, two rooms, its
+/// catalog and four MCP servers. Synthetic throughout.
+#[cfg(test)]
+mod mode_tests {
+    use super::Mode;
+
+    /// A shots folder named like a modifier is a folder, not the modifier.
+    #[test]
+    fn modifiers_are_read_from_options_only() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            Mode::from_args(&args(&["app", "--fixture", "hermes", "--shots", "--alone"])),
+            Some(Mode::Hermes {
+                shots: "--alone".into(),
+                alone: false,
+                long: false
+            })
+        );
+        assert_eq!(
+            Mode::from_args(&args(&[
+                "app",
+                "--fixture",
+                "hermes",
+                "--alone",
+                "--long",
+                "--shots",
+                "out"
+            ])),
+            Some(Mode::Hermes {
+                shots: "out".into(),
+                alone: true,
+                long: true
+            })
+        );
+    }
+}
+
+fn hermes_answer(method: &str, setup: Option<(bool, bool)>) -> Option<Value> {
+    let (alone, long) = setup?;
+    let now = Local::now().timestamp_millis();
+    let hour = 3_600_000_i64;
+    let session = |id: &str, title: &str, ago: i64, pinned: bool| {
+        json!({"id": id, "chatId": format!("local:hermes_{id}"), "title": title,
+               "updatedAtMs": now - ago, "pinned": pinned})
+    };
+    Some(match method {
+        "accounts.list" if alone => {
+            json!({"accounts": [], "activeAccountId": null, "addingAccount": false})
+        }
+        "hermes.connections.list" => json!({
+            "enabled": true, "activeId": "h1", "connection": "f1x7:h1",
+            "connections": [{
+                "id": "h1",
+                "name": if long {
+                    "Harbour Hermes on the north pier gateway for the tide watch volunteers"
+                } else {
+                    "Harbour Hermes"
+                },
+                "baseUrl": "https://hermes.example.test", "mode": "desktop",
+                "desktopAuthKind": "sessionToken", "active": true,
+            }],
+        }),
+        "hermes.status" => json!({
+            "configured": true, "reachable": true, "connection": "f1x7:h1",
+            "capabilities": {"skills": true, "toolsets": true, "jobs": true, "sessions": true},
+        }),
+        "hermes.sessions" => json!({
+            "sessions": [
+                session("p1", "Harbour walk checklist", 40 * 24 * hour, true),
+                session("s1", "When is low tide?", hour / 6, false),
+                session("s2", "Tide report \u{b7} Dec 09 02:00", 2 * hour, false),
+                session("s3", "Name one harbour bird", 26 * hour, false),
+                session("s4", "Plan a short harbour walk", 4 * 24 * hour, false),
+            ],
+            "archived": (0..4).map(|i| json!({"id": format!("a{i}"), "chatId": format!("local:hermes_a{i}"),
+                "title": format!("Old tide note {i}"), "archived": true})).collect::<Vec<_>>(),
+        }),
+        "hermes.bots.list" => json!({"available": true, "connection": "f1x7:h1", "bots": [
+            {"name": "heron", "title": "Heron"},
+            {"name": "moss", "title": "Moss"},
+            {"name": "pip", "title": "Pip"},
+        ]}),
+        "hermes.rooms.list" => {
+            json!({"available": true, "canCreate": true, "connection": "f1x7:h1", "rooms": [
+                {"id": "r1", "name": "Harbour watch"},
+                {"id": "r2", "name": "Tide desk"},
+            ]})
+        }
+        "hermes.catalog" => json!({
+            "skills": [
+                {"name": "tide-tables", "description": "Reads the tide table for a harbour"},
+                {"name": "buoy-watch", "description": "Wave height from a buoy's public feed"},
+                {"name": "packing-list", "description": "A list for a walk, from the forecast"},
+            ],
+            "toolsets": [
+                {"name": "web", "label": "Web Search", "description": "Search and fetch pages", "enabled": true, "tools": ["search", "fetch"]},
+                {"name": "files", "label": "Files", "description": "Read and write files in the workspace", "enabled": false, "tools": ["read", "write", "list"]},
+            ],
+            "commands": [],
+        }),
+        "hermes.mcp.list" => json!({"available": true, "canSetApiKey": true, "servers": [
+            {"name": "harbour-notes", "description": "https://notes.example.test/mcp", "enabled": true, "auth": "bearer",
+             "tools": ["read_note", "search_notes", "append_note"]},
+            {"name": "tide-tables", "description": "https://tides.example.test/mcp", "enabled": true,
+             "tools": ["low_tide", "high_tide", "range", "station", "forecast", "units"]},
+            {"name": "buoy-feed", "description": "https://buoy.example.test/mcp", "enabled": true, "auth": "oauth"},
+            {"name": "weather-station", "description": "npx weather-station", "enabled": false},
+        ]}),
+        _ => return None,
+    })
 }
 
 /// Twenty synthetic accounts on twenty servers, with the longest names,
@@ -455,6 +573,15 @@ pub enum Mode {
         shots: PathBuf,
         worst: bool,
     },
+    /// The main window on Hermes's side (beside an account, or `--alone`),
+    /// its list full and the Capabilities page on its MCP servers, shot
+    /// light and dark, both densities; `--long` names the connection at
+    /// length.
+    Hermes {
+        shots: PathBuf,
+        alone: bool,
+        long: bool,
+    },
 }
 
 impl Mode {
@@ -468,6 +595,11 @@ impl Mode {
             }),
             Some("shell") => Some(Self::Shell {
                 shots: crate::scripted::value(args, "--shots").map(PathBuf::from),
+            }),
+            Some("hermes") => Some(Self::Hermes {
+                shots: PathBuf::from(crate::scripted::value(args, "--shots")?),
+                alone: crate::scripted::has(args, "--alone"),
+                long: crate::scripted::has(args, "--long"),
             }),
             Some("settings") => Some(Self::Settings {
                 shots: PathBuf::from(crate::scripted::value(args, "--shots")?),
@@ -616,6 +748,10 @@ pub fn run(mode: Mode) {
             areas,
             worst: matches!(mode, Mode::Settings { worst: true, .. }),
             advanced: matches!(mode, Mode::Settings { .. }),
+            hermes: match mode {
+                Mode::Hermes { alone, long, .. } => Some((alone, long)),
+                _ => None,
+            },
         });
         let stores = stores(rpc, &scratch, cx);
         if areas > 0 {
@@ -637,6 +773,10 @@ pub fn run(mode: Mode) {
         }
         if let Mode::Shell { shots } = mode.clone() {
             shell(stores, settings, scratch.clone(), shots, cx);
+            return;
+        }
+        if let Mode::Hermes { shots, alone, long } = mode.clone() {
+            hermes_pages(stores, settings, scratch.clone(), shots, alone, long, cx);
             return;
         }
         if let Mode::Settings { shots, worst } = mode.clone() {
@@ -685,7 +825,7 @@ pub fn run(mode: Mode) {
                         && crate::e2e::unlabelled_seen() == 0
                 }
                 Mode::Perf { .. } | Mode::NotesPerf => perf(&view, cx).await,
-                Mode::Shell { .. } | Mode::Settings { .. } => false,
+                Mode::Shell { .. } | Mode::Settings { .. } | Mode::Hermes { .. } => false,
             };
             println!("FIXTURE {}", if passed { "passed" } else { "FAILED" });
             cx.update(|cx| cx.quit());
@@ -933,6 +1073,193 @@ fn shell(
 /// `--fixture settings`: the Settings window's pages, shot one after the
 /// other as `settings-<page>-<light|dark>[-comfortable].png` (the worst
 /// case as `settings-worst-<page>-light.png`, at the narrowest window).
+/// The `hermes` fixture's session and lists: set once the account list
+/// is in (the session drops what it was told for an account not known
+/// yet), then read from the canned gateway.
+fn hermes_setup(stores: &Stores, capabilities: &Capabilities, cx: &mut App) {
+    stores.session.update(cx, |s, cx| {
+        s.hermes = serde_json::from_value(
+            json!({"enabled": true, "baseUrl": "https://hermes.example.test", "usable": true}),
+        )
+        .ok();
+        s.system_capabilities = Some(capabilities.clone());
+        s.preview_route(Some(crate::stores::session::Route::Main), cx);
+    });
+    let shown = crate::stores::areas::visible_areas(capabilities);
+    stores.areas.update(cx, |a, cx| {
+        a.set_wanted(&shown, cx);
+        a.refresh(Area::Hermes, cx);
+    });
+    stores.hermes_admin.update(cx, |a, cx| {
+        a.refresh_connections(cx);
+        a.refresh_status(cx);
+    });
+    stores.hermes_rooms.update(cx, |r, cx| {
+        r.set_wanted(true, cx);
+        r.refresh(cx);
+    });
+}
+
+fn hermes_pages(
+    stores: Stores,
+    settings: Entity<SettingsStore>,
+    scratch: PathBuf,
+    shots: PathBuf,
+    alone: bool,
+    long: bool,
+    cx: &mut App,
+) {
+    use crate::stores::navigation::AreaItem;
+    use crate::views::main_window::MainWindow;
+    use crate::views::panes::capabilities::CapTab;
+    crate::desktop::install_without_services(cx);
+    let capabilities = if alone {
+        Capabilities {
+            hermes: true,
+            hermes_only: true,
+            ..Default::default()
+        }
+    } else {
+        all_areas()
+    };
+    stores.accounts.update(cx, |a, cx| a.refresh(cx));
+    let layout =
+        cx.new(|_| crate::stores::layout::LayoutStore::load(scratch.join("window-state.json")));
+    let bounds = Bounds::centered(
+        None,
+        size(px(cw::MAIN_WINDOW_SIZE.0), px(cw::MAIN_WINDOW_SIZE.1)),
+        cx,
+    );
+    let options = cw::window_options("Conduit", bounds, true, true);
+    let opened = {
+        let (stores, settings) = (stores.clone(), settings.clone());
+        cw::open_window_clear_root(options, cx, |window, cx| {
+            cx.new(|cx| MainWindow::new(stores, settings, layout, window, cx))
+        })
+    };
+    let Ok((handle, view)) = opened else {
+        println!("FIXTURE FAILED no main window");
+        cx.quit();
+        return;
+    };
+    cx.activate(true);
+    if let Err(e) = std::fs::create_dir_all(&shots) {
+        println!("FIXTURE FAILED shots folder {}: {e}", shots.display());
+        cx.quit();
+        return;
+    }
+    let side = match (alone, long) {
+        (true, true) => "alone-long",
+        (true, false) => "alone",
+        (false, _) => "beside",
+    };
+    // No daemon runs: the window reads the connection as starting, not
+    // failed, so it shows its main frame.
+    stores
+        .connection
+        .update(cx, |c, _| c.set_starting_for_test());
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let mut passed = true;
+        let set = |dark: bool, comfortable: bool, cx: &mut AsyncApp| {
+            settings.update(cx, |s, cx| {
+                s.set_appearance(
+                    |a| {
+                        a.mode = if dark {
+                            crate::prefs::ThemeMode::Dark
+                        } else {
+                            crate::prefs::ThemeMode::Light
+                        };
+                        a.density = if comfortable {
+                            DensityChoice::Comfortable
+                        } else {
+                            DensityChoice::Standard
+                        };
+                    },
+                    cx,
+                );
+                s.apply(cx);
+            })
+        };
+        settle(cx, 300).await;
+        stores.connection.update(cx, |c, cx| {
+            c.set_starting_for_test();
+            cx.notify();
+        });
+        cx.update(|cx| {
+            hermes_setup(&stores, &capabilities, cx);
+            stores.chat_list.update(cx, |c, cx| c.refresh(cx));
+        });
+        settle(cx, 1500).await;
+        if !alone {
+            view.update(cx, |mw, cx| {
+                mw.sidebar.update(cx, |s, cx| {
+                    s.show_history(crate::views::sidebar_model::History::Hermes, cx)
+                })
+            });
+        }
+        let looks = [(false, false), (true, false), (false, true), (true, true)];
+        let name = |page: &str, dark: bool, comfortable: bool| {
+            shots.join(format!(
+                "fixture-hermes-{side}-{page}-{}-{}.png",
+                if dark { "dark" } else { "light" },
+                if comfortable {
+                    "comfortable"
+                } else {
+                    "standard"
+                }
+            ))
+        };
+        for (dark, comfortable) in looks {
+            set(dark, comfortable, cx);
+            settle(cx, 700).await;
+            passed &= crate::smoke::shoot(handle, name("sidebar", dark, comfortable), cx).await;
+        }
+        stores
+            .navigation
+            .update(cx, |n, cx| n.open_item(AreaItem::HermesCapabilities, cx));
+        settle(cx, 800).await;
+        view.update(cx, |mw, cx| {
+            if let Some(page) = mw.area_pane.read(cx).capabilities.clone() {
+                page.update(cx, |p, cx| p.show_tab(CapTab::Mcp, cx));
+            }
+        });
+        for (dark, comfortable) in looks {
+            set(dark, comfortable, cx);
+            settle(cx, 700).await;
+            passed &=
+                crate::smoke::shoot(handle, name("capabilities", dark, comfortable), cx).await;
+        }
+        // The narrowest window: one column, then a server's detail pushed.
+        let _ = handle.update(cx, |_, window, _| {
+            window.resize(size(px(cw::MAIN_WINDOW_MIN.0), px(cw::MAIN_WINDOW_MIN.1)))
+        });
+        let page = view.update(cx, |mw, cx| mw.area_pane.read(cx).capabilities.clone());
+        for pushed in [false, true] {
+            if let Some(page) = &page {
+                page.update(cx, |p, cx| {
+                    p.show_tab(CapTab::Mcp, cx);
+                    if pushed {
+                        p.choose("harbour-notes".into(), cx);
+                    }
+                });
+            }
+            let page_name = if pushed {
+                "narrow-detail"
+            } else {
+                "narrow-list"
+            };
+            for (dark, comfortable) in looks {
+                set(dark, comfortable, cx);
+                settle(cx, 700).await;
+                passed &= crate::smoke::shoot(handle, name(page_name, dark, comfortable), cx).await;
+            }
+        }
+        println!("FIXTURE {}", if passed { "passed" } else { "FAILED" });
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
+}
+
 fn settings_pages(
     stores: Stores,
     settings: Entity<SettingsStore>,

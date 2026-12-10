@@ -327,7 +327,7 @@ final class ProtocolByteRoutes {
 
   /// `POST /direct-files` -- a file for a message to a Direct (or Apple)
   /// model, held on this computer until the message goes
-  /// ([DirectFilesService]); it never reaches a server before the model's own
+  /// ([DirectFilesService]); no server sees it before the model's own
   /// request carries it. The headers read are those
   /// `ConduitHttpRoutes.directFiles` names.
   Future<ByteResponse> _directFile(ByteRequest request) async {
@@ -364,7 +364,7 @@ final class ProtocolByteRoutes {
       return _problem(
         400,
         ConduitErrorCodes.invalidParams,
-        'a header is not percent-encoded',
+        'a header is malformed',
       );
     }
     if (name.trim().isEmpty || modelId.trim().isEmpty) {
@@ -400,6 +400,9 @@ final class ProtocolByteRoutes {
         args: const <String, String>{'reason': 'tooManyHeld'},
       );
     }
+    // Counted from before its chat is read, through the body's read: a
+    // chat deleted meanwhile keeps the mark that refuses this upload.
+    store.uploadStarted(chatId);
     try {
       // Judged as the request arrived: the account, the model and the chat.
       final account = store.accountNow();
@@ -445,6 +448,7 @@ final class ProtocolByteRoutes {
       );
     } finally {
       store.endRead(reading);
+      store.uploadEnded(chatId);
     }
   }
 
@@ -464,9 +468,12 @@ final class ProtocolByteRoutes {
     final kindAt = entry.lastIndexOf(':');
     final sizeAt = entry.lastIndexOf(':', kindAt - 1);
     if (kindAt <= 0 || sizeAt <= 0) throw const FormatException('tray');
+    final bytes = int.parse(entry.substring(sizeAt + 1, kindAt));
+    // A size below nothing would leave more room than there is.
+    if (bytes < 0) throw const FormatException('tray');
     return DirectTrayFile(
       name: Uri.decodeComponent(entry.substring(0, sizeAt)),
-      bytes: int.parse(entry.substring(sizeAt + 1, kindAt)),
+      bytes: bytes,
       isImage: entry.substring(kindAt + 1) == 'image',
     );
   }

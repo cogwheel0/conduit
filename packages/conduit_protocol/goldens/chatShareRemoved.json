@@ -1,3 +1,6 @@
 {
-  "chatId": "chat-7c1f0b2a"
+  "chatId": "chat-7c1f0b2a",
+  "confirmed": false,
+  "canPublish": false,
+  "audienceOffered": false
 }

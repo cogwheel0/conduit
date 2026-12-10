@@ -7534,12 +7534,18 @@ const Map<String, String> protocolGoldens = <String, String>{
   'chatShare': r'''
 {
   "chatId": "chat-7c1f0b2a",
-  "shareId": "3f0b2a7c-1d4e-4a9c-8b7e-2d3f4a5b6c7d"
+  "shareId": "3f0b2a7c-1d4e-4a9c-8b7e-2d3f4a5b6c7d",
+  "confirmed": false,
+  "canPublish": false,
+  "audienceOffered": false
 }''',
 
   'chatShareRemoved': r'''
 {
-  "chatId": "chat-7c1f0b2a"
+  "chatId": "chat-7c1f0b2a",
+  "confirmed": false,
+  "canPublish": false,
+  "audienceOffered": false
 }''',
 
   'sharedChatDto': r'''
@@ -10107,7 +10113,26 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-9a2e4d1b",
   "shareId": "b5c6d7e8-1f2a-4b3c-9d0e-6a7b8c9d0e1f",
   "url": "http://127.0.0.1:19060/s/b5c6d7e8-1f2a-4b3c-9d0e-6a7b8c9d0e1f",
-  "audience": "public"
+  "audience": "public",
+  "confirmed": true,
+  "canPublish": true,
+  "audienceOffered": true
+}''',
+
+  'shareChatUnconfirmed': r'''
+{
+  "id": "chat-9a2e4d1b",
+  "publish": true,
+  "unconfirmedShareId": "b5c6d7e8-1f2a-4b3c-9d0e-6a7b8c9d0e1f"
+}''',
+
+  'chatShareUnavailable': r'''
+{
+  "chatId": "direct-local:chat-4e5f6a7b",
+  "unavailable": "onDevice",
+  "confirmed": false,
+  "canPublish": false,
+  "audienceOffered": false
 }''',
 
   'forkChat': r'''

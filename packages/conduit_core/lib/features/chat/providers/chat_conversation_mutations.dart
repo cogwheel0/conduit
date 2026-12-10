@@ -377,18 +377,23 @@ typedef ChatShareLink = ({String shareId, String url});
 /// Open WebUI chats share at `/s/{id}` on their server; LibreChat chats at
 /// `/share/{id}` under the base their web app is served from.
 ///
-/// [unconfirmedShareId] is, for an Open WebUI chat whose link the caller
-/// could not confirm with its server, the share id the caller showed (empty
-/// for none). The server is asked first, and a link other than that one is
-/// handed out as it is: Open WebUI snapshots any link the chat has again,
-/// which would show its recipients newer messages unasked.
+/// [unconfirmedShareId] is, for a chat whose link the caller could not
+/// confirm with its server, the share id the caller showed (empty for
+/// none). The server is asked first, and a link other than that one is
+/// handed out as it is: snapshotting it again would show its recipients
+/// newer messages unasked. For a LibreChat chat it stands in for the link
+/// the chat's row holds, which another reader may have recorded since.
 Future<ChatShareLink> shareConversationLink(
   dynamic ref,
   String conversationId, {
   String? unconfirmedShareId,
 }) async {
   if (_libreChatSelection(ref, conversationId)) {
-    return _shareLibreChatConversation(ref, conversationId);
+    return _shareLibreChatConversation(
+      ref,
+      conversationId,
+      unconfirmedShareId: unconfirmedShareId,
+    );
   }
   final api = _readProvider(ref, apiServiceProvider);
   if (api == null) throw StateError('API service not available');
@@ -416,8 +421,9 @@ Future<ChatShareLink> shareConversationLink(
 
 Future<ChatShareLink> _shareLibreChatConversation(
   dynamic ref,
-  String conversationId,
-) async {
+  String conversationId, {
+  String? unconfirmedShareId,
+}) async {
   final api =
       _readProvider(ref, libreChatApiServiceProvider) ??
       (throw StateError('The LibreChat account is not signed in.'));
@@ -433,10 +439,12 @@ Future<ChatShareLink> _shareLibreChatConversation(
     // elsewhere (LibreChat's web app, another device) is handed out as it
     // is, since updating it would show its recipients newer messages
     // unasked. Updated, it keeps sharing the chat's files or not, as it was
-    // made.
+    // made. What the chat shows is what the caller says it showed, where
+    // it says; the row's link otherwise.
+    final shown = unconfirmedShareId ?? stored?.shareId;
     final shareId = existing == null
         ? await api.createSharedLink(rawId)
-        : existing.shareId == stored?.shareId
+        : existing.shareId == shown
         ? await api.refreshSharedLink(
             existing.shareId,
             snapshotFiles: existing.snapshotFiles,
@@ -554,6 +562,172 @@ Future<OpenWebUiShareLinkLookup> lookUpOpenWebUiShareLink(
     );
   }
   return (shareId: shareId ?? '', confirmed: confirmed);
+}
+
+/// How long a share sheet waits to learn whether a chat has a link before
+/// it shows what the chat itself knows.
+const Duration kChatShareLinkLookupTimeout = Duration(seconds: 5);
+
+/// Why a chat has no link to share here.
+enum ShareLinkUnavailable {
+  /// A Direct or Apple chat kept on this device: no server holds it.
+  onDevice,
+
+  /// A temporary chat: never stored, so no server holds it either.
+  temporary,
+
+  /// A Hermes session's chat: Hermes makes no links.
+  hermes,
+
+  /// Another user's chat, reached through a shared folder: its server
+  /// refuses every change to it.
+  readOnly,
+}
+
+/// What a share sheet knows of a chat's link before it offers anything.
+///
+/// [unavailable] says why the chat cannot be shared here; the rest is then
+/// empty. Otherwise [shareId] is the link's (empty for none), [confirmed]
+/// whether the chat's server said so just now (false: it could not answer
+/// in time, and [shareId] is what this device holds), [canPublish] whether
+/// this account may make or update a link (Open WebUI's `chat.share`, a
+/// LibreChat role's shared-link permission; a link there is can still be
+/// copied as it is and deleted), and [audienceOffered] whether who may open the link
+/// can be chosen (an Open WebUI link; a LibreChat link opens for whoever
+/// has it).
+typedef ChatShareLinkState = ({
+  ShareLinkUnavailable? unavailable,
+  String shareId,
+  bool confirmed,
+  bool canPublish,
+  bool audienceOffered,
+});
+
+/// [ChatShareLinkState] for [conversation], as a share sheet learns it
+/// before it shows: whether the chat can have a link here at all, the link
+/// its server holds now ([askServer]; otherwise what this device holds,
+/// unconfirmed), and whether this account may make one. [temporary] marks a
+/// chat the server never stores (besides a `local:` id).
+///
+/// Throws [OpenWebUiConversationOwnershipException] when another Open WebUI
+/// account is in use by the time the server answers.
+Future<ChatShareLinkState> lookUpChatShareLink(
+  dynamic ref,
+  Conversation conversation, {
+  bool temporary = false,
+  bool askServer = true,
+  Duration timeout = kChatShareLinkLookupTimeout,
+}) async {
+  ChatShareLinkState none(ShareLinkUnavailable why) => (
+    unavailable: why,
+    shareId: '',
+    confirmed: false,
+    canPublish: false,
+    audienceOffered: false,
+  );
+  // The menus' rule for who may share (`chatMenuAvailability`), with the
+  // reason kept.
+  if (isHermesSessionConversation(conversation)) {
+    return none(ShareLinkUnavailable.hermes);
+  }
+  if (isDirectLocalConversation(conversation)) {
+    return none(ShareLinkUnavailable.onDevice);
+  }
+  if (temporary || isTemporaryChat(conversation.id)) {
+    return none(ShareLinkUnavailable.temporary);
+  }
+  final userId = _readProvider(ref, currentUserProvider2)?.id;
+  if (isReadOnlySharedConversation(conversation, userId)) {
+    return none(ShareLinkUnavailable.readOnly);
+  }
+  final conversationId = conversationScopedId(conversation);
+  final stored = conversation.shareId ?? '';
+  if (isLibreChatConversation(conversation)) {
+    // LibreChat asks its role's permission to make or update a link, not to
+    // delete one. Asked beside the link, so both are given the one wait; it
+    // never throws.
+    final mayPublish = () async {
+      try {
+        final capabilities = await _readProvider(
+          ref,
+          libreChatCapabilitiesProvider.future,
+        ).timeout(timeout);
+        return capabilities.sharedLinks;
+      } catch (_) {
+        return false;
+      }
+    }();
+    var shareId = stored;
+    var confirmed = false;
+    if (askServer) {
+      try {
+        shareId =
+            await lookUpLibreChatShareLink(
+              ref,
+              conversationId,
+              timeout: timeout,
+            ) ??
+            '';
+        confirmed = true;
+      } catch (error) {
+        DebugLogger.log(
+          'share-lookup-unanswered',
+          scope: 'chat/share',
+          data: {'error': error.runtimeType.toString()},
+        );
+      }
+    }
+    return (
+      unavailable: null,
+      shareId: shareId,
+      confirmed: confirmed,
+      canPublish: await mayPublish,
+      // A LibreChat link opens for whoever has it.
+      audienceOffered: false,
+    );
+  }
+  // Open WebUI makes or updates a link only for an admin or an account with
+  // `chat.share`, as for its other chat actions: one that cannot be read in
+  // time, or at all, reads as not allowed. A link there is still shows.
+  Future<bool> mayShare() async {
+    try {
+      return await _readProvider(
+        ref,
+        openWebUiChatActionAllowedProvider('share').future,
+      ).timeout(timeout);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  if (!askServer) {
+    return (
+      unavailable: null,
+      shareId: stored,
+      confirmed: false,
+      canPublish: await mayShare(),
+      audienceOffered: true,
+    );
+  }
+  // Asked beside the link; it never throws, so the link's own failure (an
+  // account change) is the one that comes out.
+  final allowed = mayShare();
+  final found = await lookUpOpenWebUiShareLink(
+    ref,
+    conversationId,
+    timeout: timeout,
+  );
+  final canPublish = await allowed;
+  return (
+    unavailable: null,
+    // Unanswered, and nothing stored for the account: what the chat holds.
+    shareId: found.confirmed || found.shareId.isNotEmpty
+        ? found.shareId
+        : stored,
+    confirmed: found.confirmed,
+    canPublish: canPublish,
+    audienceOffered: true,
+  );
 }
 
 /// Deletes [conversationId]'s share link, from Open WebUI or LibreChat.
