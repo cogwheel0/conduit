@@ -80,7 +80,9 @@ pub fn chord_caps(keys: &str) -> Vec<String> {
     if keys.is_empty() {
         return vec![];
     }
-    if let Some((from, to)) = keys.split_once('\u{2013}') {
+    // A range only between two whole chords (`⌘1–⌘8`): a saved `⌘–` is
+    // the en-dash key itself.
+    if let Some((from, to)) = range(keys) {
         let mut out = chord_caps(from);
         out.push("\u{2013}".into());
         out.extend(chord_caps(to));
@@ -120,6 +122,34 @@ pub fn chord_caps(keys: &str) -> Vec<String> {
     vec![keys.to_string()]
 }
 
+/// One piece of a drawn chord: a key-cap, or the dash of a range between
+/// two chords (`⌘1–⌘8`), which is not a key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChordToken {
+    Cap(String),
+    Through,
+}
+
+/// `keys` as what draws it: key-caps, and a range's dash.
+pub fn chord_tokens(keys: &str) -> Vec<ChordToken> {
+    let caps = |k: &str| chord_caps(k).into_iter().map(ChordToken::Cap);
+    match range(keys.trim()) {
+        Some((from, to)) => caps(from)
+            .chain([ChordToken::Through])
+            .chain(caps(to))
+            .collect(),
+        None => caps(keys).collect(),
+    }
+}
+
+/// The two chords of a range (`⌘1–⌘8`): an en dash with a whole chord on
+/// either side; `None` for one chord (a lone `–` is a key).
+fn range(keys: &str) -> Option<(&str, &str)> {
+    let (from, to) = keys.split_once('\u{2013}')?;
+    let whole = |c: &str| !c.trim().is_empty() && c.trim() != "\u{2013}";
+    (whole(from) && whole(to) && !to.starts_with('\u{2013}')).then_some((from, to))
+}
+
 /// `keys` drawn as key-caps (SPEC "Keycap", 3 apart), a range's dash
 /// between its two chords.
 fn caps(keys: &str, t: &crate::ConduitTheme) -> gpui_kit::Div {
@@ -128,15 +158,14 @@ fn caps(keys: &str, t: &crate::ConduitTheme) -> gpui_kit::Div {
         .flex_none()
         .items_center()
         .gap(px(3.))
-        .children(chord_caps(keys).into_iter().map(|cap| {
-            if cap == "\u{2013}" {
-                div()
+        .children(chord_tokens(keys).into_iter().map(|token| {
+            match token {
+                ChordToken::Through => div()
                     .px(px(2.))
                     .text_size(px(11.))
                     .text_color(t.roles.text_subtle)
-                    .child(cap)
-            } else {
-                crate::views::primitives::key_cap(cap, t)
+                    .child("\u{2013}"),
+                ChordToken::Cap(cap) => crate::views::primitives::key_cap(cap, t),
             }
         }))
 }
@@ -231,7 +260,28 @@ impl RenderOnce for ShortcutField {
 
 #[cfg(test)]
 mod tests {
-    use super::chord_caps;
+    use super::{ChordToken, chord_caps, chord_tokens};
+
+    /// A literal en-dash key (a saved `⌘–`) is a key-cap; only a dash
+    /// between two whole chords is a range's.
+    #[test]
+    fn an_en_dash_key_is_a_cap_and_a_range_is_not() {
+        let cap = |s: &str| ChordToken::Cap(s.into());
+        assert_eq!(
+            chord_tokens("\u{2318}\u{2013}"),
+            [cap("\u{2318}"), cap("\u{2013}")]
+        );
+        assert_eq!(
+            chord_tokens("\u{2318}1\u{2013}\u{2318}8"),
+            [
+                cap("\u{2318}"),
+                cap("1"),
+                ChordToken::Through,
+                cap("\u{2318}"),
+                cap("8")
+            ]
+        );
+    }
 
     #[test]
     fn a_chord_is_one_cap_per_key() {
