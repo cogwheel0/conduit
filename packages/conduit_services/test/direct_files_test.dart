@@ -191,13 +191,20 @@ void main() {
       );
 
   /// Refused with [code], and [reason] when given.
-  Future<void> refused(Future<Object?> call, String code, {String? reason}) =>
-      check(call).throws<RpcError>((error) {
-        error.has((e) => e.code, 'code').equals(code);
-        if (reason != null) {
-          error.has((e) => e.args['reason'], 'reason').equals(reason);
-        }
-      });
+  Future<void> refused(
+    Future<Object?> call,
+    String code, {
+    String? reason,
+    String? fileId,
+  }) => check(call).throws<RpcError>((error) {
+    error.has((e) => e.code, 'code').equals(code);
+    if (reason != null) {
+      error.has((e) => e.args['reason'], 'reason').equals(reason);
+    }
+    if (fileId != null) {
+      error.has((e) => e.args['fileId'], 'fileId').equals(fileId);
+    }
+  });
 
   test('a document held here goes with the model\'s own request and is let go '
       'once sent', () async {
@@ -816,7 +823,8 @@ void main() {
   });
 
   test('a turn\'s held files are judged against the model\'s limits, each '
-      'counted once, before any is read', () async {
+      'counted once, before any is read, and a refusal names the file over '
+      'them', () async {
     final notes = <UploadedFile>[
       for (final name in ['a.txt', 'b.txt', 'c.txt', 'd.txt', 'e.txt'])
         await hold(name, 'Notes in $name'),
@@ -836,6 +844,7 @@ void main() {
       ),
       ConduitErrorCodes.invalidParams,
       reason: 'tooManyDocuments',
+      fileId: notes[4].id,
     );
     await files.release(<String>[for (final note in notes) note.id]);
   });
@@ -882,6 +891,7 @@ void main() {
         files.forTurn(<String>[inline, over.id], model: shown, chatId: null),
         ConduitErrorCodes.invalidParams,
         reason: 'imagesTooLarge',
+        fileId: over.id,
       );
       await files.release(<String>[over.id]);
     },

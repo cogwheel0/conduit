@@ -1836,9 +1836,10 @@ impl ChatPane {
             let composer = self.composer.downgrade();
             let models = self.composer_store.downgrade();
             cx.spawn_in(window, async move |_, cx| {
-                if task.await.is_err() {
+                if let Err(e) = task.await {
                     let _ = composer
                         .update_in(cx, |c, window, cx| c.give_back(&text, used, window, cx));
+                    let _ = models.update(cx, |m, cx| m.refused_at_send(&e, cx));
                 } else {
                     let _ = composer.update(cx, |c, cx| c.recordings_taken(held, cx));
                 }
@@ -1944,8 +1945,14 @@ impl ChatPane {
                         log::warn!("turns.send (new chat): {e}");
                         this.composer
                             .update(cx, |c, cx| c.give_back(&text, used, window, cx));
-                        let msg = cx.l10n().desktop_action_failed();
-                        this.toast(NoticeLevel::Warning, msg, cx);
+                        // A file the daemon refused says so on its own chip.
+                        if !this
+                            .composer_store
+                            .update(cx, |m, cx| m.refused_at_send(&e, cx))
+                        {
+                            let msg = cx.l10n().desktop_action_failed();
+                            this.toast(NoticeLevel::Warning, msg, cx);
+                        }
                     }
                 }
                 this.composer_store.update(cx, |m, cx| m.refresh_models(cx));

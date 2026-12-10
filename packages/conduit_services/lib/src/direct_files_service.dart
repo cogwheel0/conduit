@@ -488,15 +488,19 @@ final class DirectFilesService {
 
   static const String _inlineTooLarge = 'inline image too large';
 
-  static RpcError _refused(DirectAttachmentRefusal refusal, int? limit) =>
-      RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        args: <String, String>{
-          'reason': refusal.name,
-          if (limit != null) 'limit': '$limit',
-        },
-        debugMessage: refusal.message(limit: limit),
-      );
+  static RpcError _refused(
+    DirectAttachmentRefusal refusal,
+    int? limit, {
+    String? fileId,
+  }) => RpcError(
+    code: ConduitErrorCodes.invalidParams,
+    args: <String, String>{
+      'reason': refusal.name,
+      if (limit != null) 'limit': '$limit',
+      'fileId': ?fileId,
+    },
+    debugMessage: refusal.message(limit: limit),
+  );
 
   /// Forgets [folder], gone from under this service (a cleaner, or a sweep
   /// that took it for a dead run's): the files held in it went with it, and
@@ -658,7 +662,10 @@ final class DirectFilesService {
         }
         tray.add(DirectTrayFile(name: 'image', isImage: true, bytes: bytes));
       }
-      for (final held in taken.values) {
+      // A refusal names the held file it refused, the first over the
+      // limits in the order the message lists them, for the composer to
+      // mark.
+      for (final MapEntry(key: id, value: held) in taken.entries) {
         final isImage = held.imageType != null;
         final verdict = directFileVerdict(
           name: held.name,
@@ -668,12 +675,15 @@ final class DirectFilesService {
           others: tray,
         );
         final refusal = verdict.refusal;
-        if (refusal != null) throw _refused(refusal, verdict.limit);
+        if (refusal != null) {
+          throw _refused(refusal, verdict.limit, fileId: id);
+        }
         final budget = verdict.imageBudgetBytes;
         if (budget != null && held.size > budget) {
           throw _refused(
             DirectAttachmentRefusal.imagesTooLarge,
             limits.maxImageBytesTotal,
+            fileId: id,
           );
         }
         tray.add(

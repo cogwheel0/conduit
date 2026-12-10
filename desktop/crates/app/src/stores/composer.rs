@@ -2241,9 +2241,12 @@ impl ComposerStore {
             .attachments
             .iter()
             // Every file added before this one and not refused, held or still
-            // on its way: files added together are counted in order, and the
-            // last over the limits is the one refused.
-            .filter(|a| a.local_id < id && a.to == Some(UploadTo::Device) && !a.failed())
+            // on its way (read or converted, not placed yet, included):
+            // files added together are counted in order, whichever is read
+            // first, and the last over the limits is the one refused.
+            .filter(|a| {
+                a.local_id < id && matches!(a.to, None | Some(UploadTo::Device)) && !a.failed()
+            })
             .map(|a| {
                 let image = a
                     .content_type
@@ -4378,6 +4381,33 @@ impl ComposerStore {
         }
         self.release_held(cx);
         cx.notify();
+        true
+    }
+
+    /// A send given back because the daemon's count, at send, refused the
+    /// file it names (`args.fileId`): that file is marked as an upload the
+    /// limits refused, with its sentence, so the next Send carries the
+    /// others. False when no file here is that one.
+    pub fn refused_at_send(&mut self, e: &RpcError, cx: &mut Context<Self>) -> bool {
+        let Some(held) = e.args.get("fileId") else {
+            return false;
+        };
+        let Some(id) = self
+            .attachments
+            .iter()
+            .find(|a| a.held_id().as_ref() == Some(held))
+            .map(|a| a.local_id)
+        else {
+            return false;
+        };
+        let mut refusal = UploadError::from_rpc(e);
+        if refusal.reason.is_none() {
+            return false;
+        }
+        // Its Try Again holds it anew.
+        self.release_held_ids(vec![held.clone()], cx);
+        refusal.retry = Retry::Manual;
+        self.upload_failed(id, refusal, cx);
         true
     }
 
@@ -10213,6 +10243,206 @@ mod tests {
             trays,
             [(0, vec![]), (1, vec!["Tide table.txt".to_string()])]
         );
+    }
+
+    /// What a message's pictures may weigh together for the test's Direct
+    /// model, as the core's limits say.
+    const PICTURES_BUDGET: u64 = 20 * 1024 * 1024;
+
+    /// A picture file of `size` bytes in the test's own folder.
+    fn a_picture(name: &str, size: usize) -> PathBuf {
+        let path = crate::temp_dir_kept_for_test().join(name);
+        std::fs::write(&path, vec![0u8; size]).unwrap();
+        path
+    }
+
+    type NamedGates = Arc<Mutex<Vec<(String, futures::channel::oneshot::Sender<()>)>>>;
+
+    /// Holds each file as the daemon does: a picture is counted beside the
+    /// pictures of the tray it comes with, against [`PICTURES_BUDGET`], and
+    /// refused over it. Each answers once the test opens its gate.
+    fn budget_uploader(gates: NamedGates) -> Uploader {
+        Arc::new(move |req: UploadRequest| {
+            let others: u64 = req
+                .direct
+                .as_ref()
+                .map_or(0, |t| t.tray.iter().filter(|f| f.2).map(|f| f.1).sum());
+            let over = others + req.bytes.len() as u64 > PICTURES_BUDGET;
+            let id = format!("direct-local:held-{}", req.name);
+            let (tx, rx) = futures::channel::oneshot::channel();
+            gates.lock().unwrap().push((req.name.clone(), tx));
+            Box::pin(async move {
+                let _ = rx.await;
+                if over {
+                    Err(UploadError {
+                        message: "pictures too large together".into(),
+                        retry: Retry::Manual,
+                        wait: Duration::ZERO,
+                        reason: Some("imagesTooLarge".into()),
+                        limit: Some(PICTURES_BUDGET),
+                    })
+                } else {
+                    uploaded(&id)
+                }
+            })
+        })
+    }
+
+    /// Review (4875467567), Greptile's case: two pictures for a Direct
+    /// model, each under the 20 MB a message's pictures may weigh, over it
+    /// together, added together. Whichever upload answers first, the second
+    /// is refused with its sentence and never shown ready; with its chip
+    /// removed, Send carries the first.
+    #[gpui_kit::test]
+    fn two_pictures_over_the_budget_together_refuse_the_second_whichever_answers_first(
+        cx: &mut TestAppContext,
+    ) {
+        const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
+        for answers_first in ["Heron.png", "Egret.png"] {
+            let daemon = FakeDaemon::new();
+            core_verdicts(&daemon, true);
+            daemon.returns::<methods::DraftsGet>(Draft::default());
+            models_by_chat(&daemon, LISTS);
+            let gates: NamedGates = Arc::default();
+            let rpc = daemon.rpc();
+            let uploader = budget_uploader(gates.clone());
+            let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)).with_converter(None));
+            let seen = events(&store, cx);
+            open_chat(&store, "c-direct", cx);
+            let heron = a_picture("Heron.png", 12 * 1024 * 1024);
+            let egret = a_picture("Egret.png", 12 * 1024 * 1024);
+            store.update(cx, |s, cx| s.add_paths(&[heron, egret], cx));
+            cx.run_until_parked();
+            let order = match answers_first {
+                "Heron.png" => ["Heron.png", "Egret.png"],
+                _ => ["Egret.png", "Heron.png"],
+            };
+            for name in order {
+                let gate = {
+                    let mut gates = gates.lock().unwrap();
+                    let at = gates.iter().position(|(n, _)| n == name).expect(name);
+                    gates.remove(at).1
+                };
+                let _ = gate.send(());
+                cx.run_until_parked();
+                store.read_with(cx, |s, _| {
+                    assert!(
+                        !matches!(s.attachments[1].state, UploadState::Done { .. }),
+                        "the second shown ready ({answers_first} answered first)"
+                    );
+                });
+            }
+            store.read_with(cx, |s, _| {
+                assert!(matches!(s.attachments[0].state, UploadState::Done { .. }));
+                assert_eq!(s.attachments[1].refusal(), Some(Refusal::NotYetForModel));
+            });
+            assert!(
+                seen.lock()
+                    .unwrap()
+                    .contains(&ComposerEvent::DirectFileRefused {
+                        name: "Egret.png".into(),
+                        reason: "imagesTooLarge".into(),
+                        limit: Some(PICTURES_BUDGET),
+                    }),
+                "no sentence ({answers_first} answered first)"
+            );
+            let second = store.read_with(cx, |s, _| s.attachments[1].local_id);
+            store.update(cx, |s, cx| {
+                s.remove_attachment(second, cx);
+                let turn = s.take_turn(vec![], cx).expect("Send waits");
+                assert_eq!(turn.file_ids, ["direct-local:held-Heron.png".to_string()]);
+            });
+        }
+    }
+
+    /// Review (4875467567): a picture still being read or converted when
+    /// one added after it is held counts beside it, so the later one is the
+    /// one refused, whichever read ends first.
+    #[gpui_kit::test]
+    fn a_picture_still_converting_counts_beside_one_added_after_it(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
+        let (_daemon, store, _, _gates) = gated_routed_store(LISTS, cx);
+        let targets = direct_targets(&store);
+        open_chat(&store, "c-direct", cx);
+        store.update(cx, |s, _| {
+            s.next_id += 1;
+            let mut heron = Attachment::held_for_test(s.next_id, "Heron.heic", "");
+            heron.to = None;
+            heron.state = UploadState::Converting;
+            heron.size = 12 * 1024 * 1024;
+            heron.content_type = Some("image/heic".into());
+            s.attachments.push(heron);
+        });
+        let egret = a_picture("Egret.png", 12 * 1024 * 1024);
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&egret), cx));
+        cx.run_until_parked();
+        let trays: Vec<_> = targets
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|t| t.tray.clone())
+            .collect();
+        assert_eq!(
+            trays,
+            [vec![("Heron.heic".to_string(), 12 * 1024 * 1024, true)]]
+        );
+    }
+
+    /// Review (4875467567): the daemon's own count at send refusing a file
+    /// the composer let through (sizes counted another way, a picture sent
+    /// inline): the message comes back with that file marked, with the
+    /// daemon's reason and its sentence, and let go; the other stays ready.
+    /// Never the same ready chips again.
+    #[gpui_kit::test]
+    fn a_file_the_daemon_refuses_at_send_comes_back_marked_with_its_reason(
+        cx: &mut TestAppContext,
+    ) {
+        const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
+        for (reason, limit) in [("imagesTooLarge", PICTURES_BUDGET), ("tooManyDocuments", 4)] {
+            let (daemon, store, _asked) = routed_store(LISTS, true, cx);
+            let seen = events(&store, cx);
+            open_chat(&store, "c-direct", cx);
+            let one = a_file("Tide table.txt");
+            let two = a_file("Moon phases.txt");
+            store.update(cx, |s, cx| s.add_paths(&[one, two], cx));
+            cx.run_until_parked();
+            let used = store.update(cx, |s, cx| {
+                let used = s.one_shot();
+                assert!(s.take_turn(vec![], cx).is_some(), "not sent");
+                used
+            });
+            // `turns.send`'s answer, as the daemon gives it.
+            let mut refusal =
+                conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::InvalidParams);
+            refusal.args.insert("reason".into(), reason.into());
+            refusal.args.insert("limit".into(), limit.to_string());
+            refusal
+                .args
+                .insert("fileId".into(), "direct-local:held-Moon phases.txt".into());
+            store.update(cx, |s, cx| {
+                assert!(s.give_back(used, cx));
+                assert!(s.refused_at_send(&refusal, cx), "{reason}: not marked");
+            });
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| {
+                assert!(matches!(s.attachments[0].state, UploadState::Done { .. }));
+                let moon = &s.attachments[1];
+                assert_eq!(moon.refusal(), Some(Refusal::NotYetForModel), "{reason}");
+                assert!(moon.can_retry());
+                assert!(s.send_blocked());
+            });
+            assert!(released(&daemon).contains(&"direct-local:held-Moon phases.txt".to_string()));
+            assert!(
+                seen.lock()
+                    .unwrap()
+                    .contains(&ComposerEvent::DirectFileRefused {
+                        name: "Moon phases.txt".into(),
+                        reason: reason.into(),
+                        limit: Some(limit),
+                    }),
+                "{reason}: no sentence"
+            );
+        }
     }
 
     /// Review (4873525472): a file refused for the message's limits is tried
