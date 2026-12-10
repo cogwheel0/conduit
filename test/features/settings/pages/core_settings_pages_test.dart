@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/settings/pages/core_settings_pages.dart';
 import 'package:conduit/features/settings/settings_page_module.dart';
+import 'package:conduit/features/settings/views/settings_symbols.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
@@ -159,7 +162,7 @@ void main() {
               id: 'row',
               title: 'Row',
               subtitle: 'Sub',
-              symbol: 'bolt',
+              symbol: SettingsSymbol.bolt,
               kind: SettingsRowKind.dropdown,
               value: SettingsValue.text('b'),
               placeholder: 'Type',
@@ -180,7 +183,7 @@ void main() {
                   id: 'b',
                   label: 'B',
                   subtitle: 'Bee',
-                  symbol: 'b.circle',
+                  symbol: SettingsSymbol.infoCircle,
                   enabled: false,
                   destructive: true,
                   filterGroup: 'g',
@@ -245,7 +248,7 @@ void main() {
     check(option.id).equals('b');
     check(option.label).equals('B');
     check(option.subtitle).equals('Bee');
-    check(option.sfSymbol).equals('b.circle');
+    check(option.sfSymbol).equals('info.circle');
     check(option.enabled).isFalse();
     check(option.destructive).isTrue();
     check(option.filterGroup).equals('g');
@@ -269,6 +272,19 @@ void main() {
         ),
       );
       check(detail.sections.single.items.single.kind.name).equals(kind.name);
+    }
+  });
+
+  test('every symbol in the core\'s table has a Material icon', () {
+    final table = jsonDecode(
+      File('packages/conduit_core/test/fixtures/settings_symbols.json')
+          .readAsStringSync(),
+    ) as Map<String, dynamic>;
+    for (final symbol in (table['symbols'] as List).cast<String>()) {
+      check(
+        because: symbol,
+        settingsMaterialIcons.containsKey(symbol),
+      ).isTrue();
     }
   });
 
