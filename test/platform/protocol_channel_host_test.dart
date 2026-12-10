@@ -112,7 +112,9 @@ void main() {
     );
     check(handshake.platform).equals('ios');
     check(handshake.daemonVersion).equals('9.9.9');
-    check(handshake.capabilities.notOffered).deepEquals(HostNamespace.values);
+    check(
+      handshake.capabilities.notOffered,
+    ).deepEquals(sharedContainerNotOffered);
 
     final heard = swift.nextEvent('phone');
     await swift.call(

@@ -1,0 +1,16 @@
+{
+  "id": "sample-draft",
+  "title": "Sample Draft",
+  "subtitle": "Saved when you tap Done",
+  "sections": [],
+  "confirmId": "sample-draft-save",
+  "confirmLabel": "Done",
+  "discardPrompt": {
+    "title": "Discard Changes?",
+    "message": "What you changed on this page is not saved.",
+    "discardLabel": "Discard",
+    "keepLabel": "Keep Editing"
+  },
+  "busy": true,
+  "edited": true
+}

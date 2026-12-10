@@ -56,6 +56,7 @@ export 'src/ports/ui_requests.dart';
 export 'src/rpc_session.dart';
 export 'src/models_service.dart';
 export 'src/servers_service.dart';
+export 'src/settings_pages_service.dart';
 export 'src/settings_service.dart';
 export 'src/core_settings_service.dart';
 export 'src/data_service.dart';
