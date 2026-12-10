@@ -3008,17 +3008,15 @@ impl Render for SettingsView {
         } else {
             account.email.clone()
         };
-        let account_page = if visible.contains(&Tab::Profile) {
-            Tab::Profile
-        } else {
-            Tab::Accounts
-        };
+        let account_page = account_item_page(account.backend, visible.contains(&Tab::Profile));
         let card_view = cx.entity().downgrade();
         let card = conduit_components::views::settings::settings_account_item(
             &account.initials(),
             account.name.clone(),
             subtitle,
-            self.tab == Tab::Profile,
+            // Selected only while it shows its own page: when it opens
+            // Accounts, that category shows the selection instead.
+            account_page == Tab::Profile && self.tab == Tab::Profile,
             &t,
         )
         .keyboard_control(
@@ -3234,6 +3232,21 @@ fn server_status(line: &ServerLine, connected: Option<bool>) -> Option<ServerSta
         });
     }
     (!line.any_session).then_some(ServerState::SignedOut)
+}
+
+/// The page the account item opens, for the account it shows: Profile
+/// only when that is an Open WebUI account (the one Profile reads and
+/// edits); Accounts for a LibreChat account in charge of the chats (an Open
+/// WebUI account may be parked behind it), Hermes alone or Direct alone.
+pub fn account_item_page(
+    shown: conduit_components::views::model::Backend,
+    profile_shown: bool,
+) -> Tab {
+    if profile_shown && shown == conduit_components::views::model::Backend::OpenWebUi {
+        Tab::Profile
+    } else {
+        Tab::Accounts
+    }
 }
 
 /// What the sidebar lists for `query`: with none, the categories among
@@ -4228,6 +4241,21 @@ mod redesign_tests {
             assert!(vcx.debug_bounds(row).is_some(), "{row} is not drawn");
         }
         assert!(vcx.debug_bounds("connection-direct-2").is_none());
+    }
+
+    /// The account item opens the page of the account it shows: Profile
+    /// for an Open WebUI account; Accounts for a LibreChat account in charge
+    /// (even with an Open WebUI account parked, whose Profile it isn't),
+    /// Hermes alone or Direct alone.
+    #[test]
+    fn the_account_item_opens_the_page_of_the_account_it_shows() {
+        use conduit_components::views::model::Backend;
+        assert_eq!(account_item_page(Backend::OpenWebUi, true), Tab::Profile);
+        assert_eq!(account_item_page(Backend::LibreChat, true), Tab::Accounts);
+        assert_eq!(account_item_page(Backend::LibreChat, false), Tab::Accounts);
+        assert_eq!(account_item_page(Backend::Hermes, false), Tab::Accounts);
+        assert_eq!(account_item_page(Backend::Direct, false), Tab::Accounts);
+        assert_eq!(account_item_page(Backend::OpenWebUi, false), Tab::Accounts);
     }
 
     /// The window opens at SPEC's size, its sidebar SPEC's width.
