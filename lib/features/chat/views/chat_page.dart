@@ -2558,35 +2558,35 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final asked = owner ?? _captureAttachOwner();
     final api = ref.read(apiServiceProvider);
     final l10n = AppLocalizations.of(context)!;
-    PlatformNativeChatWebPageRefusal refused(String words) =>
-        PlatformNativeChatWebPageRefusal(words: words, retry: true);
-    final ownerChanged = PlatformNativeChatWebPageRefusal(
-      words: l10n.attachmentOwnerChanged,
-      retry: false,
+    final refusal = await attachUrlContext(
+      url,
+      ownerIsCurrent: () => _attachOwnerIsCurrent(asked),
+      read: api == null ? null : (url) => readUrlContext(api, url),
+      attach: ref.read(contextAttachmentsProvider.notifier).addUrlContext,
     );
-    if (!_attachOwnerIsCurrent(asked)) return ownerChanged;
-    if (api == null) return refused(l10n.failedToAttachContent);
-    final trimmedUrl = url.trim();
-    final parsed = Uri.tryParse(trimmedUrl);
-    if (parsed == null ||
-        !(parsed.isScheme('http') || parsed.isScheme('https'))) {
-      return refused(l10n.invalidHttpUrl);
-    }
-    try {
-      final page = await readUrlContext(api, trimmedUrl);
-      if (page.content.isEmpty) {
-        return refused(
-          page.youtube
-              ? l10n.youtubeTranscriptFetchFailed
-              : l10n.webpageNoReadableContent,
-        );
-      }
-      if (!_attachOwnerIsCurrent(asked)) return ownerChanged;
-      ref.read(contextAttachmentsProvider.notifier).addUrlContext(page);
-      return null;
-    } catch (_) {
-      return refused(l10n.failedToAttachContent);
-    }
+    return switch (refusal) {
+      null => null,
+      UrlContextRefusal.ownerChanged => PlatformNativeChatWebPageRefusal(
+        words: l10n.attachmentOwnerChanged,
+        retry: false,
+      ),
+      UrlContextRefusal.invalidUrl => PlatformNativeChatWebPageRefusal(
+        words: l10n.invalidHttpUrl,
+        retry: true,
+      ),
+      UrlContextRefusal.noTranscript => PlatformNativeChatWebPageRefusal(
+        words: l10n.youtubeTranscriptFetchFailed,
+        retry: true,
+      ),
+      UrlContextRefusal.noReadableContent => PlatformNativeChatWebPageRefusal(
+        words: l10n.webpageNoReadableContent,
+        retry: true,
+      ),
+      UrlContextRefusal.failed => PlatformNativeChatWebPageRefusal(
+        words: l10n.failedToAttachContent,
+        retry: true,
+      ),
+    };
   }
 
   Future<void> _promptAttachWebpage() async {
