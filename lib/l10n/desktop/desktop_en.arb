@@ -1293,9 +1293,93 @@
   "@desktopHermesFilesOnlyInHermesChats": {
     "description": "Notice when files are added on the desktop (with +, a drop, a paste or Open With) for a Hermes agent in a chat that is not a Hermes chat of its own, such as an Open WebUI chat: that chat is stored on its server with its files, so the files are refused. 'Hermes' is a product name; keep it."
   },
-  "desktopDirectFilesUnavailable": "This version can't attach files to Direct models yet.",
-  "@desktopDirectFilesUnavailable": {
-    "description": "Notice when files are added on the desktop (with +, a drop, a paste or Open With) for a Direct connection's model, Apple's on-device one included: this version cannot send their files yet, and never uploads them to Open WebUI instead. 'Direct' is the Direct Connections feature."
+  "desktopAttachmentWaiting": "Waiting for model",
+  "@desktopAttachmentWaiting": {
+    "description": "Short line under an attachment in the desktop composer, in place of its size, while the file is read and kept until the core says where the next message's files go (its model is still being chosen or confirmed): Send waits. Keep it short: the chip shows about 18 characters."
+  },
+  "desktopFilesRefusedForMessage": "This model can't take this message now, so no files go with it. Choose another model.",
+  "@desktopFilesRefusedForMessage": {
+    "description": "Notice when files are added on the desktop for a message the chosen model cannot take now (for example a Direct connection that is no longer available): no file is taken or sent. Says what to do."
+  },
+  "desktopDirectFileUnsupported": "This model can't read {name}. Attach a text file or a Word (.docx) document instead.",
+  "@desktopDirectFileUnsupported": {
+    "description": "Notice when a file added on the desktop for a Direct or Apple model is a kind the model cannot read. {name} is the file name. Says what to do.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopDirectFileTooManyDocuments": "{count, plural, =1{This model takes 1 document per message. Remove it to add another.} other{This model takes up to {count} documents per message. Remove one to add another.}}",
+  "@desktopDirectFileTooManyDocuments": {
+    "description": "Notice when a document added on the desktop would pass a Direct or Apple model's limit of documents per message. {count} is the limit. Says what to do.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopDirectFileDocumentTooLarge": "{name} is too large for this model. Attach a smaller document.",
+  "@desktopDirectFileDocumentTooLarge": {
+    "description": "Notice when a document added on the desktop is larger than a Direct or Apple model takes. {name} is the file name. Says what to do.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopDirectFilePdfsTooLarge": "These PDFs are too large together for this model. Remove one to add another.",
+  "@desktopDirectFilePdfsTooLarge": {
+    "description": "Notice when the PDFs attached on the desktop for a Direct model that reads PDFs would pass its total size limit. Says what to do."
+  },
+  "desktopDirectFileNoImages": "This model doesn't read pictures. Remove the picture, or choose a model that reads them.",
+  "@desktopDirectFileNoImages": {
+    "description": "Notice when a picture is added on the desktop for a Direct or Apple model that does not read pictures. Says what to do."
+  },
+  "desktopDirectFileTooManyImages": "{count, plural, =1{This model takes 1 picture per message. Remove it to add another.} other{This model takes up to {count} pictures per message. Remove one to add another.}}",
+  "@desktopDirectFileTooManyImages": {
+    "description": "Notice when a picture added on the desktop would pass a Direct or Apple model's limit of pictures per message. {count} is the limit. Says what to do.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopDirectFileImagesTooLarge": "This message's pictures are over 20 MB together. Remove one, or attach smaller pictures.",
+  "@desktopDirectFileImagesTooLarge": {
+    "description": "Notice when the pictures attached on the desktop for a Direct or Apple model would pass 20 MB in total. The desktop sends pictures as they are (it does not scale them down), so it says what to do instead."
+  },
+  "desktopAttachmentLeftOut": "{name} was attached for another model, so it stays out of this message. Remove it, or choose Try Again to attach it for this one.",
+  "@desktopAttachmentLeftOut": {
+    "description": "Notice when a file attached on the desktop stays out of the next message because that message now goes to another model or backend than the one the file was attached (or held) for. {name} is the file name. Says what to do: Try Again is the button on the file's chip.",
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "desktopFilesVerdictUnavailable": "Conduit couldn't check where this message's files go, so it won't send them yet. It will try again.",
+  "@desktopFilesVerdictUnavailable": {
+    "description": "Notice when the desktop could not read where the next message's attached files go (a Direct model's, an Open WebUI model's or a Hermes agent's): the files wait in the draft (those already on the server stay there), none is sent, and the check is tried again on its own."
+  },
+  "desktopAttachmentHeldUntilSent": "Held until sent",
+  "@desktopAttachmentHeldUntilSent": {
+    "description": "Short line under an attachment in the desktop composer, in place of its size, for a file held on this computer until the message is sent (a Direct or Apple model's file); the chip's tooltip says where it then goes. Keep it short: the chip shows about 18 characters."
+  },
+  "desktopAttachmentHeldFor": "Held on this Mac. Goes to {connection} with your message.",
+  "@desktopAttachmentHeldFor": {
+    "description": "Tooltip and accessible description of a held attachment chip in the desktop composer: the file stays on this computer until Send, then goes with the message to the Direct connection named {connection}, which may be a remote provider.",
+    "placeholders": {
+      "connection": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopAttachmentHeldForModel": "Held on this Mac. Goes to the model's provider with your message.",
+  "@desktopAttachmentHeldForModel": {
+    "description": "As desktopAttachmentHeldFor, when the Direct connection's name is not known."
+  },
+  "desktopAttachmentHeldForApple": "Held on this Mac. Goes to Apple's on-device model with your message.",
+  "@desktopAttachmentHeldForApple": {
+    "description": "Tooltip and accessible description of a held attachment chip for Apple's on-device model: the file is kept on this computer and goes to that model with the message. It must not say the file never leaves the Mac: a chat kept on an Open WebUI server keeps the message, the file's text included."
   },
   "desktopLibreChatFilesUnavailable": "This version can't attach files to LibreChat models yet.",
   "@desktopLibreChatFilesUnavailable": {
@@ -1303,7 +1387,7 @@
   },
   "desktopAttachmentNotForThisModel": "Not for this model",
   "@desktopAttachmentNotForThisModel": {
-    "description": "Short line under an attachment in the desktop composer, in place of its size, when it is left out because the next message goes to a Direct, Apple or LibreChat model whose files this version cannot send yet. Keep it short: the chip shows about 18 characters."
+    "description": "Short line under an attachment in the desktop composer, in place of its size, when it is left out because the next message's model does not take it: a LibreChat model, whose files this version cannot send yet, a message the model cannot take now, or a file kept on this computer for another Direct or Apple model (Try Again sends it where the message goes now). Keep it short: the chip shows about 18 characters."
   },
   "desktopAttachmentOpenWebUiOnly": "Open WebUI only",
   "@desktopAttachmentOpenWebUiOnly": {

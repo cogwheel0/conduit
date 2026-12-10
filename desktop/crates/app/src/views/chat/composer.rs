@@ -2041,7 +2041,7 @@ impl ChatComposer {
     /// the text replaces a draft read still on its way:
     /// [`ComposerStore::draft_changed`].)
     pub fn start_fresh(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.update(cx, |c, cx| c.clear_message(cx));
+        self.composer.update(cx, |c, cx| c.discard_message(cx));
         self.form = None;
         self.prompt_request += 1;
         self.panel = None;
@@ -3419,6 +3419,76 @@ fn context_chip(
         .into_any_element()
 }
 
+/// What a composer notice is about, when it is about one file: a newer
+/// notice about that file replaces it.
+pub(crate) fn composer_notice_about(event: &ComposerEvent) -> Option<String> {
+    match event {
+        ComposerEvent::AttachmentFailed { name }
+        | ComposerEvent::LeftOutForAnotherModel { name }
+        | ComposerEvent::DirectFileRefused { name, .. } => Some(format!("attachment:{name}")),
+        _ => None,
+    }
+}
+
+/// The sentence a composer notice shows, or None for an event the
+/// composer shows itself (its drafts).
+pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -> Option<String> {
+    let count = |limit: &Option<u64>| limit.unwrap_or(0) as i64;
+    Some(match event {
+        ComposerEvent::AttachmentFailed { name } => l10n.desktop_attachment_failed(name),
+        ComposerEvent::LeftOutForAnotherModel { name } => l10n.desktop_attachment_left_out(name),
+        ComposerEvent::VerdictUnavailable => l10n.desktop_files_verdict_unavailable(),
+        ComposerEvent::HermesFilesRefused => l10n.desktop_hermes_files_unavailable(),
+        ComposerEvent::HermesFilesOnlyInHermesChats => {
+            l10n.desktop_hermes_files_only_in_hermes_chats()
+        }
+        ComposerEvent::FilesRefusedForMessage => l10n.desktop_files_refused_for_message(),
+        // The core's reason (`DirectAttachmentRefusal`) and the limit it met.
+        ComposerEvent::DirectFileRefused {
+            name,
+            reason,
+            limit,
+        } => match reason.as_str() {
+            "unsupportedDocument" => l10n.desktop_direct_file_unsupported(name),
+            "tooManyDocuments" => l10n.desktop_direct_file_too_many_documents(count(limit)),
+            "documentTooLarge" => l10n.desktop_direct_file_document_too_large(name),
+            "pdfsTooLarge" => l10n.desktop_direct_file_pdfs_too_large(),
+            "noImages" => l10n.desktop_direct_file_no_images(),
+            "tooManyImages" => l10n.desktop_direct_file_too_many_images(count(limit)),
+            "imagesTooLarge" => l10n.desktop_direct_file_images_too_large(),
+            _ => l10n.desktop_attachment_failed(name),
+        },
+        ComposerEvent::LibreChatFilesRefused => l10n.desktop_libre_chat_files_unavailable(),
+        ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
+        ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
+        ComposerEvent::DraftSwitched
+        | ComposerEvent::DraftLoaded { .. }
+        | ComposerEvent::DraftReadEnded => return None,
+    })
+}
+
+/// Where a held file goes, as its chip's tooltip and accessible label say.
+pub(crate) fn held_destination_text(
+    l10n: &crate::l10n::L10n,
+    connection: Option<&str>,
+    apple: bool,
+) -> String {
+    match (connection, apple) {
+        (_, true) => l10n.desktop_attachment_held_for_apple(),
+        (Some(name), false) => l10n.desktop_attachment_held_for(name),
+        (None, false) => l10n.desktop_attachment_held_for_model(),
+    }
+}
+
+/// An attachment chip's accessible label: its name, its status, and where a
+/// held file goes.
+pub(crate) fn attachment_label(name: &str, detail: &str, destination: Option<&str>) -> String {
+    match destination {
+        Some(goes) => format!("{name}, {detail}. {goes}"),
+        None => format!("{name}, {detail}"),
+    }
+}
+
 fn attachment_view(
     a: &Attachment,
     composer: &Entity<ComposerStore>,
@@ -3440,10 +3510,21 @@ fn attachment_view(
         }
         (UploadState::Converting, _) => l10n.desktop_attachment_converting(),
         (UploadState::Waiting, _) => l10n.desktop_attachment_retrying(),
+        // Read, and kept until the core says where the message's files go.
+        _ if a.waiting() => l10n.desktop_attachment_waiting(),
+        _ if a.on_device() => l10n.desktop_attachment_held_until_sent(),
         (_, Some(p)) => l10n.desktop_uploading_percent((p * 100.) as i64),
         _ if a.server_file => l10n.composer_attach_server_files(),
         _ => human_size(a.size),
     };
+    // Where a held file goes, said where its status is: a Direct
+    // connection's provider may be remote; Apple's on-device model keeps it
+    // on this Mac.
+    let destination = composer
+        .read(cx)
+        .held_destination(a)
+        .map(|(name, apple)| held_destination_text(&l10n, name.as_deref(), apple));
+    let label = attachment_label(&a.name, &detail, destination.as_deref());
     let id = a.local_id;
     let retry = a.can_retry().then(|| {
         let composer = composer.clone();
@@ -3478,7 +3559,13 @@ fn attachment_view(
     div()
         .id(ElementId::NamedInteger("composer-attachment".into(), id))
         .role(Role::Group)
-        .aria_label(SharedString::from(format!("{}, {detail}", a.name)))
+        .aria_label(SharedString::from(label))
+        .when_some(destination, |d, goes| {
+            d.tooltip(conduit_components::views::focus::tooltip_builder(
+                goes.into(),
+                None,
+            ))
+        })
         .relative()
         .h(px(40.))
         .max_w(px(ATTACHMENT_WIDTH))

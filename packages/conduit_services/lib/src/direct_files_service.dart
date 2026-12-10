@@ -9,10 +9,13 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
     show FileUploadState, FileUploadStatus;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show attachmentRouteForChat;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show authStatusProvider, currentUserProvider2;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
@@ -31,8 +34,9 @@ import 'account_scope.dart';
 ///
 /// Lifetime: a file is written by [hold] and deleted when its message has it,
 /// when the composer lets it go (`files.releaseHeld`), when a newer try of
-/// it is held, when another account is in charge at the next hold, when its
-/// chat is deleted ([releaseChat]), and with the folder at [dispose]. A
+/// it is held, as soon as another account is in charge or this one signs
+/// out, when its chat is deleted ([releaseChat]), and with the folder at
+/// [dispose]. A
 /// folder left by a run that ended without [dispose] is deleted by the next
 /// run's [sweep], once no live process holds its lock.
 final class DirectFilesService {
@@ -41,13 +45,20 @@ final class DirectFilesService {
     required this.resolveModel,
     required this.readChat,
     Directory? root,
-  }) : _root = root;
+    Future<void> Function()? beforeOwned,
+  }) : _root = root,
+       _beforeOwned = beforeOwned {
+    _followAccount();
+  }
 
   final ProviderContainer _container;
 
   /// Where this service's folder is made, and swept: the system's temporary
   /// folder unless given.
   final Directory? _root;
+
+  /// Waited for between making a folder and taking its lock: a test's gate.
+  final Future<void> Function()? _beforeOwned;
 
   /// The folders services in this process hold: a file lock tells processes
   /// apart, not services in one process, so [sweep] skips these itself.
@@ -71,6 +82,12 @@ final class DirectFilesService {
   /// The file in each folder its process holds locked while it runs.
   static const String _ownerName = '.owner';
 
+  /// A folder being made, under a name [sweep] never takes: it is renamed
+  /// to [folderPrefix] only once its lock is held, so an unlocked folder of
+  /// that name was left by a process that has ended. One a process ended
+  /// in while making holds no file, only its lock's.
+  static const String _makingPrefix = '.conduit-direct-files-new-';
+
   /// Whether [id] names a file held here (never an Open WebUI file).
   static bool holds(String id) => id.startsWith(_prefix);
 
@@ -91,15 +108,74 @@ final class DirectFilesService {
   final Map<String, _Held> _held = <String, _Held>{};
   final Map<String, int> _fences = <String, int>{};
 
+  /// Chats deleted while this runs, newest last: a hold for one still on its
+  /// way when it went is refused. At most [_maxFences], the oldest forgotten
+  /// first; by then no upload begun before it is still being read.
+  final Set<String> _deletedChats = <String>{};
+
+  /// Tries of each key still on their way: their key's fence is kept until
+  /// they end, however many other keys come meanwhile.
+  final Map<String, int> _tries = <String, int>{};
+
   /// Files let go whose deletion has not finished, or failed, with their
   /// sizes: counted until gone, and deleted again at each hold and release.
   final Map<String, int> _undeleted = <String, int>{};
   int _reserved = 0;
   int _reading = 0;
   Future<_Folder>? _folder;
+
+  /// [_folder], once made.
+  _Folder? _made;
   Future<int>? _swept;
   final Set<Future<void>> _writing = <Future<void>>{};
   bool _disposed = false;
+  /// Completes when the service stops: waits begun for it end.
+  final Completer<void> _stopped = Completer<void>();
+
+  /// Held files whose account is being checked after a change.
+  final Set<String> _accountChecks = <String>{};
+
+  /// Uploads on their way for each chat: a chat deleted meanwhile keeps its
+  /// mark until they end ([releaseChat]).
+  final Map<String, int> _chatUploads = <String, int>{};
+
+  final List<ProviderSubscription<Object?>> _accountWatches =
+      <ProviderSubscription<Object?>>[];
+
+  /// Lets go of each file whose account is no longer the one in charge, as
+  /// soon as that changes: a user's files never stay after they sign out. A
+  /// sign-in of the same account still being renewed is waited out.
+  void _followAccount() {
+    void changed(Object? _, Object? _) {
+      for (final entry in _held.entries.toList()) {
+        // One wait per held file, however many changes come meanwhile.
+        if (!_accountChecks.add(entry.key)) continue;
+        unawaited(() async {
+          try {
+            final same = await entry.value.account.sameAccountOnceKnown(
+              stop: _stopped.future,
+            );
+            if (!same && !_disposed) await _letGo(entry.key);
+          } finally {
+            _accountChecks.remove(entry.key);
+          }
+        }());
+      }
+    }
+
+    for (final signal in <ProviderListenable<Object?>>[
+      accountSwitchCountProvider,
+      currentUserProvider2,
+      authStatusProvider,
+    ]) {
+      try {
+        _accountWatches.add(_container.listen<Object?>(signal, changed));
+      } on Object {
+        // A sign the container cannot give (a test's container without it)
+        // never changes: nothing to follow.
+      }
+    }
+  }
 
   int get _heldBytes =>
       _held.values.fold<int>(0, (sum, held) => sum + held.size) +
@@ -190,8 +266,58 @@ final class DirectFilesService {
     if (chatId != null && chat == null) throw _unread;
     if (key != null) {
       if ((_fences[key] ?? -1) > sequence) throw _newer;
+      // Counted as on its way before any fence is let go: never its own.
+      _tries[key] = (_tries[key] ?? 0) + 1;
       _fence(key, sequence);
     }
+    if (chatId != null) _chatUploads[chatId] = (_chatUploads[chatId] ?? 0) + 1;
+    try {
+      return await _judgeAndWrite(
+        name: name,
+        bytes: bytes,
+        model: model,
+        chatId: chatId,
+        chat: chat,
+        others: others,
+        contentType: contentType,
+        key: key,
+        sequence: sequence,
+        account: asked,
+        sameAccount: sameAccount,
+      );
+    } finally {
+      if (chatId != null) {
+        final left = (_chatUploads[chatId] ?? 1) - 1;
+        if (left > 0) {
+          _chatUploads[chatId] = left;
+        } else {
+          _chatUploads.remove(chatId);
+        }
+      }
+      if (key != null) {
+        final left = (_tries[key] ?? 1) - 1;
+        if (left > 0) {
+          _tries[key] = left;
+        } else {
+          _tries.remove(key);
+        }
+      }
+    }
+  }
+
+  Future<UploadedFile> _judgeAndWrite({
+    required String name,
+    required Uint8List bytes,
+    required Model model,
+    required String? chatId,
+    required Conversation? chat,
+    required List<DirectTrayFile> others,
+    required String? contentType,
+    required String? key,
+    required int sequence,
+    required AccountScope account,
+    required void Function() sameAccount,
+  }) async {
     final route = attachmentRouteForChat(_container, chat: chat, model: model);
     final limits = limitsFor(model);
     if (route.destination != AttachmentDestination.device || limits == null) {
@@ -239,14 +365,22 @@ final class DirectFilesService {
       );
     }
     bool superseded() => key != null && (_fences[key] ?? -1) > sequence;
-    // Files another account held, and this file's older copies, go first:
-    // their room is free only once their files are.
+    // This file's older copies go first: their room is free only once their
+    // files are.
     await Future.wait([
       for (final entry in _held.entries.toList())
-        if (!entry.value.account.isSameAccount ||
-            (key != null && entry.value.key == key))
-          _letGo(entry.key),
+        if (key != null && entry.value.key == key) _letGo(entry.key),
     ]);
+    if (_disposed) throw _stopping;
+    if (superseded()) throw _newer;
+    // Room counted for files in a folder gone from under this service is
+    // not taken: the folder is forgotten first.
+    final made = _made;
+    if (_heldBytes + bytes.length > maxHeldBytes &&
+        made != null &&
+        !await made.directory.exists()) {
+      _lost(made);
+    }
     if (_disposed) throw _stopping;
     if (superseded()) throw _newer;
     if (_heldBytes + bytes.length > maxHeldBytes) {
@@ -257,26 +391,57 @@ final class DirectFilesService {
       );
     }
     _reserved += bytes.length;
+    var reserved = true;
     final written = Completer<void>();
     _writing.add(written.future);
     File? file;
     try {
       final stem = _randomHex();
-      final folder = await (_folder ??= _makeFolder());
+      var folder = await (_folder ??= _makeFolder());
       if (_disposed) throw _stopping;
       file = File('${folder.directory.path}${Platform.pathSeparator}$stem');
-      await file.writeAsBytes(bytes, flush: true);
+      try {
+        await file.writeAsBytes(bytes, flush: true);
+      } on FileSystemException {
+        if (await folder.directory.exists()) rethrow;
+        // The folder went while this was written: once more, in a new one.
+        _lost(folder);
+        folder = await (_folder ??= _makeFolder());
+        if (_disposed) throw _stopping;
+        file = File('${folder.directory.path}${Platform.pathSeparator}$stem');
+        await file.writeAsBytes(bytes, flush: true);
+      }
+      if (_disposed) throw _stopping;
+      // A folder taken while the file was written leaves nothing to send.
+      if (!await file.exists()) {
+        throw const RpcError(
+          code: ConduitErrorCodes.serverError,
+          args: <String, String>{'reason': 'notKept'},
+          debugMessage: 'the file could not be kept on this computer',
+        );
+      }
       if (_disposed) throw _stopping;
       // Published at once with no wait from these checks: only the newest
       // try of a file is ever held, however the tries overlapped, and only
       // for the account that sent it.
       if (superseded()) throw _newer;
       sameAccount();
+      if (chatId != null && _deletedChats.contains(chatId)) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          args: <String, String>{'reason': 'chatDeleted'},
+          debugMessage: 'the chat was deleted',
+        );
+      }
       final id = '$_prefix$stem';
       final older = [
         for (final entry in _held.entries)
           if (key != null && entry.value.key == key) entry.key,
       ];
+      // Counted as held from here, and no longer as reserved, with no wait
+      // between.
+      _reserved -= bytes.length;
+      reserved = false;
       _held[id] = _Held(
         file: file,
         name: name,
@@ -285,7 +450,7 @@ final class DirectFilesService {
         pdf: verdict.kind == DirectFileKind.openRouterPdf,
         modelId: model.id,
         chatId: chatId,
-        account: asked,
+        account: account,
         key: key,
         sequence: sequence,
       );
@@ -301,7 +466,7 @@ final class DirectFilesService {
       // Not held: a partly written or superseded file goes, counted until it
       // has.
       if (file != null) _undeleted[file.path] = bytes.length;
-      _reserved -= bytes.length;
+      if (reserved) _reserved -= bytes.length;
       if (file != null) await _delete(file);
       _writing.remove(written.future);
       written.complete();
@@ -311,36 +476,77 @@ final class DirectFilesService {
   void _fence(String key, int sequence) {
     _fences.remove(key);
     _fences[key] = sequence;
-    if (_fences.length > _maxFences) _fences.remove(_fences.keys.first);
+    if (_fences.length <= _maxFences) return;
+    // The oldest key with no try on its way: one still being written keeps
+    // the fence that refuses it.
+    for (final old in _fences.keys) {
+      if (_tries.containsKey(old)) continue;
+      _fences.remove(old);
+      return;
+    }
   }
 
   static const String _inlineTooLarge = 'inline image too large';
 
-  static RpcError _refused(DirectAttachmentRefusal refusal, int? limit) =>
-      RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        args: <String, String>{
-          'reason': refusal.name,
-          if (limit != null) 'limit': '$limit',
-        },
-        debugMessage: refusal.message(limit: limit),
-      );
+  static RpcError _refused(
+    DirectAttachmentRefusal refusal,
+    int? limit, {
+    String? fileId,
+  }) => RpcError(
+    code: ConduitErrorCodes.invalidParams,
+    args: <String, String>{
+      'reason': refusal.name,
+      if (limit != null) 'limit': '$limit',
+      'fileId': ?fileId,
+    },
+    debugMessage: refusal.message(limit: limit),
+  );
+
+  /// Forgets [folder], gone from under this service (a cleaner, or a sweep
+  /// that took it for a dead run's): the files held in it went with it, and
+  /// the next hold makes a new one.
+  void _lost(_Folder folder) {
+    if (identical(_made, folder)) {
+      _made = null;
+      _folder = null;
+      _live.remove(folder.directory.path);
+      unawaited(folder.owner.close().then((_) {}, onError: (Object _) {}));
+    }
+    final inside = '${folder.directory.path}${Platform.pathSeparator}';
+    _held.removeWhere((_, held) => held.file.path.startsWith(inside));
+    _undeleted.removeWhere((path, _) => path.startsWith(inside));
+  }
 
   Future<_Folder> _makeFolder() async {
+    Directory? making;
+    RandomAccessFile? owner;
     try {
       final root = _root ?? Directory.systemTemp;
       await sweepLeftovers();
-      final directory = await root.createTemp(folderPrefix);
-      _live.add(directory.path);
-      final owner = await File(
-        '${directory.path}${Platform.pathSeparator}$_ownerName',
-      ).open(mode: FileMode.write);
+      making = await root.createTemp(_makingPrefix);
+      owner = await File('${making.path}${Platform.pathSeparator}$_ownerName')
+          .open(mode: FileMode.write);
+      await _beforeOwned?.call();
       // Held while this process runs; the system lets it go when the process
       // ends, however it ends ([sweep]).
       await owner.lock(FileLock.exclusive);
-      return _Folder(directory, owner);
+      final suffix = making.uri.pathSegments
+          .where((s) => s.isNotEmpty)
+          .last
+          .substring(_makingPrefix.length);
+      final directory = await making.rename(
+        '${root.path}${Platform.pathSeparator}$folderPrefix$suffix',
+      );
+      _live.add(directory.path);
+      return _made = _Folder(directory, owner);
     } on Object {
       _folder = null;
+      try {
+        await owner?.close();
+        await making?.delete(recursive: true);
+      } on Object {
+        // Gone already: nothing of a file was in it.
+      }
       rethrow;
     }
   }
@@ -456,7 +662,10 @@ final class DirectFilesService {
         }
         tray.add(DirectTrayFile(name: 'image', isImage: true, bytes: bytes));
       }
-      for (final held in taken.values) {
+      // A refusal names the held file it refused, the first over the
+      // limits in the order the message lists them, for the composer to
+      // mark.
+      for (final MapEntry(key: id, value: held) in taken.entries) {
         final isImage = held.imageType != null;
         final verdict = directFileVerdict(
           name: held.name,
@@ -466,12 +675,15 @@ final class DirectFilesService {
           others: tray,
         );
         final refusal = verdict.refusal;
-        if (refusal != null) throw _refused(refusal, verdict.limit);
+        if (refusal != null) {
+          throw _refused(refusal, verdict.limit, fileId: id);
+        }
         final budget = verdict.imageBudgetBytes;
         if (budget != null && held.size > budget) {
           throw _refused(
             DirectAttachmentRefusal.imagesTooLarge,
             limits.maxImageBytesTotal,
+            fileId: id,
           );
         }
         tray.add(
@@ -529,28 +741,50 @@ final class DirectFilesService {
   /// being held at once, whether or not their files could be deleted yet;
   /// the future ends when that was tried.
   Future<void> release(Iterable<String> fileIds) async {
-    await Future.wait(<Future<void>>[
-      for (final id in fileIds) _letGo(id),
-      ..._otherAccounts(),
-    ]);
+    await Future.wait(<Future<void>>[for (final id in fileIds) _letGo(id)]);
     await _retryUndeleted();
   }
-
-  /// Lets go of the files another account held.
-  Iterable<Future<void>> _otherAccounts() => [
-    for (final entry in _held.entries.toList())
-      if (!entry.value.account.isSameAccount) _letGo(entry.key),
-  ];
 
   Future<void> _retryUndeleted() => Future.wait([
     for (final path in _undeleted.keys.toList()) _delete(File(path)),
   ]);
 
-  /// Lets go of every file held for [chatId]: the chat is gone.
-  Future<void> releaseChat(String chatId) => release([
-    for (final entry in _held.entries)
-      if (entry.value.chatId == chatId) entry.key,
-  ]);
+  /// An upload for [chatId] is on its way, from before its chat is read
+  /// until [uploadEnded]: a deletion meanwhile keeps its mark for it.
+  void uploadStarted(String? chatId) {
+    if (chatId != null) _chatUploads[chatId] = (_chatUploads[chatId] ?? 0) + 1;
+  }
+
+  void uploadEnded(String? chatId) {
+    if (chatId == null) return;
+    final left = (_chatUploads[chatId] ?? 1) - 1;
+    if (left > 0) {
+      _chatUploads[chatId] = left;
+    } else {
+      _chatUploads.remove(chatId);
+    }
+  }
+
+  /// Lets go of every file held for [chatId], and refuses any still on its
+  /// way to it: the chat is gone.
+  Future<void> releaseChat(String chatId) {
+    _deletedChats
+      ..remove(chatId)
+      ..add(chatId);
+    if (_deletedChats.length > _maxFences) {
+      // The oldest with no upload on its way: one still being read keeps
+      // the mark that refuses it.
+      for (final old in _deletedChats) {
+        if (_chatUploads.containsKey(old)) continue;
+        _deletedChats.remove(old);
+        break;
+      }
+    }
+    return release([
+      for (final entry in _held.entries)
+        if (entry.value.chatId == chatId) entry.key,
+    ]);
+  }
 
   Future<void> _letGo(String id) async {
     final held = _held.remove(id);
@@ -563,12 +797,18 @@ final class DirectFilesService {
   /// then removes the folder with everything in it.
   Future<void> dispose() async {
     _disposed = true;
+    if (!_stopped.isCompleted) _stopped.complete();
+    for (final watch in _accountWatches) {
+      watch.close();
+    }
+    _accountWatches.clear();
     await Future.wait(_writing.toList());
     _held.clear();
     _undeleted.clear();
     _fences.clear();
     final folder = _folder;
     _folder = null;
+    _made = null;
     if (folder != null) {
       try {
         final made = await folder;
