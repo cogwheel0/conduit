@@ -320,21 +320,25 @@ async fn intents_types() {
     }
 }
 
+/// Shoots `handle` in light, then dark: whether both captures were written
+/// now (a check that reads one back must not read an earlier run's).
 pub(crate) async fn shoot_both_modes(
     handle: AnyWindowHandle,
     dir: &std::path::Path,
     name: &str,
     cx: &mut AsyncApp,
-) {
+) -> bool {
+    let mut written = true;
     for mode in [ThemeMode::Light, ThemeMode::Dark] {
         cx.update(|cx| set_mode(mode, cx));
-        shoot(
+        written &= shoot(
             handle,
             dir.join(format!("{name}-{}.png", mode_name(mode))),
             cx,
         )
         .await;
     }
+    written
 }
 
 fn kept_folders(user_data: &std::path::Path) -> Vec<String> {
