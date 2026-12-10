@@ -96,6 +96,7 @@ final class DirectFilesService {
   int _reserved = 0;
   int _reading = 0;
   Future<_Folder>? _folder;
+  Future<int>? _swept;
   final Set<Future<void>> _writing = <Future<void>>{};
   bool _disposed = false;
 
@@ -311,8 +312,7 @@ final class DirectFilesService {
   Future<_Folder> _makeFolder() async {
     try {
       final root = _root ?? Directory.systemTemp;
-      // Made once a run, by a host that holds files.
-      await sweep(root);
+      await sweepLeftovers();
       final directory = await root.createTemp(folderPrefix);
       _live.add(directory.path);
       final owner = await File(
@@ -327,6 +327,11 @@ final class DirectFilesService {
       rethrow;
     }
   }
+
+  /// [sweep]s this service's root once a run: begun by the host as it
+  /// starts, and finished before this service makes its own folder there.
+  Future<void> sweepLeftovers() =>
+      _swept ??= sweep(_root ?? Directory.systemTemp);
 
   /// Deletes the folders runs that ended without [dispose] left in [root]
   /// (the system's temporary folder): each one whose owner lock no live
@@ -439,9 +444,18 @@ final class DirectFilesService {
   /// being held at once, whether or not their files could be deleted yet;
   /// the future ends when that was tried.
   Future<void> release(Iterable<String> fileIds) async {
-    await Future.wait(<Future<void>>[for (final id in fileIds) _letGo(id)]);
+    await Future.wait(<Future<void>>[
+      for (final id in fileIds) _letGo(id),
+      ..._otherAccounts(),
+    ]);
     await _retryUndeleted();
   }
+
+  /// Lets go of the files another account held.
+  Iterable<Future<void>> _otherAccounts() => [
+    for (final entry in _held.entries.toList())
+      if (!entry.value.account.isSameAccount) _letGo(entry.key),
+  ];
 
   Future<void> _retryUndeleted() => Future.wait([
     for (final path in _undeleted.keys.toList()) _delete(File(path)),

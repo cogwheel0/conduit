@@ -396,6 +396,9 @@ void main() {
       root: root,
     );
     addTearDown(first.dispose);
+    // Swept as the host starts, before any file is held.
+    await first.sweepLeftovers();
+    check(left.existsSync()).isFalse();
     await first.hold(
       name: 'a.txt',
       bytes: bytes('first'),
@@ -403,7 +406,6 @@ void main() {
       chatId: null,
       chat: null,
     );
-    check(left.existsSync()).isFalse();
     final second = DirectFilesService(
       runtime.container,
       resolveModel: (id) => turns.modelForTurn(id),
