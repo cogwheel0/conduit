@@ -80,6 +80,31 @@ void main() {
     check(jsonEncode(await asked))
         .contains('data:image/png;base64,${base64Encode(_heron)}');
   });
+
+  test('an Open WebUI document\'s id is refused before anything is written, '
+      'and the composer offers no server file for the model', () async {
+    final before = provider.requests.length;
+    await check(
+      turns.send(
+        SendTurn(
+          model: model,
+          text: 'Read the uploaded notes',
+          fileIds: const <String>['owui-notes'],
+        ),
+      ),
+    ).throws<RpcError>(
+      (error) => error
+        ..has((e) => e.code, 'code').equals(ConduitErrorCodes.invalidParams)
+        ..has((e) => e.args['reason'], 'reason').equals('notPicture'),
+    );
+    check(provider.requests.length).equals(before);
+    final options = await ComposerService(
+      runtime.container,
+      readChat: turns.readChat,
+    ).options(ComposerOptionsQuery(modelId: model));
+    check(options.attachmentRoute?.destination).equals('device');
+    check(options.attachments.serverFiles).isFalse();
+  });
 }
 
 /// A PNG's signature and a few bytes.
@@ -87,7 +112,8 @@ final Uint8List _heron = Uint8List.fromList(const <int>[
   0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4, //
 ]);
 
-/// The account's server, holding one picture, `owui-heron`.
+/// The account's server, holding a picture, `owui-heron`, and a document,
+/// `owui-notes`.
 final class _PictureServer extends ApiService {
   _PictureServer()
     : super(
@@ -105,10 +131,15 @@ final class _PictureServer extends ApiService {
     ApiAuthSnapshot? authSnapshot,
     CancelToken? cancelToken,
   }) async {
-    if (fileId != 'owui-heron') throw StateError('no file $fileId');
     return <String, dynamic>{
       'id': fileId,
-      'meta': <String, dynamic>{'content_type': 'image/png'},
+      'meta': <String, dynamic>{
+        'content_type': switch (fileId) {
+          'owui-heron' => 'image/png',
+          'owui-notes' => 'text/plain',
+          _ => throw StateError('no file $fileId'),
+        },
+      },
     };
   }
 

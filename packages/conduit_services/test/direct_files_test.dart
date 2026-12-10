@@ -591,9 +591,11 @@ void main() {
       chat: chat,
       contentType: 'image/png',
     );
+    final second = picture(8 * 1024 * 1024)
+      ..setAll(8, utf8.encode('ZQX-RACE-B'));
     final theirs = await files.hold(
       name: 'egret.png',
-      bytes: picture(8 * 1024 * 1024),
+      bytes: second,
       model: await turns.modelForTurn(otherModel),
       chatId: chatId,
       chat: chat,
@@ -628,6 +630,7 @@ void main() {
     check(heard).length.equals(1);
     check(jsonEncode(heard))
       ..contains('Look at the egret')
+      ..contains(base64Encode(second))
       ..not((it) => it.contains('Look at the heron'))
       ..not((it) => it.contains(base64Encode(first)));
     // Still held for its own message, to send again.
@@ -791,6 +794,32 @@ void main() {
       files.forTurn(<String>[note.id], model: shown, chatId: started.chatId),
       ConduitErrorCodes.notFound,
     );
+    // Its scope may still be open: the chat is gone all the same.
+    check((await files.chatOf(started.chatId)).unread).isTrue();
+    final after = await ComposerService(
+      runtime.container,
+      readChat: turns.readChat,
+    ).options(ComposerOptionsQuery(modelId: model, chatId: started.chatId));
+    check(after.attachmentRoute).isNull();
+  });
+
+  test('with no model in the one read of it, where the files go is pending, '
+      'whatever is chosen meanwhile', () async {
+    final selection = runtime.container.read(selectedModelProvider.notifier);
+    final previous = runtime.container.read(selectedModelProvider);
+    addTearDown(() => selection.set(previous));
+    final chatId = await answeredChat('A chat to open');
+    selection.set(null);
+    final options = await ComposerService(
+      runtime.container,
+      readChat: (id) async {
+        // A Direct model chosen while the options read the chat.
+        selection.set(shown);
+        return turns.readChat(id);
+      },
+    ).options(ComposerOptionsQuery(chatId: chatId));
+    check(options.attachmentRoute?.destination).equals('pending');
+    check(options.directLimits).isNull();
   });
 
   test('a native Hermes chat the app has open gets its own verdict', () async {

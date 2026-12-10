@@ -14,6 +14,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show
         HermesConfigController,
         hermesCapabilitiesProvider,
+        hermesConnectionGenerationProvider,
         hermesConfigProvider;
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart';
@@ -130,6 +131,35 @@ void main() {
       );
       await pumpEventQueue();
       expect(answered, isTrue);
+    });
+
+    test('says nothing of where files go once another gateway is in use '
+        'than the one asked', () async {
+      final asked = Completer<HermesCapabilities>();
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWithValue(null),
+          hermesConfigProvider.overrideWith(_DesktopGateway.new),
+          hermesCapabilitiesProvider.overrideWith((ref) => asked.future),
+        ],
+      );
+      addTearDown(container.dispose);
+      container
+          .read(selectedModelProvider.notifier)
+          .set(hermesSyntheticModel());
+      final options = ComposerService(container).options();
+      await pumpEventQueue();
+      // A switch to another gateway while the first is asked.
+      container.read(hermesConnectionGenerationProvider.notifier).bump();
+      asked.complete(
+        HermesCapabilities.fromJson(const {
+          'desktop_gateway': true,
+          'desktop_uploads': true,
+        }),
+      );
+      final answered = await options;
+      expect(answered.attachmentRoute, isNull);
+      expect(answered.hermesFiles, isNull);
     });
 
     test('is offered none on an older gateway', () async {

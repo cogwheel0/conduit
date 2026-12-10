@@ -354,6 +354,7 @@ final class DirectFilesService {
       );
     }
     _reserved += bytes.length;
+    var reserved = true;
     final written = Completer<void>();
     _writing.add(written.future);
     File? file;
@@ -391,6 +392,10 @@ final class DirectFilesService {
         for (final entry in _held.entries)
           if (key != null && entry.value.key == key) entry.key,
       ];
+      // Counted as held from here, and no longer as reserved, with no wait
+      // between.
+      _reserved -= bytes.length;
+      reserved = false;
       _held[id] = _Held(
         file: file,
         name: name,
@@ -415,7 +420,7 @@ final class DirectFilesService {
       // Not held: a partly written or superseded file goes, counted until it
       // has.
       if (file != null) _undeleted[file.path] = bytes.length;
-      _reserved -= bytes.length;
+      if (reserved) _reserved -= bytes.length;
       if (file != null) await _delete(file);
       _writing.remove(written.future);
       written.complete();

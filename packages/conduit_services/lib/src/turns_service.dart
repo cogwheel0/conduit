@@ -1367,6 +1367,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
           route.destination != AttachmentDestination.device) {
         throw _directFilesElsewhere;
       }
+      if (route.destination == AttachmentDestination.device) {
+        await _refuseServerDocuments(
+          scope,
+          request.fileIds.where(
+            (id) =>
+                !DirectFilesService.holds(id) && !id.startsWith('data:image/'),
+          ),
+        );
+        account.require('the server files were read');
+      }
       final DirectTurnFiles? directFiles;
       if (directHeld.isEmpty) {
         directFiles = null;
@@ -6034,6 +6044,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// temporary chat, a native Hermes session, or the core's stored chat.
   /// Throws when it cannot be read.
   Future<Conversation> readChat(String chatId) async {
+    // A deleted temporary chat's scope may still be open: it is gone.
+    _refuseDeleted(chatId);
     final open = _sessionOf(chatId);
     if (open != null && !open.scope.isDisposed) {
       final shown = open.scope.container.read(activeConversationProvider);
@@ -6803,6 +6815,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         await _settleBeforeTurn(session);
       }
       refuseWhileReserved();
+      // Another request may have started a turn during those waits.
+      if (_busy(session)) refuse();
       if (!session.scope.isDisposed && session.scope.isStreaming) refuse();
       if (merging()) refuse(merging: true);
     } on Object {
@@ -6810,6 +6824,32 @@ final class TurnsService implements ChatTurns, AddressReplies {
       rethrow;
     }
     return claim;
+  }
+
+  /// Refuses, before anything is written, an Open WebUI upload in [ids] that
+  /// is not a picture: a model whose files stay on this device takes a
+  /// server file only as a picture, and the core would otherwise refuse it
+  /// once the turn was written.
+  Future<void> _refuseServerDocuments(
+    ProviderContainer scope,
+    Iterable<String> ids,
+  ) async {
+    final api = scope.read(apiServiceProvider);
+    for (final id in ids) {
+      var type = '';
+      try {
+        type = openWebUiFileContentType(await api?.getFileInfo(id));
+      } on Object {
+        // Unread: the model would be sent nothing of it.
+      }
+      if (!type.startsWith('image/')) {
+        throw const RpcError(
+          code: ConduitErrorCodes.invalidParams,
+          args: <String, String>{'reason': 'notPicture'},
+          debugMessage: 'this model takes a server file only as a picture',
+        );
+      }
+    }
   }
 
   /// A turn runs in [session], or one is on its way to its answer.
