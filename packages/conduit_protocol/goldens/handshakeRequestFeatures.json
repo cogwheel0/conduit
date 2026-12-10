@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.137.0",
+  "protocolVersion": "wire-0123456789ab",
   "clientName": "protocol-probe",
   "clientVersion": "1",
   "windowKind": "main",

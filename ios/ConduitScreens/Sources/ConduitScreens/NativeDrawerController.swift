@@ -64,9 +64,10 @@
     private var landing: CADisplayLink?
     private var feedback = DrawerSettleFeedback()
     private let tap = UIImpactFeedbackGenerator(style: .light)
-    /// Flutter's view: the page this drawer pushes aside, hidden from
-    /// VoiceOver while the drawer is up (it is not a sibling of the drawer,
-    /// so the drawer being modal alone does not hide it).
+    /// Its presenter's view (the window's root view, which holds Flutter's,
+    /// or the native chat page's): the page this drawer pushes aside, hidden
+    /// from VoiceOver while the drawer is up (it is not a sibling of the
+    /// drawer, so the drawer being modal alone does not hide it).
     private weak var under: UIView?
     /// The window's own colour, shown at the page's rounded corners while
     /// the drawer is up, and put back after.
