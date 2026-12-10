@@ -954,11 +954,17 @@ pub(super) fn write_whole(path: &Path, bytes: &[u8]) {
 ///   (its action, as the menu item dispatches it);
 /// * `press <title>`: clicks the button with that title in a window AppKit
 ///   shows outside GPUI (Sparkle's: Install Update, Install and Relaunch,
-///   OK), as a person would; run by [`super::panels`], not here.
+///   OK), as a person would; run by [`super::panels`], not here;
+/// * `screen-dump <path>`: the front window, for `tool/screen_check.dart`
+///   ([`super::screen_dump`]).
 fn probe_command(line: &str, cx: &mut AsyncApp) {
     if line == "check-for-updates" {
         log::info!("probe: {line}");
         cx.update(|cx| cx.dispatch_action(&crate::actions::CheckForUpdates));
+    } else if let Some(path) = line.strip_prefix("screen-dump ") {
+        let path = PathBuf::from(path.trim());
+        cx.spawn(async move |cx| super::screen_dump::write(path, cx).await)
+            .detach();
     } else if !line.is_empty() && !line.starts_with("press ") {
         log::warn!("probe: unknown command '{line}'");
     }

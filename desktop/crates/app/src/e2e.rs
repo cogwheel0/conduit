@@ -139,6 +139,7 @@ mod panels;
 mod read_aloud;
 mod rendering;
 mod rendering_media;
+mod screen_dump;
 mod sections;
 mod servers;
 mod settings;

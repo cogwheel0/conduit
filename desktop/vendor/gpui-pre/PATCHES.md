@@ -18,11 +18,14 @@ copied. It is excluded from the workspace, so fmt, clippy and tests skip it.
    ignored.
 
 2. `src/window/a11y/debug.rs`, `node_to_json`: each node's `bounds`
-   (device pixels, window-relative) in `Window::debug_a11y_tree_json`.
+   (device pixels, window-relative), and `disabled` and `hidden` when set,
+   in `Window::debug_a11y_tree_json`.
 
    The dump is debug output only; the desktop app's capture harness
    (`--capture`) finds controls by role and label in it and needs to know
-   where they are on screen to hover, press and drag them.
+   where they are on screen to hover, press and drag them, and the probe's
+   screen dump (`tool/screen_check.dart`) judges disabled and hidden
+   controls apart.
 
 3. `src/window.rs`, `Window::set_focus_reveal_inset` and
    `Window::reveal_focused`, called from `Interactivity::prepaint`
