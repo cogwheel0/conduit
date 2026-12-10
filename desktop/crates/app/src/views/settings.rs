@@ -4897,6 +4897,34 @@ mod redesign_tests {
         );
     }
 
+    /// A Hermes connection list that can't be read is asked again on
+    /// Retry, never on every redraw of Settings › Hermes.
+    #[gpui_kit::test]
+    fn a_failed_hermes_list_is_not_asked_on_every_redraw(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::HermesConnectionsList>(|_| Err(failure()));
+        let (_view, vcx) = open_on(&daemon, Tab::Hermes, cx);
+        draw_settled(vcx);
+        let asked = daemon.calls::<methods::HermesConnectionsList>().len();
+        draw_settled(vcx);
+        draw_settled(vcx);
+        assert_eq!(
+            daemon.calls::<methods::HermesConnectionsList>().len(),
+            asked,
+            "asked again on a redraw"
+        );
+        let retry = vcx
+            .debug_bounds("hermes-connections-retry")
+            .expect("the failure says so, with Retry");
+        vcx.simulate_click(retry.center(), gpui_kit::Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::HermesConnectionsList>().len(),
+            asked + 1
+        );
+    }
+
     /// The window opens at SPEC's size, its sidebar SPEC's width.
     #[test]
     fn the_window_is_specs_size() {

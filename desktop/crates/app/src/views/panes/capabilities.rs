@@ -137,6 +137,8 @@ pub struct CapabilitiesPane {
     stores: Stores,
     tab: CapTab,
     chosen: HashMap<CapTab, String>,
+    /// One column: the chosen entry's detail is shown over the list.
+    pushed: bool,
     search: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
 }
@@ -153,10 +155,17 @@ impl CapabilitiesPane {
                 }
             }),
         ];
+        // Shown: a connection list that could not be read is asked again
+        // (never on a redraw; Retry asks too).
+        if stores.hermes_admin.read(cx).connections_failed() {
+            let admin = stores.hermes_admin.clone();
+            cx.defer(move |cx| admin.update(cx, |a, cx| a.refresh_connections(cx)));
+        }
         Self {
             stores,
             tab: CapTab::Skills,
             chosen: HashMap::new(),
+            pushed: false,
             search,
             _subscriptions: subscriptions,
         }
@@ -168,11 +177,18 @@ impl CapabilitiesPane {
 
     pub fn show_tab(&mut self, tab: CapTab, cx: &mut Context<Self>) {
         self.tab = tab;
+        self.pushed = false;
         cx.notify();
     }
 
     fn choose(&mut self, key: String, cx: &mut Context<Self>) {
         self.chosen.insert(self.tab, key);
+        self.pushed = true;
+        cx.notify();
+    }
+
+    fn back(&mut self, cx: &mut Context<Self>) {
+        self.pushed = false;
         cx.notify();
     }
 }
@@ -273,7 +289,11 @@ impl Render for CapabilitiesPane {
         )
         .accessibility_id("capabilities-search-field")
         .into_any_element();
-        let search = search_pill(Some(field), search_focused, &t, cx.strings(), None).w(px(260.));
+        let search = search_pill(Some(field), search_focused, &t, cx.strings(), None)
+            // Narrow, it gives way to the tabs.
+            .flex_1()
+            .min_w(px(96.))
+            .max_w(px(260.));
         let list = entries(self.tab, ready_catalog, ready_mcp, &query);
         let chosen = self
             .chosen
@@ -305,7 +325,29 @@ impl Render for CapabilitiesPane {
                 Loaded::Ready(_) => Loaded::Ready(()),
             }),
         };
+        let connections_failed = {
+            let admin = self.stores.hermes_admin.read(cx);
+            admin.connections.is_none() && admin.connections_failed()
+        };
         let mut rows: Vec<AnyElement> = match state {
+            // The connections themselves could not be read: said, with
+            // Retry, rather than loading for ever.
+            _ if connections_failed => {
+                let admin = self.stores.hermes_admin.clone();
+                vec![
+                    CardRow::new("capabilities-connections-failed", l.desktop_action_failed())
+                        .trailing(Trailing::Control(tagged(
+                            "capabilities-connections-retry",
+                            Button::new("capabilities-connections-retry", l.retry()).on_click(
+                                Rc::new(move |_, _, cx| {
+                                    admin.update(cx, |a, cx| a.refresh_connections(cx))
+                                }),
+                            ),
+                        )))
+                        .last(true)
+                        .into_any_element(),
+                ]
+            }
             None | Some(Loaded::Loading) => vec![note(l.loading_short(), cx)],
             Some(Loaded::Failed(_)) => {
                 let stores = self.stores.clone();
@@ -534,6 +576,7 @@ impl Render for CapabilitiesPane {
                 .map(|(m, s)| {
                     mcp_detail(
                         &self.stores,
+                        self.stores.hermes_admin.read(cx).connection(),
                         s,
                         m.can_set_api_key,
                         mcp_busy.contains(&s.name),
@@ -542,7 +585,72 @@ impl Render for CapabilitiesPane {
                     )
                 }),
         });
-        let _ = window;
+        // Too narrow for both: one column, the chosen entry's detail pushed
+        // over the list with a way back (as Settings' deep pages).
+        let one_column = stacked(crate::views::main_window::PaneWidth::of(window, cx));
+        let tab_name = tab_label(self.tab, &l);
+        let body = if !one_column {
+            div()
+                .flex_1()
+                .min_h_0()
+                .px(px(28.))
+                .flex()
+                .gap(px(20.))
+                .child(
+                    div()
+                        .id("capabilities-list")
+                        .w(px(390.))
+                        .flex_none()
+                        .overflow_y_scroll()
+                        .pb(px(20.))
+                        .child(list_column),
+                )
+                .child(
+                    div()
+                        .id("capabilities-detail")
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_y_scroll()
+                        .pb(px(20.))
+                        .children(detail),
+                )
+        } else if self.pushed && detail.is_some() {
+            let this = cx.entity().downgrade();
+            div().flex_1().min_h_0().px(px(20.)).flex().child(
+                div()
+                    .id("capabilities-detail")
+                    .debug_selector(|| "capabilities-pushed".into())
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_y_scroll()
+                    .pb(px(20.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .child(
+                        div().flex().child(tagged(
+                            "capabilities-back",
+                            Button::new("capabilities-back", format!("{} {}", l.back(), tab_name))
+                                .icon(IconName::ChevronLeft)
+                                .on_click(Rc::new(move |_, _, cx| {
+                                    this.update(cx, |p, cx| p.back(cx)).ok();
+                                })),
+                        )),
+                    )
+                    .children(detail),
+            )
+        } else {
+            div().flex_1().min_h_0().px(px(20.)).flex().child(
+                div()
+                    .id("capabilities-list")
+                    .debug_selector(|| "capabilities-one-column".into())
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_y_scroll()
+                    .pb(px(20.))
+                    .child(list_column),
+            )
+        };
         div()
             .id("capabilities-page")
             .size_full()
@@ -562,32 +670,41 @@ impl Render for CapabilitiesPane {
                     .child(tabs_control)
                     .child(search),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .px(px(28.))
-                    .flex()
-                    .gap(px(20.))
-                    .child(
-                        div()
-                            .id("capabilities-list")
-                            .w(px(390.))
-                            .flex_none()
-                            .overflow_y_scroll()
-                            .pb(px(20.))
-                            .child(list_column),
-                    )
-                    .child(
-                        div()
-                            .id("capabilities-detail")
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_y_scroll()
-                            .pb(px(20.))
-                            .children(detail),
-                    ),
-            )
+            .child(body)
+    }
+}
+
+/// A server's action from its detail, drawn while `drawn_for` was the
+/// connection in use.
+pub fn mcp_action(
+    stores: &Stores,
+    drawn_for: Option<&str>,
+    action: &str,
+    name: &str,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    // Drawn for another connection than the one in use now: nothing (the
+    // same name may be another server there).
+    if stores.hermes_admin.read(cx).connection().as_deref() != drawn_for {
+        return;
+    }
+    settings_hermes::choose(
+        stores,
+        settings_hermes::MCP_MENU,
+        &format!("{action}:{name}"),
+        window,
+        cx,
+    )
+}
+
+/// The label for where a server is: its address, or what Hermes runs.
+pub fn address_label(description: &str, l: &L10n) -> String {
+    let d = description.trim();
+    if d.starts_with("http://") || d.starts_with("https://") {
+        l.server_url()
+    } else {
+        l.desktop_hermes_mcp_by_command()
     }
 }
 
@@ -602,7 +719,7 @@ fn tagged(selector: &'static str, el: impl IntoElement) -> AnyElement {
 /// Below this width (the page's own) the list and the detail don't fit
 /// side by side: the page is one column, the chosen item's detail pushed
 /// over the list with a back control.
-pub const STACK_BELOW: f32 = 0.;
+pub const STACK_BELOW: f32 = 28. * 2. + 390. + 20. + 320.;
 
 /// Whether the page, `width` wide, is one column.
 pub fn stacked(width: f32) -> bool {
@@ -736,6 +853,7 @@ fn tool_list(tools: &[String], l: &L10n, cx: &App) -> AnyElement {
 /// done to it (the actions Settings › Hermes offered, as there).
 fn mcp_detail(
     stores: &Stores,
+    drawn_for: Option<String>,
     s: &conduit_protocol::HermesMcpServerDto,
     can_set_key: bool,
     busy: bool,
@@ -743,23 +861,26 @@ fn mcp_detail(
     cx: &App,
 ) -> AnyElement {
     let act = |action: &'static str| {
-        let (stores, name) = (stores.clone(), s.name.clone());
+        let (stores, name, drawn_for) = (stores.clone(), s.name.clone(), drawn_for.clone());
         Rc::new(
             move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
-                settings_hermes::choose(
-                    &stores,
-                    settings_hermes::MCP_MENU,
-                    &format!("{action}:{name}"),
-                    window,
-                    cx,
-                )
+                mcp_action(&stores, drawn_for.as_deref(), action, &name, window, cx)
             },
         ) as conduit_components::views::kit::ClickHandler
+    };
+    // One request at a time per server: what it is doing (testing, signing
+    // in, removing) finishes first.
+    let demo = |busy: bool| {
+        if busy {
+            conduit_components::views::primitives::Demo::Disabled
+        } else {
+            conduit_components::views::primitives::Demo::Live
+        }
     };
     let mut facts = vec![];
     if !s.description.trim().is_empty() {
         facts.push(
-            CardRow::new("capability-mcp-address", l.server_url())
+            CardRow::new("capability-mcp-address", address_label(&s.description, l))
                 .icon(IconName::Link)
                 .trailing(Trailing::Control(
                     div()
@@ -822,11 +943,7 @@ fn mcp_detail(
             CardRow::new("capability-mcp-test", l.desktop_test_connection())
                 .icon(IconName::Zap)
                 .trailing(Trailing::Chevron)
-                .demo(if busy {
-                    conduit_components::views::primitives::Demo::Disabled
-                } else {
-                    conduit_components::views::primitives::Demo::Live
-                })
+                .demo(demo(busy))
                 .on_click(act("test")),
         ),
         tagged(
@@ -834,6 +951,7 @@ fn mcp_detail(
             CardRow::new("capability-mcp-sign-in", l.desktop_hermes_mcp_sign_in())
                 .icon(IconName::LogOut)
                 .trailing(Trailing::Chevron)
+                .demo(demo(busy))
                 .on_click(act("signIn")),
         ),
         tagged(
@@ -845,6 +963,7 @@ fn mcp_detail(
             .icon(IconName::Trash)
             .destructive()
             .last(true)
+            .demo(demo(busy))
             .on_click(act("remove")),
         ),
     ];
@@ -888,6 +1007,17 @@ mod tests {
             ],
         }))
         .expect("synthetic servers")
+    }
+
+    /// A command is not called an address.
+    #[test]
+    fn a_command_is_not_called_an_address() {
+        let l = L10n::new("en");
+        assert_eq!(
+            address_label("https://notes.example.test/mcp", &l),
+            l.server_url()
+        );
+        assert_ne!(address_label("npx tide-feed", &l), l.server_url());
     }
 
     /// Side by side while the list, the gap, the padding and a usable

@@ -90,6 +90,15 @@ impl AreaPane {
             cx.new(|cx| NotesArea::new(stores, window, cx))
         };
         let subscriptions = vec![
+            // Capabilities starts afresh once left, for a chat as for
+            // another page.
+            cx.observe(&stores.navigation, |this, navigation, cx| {
+                let shown =
+                    crate::stores::navigation::Selection::Area(AreaItem::HermesCapabilities);
+                if *navigation.read(cx).selection() != shown {
+                    this.capabilities = None;
+                }
+            }),
             // Hidden Chats reads its list each time it opens; Scheduled
             // Agents is polled while it shows.
             cx.subscribe(&stores.navigation, |this, _, event, cx| {

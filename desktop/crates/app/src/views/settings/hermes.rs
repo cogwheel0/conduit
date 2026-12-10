@@ -100,14 +100,28 @@ pub fn sections(
         )
     };
     let Some(list) = connections else {
-        return vec![
-            settings_section(
-                SharedString::default(),
+        // Not read, or it failed: said, with Retry.
+        let row = if stores.hermes_admin.read(cx).connections_failed() {
+            let admin = stores.hermes_admin.clone();
+            settings_row(
                 None,
-                vec![note_row(l.loading_short(), cx)],
+                l.desktop_action_failed(),
+                None,
+                div()
+                    .debug_selector(|| "hermes-connections-retry".into())
+                    .child(
+                        Button::new("hermes-connections-retry", l.retry()).on_click(Rc::new(
+                            move |_, _, cx| admin.update(cx, |a, cx| a.refresh_connections(cx)),
+                        )),
+                    ),
                 cx,
             )
-            .into_any_element(),
+            .into_any_element()
+        } else {
+            note_row(l.loading_short(), cx)
+        };
+        return vec![
+            settings_section(SharedString::default(), None, vec![row], cx).into_any_element(),
         ];
     };
     let mut out = vec![switch_section(stores, list.enabled, &l, cx)];
@@ -187,7 +201,8 @@ pub fn sections(
 /// Reads what the pane shows that has not been read yet.
 fn load(stores: &Stores, cx: &mut App) {
     let admin = stores.hermes_admin.read(cx);
-    let want_connections = admin.connections.is_none();
+    // A read that failed is asked again on Retry, never on a redraw.
+    let want_connections = admin.connections.is_none() && !admin.connections_failed();
     let usable = admin
         .connections
         .as_ref()
@@ -213,7 +228,9 @@ fn load(stores: &Stores, cx: &mut App) {
 /// skills and toolsets, and on a Desktop Gateway its MCP servers.
 pub(crate) fn load_capabilities(stores: &Stores, cx: &mut App) {
     let admin = stores.hermes_admin.read(cx);
-    let want_connections = admin.connections.is_none();
+    // A read that failed is asked again on showing the page and on Retry,
+    // never on a redraw.
+    let want_connections = admin.connections.is_none() && !admin.connections_failed();
     let usable = admin
         .connections
         .as_ref()
@@ -983,6 +1000,10 @@ pub fn choose(stores: &Stores, menu: &str, value: &str, window: &mut Window, cx:
 /// In, or straight after a catalog add, `after_add`, whose failure says the
 /// server was added all the same).
 fn sign_in(stores: &Stores, name: &str, after_add: bool, cx: &mut App) {
+    // One browser sign-in at a time per server.
+    if stores.hermes_admin.read(cx).mcp_busy.contains(name) {
+        return;
+    }
     let l = cx.l10n().clone();
     let name = name.to_string();
     let rpc = stores.connection.read(cx).rpc();
