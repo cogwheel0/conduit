@@ -822,6 +822,8 @@ pub struct SidebarView {
     /// Whether the Hermes connection answers, as its latest finished read
     /// said (status or conversations), and the reads seen so far.
     hermes_reach: (Option<bool>, u64, u64),
+    /// The connection [`Self::hermes_reach`] was read for.
+    hermes_reach_for: Option<String>,
     /// The list had focus when it was last drawn (its selection is drawn
     /// darker, and is the cursor's row).
     list_focused: bool,
@@ -1055,6 +1057,7 @@ impl SidebarView {
             pending_offset: None,
             place_cursor: false,
             hermes_reach: (None, 0, 0),
+            hermes_reach_for: None,
             list_focused: false,
             selected_row: None,
             drop_target: None,
@@ -1957,6 +1960,18 @@ impl SidebarView {
     fn follow_hermes_reads(&mut self, cx: &App) {
         use crate::stores::hermes_admin::Loaded;
         let admin = self.stores.hermes_admin.read(cx);
+        // Another connection in use: what the last one answered is not this
+        // one's, nor are the reads already counted.
+        let connection = admin.connection();
+        if connection != self.hermes_reach_for {
+            self.hermes_reach_for = connection;
+            self.hermes_reach = (
+                None,
+                admin.status_answers,
+                self.stores.areas.read(cx).hermes_answers.0,
+            );
+            return;
+        }
         let (status_seen, list_seen) = (self.hermes_reach.1, self.hermes_reach.2);
         if admin.status_answers != status_seen {
             self.hermes_reach.1 = admin.status_answers;
