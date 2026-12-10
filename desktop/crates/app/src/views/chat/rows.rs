@@ -2596,7 +2596,7 @@ impl Render for AssistantRow {
                     .host
                     .store
                     .upgrade()
-                    .is_some_and(|s| s.read(cx).names_speaker(&key, item.model.as_deref())));
+                    .is_some_and(|s| s.read(cx).names_speaker(&key)));
         // The model's glyph and its name in the secondary tone, over a
         // reply that shares its edge. The glyph stands alone at 15 pt (as
         // an SF Symbol beside a label), not shrunk into a tile.

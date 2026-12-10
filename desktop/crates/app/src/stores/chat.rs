@@ -45,7 +45,7 @@
 //!   if refused), and how many of the newest messages the transcript shows
 //!   (older ones load a page at a time as the user scrolls up).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use conduit_daemon::RpcError;
@@ -242,6 +242,14 @@ pub fn speakers_named(models: &[Option<&str>]) -> Vec<bool> {
             None => false,
         })
         .collect()
+}
+
+/// [`ChatStore::names_speaker`]'s answers, and what they were worked out
+/// from.
+struct SpeakerCache {
+    rev: u64,
+    live: Option<(String, Option<String>)>,
+    named: HashSet<String>,
 }
 
 /// A block with only its kind set.
@@ -888,6 +896,11 @@ pub struct ChatStore {
     /// copy, versions, ratings), and when the live answer does.
     stored_rev: u64,
     live_rev: u64,
+    /// Which answers name their speaker, as last worked out
+    /// ([`Self::names_speaker`]).
+    speakers: std::cell::RefCell<Option<SpeakerCache>>,
+    #[cfg(test)]
+    speaker_scans: std::cell::Cell<usize>,
     /// Bumped when the answer being written, or a comparison's other
     /// answer, has other artifacts: what [`Self::artifacts`] reads changes
     /// with this and [`Self::stored_rev`] only, not with every word.
@@ -1021,6 +1034,9 @@ impl ChatStore {
             ended_at: HashMap::new(),
             stored_rev: 0,
             live_rev: 0,
+            speakers: Default::default(),
+            #[cfg(test)]
+            speaker_scans: Default::default(),
             artifacts_rev: 0,
             queue: empty_queue(String::new()),
             companions: vec![],
@@ -3048,29 +3064,73 @@ impl ChatStore {
         self.hermes().is_some_and(|h| h.read_only)
     }
 
-    /// Whether the answer `key`, written by `model`, names who wrote it
-    /// over its text (see [`speakers_named`]). The live answer counts after
-    /// the stored ones, and `model` stands for `key`'s own (a regenerate
-    /// with another model is named by the model writing it).
-    pub fn names_speaker(&self, key: &str, model: Option<&str>) -> bool {
+    /// Whether the answer `key` names who wrote it over its text (see
+    /// [`speakers_named`]), each answer going by the model it shows (its
+    /// shown version's, the live answer's own). Worked out once per change
+    /// of the stored rows or of the live answer's model, not per row drawn.
+    pub fn names_speaker(&self, key: &str) -> bool {
+        let live = self
+            .live
+            .as_ref()
+            .map(|l| (l.message_id.clone(), l.model.clone()));
+        let mut cache = self.speakers.borrow_mut();
+        let fresh = cache
+            .as_ref()
+            .is_some_and(|c| c.rev == self.stored_rev && c.live == live);
+        if !fresh {
+            *cache = Some(SpeakerCache {
+                rev: self.stored_rev,
+                named: self.named_speakers(),
+                live,
+            });
+        }
+        cache.as_ref().is_some_and(|c| c.named.contains(key))
+    }
+
+    /// Which answers name their speaker, by id: one pass over the chat.
+    fn named_speakers(&self) -> HashSet<String> {
+        #[cfg(test)]
+        self.speaker_scans.set(self.speaker_scans.get() + 1);
+        let live = self.live.as_ref();
         let mut answers: Vec<(&str, Option<&str>)> = self
             .messages()
             .iter()
             .filter(|m| m.role == "assistant" && !m.hidden)
-            .map(|m| (m.id.as_str(), m.model.as_deref()))
+            .map(|m| {
+                // The live answer stands in for the one it rewrites.
+                if let Some(l) = live.filter(|l| {
+                    l.message_id == m.id || l.replaces.as_deref() == Some(m.id.as_str())
+                }) {
+                    return (m.id.as_str(), l.model.as_deref().or(m.model.as_deref()));
+                }
+                let shown = self
+                    .versions
+                    .get(&m.id)
+                    .and_then(|ix| m.versions.get(*ix))
+                    .and_then(|v| v.model.as_deref());
+                (m.id.as_str(), shown.or(m.model.as_deref()))
+            })
             .collect();
-        if let Some(l) = &self.live
-            && !answers.iter().any(|(id, _)| *id == l.message_id)
+        if let Some(l) = live
+            && !answers
+                .iter()
+                .any(|(id, _)| *id == l.message_id || l.replaces.as_deref() == Some(*id))
         {
             answers.push((l.message_id.as_str(), l.model.as_deref()));
         }
-        match answers.iter_mut().find(|(id, _)| *id == key) {
-            Some(answer) => answer.1 = model,
-            None => answers.push((key, model)),
-        }
         let models: Vec<Option<&str>> = answers.iter().map(|(_, m)| *m).collect();
-        let at = answers.iter().position(|(id, _)| *id == key);
-        at.is_some_and(|at| speakers_named(&models)[at])
+        answers
+            .iter()
+            .zip(speakers_named(&models))
+            .filter(|(_, named)| *named)
+            .map(|((id, _), _)| id.to_string())
+            .collect()
+    }
+
+    /// How many times the speaker labels were worked out (tests).
+    #[cfg(test)]
+    pub fn speaker_scans(&self) -> usize {
+        self.speaker_scans.get()
     }
 
     /// The newest stored answer's id (Chat › Regenerate).
@@ -7857,6 +7917,50 @@ mod tests {
             // A question has no model name to show.
             assert_eq!(s.item(Row::Stored(0)).unwrap().model_name, None);
         });
+    }
+
+    /// An answer goes by the model it shows: one whose arrows show a
+    /// version another model wrote is compared as that model, for itself
+    /// and for its neighbours. And the labels are worked out once per
+    /// change of the rows, not once per row drawn.
+    #[gpui_kit::test]
+    fn speaker_labels_follow_the_shown_versions_and_are_worked_out_once(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let by = |id: &str, model: &str| ChatMessageDto {
+            model: Some(model.into()),
+            ..message(id, "assistant", "An answer.")
+        };
+        let mut first = by("a1", "pebble");
+        first.versions = vec![ChatMessageVersionDto {
+            slot: None,
+            ..column_version("a0", 0, "granite")
+        }];
+        let mut messages = vec![message("u1", "user", "hi"), first];
+        for i in 2..40 {
+            messages.push(message(&format!("u{i}"), "user", "more"));
+            messages.push(by(&format!("a{i}"), "granite"));
+        }
+        daemon.returns::<methods::ChatsGet>(chat("c1", messages));
+        let (store, _) = open(&daemon, "c1", cx);
+        let named = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                (1..40)
+                    .filter(|i| s.names_speaker(&format!("a{i}")))
+                    .collect::<Vec<_>>()
+            })
+        };
+        // As stored: Pebble, then Granite.
+        assert_eq!(named(cx), vec![1, 2]);
+        let scans = store.read_with(cx, |s, _| s.speaker_scans());
+        assert_eq!(named(cx), vec![1, 2]);
+        assert_eq!(
+            store.read_with(cx, |s, _| s.speaker_scans()),
+            scans,
+            "worked out again with nothing changed"
+        );
+        // Its arrows show Granite's version: one model answers.
+        store.update(cx, |s, cx| s.show_version("a1", 0, cx));
+        assert_eq!(named(cx), Vec::<usize>::new());
     }
 
     #[test]
