@@ -481,15 +481,22 @@ enum NativeSheetSettingsStyle {
         cell.backgroundColor = NativeSheetTheme.shared.surface
         cell.preservesSuperviewLayoutMargins = true
         cell.contentView.preservesSuperviewLayoutMargins = true
+        applyCellMargins(cell)
+        let selectedBackground = UIView()
+        selectedBackground.backgroundColor = NativeSheetTheme.shared.selectionBackground
+        cell.selectedBackgroundView = selectedBackground
+    }
+
+    /// A reused cell needs these again: `prepareForReuse` clears a cell's
+    /// own margins, and its sides then take the table's default, which is
+    /// wider than the sheet's on all but the widest phones.
+    static func applyCellMargins(_ cell: UITableViewCell) {
         cell.directionalLayoutMargins = NSDirectionalEdgeInsets(
             top: 8,
             leading: horizontalMargin,
             bottom: 8,
             trailing: horizontalMargin
         )
-        let selectedBackground = UIView()
-        selectedBackground.backgroundColor = NativeSheetTheme.shared.selectionBackground
-        cell.selectedBackgroundView = selectedBackground
     }
 
     /// Starts [cell]'s separator where [text] starts, as a list content

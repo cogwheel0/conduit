@@ -5,12 +5,19 @@ import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show RouteInformation;
+import 'package:flutter/widgets.dart'
+    show
+        AnimationStatus,
+        NavigatorObserver,
+        Page,
+        Route,
+        RouteInformation,
+        TransitionRoute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart' show GoRouter;
 
 import 'conduit_platform_apis.g.dart';
-import 'native_drawer.dart' show nativeDrawerChosenProvider;
+import 'native_drawer.dart' show NativeDrawer, nativeDrawerChosenProvider;
 import 'native_screens.dart' show routeChangeClosesNativeScreen;
 
 /// Whether the native chat page shows over Flutter's: never in a release
@@ -42,6 +49,16 @@ final nativeChatPageChosenProvider = Provider<bool>(
 /// aside. Any other navigation leaves the chat page, and the native one goes.
 bool routeChangeOpensChatPage(RouteInformation route) =>
     routeChangeClosesNativeScreen(route) && route.uri.path == Routes.chat;
+
+/// Whether the native chat page or the native drawer is over Flutter's
+/// page: what Flutter draws over its page, such as an in-app banner, goes
+/// unseen under the page and half seen beside the drawer.
+final flutterPageCoveredProvider = Provider<bool Function()>(
+  (ref) =>
+      () =>
+          NativeChatPage.instance.covering.value ||
+          NativeDrawer.instance.isOpen,
+);
 
 /// What Flutter does when the native chat page hands something off, given
 /// by Flutter's chat page under it.
@@ -503,7 +520,26 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   }
 
   bool get _wanted =>
-      _chosen && _visible && _onChatRoute && !_aside && _state != null;
+      _chosen &&
+      _visible &&
+      _onChatRoute &&
+      !_aside &&
+      _state != null &&
+      !_flutterOver;
+
+  /// What Flutter shows over its chat page by itself, per navigator.
+  final Map<String, _OverChatPage> _over = {};
+
+  bool get _flutterOver => _over.values.any((over) => over.routes.isNotEmpty);
+
+  /// Watches the navigator [name] that Flutter's chat page sits in for what
+  /// Flutter shows over the page by itself: a sheet, a dialog, or a page
+  /// pushed without the router (one a native sheet's row hands off, say).
+  /// The router does not move for those, and the page would hide them, so
+  /// it goes while one is up and comes back once the last has slid out. A
+  /// new watch of the same navigator replaces the last.
+  NavigatorObserver watchNavigator(String name) =>
+      _over[name] = _OverChatPage(_scheduleSync);
 
   /// Changes reach iOS once the frame that made them is done: Flutter's chat
   /// page reports from its build, and [covering] rebuilds it.
@@ -801,9 +837,58 @@ enum _Phase {
   /// Asked iOS to show it; waiting for the answer.
   presenting,
 
-  /// Up, or waiting in iOS for what is presented over Flutter to go.
+  /// Up, or waiting in iOS for a pushed native screen to go.
   showing,
 
   /// Asked iOS to take it away; waiting for it to say it has gone.
   leaving,
+}
+
+/// The routes a navigator shows that the router did not push.
+class _OverChatPage extends NavigatorObserver {
+  _OverChatPage(this._changed);
+
+  final VoidCallback _changed;
+  final Set<Route<dynamic>> routes = {};
+
+  void _add(Route<dynamic> route) {
+    // The router's own pages: its stack, which the page follows already.
+    if (route.settings is Page) return;
+    if (routes.add(route)) _changed();
+  }
+
+  void _remove(Route<dynamic>? route) {
+    if (route != null && routes.remove(route)) _changed();
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _add(route);
+
+  /// The page comes back once [route] has slid out, not over it as it goes.
+  void _popped(Route<dynamic> route) {
+    final animation = route is TransitionRoute ? route.animation : null;
+    if (animation == null || animation.isDismissed) return _remove(route);
+    void outOfSight(AnimationStatus status) {
+      if (!status.isDismissed) return;
+      animation.removeStatusListener(outOfSight);
+      _remove(route);
+    }
+
+    animation.addStatusListener(outOfSight);
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _popped(route);
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _remove(route);
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    _remove(oldRoute);
+    if (newRoute != null) _add(newRoute);
+  }
 }

@@ -515,9 +515,9 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
     }
   }
 
-  /// A sheet presents over whatever is on top, and the drawer going would
-  /// take it along: the drawer goes first. False when a page was gone to
-  /// meanwhile (a notification, a link), which stays uncovered.
+  /// The sheet opens once the drawer has gone, so it rises over a page at
+  /// rest rather than beside a drawer closing under it. False when a page
+  /// was gone to meanwhile (a notification, a link), which stays uncovered.
   Future<bool> _goneFirst(NativeDrawerHandOffs handOffs) async {
     final shownAsked = handOffs.whereShown?.call();
     await _closeAndWait();

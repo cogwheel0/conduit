@@ -271,9 +271,17 @@ async fn read_only(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         &format!("its messages are shown ({} articles)", articles.len()),
         articles.len() >= 2,
     );
+    // The title says it, once: its label is the title, Read-only, then
+    // the model (the sidebar's rows say it of themselves).
+    let said: Vec<&String> = controls
+        .iter()
+        .filter(|c| c.contains("Read-only") && !c.starts_with("TreeItem:"))
+        .collect();
     pass &= ok(
-        "the toolbar says Read-only",
-        has(&controls, "Status", "Read-only"),
+        &format!("the title says Read-only, once ({said:?})"),
+        said.len() == 1
+            && said[0].starts_with("Button:Day pack checklist, Read-only, ")
+            && said[0].matches("Read-only").count() == 1,
     );
     pass &= ok(
         "the composer is replaced by the shared-chat notice",
@@ -343,8 +351,19 @@ async fn shared_folder(
         loaded && inside.len() == 2 && inside.iter().all(|(_, ro)| *ro),
     );
     let id = chat.to_string();
+    let shared = folder_id.to_string();
     in_main(cx, move |mw, _, cx| {
-        mw.sidebar.update(cx, |s, cx| s.hover(Some(&id), cx))
+        mw.sidebar.update(cx, |s, cx| {
+            // The list draws (and VoiceOver reaches) only the rows on
+            // screen: the shared folder is below the destinations.
+            let at = s.rows().iter().position(|r| {
+                matches!(r, crate::views::sidebar_model::SidebarItem::Folder { folder, .. } if folder.id == shared)
+            });
+            if let Some(at) = at {
+                s.scroll_to_top(at);
+            }
+            s.hover(Some(&id), cx)
+        })
     });
     settle(cx, 400).await;
     shoot_main(dir, "sidebar-shared-folder", cx).await;
