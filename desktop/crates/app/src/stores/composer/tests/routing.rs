@@ -550,6 +550,39 @@ fn files_added_together_are_counted_in_order(cx: &mut TestAppContext) {
     );
 }
 
+/// Review (4875553389): a file added while a folder's own model is still
+/// being looked up is not bound to the model the list showed meanwhile:
+/// it goes for the folder's model once that lands.
+#[gpui_kit::test]
+fn a_file_added_before_a_folders_model_lands_goes_for_that_model(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("", &[DIRECT, "kestrel"])];
+    let (daemon, store, asked) = routed_store(LISTS, true, cx);
+    daemon.returns::<methods::FoldersDraftModel>(
+        serde_json::from_value(json!({"folderId": "f", "modelIds": ["kestrel"]})).unwrap(),
+    );
+    store.update(cx, |s, cx| s.refresh_models(cx));
+    cx.run_until_parked();
+    let lookup = daemon.hold::<methods::FoldersDraftModel>();
+    let folder = DraftKey {
+        chat_id: None,
+        folder_id: Some("f".into()),
+    };
+    store.update(cx, |s, cx| s.switch_draft(Some(folder), "", cx));
+    cx.run_until_parked();
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    assert_eq!(
+        *asked.lock().unwrap(),
+        vec![],
+        "sent before the folder's model"
+    );
+    drop(lookup);
+    cx.run_until_parked();
+    assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), vec!["Tide table.txt"]);
+    store.read_with(cx, |s, _| assert_eq!(s.attachments[0].refusal(), None));
+}
+
 /// Review (4873525485): another Hermes connection asks the `@` model's
 /// verdict again; the one read of the last connection is not kept.
 #[gpui_kit::test]

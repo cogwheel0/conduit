@@ -2232,13 +2232,14 @@ impl ComposerStore {
     }
 
     /// The model the person means the next message for: the `@` one, else
-    /// the chat's once its own list has answered (before that the list shown
-    /// may be the last chat's). None when not known.
+    /// the chat's once its models have settled (before that the list shown
+    /// may be the last chat's, a pick may not hold, and a folder's own model
+    /// may still be on its way). None when not known.
     fn intended_model(&self) -> Option<String> {
         if let Some(m) = &self.mention {
             return Some(m.id.clone());
         }
-        self.list_answered()
+        self.models_settled()
             .then(|| self.selected_model().map(|m| m.id.clone()))
             .flatten()
     }
@@ -3308,6 +3309,13 @@ impl ComposerStore {
             cx.emit(ComposerEvent::LeftOutForAnotherModel { id: a_id, name });
             cx.notify();
             return;
+        }
+        // Added before the model was known: bound to the one it goes for now.
+        if to.is_some()
+            && let Some(a) = self.get(id)
+            && a.added_for.is_none()
+        {
+            a.added_for = intended;
         }
         let Some(to) = to else {
             let Some(a) = self.get(id) else {
@@ -4510,6 +4518,13 @@ impl ComposerStore {
             return false;
         };
         let mut refusal = UploadError::from_rpc(e);
+        // Gone from where the daemon held it: not sent, and Try Again holds
+        // it anew from the composer's own copy.
+        if refusal.reason.as_deref() == Some("heldFileGone") {
+            let retry = self.get(id).is_some_and(|a| a.bytes.is_some());
+            self.fail(id, refusal.message, retry, cx);
+            return true;
+        }
         if refusal.reason.is_none() {
             return false;
         }

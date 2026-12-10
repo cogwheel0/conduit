@@ -407,6 +407,51 @@ fn a_file_over_the_limits_goes_once_another_is_removed(cx: &mut TestAppContext) 
     assert_eq!(*tries.lock().unwrap(), 2);
 }
 
+/// Review (4877531633): a file held on this computer that is gone when
+/// the message is sent (a cleaner, a sweep) comes back failed with Try
+/// Again, which holds it anew from the composer's own copy.
+#[gpui_kit::test]
+fn a_held_file_gone_at_send_comes_back_for_try_again(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
+    let (_daemon, store, asked) = routed_store(LISTS, true, cx);
+    let seen = events(&store, cx);
+    open_chat(&store, "c-direct", cx);
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    let used = store.update(cx, |s, cx| {
+        let used = s.one_shot();
+        assert!(s.take_turn(vec![], cx).is_some(), "not sent");
+        used
+    });
+    let mut gone = conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::NotFound);
+    gone.args.insert("reason".into(), "heldFileGone".into());
+    gone.args
+        .insert("fileId".into(), "direct-local:held-Tide table.txt".into());
+    store.update(cx, |s, cx| {
+        assert!(s.give_back(used, cx));
+        assert!(s.refused_at_send(&gone, cx), "not marked");
+    });
+    let id = store.read_with(cx, |s, _| {
+        let a = &s.attachments[0];
+        assert!(a.failed() && a.can_retry());
+        assert_eq!(a.refusal(), None, "said to be for another model");
+        a.local_id
+    });
+    assert!(
+        seen.lock()
+            .unwrap()
+            .contains(&ComposerEvent::AttachmentFailed {
+                id: Some(id),
+                name: "Tide table.txt".into(),
+            })
+    );
+    store.update(cx, |s, cx| s.retry_attachment(id, cx));
+    cx.run_until_parked();
+    assert_eq!(sent_to(&asked, UploadTo::Device).len(), 2);
+    store.read_with(cx, |s, _| assert!(s.attachments[0].on_device()));
+}
+
 /// Review (4875467540 / 4875466506): a file refused for a Direct
 /// model's limits, with an Open WebUI model picked since, is not sent
 /// there when another file is removed: only Try Again sends it.
