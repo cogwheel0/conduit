@@ -654,6 +654,10 @@ pub struct SettingsView {
     focus: FocusHandle,
     /// The sidebar's search field: what it holds filters the categories.
     pub search: Entity<InputState>,
+    /// The key being dispatched is Esc itself (set before its bindings
+    /// run): only then is Stop Generating, which the app binds Esc to, the
+    /// window's Esc; from the Chat menu or a rebound shortcut it isn't.
+    esc_key: Rc<std::cell::Cell<bool>>,
     /// About's developer details (core, protocol, folders) are shown.
     /// Add Account's sheet, while it is down.
     pub add_sheet: Option<AddSheet>,
@@ -717,6 +721,20 @@ impl SettingsView {
         window.focus(&focus, cx);
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder(cx.l10n().desktop_search()));
+        // As the sidebar's search does: an interceptor runs before every
+        // binding, so it can tell Esc from Stop Generating's other ways in.
+        let esc_key = Rc::new(std::cell::Cell::new(false));
+        subscriptions.push(cx.intercept_keystrokes({
+            let esc_key = esc_key.clone();
+            move |ev, _, cx| {
+                if ev.keystroke.key == "escape" && !ev.keystroke.modifiers.modified() {
+                    esc_key.set(true);
+                    // Until this key's dispatch is over.
+                    let esc_key = esc_key.clone();
+                    cx.defer(move |_| esc_key.set(false));
+                }
+            }
+        }));
         subscriptions.push(cx.subscribe_in(
             &search,
             window,
@@ -750,6 +768,7 @@ impl SettingsView {
             transition: 0,
             focus,
             search,
+            esc_key,
             add_sheet: None,
             _add_sheet: None,
             #[cfg(target_os = "macos")]
@@ -3198,7 +3217,7 @@ impl Render for SettingsView {
             // goes on as before.
             .capture_action(
                 cx.listener(|this, _: &crate::actions::StopGenerating, window, cx| {
-                    if this.escape(window, cx) {
+                    if this.esc_key.get() && this.escape(window, cx) {
                         cx.stop_propagation();
                     }
                 }),
@@ -3286,11 +3305,6 @@ pub fn account_item_page(
 /// page does, not once the list says no more can be saved.
 pub fn hermes_add_offered(list: Option<&conduit_protocol::HermesConnections>) -> bool {
     list.is_none_or(|l| l.can_add)
-}
-
-/// The Settings window's own key bindings, in its key context.
-pub fn settings_key_bindings() -> Vec<gpui_kit::KeyBinding> {
-    vec![]
 }
 
 /// What the sidebar lists for `query`: with none, the categories among
@@ -4380,14 +4394,13 @@ mod redesign_tests {
     }
 
     /// The keys as the app binds them: Esc is Stop Generating app-wide
-    /// (no context), here also rebound to ⌘., and Settings' own bindings.
+    /// (no context), here also rebound to ⌘..
     fn bind_as_the_app_does(cx: &mut TestAppContext) {
         cx.update(|cx| {
             cx.bind_keys([
                 gpui_kit::KeyBinding::new("escape", crate::actions::StopGenerating, None),
                 gpui_kit::KeyBinding::new("cmd-.", crate::actions::StopGenerating, None),
             ]);
-            cx.bind_keys(settings_key_bindings());
             cx.on_action(|_: &crate::actions::StopGenerating, _| {});
         });
     }
