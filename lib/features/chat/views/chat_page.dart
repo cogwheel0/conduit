@@ -129,6 +129,7 @@ import '../widgets/chat_comparison_widgets.dart';
 import '../widgets/model_selector_sheet.dart';
 import '../widgets/openwebui_chat_settings_sheet.dart';
 import '../widgets/modern_chat_input.dart';
+import '../widgets/chat_send_flight.dart';
 import '../widgets/user_message_bubble.dart';
 import '../widgets/assistant_message_widget.dart' as assistant;
 import '../widgets/file_attachment_widget.dart';
@@ -638,6 +639,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool _isDeactivated = false;
   double _inputHeight = 0;
   final _voiceOverlayKey = GlobalKey();
+  final _sendFlightKey = GlobalKey<ChatSendFlightScopeState>();
   bool _didStartupFocus = false; // one-time auto-focus on startup
   String? _lastConversationId;
   int _conversationOwnerGeneration = 0;
@@ -1240,7 +1242,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _sendMessage(
         text,
         sentFiles: files,
-        onSendPrepared: onPrepared,
+        onSendPrepared: (handle) => _composerSendPrepared(handle, onPrepared),
         onDraftCommitted: (handle) {
           if (!committed.isCompleted) committed.complete(handle);
         },
@@ -1254,6 +1256,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       ),
     );
     return committed.future;
+  }
+
+  /// A send typed into the composer showed its message: the text flies there.
+  void _composerSendPrepared(
+    ChatSendPlaceholderHandle handle,
+    void Function(ChatSendPlaceholderHandle) onPrepared,
+  ) {
+    if (handle.userMessageId case final id?) {
+      _sendFlightKey.currentState?.launch(id);
+    }
+    onPrepared(handle);
   }
 
   /// Sends the composer's message to the chosen models as one comparison turn.
@@ -1271,7 +1284,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       text,
       sentFiles: files,
       compareModels: models,
-      onSendPrepared: onPrepared,
+      onSendPrepared: (handle) => _composerSendPrepared(handle, onPrepared),
       onComparisonCommitted: (handle) => committed = handle,
     );
     return result.dispatched ? committed : null;
@@ -5232,6 +5245,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           ),
         ),
       ),
+    );
+    page = ChatSendFlightScope(
+      key: _sendFlightKey,
+      clipTop:
+          MediaQuery.paddingOf(context).top +
+          conduitAdaptiveToolbarHeightOf(context),
+      child: page,
     );
     if (overlayStyle != null) {
       page = AnnotatedRegion<SystemUiOverlayStyle>(

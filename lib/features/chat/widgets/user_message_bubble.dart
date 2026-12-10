@@ -29,6 +29,7 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 
 import 'chat_backend_not_ready_notice.dart';
+import 'chat_send_flight.dart';
 import 'hermes_files_refused_notice.dart';
 import 'enhanced_attachment.dart';
 import 'enhanced_image_attachment.dart';
@@ -929,19 +930,23 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
                                   ),
                                 ),
                               )
-                            : Text(
-                                widget.message.content,
-                                style: AppTypography.chatMessageStyle.copyWith(
-                                  color: theme.chatBubbleUserText,
-                                ),
-                                softWrap: true,
-                                textAlign: TextAlign.left,
-                                textWidthBasis: TextWidthBasis.longestLine,
-                                textHeightBehavior: const TextHeightBehavior(
-                                  applyHeightToFirstAscent: false,
-                                  applyHeightToLastDescent: false,
-                                  leadingDistribution:
-                                      TextLeadingDistribution.even,
+                            : ChatSendFlightTarget(
+                                messageId: widget.message.id?.toString() ?? '',
+                                child: Text(
+                                  widget.message.content,
+                                  style: AppTypography.chatMessageStyle
+                                      .copyWith(
+                                        color: theme.chatBubbleUserText,
+                                      ),
+                                  softWrap: true,
+                                  textAlign: TextAlign.left,
+                                  textWidthBasis: TextWidthBasis.longestLine,
+                                  textHeightBehavior: const TextHeightBehavior(
+                                    applyHeightToFirstAscent: false,
+                                    applyHeightToLastDescent: false,
+                                    leadingDistribution:
+                                        TextLeadingDistribution.even,
+                                  ),
                                 ),
                               ),
                       ),
