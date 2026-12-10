@@ -106,6 +106,9 @@ class _Walk {
   void element(Element e, _At at) {
     var here = at;
     final widget = e.widget;
+    if (widget is Visibility && !widget.visible && !here.hidden) {
+      here = _At(parent: here.parent, clip: here.clip, hidden: true);
+    }
     if (_bars.contains(widget.runtimeType.toString())) {
       final box = e.renderObject;
       if (box is RenderBox && box.hasSize && box.attached) {
@@ -132,6 +135,7 @@ class _Walk {
     }
     final hidden =
         at.hidden ||
+        (parent is RenderObject && !_paints(parent, r)) ||
         (r is RenderOffstage && r.offstage) ||
         (r is RenderOpacity && r.opacity == 0) ||
         (r is RenderAnimatedOpacity && r.opacity.value == 0);
@@ -157,6 +161,28 @@ class _Walk {
     if (semantics != null && _seenSemantics.add(semantics.id)) {
       final control = _control(semantics, r, here);
       if (control != null) here = _add(here, control);
+    }
+
+    if (r is RenderEditable && r.plainText.isNotEmpty) {
+      // An obscured field draws its obscuring character: never its text.
+      final words = r.obscureText
+          ? r.obscuringCharacter * r.plainText.characters.length
+          : r.plainText;
+      final style = r.text?.style;
+      final node = <String, Object?>{
+        'kind': 'text',
+        'frame': _rect(frame),
+        'text': words,
+        'fontSize': r.textScaler.scale(style?.fontSize ?? 14),
+        'fontWeight': style?.fontWeight?.value ?? 400,
+        'bg': _hex(_backdrop(frame.center)),
+        // The field's own control node is what a screen reader reaches.
+        'a11y': {'role': 'text', 'exposed': false},
+      };
+      if (style?.color case final color? when style?.foreground == null) {
+        node['fg'] = _hex(color);
+      }
+      _add(here, node);
     }
 
     if (r is RenderParagraph) {
@@ -200,6 +226,8 @@ class _Walk {
         ? data.label
         : data.hint.trim().isNotEmpty
         ? data.hint
+        : f.isObscured
+        ? ''
         : data.value;
     return {
       'kind': 'control',
@@ -228,6 +256,19 @@ class _Walk {
       ...node,
     });
     return _At(parent: id, clip: at.clip, hidden: at.hidden);
+  }
+
+  /// Whether `parent` paints `child`: an [IndexedStack] paints only the
+  /// child at its index.
+  bool _paints(RenderObject parent, RenderObject child) {
+    if (parent is RenderIndexedStack) {
+      var shown = parent.index == null ? null : parent.firstChild;
+      for (var i = 0; shown != null && i < parent.index!; i++) {
+        shown = parent.childAfter(shown);
+      }
+      return identical(shown, child);
+    }
+    return parent.paintsChild(child);
   }
 
   /// A box's own fill and whether a border or shadow outlines it.

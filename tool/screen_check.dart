@@ -89,6 +89,12 @@ class ScreenRect {
 
 String _n(double v) => v.round().toString();
 
+bool _sameFrame(ScreenRect a, ScreenRect b) =>
+    (a.x - b.x).abs() <= 1 &&
+    (a.y - b.y).abs() <= 1 &&
+    (a.right - b.right).abs() <= 1 &&
+    (a.bottom - b.bottom).abs() <= 1;
+
 /// One defect: its rule, the node's name and frame, and what is wrong.
 class Finding {
   const Finding(this.rule, this.name, this.frame, this.detail);
@@ -265,10 +271,17 @@ List<Finding> judgeScreen(Map dump) {
         );
       }
 
-      // A control inside a named control is read with it.
+      // A control on the very frame of a named control is the same tap
+      // target, read with it (Flutter can give a merged one two nodes).
       if (n.a11y['exposed'] != false &&
           n.label.isEmpty &&
-          !ancestors(n).any((a) => a.control && a.label.isNotEmpty)) {
+          !ancestors(n).any(
+            (a) =>
+                a.control &&
+                a.label.isNotEmpty &&
+                a.frame != null &&
+                _sameFrame(a.frame!, frame),
+          )) {
         add('unnamed', n, 'an interactive control with no accessibility name');
       }
     }

@@ -120,7 +120,8 @@
         if let parent { node["parent"] = parent }
         if let clip { node["clip"] = rect(clip) }
         let invisible =
-          v.isHidden || v.alpha < 0.01 || (clip.map { $0.intersection(frame).isNull } ?? false)
+          v.isHidden || v.alpha < 0.01
+          || (clip.map { $0.isEmpty || $0.intersection(frame).isNull } ?? false)
         if invisible { node["hidden"] = true }
         if let control = v as? UIControl {
           node["enabled"] = control.isEnabled
@@ -138,9 +139,13 @@
 
         var inner = clip
         if v.clipsToBounds, !(v is UIScrollView), v !== window {
-          inner = inner.map { $0.intersection(frame) } ?? frame
+          // Disjoint clips meet in `CGRect.null`, whose infinite origin
+          // JSON cannot hold; an empty rect where the clip was hides as well.
+          let met = inner.map { $0.intersection(frame) } ?? frame
+          inner = met.isNull ? CGRect(origin: frame.origin, size: .zero) : met
         }
-        let childrenExposed = exposedAbove && !v.accessibilityElementsHidden
+        // UIKit keeps a hidden view's whole subtree from VoiceOver.
+        let childrenExposed = exposedAbove && !v.isHidden && !v.accessibilityElementsHidden
         for sub in v.subviews {
           view(sub, parent: me, clip: inner, exposedAbove: childrenExposed)
         }
@@ -230,7 +235,12 @@
           node["bg"] = hex(backdrop(under: v))
         } else if let field = v as? UITextField {
           let empty = field.text?.isEmpty ?? true
-          let shown = empty ? field.placeholder : field.text
+          // A secure field draws dots: never its text.
+          let shown =
+            empty
+            ? field.placeholder
+            : field.isSecureTextEntry
+              ? String(repeating: "•", count: field.text?.count ?? 0) : field.text
           guard let shown, !shown.isEmpty else { return }
           node["text"] = shown
           if let font = field.font { describeFont(font, into: &node) }

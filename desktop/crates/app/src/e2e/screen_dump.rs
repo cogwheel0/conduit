@@ -62,24 +62,27 @@ pub(super) fn dump(tree: &Value, dark: bool) -> Value {
         .and_then(Value::as_f64)
         .unwrap_or(2.)
         .max(1.);
+    // The viewport is in points already; only AccessKit's bounds are scaled.
     let size = |k: &str| {
         tree.pointer(&format!("/frame/viewport_size/{k}"))
             .and_then(Value::as_f64)
             .unwrap_or(0.)
-            / scale
     };
     let mut out = vec![];
     if let (Some(nodes), Some(root)) = (
         tree.get("nodes").and_then(Value::as_object),
         tree.get("root").and_then(Value::as_str),
     ) {
-        let mut stack = vec![(root.to_string(), None::<String>)];
-        while let Some((id, parent)) = stack.pop() {
+        let mut stack = vec![(root.to_string(), None::<String>, false)];
+        while let Some((id, parent, secret)) = stack.pop() {
             let Some(node) = nodes.get(&id) else { continue };
-            out.push(entry(&id, parent, node, scale));
+            // Nothing under a password field gives its words, even if a
+            // future input exposes them.
+            let secret = secret || node.pointer("/aria/role") == Some(&json!("PasswordInput"));
+            out.push(entry(&id, parent, node, scale, secret));
             if let Some(children) = node.get("children").and_then(Value::as_array) {
                 for c in children.iter().rev().filter_map(Value::as_str) {
-                    stack.push((c.to_string(), Some(id.clone())));
+                    stack.push((c.to_string(), Some(id.clone()), secret));
                 }
             }
         }
@@ -95,7 +98,7 @@ pub(super) fn dump(tree: &Value, dark: bool) -> Value {
     })
 }
 
-fn entry(id: &str, parent: Option<String>, node: &Value, scale: f64) -> Value {
+fn entry(id: &str, parent: Option<String>, node: &Value, scale: f64, secret: bool) -> Value {
     let aria = node.get("aria").cloned().unwrap_or(Value::Null);
     let s = |k: &str| aria.get(k).and_then(Value::as_str).unwrap_or_default();
     let flag = |k: &str| aria.get(k).and_then(Value::as_bool).unwrap_or(false);
@@ -135,7 +138,7 @@ fn entry(id: &str, parent: Option<String>, node: &Value, scale: f64) -> Value {
             );
         }
     }
-    if kind == "text" {
+    if kind == "text" && !secret {
         let words = if s("label").is_empty() {
             s("value")
         } else {
@@ -162,20 +165,24 @@ mod tests {
     fn a_tree_becomes_a_dump_in_points() {
         let tree = json!({
             "root": "a",
-            "frame": {"scale_factor": 2.0, "viewport_size": {"width": 1600.0, "height": 1000.0}},
+            "frame": {"scale_factor": 2.0, "viewport_size": {"width": 800.0, "height": 500.0}},
             "nodes": {
-                "a": {"children": ["b", "c"], "aria": {"role": "Window"}},
+                "a": {"children": ["b", "c", "d"], "aria": {"role": "Window"}},
                 "b": {"bounds": [20.0, 40.0, 76.0, 96.0],
                       "aria": {"role": "Button", "label": "Send", "disabled": true}},
                 "c": {"bounds": [0.0, 0.0, 200.0, 40.0],
                       "aria": {"role": "TextInput", "placeholder": "Message"}},
+                "d": {"children": ["e"], "bounds": [0.0, 40.0, 200.0, 80.0],
+                      "aria": {"role": "PasswordInput", "label": "Password"}},
+                "e": {"bounds": [8.0, 48.0, 100.0, 72.0],
+                      "aria": {"role": "TextRun", "value": "hunter2-invented"}},
             }
         });
         let dump = dump(&tree, true);
         assert_eq!(dump["screen"], json!({"w": 800.0, "h": 500.0}));
         assert_eq!(dump["scheme"], "dark");
         let nodes = dump["nodes"].as_array().unwrap();
-        assert_eq!(nodes.len(), 3);
+        assert_eq!(nodes.len(), 5);
         assert_eq!(nodes[1]["parent"], "a");
         assert_eq!(nodes[1]["kind"], "control");
         assert_eq!(
@@ -184,5 +191,8 @@ mod tests {
         );
         assert_eq!(nodes[1]["enabled"], false);
         assert_eq!(nodes[2]["a11y"]["label"], "Message");
+        assert_eq!(nodes[4]["kind"], "text");
+        assert!(nodes[4].get("text").is_none());
+        assert!(!serde_json::to_string(&dump).unwrap().contains("hunter2"));
     }
 }

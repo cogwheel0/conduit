@@ -409,7 +409,8 @@ void main() {
           rules: [],
         ),
         (
-          name: 'an unnamed control inside a named one is read with it',
+          name:
+              'an unnamed control on its named parent\'s frame is read with it',
           dump: screen([
             button('row', label: 'Quince', frame: rect(16, 200, 361, 86)),
             button(
@@ -420,6 +421,19 @@ void main() {
             ),
           ]),
           rules: [],
+        ),
+        (
+          name: 'an unnamed icon button inside a named row is unnamed',
+          dump: screen([
+            button('row', label: 'Quince', frame: rect(16, 200, 361, 86)),
+            button(
+              'inner',
+              label: '',
+              parent: 'row',
+              frame: rect(325, 221, 44, 44),
+            ),
+          ]),
+          rules: ['unnamed'],
         ),
       ];
 
