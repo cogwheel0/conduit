@@ -54,6 +54,7 @@ import 'platform/just_audio_playback.dart';
 import 'platform/read_aloud_host.dart';
 import 'platform/record_audio_capture.dart';
 import 'platform/flutter_secure_key_value_store.dart';
+import 'platform/flutter_system_languages.dart';
 import 'platform/flutter_key_value_store.dart';
 import 'platform/flutter_log_sink.dart';
 import 'platform/flutter_worker_port.dart';
@@ -64,6 +65,8 @@ import 'platform/wakelock_plus_port.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
 
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show systemLanguageTagsProvider;
 import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
@@ -519,6 +522,10 @@ void main() {
           appLanguageTagProvider.overrideWith(
             (ref) => ref.watch(appLocaleProvider)?.toLanguageTag(),
           ),
+          // Every language the device prefers, in order: with none chosen
+          // in the app, the core words its text in the first one the app
+          // has, as the app's own strings are resolved below.
+          systemLanguageTagsProvider.overrideWith(flutterSystemLanguageTags),
           // What a push shows when it carries no title of its own, in the
           // app's language; the core cannot localize.
           pushLocalizedStringsProvider.overrideWith((ref) {

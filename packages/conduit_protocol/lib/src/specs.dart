@@ -39,6 +39,7 @@ import 'queue.dart';
 import 'recordings.dart';
 import 'servers.dart';
 import 'settings.dart';
+import 'settings_pages.dart';
 import 'system.dart';
 import 'tailscale.dart';
 import 'terminal.dart';
@@ -377,6 +378,25 @@ abstract final class ConduitMethodSpecs {
   static const settingsAbout = ConduitMethodSpec<void, AboutInfo>(
     ConduitMethods.settingsAbout,
     result: AboutInfo.fromJson,
+  );
+
+  // settingsPages.*
+
+  static const settingsPagesOpen =
+      ConduitMethodSpec<SettingsPageOpen, SettingsPage>(
+        ConduitMethods.settingsPagesOpen,
+        params: SettingsPageOpen.fromJson,
+        result: SettingsPage.fromJson,
+      );
+  static const settingsPagesAct =
+      ConduitMethodSpec<SettingsPageAct, SettingsPage>(
+        ConduitMethods.settingsPagesAct,
+        params: SettingsPageAct.fromJson,
+        result: SettingsPage.fromJson,
+      );
+  static const settingsPagesLeave = ConduitMethodSpec<SettingsPageRef, void>(
+    ConduitMethods.settingsPagesLeave,
+    params: SettingsPageRef.fromJson,
   );
 
   // profile.*
@@ -3050,6 +3070,9 @@ abstract final class ConduitMethodSpecs {
         settingsQuickPills,
         settingsVoiceProviders,
         settingsAbout,
+        settingsPagesOpen,
+        settingsPagesAct,
+        settingsPagesLeave,
         profileGet,
         profileUpdate,
         profileSetImage,
@@ -3809,6 +3832,11 @@ abstract final class ConduitEventSpecs {
     payload: TailscaleSnapshotDto.fromJson,
     scoped: false,
   );
+  static const settingsPagesChanged = ConduitEventSpec<SettingsPage>(
+    ConduitEvents.settingsPagesChanged,
+    payload: SettingsPage.fromJson,
+    scoped: false,
+  );
 
   /// Every event, once.
   static const List<ConduitEventSpec<Object?>> all =
@@ -3868,6 +3896,7 @@ abstract final class ConduitEventSpecs {
         locationCommand,
         composerInsertText,
         tailscaleChanged,
+        settingsPagesChanged,
       ];
 
   static final Map<String, ConduitEventSpec<Object?>> _byName =

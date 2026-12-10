@@ -18,6 +18,11 @@ const int kConduitRpcErrorCode = -32000;
 /// locale and no access to the ARB catalog; the UI looks [code] up in its
 /// localizations and interpolates [args]. This is what lets `api_service.dart`
 /// drop its `current_localizations` import.
+///
+/// One exception: the Settings pages the core describes (`settingsPages.*`)
+/// carry their text as prose, from a table generated out of the ARB files.
+/// Only a host that knows the app's language serves them, and nothing else
+/// may follow them (`docs/internals/settings-pages.md`).
 /// Implements [Exception] so a handler can `throw RpcError(...)` directly;
 /// [registerTypedMethod] converts it to the wire form on the way out.
 @freezed

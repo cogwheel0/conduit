@@ -1,0 +1,21 @@
+{
+  "rows": [
+    {
+      "id": "message-action:copy",
+      "kind": "toggle",
+      "title": "Copy",
+      "symbol": "square.on.square",
+      "value": {
+        "flag": true
+      },
+      "options": [],
+      "destructive": false,
+      "accent": false,
+      "checked": false,
+      "disabled": false
+    }
+  ],
+  "title": "Below Responses",
+  "footer": "Drag to change the order.",
+  "reorderId": "message-actions-reorder"
+}
