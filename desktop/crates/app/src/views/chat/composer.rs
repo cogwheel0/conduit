@@ -241,6 +241,8 @@ pub enum PickerAction {
     Approval(String),
 }
 
+mod picker;
+
 /// The model picker's width.
 pub const PICKER_WIDTH: f32 = 340.;
 
@@ -4509,55 +4511,6 @@ impl ChatComposer {
                 cx.stop_propagation();
             })
             .on_click(cx.listener(move |this, _, window, cx| this.choose_model(&id, window, cx)))
-            .into_any_element()
-    }
-
-    /// A row under the picker's list: a label, its value, a trailing glyph.
-    fn picker_footer_row(
-        &self,
-        id: impl Into<ElementId>,
-        label: String,
-        value: Option<String>,
-        glyph: IconName,
-        t: &ConduitTheme,
-        on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> AnyElement {
-        let r = t.roles;
-        let m = t.metrics;
-        let name = match &value {
-            Some(v) => format!("{label}: {v}"),
-            None => label.clone(),
-        };
-        div()
-            .id(id)
-            .role(Role::Button)
-            .aria_label(SharedString::from(name))
-            .min_h(px(m.row_height + 6.))
-            .px(px(8.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(8.))
-            .rounded(px(7.))
-            .cursor_pointer()
-            .hover(|s| s.bg(r.overlay_hover))
-            .child(
-                div()
-                    .flex_1()
-                    .text_size(px(m.control))
-                    .text_color(r.text)
-                    .child(SharedString::from(label)),
-            )
-            .when_some(value, |d, v| {
-                d.child(
-                    div()
-                        .text_size(px(m.control))
-                        .text_color(r.text_subtle)
-                        .child(SharedString::from(v)),
-                )
-            })
-            .child(icon(glyph, 13., r.text_subtle))
-            .on_click(on_click)
             .into_any_element()
     }
 }
