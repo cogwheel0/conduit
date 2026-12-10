@@ -168,14 +168,25 @@ List<String> changedFiles(Map<String, String> before, Map<String, String> now) {
 }
 
 /// Every tracked file and every untracked file git does not ignore, as path
-/// to the blob id of what is on disk now. A submodule is its pinned commit.
+/// to the blob id of what is on disk now. A submodule is the commit checked
+/// out in it.
 /// Only files that differ from the index are read and hashed.
 Map<String, String> checkoutFiles([String root = '.']) {
   final files = <String, String>{};
   for (final entry in _gitZ(['ls-files', '-s'], root)) {
     // <mode> <blob> <stage>\t<path>
     final tab = entry.indexOf('\t');
-    files[entry.substring(tab + 1)] = entry.split(' ')[1];
+    final path = entry.substring(tab + 1);
+    files[path] = entry.split(' ')[1];
+    // A submodule counts as the commit checked out in it, which is what a
+    // build reads; after a branch switch the index can pin another.
+    if (entry.startsWith('160000 ')) {
+      final head = Process.runSync('git', [
+        'rev-parse',
+        'HEAD',
+      ], workingDirectory: '$root/$path');
+      if (head.exitCode == 0) files[path] = (head.stdout as String).trim();
+    }
   }
   final dirty = {
     ..._gitZ([
@@ -370,7 +381,7 @@ String draft({
     for (final (name, step) in checks)
       if (!latest.containsKey((sourceTarget, name, step))) 'check: $name',
     for (final target in reached)
-      if (!ran.any((entry) => entry.target == target))
+      if (!ran.any((e) => e.target == target && e.outcome == 'pass'))
         'real-app pass on $target',
   ];
 

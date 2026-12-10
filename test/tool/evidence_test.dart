@@ -297,6 +297,15 @@ Not verified here:
 - real-app pass on ios-sim''');
     });
 
+    test('a failed real-app run leaves the pass owed', () {
+      check(
+        draftOf(
+          [_entry('ios-sim', 'chat smoke', outcome: 'fail')],
+          reached: ['ios-sim'],
+        ),
+      ).contains('- real-app pass on ios-sim');
+    });
+
     test('tells apart two steps with one name by what they run', () {
       final one = stepIdentity('.', ['flutter', 'test', 'test/a_test.dart']);
       final other = stepIdentity('.', ['flutter', 'test', 'test/b_test.dart']);
