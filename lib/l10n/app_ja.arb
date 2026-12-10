@@ -7290,5 +7290,6 @@
   "tailscaleTailnetLabel": "Tailnet",
   "tailscaleIpLabel": "Tailscale IP",
   "tailscaleAddressCopied": "アドレスをコピーしました",
-  "tailscalePrivacyNote": "有効にすると、Conduit は Tailscale のコントロールプレーンと DERP リレー（またはカスタム Headscale サーバー）に接続します。Tailscale のテレメトリログ送信は無効化されており、ノードキーはデバイスの安全なストレージに保存されます。"
+  "tailscalePrivacyNote": "有効にすると、Conduit は Tailscale のコントロールプレーンと DERP リレー（またはカスタム Headscale サーバー）に接続します。Tailscale のテレメトリログ送信は無効化されており、ノードキーはデバイスの安全なストレージに保存されます。",
+  "settingsRowNotAvailable": "このバージョンでは利用できません"
 }

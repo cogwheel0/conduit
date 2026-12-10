@@ -209,7 +209,8 @@ abstract class UiRequest with _$UiRequest {
     required UiRequestKind kind,
 
     /// Localization key for the prompt, resolved by the UI. The daemon has no
-    /// locale, so it never sends prose.
+    /// locale, so it never sends prose (`settingsPages.*`, which it does not
+    /// serve, is the one place the core does: see `RpcError`).
     required String messageCode,
     @Default(<String, String>{}) Map<String, String> messageArgs,
 

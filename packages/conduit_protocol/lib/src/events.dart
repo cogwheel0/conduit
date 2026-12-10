@@ -217,6 +217,12 @@ abstract final class ConduitEvents {
   /// changed. Payload [TailscaleSnapshotDto], session-wide.
   static const String tailscaleChanged = 'tailscale.changed';
 
+  /// A Settings page this session has open (`settingsPages.open`) is not
+  /// what it was last sent: a setting changed, what the server lists
+  /// arrived, another account took over, or the app's language changed.
+  /// Payload [SettingsPage], whole, to the sessions that have it open.
+  static const String settingsPagesChanged = 'settingsPages.changed';
+
   /// Every event name, for subscription validation and tests.
   static const Set<String> all = {
     turnStarted,
@@ -274,6 +280,7 @@ abstract final class ConduitEvents {
     locationCommand,
     composerInsertText,
     tailscaleChanged,
+    settingsPagesChanged,
   };
 }
 

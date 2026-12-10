@@ -5240,5 +5240,6 @@
   "tailscaleTailnetLabel": "Tailnet",
   "tailscaleIpLabel": "Tailscale IP",
   "tailscaleAddressCopied": "주소가 복사되었습니다",
-  "tailscalePrivacyNote": "활성화하면 Conduit가 Tailscale 제어 평면 및 DERP 릴레이(또는 사용자 지정 Headscale 서버)에 연결합니다. Tailscale 원격 측정 로깅은 비활성화되어 있으며 노드 키는 기기의 보안 저장소에 보관됩니다."
+  "tailscalePrivacyNote": "활성화하면 Conduit가 Tailscale 제어 평면 및 DERP 릴레이(또는 사용자 지정 Headscale 서버)에 연결합니다. Tailscale 원격 측정 로깅은 비활성화되어 있으며 노드 키는 기기의 보안 저장소에 보관됩니다.",
+  "settingsRowNotAvailable": "이 버전에서는 사용할 수 없음"
 }

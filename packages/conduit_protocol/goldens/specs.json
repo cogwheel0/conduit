@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "wire-a87ca02b0b03",
+  "protocolVersion": "wire-3e6fba06d6df",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -265,6 +265,21 @@
       "name": "settings.about",
       "params": null,
       "result": "AboutInfo"
+    },
+    {
+      "name": "settingsPages.open",
+      "params": "SettingsPageOpen",
+      "result": "SettingsPage"
+    },
+    {
+      "name": "settingsPages.act",
+      "params": "SettingsPageAct",
+      "result": "SettingsPage"
+    },
+    {
+      "name": "settingsPages.leave",
+      "params": "SettingsPageRef",
+      "result": null
     },
     {
       "name": "profile.get",
@@ -2856,6 +2871,11 @@
     {
       "name": "tailscale.changed",
       "payload": "TailscaleSnapshotDto",
+      "scoped": false
+    },
+    {
+      "name": "settingsPages.changed",
+      "payload": "SettingsPage",
       "scoped": false
     }
   ]
