@@ -62,10 +62,7 @@ void main() {
     setUp(() => lifecycle = FakeAppLifecycle());
     tearDown(() => lifecycle.dispose());
 
-    ProviderContainer buildContainer({
-      AppLifecyclePort? view,
-      FlushScheduler? flush,
-    }) {
+    ProviderContainer buildContainer({FlushScheduler? flush}) {
       return ProviderContainer(
         overrides: [
           activeConversationProvider.overrideWith(
@@ -77,7 +74,6 @@ void main() {
           // method: that is the path production takes, so the subscription
           // itself is under test too.
           appLifecycleProvider.overrideWithValue(lifecycle),
-          if (view != null) viewLifecycleProvider.overrideWithValue(view),
           if (flush != null) flushSchedulerProvider.overrideWithValue(flush),
         ],
       );
@@ -528,64 +524,15 @@ void main() {
         notifier.clearMessages();
       });
 
-      // Under a native screen the app is in front and the host's view draws
-      // nothing: a flush must not wait for a frame that does not come.
-      group('while the view does not draw', () {
-        late FakeAppLifecycle view;
+      // Frames come while the app is in front, and none in the background.
+      group('a flush waiting for a frame', () {
         late _FrameFlushScheduler frames;
 
-        setUp(() {
-          view = FakeAppLifecycle();
-          frames = _FrameFlushScheduler();
-        });
-        tearDown(() => view.dispose());
+        setUp(() => frames = _FrameFlushScheduler());
 
-        test('streamed text is published without a frame, at the cadence', () {
+        test('waits for it while the app is in front', () {
           fakeAsync((async) {
-            final container = buildContainer(view: view, flush: frames);
-            addTearDown(container.dispose);
-            final notifier = container.read(chatMessagesProvider.notifier);
-            notifier.setMessages([streamingTail()]);
-
-            view.emit(AppLifecyclePhase.paused);
-            notifier.appendToLastMessage(' a');
-            expect(container.read(streamingContentProvider), 'Hello a');
-
-            notifier.appendToLastMessage(' b');
-            async.elapse(streamingContentUpdateInterval);
-            expect(container.read(streamingContentProvider), 'Hello a b');
-            expect(frames.waiting, 0);
-
-            notifier.clearMessages();
-          });
-        });
-
-        test('a flush waiting for a frame goes when the view stops drawing, '
-            'and later text keeps coming', () {
-          fakeAsync((async) {
-            final container = buildContainer(view: view, flush: frames);
-            addTearDown(container.dispose);
-            final notifier = container.read(chatMessagesProvider.notifier);
-            notifier.setMessages([streamingTail()]);
-
-            notifier.appendToLastMessage(' a');
-            expect(frames.waiting, 1);
-            expect(container.read(streamingContentProvider), isNull);
-
-            view.emit(AppLifecyclePhase.paused);
-            expect(container.read(streamingContentProvider), 'Hello a');
-
-            notifier.appendToLastMessage(' b');
-            async.elapse(streamingContentUpdateInterval);
-            expect(container.read(streamingContentProvider), 'Hello a b');
-
-            notifier.clearMessages();
-          });
-        });
-
-        test('while the view draws, a flush still waits for its frame', () {
-          fakeAsync((async) {
-            final container = buildContainer(view: view, flush: frames);
+            final container = buildContainer(flush: frames);
             addTearDown(container.dispose);
             final notifier = container.read(chatMessagesProvider.notifier);
             notifier.setMessages([streamingTail()]);
@@ -596,6 +543,34 @@ void main() {
 
             frames.drawFrame();
             expect(container.read(streamingContentProvider), 'Hello a');
+
+            notifier.clearMessages();
+          });
+        });
+
+        test('goes when the app goes to the background, and later text keeps '
+            'coming', () {
+          fakeAsync((async) {
+            final container = buildContainer(flush: frames);
+            addTearDown(container.dispose);
+            final notifier = container.read(chatMessagesProvider.notifier);
+            notifier.setMessages([streamingTail()]);
+
+            notifier.appendToLastMessage(' a');
+            expect(frames.waiting, 1);
+            expect(container.read(streamingContentProvider), isNull);
+
+            lifecycle.emit(AppLifecyclePhase.paused);
+            expect(container.read(streamingContentProvider), 'Hello a');
+
+            notifier.appendToLastMessage(' b');
+            async.elapse(streamingContentUpdateInterval);
+            expect(container.read(streamingContentProvider), 'Hello a b');
+            expect(
+              frames.waiting,
+              1,
+              reason: 'no frame is asked for in the background',
+            );
 
             notifier.clearMessages();
           });

@@ -7540,6 +7540,12 @@
   "nativeChatPageNotSent": "Neodesláno",
   "nativeChatPageOpensStandardPage": "Otevře běžnou stránku chatu.",
   "nativeChatPageEditing": "Úprava",
+  "nativeChatPageRemoveAttachment": "Odebrat",
+  "nativeChatPageAttachmentWaiting": "Čeká na nahrání",
+  "nativeChatPageAttachmentUploading": "Nahrávání",
+  "nativeChatPageTrayChanged": "Přílohy se změnily. Zkontrolujte je a odešlete znovu.",
+  "nativeChatPageContextNotOffered": "Tento model nepřijímá webové stránky ani znalosti. Odeberte je a odešlete znovu.",
+  "attachmentOwnerChanged": "Chat, účet nebo model se během výběru změnil. Nic nebylo připojeno.",
   "chatListSectionExpanded": "Rozbaleno",
   "chatListSectionCollapsed": "Sbaleno",
   "archivedChatsEmpty": "Žádné archivované chaty",
@@ -7596,5 +7602,6 @@
   "tailscaleTailnetLabel": "Tailnet",
   "tailscaleIpLabel": "Tailscale IP",
   "tailscaleAddressCopied": "Adresa zkopírována",
-  "tailscalePrivacyNote": "Po zapnutí se Conduit připojí k řídicí rovině Tailscale a relé DERP (nebo k vašemu vlastnímu serveru Headscale). Telemetrické logování Tailscale je zakázáno a klíče uzlu zůstávají v zabezpečeném úložišti zařízení."
+  "tailscalePrivacyNote": "Po zapnutí se Conduit připojí k řídicí rovině Tailscale a relé DERP (nebo k vašemu vlastnímu serveru Headscale). Telemetrické logování Tailscale je zakázáno a klíče uzlu zůstávají v zabezpečeném úložišti zařízení.",
+  "settingsRowNotAvailable": "V této verzi není k dispozici"
 }

@@ -5412,6 +5412,12 @@
   "nativeChatPageNotSent": "未发送",
   "nativeChatPageOpensStandardPage": "打开标准聊天页面。",
   "nativeChatPageEditing": "正在编辑",
+  "nativeChatPageRemoveAttachment": "移除",
+  "nativeChatPageAttachmentWaiting": "等待上传",
+  "nativeChatPageAttachmentUploading": "正在上传",
+  "nativeChatPageTrayChanged": "附件已更改。请检查后重新发送。",
+  "nativeChatPageContextNotOffered": "此模型无法接收网页或知识库。请移除后重新发送。",
+  "attachmentOwnerChanged": "选择期间聊天、账户或模型已更改。未附加任何内容。",
   "chatListSectionExpanded": "已展开",
   "chatListSectionCollapsed": "已折叠",
   "archivedChatsEmpty": "没有已存档的聊天",
@@ -5468,5 +5474,6 @@
   "tailscaleTailnetLabel": "Tailnet",
   "tailscaleIpLabel": "Tailscale IP",
   "tailscaleAddressCopied": "已复制地址",
-  "tailscalePrivacyNote": "启用后，Conduit 将连接到 Tailscale 控制平面和 DERP 中继（或你自定义的 Headscale 服务器）。Tailscale 遥测日志已禁用，节点密钥仅保存在设备的安全存储中。"
+  "tailscalePrivacyNote": "启用后，Conduit 将连接到 Tailscale 控制平面和 DERP 中继（或你自定义的 Headscale 服务器）。Tailscale 遥测日志已禁用，节点密钥仅保存在设备的安全存储中。",
+  "settingsRowNotAvailable": "此版本不可用"
 }

@@ -1052,7 +1052,7 @@
     static func speaks(_ content: TranscriptItem.Content, leads: Bool) -> Bool {
       switch content {
       case .question, .chunk, .thinking: true
-      case .header: leads
+      case .header, .questionFiles: leads
       default: false
       }
     }

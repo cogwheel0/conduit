@@ -15,6 +15,10 @@ import 'package:conduit_core/features/notifications/models/app_notification.dart
 import 'package:conduit/features/notifications/providers/notification_socket_listener.dart';
 import 'package:conduit/features/notifications/providers/notification_tap_listener.dart';
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
+import 'package:conduit_core/features/notifications/models/notification_scope.dart'
+    show DirectNotificationScope;
+import 'package:conduit_core/features/notifications/services/notification_policy.dart'
+    show NotificationSurface;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart'
     show HermesBackendMode;
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
@@ -24,12 +28,15 @@ import 'package:conduit/features/notifications/services/local_notification_servi
 import 'package:conduit/features/notifications/services/notification_router.dart';
 import 'package:conduit/features/notifications/services/notification_sound_service.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
+import 'package:conduit/platform/native_screens.dart'
+    show nativeScreenPushedProvider;
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind, kChatStorageKindMetadataKey;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' show SizedBox;
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -156,6 +163,22 @@ class _ReconnectChannelApi extends ApiService {
       <String, dynamic>{'id': messageId, 'content': messageId},
     ];
   }
+}
+
+/// Records the system notifications shown.
+class _ShownNotifications extends LocalNotificationService {
+  final List<String> shown = [];
+  int _nextId = 0;
+
+  @override
+  int nextNotificationId() => ++_nextId;
+
+  @override
+  Future<void> show(
+    AppNotification notification, {
+    bool playSound = false,
+    int? id,
+  }) async => shown.add(notification.sourceId);
 }
 
 /// An API that answers the details of a channel the list does not hold.
@@ -315,6 +338,58 @@ void main() {
       selected.single.metadata[kChatStorageKindMetadataKey],
     ).equals(ChatStorageKind.openWebUi.name);
     check(NavigationService.currentRoute).equals('/chat');
+  });
+
+  // A native screen pushed over the app hides Flutter's page though the app
+  // is in front: a banner drawn there would go unseen, and the chat under it
+  // is not on screen.
+  group('with a native screen pushed over the app', () {
+    Future<NotificationSurface> route(
+      AppNotification notification, {
+      required bool pushed,
+    }) {
+      final screen = ValueNotifier<bool>(pushed);
+      addTearDown(screen.dispose);
+      final local = _ShownNotifications();
+      final container = ProviderContainer(
+        overrides: [
+          appSettingsProvider.overrideWithValue(settings),
+          activeViewProvider.overrideWithValue(
+            const ActiveView(chatId: 'chat-open'),
+          ),
+          localNotificationServiceProvider.overrideWithValue(local),
+          nativeScreenPushedProvider.overrideWithValue(screen),
+        ],
+      );
+      addTearDown(container.dispose);
+      return container.read(notificationRouterProvider).route(notification);
+    }
+
+    // A Direct reply: its switch is the device's, which these settings hold.
+    AppNotification reply(String chatId, String key) => AppNotification(
+      kind: NotificationKind.chatCompletion,
+      scope: const DirectNotificationScope().value,
+      title: 'Tide tables',
+      body: 'Low tide is at noon.',
+      sourceId: chatId,
+      dedupKey: key,
+    );
+
+    test('a reply in another chat shows as a system notification, and as '
+        'the banner with nothing pushed', () async {
+      check(await route(reply('chat-other', 'k-1'), pushed: true))
+          .equals(NotificationSurface.system);
+      check(await route(reply('chat-other', 'k-2'), pushed: false))
+          .equals(NotificationSurface.banner);
+    });
+
+    test('a reply in the chat under the screen alerts, and stays quiet with '
+        'nothing pushed', () async {
+      check(await route(reply('chat-open', 'k-3'), pushed: true))
+          .equals(NotificationSurface.system);
+      check(await route(reply('chat-open', 'k-4'), pushed: false))
+          .equals(NotificationSurface.suppressed);
+    });
   });
 
   test('registers one wildcard chat + channel handler, requireFocus:false', () {

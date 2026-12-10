@@ -5412,6 +5412,12 @@
   "nativeChatPageNotSent": "Non envoyé",
   "nativeChatPageOpensStandardPage": "Ouvre la page de discussion standard.",
   "nativeChatPageEditing": "Modification",
+  "nativeChatPageRemoveAttachment": "Retirer",
+  "nativeChatPageAttachmentWaiting": "En attente d'envoi",
+  "nativeChatPageAttachmentUploading": "Envoi en cours",
+  "nativeChatPageTrayChanged": "Les pièces jointes ont changé. Vérifiez-les et renvoyez.",
+  "nativeChatPageContextNotOffered": "Ce modèle n’accepte ni pages web ni connaissances. Retirez-les et renvoyez.",
+  "attachmentOwnerChanged": "La discussion, le compte ou le modèle a changé pendant votre choix. Rien n’a été joint.",
   "chatListSectionExpanded": "Développé",
   "chatListSectionCollapsed": "Réduit",
   "archivedChatsEmpty": "Aucune discussion archivée",
@@ -5468,5 +5474,6 @@
   "tailscaleTailnetLabel": "Tailnet",
   "tailscaleIpLabel": "IP Tailscale",
   "tailscaleAddressCopied": "Adresse copiée",
-  "tailscalePrivacyNote": "Lorsqu'il est activé, Conduit se connecte au plan de contrôle et aux relais DERP de Tailscale (ou à votre serveur Headscale personnalisé). La journalisation télémétrique Tailscale est désactivée et les clés du nœud restent dans le stockage sécurisé de votre appareil."
+  "tailscalePrivacyNote": "Lorsqu'il est activé, Conduit se connecte au plan de contrôle et aux relais DERP de Tailscale (ou à votre serveur Headscale personnalisé). La journalisation télémétrique Tailscale est désactivée et les clés du nœud restent dans le stockage sécurisé de votre appareil.",
+  "settingsRowNotAvailable": "Non disponible dans cette version"
 }

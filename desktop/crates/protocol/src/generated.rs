@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-a87ca02b0b03";
+pub const PROTOCOL_VERSION: &str = "wire-a9b4d8ab80a0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -4045,6 +4045,10 @@ pub enum HostNamespace {
     Apple,
     #[serde(rename = "location")]
     Location,
+    /// Settings described by the core, whose text is in the app's language:
+    /// served only by a host that knows that language.
+    #[serde(rename = "settingsPages")]
+    SettingsPages,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -7244,6 +7248,17 @@ pub struct ComposerOptions {
     /// whose options do not wait for it): ask again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hermes_files: Option<bool>,
+    /// Where files attached now go for the next message, as the core decides
+    /// it for this chat and model (`attachmentRouteForChat`): the composer
+    /// sends a file where this says, or holds it, or refuses it with the
+    /// reason given, and keeps no rule of its own. Null while not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachment_route: Option<AttachmentRouteDto>,
+    /// What one message to the model may carry, with
+    /// `AttachmentRouteDto.destination` `device` (a Direct or Apple model):
+    /// the core's `directAttachmentLimits`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_limits: Option<DirectAttachmentLimitsDto>,
     /// Image extensions (with the dot, lower case) the composer turns into a
     /// JPEG before uploading, as mobile does: HEIC, RAW and BMP (the core's
     /// `alwaysConvertImageFormats`).
@@ -7349,6 +7364,41 @@ pub struct KnowledgeList {
 /// every kind but MCP content; a Direct model takes files, images and, with
 /// an enabled MCP server, MCP content; Hermes takes files, and images when
 /// the server reads them; LibreChat files and images.
+/// Where a message's files go (the core's `AttachmentRoute`).
+///
+/// `destination`: `openWebUi` (uploaded to the signed-in server, `/upload`),
+/// `hermes` (held for the Hermes gateway, `/hermes-files`), `device` (held on
+/// this computer and carried by the model's own request, `/direct-files`),
+/// `libreChat` (the LibreChat account's server), `pending` (keep the bytes,
+/// send nowhere yet) or `refused`. `refusal` (`hermesNotItsOwnChat`,
+/// `hermesTakesNoFiles`) or `sendRefusal` (the core's `ChatSendRefusal`,
+/// when the message itself would be refused) says why.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentRouteDto {
+    pub destination: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_refusal: Option<String>,
+}
+
+/// What one message to a Direct (or Apple) model may carry (the core's
+/// `DirectAttachmentLimits`). `documentExtensions` are without the dot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectAttachmentLimitsDto {
+    pub images: bool,
+    pub pdf: bool,
+    pub max_images: i64,
+    pub max_documents: i64,
+    pub max_document_bytes: i64,
+    pub max_pdf_bytes_total: i64,
+    pub max_image_bytes_total: i64,
+    #[serde(default)]
+    pub document_extensions: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentAvailability {
@@ -8416,6 +8466,17 @@ pub struct UploadedFile {
     pub size: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_type: Option<String>,
+}
+
+/// Params for `files.releaseHeld`: files held on this computer for a message
+/// not sent (`/direct-files`, `/hermes-files`), let go at once: removed from
+/// the composer, the draft cleared, or the message now going elsewhere.
+/// Ids not held are ignored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HeldFileIds {
+    #[serde(default)]
+    pub ids: Vec<String>,
 }
 
 /// Payload of `handoff.requested`: the server (an Open WebUI function, with
@@ -16208,6 +16269,297 @@ pub struct InterfaceSettingsPatch {
     pub speech_auto_send: Option<bool>,
 }
 
+/// How a Settings row is drawn and what it sends back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SettingsRowKind {
+    /// Leads to the page `SettingsRow.opens` names; with none, a tap acts.
+    #[serde(rename = "navigation")]
+    Navigation,
+    /// Text. What is typed stays the client's until the person commits it
+    /// (Done or Return), which sends it; it is sent too before any other row
+    /// of the page acts. A page sent again keeps the text being typed in a
+    /// row whose value did not change, and restarts every other field.
+    #[serde(rename = "textField")]
+    TextField,
+    #[serde(rename = "multilineTextField")]
+    MultilineTextField,
+    /// Text that is never shown as typed.
+    #[serde(rename = "secureTextField")]
+    SecureTextField,
+    /// One of `SettingsRow.options`, chosen on a list of its own.
+    #[serde(rename = "dropdown")]
+    Dropdown,
+    /// `dropdown` with a search field, and a filter where the options have
+    /// groups.
+    #[serde(rename = "searchablePicker")]
+    SearchablePicker,
+    #[serde(rename = "toggle")]
+    Toggle,
+    /// One of a few `SettingsRow.options`, chosen in place.
+    #[serde(rename = "segment")]
+    Segment,
+    #[serde(rename = "slider")]
+    Slider,
+    /// Read only: a title, and a subtitle under it.
+    #[serde(rename = "info")]
+    Info,
+    /// Read only text that may run long.
+    #[serde(rename = "readOnlyText")]
+    ReadOnlyText,
+    /// A choice among a few looks, each previewed by its option's swatches.
+    #[serde(rename = "appearanceTiles")]
+    AppearanceTiles,
+    /// A day. The value is local time as ISO 8601 without a zone;
+    /// `SettingsRow.min` and `SettingsRow.max` are the first and last days,
+    /// in milliseconds since the epoch.
+    #[serde(rename = "date")]
+    Date,
+    /// A time of day, held as `date` is.
+    #[serde(rename = "time")]
+    Time,
+    /// One read-only line of a comparison: the title is the line, the value
+    /// `added`, `removed` or `context`, the subtitle what is read aloud.
+    #[serde(rename = "diffLine")]
+    DiffLine,
+    /// Source code, monospaced, filling the page it is the only row of; a
+    /// disabled one reads only.
+    #[serde(rename = "code")]
+    Code,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// The keyboard a text row brings up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SettingsKeyboard {
+    #[serde(rename = "url")]
+    Url,
+    #[serde(rename = "email")]
+    Email,
+    #[serde(rename = "number")]
+    Number,
+    #[serde(rename = "decimal")]
+    Decimal,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Which of the account's passwords a secure row holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SettingsPasswordRole {
+    #[serde(rename = "current")]
+    Current,
+    #[serde(rename = "newPassword")]
+    NewPassword,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Where a client draws Settings: some rows are one platform's alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SettingsPlatform {
+    #[serde(rename = "ios")]
+    Ios,
+    #[serde(rename = "android")]
+    Android,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// What a row holds, and what a client sends back for it: exactly one
+/// field, by the row's kind.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsValue {
+    /// A switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flag: Option<bool>,
+    /// Text, the id of the option chosen, a date or a time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// A slider's value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<f64>,
+    /// Row ids in their new order, for `SettingsSection.reorderId`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<Vec<String>>,
+}
+
+/// A choice of a picker, segment or tiles row.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsOption {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    /// An SF Symbol name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
+    #[serde(default = "default_settings_option_enabled")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub destructive: bool,
+    /// The filter group of a `SettingsRowKind.searchablePicker` option.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter_group: Option<String>,
+    /// Colours (ARGB) previewing the option in light appearance, and in
+    /// dark.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swatches: Option<Vec<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dark_swatches: Option<Vec<i64>>,
+}
+
+fn default_settings_option_enabled() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsRow {
+    /// What `settingsPages.act` names.
+    pub id: String,
+    pub kind: SettingsRowKind,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    /// An SF Symbol name, the vocabulary every renderer maps from.
+    pub symbol: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<SettingsValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<String>,
+    #[serde(default)]
+    pub options: Vec<SettingsOption>,
+    /// A slider's bounds, or a date row's first and last days.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    /// A slider's steps; none is continuous.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub divisions: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyboard: Option<SettingsKeyboard>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_role: Option<SettingsPasswordRole>,
+    /// The unfiltered label of a searchable picker's filter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter_all_label: Option<String>,
+    /// The page a tap opens, with `settingsPages.open`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opens: Option<String>,
+    /// Whether the row shows a chevron; absent leaves it to the renderer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shows_disclosure: Option<bool>,
+    #[serde(default)]
+    pub destructive: bool,
+    /// Drawn in the accent colour, as an action.
+    #[serde(default)]
+    pub accent: bool,
+    /// Marked as the one in use.
+    #[serde(default)]
+    pub checked: bool,
+    #[serde(default)]
+    pub disabled: bool,
+    /// Asked before the row acts; the title is the answer that goes ahead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm_message: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsSection {
+    #[serde(default)]
+    pub rows: Vec<SettingsRow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub footer: Option<String>,
+    /// The rows can be dragged into another order, which is sent as
+    /// `settingsPages.act` on this id with `SettingsValue.order`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reorder_id: Option<String>,
+}
+
+/// The question a page asks before unsaved changes are dropped.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsDiscardPrompt {
+    pub title: String,
+    pub message: String,
+    pub discard_label: String,
+    pub keep_label: String,
+}
+
+/// One Settings page, whole: the reply to `settingsPages.open` and
+/// `settingsPages.act`, and the payload of `settingsPages.changed`. A
+/// client draws the newest one it was sent; one equal to what it shows
+/// changes nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsPage {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub sections: Vec<SettingsSection>,
+    /// The row id Done sends, for a page that saves as a whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm_label: Option<String>,
+    /// Asked when the page is left holding text not committed, or `edited`.
+    /// With none, leaving drops it unasked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discard_prompt: Option<SettingsDiscardPrompt>,
+    /// Working on what Done sent: Done waits, and the rows take no taps.
+    #[serde(default)]
+    pub busy: bool,
+    /// Holds changes not saved yet: leaving asks `discardPrompt`.
+    #[serde(default)]
+    pub edited: bool,
+}
+
+/// Params for `settingsPages.open`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsPageOpen {
+    pub page_id: String,
+    pub platform: SettingsPlatform,
+    /// The row kinds this client draws. A row of any other kind arrives as
+    /// the nearest simpler kind listed, or as an `info` row with its title
+    /// and a line saying this version cannot show it. `navigation` and
+    /// `info` are drawn by every client, listed or not.
+    pub kinds: Vec<SettingsRowKind>,
+}
+
+/// Params for `settingsPages.act`: a row tapped, or changed to `value`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsPageAct {
+    pub page_id: String,
+    /// A row's id, or a section's `SettingsSection.reorderId`.
+    pub row_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<SettingsValue>,
+}
+
+/// Params for `settingsPages.leave`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsPageRef {
+    pub page_id: String,
+}
+
 /// Where a reading is: the phone's `TtsPlaybackStatus`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SpeechStatus {
@@ -16757,7 +17109,8 @@ pub struct UiRequest {
     pub request_id: String,
     pub kind: UiRequestKind,
     /// Localization key for the prompt, resolved by the UI. The daemon has no
-    /// locale, so it never sends prose.
+    /// locale, so it never sends prose (`settingsPages.*`, which it does not
+    /// serve, is the one place the core does: see `RpcError`).
     pub message_code: String,
     #[serde(default)]
     pub message_args: BTreeMap<String, String>,
@@ -19464,8 +19817,8 @@ impl ErrorCode {
 /// method: `M::NAME` goes on the wire with an `M::Params`, and the reply
 /// decodes as an `M::Result`.
 pub mod methods {
-    use crate::NoParams;
     use crate::RpcMethod;
+    use crate::{NoParams, NoResult};
 
     /// Exchange versions and capabilities. Must be the first call on a socket;
     /// every other method fails with `rpc.protocolViolation` until it succeeds.
@@ -20103,6 +20456,49 @@ pub mod methods {
         const NAME: &'static str = "settings.about";
         type Params = NoParams;
         type Result = super::AboutInfo;
+    }
+
+    /// A page as it is now, for the platform and the row kinds the client
+    /// names, and from then on `settingsPages.changed` whenever it changes.
+    /// `resource.notFound` for a page the core does not describe. Opening a
+    /// page again replaces what the session said it draws.
+    ///
+    /// `settingsPages.open`: SettingsPageOpen -> SettingsPage.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct SettingsPagesOpen;
+
+    impl RpcMethod for SettingsPagesOpen {
+        const NAME: &'static str = "settingsPages.open";
+        type Params = super::SettingsPageOpen;
+        type Result = super::SettingsPage;
+    }
+
+    /// A row was tapped or changed. Answers with the page as it is after,
+    /// which a client that already shows it has nothing to do with. A row
+    /// the page no longer has changes nothing. `rpc.invalidParams` for a
+    /// page this session has not opened.
+    ///
+    /// `settingsPages.act`: SettingsPageAct -> SettingsPage.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct SettingsPagesAct;
+
+    impl RpcMethod for SettingsPagesAct {
+        const NAME: &'static str = "settingsPages.act";
+        type Params = super::SettingsPageAct;
+        type Result = super::SettingsPage;
+    }
+
+    /// The page is gone from the screen: no more `settingsPages.changed` for
+    /// it.
+    ///
+    /// `settingsPages.leave`: SettingsPageRef -> no result.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct SettingsPagesLeave;
+
+    impl RpcMethod for SettingsPagesLeave {
+        const NAME: &'static str = "settingsPages.leave";
+        type Params = super::SettingsPageRef;
+        type Result = NoResult;
     }
 
     /// `profile.get`: no params -> ProfileDto.
@@ -21805,6 +22201,19 @@ pub mod methods {
         const NAME: &'static str = "files.list";
         type Params = super::ComposerSearch;
         type Result = super::ServerFileList;
+    }
+
+    /// Lets go of files held on this computer for a message not sent
+    /// (`ConduitHttpRoutes.directFiles`, `ConduitHttpRoutes.hermesFiles`).
+    ///
+    /// `files.releaseHeld`: HeldFileIds -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct FilesReleaseHeld;
+
+    impl RpcMethod for FilesReleaseHeld {
+        const NAME: &'static str = "files.releaseHeld";
+        type Params = super::HeldFileIds;
+        type Result = super::OkResult;
     }
 
     /// The account's saved prompts, for the composer's `/` menu.
@@ -25974,6 +26383,21 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("AboutInfo"),
     },
     MethodSpec {
+        name: "settingsPages.open",
+        params: Some("SettingsPageOpen"),
+        result: Some("SettingsPage"),
+    },
+    MethodSpec {
+        name: "settingsPages.act",
+        params: Some("SettingsPageAct"),
+        result: Some("SettingsPage"),
+    },
+    MethodSpec {
+        name: "settingsPages.leave",
+        params: Some("SettingsPageRef"),
+        result: None,
+    },
+    MethodSpec {
         name: "profile.get",
         params: None,
         result: Some("ProfileDto"),
@@ -26657,6 +27081,11 @@ pub const METHODS: &[MethodSpec] = &[
         name: "files.list",
         params: Some("ComposerSearch"),
         result: Some("ServerFileList"),
+    },
+    MethodSpec {
+        name: "files.releaseHeld",
+        params: Some("HeldFileIds"),
+        result: Some("OkResult"),
     },
     MethodSpec {
         name: "prompts.list",
@@ -28457,6 +28886,11 @@ pub mod events {
     /// Embedded Tailscale config, connection state, auth URL, or peer list
     /// changed. Payload `TailscaleSnapshotDto`, session-wide.
     pub const TAILSCALE_CHANGED: &str = "tailscale.changed";
+    /// A Settings page this session has open (`settingsPages.open`) is not
+    /// what it was last sent: a setting changed, what the server lists
+    /// arrived, another account took over, or the app's language changed.
+    /// Payload `SettingsPage`, whole, to the sessions that have it open.
+    pub const SETTINGS_PAGES_CHANGED: &str = "settingsPages.changed";
 }
 
 /// Every event, with its payload DTO by name and whether it is scoped.
@@ -28736,6 +29170,11 @@ pub const EVENTS: &[EventSpec] = &[
         payload: Some("TailscaleSnapshotDto"),
         scoped: false,
     },
+    EventSpec {
+        name: "settingsPages.changed",
+        payload: Some("SettingsPage"),
+        scoped: false,
+    },
 ];
 
 /// An event the daemon pushed, decoded from its envelope by name.
@@ -29011,6 +29450,13 @@ pub enum Event {
     ///
     /// `tailscale.changed`.
     TailscaleChanged(TailscaleSnapshotDto),
+    /// A Settings page this session has open (`settingsPages.open`) is not
+    /// what it was last sent: a setting changed, what the server lists
+    /// arrived, another account took over, or the app's language changed.
+    /// Payload `SettingsPage`, whole, to the sessions that have it open.
+    ///
+    /// `settingsPages.changed`.
+    SettingsPagesChanged(SettingsPage),
     /// An event this build does not know, from a newer daemon, kept as it came.
     Unknown {
         name: String,
@@ -29097,6 +29543,9 @@ impl Event {
                 Self::ComposerInsertText(serde_json::from_value(payload)?)
             }
             events::TAILSCALE_CHANGED => Self::TailscaleChanged(serde_json::from_value(payload)?),
+            events::SETTINGS_PAGES_CHANGED => {
+                Self::SettingsPagesChanged(serde_json::from_value(payload)?)
+            }
             _ => Self::Unknown {
                 name: name.to_owned(),
                 payload,
@@ -29162,6 +29611,7 @@ impl Event {
             Self::LocationCommand(_) => events::LOCATION_COMMAND,
             Self::ComposerInsertText(_) => events::COMPOSER_INSERT_TEXT,
             Self::TailscaleChanged(_) => events::TAILSCALE_CHANGED,
+            Self::SettingsPagesChanged(_) => events::SETTINGS_PAGES_CHANGED,
             Self::Unknown { name, .. } => name,
         }
     }
@@ -29214,6 +29664,7 @@ impl Event {
             Self::LocationCommand(payload) => serde_json::to_value(payload),
             Self::ComposerInsertText(payload) => serde_json::to_value(payload),
             Self::TailscaleChanged(payload) => serde_json::to_value(payload),
+            Self::SettingsPagesChanged(payload) => serde_json::to_value(payload),
             Self::ChannelsChanged
             | Self::SocketHealth
             | Self::CapabilitiesChanged
@@ -29332,6 +29783,7 @@ pub mod conformance {
         "ArchivedVisibility",
         "ArtifactDto",
         "AttachmentAvailability",
+        "AttachmentRouteDto",
         "AuthSnapshot",
         "AuthUser",
         "AutomationDetail",
@@ -29501,6 +29953,7 @@ pub mod conformance {
         "DictationStatus",
         "DictationTarget",
         "DiffLineDto",
+        "DirectAttachmentLimitsDto",
         "DirectConnectionEdit",
         "DirectConnectionList",
         "DirectConnectionSummary",
@@ -29549,6 +30002,7 @@ pub mod conformance {
         "HandoffSettled",
         "HandshakeRequest",
         "HandshakeResponse",
+        "HeldFileIds",
         "HermesAccessHeaderEdit",
         "HermesApprovalModeDto",
         "HermesApprovalModeSet",
@@ -29896,6 +30350,15 @@ pub mod conformance {
         "SetModelControl",
         "SetModelPinned",
         "SetReasoningEffort",
+        "SettingsDiscardPrompt",
+        "SettingsOption",
+        "SettingsPage",
+        "SettingsPageAct",
+        "SettingsPageOpen",
+        "SettingsPageRef",
+        "SettingsRow",
+        "SettingsSection",
+        "SettingsValue",
         "ShareChat",
         "SharedChatDto",
         "SharedChatList",
@@ -30159,6 +30622,7 @@ pub mod conformance {
             "ArchivedVisibility" => roundtrip::<super::ArchivedVisibility>(json),
             "ArtifactDto" => roundtrip::<super::ArtifactDto>(json),
             "AttachmentAvailability" => roundtrip::<super::AttachmentAvailability>(json),
+            "AttachmentRouteDto" => roundtrip::<super::AttachmentRouteDto>(json),
             "AuthSnapshot" => roundtrip::<super::AuthSnapshot>(json),
             "AuthUser" => roundtrip::<super::AuthUser>(json),
             "AutomationDetail" => roundtrip::<super::AutomationDetail>(json),
@@ -30328,6 +30792,7 @@ pub mod conformance {
             "DictationStatus" => roundtrip::<super::DictationStatus>(json),
             "DictationTarget" => roundtrip::<super::DictationTarget>(json),
             "DiffLineDto" => roundtrip::<super::DiffLineDto>(json),
+            "DirectAttachmentLimitsDto" => roundtrip::<super::DirectAttachmentLimitsDto>(json),
             "DirectConnectionEdit" => roundtrip::<super::DirectConnectionEdit>(json),
             "DirectConnectionList" => roundtrip::<super::DirectConnectionList>(json),
             "DirectConnectionSummary" => roundtrip::<super::DirectConnectionSummary>(json),
@@ -30376,6 +30841,7 @@ pub mod conformance {
             "HandoffSettled" => roundtrip::<super::HandoffSettled>(json),
             "HandshakeRequest" => roundtrip::<super::HandshakeRequest>(json),
             "HandshakeResponse" => roundtrip::<super::HandshakeResponse>(json),
+            "HeldFileIds" => roundtrip::<super::HeldFileIds>(json),
             "HermesAccessHeaderEdit" => roundtrip::<super::HermesAccessHeaderEdit>(json),
             "HermesApprovalModeDto" => roundtrip::<super::HermesApprovalModeDto>(json),
             "HermesApprovalModeSet" => roundtrip::<super::HermesApprovalModeSet>(json),
@@ -30729,6 +31195,15 @@ pub mod conformance {
             "SetModelControl" => roundtrip::<super::SetModelControl>(json),
             "SetModelPinned" => roundtrip::<super::SetModelPinned>(json),
             "SetReasoningEffort" => roundtrip::<super::SetReasoningEffort>(json),
+            "SettingsDiscardPrompt" => roundtrip::<super::SettingsDiscardPrompt>(json),
+            "SettingsOption" => roundtrip::<super::SettingsOption>(json),
+            "SettingsPage" => roundtrip::<super::SettingsPage>(json),
+            "SettingsPageAct" => roundtrip::<super::SettingsPageAct>(json),
+            "SettingsPageOpen" => roundtrip::<super::SettingsPageOpen>(json),
+            "SettingsPageRef" => roundtrip::<super::SettingsPageRef>(json),
+            "SettingsRow" => roundtrip::<super::SettingsRow>(json),
+            "SettingsSection" => roundtrip::<super::SettingsSection>(json),
+            "SettingsValue" => roundtrip::<super::SettingsValue>(json),
             "ShareChat" => roundtrip::<super::ShareChat>(json),
             "SharedChatDto" => roundtrip::<super::SharedChatDto>(json),
             "SharedChatList" => roundtrip::<super::SharedChatList>(json),

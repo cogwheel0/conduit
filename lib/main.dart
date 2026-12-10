@@ -16,7 +16,8 @@ import 'package:flutter/foundation.dart'
         LicenseRegistry,
         TargetPlatform,
         defaultTargetPlatform,
-        kIsWeb;
+        kIsWeb,
+        visibleForTesting;
 import 'package:flutter_driver/driver_extension.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
@@ -54,6 +55,7 @@ import 'platform/just_audio_playback.dart';
 import 'platform/read_aloud_host.dart';
 import 'platform/record_audio_capture.dart';
 import 'platform/flutter_secure_key_value_store.dart';
+import 'platform/flutter_system_languages.dart';
 import 'platform/flutter_key_value_store.dart';
 import 'platform/flutter_log_sink.dart';
 import 'platform/flutter_worker_port.dart';
@@ -64,6 +66,8 @@ import 'platform/wakelock_plus_port.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
 
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show systemLanguageTagsProvider;
 import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
@@ -377,21 +381,13 @@ void main() {
       });
 
       // One WidgetsBindingObserver for the whole app; every engine that
-      // cares about foreground/background now shares it. Flutter's follows
-      // its view, which a native screen on iOS covers while the app stays in
-      // front: the app's lifecycle is kept in front under one.
-      final viewLifecycle = FlutterAppLifecycle();
-      final AppLifecyclePort appLifecycle;
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-        final coverable = CoverableAppLifecycle(viewLifecycle);
-        NativeScreens.instance.attach(coverable);
-        if (kNativeScreensBuilt) {
-          NativeDrawer.instance.attach();
-          NativeChatPage.instance.attach();
-        }
-        appLifecycle = coverable;
-      } else {
-        appLifecycle = viewLifecycle;
+      // cares about foreground/background now shares it.
+      final appLifecycle = FlutterAppLifecycle();
+      if (kNativeScreensBuilt &&
+          !kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.iOS) {
+        NativeDrawer.instance.attach();
+        NativeChatPage.instance.attach();
       }
 
       final providerContainer = ProviderContainer(
@@ -405,7 +401,6 @@ void main() {
           nativeScreensOfferedProvider.overrideWith(
             (ref) => NativeScreens.instance.offered(),
           ),
-          viewLifecycleProvider.overrideWithValue(viewLifecycle),
           workerPortProvider.overrideWithValue(const FlutterWorkerPort()),
           connectivityPortProvider.overrideWithValue(FlutterConnectivityPort()),
           cookieJarProvider.overrideWithValue(const FlutterCookieJar()),
@@ -528,6 +523,10 @@ void main() {
           appLanguageTagProvider.overrideWith(
             (ref) => ref.watch(appLocaleProvider)?.toLanguageTag(),
           ),
+          // Every language the device prefers, in order: with none chosen
+          // in the app, the core words its text in the first one the app
+          // has, as the app's own strings are resolved below.
+          systemLanguageTagsProvider.overrideWith(flutterSystemLanguageTags),
           // What a push shows when it carries no title of its own, in the
           // app's language; the core cannot localize.
           pushLocalizedStringsProvider.overrideWith((ref) {
@@ -794,7 +793,7 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
         if (deviceLocales == null || deviceLocales.isEmpty) {
           return supported.first;
         }
-        final resolved = _resolveSupportedLocale(deviceLocales, supported);
+        final resolved = resolveSupportedLocale(deviceLocales, supported);
         return resolved ?? supported.first;
       },
       material: (_, _) =>
@@ -877,73 +876,81 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
       },
     );
   }
+}
 
-  bool _prefersTraditionalChinese(Locale deviceLocale) {
-    final script = deviceLocale.scriptCode?.toLowerCase();
-    if (script == 'hant') return true;
+bool _prefersTraditionalChinese(Locale deviceLocale) {
+  final script = deviceLocale.scriptCode?.toLowerCase();
+  if (script == 'hant') return true;
+  if (script == 'hans') return false;
 
-    final country = deviceLocale.countryCode?.toUpperCase();
-    return country == 'TW' || country == 'HK' || country == 'MO';
-  }
+  // A region says how Chinese, Cantonese included, is written there, and
+  // nothing about any other language: English (Taiwan) is English.
+  final language = deviceLocale.languageCode.toLowerCase();
+  if (language != 'zh' && language != 'yue') return false;
 
-  Locale? _resolveSupportedLocale(
-    List<Locale>? deviceLocales,
-    Iterable<Locale> supported,
-  ) {
-    if (deviceLocales == null || deviceLocales.isEmpty) return null;
+  final country = deviceLocale.countryCode?.toUpperCase();
+  return country == 'TW' || country == 'HK' || country == 'MO';
+}
 
-    for (final device in deviceLocales) {
-      final prefersTraditional = _prefersTraditionalChinese(device);
-      final deviceLanguage = device.languageCode.toLowerCase();
-      final deviceScript = device.scriptCode?.toLowerCase();
-      final deviceCountry = device.countryCode?.toUpperCase();
+/// The first of the device's languages the app has, for
+/// `localeListResolutionCallback`; null when it has none of them.
+@visibleForTesting
+Locale? resolveSupportedLocale(
+  List<Locale>? deviceLocales,
+  Iterable<Locale> supported,
+) {
+  if (deviceLocales == null || deviceLocales.isEmpty) return null;
 
-      // Pass 1: match language with script (or preferred Traditional)
-      for (final loc in supported) {
-        final languageMatches =
-            loc.languageCode.toLowerCase() == deviceLanguage;
-        if (!languageMatches) continue;
+  for (final device in deviceLocales) {
+    final prefersTraditional = _prefersTraditionalChinese(device);
+    final deviceLanguage = device.languageCode.toLowerCase();
+    final deviceScript = device.scriptCode?.toLowerCase();
+    final deviceCountry = device.countryCode?.toUpperCase();
 
-        final locScript = loc.scriptCode?.toLowerCase();
-        final scriptMatches =
-            locScript != null &&
-            locScript.isNotEmpty &&
-            (locScript == deviceScript ||
-                (loc.languageCode == 'zh' &&
-                    locScript == 'hant' &&
-                    prefersTraditional));
-        if (!scriptMatches) continue;
+    // Pass 1: match language with script (or preferred Traditional)
+    for (final loc in supported) {
+      final languageMatches = loc.languageCode.toLowerCase() == deviceLanguage;
+      if (!languageMatches) continue;
 
-        final locCountry = loc.countryCode?.toUpperCase();
-        final countryMatches =
-            locCountry == null ||
-            locCountry.isEmpty ||
-            locCountry == deviceCountry;
+      final locScript = loc.scriptCode?.toLowerCase();
+      final scriptMatches =
+          locScript != null &&
+          locScript.isNotEmpty &&
+          (locScript == deviceScript ||
+              (loc.languageCode == 'zh' &&
+                  locScript == 'hant' &&
+                  prefersTraditional));
+      if (!scriptMatches) continue;
 
-        if (countryMatches) {
-          return loc;
-        }
+      final locCountry = loc.countryCode?.toUpperCase();
+      final countryMatches =
+          locCountry == null ||
+          locCountry.isEmpty ||
+          locCountry == deviceCountry;
+
+      if (countryMatches) {
+        return loc;
       }
+    }
 
-      // Pass 2: prefer Traditional Chinese when applicable
-      if (prefersTraditional) {
-        for (final loc in supported) {
-          if (loc.languageCode == 'zh' && loc.scriptCode == 'Hant') {
-            return loc;
-          }
-        }
-      }
-
-      // Pass 3: language-only match
+    // Pass 2: prefer Traditional Chinese when applicable
+    if (prefersTraditional) {
       for (final loc in supported) {
-        if (loc.languageCode.toLowerCase() == deviceLanguage) {
+        if (loc.languageCode == 'zh' && loc.scriptCode == 'Hant') {
           return loc;
         }
       }
     }
 
-    return null;
+    // Pass 3: language-only match
+    for (final loc in supported) {
+      if (loc.languageCode.toLowerCase() == deviceLanguage) {
+        return loc;
+      }
+    }
   }
+
+  return null;
 }
 
 /// Dismisses the soft keyboard whenever the user scrolls.

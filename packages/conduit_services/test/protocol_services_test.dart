@@ -125,6 +125,8 @@ void main() {
     expect(handshake.sessionId, 'phone');
     expect(handshake.platform, 'ios');
     expect(handshake.paths, testDaemonPaths);
+    // Not told the app's language, a host does not word Settings pages.
+    expect(handshake.capabilities.notOffered, [HostNamespace.settingsPages]);
 
     // A host that supplies no local speech engine offers none.
     final voice = VoiceSettings.fromJson(
@@ -190,7 +192,14 @@ void main() {
 
     services(reused: reused).attach(runtime.container);
 
-    expect(reused.capabilities, Capabilities.none);
+    // Nothing the last account could use; what this host does not serve is
+    // the host's, whatever the account.
+    expect(
+      reused.capabilities,
+      const Capabilities(
+        notOffered: <HostNamespace>[HostNamespace.settingsPages],
+      ),
+    );
   });
 
   test('a capabilities watcher whose first answer the host refuses is '
@@ -556,6 +565,10 @@ void main() {
       HostNamespace.location: (
         ConduitMethods.locationReport,
         const LocationReport(id: 1).toJson(),
+      ),
+      HostNamespace.settingsPages: (
+        ConduitMethods.settingsPagesLeave,
+        const SettingsPageRef(pageId: 'chats').toJson(),
       ),
     };
     expect(methodOf.keys, unorderedEquals(HostNamespace.values));

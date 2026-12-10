@@ -111,7 +111,9 @@ void main() {
     final phone = connect(host, 'phone');
     check(host.services.isAttached).isTrue();
     final handshake = await phone.handshake();
-    check(handshake.capabilities.notOffered).deepEquals(HostNamespace.values);
+    check(
+      handshake.capabilities.notOffered,
+    ).deepEquals(sharedContainerNotOffered);
     await check(phone.ask(ConduitMethods.callsGet))
         .throws<json_rpc.RpcException>(
           (it) => it
@@ -121,6 +123,18 @@ void main() {
         );
     final list = ChatList.fromJson(await phone.ask(ConduitMethods.chatsList));
     check(list.chats).isEmpty();
+    // Settings pages are offered here: the app's container has its language.
+    final page = SettingsPage.fromJson(
+      await phone.ask(
+        ConduitMethods.settingsPagesOpen,
+        const SettingsPageOpen(
+          pageId: 'message-actions',
+          platform: SettingsPlatform.ios,
+          kinds: <SettingsRowKind>[SettingsRowKind.toggle],
+        ).toJson(),
+      ),
+    );
+    check(page.id).equals('message-actions');
   });
 
   test('a turn streams to completion with no frame to come, and its chat is '

@@ -304,6 +304,48 @@ const Map<String, String> protocolGoldens = <String, String>{
   ]
 }''',
 
+  'capabilitiesDaemon': r'''
+{
+  "workspace": false,
+  "notes": true,
+  "channels": false,
+  "hermes": false,
+  "terminal": false,
+  "calendar": false,
+  "automations": false,
+  "scheduledTasks": false,
+  "adminPanel": false,
+  "adminGroups": false,
+  "hermesOnly": false,
+  "workspaceModels": false,
+  "workspaceKnowledge": false,
+  "workspacePrompts": false,
+  "workspaceTools": false,
+  "workspaceSkills": false,
+  "folders": false,
+  "webhooks": false,
+  "memories": false,
+  "codeInterpreter": false,
+  "codeExecution": false,
+  "imageGeneration": false,
+  "webSearch": false,
+  "directConnections": false,
+  "mcp": false,
+  "serverStt": false,
+  "onDeviceStt": false,
+  "serverTts": false,
+  "deviceTts": false,
+  "appleOnDeviceModels": false,
+  "applePcc": false,
+  "branchNavigation": false,
+  "messageRating": false,
+  "tags": false,
+  "bulkSelection": false,
+  "notOffered": [
+    "settingsPages"
+  ]
+}''',
+
   'rpcErrorMinimal': r'''
 {
   "code": "net.offline",
@@ -1693,6 +1735,243 @@ const Map<String, String> protocolGoldens = <String, String>{
     "127.0.0.1",
     "::1"
   ]
+}''',
+
+  'settingsValueFlag': r'''
+{
+  "flag": true
+}''',
+
+  'settingsValueText': r'''
+{
+  "text": "newChat"
+}''',
+
+  'settingsValueNumber': r'''
+{
+  "number": 1.25
+}''',
+
+  'settingsValueOrder': r'''
+{
+  "order": [
+    "message-action:copy",
+    "message-action:share"
+  ]
+}''',
+
+  'settingsOption': r'''
+{
+  "id": "overlay",
+  "label": "Show Overlay",
+  "enabled": true,
+  "destructive": false
+}''',
+
+  'settingsOptionFull': r'''
+{
+  "id": "sample-palette",
+  "label": "Sample Palette",
+  "subtitle": "Warm and quiet",
+  "symbol": "paintpalette",
+  "enabled": false,
+  "destructive": true,
+  "filterGroup": "Samples",
+  "swatches": [
+    4294967295,
+    4279312947
+  ],
+  "darkSwatches": [
+    4278190080,
+    4292734719
+  ]
+}''',
+
+  'settingsRow': r'''
+{
+  "id": "send-on-enter",
+  "kind": "toggle",
+  "title": "Send with Enter",
+  "symbol": "paperplane",
+  "value": {
+    "flag": false
+  },
+  "options": [],
+  "destructive": false,
+  "accent": false,
+  "checked": false,
+  "disabled": false
+}''',
+
+  'settingsRowFull': r'''
+{
+  "id": "sample-speed",
+  "kind": "slider",
+  "title": "Sample Speed",
+  "subtitle": "How fast the sample goes",
+  "symbol": "speedometer",
+  "value": {
+    "number": 1.5
+  },
+  "placeholder": "A speed",
+  "options": [
+    {
+      "id": "slow",
+      "label": "Slow",
+      "enabled": true,
+      "destructive": false
+    }
+  ],
+  "min": 0.5,
+  "max": 2.0,
+  "divisions": 6,
+  "keyboard": "decimal",
+  "passwordRole": "newPassword",
+  "filterAllLabel": "All",
+  "opens": "sample-speed-help",
+  "showsDisclosure": false,
+  "destructive": true,
+  "accent": true,
+  "checked": true,
+  "disabled": true,
+  "confirmMessage": "Change the sample speed?"
+}''',
+
+  'settingsSection': r'''
+{
+  "rows": [
+    {
+      "id": "message-action:copy",
+      "kind": "toggle",
+      "title": "Copy",
+      "symbol": "square.on.square",
+      "value": {
+        "flag": true
+      },
+      "options": [],
+      "destructive": false,
+      "accent": false,
+      "checked": false,
+      "disabled": false
+    }
+  ],
+  "title": "Below Responses",
+  "footer": "Drag to change the order.",
+  "reorderId": "message-actions-reorder"
+}''',
+
+  'settingsDiscardPrompt': r'''
+{
+  "title": "Discard Changes?",
+  "message": "What you changed on this page is not saved.",
+  "discardLabel": "Discard",
+  "keepLabel": "Keep Editing"
+}''',
+
+  'settingsPage': r'''
+{
+  "id": "chats",
+  "title": "Chats",
+  "sections": [
+    {
+      "rows": [
+        {
+          "id": "message-actions",
+          "kind": "navigation",
+          "title": "Message Actions",
+          "symbol": "ellipsis.circle",
+          "options": [],
+          "opens": "message-actions",
+          "destructive": false,
+          "accent": false,
+          "checked": false,
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "rows": [
+        {
+          "id": "android-assistant-trigger",
+          "kind": "segment",
+          "title": "Android Digital Assistant",
+          "symbol": "sparkles",
+          "value": {
+            "text": "overlay"
+          },
+          "options": [
+            {
+              "id": "overlay",
+              "label": "Show Overlay",
+              "enabled": true,
+              "destructive": false
+            },
+            {
+              "id": "newChat",
+              "label": "Open a New Chat",
+              "enabled": true,
+              "destructive": false
+            }
+          ],
+          "destructive": false,
+          "accent": false,
+          "checked": false,
+          "disabled": false
+        }
+      ],
+      "footer": "Choose what happens when you trigger the assistant."
+    }
+  ],
+  "busy": false,
+  "edited": false
+}''',
+
+  'settingsPageDraft': r'''
+{
+  "id": "sample-draft",
+  "title": "Sample Draft",
+  "sections": [],
+  "confirmId": "sample-draft-save",
+  "confirmLabel": "Done",
+  "discardPrompt": {
+    "title": "Discard Changes?",
+    "message": "What you changed on this page is not saved.",
+    "discardLabel": "Discard",
+    "keepLabel": "Keep Editing"
+  },
+  "busy": true,
+  "edited": true
+}''',
+
+  'settingsPageOpen': r'''
+{
+  "pageId": "chats",
+  "platform": "ios",
+  "kinds": [
+    "navigation",
+    "toggle",
+    "info"
+  ]
+}''',
+
+  'settingsPageAct': r'''
+{
+  "pageId": "chats",
+  "rowId": "send-on-enter",
+  "value": {
+    "flag": true
+  }
+}''',
+
+  'settingsPageActTap': r'''
+{
+  "pageId": "message-actions",
+  "rowId": "message-actions-reset"
+}''',
+
+  'settingsPageRef': r'''
+{
+  "pageId": "chats"
 }''',
 
   'mcpApprovalSummary': r'''
@@ -6537,6 +6816,113 @@ const Map<String, String> protocolGoldens = <String, String>{
   "name": "notes.pdf",
   "size": 182344,
   "contentType": "application/pdf"
+}''',
+
+  'heldFileIds': r'''
+{
+  "ids": [
+    "direct-local:held-0011223344556677"
+  ]
+}''',
+
+  'composerOptionsDirect': r'''
+{
+  "webSearch": false,
+  "imageGeneration": false,
+  "tools": [],
+  "mcpTools": [],
+  "filters": [],
+  "filterDefaults": [],
+  "codeInterpreter": false,
+  "attachments": {
+    "files": true,
+    "serverFiles": false,
+    "images": true,
+    "webPage": false,
+    "mcpContent": false
+  },
+  "skills": false,
+  "context": false,
+  "notes": false,
+  "mentions": false,
+  "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
+  "attachmentRoute": {
+    "destination": "device"
+  },
+  "directLimits": {
+    "images": true,
+    "pdf": false,
+    "maxImages": 5,
+    "maxDocuments": 4,
+    "maxDocumentBytes": 8388608,
+    "maxPdfBytesTotal": 16777216,
+    "maxImageBytesTotal": 20971520,
+    "documentExtensions": [
+      "md",
+      "txt"
+    ]
+  },
+  "imageConversions": [],
+  "compareModels": false,
+  "quickPills": [],
+  "voiceCall": false,
+  "agentChat": false,
+  "ownEffortControl": false
+}''',
+
+  'composerOptionsRefusedFiles': r'''
+{
+  "webSearch": false,
+  "imageGeneration": false,
+  "tools": [],
+  "mcpTools": [],
+  "filters": [],
+  "filterDefaults": [],
+  "codeInterpreter": false,
+  "attachments": {
+    "files": true,
+    "serverFiles": false,
+    "images": true,
+    "webPage": false,
+    "mcpContent": false
+  },
+  "skills": false,
+  "context": false,
+  "notes": false,
+  "mentions": false,
+  "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
+  "attachmentRoute": {
+    "destination": "refused",
+    "sendRefusal": "libreChatChatOtherModel"
+  },
+  "imageConversions": [],
+  "compareModels": false,
+  "quickPills": [],
+  "voiceCall": false,
+  "agentChat": false,
+  "ownEffortControl": false
+}''',
+
+  'attachmentRouteDto': r'''
+{
+  "destination": "refused",
+  "refusal": "hermesTakesNoFiles"
+}''',
+
+  'directAttachmentLimitsDto': r'''
+{
+  "images": false,
+  "pdf": true,
+  "maxImages": 1,
+  "maxDocuments": 4,
+  "maxDocumentBytes": 8388608,
+  "maxPdfBytesTotal": 16777216,
+  "maxImageBytesTotal": 20971520,
+  "documentExtensions": []
 }''',
 
   'networkReport': r'''

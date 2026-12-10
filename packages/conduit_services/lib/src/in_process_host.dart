@@ -59,6 +59,8 @@ final class InProcessProtocolHost {
         paths: paths,
         localTranscriber: localTranscriber,
         sharesAppContainer: true,
+        // The app's container follows the app's language.
+        offersSettingsPages: true,
         // A protocol chat may stream with no Flutter frame to come: its
         // flushes cannot wait for one.
         chatScopeOverrides: () => <Override>[
@@ -74,6 +76,8 @@ final class InProcessProtocolHost {
     _routes = ProtocolByteRoutes(
       services: () => services.isAttached ? services : null,
       media: _media,
+      // The app's tray holds a Direct model's files on the phone.
+      holdsDirectFiles: false,
     );
   }
 

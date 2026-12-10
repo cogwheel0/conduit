@@ -5449,6 +5449,12 @@
   "nativeChatPageNotSent": "Не отправлено",
   "nativeChatPageOpensStandardPage": "Открывает обычную страницу чата.",
   "nativeChatPageEditing": "Редактирование",
+  "nativeChatPageRemoveAttachment": "Удалить",
+  "nativeChatPageAttachmentWaiting": "Ожидает загрузки",
+  "nativeChatPageAttachmentUploading": "Загрузка",
+  "nativeChatPageTrayChanged": "Вложения изменились. Проверьте их и отправьте снова.",
+  "nativeChatPageContextNotOffered": "Эта модель не принимает веб-страницы и знания. Удалите их и отправьте снова.",
+  "attachmentOwnerChanged": "Чат, аккаунт или модель изменились, пока вы выбирали. Ничего не прикреплено.",
   "chatListSectionExpanded": "Развёрнуто",
   "chatListSectionCollapsed": "Свёрнуто",
   "archivedChatsEmpty": "Нет архивных чатов",
@@ -5505,5 +5511,6 @@
   "tailscaleTailnetLabel": "Tailnet",
   "tailscaleIpLabel": "Tailscale IP",
   "tailscaleAddressCopied": "Адрес скопирован",
-  "tailscalePrivacyNote": "При включении Conduit подключается к серверу управления и ретрансляторам DERP Tailscale (или к вашему серверу Headscale). Отправка телеметрии Tailscale отключена, а ключи узла хранятся в защищённом хранилище устройства."
+  "tailscalePrivacyNote": "При включении Conduit подключается к серверу управления и ретрансляторам DERP Tailscale (или к вашему серверу Headscale). Отправка телеметрии Tailscale отключена, а ключи узла хранятся в защищённом хранилище устройства.",
+  "settingsRowNotAvailable": "Недоступно в этой версии"
 }

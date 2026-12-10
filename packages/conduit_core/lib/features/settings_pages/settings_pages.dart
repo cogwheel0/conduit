@@ -1,0 +1,105 @@
+/// Settings as the core describes it: what each page holds, in the app's
+/// language, for the client that draws it, and what each row does.
+///
+/// A host draws a page by watching [settingsPageProvider] after it tells
+/// [SettingsPages.opened], and sends a row's change to [SettingsPages.act].
+/// `docs/internals/settings-pages.md` says why the text is the core's.
+library;
+
+import 'package:riverpod/riverpod.dart';
+
+import 'package:conduit_core/l10n/core_strings_locale.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
+
+import 'chat_model_settings_pages.dart';
+import 'chats_settings_pages.dart';
+import 'models/settings_page.dart';
+import 'settings_row_fallback.dart';
+
+export 'chat_model_settings_pages.dart'
+    show
+        settingsDefaultModelPageId,
+        settingsImageGenerationModelPageId,
+        settingsModelPromptPageId,
+        settingsPromptOverridesPageId;
+export 'chats_settings_pages.dart'
+    show
+        settingsChatsPageId,
+        settingsMessageActionsPageId,
+        settingsQuickPillsPageId;
+export 'models/settings_page.dart';
+
+/// One Settings page as it is now, or null for a page the core does not
+/// describe.
+///
+/// It is built again when anything it shows changes: a setting, what the
+/// server lists, the account in use, the app's language. A page described
+/// for one account is therefore never left standing for the next.
+final settingsPageProvider = Provider.autoDispose
+    .family<SettingsPage?, SettingsPageRequest>((ref, request) {
+      final strings = ref.watch(coreStringsProvider);
+      final page =
+          chatsSettingsPage(ref, request.pageId, request.client, strings) ??
+          chatModelSettingsPage(ref, request.pageId, strings);
+      return page == null
+          ? null
+          : settingsPageFor(page, request.client, strings);
+    });
+
+final settingsPagesProvider = Provider<SettingsPages>(SettingsPages.new);
+
+/// What the rows of the Settings pages do.
+final class SettingsPages {
+  SettingsPages(this._ref);
+
+  final Ref _ref;
+  Future<void> _queue = Future<void>.value();
+
+  /// The account a change belongs to: the user signed in, on the server
+  /// they are signed in to (both null with none).
+  (String?, String?) _owner() => (
+    _ref.read(currentUserProvider2)?.id,
+    _ref.read(apiServiceProvider)?.serverConfig.id,
+  );
+
+  /// Says [pageId] has come on screen, each time it does, before the host
+  /// watches it. A page that shows a record kept on the server reads it
+  /// again, so a record read earlier, which a listener elsewhere has kept,
+  /// is not shown as the server's now.
+  void opened(String pageId) => openedChatModelSettingsPage(_ref, pageId);
+
+  /// Does what the row [rowId] of [pageId] does, with the [value] the
+  /// client holds for it. Completes when it is done.
+  ///
+  /// A change waits its turn behind the ones before it. If another account
+  /// has taken over by then, the change, made on a page of the last one, is
+  /// dropped rather than made for the new one. A row the page lacks and a
+  /// value of the wrong kind change nothing; a change that fails is logged,
+  /// and the page, read again, says what was kept.
+  Future<void> act(String pageId, String rowId, [SettingsValue? value]) {
+    final owner = _owner();
+    return _queue = _queue.then((_) async {
+      if (!_ref.mounted || owner != _owner()) return;
+      try {
+        // Found without waiting: whichever page acts starts in the turn
+        // the account was just checked in, so what it reads of the account
+        // is the one that asked.
+        if (isChatsSettingsPage(pageId)) {
+          await actOnChatsSettingsPage(_ref, pageId, rowId, value);
+        } else {
+          await actOnChatModelSettingsPage(_ref, pageId, rowId, value);
+        }
+      } catch (error, stackTrace) {
+        DebugLogger.error(
+          'act-failed',
+          scope: 'settings/pages',
+          error: error,
+          stackTrace: stackTrace,
+          data: {'page': pageId, 'row': rowId},
+        );
+      }
+    });
+  }
+}

@@ -1,0 +1,83 @@
+# The app_en.arb keys the core words itself: the text of the Settings pages
+# it describes (docs/internals/settings-pages.md). After changing this list
+# or a listed string, run `dart run tool/generate_core_strings.dart` and
+# commit what it writes. Renaming or removing a listed key in the ARB files
+# fails that run, and CI.
+
+# A row a client cannot draw (features/settings_pages/settings_row_fallback.dart).
+settingsRowNotAvailable
+
+# Settings › Chats (features/settings_pages/chats_settings_pages.dart).
+sidebarChatsTab
+loadingShort
+unableToLoadOpenWebuiSettings
+defaultModel
+autoSelect
+defaultImageGenerationModel
+openRouterDefaultImageGenerationModel
+quickActionsDescription
+quickActionsSelectedCount
+messageActionsTitle
+sendOnEnter
+sendOnEnterDescription
+showComposerNotesButton
+showComposerNotesButtonDescription
+showModelNameInComposer
+showModelNameInComposerDescription
+computerTitle
+computerEnabledDescription
+temporaryChatByDefault
+temporaryChatByDefaultDescription
+citationShowTitles
+citationShowTitlesDescription
+disableHapticsWhileStreaming
+disableHapticsWhileStreamingDescription
+androidAssistantTitle
+androidAssistantDescription
+androidAssistantOverlayOption
+androidAssistantNewChatOption
+androidAssistantVoiceCallOption
+promptOverridesTitle
+advancedPromptOverridesDescription
+advancedFeatures
+advancedFeaturesDescription
+advancedFeaturesFooter
+
+# Settings › Chats › Message Actions.
+messageActionsDescription
+messageActionsAutomatic
+messageActionsInline
+messageActionsReset
+more
+copy
+ttsListen
+regenerate
+retryWithoutReasoningEffort
+chatMergeResponsesAction
+usageInfo
+chatBranchForkChat
+shareSystemSheet
+delete
+
+# Settings › Chats › Quick Actions.
+web
+imageGen
+clear
+
+# Settings › Chats › Default Model, Default Image Generation Model and
+# Prompt Overrides (features/settings_pages/chat_model_settings_pages.dart).
+autoSelectDescription
+failedToLoadModels
+defaultImageGenerationModelDescription
+workspaceEditorDiscardTitle
+workspaceEditorDiscardMessage
+workspaceEditorDiscardConfirm
+workspaceEditorKeepEditing
+unableToLoadModels
+noAccessibleModelsFound
+accessibleModelsCount
+modelSystemPromptTitle
+modelSystemPromptEditorDescription
+modelNoEditableServerRecord
+modelNoWriteAccessDescription
+enterSystemPrompt

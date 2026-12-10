@@ -265,12 +265,15 @@ class ChatAdmissionNotDurableException implements Exception {
 
 /// What decides how a message sent now in [chat] goes out ([chatSendRoute]),
 /// read from [ref] as [durableSend] reads it: a caller that must act at the
-/// moment its send is admitted reads the route the send will take.
+/// moment its send is admitted reads the route the send will take. [model]
+/// reads another model's facts than the selection's, as a composer asks
+/// before it sends; null reads the selection.
 ChatSendRouteFacts chatSendRouteFactsFor(
   dynamic ref, {
   required Conversation? chat,
+  Model? model,
 }) {
-  final model = ref.read(selectedModelProvider) as Model?;
+  model ??= ref.read(selectedModelProvider) as Model?;
   return (
     temporaryChat: isTemporaryChat(chat?.id),
     temporaryChatEnabled: ref.read(temporaryChatEnabledProvider) as bool,
@@ -294,8 +297,9 @@ ChatSendRouteFacts chatSendRouteFactsFor(
   dynamic ref,
   Conversation? chat,
   ChatSendRouteFacts facts,
+  Model? model,
 ) {
-  final model = ref.read(selectedModelProvider) as Model?;
+  model ??= ref.read(selectedModelProvider) as Model?;
   return (
     directLocalChat: isDirectLocalConversation(chat),
     directModelUnbound:
@@ -307,9 +311,13 @@ ChatSendRouteFacts chatSendRouteFactsFor(
 
 /// Why the send would refuse the next message in [chat] ([chatSendRefusal]),
 /// read from [ref] as the send reads it; null when it would try it.
-ChatSendRefusal? chatSendRefusalFor(dynamic ref, {required Conversation? chat}) {
-  final facts = chatSendRouteFactsFor(ref, chat: chat);
-  final inputs = _chatSendRefusalInputs(ref, chat, facts);
+ChatSendRefusal? chatSendRefusalFor(
+  dynamic ref, {
+  required Conversation? chat,
+  Model? model,
+}) {
+  final facts = chatSendRouteFactsFor(ref, chat: chat, model: model);
+  final inputs = _chatSendRefusalInputs(ref, chat, facts, model);
   return chatSendRefusal(
     facts,
     newChat: chat == null,
@@ -319,15 +327,18 @@ ChatSendRefusal? chatSendRefusalFor(dynamic ref, {required Conversation? chat}) 
 }
 
 /// Where files attached now go for the next message in [chat]
-/// ([attachmentRouteFor]), read from [ref] as the send reads it.
+/// ([attachmentRouteFor]), read from [ref] as the send reads it. [model] is
+/// the model the message goes to when that is not the selection (an `@`
+/// model, a pick still on its way); null reads the selection.
 AttachmentRoute attachmentRouteForChat(
   dynamic ref, {
   required Conversation? chat,
+  Model? model,
   bool channel = false,
   bool? hermesTakesFiles,
 }) {
-  final facts = chatSendRouteFactsFor(ref, chat: chat);
-  final inputs = _chatSendRefusalInputs(ref, chat, facts);
+  final facts = chatSendRouteFactsFor(ref, chat: chat, model: model);
+  final inputs = _chatSendRefusalInputs(ref, chat, facts, model);
   return attachmentRouteFor(
     facts,
     chatId: chat?.id,
@@ -377,6 +388,11 @@ Future<void> durableSend(
   /// any other.
   String? filesHermesConnection,
 
+  /// The model [attachmentStates] were judged for, by a host that holds
+  /// files itself: they go to that model or nowhere, so the turn is refused
+  /// when another is selected by the time the send reads its model.
+  String? filesModelId,
+
   /// A new message, which Open WebUI 0.13.5 may hold under a reply still
   /// running when asked. False for an edit sent again.
   bool mayBeHeld = true,
@@ -409,6 +425,7 @@ Future<void> durableSend(
       true,
       filesHermesConnection,
       onContextTaken,
+      filesModelId,
     );
   }
 
@@ -452,6 +469,7 @@ Future<void> durableSend(
     final prepared = prepareChatTurnBackend(ref);
     if (prepared != null) await prepared;
   }
+  _refuseFilesHeldForAnotherModel(ref, filesModelId);
 
   // The first rule of [chatSendRoute], taken before anything below is read.
   final temporaryChat = isTemporaryChat(activeAtSendStart?.id);
@@ -1253,6 +1271,15 @@ String _deriveHermesSessionTitle(String input, Iterable<ChatMessage> messages) {
   final trimmed = source.trim().replaceAll(RegExp(r'\s+'), ' ');
   if (trimmed.isEmpty) return 'New Hermes chat';
   return trimmed.length <= 60 ? trimmed : '${trimmed.substring(0, 60)}…';
+}
+
+/// Refuses a send whose files were held for [filesModelId] while another
+/// model is selected, before anything of them is read, stored or sent.
+void _refuseFilesHeldForAnotherModel(dynamic ref, String? filesModelId) {
+  if (filesModelId == null) return;
+  final model = ref.read(selectedModelProvider) as Model?;
+  if (model?.id == filesModelId) return;
+  throw ChatSendNotSent('These files were attached for another model.');
 }
 
 /// Refuses a send whose files would go from a Hermes model into a chat its

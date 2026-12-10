@@ -5412,6 +5412,12 @@
   "nativeChatPageNotSent": "Non inviato",
   "nativeChatPageOpensStandardPage": "Apre la pagina chat standard.",
   "nativeChatPageEditing": "Modifica in corso",
+  "nativeChatPageRemoveAttachment": "Rimuovi",
+  "nativeChatPageAttachmentWaiting": "In attesa di caricamento",
+  "nativeChatPageAttachmentUploading": "Caricamento in corso",
+  "nativeChatPageTrayChanged": "Gli allegati sono cambiati. Controllali e invia di nuovo.",
+  "nativeChatPageContextNotOffered": "Questo modello non accetta pagine web né conoscenza. Rimuovili e invia di nuovo.",
+  "attachmentOwnerChanged": "La chat, l’account o il modello è cambiato mentre sceglievi. Non è stato allegato nulla.",
   "chatListSectionExpanded": "Espanso",
   "chatListSectionCollapsed": "Compresso",
   "archivedChatsEmpty": "Nessuna chat archiviata",
@@ -5468,5 +5474,6 @@
   "tailscaleTailnetLabel": "Tailnet",
   "tailscaleIpLabel": "IP Tailscale",
   "tailscaleAddressCopied": "Indirizzo copiato",
-  "tailscalePrivacyNote": "Se attivato, Conduit si connette al piano di controllo e ai relay DERP di Tailscale (o al tuo server Headscale personalizzato). La registrazione della telemetria di Tailscale è disabilitata e le chiavi del nodo restano nell'archiviazione sicura del dispositivo."
+  "tailscalePrivacyNote": "Se attivato, Conduit si connette al piano di controllo e ai relay DERP di Tailscale (o al tuo server Headscale personalizzato). La registrazione della telemetria di Tailscale è disabilitata e le chiavi del nodo restano nell'archiviazione sicura del dispositivo.",
+  "settingsRowNotAvailable": "Non disponibile in questa versione"
 }

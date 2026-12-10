@@ -1,0 +1,79 @@
+# Settings pages described by the core
+
+On phones, Settings is to be described once, by the core, and drawn by a
+generic renderer on each platform: which pages there are, their rows, what
+each row shows and what it does. A page the core describes is not drawn from
+it until its row in `docs/parity/` is gone: until then Flutter app code
+still builds its own description of that page, and the two must agree. The
+Mac app does not use this; its Settings is built by hand.
+
+The pages the core describes so far are in
+[`settings_pages.dart`](../../packages/conduit_core/lib/features/settings_pages/settings_pages.dart).
+Profile editing, sign-in and account flows, and Calendar are screens, not
+descriptions, and stay out of it.
+
+## The core words these pages
+
+Everywhere else the core sends a key or a code and each UI words it, because
+the core has no locale (`RpcError`, `CoreErrorCode`). Settings pages are the
+one exception: a page arrives with its text already in the app's language.
+A renderer that draws rows by kind would otherwise need every Settings
+string, on every platform, to draw a page it knows nothing about.
+
+- The text comes from
+  [`core_strings.dart`](../../packages/conduit_core/lib/l10n/core_strings.dart),
+  which `tool/generate_core_strings.dart` writes from the ARB files for the
+  keys in `core_strings_keys.txt` beside it. Plurals go through the same
+  `Intl.pluralLogic` call Flutter's generated localizations make, so a string
+  reads the same from either.
+- The core's language is the one chosen in the app, else the device's,
+  resolved by the rule the app uses for its own strings
+  (`coreStringsLocaleFor`). A host must supply both: `appLanguageTagProvider`
+  and `systemLanguageTagsProvider`.
+- Text a server wrote (a model's or a tool's name) is sent as it is.
+- Do not widen the exception. Errors, questions and everything outside
+  `settingsPages.*` still travel as keys and codes.
+
+`conduitd` lists the namespace in `Capabilities.notOffered`: it knows the
+language chosen in Settings but not which one the window resolved from the
+system's list, and its language provider does not follow a change.
+
+## Core first, then a thin service
+
+App Store builds carry no protocol client, so the Flutter app is to read
+these pages from the core directly, in process. Everything about a page therefore
+lives in `conduit_core`: the model, the rules, the text, what a row does, and
+the substitution below. `SettingsPagesService` only keeps which session has
+which page open, turns the core's page into the protocol's, and sends
+`settingsPages.changed`. A rule added to the service is a rule the Flutter
+app does not get.
+
+## Traps
+
+- **A page is sent whole, and again on every change**, including one the
+  client caused. A renderer must take a page equal to what it already shows
+  without redrawing: a row the person is dragging, or a switch mid-flip,
+  would otherwise jump.
+- **A host says when a page comes on screen** (`SettingsPages.opened`),
+  each time, before it watches the page. The core keeps what it read
+  while anything listens, so without this a page showing a server's record
+  (a model's own prompt) would show one read earlier, and a save from it
+  would overwrite a newer one.
+- **A client names the row kinds it draws** when it opens a page. The core
+  replaces any other kind with the nearest simpler one that holds the same
+  value, or with the row's title and a line saying this version cannot show
+  it (`settingsRowFor`). A new kind therefore needs no client check.
+- **Row ids are the core's.** A client sends one back and reads nothing from
+  it. Where a row leads is its `opens`, not its id.
+- **Text being typed is the renderer's**, because typing cannot wait for a
+  round trip. A text row sends its text when the person commits it, and a
+  page sent again must keep what is being typed in a row whose value did
+  not change. The core holds no draft for such a row. A page that saves as
+  a whole (`confirmId`) will hold its draft in the core, in a provider that
+  lives while the page is open; none does yet.
+- **A page has no subtitle.** Today's renderers draw a page that is one list
+  with its subtitle as the group's footer and its destructive rows in a
+  group of their own; the core lays that out (`settingsListPage`), so no
+  renderer repeats the rule.
+- **A row is one platform's** by a rule in the core that reads the client's
+  platform, never by a check in a renderer.

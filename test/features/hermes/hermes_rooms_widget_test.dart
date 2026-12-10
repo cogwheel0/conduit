@@ -423,6 +423,7 @@ void main() {
       final now = DateTime(2026, 1, 7, 12);
       final monday = DateTime(2026, 1, 5, 9);
       String? label;
+      String? yesterday;
       await tester.pumpWidget(
         Localizations(
           locale: const Locale('de'),
@@ -434,6 +435,11 @@ void main() {
                 context: context,
                 now: now,
               );
+              yesterday = hermesRoomActivityLabel(
+                DateTime(2026, 1, 6, 9),
+                context: context,
+                now: now,
+              );
               return const SizedBox.shrink();
             },
           ),
@@ -442,6 +448,7 @@ void main() {
       await tester.pump();
 
       check(label).equals('Mo');
+      check(yesterday).equals('Gestern');
     });
   });
 

@@ -11,7 +11,7 @@ row.
 | --- | --- |
 | App Store builds | Carry no native screens. |
 | iPad | Not offered native screens. |
-| The window | A Swift root holds Flutter's view, always attached. Native screens are still presented over it: the chat page and the drawer are to become its children, and Archived chats a push. |
+| The window | A Swift root holds Flutter's view, always attached, and Archived chats is pushed over it. The chat page and the drawer are still presented over it, and are to become its children. |
 
 ## Screens
 
@@ -19,7 +19,7 @@ row.
 | --- | --- | --- |
 | Archived chats | Chosen in Labs | To be the default. |
 | Chat list, with the Hermes history | Chosen in Labs | To be the default. |
-| Chat page | Chosen in Labs together with the chat list, never in a release build | Release builds. Attachments and dictation in the composer. Queueing, sending next and steering while an answer runs. Embeds, Compare Models, changed files, compaction and queued answers, which open Flutter's page. Everything in its More menu, which opens Flutter's page. |
+| Chat page | Chosen in Labs together with the chat list, never in a release build | Release builds. Tool settings and MCP Content in the attach panel, and Compare Models, which open Flutter's page. Pasting an image into the message box. A voice call from the send button. The saved-recording repair row, which opens Flutter's page. A retry and a reason for a failed upload, which Flutter's page lacks too. Saying when a picked file could not be copied. A suggested follow-up tapped while files are attached, which opens Flutter's page. Saying when speech recognition is refused, which Flutter's page does not say either. Queueing, sending next and steering while an answer runs. Embeds, changed files, compaction and queued answers, which open Flutter's page. Everything in its More menu, which opens Flutter's page. |
 | Settings | A native sheet that Flutter app code describes | Its description from the core, over the protocol. |
 | Folder page | No | All of it. |
 | Sign-in, adding a server, the backend chooser, connection issues | No | All of it. |
@@ -38,3 +38,4 @@ yet.
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
 | Where an attached file goes, decided by the core | #1544 | When the composer attaches files: show the core's verdict for each backend (destination, refusal, Direct limits), with the files held in the app's tray. |
+| Settings › Chats and every page under it (Message Actions, Quick Actions, Default Model, Default Image Generation Model, Prompt Overrides and each model's prompt), described by the core | #1548, #1553 | The native sheet to draw these pages from the core's description instead of the one Flutter app code builds. |

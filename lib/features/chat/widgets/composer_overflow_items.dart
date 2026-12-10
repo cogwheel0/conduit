@@ -400,6 +400,18 @@ List<ComposerOverflowItem> buildComposerOverflowToolItems({
 /// and the post-frame callers share one reader of the connections.
 typedef ComposerRead = T Function<T>(ProviderListenable<T> provider);
 
+/// Whether the native chat page runs the attach panel's action [id] on the
+/// standard chat page, which draws it, rather than in place: one switch for
+/// every id, so an entry that gets a native presentation moves out of it
+/// alone. MCP content and tool settings get theirs next; Compare Models once
+/// the native transcript draws comparisons.
+bool composerActionNeedsStandardPage(String id) => switch (id) {
+  ComposerOverflowActionIds.mcpContent ||
+  ComposerOverflowActionIds.toolSettings ||
+  ComposerOverflowActionIds.compareModels => true,
+  _ => false,
+};
+
 /// The account a set of connection rows was built for.
 ///
 /// Native panel taps arrive after the row was drawn, so one can land once

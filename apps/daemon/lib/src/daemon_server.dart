@@ -178,6 +178,8 @@ class DaemonServer {
       ),
     );
     services.attach(core.container);
+    // A run that ended without stopping left its held files behind.
+    unawaited(services.directFiles.sweepLeftovers());
     final coming = _coreComing;
     if (coming != null && !coming.isCompleted) coming.complete(core);
     _log.info('core attached');

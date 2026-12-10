@@ -522,6 +522,10 @@ abstract final class ConduitMethods {
   /// server-file picker.
   static const String filesList = 'files.list';
 
+  /// Lets go of files held on this computer for a message not sent
+  /// ([ConduitHttpRoutes.directFiles], [ConduitHttpRoutes.hermesFiles]).
+  static const String filesReleaseHeld = 'files.releaseHeld';
+
   /// The account's saved prompts, for the composer's `/` menu.
   static const String promptsList = 'prompts.list';
 
@@ -856,6 +860,28 @@ abstract final class ConduitMethods {
 
   /// About's server rows and Conduit's links.
   static const String settingsAbout = 'settings.about';
+
+  // ---------------------------------------------------------------------
+  // settingsPages.* -- Settings as the core describes it, page by page,
+  // for a client that draws rows by their kind. A phone's host serves it;
+  // `conduitd` does not (`Capabilities.notOffered`).
+  // ---------------------------------------------------------------------
+
+  /// A page as it is now, for the platform and the row kinds the client
+  /// names, and from then on `settingsPages.changed` whenever it changes.
+  /// `resource.notFound` for a page the core does not describe. Opening a
+  /// page again replaces what the session said it draws.
+  static const String settingsPagesOpen = 'settingsPages.open';
+
+  /// A row was tapped or changed. Answers with the page as it is after,
+  /// which a client that already shows it has nothing to do with. A row
+  /// the page no longer has changes nothing. `rpc.invalidParams` for a
+  /// page this session has not opened.
+  static const String settingsPagesAct = 'settingsPages.act';
+
+  /// The page is gone from the screen: no more `settingsPages.changed` for
+  /// it.
+  static const String settingsPagesLeave = 'settingsPages.leave';
 
   // ---------------------------------------------------------------------
   // profile.* -- the Open WebUI account's profile.
@@ -1904,6 +1930,7 @@ abstract final class ConduitMethods {
   /// page's text or a YouTube video's transcript, for a new chat.
   static const String intentsSendLink = 'intents.sendLink';
   static const String settingsPrefix = 'settings.';
+  static const String settingsPagesPrefix = 'settingsPages.';
   static const String syncPrefix = 'sync.';
   static const String socketPrefix = 'socket.';
   static const String profilePrefix = 'profile.';
@@ -1955,6 +1982,7 @@ abstract final class ConduitMethods {
     librechatPrefix,
     intentsPrefix,
     settingsPrefix,
+    settingsPagesPrefix,
     syncPrefix,
     socketPrefix,
     profilePrefix,
@@ -2055,6 +2083,29 @@ abstract final class ConduitHttpRoutes {
   /// per key, the newest try's, and a newer try lets the older copy go
   /// before it is counted).
   static const String hermesFiles = '/hermes-files';
+
+  /// `POST`, the file's bytes as the raw body: a file or image for the next
+  /// message to a Direct (or Apple) model, kept on this computer until that
+  /// message is sent, then carried by the model's own request: a document's
+  /// text, a PDF for a model that reads PDFs, an image inline. Never sent to
+  /// Open WebUI: the core decides where a chat's files go
+  /// (`ComposerOptions.attachmentRoute`), and this takes a file only when that
+  /// is `device`. `turns.send` names it by the id this answers, as an
+  /// `UploadedFile`; `files.releaseHeld` lets it go unsent.
+  ///
+  /// Headers: `authorization`; `x-conduit-filename` (percent-encoded,
+  /// required); `content-type` (optional); `content-length` (optional);
+  /// `x-conduit-model`, the model the message goes to (percent-encoded,
+  /// required); `x-conduit-chat`, the open chat (absent for a new one);
+  /// `x-conduit-tray`, the message's other files as `name:size:kind`
+  /// entries (`kind` `image` or `file`), percent-encoded and comma-separated,
+  /// so the per-message limits are checked as the phone checks them;
+  /// `x-conduit-hold-key` and `x-conduit-hold-sequence` (one copy is held per
+  /// key, the newest try's). Refused (400, with `args.reason` the core's
+  /// `DirectAttachmentRefusal` and `args.limit`) past those limits, and (409,
+  /// `reason: notDevice`) when the chat's files do not go to this device. The
+  /// phone's own host refuses it (501): its tray holds its files.
+  static const String directFiles = '/direct-files';
 
   /// `GET /media/image?url=` and `GET /media/pdf?url=` -- a picture or a
   /// PDF an answer links to on another site, fetched for the window: no

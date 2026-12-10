@@ -5412,6 +5412,12 @@
   "nativeChatPageNotSent": "未傳送",
   "nativeChatPageOpensStandardPage": "開啟標準聊天頁面。",
   "nativeChatPageEditing": "正在編輯",
+  "nativeChatPageRemoveAttachment": "移除",
+  "nativeChatPageAttachmentWaiting": "等待上傳",
+  "nativeChatPageAttachmentUploading": "正在上傳",
+  "nativeChatPageTrayChanged": "附件已變更。請檢查後重新傳送。",
+  "nativeChatPageContextNotOffered": "此模型無法接收網頁或知識庫。請移除後重新傳送。",
+  "attachmentOwnerChanged": "選擇期間聊天、帳戶或模型已變更。未附加任何內容。",
   "chatListSectionExpanded": "已展開",
   "chatListSectionCollapsed": "已收合",
   "archivedChatsEmpty": "沒有已存檔的聊天",
@@ -5468,5 +5474,6 @@
   "tailscaleTailnetLabel": "Tailnet",
   "tailscaleIpLabel": "Tailscale IP",
   "tailscaleAddressCopied": "已複製位址",
-  "tailscalePrivacyNote": "啟用後，Conduit 將連線至 Tailscale 控制平面與 DERP 中繼（或你自訂的 Headscale 伺服器）。Tailscale 遙測記錄已停用，節點金鑰僅保存在裝置的安全儲存空間中。"
+  "tailscalePrivacyNote": "啟用後，Conduit 將連線至 Tailscale 控制平面與 DERP 中繼（或你自訂的 Headscale 伺服器）。Tailscale 遙測記錄已停用，節點金鑰僅保存在裝置的安全儲存空間中。",
+  "settingsRowNotAvailable": "此版本無法使用"
 }

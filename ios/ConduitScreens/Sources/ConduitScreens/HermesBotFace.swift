@@ -80,6 +80,8 @@ public struct HermesFace: Equatable, Sendable {
 public enum HermesRoomActivity: String, Equatable, Sendable {
   /// The time: it was today.
   case time
+  /// Yesterday, as a chat's row says it.
+  case yesterday
   /// The weekday: less than six whole days before today began.
   case weekday
   /// The date: longer ago.
@@ -92,6 +94,9 @@ public enum HermesRoomActivity: String, Equatable, Sendable {
 func hermesRoomActivity(_ at: Date, now: Date, calendar: Calendar = .current) -> HermesRoomActivity {
   let today = calendar.startOfDay(for: now)
   if at >= today { return .time }
+  if let yesterday = calendar.date(byAdding: .day, value: -1, to: today), at >= yesterday {
+    return .yesterday
+  }
   return today.timeIntervalSince(at) < 6 * 24 * 60 * 60 ? .weekday : .date
 }
 

@@ -12283,6 +12283,30 @@
   "@nativeChatPageEditing": {
     "description": "Above the native iPhone chat page's message box while the person edits one of their own messages there: the box holds the message's text, and sending it sends the message again changed. Beside a Cancel button. One word."
   },
+  "nativeChatPageRemoveAttachment": "Remove",
+  "@nativeChatPageRemoveAttachment": {
+    "description": "On an attachment in the native iPhone chat page's message box (a photo, a file or a web page about to be sent): takes it out of the message. Spoken by VoiceOver and the button's label. One word."
+  },
+  "nativeChatPageAttachmentWaiting": "Waiting to upload",
+  "@nativeChatPageAttachmentWaiting": {
+    "description": "Spoken by VoiceOver for an attachment in the native iPhone chat page's message box that has not started uploading yet (for example while offline)."
+  },
+  "nativeChatPageAttachmentUploading": "Uploading",
+  "@nativeChatPageAttachmentUploading": {
+    "description": "Spoken by VoiceOver for an attachment in the native iPhone chat page's message box while it uploads; the percentage follows."
+  },
+  "nativeChatPageTrayChanged": "The attachments changed. Check them and send again.",
+  "@nativeChatPageTrayChanged": {
+    "description": "After 'Not sent ·' on the native iPhone chat page: the message was not sent because its attachments changed after the person looked at them (a file finished uploading, or one arrived from the share sheet). The page now shows them as they are."
+  },
+  "nativeChatPageContextNotOffered": "This model cannot take web pages or knowledge. Remove them and send again.",
+  "@nativeChatPageContextNotOffered": {
+    "description": "After 'Not sent ·' on the native iPhone chat page: the message was not sent because the chat's model cannot take attached web pages or knowledge bases (a LibreChat model, or a connection on this device)."
+  },
+  "attachmentOwnerChanged": "The chat, account or model changed while you were choosing. Nothing was attached.",
+  "@attachmentOwnerChanged": {
+    "description": "Shown when a photo, file or web page picked for a message comes back after the chat, the account (or its sign-in) or the model changed: so it does not go to another chat or server, nothing was attached."
+  },
   "chatListSectionExpanded": "Expanded",
   "@chatListSectionExpanded": {
     "description": "Spoken by VoiceOver after the name of a section or folder in the native chat list (iOS 17 and earlier) when it is open and shows its chats. One word."
@@ -12498,5 +12522,9 @@
   "tailscalePrivacyNote": "When enabled, Conduit connects to Tailscale's control plane and DERP relays (or your custom Headscale server). Tailscale telemetry logging is disabled, and node keys stay in your device's secure storage.",
   "@tailscalePrivacyNote": {
     "description": "Opt-in privacy footer shown on the Tailscale settings screen explaining control plane / DERP relay connections, disabled telemetry, and secure key storage"
+  },
+  "settingsRowNotAvailable": "Not available in this version",
+  "@settingsRowNotAvailable": {
+    "description": "Shown under a Settings row's title when this version of the app cannot draw that row."
   }
 }

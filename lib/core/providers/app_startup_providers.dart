@@ -1421,9 +1421,6 @@ final silentLoginCoordinatorProvider = Provider<void>((ref) {
 ///
 /// Rationale: Socket.IO does not replay historical events. If the app was suspended,
 /// we may miss updates. On resume, invalidate conversations to reconcile state.
-///
-/// Follows the app, not Flutter's view: a native screen over Flutter is
-/// neither a pause nor a resume (`CoverableAppLifecycle`).
 final foregroundRefreshProvider = Provider<void>((ref) {
   final changes = ref.watch(appLifecycleProvider).changes.listen((phase) {
     switch (phase) {

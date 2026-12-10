@@ -1,0 +1,32 @@
+{
+  "id": "sample-speed",
+  "kind": "slider",
+  "title": "Sample Speed",
+  "subtitle": "How fast the sample goes",
+  "symbol": "speedometer",
+  "value": {
+    "number": 1.5
+  },
+  "placeholder": "A speed",
+  "options": [
+    {
+      "id": "slow",
+      "label": "Slow",
+      "enabled": true,
+      "destructive": false
+    }
+  ],
+  "min": 0.5,
+  "max": 2.0,
+  "divisions": 6,
+  "keyboard": "decimal",
+  "passwordRole": "newPassword",
+  "filterAllLabel": "All",
+  "opens": "sample-speed-help",
+  "showsDisclosure": false,
+  "destructive": true,
+  "accent": true,
+  "checked": true,
+  "disabled": true,
+  "confirmMessage": "Change the sample speed?"
+}
