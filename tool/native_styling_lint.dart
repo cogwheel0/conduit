@@ -58,12 +58,16 @@ List<String> rawStyling(String source) {
   final found = <String>[];
   final scaled = <(int, int)>[];
   for (final match in _call.allMatches(code)) {
-    final name = match.group(1)!;
+    var name = match.group(1)!;
     final open = match.end - 1;
     final close = _closing(code, open);
     if (close < 0) continue;
     final before = code.substring(0, match.start).trimRight();
     if (before.endsWith('func') || before.endsWith('init')) continue;
+    // `UIFont.init(…)` is `UIFont(…)`.
+    if (name == 'init') {
+      name = _owner.firstMatch(before)?[1] ?? name;
+    }
     final args = _arguments(code, source, open, close);
     String text() => source
         .substring(match.start, close + 1)
@@ -98,7 +102,9 @@ List<String> rawStyling(String source) {
       found.add(text());
       continue;
     }
-    if (name == 'font' && args.isNotEmpty && _literal(args.first.code)) {
+    if ((name == 'font' || name == 'withSize') &&
+        args.isNotEmpty &&
+        _literal(args.first.code)) {
       found.add(text());
       continue;
     }
@@ -262,7 +268,11 @@ String _blank(String source) {
     } else if (_rawString.matchAsPrefix(source, i) case final raw?) {
       // A raw string ends at its quotes followed by as many number signs.
       final close = '${raw[2]}${raw[1]}';
-      final end = source.indexOf(close, raw.end);
+      // `\#"` is a quote in the string, not its end.
+      var end = source.indexOf(close, raw.end);
+      while (end >= 0 && source.substring(0, end).endsWith('\\${raw[1]}')) {
+        end = source.indexOf(close, end + 1);
+      }
       out.write(raw[0]);
       i = raw.end;
       blank(end < 0 ? n : end);
@@ -285,6 +295,15 @@ String _blank(String source) {
           continue;
         }
         if (interpolation > 0) {
+          // A string inside the interpolation: its brackets are text.
+          if (source[i] == '"') {
+            var j = i + 1;
+            while (j < n && source[j] != '"' && source[j] != '\n') {
+              j += source[j] == r'\' ? 2 : 1;
+            }
+            blank(j + 1);
+            continue;
+          }
           if (source[i] == '(') interpolation++;
           if (source[i] == ')') interpolation--;
         }
@@ -303,6 +322,7 @@ String _blank(String source) {
 }
 
 final _rawString = RegExp(r'(#+)("""|")');
+final _owner = RegExp(r'\b([A-Za-z_]\w*)\.$');
 
 /// Each raw use under the screens' sources, as `path|text`, with its count.
 Map<String, int> inventoryViolations(String root) {

@@ -101,6 +101,16 @@ void main() {
       'let s = #"a "systemFont(ofSize: 17)" b"#\nlet t = ##"""\n UIColor(white: 0) """ x\n"""##',
       [],
     ),
+    (r'let s = #"text \#"# UIColor(white: 0.5, alpha: 1) text"#', []),
+    (
+      r'let s = "\(String("("))"; let f = UIFont.systemFont(ofSize: 15)',
+      ['systemFont(ofSize: 15)'],
+    ),
+    ('UIFont.init(name: "Menlo", size: 17)', ['init(name: "Menlo", size: 17)']),
+    (
+      'UIFont.preferredFont(forTextStyle: .body).withSize(17)',
+      ['withSize(17)'],
+    ),
     (
       'let s = #"a"#; let f = UIFont.systemFont(ofSize: 15)',
       ['systemFont(ofSize: 15)'],
