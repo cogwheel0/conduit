@@ -27,6 +27,8 @@ final class ConduitStringsTests: XCTestCase {
       "markdownDetailsGroupPendingTitle", "markdownDetailsGroupCompleteTitle",
       "thinkingElapsedMinutes", "thinkingElapsedSeconds", "deleteMessagesMessage",
       "usageContextWindowValue", "usageTokensPerSecond", "usageTokenCount", "usageSecondsFormat",
+      "nativeChatPagePicksNotCopied", "directMcpContentPromptHeading", "directMcpContentResourceHeading",
+      "charCount",
     ]
     XCTAssertEqual(
       ConduitStrings.textAccessors.map(\.key),
