@@ -279,7 +279,9 @@ async fn read_only(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         .collect();
     pass &= ok(
         &format!("the title says Read-only, once ({said:?})"),
-        said.len() == 1 && said[0].starts_with("Button:Day pack checklist, Read-only, "),
+        said.len() == 1
+            && said[0].starts_with("Button:Day pack checklist, Read-only, ")
+            && said[0].matches("Read-only").count() == 1,
     );
     pass &= ok(
         "the composer is replaced by the shared-chat notice",
