@@ -368,6 +368,8 @@ List<(int, int)>? _fencedRegions(String block, int? listColumn) {
   var fenceStart = 0;
   var prevEndsParagraph = true;
   var prevQuoteDepth = 0;
+  var inQuote = false;
+  var prevQuoteIndented = false;
   var offset = 0;
   while (offset < block.length) {
     final newline = block.indexOf('\n', offset);
@@ -376,6 +378,7 @@ List<(int, int)>? _fencedRegions(String block, int? listColumn) {
     if (lineEnd > offset && !_mayStartBlock(block.codeUnitAt(offset))) {
       prevEndsParagraph = false;
       prevQuoteDepth = 0;
+      prevQuoteIndented = false;
       offset = nextOffset;
       continue;
     }
@@ -393,6 +396,8 @@ List<(int, int)>? _fencedRegions(String block, int? listColumn) {
     if (opening != null) {
       fence = opening;
       fenceStart = offset;
+      inQuote = false;
+      prevQuoteIndented = false;
       offset = nextOffset;
       continue;
     }
@@ -407,16 +412,14 @@ List<(int, int)>? _fencedRegions(String block, int? listColumn) {
         return null;
       }
     }
-    final content = _outdent(
-      line,
-      listColumn,
-    ).replaceFirst(_quotePrefixPattern, '');
+    final outdented = _outdent(line, listColumn);
+    final quotes = _quotePrefixPattern.stringMatch(outdented) ?? '';
+    final content = outdented.substring(quotes.length);
+    final indented = _indentedCodePattern.hasMatch(content);
     // Indented code cannot interrupt a paragraph; anywhere else, such as the
     // block's first line (which may belong to a list above it), it may be
     // code.
-    if (prevEndsParagraph && _indentedCodePattern.hasMatch(content)) {
-      return null;
-    }
+    if (prevEndsParagraph && indented) return null;
     // So may the text after a quote that opens here or follows a tab.
     final container = _containerPrefixPattern.stringMatch(line) ?? '';
     final lastQuote = container.lastIndexOf('>');
@@ -428,11 +431,25 @@ List<(int, int)>? _fencedRegions(String block, int? listColumn) {
         )) {
       return null;
     }
+    if (indented &&
+        ('>'.allMatches(quotes).length > prevQuoteDepth ||
+            (quotes.isEmpty && prevQuoteIndented))) {
+      return null;
+    }
+    // The renderer ends a quote at an indented line without `>` that
+    // follows an indented line in the quote.
+    if (quotes.isNotEmpty) {
+      inQuote = true;
+    } else if (_startsBlockOutsideList(outdented)) {
+      inQuote = false;
+    }
+    prevQuoteIndented = inQuote && indented;
     prevEndsParagraph =
         content.trim().isEmpty ||
         _atxHeadingPattern.hasMatch(content) ||
         _breakLinePattern.hasMatch(content) ||
         _emptyListItemPattern.hasMatch(line);
+    if (prevEndsParagraph && quotes.isEmpty) inQuote = false;
     prevQuoteDepth = quoteDepth;
     offset = nextOffset;
   }
