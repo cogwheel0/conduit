@@ -1293,6 +1293,26 @@
   "@desktopHermesFilesOnlyInHermesChats": {
     "description": "Notice when files are added on the desktop (with +, a drop, a paste or Open With) for a Hermes agent in a chat that is not a Hermes chat of its own, such as an Open WebUI chat: that chat is stored on its server with its files, so the files are refused. 'Hermes' is a product name; keep it."
   },
+  "desktopDirectFilesUnavailable": "This version can't attach files to Direct models yet.",
+  "@desktopDirectFilesUnavailable": {
+    "description": "Notice when files are added on the desktop (with +, a drop, a paste or Open With) for a Direct connection's model, Apple's on-device one included: this version cannot send their files yet, and never uploads them to Open WebUI instead. 'Direct' is the Direct Connections feature."
+  },
+  "desktopLibreChatFilesUnavailable": "This version can't attach files to LibreChat models yet.",
+  "@desktopLibreChatFilesUnavailable": {
+    "description": "Notice when files are added on the desktop (with +, a drop, a paste or Open With) for a LibreChat account's model: this version cannot send their files to LibreChat yet, and never uploads them to Open WebUI instead. 'LibreChat' is a product name; keep it."
+  },
+  "desktopAttachmentNotForThisModel": "Not for this model",
+  "@desktopAttachmentNotForThisModel": {
+    "description": "Short line under an attachment in the desktop composer, in place of its size, when it is left out because the next message goes to a Direct, Apple or LibreChat model whose files this version cannot send yet. Keep it short: the chip shows about 18 characters."
+  },
+  "desktopAttachmentOpenWebUiOnly": "Open WebUI only",
+  "@desktopAttachmentOpenWebUiOnly": {
+    "description": "Short line under an attachment in the desktop composer, in place of its size, when the file was uploaded to Open WebUI but the next message now goes to another kind of model: it is left out and goes only with a message to an Open WebUI model. 'Open WebUI' is a product name; keep it. Keep it short: the chip shows about 18 characters."
+  },
+  "desktopSendBlockedByFailedAttachment": "Remove the files that couldn't be attached, or try them again.",
+  "@desktopSendBlockedByFailedAttachment": {
+    "description": "Tooltip on the desktop composer's Send button when it is disabled because an attachment shown in the composer failed or was refused: the message is not sent without it."
+  },
   "desktopAttachmentsUploading": "Waiting for attachments to finish",
   "@desktopAttachmentsUploading": {
     "description": "Shown when the desktop send button is pressed while an attachment is still uploading."
