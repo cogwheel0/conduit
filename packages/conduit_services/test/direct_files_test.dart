@@ -508,19 +508,21 @@ void main() {
     await pumpEventQueue();
     open.complete();
     final held = await Future.wait(burst);
-    // Back to 1,024 once they end: one key's fence is forgotten (the first
-    // to end), so an older try of that one key, and no other, is kept.
-    final older = <UploadedFile>[];
-    for (var i = 0; i <= 1024; i++) {
+    // Back to 1,024 once they end: one key's fence is forgotten, whichever
+    // ended first, so an older try of it is kept. Probed until the first
+    // kept: a kept try's own fence would make the next trim forget another.
+    UploadedFile? older;
+    for (var i = 0; i <= 1024 && older == null; i++) {
       try {
-        older.add(await holdAt(service, 'n$i.txt', 'older', key: 'burst-$i'));
+        older = await holdAt(service, 'n$i.txt', 'older', key: 'burst-$i');
       } on RpcError catch (error) {
         check(error.args['reason']).equals('superseded');
       }
     }
-    check(older).length.equals(1);
+    check(older).isNotNull();
     await service.release(<String>[
-      for (final file in [...older, ...held]) file.id,
+      ?older?.id,
+      for (final file in held) file.id,
     ]);
   });
 
