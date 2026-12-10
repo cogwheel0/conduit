@@ -109,8 +109,12 @@ List<SidebarFolderNode> _folderTree(
   }
 
   final childrenByParentId = <String?, List<Folder>>{};
-  for (final folder in folders) {
-    if (!identical(foldersById[folder.id], folder)) continue;
+  // An id is placed once, as its first copy, however it was listed again
+  // (another object of that id, or the same object twice).
+  final placed = <String>{};
+  for (final listed in folders) {
+    if (!placed.add(listed.id)) continue;
+    final folder = foldersById[listed.id]!;
     final parentId = folder.parentId;
     final knownParentId =
         parentId != null &&
