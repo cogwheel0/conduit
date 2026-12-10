@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
-import 'package:conduit/features/chat/controllers/native_send_recordings.dart';
-import 'package:flutter_test/flutter_test.dart' show test;
+import 'package:conduit_core/features/chat/composer/composer_send_recordings.dart';
+import 'package:test/test.dart' show test;
 
 void main() {
   test('a send the services took discards exactly the recordings the draft '

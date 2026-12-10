@@ -118,7 +118,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 
 import '../controllers/composer_draft_binding.dart';
 import '../controllers/composer_recording_session.dart';
-import '../controllers/native_send_recordings.dart';
+import 'package:conduit_core/features/chat/composer/composer_send_recordings.dart';
 import '../providers/composer_draft_provider.dart';
 import 'composer_recordings.dart';
 import 'chat_draft_queue_sheet.dart';
