@@ -607,10 +607,16 @@ async fn diagrams(dir: &Path, cx: &mut AsyncApp) -> bool {
         clicked && new.len() == 1 && !side_pane_open(cx),
     );
     for w in new {
-        shoot_both_modes(w, dir, "media-diagram-preview", cx).await;
+        // Read back only what this run wrote: a capture that failed leaves
+        // an earlier run's file in its place.
+        let written = shoot_both_modes(w, dir, "media-diagram-preview", cx).await;
         close(w, cx);
-        let light = canvas_brightness(&dir.join("media-diagram-preview-light.png"));
-        let dark = canvas_brightness(&dir.join("media-diagram-preview-dark.png"));
+        let read = |mode: &str| {
+            written
+                .then(|| canvas_brightness(&dir.join(format!("media-diagram-preview-{mode}.png"))))
+                .flatten()
+        };
+        let (light, dark) = (read("light"), read("dark"));
         pass &= ok(
             &format!(
                 "the Preview window's page follows the appearance (light {light:?}, dark {dark:?})"
