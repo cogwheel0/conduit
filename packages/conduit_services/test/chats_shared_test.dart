@@ -1,6 +1,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/database/chat_database_repository.dart'
@@ -19,6 +21,7 @@ import 'package:conduit_core/testing.dart' show openWebUiStorageOpenOverrides;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -364,6 +367,62 @@ void main() {
         expect(share.canPublish, isTrue);
       });
 
+      test('a publish is refused where the account may not share', () async {
+        final api = _SharedApi(const [])
+          ..chats['chat-1'] = {'id': 'chat-1', 'share_id': 'share-9'};
+        final service = ChatsService(
+          containerFor(
+            api,
+            stored: {'chat-1': chat('chat-1', shareId: 'share-9')},
+            permissions: () => shares(false),
+          ),
+        );
+        await expectLater(
+          service.share(const ShareChat(id: 'chat-1', publish: true)),
+          throwsA(
+            isA<RpcError>().having(
+              (e) => e.code,
+              'code',
+              ConduitErrorCodes.unauthorized,
+            ),
+          ),
+        );
+      });
+
+      test('a publish is dropped when another account signs in while the '
+          'permission is read', () {
+        fakeAsync((async) {
+          final api = _SharedApi(const [])
+            ..chats['chat-1'] = {'id': 'chat-1', 'share_id': 'share-9'};
+          final permitted = Completer<Map<String, dynamic>>();
+          final container = containerFor(
+            api,
+            stored: {'chat-1': chat('chat-1', shareId: 'share-9')},
+            permissions: () => permitted.future,
+          );
+          Object? refused;
+          ChatsService(container)
+              .share(const ShareChat(id: 'chat-1', publish: true))
+              .then<void>((_) {}, onError: (Object error) => refused = error);
+          async.flushMicrotasks();
+          _session = Object();
+          container.invalidate(openWebUiAuthSessionEpochProvider);
+          permitted.complete({
+            'chat': {'share': true},
+          });
+          // However long the read of the permission is given.
+          async.elapse(const Duration(seconds: 30));
+          expect(
+            refused,
+            isA<RpcError>().having(
+              (e) => e.code,
+              'code',
+              ConduitErrorCodes.sessionExpired,
+            ),
+          );
+        });
+      });
+
       test('not while the permissions cannot be read', () async {
         final share = await read(
           permissions: () => Future.error(StateError('unreadable')),
@@ -371,6 +430,16 @@ void main() {
         expect(share.canPublish, isFalse);
         expect(share.shareId, 'share-9');
       });
+    });
+
+    test('is not offered for the temporary chat the app has open, which is '
+        'never loaded', () async {
+      final service = ChatsService(containerFor(_SharedApi(const [])))
+        ..turns = _AppTemporary('local:open-1');
+      final share = await service.share(
+        const ShareChat(id: 'local:open-1', publish: false),
+      );
+      expect(share.unavailable, ChatShareUnavailable.temporary);
     });
 
     for (final (kind, id, why) in [
@@ -421,4 +490,18 @@ void main() {
       },
     );
   });
+}
+
+/// The turns service as far as a share reads it: [chatId] is the app's
+/// open chat, and a temporary one.
+final class _AppTemporary implements ChatTurns {
+  _AppTemporary(this.chatId);
+
+  final String chatId;
+
+  @override
+  bool appChatTemporary(String id) => id == chatId;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

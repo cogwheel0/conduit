@@ -2948,16 +2948,23 @@ final class ChatsService {
   /// ([ShareChat.publish]), or only read as its server holds it; who may
   /// open it, set when [ShareChat.audience] says (the core's access grants
   /// for the chat); and whether this account may make one. A chat that
-  /// cannot have a link here says why, and nothing more is done for it.
+  /// cannot have a link here says why, and nothing more is done for it. A
+  /// publish this account may not make is refused (`unauthorized`), and one
+  /// that waited while another account took over is dropped
+  /// (`auth.sessionExpired`, `reason: account`).
   Future<ChatShare> share(ShareChat request) async {
     if (_moved(request.id) case final moved?) {
       request = request.copyWith(id: await moved);
     }
     final id = request.id;
+    // The link is made, and its audience set, with whichever client is in
+    // charge when each runs: both are for the account that asked.
+    final account = AccountScope.capture(_container);
     // The server is asked for the link only when nothing is published: a
     // LibreChat look-up records what it finds, and a publish would then
     // update a link made elsewhere that the person never saw.
     final state = await _shareState(id, askServer: !request.publish);
+    account.require('sharing the chat');
     if (state.unavailable case final why?) {
       final unavailable = _shareUnavailable(why);
       if (request.publish || request.audience != null) {
@@ -2973,6 +2980,12 @@ final class ChatsService {
       throw const RpcError(
         code: ConduitErrorCodes.unsupported,
         debugMessage: 'who may open that chat\'s link cannot be chosen',
+      );
+    }
+    if (request.publish && !state.canPublish) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unauthorized,
+        debugMessage: 'this account may not make a link to that chat',
       );
     }
     String? shareId;
@@ -2996,6 +3009,7 @@ final class ChatsService {
       }
       await _afterEnvelopeChange(id);
       await _refresh();
+      account.require('reading who may open the link');
     } else if (state.shareId.isNotEmpty) {
       shareId = state.shareId;
       url = _shareUrl(shareId);
@@ -3056,7 +3070,9 @@ final class ChatsService {
     if (hermesSessionOf(id) != null) {
       return _notShared(ShareLinkUnavailable.hermes);
     }
-    if (_temporary.contains(id)) {
+    // The app's own open temporary chat is its page's alone: no server has
+    // it to load.
+    if (_temporary.contains(id) || (turns?.appChatTemporary(id) ?? false)) {
       return _notShared(ShareLinkUnavailable.temporary);
     }
     final conversation = await _load(id);
