@@ -417,6 +417,7 @@ result
       'Run the tests with ```npm test```\n\n'
           'Then read the output.\n\nIt lists **failures** first.\n\n'
           '```sh\nnpm test\n```\n\nDone.',
+      '- Run ```npm test```\n\n  Then read it.\n\n```sh\nnpm test\n```\n\nDone.',
     ];
 
     for (
