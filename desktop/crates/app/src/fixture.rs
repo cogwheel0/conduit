@@ -1016,6 +1016,21 @@ fn settings_pages(
                 let prefix = if worst { "settings-worst" } else { "settings" };
                 let path = shots.join(format!("{prefix}-{name}-{look}.png"));
                 crate::smoke::shoot(handle, path, cx).await;
+                // The worst case's long Connections page, scrolled to its
+                // middle and its end too.
+                if worst && tab == Tab::Connections {
+                    for (fraction, at) in [(0.5, "middle"), (1., "end")] {
+                        cx.update(|cx| {
+                            cx.set_global(conduit_components::views::settings::PaneScrollRequest(
+                                Some(fraction),
+                            ))
+                        });
+                        view.update(cx, |_, cx| cx.notify());
+                        settle(cx, 500).await;
+                        let path = shots.join(format!("{prefix}-{name}-{at}-{look}.png"));
+                        crate::smoke::shoot(handle, path, cx).await;
+                    }
+                }
             }
         }
         // Search: a query that finds a page by a setting on it.

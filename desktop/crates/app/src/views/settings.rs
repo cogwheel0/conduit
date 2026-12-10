@@ -2067,7 +2067,6 @@ impl SettingsView {
             CardRow, ConnectionRow, Status, Trailing, group_card,
         };
         let l10n = cx.l10n().clone();
-        let st = cx.strings().clone();
         let visible = Tab::visible(&self.stores, cx);
         let store = self.stores.accounts.read(cx);
         let busy = store
@@ -2221,7 +2220,7 @@ impl SettingsView {
             .map(|(i, c)| {
                 let meta = format!(
                     "{} \u{b7} {}",
-                    st.direct,
+                    l10n.accounts_kind_direct(),
                     privacy::host(&forms::host_of(&c.base_url), cx)
                 );
                 let pane = pane.clone();
