@@ -132,6 +132,8 @@ class _TimelineDayHeadersState extends State<TimelineDayHeaders> {
         children: [
           NotificationListener<ScrollNotification>(
             onNotification: (notification) {
+              // A table or code block in a row scrolls sideways on its own.
+              if (notification.depth != 0) return false;
               if (notification is ScrollStartNotification) {
                 _scrolling.value = true;
               } else if (notification is ScrollEndNotification) {

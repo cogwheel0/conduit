@@ -80,6 +80,56 @@ void main() {
     }
   });
 
+  testWidgets('scrolling inside a row does not show the stuck label', (
+    tester,
+  ) async {
+    final day = TimelineDay(DateTime(2026, 11, 8), TimelineDayKind.today);
+    final now = DateTime(2026, 11, 8, 12);
+    await tester.pumpWidget(
+      _app(
+        TimelineDayHeaders(
+          stickTop: 0,
+          builder: (context, _) => ListView(
+            children: [
+              for (var index = 0; index < 30; index++)
+                TimelineDayRow(
+                  key: ValueKey('row-$index'),
+                  place: (day: day, startsDay: index == 0),
+                  now: now,
+                  child: index == 3
+                      ? const SingleChildScrollView(
+                          key: ValueKey('wide'),
+                          scrollDirection: Axis.horizontal,
+                          child: SizedBox(width: 2000, height: 60),
+                        )
+                      : const SizedBox(height: 60),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    double shown() => tester
+        .widget<AnimatedOpacity>(find.byKey(timelineDayStuckFadeKey))
+        .opacity;
+
+    final sideways = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('wide'))),
+    );
+    await sideways.moveBy(const Offset(-80, 0));
+    await tester.pump();
+    check(shown()).equals(0);
+    await sideways.up();
+    await tester.pumpAndSettle();
+
+    final down = await tester.startGesture(const Offset(200, 400));
+    await down.moveBy(const Offset(0, -80));
+    await tester.pump();
+    check(shown()).equals(1);
+    await down.up();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('labels move on at midnight, and on coming back to the app', (
     tester,
   ) async {
