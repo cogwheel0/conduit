@@ -2260,6 +2260,12 @@ mod tests {
                 item_ix: 0,
                 offset_in_item: px(0.),
             });
+            // At the top, as a scroll there would mark it (the button shows
+            // only then).
+            transcript.update(cx, |t, cx| {
+                t.at_top = true;
+                cx.notify();
+            });
             draw(&transcript, cx);
             draw(&transcript, cx);
             let button = cx
