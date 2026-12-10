@@ -118,7 +118,7 @@ pub fn verdict(file: &str, results: Vec<(String, Result<(), String>)>, expected:
             (Err(why), false) => problems.push(format!("{name:?} fails: {why}")),
             (Ok(()), true) => problems.push(format!(
                 "{name:?} now passes: take it out of the expected differences \
-                 (and out of DIFFERENCES.md)"
+                 (and its row out of docs/parity/desktop.md)"
             )),
         }
     }
@@ -167,48 +167,44 @@ mod rules {
     use super::*;
 
     /// Cases on which the desktop names an answer's model differently from
-    /// the core, awaiting the maintainer (see DIFFERENCES.md in the
-    /// shared-case-files report).
+    /// the core, each with its row in
+    /// docs/parity/desktop.md.
     const MODEL_NAME_DIFFERENCES: &[(&str, &str)] = &[
         (
             "Open WebUI: an id is trimmed before it is looked up",
             "the desktop looks the id up as stored, spaces and all, and shows it so; \
-             the core trims it first. Awaiting the maintainer, see DIFFERENCES.md",
+             the core trims it first. Its row is in docs/parity/desktop.md",
         ),
         (
             "Open WebUI: a listed model named after its id loses the provider prefix",
             "the desktop shows the listed name as it is (openai/gpt-5-mini); the core \
-             drops the provider prefix of a name that is the id. Awaiting the \
-             maintainer, see DIFFERENCES.md",
+             drops the provider prefix of a name that is the id. Its row is in docs/parity/desktop.md",
         ),
         (
             "Open WebUI: a model no longer listed shows its id without the provider prefix",
             "the desktop shows an unlisted id as it is (anthropic/claude-x); the core \
-             drops the provider prefix. Awaiting the maintainer, see DIFFERENCES.md",
+             drops the provider prefix. Its row is in docs/parity/desktop.md",
         ),
         (
             "Open WebUI: a coding agent's reply names the agent, over any stored name",
             "the desktop names a coding agent from ModelList.agentNames, which the \
              daemon fills and this case's list has none of, so it falls back to the \
-             stored name; the core names it from its id. Awaiting the maintainer, see \
-             DIFFERENCES.md",
+             stored name; the core names it from its id. Its row is in docs/parity/desktop.md",
         ),
         (
             "kept odd case: an id that is also another model's name matches the model listed later",
             "the desktop matches the id (Bee); the core's kept odd case matches the \
-             later model named b. Awaiting the maintainer, see DIFFERENCES.md",
+             later model named b. Its row is in docs/parity/desktop.md",
         ),
         (
             "Direct through Open WebUI: the server's id for a trusted connection names the device's model, not a server model of the same id",
             "the desktop shows the server's model of that id (Server Qwen); the core \
-             names the device's Direct model (lab.Qwen). Awaiting the maintainer, see \
-             DIFFERENCES.md",
+             names the device's Direct model (lab.Qwen). Its row is in docs/parity/desktop.md",
         ),
         (
             "Hermes: a bot chat's answer shows the bot's title and matches no model",
             "the desktop's answer header has no bot title and names the model (GPT-4o); \
-             the core shows the bot's title. Awaiting the maintainer, see \
-             DIFFERENCES.md",
+             the core shows the bot's title. Its row is in docs/parity/desktop.md",
         ),
     ];
 

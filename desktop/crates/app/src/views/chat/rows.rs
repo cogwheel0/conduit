@@ -4892,14 +4892,13 @@ mod shared_case_tests {
     use super::*;
     use crate::shared_cases::{bool_at, cases_at, same, str_at, verdict};
 
-    /// Cases on which the desktop differs from the core, awaiting the
-    /// maintainer (see DIFFERENCES.md in the shared-case-files report).
+    /// Cases on which the desktop differs from the core, each with its row in
+    /// docs/parity/desktop.md.
     const GATE_DIFFERENCES: &[(&str, &str)] = &[(
         "Open WebUI: a coding agent's answer in another chat is not regenerated",
         "the desktop decides Regenerate by the chat (ComposerOptions.agentChat) \
          only, so a coding agent's answer in an ordinary chat can be regenerated; \
-         the core also refuses an answer whose model is an agent:… id. Awaiting \
-         the maintainer, see DIFFERENCES.md",
+         the core also refuses an answer whose model is an agent:… id. Its row is in docs/parity/desktop.md",
     )];
 
     #[test]
