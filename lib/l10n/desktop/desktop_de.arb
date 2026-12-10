@@ -482,7 +482,7 @@
   "desktopAttachmentHeldUntilSent": "Bis zum Senden hier",
   "desktopAttachmentHeldFor": "Auf diesem Mac gehalten. Geht mit deiner Nachricht an {connection}.",
   "desktopAttachmentHeldForModel": "Auf diesem Mac gehalten. Geht mit deiner Nachricht an den Anbieter des Modells.",
-  "desktopAttachmentHeldForApple": "Auf diesem Mac für Apples Modell auf dem Gerät gehalten. Die Datei verlässt diesen Mac nicht.",
+  "desktopAttachmentHeldForApple": "Auf diesem Mac gehalten. Geht mit deiner Nachricht an Apples Modell auf dem Gerät.",
   "desktopLibreChatFilesUnavailable": "Diese Version kann LibreChat-Modellen noch keine Dateien anhängen.",
   "desktopAttachmentNotForThisModel": "Nicht für dieses Modell",
   "desktopAttachmentOpenWebUiOnly": "Nur Open WebUI",

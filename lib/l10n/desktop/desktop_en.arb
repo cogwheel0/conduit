@@ -1377,9 +1377,9 @@
   "@desktopAttachmentHeldForModel": {
     "description": "As desktopAttachmentHeldFor, when the Direct connection's name is not known."
   },
-  "desktopAttachmentHeldForApple": "Held on this Mac for Apple's on-device model. It doesn't leave this Mac.",
+  "desktopAttachmentHeldForApple": "Held on this Mac. Goes to Apple's on-device model with your message.",
   "@desktopAttachmentHeldForApple": {
-    "description": "Tooltip and accessible description of a held attachment chip for Apple's on-device model: the file is read on this computer and never leaves it."
+    "description": "Tooltip and accessible description of a held attachment chip for Apple's on-device model: the file is kept on this computer and goes to that model with the message. It must not say the file never leaves the Mac: a chat kept on an Open WebUI server keeps the message, the file's text included."
   },
   "desktopLibreChatFilesUnavailable": "This version can't attach files to LibreChat models yet.",
   "@desktopLibreChatFilesUnavailable": {

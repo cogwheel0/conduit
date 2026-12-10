@@ -482,7 +482,7 @@
   "desktopAttachmentHeldUntilSent": "傳送前保留",
   "desktopAttachmentHeldFor": "保留在這台 Mac 上。會隨你的訊息傳送到 {connection}。",
   "desktopAttachmentHeldForModel": "保留在這台 Mac 上。會隨你的訊息傳送給該模型的提供者。",
-  "desktopAttachmentHeldForApple": "為 Apple 裝置端模型保留在這台 Mac 上，不會離開這台 Mac。",
+  "desktopAttachmentHeldForApple": "保留在這台 Mac 上。會隨你的訊息交給 Apple 裝置端模型。",
   "desktopLibreChatFilesUnavailable": "此版本暫時無法向 LibreChat 模型附加檔案。",
   "desktopAttachmentNotForThisModel": "不適用於此模型",
   "desktopAttachmentOpenWebUiOnly": "僅限 Open WebUI",

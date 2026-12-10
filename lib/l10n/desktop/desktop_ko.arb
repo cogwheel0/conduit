@@ -482,7 +482,7 @@
   "desktopAttachmentHeldUntilSent": "보낼 때까지 보관",
   "desktopAttachmentHeldFor": "이 Mac에 보관됩니다. 메시지와 함께 {connection}(으)로 전송됩니다.",
   "desktopAttachmentHeldForModel": "이 Mac에 보관됩니다. 메시지와 함께 모델 제공자에게 전송됩니다.",
-  "desktopAttachmentHeldForApple": "Apple 기기 내 모델용으로 이 Mac에 보관됩니다. 이 Mac을 떠나지 않습니다.",
+  "desktopAttachmentHeldForApple": "이 Mac에 보관됩니다. 메시지와 함께 Apple 기기 내 모델에 전달됩니다.",
   "desktopLibreChatFilesUnavailable": "이 버전에서는 아직 LibreChat 모델에 파일을 첨부할 수 없습니다.",
   "desktopAttachmentNotForThisModel": "이 모델에서는 사용 불가",
   "desktopAttachmentOpenWebUiOnly": "Open WebUI 전용",

@@ -482,7 +482,7 @@
   "desktopAttachmentHeldUntilSent": "Tu do odoslania",
   "desktopAttachmentHeldFor": "Uložené na tomto Macu. S vašou správou pôjde do {connection}.",
   "desktopAttachmentHeldForModel": "Uložené na tomto Macu. S vašou správou pôjde k poskytovateľovi modelu.",
-  "desktopAttachmentHeldForApple": "Uložené na tomto Macu pre model Apple v zariadení. Tento Mac neopustí.",
+  "desktopAttachmentHeldForApple": "Uložené na tomto Macu. S vašou správou pôjde k modelu Apple v zariadení.",
   "desktopLibreChatFilesUnavailable": "Táto verzia zatiaľ nevie prikladať súbory k modelom LibreChat.",
   "desktopAttachmentNotForThisModel": "Nie pre tento model",
   "desktopAttachmentOpenWebUiOnly": "Len Open WebUI",

@@ -482,7 +482,7 @@
   "desktopAttachmentHeldUntilSent": "Hier tot verzenden",
   "desktopAttachmentHeldFor": "Op deze Mac bewaard. Gaat met je bericht naar {connection}.",
   "desktopAttachmentHeldForModel": "Op deze Mac bewaard. Gaat met je bericht naar de aanbieder van het model.",
-  "desktopAttachmentHeldForApple": "Op deze Mac bewaard voor het model op het apparaat van Apple. Het verlaat deze Mac niet.",
+  "desktopAttachmentHeldForApple": "Op deze Mac bewaard. Gaat met je bericht naar het model op het apparaat van Apple.",
   "desktopLibreChatFilesUnavailable": "Deze versie kan nog geen bestanden bijvoegen bij LibreChat-modellen.",
   "desktopAttachmentNotForThisModel": "Niet voor dit model",
   "desktopAttachmentOpenWebUiOnly": "Alleen Open WebUI",

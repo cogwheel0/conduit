@@ -1785,9 +1785,9 @@ impl ComposerStore {
                     if s.scope != scope || s.session != session || s.options_key() != answers {
                         return;
                     }
-                    s.route_pending = false;
                     match options {
                         Ok(options) => {
+                            s.route_pending = false;
                             let placed = options.attachment_route.is_some();
                             // A daemon without LibreChat answers as none.
                             s.librechat = librechat.unwrap_or_default();
@@ -1797,6 +1797,8 @@ impl ComposerStore {
                             s.verdict_read(VERDICT_SELECTED, placed, cx);
                         }
                         Err(e) => {
+                            // The last verdict stays stale: files wait for
+                            // the next read, never go where it said.
                             log::warn!("composer.options: {e}");
                             s.verdict_read(VERDICT_SELECTED, false, cx);
                         }
@@ -2188,8 +2190,8 @@ impl ComposerStore {
 
     /// Where a file held on this computer goes when the message is sent:
     /// the name of the Direct connection of the model it was held for, or
-    /// `None` with `true` for Apple's on-device model, which keeps it on
-    /// this Mac. None when it is not held here.
+    /// `None` with `true` for Apple's on-device model. None when it is not
+    /// held here.
     pub fn held_destination(&self, a: &Attachment) -> Option<(Option<String>, bool)> {
         if !a.on_device() {
             return None;
@@ -3602,8 +3604,17 @@ impl ComposerStore {
         if matches!(a.to, Some(UploadTo::OpenWebUi | UploadTo::Device)) {
             a.to = None;
         }
-        // Try Again sends it where the message goes now.
-        a.added_for = None;
+        // Try Again sends it where the message goes now: bound to the model
+        // meant at the click, so a verdict still out sends it there or
+        // nowhere, never where another model's message goes. With no model
+        // known yet it keeps the binding it had.
+        let intended = self.intended_model();
+        let Some(a) = self.get(local_id) else {
+            return;
+        };
+        if intended.is_some() {
+            a.added_for = intended;
+        }
         self.upload(local_id, bytes, cx);
     }
 
@@ -10156,6 +10167,82 @@ mod tests {
         );
         // Try Again: where the message goes now.
         let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+        store.update(cx, |s, cx| s.retry_attachment(id, cx));
+        cx.run_until_parked();
+        assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), vec!["Tide table.txt"]);
+    }
+
+    /// Review (4877531545): a verdict asked again that cannot be read
+    /// leaves the last one stale: a file added meanwhile waits, sent
+    /// nowhere, until a fresh one lands.
+    #[gpui_kit::test]
+    fn a_failed_verdict_read_never_brings_back_the_last_one(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel"])];
+        let (daemon, store, asked) = routed_store(LISTS, true, cx);
+        open_chat(&store, "c-owui", cx);
+        daemon.once::<methods::ComposerOptions>(Err(conduit_daemon::protocol::error(
+            "server.error",
+            "down",
+        )));
+        store.update(cx, |s, cx| s.refresh_options(cx));
+        cx.run_until_parked();
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        assert_eq!(
+            sent_to(&asked, UploadTo::OpenWebUi),
+            Vec::<String>::new(),
+            "sent where the last verdict said"
+        );
+        store.read_with(cx, |s, _| assert!(s.attachments[0].waiting()));
+        cx.executor().advance_clock(HERMES_FILES_RETRY);
+        cx.run_until_parked();
+        assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), vec!["Tide table.txt"]);
+    }
+
+    /// Review (4877531598): Try Again clicked while an `@` Direct model's
+    /// verdict is out is bound to that model: with the `@` taken away before
+    /// the verdict lands, the file is left out again, never sent to Open
+    /// WebUI, where the message goes now.
+    #[gpui_kit::test]
+    fn try_again_is_bound_to_the_model_it_was_clicked_for(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", DIRECT])];
+        let (daemon, store, asked) = routed_store(LISTS, true, cx);
+        open_chat(&store, "c-owui", cx);
+        // Left out: added for the `@` Direct model, then the `@` taken away.
+        store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
+        cx.run_until_parked();
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.set_mention(None, cx));
+        cx.run_until_parked();
+        let id = store.read_with(cx, |s, _| {
+            let a = &s.attachments[0];
+            assert_eq!(a.refusal(), Some(Refusal::NotYetForModel));
+            assert!(a.can_retry());
+            a.local_id
+        });
+        // The `@` again, its verdict held back; Try Again; the `@` away.
+        let verdict = daemon.hold::<methods::ComposerOptions>();
+        store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
+        store.update(cx, |s, cx| s.retry_attachment(id, cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(s.attachments[0].waiting()));
+        store.update(cx, |s, cx| s.set_mention(None, cx));
+        drop(verdict);
+        cx.run_until_parked();
+        assert_eq!(
+            sent_to(&asked, UploadTo::OpenWebUi),
+            Vec::<String>::new(),
+            "sent where another model's message goes"
+        );
+        store.read_with(cx, |s, _| {
+            let a = &s.attachments[0];
+            assert_eq!(a.refusal(), Some(Refusal::NotYetForModel));
+            assert!(a.can_retry());
+        });
+        // Try Again for the model meant now: it goes there.
         store.update(cx, |s, cx| s.retry_attachment(id, cx));
         cx.run_until_parked();
         assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), vec!["Tide table.txt"]);

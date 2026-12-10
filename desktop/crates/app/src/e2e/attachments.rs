@@ -328,6 +328,31 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         server_files(&rpc).await.unwrap_or_default() == before,
     );
     shoot_main(dir, "s3-at-model-gone-left-out", cx).await;
+    // Review (4877531598): Try Again clicked for the `@` Direct model while
+    // its verdict is out, then the `@` taken away: left out again, never
+    // sent where the message goes now (the same marker, in no upload).
+    let named = direct.clone();
+    in_pane(cx, move |p, _, cx| {
+        p.composer_store.update(cx, |c, cx| {
+            let id = c.attachments[0].local_id;
+            c.set_mention(Some(named), cx);
+            c.retry_attachment(id, cx);
+            c.set_mention(None, cx);
+        })
+    });
+    let again = wait_until(cx, Duration::from_secs(30), |cx| {
+        attachments(cx)
+            .is_some_and(|a| a.len() == 1 && a[0].refusal() == Some(Refusal::NotYetForModel))
+    })
+    .await;
+    pass &= ok(
+        "Try Again for an `@` model taken away before its verdict leaves it out again",
+        again,
+    );
+    pass &= ok(
+        "and still never uploaded to Open WebUI",
+        server_files(&rpc).await.unwrap_or_default() == before,
+    );
     clear_attachments(cx);
 
     // A chat with an Open WebUI model: the file goes up there, and never
