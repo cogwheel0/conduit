@@ -27,11 +27,11 @@ public struct SidebarChatSections: Equatable, Sendable {
 /// Sorts `chats`, in their listed order, into the sidebar's sections, as
 /// the core's `sidebarChatSections` does: a pinned chat goes to Pinned
 /// whatever else it is; otherwise an archived one to Archived, one filed in
-/// a listed folder to that folder, and the rest (a folder not listed
-/// included) to Recent. Folders nest by `parentId` and sort A to Z ignoring
-/// case, keeping the list's order on a tie; a folder whose parents lead into
-/// a loop is top level, so no chat is out of reach, and a folder id listed
-/// twice is its first copy.
+/// a listed folder to that folder while folders are on, and the rest (a
+/// folder not listed, or folders off, included) to Recent. Folders nest by
+/// `parentId` and sort A to Z ignoring case, keeping the list's order on a
+/// tie; a folder whose parents lead into a loop is top level, so no chat is
+/// out of reach, and a folder id listed twice is its first copy.
 public func sidebarChatSections(
   chats: [ChatSummary],
   folders: [FolderSummary],
@@ -49,7 +49,9 @@ public func sidebarChatSections(
       pinned.append(chat)
     } else if chat.archived {
       archived.append(chat)
-    } else if let folderId = chat.folderId, !folderId.isEmpty, known.contains(folderId) {
+    } else if foldersEnabled, let folderId = chat.folderId, !folderId.isEmpty,
+      known.contains(folderId)
+    {
       filed[folderId, default: []].append(chat)
     } else {
       recent.append(chat)

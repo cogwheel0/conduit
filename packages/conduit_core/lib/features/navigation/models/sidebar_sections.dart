@@ -49,9 +49,8 @@ final class SidebarChatSections {
 /// out of reach. A folder id listed twice is its first copy. Siblings sort A
 /// to Z ignoring case, keeping the list's order on a tie.
 ///
-/// With [foldersEnabled] off there is no tree, but a chat filed in one of
-/// [folders] still stays out of Recent; the caller passes no folders when
-/// there are none to show.
+/// With [foldersEnabled] off there is no tree, and a chat filed in one of
+/// [folders] goes to Recent like any other.
 SidebarChatSections sidebarChatSections({
   required List<Conversation> chats,
   required List<Folder> folders,
@@ -72,7 +71,8 @@ SidebarChatSections sidebarChatSections({
       pinned.add(chat);
     } else if (chat.archived) {
       archived.add(chat);
-    } else if (folderId != null &&
+    } else if (foldersEnabled &&
+        folderId != null &&
         folderId.isNotEmpty &&
         foldersById.containsKey(folderId)) {
       chatsByFolderId.putIfAbsent(folderId, () => <Conversation>[]).add(chat);
