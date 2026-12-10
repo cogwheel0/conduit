@@ -718,6 +718,29 @@ Future<ChatShareLinkState> lookUpChatShareLink(
   );
 }
 
+/// The public link of [conversation]'s share [shareId], on the chat's own
+/// server: LibreChat's under its web app, Open WebUI's at `/s/{id}`. For a
+/// link copied as it is, where this account may not update it.
+String chatShareLinkUrl(
+  dynamic ref,
+  Conversation conversation,
+  String shareId,
+) {
+  if (isLibreChatConversation(conversation)) {
+    final account =
+        _readProvider(ref, activeLibreChatAccountProvider) ??
+        (throw StateError('The LibreChat account is not signed in.'));
+    return buildLibreChatShareUrl(
+      baseUrl: account.server.baseUrl,
+      shareId: shareId,
+    );
+  }
+  final api =
+      _readProvider(ref, apiServiceProvider) ??
+      (throw StateError('API service not available'));
+  return buildChatShareUrl(serverUrl: api.baseUrl, shareId: shareId);
+}
+
 /// Deletes [conversationId]'s share link, from Open WebUI or LibreChat.
 Future<void> deleteConversationShareLink(
   dynamic ref,

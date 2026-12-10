@@ -4,8 +4,6 @@ import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/views/native_chat_page_link.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/native_chat_page.dart';
-import 'package:conduit/shared/widgets/adaptive_toolbar_components.dart'
-    show ConduitNativeToolbarMenuItem;
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:fake_async/fake_async.dart';
@@ -71,8 +69,10 @@ void main() {
         temporary: false,
         hermes: false,
         answering: false,
-        moreItems: const [],
-        moreRevision: 0,
+        temporaryAction: PlatformNativeChatTemporaryAction.none,
+        temporaryActionEnabled: false,
+        computer: false,
+        showsNewChat: false,
         rightToLeft: false,
         pageColor: 0,
         pageTextColor: 0,
@@ -94,7 +94,6 @@ void main() {
 
   late _MockPageApi api;
   late NativeChatPage page;
-  late List<String> ran;
 
   setUp(() {
     api = _MockPageApi();
@@ -102,7 +101,6 @@ void main() {
     when(() => api.update(any())).thenAnswer((_) async {});
     when(() => api.dismiss(any())).thenAnswer((_) async {});
     page = NativeChatPage(api: api);
-    ran = [];
   });
 
   NativeChatPageLink link() => NativeChatPageLink(
@@ -114,7 +112,11 @@ void main() {
       pickModel: () {},
       newChat: () {},
       openSettings: () {},
-      runMoreItem: link.runMoreItem,
+      setTemporary: (_) {},
+      openComputer: () {},
+      openChat: (_) {},
+      openChatSettings: () {},
+      openHermesContext: () {},
       applyDraft: (_, _) => false,
       openAttachments: () {},
       startDictation: () {},
@@ -133,13 +135,6 @@ void main() {
     ),
   );
 
-  ConduitNativeToolbarMenuItem item(String label, {bool enabled = true}) =>
-      ConduitNativeToolbarMenuItem(
-        label: label,
-        enabled: enabled,
-        onSelected: () => ran.add(label),
-      );
-
   const facts = NativeChatFacts(
     chatId: 'chat-ebb',
     title: 'Tide tables',
@@ -149,6 +144,10 @@ void main() {
     temporary: false,
     hermes: false,
     answering: false,
+    temporaryAction: PlatformNativeChatTemporaryAction.save,
+    temporaryActionEnabled: true,
+    computer: true,
+    showsNewChat: true,
     rightToLeft: false,
     languageTag: 'en',
     pageColor: 0xFFFFFFFF,
@@ -166,106 +165,24 @@ void main() {
       verify(() => api.show(captureAny())).captured.single
           as PlatformNativeChatPageState;
 
-  test('the page is told the open chat with the top bar\'s More menu, whose '
-      'revision changes with its items or its chat, and only then', () {
+  test('the page is told the open chat with the top bar\'s buttons, and '
+      'nothing again for the same', () {
     fakeAsync((async) {
       final linked = link()..pageVisible(true);
-      linked.moreListed([item('Pin'), item('Rename')], 'chat-ebb');
       linked.update(chosen: true, facts: facts);
       async.flushMicrotasks();
       final first = told();
       check(first.chatId).equals('chat-ebb');
       check(first.title).equals('Tide tables');
-      check(first.moreItems.map((item) => item.label))
-          .deepEquals(['Pin', 'Rename']);
+      check(first.temporaryAction)
+          .equals(PlatformNativeChatTemporaryAction.save);
+      check(first.temporaryActionEnabled).isTrue();
+      check(first.computer).isTrue();
+      check(first.showsNewChat).isTrue();
 
-      linked.moreListed([item('Pin'), item('Rename')], 'chat-ebb');
       linked.update(chosen: true, facts: facts);
       async.flushMicrotasks();
       verifyNever(() => api.update(any()));
-
-      // The same labels for another chat act on that chat.
-      linked.moreListed([item('Pin'), item('Rename')], 'chat-flood');
-      linked.update(chosen: true, facts: facts);
-      async.flushMicrotasks();
-      final second =
-          verify(() => api.update(captureAny())).captured.single
-              as PlatformNativeChatPageState;
-      check(second.moreRevision).not((it) => it.equals(first.moreRevision));
-
-      linked.moreListed([item('Unpin'), item('Rename')], 'chat-flood');
-      linked.update(chosen: true, facts: facts);
-      async.flushMicrotasks();
-      final third =
-          verify(() => api.update(captureAny())).captured.single
-              as PlatformNativeChatPageState;
-      check(third.moreRevision).not((it) => it.equals(second.moreRevision));
-    });
-  });
-
-  test('an item runs as the top bar would, and a disabled one does not', () {
-    fakeAsync((async) {
-      final linked = link()..pageVisible(true);
-      linked.moreListed([item('Pin'), item('Delete', enabled: false)], null);
-      linked.update(chosen: true, facts: facts);
-      async.flushMicrotasks();
-      final revision = told().moreRevision;
-      linked
-        ..runMoreItem(1, revision)
-        ..runMoreItem(0, revision)
-        ..runMoreItem(5, revision);
-      check(ran).deepEquals(['Pin']);
-    });
-  });
-
-  test(
-    'an item picked from a menu the bar has since replaced does not run',
-    () {
-      fakeAsync((async) {
-        final linked = link()..pageVisible(true);
-        linked.moreListed([item('Pin'), item('Rename')], 'chat-ebb');
-        linked.update(chosen: true, facts: facts);
-        async.flushMicrotasks();
-        final picked = told().moreRevision;
-        // Another chat opened while the page slid away: the same labels, its
-        // own actions.
-        linked.moreListed([item('Pin'), item('Rename')], 'chat-flood');
-        linked.update(chosen: true, facts: facts);
-        async.flushMicrotasks();
-        linked.runMoreItem(0, picked);
-        check(ran).isEmpty();
-        final current =
-            verify(() => api.update(captureAny())).captured.single
-                as PlatformNativeChatPageState;
-        linked.runMoreItem(0, current.moreRevision);
-        check(ran).deepEquals(['Pin']);
-      });
-    },
-  );
-
-  test('a bar that lists its menu more than once a build (a narrow phone at '
-      'a large text size) keeps one revision while the menu it ends with '
-      'stays the same, and a pick from it runs', () {
-    fakeAsync((async) {
-      final linked = link()..pageVisible(true);
-      void build() {
-        linked
-          ..moreListed([item('Pin'), item('Rename')], 'chat-ebb')
-          ..moreListed([item('Choose Model'), item('Pin')], 'chat-ebb')
-          ..update(chosen: true, facts: facts);
-      }
-
-      build();
-      async.flushMicrotasks();
-      final first = told();
-      check(first.moreItems.map((item) => item.label))
-          .deepEquals(['Choose Model', 'Pin']);
-
-      build();
-      async.flushMicrotasks();
-      verifyNever(() => api.update(any()));
-      linked.runMoreItem(1, first.moreRevision);
-      check(ran).deepEquals(['Pin']);
     });
   });
 

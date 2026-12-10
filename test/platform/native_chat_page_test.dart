@@ -62,7 +62,11 @@ void main() {
         pickModel: () => did.add('model'),
         newChat: () => did.add('new chat'),
         openSettings: () => did.add('settings'),
-        runMoreItem: (index, revision) => did.add('more $index of $revision'),
+        setTemporary: (on) => did.add('temporary ${on ? 'on' : 'off'}'),
+        openComputer: () => did.add('computer'),
+        openChat: (chatId) => did.add('open $chatId'),
+        openChatSettings: () => did.add('chat settings'),
+        openHermesContext: () => did.add('context'),
         applyDraft: (chatId, text) {
           if (chatId != composerChat) return false;
           did.add('draft $text');
@@ -1104,66 +1108,35 @@ void main() {
       });
     });
 
-    test('a More item runs once the page has stepped aside, and one from a '
-        'menu that has changed since does not', () {
+    test('the bar\'s switch, Computer, a copy and the chat\'s sheets run at '
+        'once, the page staying up until what Flutter draws covers it', () {
       fakeAsync((async) {
-        shownOn(page, _state(moreRevision: 3));
+        shownOn(page);
         async.flushMicrotasks();
 
-        bool? stale;
-        page
-            .handOff(
-              PlatformNativeChatPageHandOff(
-                kind: _Kind.moreItem,
-                index: 0,
-                revision: 2,
-              ),
-            )
-            .then((taken) => stale = taken);
-        async.flushMicrotasks();
-        check(stale).equals(false);
+        final answers = <bool>[];
+        for (final request in [
+          PlatformNativeChatPageHandOff(kind: _Kind.setTemporary, accepted: true),
+          PlatformNativeChatPageHandOff(kind: _Kind.openComputer),
+          PlatformNativeChatPageHandOff(kind: _Kind.openChat, chatId: 'c2'),
+          PlatformNativeChatPageHandOff(kind: _Kind.chatSettings),
+          PlatformNativeChatPageHandOff(kind: _Kind.hermesContext),
+          // Nothing to act on: refused, nothing run.
+          PlatformNativeChatPageHandOff(kind: _Kind.setTemporary),
+          PlatformNativeChatPageHandOff(kind: _Kind.openChat),
+        ]) {
+          page.handOff(request).then(answers.add);
+          async.flushMicrotasks();
+        }
+        check(answers).deepEquals([true, true, true, true, true, false, false]);
+        check(did).deepEquals([
+          'temporary on',
+          'computer',
+          'open c2',
+          'chat settings',
+          'context',
+        ]);
         verifyNever(() => api.dismiss(any()));
-
-        bool? taken;
-        page
-            .handOff(
-              PlatformNativeChatPageHandOff(
-                kind: _Kind.moreItem,
-                index: 1,
-                revision: 3,
-              ),
-            )
-            .then((value) => taken = value);
-        async.flushMicrotasks();
-        check(taken).equals(true);
-        verify(() => api.dismiss(true)).called(1);
-        check(did).isEmpty();
-
-        page.gone();
-        check(did).deepEquals(['more 1 of 3']);
-      });
-    });
-
-    test('a More item waiting for the page to go is dropped when another '
-        'chat page has taken over by then', () {
-      fakeAsync((async) {
-        shownOn(page, _state(moreRevision: 3));
-        async.flushMicrotasks();
-        unawaited(
-          page.handOff(
-            PlatformNativeChatPageHandOff(
-              kind: _Kind.moreItem,
-              index: 1,
-              revision: 3,
-            ),
-          ),
-        );
-        async.flushMicrotasks();
-        verify(() => api.dismiss(true)).called(1);
-
-        page.handOffs = handOffs();
-        page.gone();
-        check(did).isEmpty();
       });
     });
 
@@ -1242,7 +1215,6 @@ GoRouter _router({
 PlatformNativeChatPageState _state({
   String? chatId,
   String? title,
-  int moreRevision = 0,
   String draft = '',
   String? draftChatId,
   PlatformNativeChatDraftRead? draftRead,
@@ -1265,15 +1237,10 @@ PlatformNativeChatPageState _state({
   temporary: false,
   hermes: false,
   answering: false,
-  moreItems: [
-    for (final label in ['Pin', 'Rename'])
-      PlatformNativeChatPageMoreItem(
-        label: label,
-        destructive: false,
-        enabled: true,
-      ),
-  ],
-  moreRevision: moreRevision,
+  temporaryAction: PlatformNativeChatTemporaryAction.none,
+  temporaryActionEnabled: true,
+  computer: false,
+  showsNewChat: true,
   rightToLeft: false,
   pageColor: 0xFFFFFFFF,
   pageTextColor: 0xFF000000,

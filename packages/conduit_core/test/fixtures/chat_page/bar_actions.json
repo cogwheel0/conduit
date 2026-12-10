@@ -52,6 +52,11 @@
       "expected": { "temporary": "none", "computer": false, "newChat": false }
     },
     {
+      "name": "a saved LibreChat chat has no switch, even with temporary on",
+      "inputs": { "chat": "c2", "hasMessages": true, "libreChat": true, "temporary": true },
+      "expected": { "temporary": "none", "computer": false, "newChat": true }
+    },
+    {
       "name": "LibreChat offers no Computer",
       "inputs": { "chat": "c2", "hasMessages": true, "libreChat": true, "computerAvailable": true },
       "expected": { "temporary": "none", "computer": false, "newChat": true }

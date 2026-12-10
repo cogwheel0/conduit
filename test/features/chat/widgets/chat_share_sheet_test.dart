@@ -129,8 +129,14 @@ final _presentResultSheetChannel = BasicMessageChannel<Object?>(
 );
 
 /// Overrides for a signed-in session, so the chat's audience can be opened.
-List<Override> _signedInOverrides(ApiService api) => [
+List<Override> _signedInOverrides(ApiService api, {bool shares = true}) => [
   isAuthenticatedProvider2.overrideWithValue(true),
+  // Open WebUI's `chat.share`, which making or updating a link takes.
+  userPermissionsProvider.overrideWith(
+    (ref) async => {
+      'chat': {'share': shares},
+    },
+  ),
   apiServiceProvider.overrideWithValue(api),
   currentUserProvider2.overrideWithValue(_testUser),
   activeServerProvider.overrideWithValue(const AsyncData(_testServer)),
@@ -482,6 +488,76 @@ void main() {
         ]);
         check(shown.sections.first.items.first.title)
             .equals(l10n.updateAndCopyLink);
+        check(shown.subtitle).equals(l10n.shareChatExisting);
+      } finally {
+        messenger.setMockDecodedMessageHandler<Object?>(
+          _presentResultSheetChannel,
+          null,
+        );
+        NativeSheetBridge.instance.debugIsIOSOverride = null;
+        debugDefaultTargetPlatformOverride = null;
+        PlatformUiCapabilities.debugIOSMajorVersionOverride = null;
+      }
+    });
+
+    testWidgets('the native iOS sheet copies the link as it is where the account may not share', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
+      NativeSheetBridge.instance.debugIsIOSOverride = true;
+      final requests = <PlatformNativeSheetResultRequest>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockDecodedMessageHandler<Object?>(
+        _presentResultSheetChannel,
+        (message) async {
+          requests.add(
+            (message! as List<Object?>).single!
+                as PlatformNativeSheetResultRequest,
+          );
+          return <Object?>[null];
+        },
+      );
+      try {
+        final api = _RecordingShareApiService(serverShareId: 'web-link');
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: _signedInOverrides(api, shares: false),
+            child: MaterialApp(
+              theme: AppTheme.light(TweakcnThemes.t3Chat),
+              localizationsDelegates: conduitLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () => showChatShareSheet(
+                      context: context,
+                      conversation: summary,
+                    ),
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        await tester.tap(find.text('open'));
+        await tester.pump();
+        await tester.pump();
+
+        final shown = requests.single.root;
+        check([
+          for (final section in shown.sections)
+            [for (final item in section.items) item.id],
+        ]).deepEquals([
+          ['copy-link-as-is', 'share-link-as-is'],
+          ['audience'],
+          ['delete-link'],
+        ]);
+        check(shown.sections.first.items.first.title).equals(l10n.copyLink);
         check(shown.subtitle).equals(l10n.shareChatExisting);
       } finally {
         messenger.setMockDecodedMessageHandler<Object?>(

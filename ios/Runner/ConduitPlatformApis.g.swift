@@ -342,6 +342,16 @@ enum PlatformNativeDrawerHandOffOutcome: Int, CaseIterable {
   case unsupported = 3
 }
 
+/// What the chat page's top bar offers in the temporary switch's place
+/// (the core's `chatBarActions`).
+enum PlatformNativeChatTemporaryAction: Int, CaseIterable {
+  case none = 0
+  /// The switch: [PlatformNativeChatPageState.temporary] is its state.
+  case toggle = 1
+  /// Save Chat: the temporary chat with messages becomes a stored one.
+  case save = 2
+}
+
 /// What the native chat page shows of the app's open chat: what Flutter's
 /// top bar works out, and how the page looks.
 /// What Flutter's composer knows of the draft it names
@@ -406,50 +416,62 @@ enum PlatformNativeChatPageHandOffKind: Int, CaseIterable {
   case pickModel = 2
   case newChat = 3
   case openSettings = 4
-  /// Run the More menu's item named by `index` and `revision`, once the page
-  /// has stepped aside.
-  case moreItem = 5
+  /// Turn the temporary chat switch on (`accepted` true) or off, as the
+  /// top bar's switch does.
+  case setTemporary = 5
+  /// Open Computer, as the top bar's button does: Flutter's page over the
+  /// chat, which the native page leaves the screen to while it is up.
+  case openComputer = 6
+  /// Open the chat `chatId` (a copy just made), as a tap in the sidebar
+  /// does.
+  case openChat = 7
+  /// Open the chat's settings in Flutter's sheet (the editor, or what
+  /// applies), which the native page leaves the screen to while it is up.
+  case chatSettings = 8
+  /// Open the Hermes chat's Context & Usage in Flutter's sheet, which the
+  /// native page leaves the screen to while it is up.
+  case hermesContext = 9
   /// Show Flutter's chat page for the same chat until the next chat opens.
-  case stepAside = 6
+  case stepAside = 10
   /// The page's composer now holds `text` for the chat `chatId` (null: a
   /// new chat); `revision` counts the page's edits.
-  case draft = 7
+  case draft = 11
   /// Step aside, then open the composer's attach menu, as its plus does.
-  case attach = 8
+  case attach = 12
   /// Start dictation, as the composer's microphone does; the page stays and
   /// draws it.
-  case dictate = 9
+  case dictate = 13
   /// Stop dictating: the words so far stay in the draft.
-  case stopDictation = 10
+  case stopDictation = 14
   /// Stop dictating and put the draft back as it was before; the
   /// recording is discarded.
-  case cancelDictation = 11
+  case cancelDictation = 15
   /// The page is about to send the draft as message `revision`: the
   /// draft's saved recordings are noted.
-  case sendStarted = 12
+  case sendStarted = 16
   /// The send `revision` was taken (`accepted`), or refused: taken, the
   /// recordings noted for it are discarded, as the composer's own send
   /// discards them.
-  case sendSettled = 13
+  case sendSettled = 17
   /// Run the attach panel's action `text` (an id), as the standard page's
   /// panel does: a picker the page presents (`presentPicker`), a switch, or
   /// one Flutter draws, which runs once the page has stepped aside.
-  case attachAction = 14
+  case attachAction = 18
   /// Attach the files the page picked and copied (`paths`, shown as
   /// `names`), as the composer's own Files (or, with `images`, Photos and
   /// Camera) attaches its picks; `revision` is the picker's token.
-  case attachFiles = 15
+  case attachFiles = 19
   /// Take the tray item `text` (its key) out of the tray.
-  case removeAttachment = 16
+  case removeAttachment = 20
   /// Read the answer `messageIds` names aloud (a grouped response's in
   /// order, its last the one the reading goes by), or the version `version`
   /// shown in its place, as its bar's Read aloud does; the page stays.
-  case readAloud = 17
+  case readAloud = 21
   /// Stop reading aloud; the page stays.
-  case stopReadAloud = 18
+  case stopReadAloud = 22
   /// The person pressed the action the composer's notice `revision`
   /// offered ([PlatformNativeChatPageState.composerNoticeAction]).
-  case composerNoticeAction = 19
+  case composerNoticeAction = 23
 }
 
 /// How a system-browser sign-in ended.
@@ -4389,59 +4411,6 @@ struct PlatformNativeDrawerHandOff: Hashable, CustomStringConvertible {
   }
 }
 
-/// An item of the chat page's More menu, as Flutter's top bar lists it.
-///
-/// Generated class from Pigeon that represents data sent in messages.
-struct PlatformNativeChatPageMoreItem: Hashable, CustomStringConvertible {
-  var label: String
-  /// An SF Symbol name.
-  var symbol: String? = nil
-  var destructive: Bool
-  var enabled: Bool
-
-
-  // swift-format-ignore: AlwaysUseLowerCamelCase
-  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeChatPageMoreItem? {
-    let label = pigeonVar_list[0] as! String
-    let symbol: String? = nilOrValue(pigeonVar_list[1])
-    let destructive = pigeonVar_list[2] as! Bool
-    let enabled = pigeonVar_list[3] as! Bool
-
-    return PlatformNativeChatPageMoreItem(
-      label: label,
-      symbol: symbol,
-      destructive: destructive,
-      enabled: enabled
-    )
-  }
-  func toList() -> [Any?] {
-    return [
-      label,
-      symbol,
-      destructive,
-      enabled,
-    ]
-  }
-  static func == (lhs: PlatformNativeChatPageMoreItem, rhs: PlatformNativeChatPageMoreItem) -> Bool {
-    if Swift.type(of: lhs) != Swift.type(of: rhs) {
-      return false
-    }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.label, rhs.label) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.symbol, rhs.symbol) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destructive, rhs.destructive) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.enabled, rhs.enabled)
-  }
-
-  func hash(into hasher: inout Hasher) {
-    hasher.combine("PlatformNativeChatPageMoreItem")
-    ConduitPlatformApisPigeonInternal.deepHash(value: label, hasher: &hasher)
-    ConduitPlatformApisPigeonInternal.deepHash(value: symbol, hasher: &hasher)
-    ConduitPlatformApisPigeonInternal.deepHash(value: destructive, hasher: &hasher)
-    ConduitPlatformApisPigeonInternal.deepHash(value: enabled, hasher: &hasher)
-  }
-
-  public var description: String {
-    return "PlatformNativeChatPageMoreItem(label: \(String(describing: label)), symbol: \(String(describing: symbol)), destructive: \(String(describing: destructive)), enabled: \(String(describing: enabled)))"
-  }
-}
-
 /// An item of the app's composer tray, as the native chat page shows it: a
 /// file, or context (a web page, a knowledge base). Never its contents.
 ///
@@ -4543,11 +4512,17 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
   var hermes: Bool
   /// An answer is streaming in the chat.
   var answering: Bool
-  /// The More menu's items, in order.
-  var moreItems: [PlatformNativeChatPageMoreItem]
-  /// Changes whenever [moreItems] may name other actions: a pick names the
-  /// item by its index and this revision.
-  var moreRevision: Int64
+  /// The top bar's temporary switch, or Save Chat in its place, as
+  /// Flutter's bar offers it; [temporaryActionEnabled] false while the
+  /// switch cannot change the chat any more (its first message is being
+  /// sent).
+  var temporaryAction: PlatformNativeChatTemporaryAction
+  var temporaryActionEnabled: Bool
+  /// The top bar offers Computer: the chosen terminal has a desktop or a
+  /// browser.
+  var computer: Bool
+  /// The top bar offers New Chat: there is a chat or a message to leave.
+  var showsNewChat: Bool
   /// Flutter's layout direction.
   var rightToLeft: Bool
   /// The app's language, as a BCP 47 tag.
@@ -4612,29 +4587,31 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
     let temporary = pigeonVar_list[5] as! Bool
     let hermes = pigeonVar_list[6] as! Bool
     let answering = pigeonVar_list[7] as! Bool
-    let moreItems = pigeonVar_list[8] as! [PlatformNativeChatPageMoreItem]
-    let moreRevision = pigeonVar_list[9] as! Int64
-    let rightToLeft = pigeonVar_list[10] as! Bool
-    let languageTag: String? = nilOrValue(pigeonVar_list[11])
-    let pageColor = pigeonVar_list[12] as! Int64
-    let pageTextColor = pigeonVar_list[13] as! Int64
-    let draft = pigeonVar_list[14] as! String
-    let draftChatId: String? = nilOrValue(pigeonVar_list[15])
-    let draftRead = pigeonVar_list[16] as! PlatformNativeChatDraftRead
-    let draftRevision = pigeonVar_list[17] as! Int64
-    let sendOnEnter = pigeonVar_list[18] as! Bool
-    let regenerates = pigeonVar_list[19] as! Bool
-    let deletes = pigeonVar_list[20] as! Bool
-    let inlineActions: [String]? = nilOrValue(pigeonVar_list[21])
-    let readAloudMessageId: String? = nilOrValue(pigeonVar_list[22])
-    let readAloud = pigeonVar_list[23] as! PlatformNativeChatReadAloud
-    let readAloudUsable = pigeonVar_list[24] as! Bool
-    let dictation = pigeonVar_list[25] as! PlatformNativeChatDictation
-    let composerNotice: String? = nilOrValue(pigeonVar_list[26])
-    let composerNoticeRevision = pigeonVar_list[27] as! Int64
-    let composerNoticeAction: String? = nilOrValue(pigeonVar_list[28])
-    let attachActions: [PlatformKeyboardAttachmentActionConfig]? = nilOrValue(pigeonVar_list[29])
-    let tray = pigeonVar_list[30] as! [PlatformNativeChatTrayItem]
+    let temporaryAction = pigeonVar_list[8] as! PlatformNativeChatTemporaryAction
+    let temporaryActionEnabled = pigeonVar_list[9] as! Bool
+    let computer = pigeonVar_list[10] as! Bool
+    let showsNewChat = pigeonVar_list[11] as! Bool
+    let rightToLeft = pigeonVar_list[12] as! Bool
+    let languageTag: String? = nilOrValue(pigeonVar_list[13])
+    let pageColor = pigeonVar_list[14] as! Int64
+    let pageTextColor = pigeonVar_list[15] as! Int64
+    let draft = pigeonVar_list[16] as! String
+    let draftChatId: String? = nilOrValue(pigeonVar_list[17])
+    let draftRead = pigeonVar_list[18] as! PlatformNativeChatDraftRead
+    let draftRevision = pigeonVar_list[19] as! Int64
+    let sendOnEnter = pigeonVar_list[20] as! Bool
+    let regenerates = pigeonVar_list[21] as! Bool
+    let deletes = pigeonVar_list[22] as! Bool
+    let inlineActions: [String]? = nilOrValue(pigeonVar_list[23])
+    let readAloudMessageId: String? = nilOrValue(pigeonVar_list[24])
+    let readAloud = pigeonVar_list[25] as! PlatformNativeChatReadAloud
+    let readAloudUsable = pigeonVar_list[26] as! Bool
+    let dictation = pigeonVar_list[27] as! PlatformNativeChatDictation
+    let composerNotice: String? = nilOrValue(pigeonVar_list[28])
+    let composerNoticeRevision = pigeonVar_list[29] as! Int64
+    let composerNoticeAction: String? = nilOrValue(pigeonVar_list[30])
+    let attachActions: [PlatformKeyboardAttachmentActionConfig]? = nilOrValue(pigeonVar_list[31])
+    let tray = pigeonVar_list[32] as! [PlatformNativeChatTrayItem]
 
     return PlatformNativeChatPageState(
       chatId: chatId,
@@ -4645,8 +4622,10 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
       temporary: temporary,
       hermes: hermes,
       answering: answering,
-      moreItems: moreItems,
-      moreRevision: moreRevision,
+      temporaryAction: temporaryAction,
+      temporaryActionEnabled: temporaryActionEnabled,
+      computer: computer,
+      showsNewChat: showsNewChat,
       rightToLeft: rightToLeft,
       languageTag: languageTag,
       pageColor: pageColor,
@@ -4680,8 +4659,10 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
       temporary,
       hermes,
       answering,
-      moreItems,
-      moreRevision,
+      temporaryAction,
+      temporaryActionEnabled,
+      computer,
+      showsNewChat,
       rightToLeft,
       languageTag,
       pageColor,
@@ -4709,7 +4690,7 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.model, rhs.model) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showsModel, rhs.showsModel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readOnly, rhs.readOnly) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.temporary, rhs.temporary) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.hermes, rhs.hermes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.answering, rhs.answering) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.moreItems, rhs.moreItems) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.moreRevision, rhs.moreRevision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.rightToLeft, rhs.rightToLeft) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.languageTag, rhs.languageTag) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageColor, rhs.pageColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageTextColor, rhs.pageTextColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draft, rhs.draft) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftChatId, rhs.draftChatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftRead, rhs.draftRead) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftRevision, rhs.draftRevision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sendOnEnter, rhs.sendOnEnter) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.regenerates, rhs.regenerates) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.deletes, rhs.deletes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.inlineActions, rhs.inlineActions) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readAloudMessageId, rhs.readAloudMessageId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readAloud, rhs.readAloud) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readAloudUsable, rhs.readAloudUsable) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.dictation, rhs.dictation) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.composerNotice, rhs.composerNotice) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.composerNoticeRevision, rhs.composerNoticeRevision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.composerNoticeAction, rhs.composerNoticeAction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.attachActions, rhs.attachActions) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.tray, rhs.tray)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.model, rhs.model) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showsModel, rhs.showsModel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readOnly, rhs.readOnly) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.temporary, rhs.temporary) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.hermes, rhs.hermes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.answering, rhs.answering) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.temporaryAction, rhs.temporaryAction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.temporaryActionEnabled, rhs.temporaryActionEnabled) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.computer, rhs.computer) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showsNewChat, rhs.showsNewChat) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.rightToLeft, rhs.rightToLeft) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.languageTag, rhs.languageTag) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageColor, rhs.pageColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageTextColor, rhs.pageTextColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draft, rhs.draft) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftChatId, rhs.draftChatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftRead, rhs.draftRead) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftRevision, rhs.draftRevision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sendOnEnter, rhs.sendOnEnter) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.regenerates, rhs.regenerates) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.deletes, rhs.deletes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.inlineActions, rhs.inlineActions) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readAloudMessageId, rhs.readAloudMessageId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readAloud, rhs.readAloud) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readAloudUsable, rhs.readAloudUsable) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.dictation, rhs.dictation) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.composerNotice, rhs.composerNotice) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.composerNoticeRevision, rhs.composerNoticeRevision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.composerNoticeAction, rhs.composerNoticeAction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.attachActions, rhs.attachActions) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.tray, rhs.tray)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -4722,8 +4703,10 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: temporary, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: hermes, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: answering, hasher: &hasher)
-    ConduitPlatformApisPigeonInternal.deepHash(value: moreItems, hasher: &hasher)
-    ConduitPlatformApisPigeonInternal.deepHash(value: moreRevision, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: temporaryAction, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: temporaryActionEnabled, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: computer, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: showsNewChat, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: rightToLeft, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: languageTag, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: pageColor, hasher: &hasher)
@@ -4748,14 +4731,13 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
   }
 
   public var description: String {
-    return "PlatformNativeChatPageState(chatId: \(String(describing: chatId)), title: \(String(describing: title)), model: \(String(describing: model)), showsModel: \(String(describing: showsModel)), readOnly: \(String(describing: readOnly)), temporary: \(String(describing: temporary)), hermes: \(String(describing: hermes)), answering: \(String(describing: answering)), moreItems: \(String(describing: moreItems)), moreRevision: \(String(describing: moreRevision)), rightToLeft: \(String(describing: rightToLeft)), languageTag: \(String(describing: languageTag)), pageColor: \(String(describing: pageColor)), pageTextColor: \(String(describing: pageTextColor)), draft: \(String(describing: draft)), draftChatId: \(String(describing: draftChatId)), draftRead: \(String(describing: draftRead)), draftRevision: \(String(describing: draftRevision)), sendOnEnter: \(String(describing: sendOnEnter)), regenerates: \(String(describing: regenerates)), deletes: \(String(describing: deletes)), inlineActions: \(String(describing: inlineActions)), readAloudMessageId: \(String(describing: readAloudMessageId)), readAloud: \(String(describing: readAloud)), readAloudUsable: \(String(describing: readAloudUsable)), dictation: \(String(describing: dictation)), composerNotice: \(String(describing: composerNotice)), composerNoticeRevision: \(String(describing: composerNoticeRevision)), composerNoticeAction: \(String(describing: composerNoticeAction)), attachActions: \(String(describing: attachActions)), tray: \(String(describing: tray)))"
+    return "PlatformNativeChatPageState(chatId: \(String(describing: chatId)), title: \(String(describing: title)), model: \(String(describing: model)), showsModel: \(String(describing: showsModel)), readOnly: \(String(describing: readOnly)), temporary: \(String(describing: temporary)), hermes: \(String(describing: hermes)), answering: \(String(describing: answering)), temporaryAction: \(String(describing: temporaryAction)), temporaryActionEnabled: \(String(describing: temporaryActionEnabled)), computer: \(String(describing: computer)), showsNewChat: \(String(describing: showsNewChat)), rightToLeft: \(String(describing: rightToLeft)), languageTag: \(String(describing: languageTag)), pageColor: \(String(describing: pageColor)), pageTextColor: \(String(describing: pageTextColor)), draft: \(String(describing: draft)), draftChatId: \(String(describing: draftChatId)), draftRead: \(String(describing: draftRead)), draftRevision: \(String(describing: draftRevision)), sendOnEnter: \(String(describing: sendOnEnter)), regenerates: \(String(describing: regenerates)), deletes: \(String(describing: deletes)), inlineActions: \(String(describing: inlineActions)), readAloudMessageId: \(String(describing: readAloudMessageId)), readAloud: \(String(describing: readAloud)), readAloudUsable: \(String(describing: readAloudUsable)), dictation: \(String(describing: dictation)), composerNotice: \(String(describing: composerNotice)), composerNoticeRevision: \(String(describing: composerNoticeRevision)), composerNoticeAction: \(String(describing: composerNoticeAction)), attachActions: \(String(describing: attachActions)), tray: \(String(describing: tray)))"
   }
 }
 
 /// Generated class from Pigeon that represents data sent in messages.
 struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
   var kind: PlatformNativeChatPageHandOffKind
-  var index: Int64? = nil
   var revision: Int64? = nil
   var text: String? = nil
   var chatId: String? = nil
@@ -4788,24 +4770,22 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
   // swift-format-ignore: AlwaysUseLowerCamelCase
   static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeChatPageHandOff? {
     let kind = pigeonVar_list[0] as! PlatformNativeChatPageHandOffKind
-    let index: Int64? = nilOrValue(pigeonVar_list[1])
-    let revision: Int64? = nilOrValue(pigeonVar_list[2])
-    let text: String? = nilOrValue(pigeonVar_list[3])
-    let chatId: String? = nilOrValue(pigeonVar_list[4])
-    let anchorMessageId: String? = nilOrValue(pigeonVar_list[5])
-    let anchorOffset: Double? = nilOrValue(pigeonVar_list[6])
-    let anchorFraction: Double? = nilOrValue(pigeonVar_list[7])
-    let anchorAtEnd: Bool? = nilOrValue(pigeonVar_list[8])
-    let messageIds: [String]? = nilOrValue(pigeonVar_list[9])
-    let version: Int64? = nilOrValue(pigeonVar_list[10])
-    let accepted: Bool? = nilOrValue(pigeonVar_list[11])
-    let paths: [String]? = nilOrValue(pigeonVar_list[12])
-    let names: [String]? = nilOrValue(pigeonVar_list[13])
-    let images: Bool? = nilOrValue(pigeonVar_list[14])
+    let revision: Int64? = nilOrValue(pigeonVar_list[1])
+    let text: String? = nilOrValue(pigeonVar_list[2])
+    let chatId: String? = nilOrValue(pigeonVar_list[3])
+    let anchorMessageId: String? = nilOrValue(pigeonVar_list[4])
+    let anchorOffset: Double? = nilOrValue(pigeonVar_list[5])
+    let anchorFraction: Double? = nilOrValue(pigeonVar_list[6])
+    let anchorAtEnd: Bool? = nilOrValue(pigeonVar_list[7])
+    let messageIds: [String]? = nilOrValue(pigeonVar_list[8])
+    let version: Int64? = nilOrValue(pigeonVar_list[9])
+    let accepted: Bool? = nilOrValue(pigeonVar_list[10])
+    let paths: [String]? = nilOrValue(pigeonVar_list[11])
+    let names: [String]? = nilOrValue(pigeonVar_list[12])
+    let images: Bool? = nilOrValue(pigeonVar_list[13])
 
     return PlatformNativeChatPageHandOff(
       kind: kind,
-      index: index,
       revision: revision,
       text: text,
       chatId: chatId,
@@ -4824,7 +4804,6 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
   func toList() -> [Any?] {
     return [
       kind,
-      index,
       revision,
       text,
       chatId,
@@ -4844,13 +4823,12 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.kind, rhs.kind) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.index, rhs.index) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.revision, rhs.revision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.text, rhs.text) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorMessageId, rhs.anchorMessageId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorOffset, rhs.anchorOffset) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorFraction, rhs.anchorFraction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorAtEnd, rhs.anchorAtEnd) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.messageIds, rhs.messageIds) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.version, rhs.version) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.accepted, rhs.accepted) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.paths, rhs.paths) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.names, rhs.names) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.images, rhs.images)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.kind, rhs.kind) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.revision, rhs.revision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.text, rhs.text) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorMessageId, rhs.anchorMessageId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorOffset, rhs.anchorOffset) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorFraction, rhs.anchorFraction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorAtEnd, rhs.anchorAtEnd) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.messageIds, rhs.messageIds) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.version, rhs.version) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.accepted, rhs.accepted) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.paths, rhs.paths) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.names, rhs.names) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.images, rhs.images)
   }
 
   func hash(into hasher: inout Hasher) {
     hasher.combine("PlatformNativeChatPageHandOff")
     ConduitPlatformApisPigeonInternal.deepHash(value: kind, hasher: &hasher)
-    ConduitPlatformApisPigeonInternal.deepHash(value: index, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: revision, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: text, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: chatId, hasher: &hasher)
@@ -4867,7 +4845,7 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
   }
 
   public var description: String {
-    return "PlatformNativeChatPageHandOff(kind: \(String(describing: kind)), index: \(String(describing: index)), revision: \(String(describing: revision)), text: \(String(describing: text)), chatId: \(String(describing: chatId)), anchorMessageId: \(String(describing: anchorMessageId)), anchorOffset: \(String(describing: anchorOffset)), anchorFraction: \(String(describing: anchorFraction)), anchorAtEnd: \(String(describing: anchorAtEnd)), messageIds: \(String(describing: messageIds)), version: \(String(describing: version)), accepted: \(String(describing: accepted)), paths: \(String(describing: paths)), names: \(String(describing: names)), images: \(String(describing: images)))"
+    return "PlatformNativeChatPageHandOff(kind: \(String(describing: kind)), revision: \(String(describing: revision)), text: \(String(describing: text)), chatId: \(String(describing: chatId)), anchorMessageId: \(String(describing: anchorMessageId)), anchorOffset: \(String(describing: anchorOffset)), anchorFraction: \(String(describing: anchorFraction)), anchorAtEnd: \(String(describing: anchorAtEnd)), messageIds: \(String(describing: messageIds)), version: \(String(describing: version)), accepted: \(String(describing: accepted)), paths: \(String(describing: paths)), names: \(String(describing: names)), images: \(String(describing: images)))"
   }
 }
 
@@ -5464,179 +5442,183 @@ private class ConduitPlatformApisPigeonCodecReader: FlutterStandardReader {
     case 143:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformNativeChatDraftRead(rawValue: enumResultAsInt)
+        return PlatformNativeChatTemporaryAction(rawValue: enumResultAsInt)
       }
       return nil
     case 144:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformNativeChatReadAloud(rawValue: enumResultAsInt)
+        return PlatformNativeChatDraftRead(rawValue: enumResultAsInt)
       }
       return nil
     case 145:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformNativeChatDictation(rawValue: enumResultAsInt)
+        return PlatformNativeChatReadAloud(rawValue: enumResultAsInt)
       }
       return nil
     case 146:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformNativeChatPicker(rawValue: enumResultAsInt)
+        return PlatformNativeChatDictation(rawValue: enumResultAsInt)
       }
       return nil
     case 147:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformNativeChatTrayStatus(rawValue: enumResultAsInt)
+        return PlatformNativeChatPicker(rawValue: enumResultAsInt)
       }
       return nil
     case 148:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformNativeChatPageHandOffKind(rawValue: enumResultAsInt)
+        return PlatformNativeChatTrayStatus(rawValue: enumResultAsInt)
       }
       return nil
     case 149:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformBrowserAuthOutcome(rawValue: enumResultAsInt)
+        return PlatformNativeChatPageHandOffKind(rawValue: enumResultAsInt)
       }
       return nil
     case 150:
-      return PlatformBackgroundStreamLease.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PlatformBrowserAuthOutcome(rawValue: enumResultAsInt)
+      }
+      return nil
     case 151:
-      return PlatformBackgroundStartRequest.fromList(self.readValue() as! [Any?])
+      return PlatformBackgroundStreamLease.fromList(self.readValue() as! [Any?])
     case 152:
-      return PlatformBackgroundStopRequest.fromList(self.readValue() as! [Any?])
+      return PlatformBackgroundStartRequest.fromList(self.readValue() as! [Any?])
     case 153:
-      return PlatformBackgroundKeepAliveRequest.fromList(self.readValue() as! [Any?])
+      return PlatformBackgroundStopRequest.fromList(self.readValue() as! [Any?])
     case 154:
-      return PlatformBackgroundAudioSessionOwnerRequest.fromList(self.readValue() as! [Any?])
+      return PlatformBackgroundKeepAliveRequest.fromList(self.readValue() as! [Any?])
     case 155:
-      return PlatformServiceFailureEvent.fromList(self.readValue() as! [Any?])
+      return PlatformBackgroundAudioSessionOwnerRequest.fromList(self.readValue() as! [Any?])
     case 156:
-      return PlatformTimeLimitWarningEvent.fromList(self.readValue() as! [Any?])
+      return PlatformServiceFailureEvent.fromList(self.readValue() as! [Any?])
     case 157:
-      return PlatformStreamsSuspendingEvent.fromList(self.readValue() as! [Any?])
+      return PlatformTimeLimitWarningEvent.fromList(self.readValue() as! [Any?])
     case 158:
-      return PlatformBackgroundTaskExtendedEvent.fromList(self.readValue() as! [Any?])
+      return PlatformStreamsSuspendingEvent.fromList(self.readValue() as! [Any?])
     case 159:
-      return PlatformAppIntentImagePayload.fromList(self.readValue() as! [Any?])
+      return PlatformBackgroundTaskExtendedEvent.fromList(self.readValue() as! [Any?])
     case 160:
-      return PlatformAppIntentResponse.fromList(self.readValue() as! [Any?])
+      return PlatformAppIntentImagePayload.fromList(self.readValue() as! [Any?])
     case 161:
-      return PlatformNativePasteImageItem.fromList(self.readValue() as! [Any?])
+      return PlatformAppIntentResponse.fromList(self.readValue() as! [Any?])
     case 162:
-      return PlatformNativePastePayload.fromList(self.readValue() as! [Any?])
+      return PlatformNativePasteImageItem.fromList(self.readValue() as! [Any?])
     case 163:
-      return PlatformKeyboardAttachmentActionConfig.fromList(self.readValue() as! [Any?])
+      return PlatformNativePastePayload.fromList(self.readValue() as! [Any?])
     case 164:
-      return PlatformKeyboardAttachmentConfig.fromList(self.readValue() as! [Any?])
+      return PlatformKeyboardAttachmentActionConfig.fromList(self.readValue() as! [Any?])
     case 165:
-      return PlatformKeyboardAttachmentActionEvent.fromList(self.readValue() as! [Any?])
+      return PlatformKeyboardAttachmentConfig.fromList(self.readValue() as! [Any?])
     case 166:
-      return PlatformKeyboardAttachmentVisibilityEvent.fromList(self.readValue() as! [Any?])
+      return PlatformKeyboardAttachmentActionEvent.fromList(self.readValue() as! [Any?])
     case 167:
-      return PlatformRect.fromList(self.readValue() as! [Any?])
+      return PlatformKeyboardAttachmentVisibilityEvent.fromList(self.readValue() as! [Any?])
     case 168:
-      return PlatformDropdownOption.fromList(self.readValue() as! [Any?])
+      return PlatformRect.fromList(self.readValue() as! [Any?])
     case 169:
-      return PlatformImageViewerItem.fromList(self.readValue() as! [Any?])
+      return PlatformDropdownOption.fromList(self.readValue() as! [Any?])
     case 170:
-      return PlatformImageViewerRequest.fromList(self.readValue() as! [Any?])
+      return PlatformImageViewerItem.fromList(self.readValue() as! [Any?])
     case 171:
-      return PlatformDropdownRequest.fromList(self.readValue() as! [Any?])
+      return PlatformImageViewerRequest.fromList(self.readValue() as! [Any?])
     case 172:
-      return PlatformNativeSheetOption.fromList(self.readValue() as! [Any?])
+      return PlatformDropdownRequest.fromList(self.readValue() as! [Any?])
     case 173:
-      return PlatformNativeSheetTheme.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetOption.fromList(self.readValue() as! [Any?])
     case 174:
-      return PlatformNativeSheetItem.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetTheme.fromList(self.readValue() as! [Any?])
     case 175:
-      return PlatformNativeSheetRowAction.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetItem.fromList(self.readValue() as! [Any?])
     case 176:
-      return PlatformNativeSheetLink.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetRowAction.fromList(self.readValue() as! [Any?])
     case 177:
-      return PlatformNativeSheetSection.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetLink.fromList(self.readValue() as! [Any?])
     case 178:
-      return PlatformNativeEditProfileSheetConfig.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetSection.fromList(self.readValue() as! [Any?])
     case 179:
-      return PlatformNativeProfileSheetUser.fromList(self.readValue() as! [Any?])
+      return PlatformNativeEditProfileSheetConfig.fromList(self.readValue() as! [Any?])
     case 180:
-      return PlatformNativeSheetDetail.fromList(self.readValue() as! [Any?])
+      return PlatformNativeProfileSheetUser.fromList(self.readValue() as! [Any?])
     case 181:
-      return PlatformNativeSheetMonthCalendar.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetDetail.fromList(self.readValue() as! [Any?])
     case 182:
-      return PlatformNativeSheetCalendarMark.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetMonthCalendar.fromList(self.readValue() as! [Any?])
     case 183:
-      return PlatformNativeSheetSearch.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetCalendarMark.fromList(self.readValue() as! [Any?])
     case 184:
-      return PlatformNativeProfileSheetConfig.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetSearch.fromList(self.readValue() as! [Any?])
     case 185:
-      return PlatformNativeSheetModelOption.fromList(self.readValue() as! [Any?])
+      return PlatformNativeProfileSheetConfig.fromList(self.readValue() as! [Any?])
     case 186:
-      return PlatformNativeSheetModelSelectorRequest.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetModelOption.fromList(self.readValue() as! [Any?])
     case 187:
-      return PlatformNativeSheetModelControl.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetModelSelectorRequest.fromList(self.readValue() as! [Any?])
     case 188:
-      return PlatformNativeSheetOptionsSelectorRequest.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetModelControl.fromList(self.readValue() as! [Any?])
     case 189:
-      return PlatformNativeSheetAlertAction.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetOptionsSelectorRequest.fromList(self.readValue() as! [Any?])
     case 190:
-      return PlatformNativeSheetAlertRequest.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetAlertAction.fromList(self.readValue() as! [Any?])
     case 191:
-      return PlatformWebSignInRequest.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetAlertRequest.fromList(self.readValue() as! [Any?])
     case 192:
-      return PlatformNativeSheetDatePickerRequest.fromList(self.readValue() as! [Any?])
+      return PlatformWebSignInRequest.fromList(self.readValue() as! [Any?])
     case 193:
-      return PlatformNativeSheetTextEditorRequest.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetDatePickerRequest.fromList(self.readValue() as! [Any?])
     case 194:
-      return PlatformNativeSheetResultRequest.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetTextEditorRequest.fromList(self.readValue() as! [Any?])
     case 195:
-      return PlatformNativeSheetApplyDetailPatchRequest.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetResultRequest.fromList(self.readValue() as! [Any?])
     case 196:
-      return PlatformNativeSheetControlChangedEvent.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetApplyDetailPatchRequest.fromList(self.readValue() as! [Any?])
     case 197:
-      return PlatformNativeSheetDetailAppearedEvent.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetControlChangedEvent.fromList(self.readValue() as! [Any?])
     case 198:
-      return PlatformNativeSheetModelPinToggledEvent.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetDetailAppearedEvent.fromList(self.readValue() as! [Any?])
     case 199:
-      return PlatformNativeSheetReasoningEffortChangedEvent.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetModelPinToggledEvent.fromList(self.readValue() as! [Any?])
     case 200:
-      return PlatformNativeSheetModelControlChangedEvent.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetReasoningEffortChangedEvent.fromList(self.readValue() as! [Any?])
     case 201:
-      return PlatformNativeEditProfileCommittedEvent.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetModelControlChangedEvent.fromList(self.readValue() as! [Any?])
     case 202:
-      return PlatformNativeSheetActionResult.fromList(self.readValue() as! [Any?])
+      return PlatformNativeEditProfileCommittedEvent.fromList(self.readValue() as! [Any?])
     case 203:
-      return PlatformPccStatus.fromList(self.readValue() as! [Any?])
+      return PlatformNativeSheetActionResult.fromList(self.readValue() as! [Any?])
     case 204:
-      return PlatformPccImage.fromList(self.readValue() as! [Any?])
+      return PlatformPccStatus.fromList(self.readValue() as! [Any?])
     case 205:
-      return PlatformPccMessage.fromList(self.readValue() as! [Any?])
+      return PlatformPccImage.fromList(self.readValue() as! [Any?])
     case 206:
-      return PlatformPccToolDefinition.fromList(self.readValue() as! [Any?])
+      return PlatformPccMessage.fromList(self.readValue() as! [Any?])
     case 207:
-      return PlatformPccToolCall.fromList(self.readValue() as! [Any?])
+      return PlatformPccToolDefinition.fromList(self.readValue() as! [Any?])
     case 208:
-      return PlatformPccToolResult.fromList(self.readValue() as! [Any?])
+      return PlatformPccToolCall.fromList(self.readValue() as! [Any?])
     case 209:
-      return PlatformPccCompletionRequest.fromList(self.readValue() as! [Any?])
+      return PlatformPccToolResult.fromList(self.readValue() as! [Any?])
     case 210:
-      return PlatformPccStreamEvent.fromList(self.readValue() as! [Any?])
+      return PlatformPccCompletionRequest.fromList(self.readValue() as! [Any?])
     case 211:
-      return PlatformNativeScreenRequest.fromList(self.readValue() as! [Any?])
+      return PlatformPccStreamEvent.fromList(self.readValue() as! [Any?])
     case 212:
-      return PlatformNativeScreenResult.fromList(self.readValue() as! [Any?])
+      return PlatformNativeScreenRequest.fromList(self.readValue() as! [Any?])
     case 213:
-      return PlatformNativeDrawerShown.fromList(self.readValue() as! [Any?])
+      return PlatformNativeScreenResult.fromList(self.readValue() as! [Any?])
     case 214:
-      return PlatformNativeDrawerRequest.fromList(self.readValue() as! [Any?])
+      return PlatformNativeDrawerShown.fromList(self.readValue() as! [Any?])
     case 215:
-      return PlatformNativeDrawerHandOff.fromList(self.readValue() as! [Any?])
+      return PlatformNativeDrawerRequest.fromList(self.readValue() as! [Any?])
     case 216:
-      return PlatformNativeChatPageMoreItem.fromList(self.readValue() as! [Any?])
+      return PlatformNativeDrawerHandOff.fromList(self.readValue() as! [Any?])
     case 217:
       return PlatformNativeChatTrayItem.fromList(self.readValue() as! [Any?])
     case 218:
@@ -5711,226 +5693,226 @@ private class ConduitPlatformApisPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? PlatformNativeDrawerHandOffOutcome {
       super.writeByte(142)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformNativeChatDraftRead {
+    } else if let value = value as? PlatformNativeChatTemporaryAction {
       super.writeByte(143)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformNativeChatReadAloud {
+    } else if let value = value as? PlatformNativeChatDraftRead {
       super.writeByte(144)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformNativeChatDictation {
+    } else if let value = value as? PlatformNativeChatReadAloud {
       super.writeByte(145)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformNativeChatPicker {
+    } else if let value = value as? PlatformNativeChatDictation {
       super.writeByte(146)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformNativeChatTrayStatus {
+    } else if let value = value as? PlatformNativeChatPicker {
       super.writeByte(147)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformNativeChatPageHandOffKind {
+    } else if let value = value as? PlatformNativeChatTrayStatus {
       super.writeByte(148)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformBrowserAuthOutcome {
+    } else if let value = value as? PlatformNativeChatPageHandOffKind {
       super.writeByte(149)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformBackgroundStreamLease {
+    } else if let value = value as? PlatformBrowserAuthOutcome {
       super.writeByte(150)
-      super.writeValue(value.toList())
-    } else if let value = value as? PlatformBackgroundStartRequest {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? PlatformBackgroundStreamLease {
       super.writeByte(151)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformBackgroundStopRequest {
+    } else if let value = value as? PlatformBackgroundStartRequest {
       super.writeByte(152)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformBackgroundKeepAliveRequest {
+    } else if let value = value as? PlatformBackgroundStopRequest {
       super.writeByte(153)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformBackgroundAudioSessionOwnerRequest {
+    } else if let value = value as? PlatformBackgroundKeepAliveRequest {
       super.writeByte(154)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformServiceFailureEvent {
+    } else if let value = value as? PlatformBackgroundAudioSessionOwnerRequest {
       super.writeByte(155)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformTimeLimitWarningEvent {
+    } else if let value = value as? PlatformServiceFailureEvent {
       super.writeByte(156)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformStreamsSuspendingEvent {
+    } else if let value = value as? PlatformTimeLimitWarningEvent {
       super.writeByte(157)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformBackgroundTaskExtendedEvent {
+    } else if let value = value as? PlatformStreamsSuspendingEvent {
       super.writeByte(158)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformAppIntentImagePayload {
+    } else if let value = value as? PlatformBackgroundTaskExtendedEvent {
       super.writeByte(159)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformAppIntentResponse {
+    } else if let value = value as? PlatformAppIntentImagePayload {
       super.writeByte(160)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativePasteImageItem {
+    } else if let value = value as? PlatformAppIntentResponse {
       super.writeByte(161)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativePastePayload {
+    } else if let value = value as? PlatformNativePasteImageItem {
       super.writeByte(162)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformKeyboardAttachmentActionConfig {
+    } else if let value = value as? PlatformNativePastePayload {
       super.writeByte(163)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformKeyboardAttachmentConfig {
+    } else if let value = value as? PlatformKeyboardAttachmentActionConfig {
       super.writeByte(164)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformKeyboardAttachmentActionEvent {
+    } else if let value = value as? PlatformKeyboardAttachmentConfig {
       super.writeByte(165)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformKeyboardAttachmentVisibilityEvent {
+    } else if let value = value as? PlatformKeyboardAttachmentActionEvent {
       super.writeByte(166)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformRect {
+    } else if let value = value as? PlatformKeyboardAttachmentVisibilityEvent {
       super.writeByte(167)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformDropdownOption {
+    } else if let value = value as? PlatformRect {
       super.writeByte(168)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformImageViewerItem {
+    } else if let value = value as? PlatformDropdownOption {
       super.writeByte(169)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformImageViewerRequest {
+    } else if let value = value as? PlatformImageViewerItem {
       super.writeByte(170)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformDropdownRequest {
+    } else if let value = value as? PlatformImageViewerRequest {
       super.writeByte(171)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetOption {
+    } else if let value = value as? PlatformDropdownRequest {
       super.writeByte(172)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetTheme {
+    } else if let value = value as? PlatformNativeSheetOption {
       super.writeByte(173)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetItem {
+    } else if let value = value as? PlatformNativeSheetTheme {
       super.writeByte(174)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetRowAction {
+    } else if let value = value as? PlatformNativeSheetItem {
       super.writeByte(175)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetLink {
+    } else if let value = value as? PlatformNativeSheetRowAction {
       super.writeByte(176)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetSection {
+    } else if let value = value as? PlatformNativeSheetLink {
       super.writeByte(177)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeEditProfileSheetConfig {
+    } else if let value = value as? PlatformNativeSheetSection {
       super.writeByte(178)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeProfileSheetUser {
+    } else if let value = value as? PlatformNativeEditProfileSheetConfig {
       super.writeByte(179)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetDetail {
+    } else if let value = value as? PlatformNativeProfileSheetUser {
       super.writeByte(180)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetMonthCalendar {
+    } else if let value = value as? PlatformNativeSheetDetail {
       super.writeByte(181)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetCalendarMark {
+    } else if let value = value as? PlatformNativeSheetMonthCalendar {
       super.writeByte(182)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetSearch {
+    } else if let value = value as? PlatformNativeSheetCalendarMark {
       super.writeByte(183)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeProfileSheetConfig {
+    } else if let value = value as? PlatformNativeSheetSearch {
       super.writeByte(184)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetModelOption {
+    } else if let value = value as? PlatformNativeProfileSheetConfig {
       super.writeByte(185)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetModelSelectorRequest {
+    } else if let value = value as? PlatformNativeSheetModelOption {
       super.writeByte(186)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetModelControl {
+    } else if let value = value as? PlatformNativeSheetModelSelectorRequest {
       super.writeByte(187)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetOptionsSelectorRequest {
+    } else if let value = value as? PlatformNativeSheetModelControl {
       super.writeByte(188)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetAlertAction {
+    } else if let value = value as? PlatformNativeSheetOptionsSelectorRequest {
       super.writeByte(189)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetAlertRequest {
+    } else if let value = value as? PlatformNativeSheetAlertAction {
       super.writeByte(190)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformWebSignInRequest {
+    } else if let value = value as? PlatformNativeSheetAlertRequest {
       super.writeByte(191)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetDatePickerRequest {
+    } else if let value = value as? PlatformWebSignInRequest {
       super.writeByte(192)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetTextEditorRequest {
+    } else if let value = value as? PlatformNativeSheetDatePickerRequest {
       super.writeByte(193)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetResultRequest {
+    } else if let value = value as? PlatformNativeSheetTextEditorRequest {
       super.writeByte(194)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetApplyDetailPatchRequest {
+    } else if let value = value as? PlatformNativeSheetResultRequest {
       super.writeByte(195)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetControlChangedEvent {
+    } else if let value = value as? PlatformNativeSheetApplyDetailPatchRequest {
       super.writeByte(196)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetDetailAppearedEvent {
+    } else if let value = value as? PlatformNativeSheetControlChangedEvent {
       super.writeByte(197)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetModelPinToggledEvent {
+    } else if let value = value as? PlatformNativeSheetDetailAppearedEvent {
       super.writeByte(198)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetReasoningEffortChangedEvent {
+    } else if let value = value as? PlatformNativeSheetModelPinToggledEvent {
       super.writeByte(199)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetModelControlChangedEvent {
+    } else if let value = value as? PlatformNativeSheetReasoningEffortChangedEvent {
       super.writeByte(200)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeEditProfileCommittedEvent {
+    } else if let value = value as? PlatformNativeSheetModelControlChangedEvent {
       super.writeByte(201)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeSheetActionResult {
+    } else if let value = value as? PlatformNativeEditProfileCommittedEvent {
       super.writeByte(202)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPccStatus {
+    } else if let value = value as? PlatformNativeSheetActionResult {
       super.writeByte(203)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPccImage {
+    } else if let value = value as? PlatformPccStatus {
       super.writeByte(204)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPccMessage {
+    } else if let value = value as? PlatformPccImage {
       super.writeByte(205)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPccToolDefinition {
+    } else if let value = value as? PlatformPccMessage {
       super.writeByte(206)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPccToolCall {
+    } else if let value = value as? PlatformPccToolDefinition {
       super.writeByte(207)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPccToolResult {
+    } else if let value = value as? PlatformPccToolCall {
       super.writeByte(208)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPccCompletionRequest {
+    } else if let value = value as? PlatformPccToolResult {
       super.writeByte(209)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPccStreamEvent {
+    } else if let value = value as? PlatformPccCompletionRequest {
       super.writeByte(210)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeScreenRequest {
+    } else if let value = value as? PlatformPccStreamEvent {
       super.writeByte(211)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeScreenResult {
+    } else if let value = value as? PlatformNativeScreenRequest {
       super.writeByte(212)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeDrawerShown {
+    } else if let value = value as? PlatformNativeScreenResult {
       super.writeByte(213)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeDrawerRequest {
+    } else if let value = value as? PlatformNativeDrawerShown {
       super.writeByte(214)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeDrawerHandOff {
+    } else if let value = value as? PlatformNativeDrawerRequest {
       super.writeByte(215)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeChatPageMoreItem {
+    } else if let value = value as? PlatformNativeDrawerHandOff {
       super.writeByte(216)
       super.writeValue(value.toList())
     } else if let value = value as? PlatformNativeChatTrayItem {
