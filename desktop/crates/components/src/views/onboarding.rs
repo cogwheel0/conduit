@@ -622,6 +622,11 @@ impl RenderOnce for TextLink {
             .role(Role::Link)
             .aria_label(self.label.clone())
             .cursor_pointer()
+            // The words alone are 19 pt tall; a pointer target is 24 at least
+            // (WCAG 2.5.8).
+            .flex()
+            .items_center()
+            .min_h(px(24.))
             .rounded(px(4.))
             .text_size(px(t.metrics.small))
             .font_weight(FontWeight::MEDIUM)
