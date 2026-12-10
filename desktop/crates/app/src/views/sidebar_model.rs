@@ -11,6 +11,8 @@
 //! * Pinned wins over a folder, as it does in Open WebUI.
 //! * A chat whose folder is unknown (deleted elsewhere, or not synced yet)
 //!   goes to the dated list rather than vanishing.
+//! * With folders off (`ChatList.foldersEnabled`) there is no folder tree,
+//!   and a filed chat goes to the dated list.
 //! * A folder whose parent is unknown is shown at the top level, and a
 //!   parent cycle (which a half-applied sync can briefly produce) is broken
 //!   rather than followed forever.
@@ -145,12 +147,16 @@ fn creates_cycle(node: &str, parent: &str, by_id: &HashMap<&str, &FolderSummary>
 
 /// Sorts `list` into sections.
 pub fn build_sidebar<Tz: TimeZone>(list: &ChatList, now: &DateTime<Tz>) -> SidebarSections {
-    let by_id: HashMap<&str, &FolderSummary> =
-        list.folders.iter().map(|f| (f.id.as_str(), f)).collect();
+    let listed: &[FolderSummary] = if list.folders_enabled {
+        &list.folders
+    } else {
+        &[]
+    };
+    let by_id: HashMap<&str, &FolderSummary> = listed.iter().map(|f| (f.id.as_str(), f)).collect();
     // Each folder's parent, when it has one that exists and no cycle.
     let mut children_of: HashMap<&str, Vec<&str>> = HashMap::new();
     let mut roots: Vec<&str> = vec![];
-    for folder in &list.folders {
+    for folder in listed {
         match folder
             .parent_id
             .as_deref()
@@ -1786,6 +1792,15 @@ mod tests {
             .collect();
         placed.sort();
         assert_eq!(placed, ["archived", "in-folder", "pinned", "today"]);
+    }
+
+    #[test]
+    fn with_folders_off_a_filed_chat_is_dated() {
+        let mut l = list(vec![filed("a", "f1")], vec![folder("f1", "Work", None)]);
+        l.folders_enabled = false;
+        let model = build_sidebar(&l, &now());
+        assert!(model.folders.is_empty());
+        assert_eq!(model.recent[0].1[0].id, "a");
     }
 
     #[test]
@@ -3588,12 +3603,6 @@ mod tests {
             "the desktop shows a folder id listed twice as two top-level folders (its \
              chats under the first); the core shows it once. Awaiting the maintainer, \
              see DIFFERENCES.md",
-        ),
-        (
-            "with folders off there is no folder tree",
-            "the desktop builds the folder tree whatever ChatList.foldersEnabled says; \
-             the core builds none with folders off. Awaiting the maintainer, see \
-             DIFFERENCES.md",
         ),
     ];
 
