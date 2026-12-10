@@ -16,9 +16,8 @@
   /// A native screen pushed over the app's live view. The stack's first page
   /// is clear and has no bar, so the screen slides in over Flutter's page as
   /// a pushed one does, with the system's back button and back swipe, and
-  /// going back reveals Flutter's page as it is. `contentView` follows the
-  /// first page's motion, so Flutter's page moves as a page under a push
-  /// does.
+  /// going back reveals Flutter's page as it is. `contentView` moves as a
+  /// page under a push does.
   public final class PushedScreenStack: UINavigationController,
     UINavigationControllerDelegate
   {
@@ -96,21 +95,29 @@
       animated: Bool
     ) {
       guard let content = root?.contentView else { return }
+      let toScreen = viewController !== underneath
       guard animated, let coordinator = transitionCoordinator else {
-        if viewController === underneath { restore(content) }
+        if !toScreen { restore(content) }
         return
       }
-      let before = (transform: content.transform, alpha: content.alpha)
-      // UIKit has set the first page's end state by the time this runs:
-      // Flutter's page takes the same one, on UIKit's curve, a back swipe
-      // included.
+      let before = content.transform
+      // Where UIKit puts a page a push covers on an iPhone: back by 0.3 of
+      // the width (main's picture of the app was 114 pt back five frames in,
+      // on a 402 pt screen). UIKit's dimming of that page is a view of its
+      // own, over Flutter's page already; the slide is not, as Flutter's page
+      // is not in the stack. Alongside, in Flutter's view, so it runs on
+      // UIKit's curve, and a back swipe drives it and takes it back when
+      // cancelled.
+      let back = view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? 0.3 : -0.3
+      let offset = back * view.bounds.width
       coordinator.animateAlongsideTransition(
         in: content,
-        animation: { [weak self] _ in self?.followFirstPage(content) },
+        animation: { _ in
+          content.transform =
+            toScreen ? CGAffineTransform(translationX: offset, y: 0) : .identity
+        },
         completion: { context in
-          guard context.isCancelled else { return }
-          content.transform = before.transform
-          content.alpha = before.alpha
+          if context.isCancelled { content.transform = before }
         })
     }
 
@@ -123,22 +130,8 @@
         viewController === underneath ? life.backAtFirstPage() : life.screenShown())
     }
 
-    private func followFirstPage(_ content: UIView) {
-      guard let page = underneath.viewIfLoaded, let window = page.window else { return }
-      var alpha: CGFloat = 1
-      var layer: UIView? = page
-      while let current = layer, current !== view {
-        alpha *= current.alpha
-        layer = current.superview
-      }
-      let offset = page.convert(page.bounds, to: window).minX
-      content.transform = CGAffineTransform(translationX: offset, y: 0)
-      content.alpha = alpha
-    }
-
     private func restore(_ content: UIView) {
       content.transform = .identity
-      content.alpha = 1
     }
 
     private func perform(_ action: PushedScreenLife.Action) {
