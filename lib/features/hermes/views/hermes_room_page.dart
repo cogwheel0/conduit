@@ -414,7 +414,9 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
               child: HermesRoomTimelineRow(
                 item: items[index],
                 roomId: room.id,
-                previous: index == 0 ? null : items[index - 1],
+                previous: index == 0 || (days[index]?.startsDay ?? false)
+                    ? null
+                    : items[index - 1],
                 busy: _acting,
                 onContinue: view.gone || view.driver == null
                     ? null

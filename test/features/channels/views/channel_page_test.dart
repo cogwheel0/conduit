@@ -135,10 +135,20 @@ void main() {
       }
 
       const older = 'Friday, November 6';
-      for (final label in ['Today', 'Yesterday', older]) {
+      for (final (label, day) in [('Today', 8), ('Yesterday', 7), (older, 6)]) {
         await tester.ensureVisible(separator(label));
         await tester.pumpAndSettle();
         check(separator(label).evaluate()).length.equals(1);
+        // A day's first message names its sender, though the same person
+        // wrote the one before it.
+        check(
+          find
+              .descendant(
+                of: find.byKey(ValueKey<String>('message-$day-10')),
+                matching: find.textContaining('Alice'),
+              )
+              .evaluate(),
+        ).isNotEmpty();
       }
       check(find.textContaining('Nov 6, 10 h').evaluate()).isNotEmpty();
 

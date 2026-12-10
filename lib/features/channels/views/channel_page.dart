@@ -1692,6 +1692,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
             final prevIndex = index + 1;
             final showProfile =
                 prevIndex >= messages.length ||
+                (days[index]?.startsDay ?? false) ||
                 senderOf(messages[prevIndex]) != senderOf(message) ||
                 repliesTo(messages[prevIndex]).isNotEmpty;
 
