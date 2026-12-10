@@ -142,6 +142,8 @@ struct CannedDaemon {
     /// `settings --worst`: twenty accounts with very long names, addresses
     /// and servers, one of them signed out.
     worst: bool,
+    /// `settings`: Advanced on, so every gated Settings page shows.
+    advanced: bool,
 }
 
 /// Every area on, every workspace section managed: the perf pass's
@@ -274,6 +276,7 @@ impl Daemon for CannedDaemon {
                 json!({"webSearch": true, "imageGeneration": false, "tools": [], "mcpTools": []}),
             ),
             "accounts.list" if self.worst => Ok(worst_accounts()),
+            "settings.get" if self.advanced => Ok(json!({"advancedFeaturesEnabled": true})),
             "direct.reload" | "direct.list" if self.worst => Ok(worst_direct()),
             "hermes.connections.list" if self.worst => Ok(worst_hermes()),
             "accounts.list" => Ok(json!({
@@ -298,8 +301,8 @@ impl Daemon for CannedDaemon {
 }
 
 /// Twenty synthetic accounts on twenty servers, with the longest names,
-/// addresses and server names Settings must hold; the third has lost its
-/// session.
+/// addresses and server names Settings must hold; the first is being added
+/// (its first sign-in under way), the third has lost its session.
 fn worst_accounts() -> Value {
     let accounts: Vec<Value> = (0..20)
         .map(|i| {
@@ -319,11 +322,13 @@ fn worst_accounts() -> Value {
                     "email": format!("j.wisniewska-kowalczyk.allotments{i}@northwind-community-gardens.example.test"),
                 },
                 "isActive": i == 0,
-                "hasSession": i != 2,
+                // The first is mid first sign-in (being added, no session
+                // yet); the third's session expired.
+                "hasSession": i != 0 && i != 2,
             })
         })
         .collect();
-    json!({"accounts": accounts, "activeAccountId": "acct-0", "addingAccount": false})
+    json!({"accounts": accounts, "activeAccountId": "acct-0", "addingAccount": true})
 }
 
 /// Twelve synthetic Direct connections with very long names and addresses.
@@ -610,6 +615,7 @@ pub fn run(mode: Mode) {
             list: synthetic(n),
             areas,
             worst: matches!(mode, Mode::Settings { worst: true, .. }),
+            advanced: matches!(mode, Mode::Settings { .. }),
         });
         let stores = stores(rpc, &scratch, cx);
         if areas > 0 {
@@ -937,6 +943,7 @@ fn settings_pages(
     use crate::views::settings::{SETTINGS_SIZE, SettingsView, Tab};
     crate::desktop::install_without_services(cx);
     stores.accounts.update(cx, |a, cx| a.refresh(cx));
+    stores.app_settings.update(cx, |a, cx| a.refresh(cx));
     let bounds = Bounds::centered(None, size(px(SETTINGS_SIZE.0), px(SETTINGS_SIZE.1)), cx);
     let options = cw::window_options("Settings", bounds, true, true);
     let opened = {
@@ -951,8 +958,13 @@ fn settings_pages(
         return;
     };
     cx.activate(true);
-    std::fs::create_dir_all(&shots).ok();
+    if let Err(e) = std::fs::create_dir_all(&shots) {
+        println!("FIXTURE FAILED shots folder {}: {e}", shots.display());
+        cx.quit();
+        return;
+    }
     cx.spawn(async move |cx: &mut AsyncApp| {
+        let mut passed = true;
         let set = |dark: bool, comfortable: bool, cx: &mut AsyncApp| {
             settings.update(cx, |s, cx| {
                 s.set_appearance(
@@ -974,24 +986,12 @@ fn settings_pages(
             })
         };
         settle(cx, 1200).await;
-        let pages: &[(Tab, &str)] = if worst {
-            &[
-                (Tab::Desktop, "general"),
-                (Tab::Accounts, "accounts"),
-                (Tab::Connections, "connections"),
-            ]
+        // Every page, so a new one can't be left out; the worst case's
+        // long lists are on three of them.
+        let pages: Vec<Tab> = if worst {
+            vec![Tab::Desktop, Tab::Accounts, Tab::Connections]
         } else {
-            &[
-                (Tab::Desktop, "general"),
-                (Tab::Appearance, "appearance"),
-                (Tab::Connections, "connections"),
-                (Tab::Accounts, "accounts"),
-                (Tab::Audio, "voice"),
-                (Tab::Keyboard, "keyboard"),
-                (Tab::About, "about"),
-                (Tab::Data, "data"),
-                (Tab::Direct, "direct"),
-            ]
+            Tab::ALL.to_vec()
         };
         if worst {
             let _ = handle.update(cx, |_, window, _| {
@@ -1022,13 +1022,20 @@ fn settings_pages(
         };
         for (dark, comfortable, look) in looks {
             set(*dark, *comfortable, cx);
-            for (tab, name) in pages {
-                let tab = *tab;
+            for tab in pages.iter().copied() {
+                let name = tab.id();
                 view.update(cx, |v, cx| v.show_tab_now(tab, cx));
                 settle(cx, 700).await;
+                // A page that isn't shown (a gated one) gives the window
+                // back to General: that is a failure here, not a shot of it.
+                if view.read_with(cx, |v, _| v.tab) != tab {
+                    println!("FIXTURE FAILED page {name} didn't open");
+                    passed = false;
+                    continue;
+                }
                 let prefix = if worst { "settings-worst" } else { "settings" };
                 let path = shots.join(format!("{prefix}-{name}-{look}.png"));
-                crate::smoke::shoot(handle, path, cx).await;
+                passed &= crate::smoke::shoot(handle, path, cx).await;
                 // The worst case's long Connections page, scrolled to its
                 // middle and its end too.
                 if worst && tab == Tab::Connections {
@@ -1041,7 +1048,7 @@ fn settings_pages(
                         view.update(cx, |_, cx| cx.notify());
                         settle(cx, 500).await;
                         let path = shots.join(format!("{prefix}-{name}-{at}-{look}.png"));
-                        crate::smoke::shoot(handle, path, cx).await;
+                        passed &= crate::smoke::shoot(handle, path, cx).await;
                     }
                 }
             }
@@ -1056,9 +1063,10 @@ fn settings_pages(
                 })
             });
             settle(cx, 600).await;
-            crate::smoke::shoot(handle, shots.join("settings-search-light.png"), cx).await;
+            passed &=
+                crate::smoke::shoot(handle, shots.join("settings-search-light.png"), cx).await;
         }
-        println!("FIXTURE passed");
+        println!("FIXTURE {}", if passed { "passed" } else { "FAILED" });
         cx.update(|cx| cx.quit());
     })
     .detach();
