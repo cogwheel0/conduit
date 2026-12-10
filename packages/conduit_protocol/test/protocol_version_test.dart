@@ -13,6 +13,7 @@ import '../tool/src/protocol_version.dart';
 const String _schema = r'''
 const String kConduitProtocolVersion = 'wire-000000000000';
 const int kPageSize = 20;
+const int kNotFound = -404;
 
 abstract final class ConduitMethods {
   static const String notesList = 'notes.list';
@@ -23,6 +24,8 @@ abstract final class ConduitEvents {
 }
 
 abstract final class ConduitHttpRoutes {
+  static const String upload = '/upload';
+  static const String export = '/export';
   static String file(String id) => '/files/$id';
 }
 
@@ -129,6 +132,11 @@ void main() {
         '@Default(NoteKind.checklist)',
       ),
       'a constant a default names': ('kPageSize = 20', 'kPageSize = 50'),
+      'a negative constant': ('kNotFound = -404', 'kNotFound = -410'),
+      'two fixed routes that trade places': (
+        "upload = '/upload';\n  static const String export = '/export';",
+        "upload = '/export';\n  static const String export = '/upload';",
+      ),
       'an enum wire value': ("@JsonValue('check-list')", "@JsonValue('list')"),
       'a new enum value': ('plain,', 'plain, voice,'),
       'a type name': ('NoteQuery', 'NoteFilter'),
@@ -180,6 +188,10 @@ void main() {
       'a route argument name': (
         r"file(String id) => '/files/$id'",
         r"file(String fileId) => '/files/$fileId'",
+      ),
+      'a route argument named as a path segment': (
+        r"file(String id) => '/files/$id'",
+        r"file(String files) => '/files/$files'",
       ),
       'the version itself': ('wire-000000000000', 'wire-111111111111'),
     };

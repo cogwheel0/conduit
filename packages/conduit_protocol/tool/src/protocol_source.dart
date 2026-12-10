@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:analyzer/dart/analysis/features.dart';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/token.dart';
 
 /// A Dart type as written: `List<ChatSummary>?`.
 final class TypeRef {
@@ -427,15 +428,25 @@ final class ProtocolSource {
         returns.name.lexeme != 'String') {
       return;
     }
-    var template = body.expression.toSource();
-    final parameters = node.parameters?.parameters ?? <FormalParameter>[];
-    for (final (index, parameter) in parameters.indexed) {
-      template = template.replaceAll(
-        RegExp('\\b${parameter.name!.lexeme}\\b'),
-        '{$index}',
-      );
+    final parameters = <String>[
+      for (final parameter
+          in node.parameters?.parameters ?? <FormalParameter>[])
+        parameter.name!.lexeme,
+    ];
+    // By token, so an argument is replaced where it is used and never where
+    // a path happens to spell the same word.
+    final template = <String>[];
+    final last = body.expression.endToken;
+    for (Token? token = body.expression.beginToken; token != null;) {
+      final index = token.type == TokenType.IDENTIFIER
+          ? parameters.indexOf(token.lexeme)
+          : -1;
+      final member = token.previous?.type == TokenType.PERIOD;
+      template.add(index < 0 || member ? token.lexeme : '{$index}');
+      if (identical(token, last)) break;
+      token = token.next;
     }
-    stringBuilders['$owner.${node.name.lexeme}'] = template;
+    stringBuilders['$owner.${node.name.lexeme}'] = template.join(' ');
   }
 
   void _readSpecs() {

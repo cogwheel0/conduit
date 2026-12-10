@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/token.dart';
 import 'package:crypto/crypto.dart';
 
 import 'protocol_source.dart';
@@ -39,13 +40,15 @@ Map<String, Object?> _schema(ProtocolSource source) {
     'encoding': _encodingRevision,
     'constants': sorted(<String, Object?>{
       for (final MapEntry(key: name, :value) in source.topConsts.entries)
-        if (name != _constant) name: ?_literal(source.resolve(value)),
+        if (name != _constant) name: _constantValue(source.resolve(value)),
     }),
     // Method and event names, error codes, feature tokens, fixed routes.
     'names': sorted(<String, Object?>{
       for (final MapEntry(key: owner, value: consts)
           in source.namedConsts.entries)
-        owner: <String>[for (final constant in consts) constant.value]..sort(),
+        owner: sorted(<String, Object?>{
+          for (final constant in consts) constant.field: constant.value,
+        }),
     }),
     'routes': sorted(source.stringBuilders),
     'enums': sorted(<String, Object?>{
@@ -80,8 +83,18 @@ Object? _literal(Expression node) => switch (node) {
   IntegerLiteral(:final value) => value,
   DoubleLiteral(:final value) => value,
   StringLiteral(:final stringValue) => stringValue,
+  PrefixExpression(:final operator, :final operand)
+      when operator.type == TokenType.MINUS =>
+    switch (_literal(operand)) {
+      final num number => -number,
+      _ => null,
+    },
   _ => null,
 };
+
+/// A top-level constant: its value, or its own source where it is no plain
+/// literal, so none is left out.
+Object? _constantValue(Expression node) => _literal(node) ?? node.toSource();
 
 /// A default as what it stands for on the wire, where the source says so
 /// plainly: an enum value by its wire value, a DTO by its JSON keys. Anything
