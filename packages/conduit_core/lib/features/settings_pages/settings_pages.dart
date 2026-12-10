@@ -77,8 +77,14 @@ final class SettingsPages {
     return _queue = _queue.then((_) async {
       if (!_ref.mounted || owner != _owner()) return;
       try {
-        if (await actOnChatsSettingsPage(_ref, pageId, rowId, value)) return;
-        await actOnChatModelSettingsPage(_ref, pageId, rowId, value);
+        // Found without waiting: whichever page acts starts in the turn
+        // the account was just checked in, so what it reads of the account
+        // is the one that asked.
+        if (isChatsSettingsPage(pageId)) {
+          await actOnChatsSettingsPage(_ref, pageId, rowId, value);
+        } else {
+          await actOnChatModelSettingsPage(_ref, pageId, rowId, value);
+        }
       } catch (error, stackTrace) {
         DebugLogger.error(
           'act-failed',

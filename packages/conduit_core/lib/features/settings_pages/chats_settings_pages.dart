@@ -500,6 +500,12 @@ List<ToggleFilter> _filtersOf(Model? selected) =>
 /// Does what [rowId] of a Chats page does with [value]. Returns whether
 /// [pageId] is one of those pages; a row it lacks, or a value of the wrong
 /// kind for the row, changes nothing.
+/// Whether [pageId] is one of the pages [actOnChatsSettingsPage] acts on.
+bool isChatsSettingsPage(String pageId) =>
+    pageId == settingsChatsPageId ||
+    pageId == settingsMessageActionsPageId ||
+    pageId == settingsQuickPillsPageId;
+
 Future<bool> actOnChatsSettingsPage(
   Ref ref,
   String pageId,

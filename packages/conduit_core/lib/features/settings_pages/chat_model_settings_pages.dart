@@ -184,8 +184,8 @@ typedef ModelOwnPrompt = ({bool editable, bool writable, String prompt});
 /// Read again when the account's server or the signed-in user changes, so
 /// a record read for one account is never put on a page another opens by
 /// the same id. Not when the client is built again for the same account,
-/// as a renewed token does: the page would show loading in place of the
-/// field, and drop text being typed.
+/// as a renewed token does, while there is a record: the page would show
+/// loading in place of the field, and drop text being typed.
 final modelOwnPromptProvider = FutureProvider.autoDispose
     .family<ModelOwnPrompt?, String>((ref, modelId) async {
       ref.watch(apiServiceProvider.select((api) => api?.serverConfig.id));
@@ -194,6 +194,14 @@ final modelOwnPromptProvider = FutureProvider.autoDispose
       if (api == null) return null;
       final record = await api.getModelDetails(modelId);
       if (record == null) {
+        // No record, or one that could not be read: a sign-in that has run
+        // out answers the same. There is no field to keep, so a client
+        // built again asks again.
+        if (!identical(ref.read(apiServiceProvider), api)) {
+          ref.invalidateSelf();
+        } else {
+          ref.listen(apiServiceProvider, (_, _) => ref.invalidateSelf());
+        }
         return (editable: false, writable: false, prompt: '');
       }
       return (
@@ -298,12 +306,16 @@ SettingsPage? chatModelSettingsPage(
   final modelId = _modelOfPromptPage(pageId);
   if (modelId == null) return null;
   final prompt = ref.watch(modelOwnPromptProvider(modelId));
-  // The name the list gives it, while the list has one; its id otherwise,
-  // as for a model no longer listed.
+  // The name the list gives it, while the list is this account's and has
+  // one; its id otherwise, as for a model no longer listed.
   final name = ref.watch(
     modelsProvider.select(
-      (models) =>
-          models.value?.where((model) => model.id == modelId).firstOrNull?.name,
+      (models) => settingsLoadOf(models) == SettingsLoad.ready
+          ? models.value
+                ?.where((model) => model.id == modelId)
+                .firstOrNull
+                ?.name
+          : null,
     ),
   );
   return buildModelPromptPage(

@@ -63,6 +63,15 @@ final class _Models extends Models {
   Future<void> refresh() async => _refreshed();
 }
 
+/// Each account's models, as the test lets them arrive.
+final class _AccountModels extends Models {
+  _AccountModels(this._answers);
+  final Map<String?, Future<List<Model>>> _answers;
+
+  @override
+  Future<List<Model>> build() => _answers[ref.watch(_account)]!;
+}
+
 /// A server that keeps model records, which the test may hold back.
 final class _Api extends ApiService {
   _Api(WorkerManager workerManager, this.records)
@@ -364,6 +373,7 @@ void main() {
     ProviderContainer containerWith({
       AppSettings settings = const AppSettings(),
       List<Future<List<Model>>>? models,
+      Models Function()? accountModels,
       ApiService? api,
     }) {
       final answers = models ?? [Future.value(_models)];
@@ -373,7 +383,7 @@ void main() {
         overrides: [
           appSettingsProvider.overrideWith(() => _Settings(settings)),
           modelsProvider.overrideWith(
-            () => _Models(answers, () => modelsRefreshed++),
+            accountModels ?? () => _Models(answers, () => modelsRefreshed++),
           ),
           apiServiceProvider.overrideWith((ref) => ref.watch(_api)),
           currentUserProvider2.overrideWith((ref) {
@@ -654,6 +664,103 @@ void main() {
       check(before.saved).isEmpty();
       check(renewed.saved)
           .deepEquals([('reader', 'Typed across the renewal.')]);
+    });
+
+    test('a record that could not be read is asked for again when the '
+        'sign-in is renewed', () async {
+      // A sign-in that has run out answers as a server with no record does.
+      final expired = server({});
+      final renewed = server({
+        'reader': {
+          'id': 'reader',
+          'write_access': true,
+          'params': {'system': 'Kept.'},
+        },
+      });
+      final container = containerWith(api: expired);
+      final pageId = settingsModelPromptPageId('reader');
+      final seen = follow(container, pageId);
+      await container.read(modelOwnPromptProvider('reader').future);
+      await pumpEventQueue();
+      check(_only(seen.last!).id).equals('model-prompt-error:reader');
+      seen.clear();
+
+      container.read(_api.notifier).becomes(renewed);
+      await pumpEventQueue();
+
+      check(_only(seen.last!))
+        ..has((row) => row.id, 'id').equals('model-system-prompt:reader')
+        ..has(
+          (row) => row.value,
+          'value',
+        ).equals(const SettingsValue.text('Kept.'));
+      // What it showed stays until the new answer: no loading in between.
+      check([for (final page in seen) _only(page!).id])
+          .not((it) => it.contains('model-prompt-loading:reader'));
+    });
+
+    test('a save that has taken its turn is not made for an account that '
+        'takes over before it starts', () async {
+      Map<String, Map<String, dynamic>> records(String prompt) => {
+        'reader': {
+          'id': 'reader',
+          'write_access': true,
+          'params': {'system': prompt},
+        },
+      };
+      final theirs = server(records('Theirs.'));
+      final mine = server(records('Mine.'));
+      final container = containerWith(api: theirs);
+      final pageId = settingsModelPromptPageId('reader');
+      follow(container, pageId);
+      await container.read(modelOwnPromptProvider('reader').future);
+
+      final save = act(
+        container,
+        pageId,
+        'model-system-prompt:reader',
+        const SettingsValue.text('Sent by the first account.'),
+      );
+      // Right behind the change's turn in the queue, before anything it
+      // waits on can answer.
+      scheduleMicrotask(() {
+        container.read(_account.notifier).becomes('user-2');
+        container.read(_api.notifier).becomes(mine);
+      });
+      await save;
+      await pumpEventQueue();
+
+      check(mine.saved).isEmpty();
+      check(theirs.saved).isEmpty();
+    });
+
+    test('a model\'s page is not titled from the last account\'s list while '
+        'the next one\'s loads', () async {
+      final next = Completer<List<Model>>();
+      final container = containerWith(
+        api: server({
+          'reader': {'id': 'reader', 'write_access': true},
+        }),
+        accountModels: () => _AccountModels({
+          'user-1': Future.value(_models),
+          'user-2': next.future,
+        }),
+      );
+      final page = container.listen(
+        settingsPageProvider(_page(settingsModelPromptPageId('reader'))),
+        (_, _) {},
+      );
+      await container.read(modelsProvider.future);
+      check(page.read()!.title).contains('Reader');
+
+      container.read(_account.notifier).becomes('user-2');
+      check(page.read()!.title)
+        ..contains('reader')
+        ..not((it) => it.contains('Reader'));
+
+      next.complete(const [Model(id: 'reader', name: 'Their Reader')]);
+      await container.read(modelsProvider.future);
+      check(page.read()!.title).contains('Their Reader');
     });
 
     test('a record read for one account is not shown to the next, and a '
