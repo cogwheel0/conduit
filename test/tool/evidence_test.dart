@@ -276,6 +276,7 @@ Verified only on older sources:
 
 Not verified here:
 - check: Platform UI seam
+- real-app pass on ios-sim
 - real-app pass on android-play
 - left to CI: the full Dart test suites''');
     });
