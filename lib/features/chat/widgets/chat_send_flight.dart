@@ -441,8 +441,7 @@ class _ChatSendFlightSourceState extends State<ChatSendFlightSource> {
     if (_holding) _setHidden(null);
   }
 
-  // Any change once the text arrived, a tap that moves the caret too, gives
-  // the field back for good.
+  // Any change once the text arrived gives the field back for good.
   void _onChanged() => _holding ? _setHidden(null) : _syncHidden();
 
   void _syncHidden() {
@@ -464,7 +463,8 @@ class _ChatSendFlightSourceState extends State<ChatSendFlightSource> {
   Widget build(BuildContext context) => _Hideable(
     onRenderObject: (box) => _box = box,
     hidden: _box?.hidden ?? false,
-    child: widget.child,
+    // A touch on the field gives its text back even when it moves no caret.
+    child: Listener(onPointerDown: (_) => _release(), child: widget.child),
   );
 }
 

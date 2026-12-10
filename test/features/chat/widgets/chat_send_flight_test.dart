@@ -218,6 +218,24 @@ void main() {
     await expectFieldShows(tester, true);
   });
 
+  testWidgets('a tap on the field after a landing shows its text', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
+    // The caret is already where the later tap lands, so that tap changes
+    // nothing in the field.
+    final spot = tester.getCenter(find.byType(ChatSendFlightSource));
+    await tester.tapAt(spot);
+    await tester.pump();
+    await send(tester, 'b', before: ['a']);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(seconds: 2));
+    await expectFieldShows(tester, false);
+
+    await tester.tapAt(spot);
+    await expectFieldShows(tester, true);
+  });
+
   testWidgets('typing after a landing shows the field at once', (tester) async {
     await sendAndLand(tester);
     controller.text = 'hello there!';
