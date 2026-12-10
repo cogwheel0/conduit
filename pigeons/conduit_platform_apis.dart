@@ -1372,22 +1372,6 @@ abstract class NativeScreenHostApi {
   void dismiss();
 }
 
-/// The activation of the window a native screen covers, as iOS reports it.
-enum PlatformSceneActivation {
-  foregroundActive,
-  foregroundInactive,
-  background,
-}
-
-/// What iOS says while a native screen covers Flutter's view. Flutter's own
-/// lifecycle then follows its view, which is out of the window, so it neither
-/// says the app is in front nor hears it leave.
-@FlutterApi()
-abstract class NativeScreenFlutterApi {
-  /// The window's activation changed while a native screen covers it.
-  void sceneActivationChanged(PlatformSceneActivation activation);
-}
-
 /// What a native drawer shows: one value per drawer content.
 enum PlatformNativeDrawerContent {
   /// The sidebar's Chats history.
