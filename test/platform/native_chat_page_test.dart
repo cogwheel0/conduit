@@ -23,6 +23,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(_state());
     registerFallbackValue(PlatformNativeChatPicker.files);
+    registerFallbackValue(<PlatformNativeChatValveTarget>[]);
   });
 
   late _MockPageApi api;
@@ -73,7 +74,9 @@ void main() {
         ),
         removeAttachment: (key) => did.add('remove $key'),
         attachWebPage: (url, token) async =>
-            url.startsWith('https:') && token == 7 ? null : 'Bad',
+            url.startsWith('https:') && token == 7
+            ? null
+            : PlatformNativeChatWebPageRefusal(words: 'Bad', retry: true),
         readAloud: (messageIds, version) {
           did.add('read ${messageIds.join(',')} version $version');
           return messageIds.isNotEmpty;
@@ -640,6 +643,99 @@ void main() {
       });
     });
 
+    test('a notice\'s action (Retry for a draft not read) reaches the page, '
+        'and pressed runs once, only for the notice on screen', () {
+      fakeAsync((async) {
+        var retried = 0;
+        page.handOffs = handOffs();
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+
+        page.composerNotice(
+          'The draft could not be read',
+          action: 'Retry',
+          onAction: () => retried++,
+        );
+        async.flushMicrotasks();
+        verify(
+          () => api.update(
+            _state(
+              chatId: 'chat-ebb',
+              composerNotice: 'The draft could not be read',
+              composerNoticeRevision: 1,
+              composerNoticeAction: 'Retry',
+            ),
+          ),
+        ).called(1);
+
+        Future<bool> press(int revision) => page.handOff(
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.composerNoticeAction,
+            revision: revision,
+          ),
+        );
+        late bool first, again;
+        press(1).then((value) => first = value);
+        async.flushMicrotasks();
+        press(1).then((value) => again = value);
+        async.flushMicrotasks();
+        check(first).isTrue();
+        check(again).isFalse();
+        check(retried).equals(1);
+
+        // A later notice comes while the earlier alert is still up or
+        // waiting: the earlier one's Retry still runs, once.
+        var saved = 0;
+        page.composerNotice(
+          'The draft could not be saved',
+          action: 'Retry',
+          onAction: () => saved++,
+        );
+        page.composerNotice('Voice input is not available');
+        late bool earlier, later, again2;
+        press(2).then((value) => earlier = value);
+        async.flushMicrotasks();
+        press(3).then((value) => later = value);
+        async.flushMicrotasks();
+        press(2).then((value) => again2 = value);
+        async.flushMicrotasks();
+        check(earlier).isTrue();
+        check(saved).equals(1);
+        check(later).isFalse();
+        check(again2).isFalse();
+
+        // Only the last few unanswered Retry buttons are kept.
+        final pressed = <int>[];
+        for (var i = 0; i < NativeChatPage.keptNoticeActions + 1; i++) {
+          page.composerNotice(
+            'Not saved',
+            action: 'Retry',
+            onAction: () {
+              pressed.add(i);
+            },
+          );
+        }
+        late bool oldest, newest;
+        press(4).then((value) => oldest = value);
+        async.flushMicrotasks();
+        press(4 + NativeChatPage.keptNoticeActions)
+            .then((value) => newest = value);
+        async.flushMicrotasks();
+        check(oldest).isFalse();
+        check(newest).isTrue();
+        check(pressed).deepEquals([NativeChatPage.keptNoticeActions]);
+
+        // The page gone, none is kept.
+        page.composerNotice('Not read', action: 'Retry', onAction: () {});
+        page.gone();
+        late bool afterGone;
+        press(5 + NativeChatPage.keptNoticeActions)
+            .then((value) => afterGone = value);
+        async.flushMicrotasks();
+        check(afterGone).isFalse();
+      });
+    });
+
     test('the dictation\'s level goes to the page only while it is up, and '
         'not each repeat', () {
       fakeAsync((async) {
@@ -728,7 +824,10 @@ void main() {
         ),
       ).isTrue();
       check(await page.attachWebPage('https://example.com/tides', 7)).isNull();
-      check(await page.attachWebPage('example', 7)).equals('Bad');
+      check(await page.attachWebPage('example', 7))
+          .isNotNull()
+          .has((refusal) => refusal.words, 'words')
+          .equals('Bad');
       check(did).deepEquals([
         'attach shore.png,dune.png as photos for 7',
         'remove file:/tmp/a',
@@ -765,6 +864,35 @@ void main() {
         verify(
           () => api.presentPicker(PlatformNativeChatPicker.files, ['txt'], 2),
         ).called(1);
+      });
+    });
+
+    test('Tool settings and MCP Content are asked of the page only while it '
+        'is up, Tool settings only with something to set', () {
+      fakeAsync((async) {
+        when(() => api.presentToolSettings(any())).thenAnswer((_) async {});
+        when(() => api.presentMcpContent()).thenAnswer((_) async {});
+        final targets = [
+          PlatformNativeChatValveTarget(
+            function: false,
+            id: 'tide-tables',
+            label: 'Tide Tables',
+          ),
+        ];
+        page
+          ..presentToolSettings(targets)
+          ..presentMcpContent();
+        verifyNever(() => api.presentToolSettings(any()));
+        verifyNever(() => api.presentMcpContent());
+
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        page
+          ..presentToolSettings(const [])
+          ..presentToolSettings(targets)
+          ..presentMcpContent();
+        verify(() => api.presentToolSettings(targets)).called(1);
+        verify(() => api.presentMcpContent()).called(1);
       });
     });
 
@@ -1058,6 +1186,7 @@ PlatformNativeChatPageState _state({
   PlatformNativeChatDictation dictation = PlatformNativeChatDictation.idle,
   String? composerNotice,
   int composerNoticeRevision = 0,
+  String? composerNoticeAction,
   List<PlatformKeyboardAttachmentActionConfig>? attachActions,
   List<PlatformNativeChatTrayItem> tray = const [],
 }) => PlatformNativeChatPageState(
@@ -1100,6 +1229,7 @@ PlatformNativeChatPageState _state({
   dictation: dictation,
   composerNotice: composerNotice,
   composerNoticeRevision: composerNoticeRevision,
+  composerNoticeAction: composerNoticeAction,
   attachActions: attachActions,
   tray: tray,
 );

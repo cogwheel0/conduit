@@ -3585,6 +3585,7 @@
   ,"@directMcpContentResourceHeading": {"placeholders":{"serverName":{"type":"String"},"resourceUri":{"type":"String"}}}
   ,"directMcpContentRoleUser": "用户"
   ,"directMcpContentRoleAssistant": "助手"
+  ,"directMcpContentRoleSystem": "系统"
   ,"directMcpContentRequestFailed": "无法加载此 MCP 内容。请重试。"
   ,"directMcpContentUnsupported": "此项为二进制内容或不受支持。请选择文本提示词或文本资源。"
   ,"directMcpContentChanged": "此项已在服务器上更改。请刷新后重新选择。"
@@ -5416,6 +5417,7 @@
   "nativeChatPageAttachmentWaiting": "等待上传",
   "nativeChatPageAttachmentUploading": "正在上传",
   "nativeChatPageTrayChanged": "附件已更改。请检查后重新发送。",
+  "nativeChatPagePicksNotCopied": "{count, plural, other{有 {count} 个所选文件无法附加。}}",
   "nativeChatPageContextNotOffered": "此模型无法接收网页或知识库。请移除后重新发送。",
   "attachmentOwnerChanged": "选择期间聊天、账户或模型已更改。未附加任何内容。",
   "chatListSectionExpanded": "已展开",

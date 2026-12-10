@@ -7367,6 +7367,7 @@
   ,"@directMcpContentResourceHeading": {"placeholders":{"serverName":{"type":"String"},"resourceUri":{"type":"String"}}}
   ,"directMcpContentRoleUser": "Użytkownik"
   ,"directMcpContentRoleAssistant": "Asystent"
+  ,"directMcpContentRoleSystem": "System"
   ,"directMcpContentRequestFailed": "Nie udało się wczytać tej zawartości MCP. Spróbuj ponownie."
   ,"directMcpContentUnsupported": "Ten element jest binarny lub nieobsługiwany. Wybierz prompt tekstowy lub zasób tekstowy."
   ,"directMcpContentChanged": "Ten element zmienił się na serwerze. Odśwież i wybierz go ponownie."
@@ -10030,6 +10031,14 @@
   "nativeChatPageAttachmentWaiting": "Oczekuje na przesłanie",
   "nativeChatPageAttachmentUploading": "Przesyłanie",
   "nativeChatPageTrayChanged": "Załączniki się zmieniły. Sprawdź je i wyślij ponownie.",
+  "nativeChatPagePicksNotCopied": "{count, plural, one{Nie udało się dołączyć wybranego pliku.} few{Nie udało się dołączyć {count} wybranych plików.} many{Nie udało się dołączyć {count} wybranych plików.} other{Nie udało się dołączyć {count} wybranego pliku.}}",
+  "@nativeChatPagePicksNotCopied": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "nativeChatPageContextNotOffered": "Ten model nie przyjmuje stron internetowych ani wiedzy. Usuń je i wyślij ponownie.",
   "attachmentOwnerChanged": "Czat, konto lub model zmienił się podczas wybierania. Nic nie zostało dołączone.",
   "chatListSectionExpanded": "Rozwinięte",

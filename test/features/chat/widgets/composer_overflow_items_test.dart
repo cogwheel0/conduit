@@ -299,6 +299,27 @@ void main() {
     expect(action.dismissesKeyboard, isTrue);
   });
 
+  test('the native chat page draws Tool settings and MCP Content itself; '
+      'only Compare Models still hands over to the standard page', () {
+    expect(
+      {
+        for (final id in [
+          ComposerOverflowActionIds.toolSettings,
+          ComposerOverflowActionIds.mcpContent,
+          ComposerOverflowActionIds.compareModels,
+          ComposerOverflowActionIds.file,
+        ])
+          id: composerActionNeedsStandardPage(id),
+      },
+      {
+        ComposerOverflowActionIds.toolSettings: false,
+        ComposerOverflowActionIds.mcpContent: false,
+        ComposerOverflowActionIds.compareModels: true,
+        ComposerOverflowActionIds.file: false,
+      },
+    );
+  });
+
   group('code interpreter action', () {
     const usable = (selected: false, block: null);
     const active = (selected: true, block: null);

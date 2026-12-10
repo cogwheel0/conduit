@@ -16,10 +16,12 @@
 //! This Mac, its models are listed here to download, use and delete; a
 //! download's progress comes as `voice.changed`.
 
+use conduit_components::assets::IconName;
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::views::kit::{Button, Segment, Segmented, Switch, setting_row};
+use conduit_components::views::kit::{Button, Segment, Segmented, Switch};
 use conduit_components::views::settings::{settings_section, stepper_with};
 use conduit_protocol::{
     AppSettingsDto, AppSettingsPatch, DirectVoiceProviderDto, Event, NoParams, VoiceModel,
@@ -542,7 +544,16 @@ impl AudioPane {
         settings_section(
             SharedString::default(),
             Some(footer.into()),
-            vec![setting_row(l10n.voice_call_mode_title(), None, control, cx).into_any_element()],
+            vec![
+                settings_row(
+                    Some(IconName::AudioWaveform),
+                    l10n.voice_call_mode_title(),
+                    None,
+                    control,
+                    cx,
+                )
+                .into_any_element(),
+            ],
             cx,
         )
         .into_any_element()
@@ -565,7 +576,8 @@ impl AudioPane {
             engines.push(Choice::new("local", l10n.desktop_stt_engine_whisper()));
         }
         let mut rows = vec![
-            setting_row(
+            settings_row(
+                Some(IconName::Mic),
                 l10n.desktop_speech_recognition(),
                 None,
                 popup(
@@ -598,7 +610,8 @@ impl AudioPane {
                 languages.push(Choice::new(current.clone(), current.clone()).separated());
             }
             rows.push(
-                setting_row(
+                settings_row(
+                    Some(IconName::Globe),
                     l10n.stt_transcription_language(),
                     None,
                     popup(
@@ -635,7 +648,8 @@ impl AudioPane {
                 cx,
             );
             rows.push(
-                setting_row(
+                settings_row(
+                    Some(IconName::Timer),
                     l10n.desktop_silence_duration(),
                     Some(l10n.desktop_silence_duration_description().into()),
                     stepper,
@@ -647,7 +661,8 @@ impl AudioPane {
         let store = self.store();
         let barge = s.voice_barge_in_enabled;
         rows.push(
-            setting_row(
+            settings_row(
+                Some(IconName::CircleStop),
                 l10n.voice_barge_in(),
                 Some(l10n.voice_barge_in_description().into()),
                 Switch::new("voice-barge-in", l10n.voice_barge_in(), barge).on_click(Rc::new(
@@ -789,7 +804,8 @@ impl AudioPane {
                 .into_any_element(),
             );
         }
-        setting_row(
+        settings_row(
+            None,
             m.name.clone(),
             Some(detail.join(" \u{00b7} ").into()),
             div().flex().items_center().gap(px(8.)).children(controls),
@@ -921,9 +937,30 @@ impl AudioPane {
             l10n.tts_settings(),
             (!server_ok && !device).then(|| l10n.desktop_server_speech_unavailable().into()),
             vec![
-                setting_row(l10n.desktop_speech_engine(), None, engine, cx).into_any_element(),
-                setting_row(l10n.tts_voice(), None, voice_control, cx).into_any_element(),
-                setting_row(l10n.tts_playback_speed(), None, speeds, cx).into_any_element(),
+                settings_row(
+                    Some(IconName::Cpu),
+                    l10n.desktop_speech_engine(),
+                    None,
+                    engine,
+                    cx,
+                )
+                .into_any_element(),
+                settings_row(
+                    Some(IconName::AudioLines),
+                    l10n.tts_voice(),
+                    None,
+                    voice_control,
+                    cx,
+                )
+                .into_any_element(),
+                settings_row(
+                    Some(IconName::SkipForward),
+                    l10n.tts_playback_speed(),
+                    None,
+                    speeds,
+                    cx,
+                )
+                .into_any_element(),
             ],
             cx,
         )
@@ -944,7 +981,8 @@ impl AudioPane {
         }
         let selected = self.provider.clone().unwrap_or_default();
         let mut rows = vec![
-            setting_row(
+            settings_row(
+                Some(IconName::Plug),
                 l10n.voice_provider_connection(),
                 None,
                 popup(

@@ -16,12 +16,13 @@
 //! The pane reads what it shows when it first draws, and again on
 //! `hermes.changed` ([`crate::stores::hermes_admin`]).
 
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::views::focus::{ControlExt as _, Ring, pressed_fill};
-use conduit_components::views::kit::{Button, IconButton, Switch, setting_row};
+use conduit_components::views::kit::{Button, IconButton, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     AppSettingsPatch, HermesConnectionDto, HermesMcpCatalogAdd, HermesMcpCatalogAdded,
@@ -179,7 +180,9 @@ pub fn sections(
     {
         let rows = details
             .into_iter()
-            .map(|(key, shown)| setting_row(key, None, value(shown, cx), cx).into_any_element())
+            .map(|(key, shown)| {
+                settings_row(None, key, None, value(shown, cx), cx).into_any_element()
+            })
             .collect();
         out.push(
             settings_section(l.hermes_server_status_title(), None, rows, cx).into_any_element(),
@@ -241,14 +244,35 @@ fn switch_section(stores: &Stores, enabled: bool, l: &L10n, cx: &mut App) -> Any
     settings_section(
         SharedString::default(),
         Some(l.hermes_enable_subtitle().into()),
-        vec![setting_row(l.hermes_enable_title(), None, toggle, cx).into_any_element()],
+        vec![
+            settings_row(
+                Some(IconName::Bot),
+                l.hermes_enable_title(),
+                None,
+                toggle,
+                cx,
+            )
+            .into_any_element(),
+        ],
         cx,
     )
     .into_any_element()
 }
 
 /// "Desktop Gateway · 127.0.0.1", as the phone summarises a connection.
+/// [`connection_summary`] as Settings draws it: the host masked like
+/// every server's under `--shots` ([`crate::views::privacy::host`]). The
+/// shared case keeps the plain one.
+pub fn connection_summary_shown(c: &HermesConnectionDto, l: &L10n, cx: &App) -> String {
+    summary_with(c, l, |host| crate::views::privacy::host(host, cx))
+}
+
 pub fn connection_summary(c: &HermesConnectionDto, l: &L10n) -> String {
+    summary_with(c, l, str::to_string)
+}
+
+/// The summary with its host as `host` shows it.
+fn summary_with(c: &HermesConnectionDto, l: &L10n, show_host: impl Fn(&str) -> String) -> String {
     let mode = if c.mode == "desktop" {
         l.hermes_desktop_gateway()
     } else {
@@ -262,7 +286,7 @@ pub fn connection_summary(c: &HermesConnectionDto, l: &L10n) -> String {
         .unwrap_or_default();
     let mut parts = vec![mode];
     if !host.is_empty() {
-        parts.push(host);
+        parts.push(show_host(&host));
     }
     if c.plain_http {
         parts.push(l.hermes_not_encrypted());
@@ -279,7 +303,8 @@ fn connections_section(
 ) -> AnyElement {
     let rows: Vec<AnyElement> = if connections.is_empty() {
         vec![
-            setting_row(
+            settings_row(
+                None,
                 l.hermes_no_connections_title(),
                 Some(l.hermes_no_connections_subtitle().into()),
                 div(),
@@ -311,7 +336,7 @@ fn connection_row(
 ) -> AnyElement {
     let t = cx.conduit().clone();
     let r = t.roles;
-    let summary = connection_summary(c, l);
+    let summary = connection_summary_shown(c, l, cx);
     let subtitle = if c.active {
         format!("{} · {summary}", l.hermes_active_connection())
     } else {
@@ -416,7 +441,8 @@ fn status_section(
     match status {
         None | Some(Loaded::Loading) => rows.push(note_row(l.loading_short(), cx)),
         Some(Loaded::Failed(_)) => rows.push(
-            setting_row(l.desktop_hermes_status_failed(), None, refresh, cx).into_any_element(),
+            settings_row(None, l.desktop_hermes_status_failed(), None, refresh, cx)
+                .into_any_element(),
         ),
         Some(Loaded::Ready(status)) => {
             let (dot, said) = if status.reachable {
@@ -434,7 +460,8 @@ fn status_section(
                 .child(div().size(px(8.)).rounded_full().bg(dot))
                 .child(value(said, cx));
             rows.push(
-                setting_row(
+                settings_row(
+                    Some(IconName::Wifi),
                     l.desktop_hermes_status(),
                     None,
                     div()
@@ -564,7 +591,16 @@ fn schedules_section(stores: &Stores, l: &L10n, cx: &mut App) -> AnyElement {
     settings_section(
         l.hermes_scheduled_agents_title(),
         Some(l.desktop_hermes_scheduled_agents_footer().into()),
-        vec![setting_row(l.hermes_scheduled_agents_title(), None, review, cx).into_any_element()],
+        vec![
+            settings_row(
+                Some(IconName::CalendarClock),
+                l.hermes_scheduled_agents_title(),
+                None,
+                review,
+                cx,
+            )
+            .into_any_element(),
+        ],
         cx,
     )
     .into_any_element()
@@ -626,7 +662,16 @@ fn conversations_section(stores: &Stores, l: &L10n, cx: &mut App) -> AnyElement 
     settings_section(
         l.hermes_conversations_title(),
         Some(l.hermes_show_scheduled_runs_description().into()),
-        vec![setting_row(l.hermes_show_scheduled_runs(), None, switch, cx).into_any_element()],
+        vec![
+            settings_row(
+                Some(IconName::Eye),
+                l.hermes_show_scheduled_runs(),
+                None,
+                switch,
+                cx,
+            )
+            .into_any_element(),
+        ],
         cx,
     )
     .into_any_element()
@@ -710,7 +755,8 @@ fn catalog_sections(
                 let name = toolset.name.clone();
                 let on = toolset.enabled;
                 let stores = stores.clone();
-                setting_row(
+                settings_row(
+                    None,
                     label.clone(),
                     Some(l.hermes_tool_count(toolset.tools.len() as i64).into()),
                     Switch::new(
@@ -1006,7 +1052,8 @@ fn mcp_row(
             .menu(l.desktop_hermes_mcp_remove_ellipsis(), choice("remove"))
             .show(window.mouse_position(), window, cx);
     }));
-    setting_row(
+    settings_row(
+        None,
         s.name.clone(),
         Some(subtitle.into()),
         if busy {
@@ -1462,6 +1509,34 @@ mod tests {
                     .settings()
                     .hermes_show_scheduled_sessions,
                 "the switch shows a value the daemon did not keep"
+            );
+        });
+    }
+}
+
+#[cfg(test)]
+mod shown_summary_tests {
+    use super::*;
+
+    /// Under `--shots` a Hermes connection's line shows a stand-in host,
+    /// never the real one, as servers' and Direct connections' do.
+    #[gpui_kit::test]
+    fn a_hermes_line_masks_its_host_in_screenshots(cx: &mut gpui_kit::TestAppContext) {
+        let c: HermesConnectionDto = serde_json::from_value(serde_json::json!({
+            "id": "h1",
+            "name": "Harbour Hermes",
+            "baseUrl": "https://private-gateway.harbour.internal:8642",
+        }))
+        .expect("a synthetic connection");
+        let l = L10n::new("en");
+        cx.update(|cx| {
+            cx.set_global(crate::views::privacy::Redact(true));
+            let shown = connection_summary_shown(&c, &l, cx);
+            assert!(!shown.contains("harbour.internal"), "{shown}");
+            assert!(shown.contains("example"), "{shown}");
+            cx.set_global(crate::views::privacy::Redact(false));
+            assert!(
+                connection_summary_shown(&c, &l, cx).contains("private-gateway.harbour.internal")
             );
         });
     }

@@ -5713,6 +5713,7 @@
   ,"@directMcpContentResourceHeading": {"placeholders":{"serverName":{"type":"String"},"resourceUri":{"type":"String"}}}
   ,"directMcpContentRoleUser": "Uživatel"
   ,"directMcpContentRoleAssistant": "Asistent"
+  ,"directMcpContentRoleSystem": "Systém"
   ,"directMcpContentRequestFailed": "Tento obsah MCP se nepodařilo načíst. Zkuste to znovu."
   ,"directMcpContentUnsupported": "Tato položka je binární nebo nepodporovaná. Vyberte textový prompt nebo textový zdroj."
   ,"directMcpContentChanged": "Tato položka se na serveru změnila. Obnovte obsah a vyberte ji znovu."
@@ -7544,6 +7545,7 @@
   "nativeChatPageAttachmentWaiting": "Čeká na nahrání",
   "nativeChatPageAttachmentUploading": "Nahrávání",
   "nativeChatPageTrayChanged": "Přílohy se změnily. Zkontrolujte je a odešlete znovu.",
+  "nativeChatPagePicksNotCopied": "{count, plural, one{Vybraný soubor se nepodařilo připojit.} few{{count} vybrané soubory se nepodařilo připojit.} many{{count} vybraného souboru se nepodařilo připojit.} other{{count} vybraných souborů se nepodařilo připojit.}}",
   "nativeChatPageContextNotOffered": "Tento model nepřijímá webové stránky ani znalosti. Odeberte je a odešlete znovu.",
   "attachmentOwnerChanged": "Chat, účet nebo model se během výběru změnil. Nic nebylo připojeno.",
   "chatListSectionExpanded": "Rozbaleno",

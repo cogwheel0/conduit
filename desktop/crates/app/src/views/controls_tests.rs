@@ -181,7 +181,8 @@ fn the_settings_list_moves_with_the_arrows(cx: &mut TestAppContext) {
     press("up", vcx);
     assert_eq!(selected.get(), 2, "↑ moves back");
     press("end", vcx);
-    assert_eq!(selected.get(), 8);
+    // The redesign's thirteen categories (four groups).
+    assert_eq!(selected.get(), 12);
 }
 
 /// A disabled button between two others, and a segmented control.

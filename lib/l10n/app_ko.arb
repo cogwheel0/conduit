@@ -3363,6 +3363,7 @@
   ,"@directMcpContentResourceHeading": {"placeholders":{"serverName":{"type":"String"},"resourceUri":{"type":"String"}}}
   ,"directMcpContentRoleUser": "사용자"
   ,"directMcpContentRoleAssistant": "어시스턴트"
+  ,"directMcpContentRoleSystem": "시스템"
   ,"directMcpContentRequestFailed": "이 MCP 콘텐츠를 불러올 수 없습니다. 다시 시도하세요."
   ,"directMcpContentUnsupported": "이 항목은 바이너리이거나 지원되지 않습니다. 텍스트 프롬프트나 텍스트 리소스를 선택하세요."
   ,"directMcpContentChanged": "이 항목이 서버에서 변경되었습니다. 새로 고친 후 다시 선택하세요."
@@ -5188,6 +5189,7 @@
   "nativeChatPageAttachmentWaiting": "업로드 대기 중",
   "nativeChatPageAttachmentUploading": "업로드 중",
   "nativeChatPageTrayChanged": "첨부 항목이 바뀌었습니다. 확인한 뒤 다시 보내세요.",
+  "nativeChatPagePicksNotCopied": "{count, plural, other{선택한 파일 {count}개를 첨부하지 못했습니다.}}",
   "nativeChatPageContextNotOffered": "이 모델은 웹 페이지나 지식을 받을 수 없습니다. 제거한 뒤 다시 보내세요.",
   "attachmentOwnerChanged": "선택하는 동안 채팅, 계정 또는 모델이 바뀌었습니다. 아무것도 첨부되지 않았습니다.",
   "chatListSectionExpanded": "펼쳐짐",

@@ -7,11 +7,12 @@
 //! Every switch writes core's `AppSettings` through `settings.set`; the
 //! pane shows what the daemon answers ([`AppSettingsStore`]).
 
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::IconName;
-use conduit_components::views::kit::{Button, IconButton, Switch, setting_row};
+use conduit_components::views::kit::{Button, IconButton, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     AppSettingsDto, AppSettingsPatch, ModelList, ModelPrompt, ModelPromptEdit, ModelPromptRef,
@@ -128,7 +129,14 @@ impl ChatsPane {
         let switch = Switch::new(id, title.clone(), on).on_click(Rc::new(move |_, _, cx| {
             store.update(cx, |s, cx| s.set(patch(!on), cx));
         }));
-        setting_row(title, subtitle.map(SharedString::from), switch, cx).into_any_element()
+        settings_row(
+            chat_icon(id),
+            title,
+            subtitle.map(SharedString::from),
+            switch,
+            cx,
+        )
+        .into_any_element()
     }
 
     /// Turns a quick pill on or off, keeping the order they were chosen in.
@@ -381,7 +389,8 @@ impl ChatsPane {
                     let id = id.clone();
                     let _ = view.update(cx, |v, cx| v.toggle_pill(&id, cx));
                 });
-                setting_row(
+                settings_row(
+                    None,
                     label.clone(),
                     None,
                     checkbox(
@@ -441,7 +450,14 @@ impl ChatsPane {
             let _ = view.update(cx, |v, cx| v.set_automatic(!automatic, cx));
         }));
         let mut rows = vec![
-            setting_row(l10n.message_actions_automatic(), None, auto_switch, cx).into_any_element(),
+            settings_row(
+                Some(IconName::WandSparkles),
+                l10n.message_actions_automatic(),
+                None,
+                auto_switch,
+                cx,
+            )
+            .into_any_element(),
         ];
         let mut extra = vec![];
         if !automatic {
@@ -515,7 +531,8 @@ impl ChatsPane {
                     l10n.more()
                 };
                 rows.push(
-                    setting_row(label, Some(subtitle.into()), trailing, cx).into_any_element(),
+                    settings_row(None, label, Some(subtitle.into()), trailing, cx)
+                        .into_any_element(),
                 );
             }
             let view = cx.entity().downgrade();
@@ -560,7 +577,8 @@ impl ChatsPane {
             let (id, name) = (model.id.clone(), model.name.clone());
             let open = self.editor.as_ref().is_some_and(|e| e.model_id == model.id);
             rows.push(
-                setting_row(
+                settings_row(
+                    None,
                     model.name.clone(),
                     model.connection.clone().map(SharedString::from),
                     Button::new(
@@ -695,7 +713,7 @@ fn remote_content_section(l10n: &crate::l10n::L10n, cx: &mut Context<ChatsPane>)
                 .on_click(Rc::new(move |_, _, cx| {
                     settings.update(cx, |s, cx| s.forget_image_host(&forget, cx));
                 }));
-                setting_row(host.clone(), None, remove, cx).into_any_element()
+                settings_row(None, host.clone(), None, remove, cx).into_any_element()
             })
             .collect()
     };
@@ -843,6 +861,21 @@ fn moved_action(inline: &[String], id: &str, by: isize, share_menu: bool) -> Opt
     let mut moved = inline.to_vec();
     moved.swap(shown[at], shown[to]);
     Some(moved)
+}
+
+/// A Chat switch's glyph by its id; the option under Show Citation Page
+/// Titles takes none of its own.
+fn chat_icon(id: &str) -> Option<IconName> {
+    Some(match id {
+        "send-on-enter" => IconName::CornerDownLeft,
+        "composer-notes-button" => IconName::NotebookPen,
+        "model-name-in-composer" => IconName::Cpu,
+        "temporary-by-default" => IconName::ClockFading,
+        "citation-titles" => IconName::Link,
+        "computer-enabled" => IconName::Monitor,
+        "advanced-features" => IconName::FlaskConical,
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

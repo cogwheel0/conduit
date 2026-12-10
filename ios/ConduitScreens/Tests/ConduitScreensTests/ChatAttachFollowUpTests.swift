@@ -1,0 +1,548 @@
+import ConduitProtocol
+import ConduitStrings
+import XCTest
+
+@testable import ConduitScreens
+
+final class PageNoticesTests: XCTestCase {
+  func testANoticeThatArrivesWhileAPickerGoesWaitsAndIsSaidOnce() {
+    var notices = PageNotices()
+    notices.composer("Voice input is not available", action: nil, revision: 1)
+    // A picker is still going away: nothing can be presented yet.
+    XCTAssertNil(notices.next(canPresent: false))
+    // The same facts come again meanwhile.
+    notices.composer("Voice input is not available", action: nil, revision: 1)
+    XCTAssertEqual(
+      notices.next(canPresent: true), PageNotices.Notice(text: "Voice input is not available", revision: 1))
+    XCTAssertNil(notices.next(canPresent: true))
+  }
+
+  func testTheComposersRetryAndThePagesOwnNoticesWaitInTurn() {
+    var notices = PageNotices()
+    notices.page("2 files you picked couldn't be attached.")
+    notices.composer("The draft could not be read", action: "Retry", revision: 4)
+    XCTAssertEqual(notices.next(canPresent: true)?.text, "2 files you picked couldn't be attached.")
+    XCTAssertEqual(
+      notices.next(canPresent: true),
+      PageNotices.Notice(text: "The draft could not be read", action: "Retry", revision: 4))
+    // Gone with the page (no words): nothing to say, nothing waits.
+    notices.composer(nil, action: nil, revision: 5)
+    XCTAssertTrue(notices.isEmpty)
+  }
+}
+
+final class WebPageRefusalTests: XCTestCase {
+  func testARetryableRefusalAsksAgainAndAChangedChatClosesTheAlert() {
+    XCTAssertEqual(WebPageRefusal.next(.success(nil), failed: "Error"), .done)
+    XCTAssertEqual(
+      WebPageRefusal.next(.success(WebPageRefusal(words: "Not a web address", retry: true)), failed: "Error"),
+      .askAgain("Not a web address"))
+    XCTAssertEqual(
+      WebPageRefusal.next(.success(WebPageRefusal(words: "The chat changed", retry: false)), failed: "Error"),
+      .close("The chat changed"))
+    XCTAssertEqual(
+      WebPageRefusal.next(.success(WebPageRefusal(words: "", retry: false)), failed: "Error"), .close(nil))
+    XCTAssertEqual(
+      WebPageRefusal.next(.failure(RpcError.internal("no channel")), failed: "Error"), .askAgain("Error"))
+  }
+}
+
+final class StagedPicksTests: XCTestCase {
+  func testCopiesTheAppDidNotTakeGoAndNothingOutsideTheFolderIsTouched() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "staged-picks-test-\(UUID().uuidString)", isDirectory: true)
+    let folder = root.appendingPathComponent("conduit-native-picks", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let copy = folder.appendingPathComponent("a1-tide-table.pdf")
+    let outside = root.appendingPathComponent("tide-table.pdf")
+    for file in [copy, outside] { try Data("tides".utf8).write(to: file) }
+
+    StagedPicks.discard(
+      [copy.path, outside.path, folder.appendingPathComponent("../tide-table.pdf").path], in: folder)
+
+    XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
+  }
+}
+
+private func field(
+  _ key: String, type: ValveFieldType = .text, isDefault: Bool = true, hasDefault: Bool = true,
+  text: String = "", seed: String = ""
+) -> ValveField {
+  ValveField(
+    key: key, title: key.capitalized, type: type, isDefault: isDefault, hasDefault: hasDefault, text: text,
+    seed: seed)
+}
+
+final class ValveFormTests: XCTestCase {
+  func testOnlyWhatThePersonChangedIsSentAndAValueBackToItsLoadedSelfIsClean() {
+    var form = ValveForm([
+      field("region", isDefault: false, text: "North Bay"),
+      field("units", type: .choice, seed: "metric"),
+      field("alerts", type: .boolean, isDefault: false, text: "true"),
+    ])
+    XCTAssertFalse(form.edited)
+
+    form.set("region", text: "South Bay")
+    form.useDefault("units", false)
+    XCTAssertTrue(form.edited)
+    XCTAssertEqual(
+      form.changes,
+      [
+        ValveEdit(key: "region", isDefault: false, text: "South Bay"),
+        ValveEdit(key: "units", isDefault: false, text: "metric"),
+      ])
+
+    form.set("region", text: "North Bay")
+    form.useDefault("units", true)
+    XCTAssertFalse(form.edited)
+    XCTAssertEqual(form.changes, [])
+
+    form.useDefault("alerts", true)
+    XCTAssertEqual(form.changes, [ValveEdit(key: "alerts", isDefault: true, text: "true")])
+  }
+
+  func testAFieldAtItsDefaultSaysDefaultOrNoneAndIsCustomOnceGivenAValue() {
+    let withDefault = field("depth", type: .number, seed: "10")
+    let without = field("token", hasDefault: false)
+    var form = ValveForm([withDefault, without])
+    XCTAssertEqual(form.mode(withDefault), .serverDefault)
+    XCTAssertEqual(form.mode(without), .none)
+    // A default's unused text moving is no change.
+    form.set("token", text: "")
+    XCTAssertEqual(form.mode(without), .custom)
+    XCTAssertEqual(form.value("depth")?.text, "10")
+  }
+
+  func testANumberThatDoesNotReadAsOneHoldsSaveBackAndSaysSo() {
+    var form = ValveForm([
+      field("depth", type: .number, isDefault: false, text: "4.5"),
+      field("days", type: .integer, isDefault: false, text: "3"),
+      field("note", isDefault: false, text: "x"),
+    ])
+    XCTAssertTrue(form.valid)
+    form.set("depth", text: "12x")
+    form.set("days", text: "-2")
+    XCTAssertTrue(form.edited)
+    XCTAssertFalse(form.valid)
+    XCTAssertEqual(form.problem("depth"), .notANumber)
+    XCTAssertNil(form.problem("days"))
+    // Cleared is not the default: the other two forms keep the last number.
+    form.set("depth", text: "  ")
+    XCTAssertEqual(form.problem("depth"), .notANumber)
+    form.set("days", text: "2.5")
+    XCTAssertEqual(form.problem("days"), .notAWholeNumber)
+    form.set("depth", text: "-0.25")
+    form.set("days", text: " 7 ")
+    XCTAssertTrue(form.valid)
+    // A field back at its default is not checked.
+    form.set("depth", text: "abc")
+    form.useDefault("depth", true)
+    XCTAssertTrue(form.valid)
+  }
+
+  func testASaveRefusalIsWordedByItsReasonTheServersOwnWordsFirst() {
+    let strings = ConduitStrings(languageTag: "en")
+    func refusal(_ reason: String, _ detail: String? = nil) -> ValveSaveFailure {
+      var args = ["reason": reason]
+      args["detail"] = detail
+      return ValveSaveFailure(RpcError(code: .invalidParams, args: args))
+    }
+    XCTAssertEqual(refusal("invalid", "Depth must be a number").words(strings), "Depth must be a number")
+    XCTAssertEqual(refusal("invalid").words(strings), strings.personalToolSettingsInvalid)
+    XCTAssertEqual(refusal("denied"), .unavailable)
+    XCTAssertEqual(refusal("ownerChanged"), .ownerChanged)
+    XCTAssertEqual(ValveSaveFailure(RpcError(code: .offline)), .failed)
+  }
+}
+
+@MainActor
+final class ToolSettingsModelTests: XCTestCase {
+  let tide = ToolSettingsTarget(kind: .tool, id: "tide-tables", label: "Tide Tables")
+
+  func document(_ phase: ValvesPhase = .ready, region: String = "North Bay") -> ValvesDocument {
+    ValvesDocument(
+      kind: .tool, id: "tide-tables", label: "Tide Tables", phase: phase,
+      fields: [field("region", isDefault: false, text: region), field("units", seed: "metric")])
+  }
+
+  func testALoneTargetLoadsAndSaveSendsOnlyTheChangedField() async {
+    let host = FakeHost()
+    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
+    host.answer(Methods.ValvesGet.self, document())
+    host.answer(Methods.ValvesSave.self, document(region: "South Bay"))
+    let model = ToolSettingsModel(client: host, targets: [tide])
+    await model.start()
+    XCTAssertEqual(model.phase, .ready)
+    XCTAssertEqual(host.params(Methods.ValvesGet.self), [ValvesRef(kind: .tool, id: "tide-tables", label: "Tide Tables")])
+
+    // Nothing changed: nothing to save.
+    let unchanged = await model.save()
+    XCTAssertFalse(unchanged)
+    XCTAssertEqual(host.count(Methods.ValvesSave.self), 0)
+
+    model.form.set("region", text: "South Bay")
+    let saved = await model.save()
+    XCTAssertTrue(saved)
+    XCTAssertEqual(
+      host.params(Methods.ValvesSave.self).map(\.values),
+      [[ValveEdit(key: "region", isDefault: false, text: "South Bay")]])
+  }
+
+  func testATextThatIsNotANumberIsNotSent() async {
+    let host = FakeHost()
+    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
+    host.answer(
+      Methods.ValvesGet.self,
+      ValvesDocument(
+        kind: .tool, id: "tide-tables", label: "Tide Tables", phase: .ready,
+        fields: [field("depth", type: .number, isDefault: false, text: "4")]))
+    let model = ToolSettingsModel(client: host, targets: [tide])
+    await model.start()
+    model.form.set("depth", text: "")
+    let saved = await model.save()
+    XCTAssertFalse(saved)
+    XCTAssertEqual(host.count(Methods.ValvesSave.self), 0)
+  }
+
+  func testASlowAccountLookupDoesNotLoadOverATargetOpenedMeanwhile() async {
+    let host = FakeHost()
+    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
+    host.answer(Methods.ValvesGet.self, document())
+    host.hold(Methods.AccountsList.self)
+    let pipe = ToolSettingsTarget(kind: .function, id: "harbour-pipe", label: "Harbour")
+    let model = ToolSettingsModel(client: host, targets: [tide, pipe])
+    let starting = Task { await model.start() }
+    let held = await host.untilHeld(Methods.AccountsList.self)
+    XCTAssertTrue(held)
+    host.release(Methods.AccountsList.self)
+    await model.open(tide)
+    model.form.set("region", text: "South Bay")
+    await starting.value
+    XCTAssertEqual(host.count(Methods.ValvesGet.self), 1)
+    XCTAssertEqual(model.form.value("region")?.text, "South Bay")
+  }
+
+  func testWithTheAccountUnknownNothingLoadsAndAnyAccountEventEndsTheForm() async {
+    let host = FakeHost()
+    host.fail(Methods.AccountsList.self, .offline)
+    host.answer(Methods.ValvesGet.self, document())
+    let model = ToolSettingsModel(client: host, targets: [tide])
+    var closed = 0
+    model.onAccountChanged = { closed += 1 }
+    await model.start()
+    XCTAssertEqual(model.phase, .loadFailed)
+    XCTAssertEqual(host.count(Methods.ValvesGet.self), 0)
+
+    // Retry looks the account up again first.
+    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
+    await model.retry()
+    XCTAssertEqual(model.phase, .ready)
+    XCTAssertEqual(host.count(Methods.ValvesGet.self), 1)
+
+    let other = FakeHost()
+    other.fail(Methods.AccountsList.self, .offline)
+    let unknown = ToolSettingsModel(client: other, targets: [tide])
+    unknown.onAccountChanged = { closed += 1 }
+    await unknown.start()
+    other.send(.accountsChanged(AccountsChanged(activeAccountId: "account-b")), named: "accounts.changed")
+    XCTAssertEqual(unknown.phase, .ownerChanged)
+    XCTAssertEqual(closed, 1)
+    await unknown.retry()
+    XCTAssertEqual(unknown.phase, .ownerChanged)
+    XCTAssertEqual(other.count(Methods.ValvesGet.self), 0)
+  }
+
+  func testARefusedSaveKeepsTheEditsAndSaysWhy() async {
+    let host = FakeHost()
+    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
+    host.answer(Methods.ValvesGet.self, document())
+    host.answers[Methods.ValvesSave.name] = [
+      .failure(RpcError(code: .invalidParams, args: ["reason": "invalid", "detail": "Unknown region"]))
+    ]
+    let model = ToolSettingsModel(client: host, targets: [tide])
+    await model.start()
+    model.form.set("region", text: "Atlantis")
+    let saved = await model.save()
+    XCTAssertFalse(saved)
+    XCTAssertEqual(model.failure, .invalid("Unknown region"))
+    XCTAssertTrue(model.form.edited)
+    XCTAssertFalse(model.saving)
+  }
+
+  func testWithSeveralTargetsNothingLoadsUntilOneIsOpenedAndEachPhaseShows() async {
+    let host = FakeHost()
+    host.answer(Methods.ValvesGet.self, document(.unavailable), document(.ownerChanged))
+    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
+    let pipe = ToolSettingsTarget(kind: .function, id: "harbour-pipe", label: "Harbour")
+    let model = ToolSettingsModel(client: host, targets: [tide, pipe])
+    await model.start()
+    XCTAssertNil(model.target)
+    XCTAssertEqual(host.count(Methods.ValvesGet.self), 0)
+    await model.open(pipe)
+    XCTAssertEqual(model.phase, .unavailable)
+    model.close()
+    await model.open(tide)
+    XCTAssertEqual(model.phase, .ownerChanged)
+    host.fail(Methods.ValvesGet.self, .offline)
+    await model.retry()
+    XCTAssertEqual(model.phase, .loadFailed)
+  }
+
+  func testAnotherAccountInUseClosesTheFormAndSavesNothing() async {
+    let host = FakeHost()
+    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
+    host.answer(Methods.ValvesGet.self, document())
+    let model = ToolSettingsModel(client: host, targets: [tide])
+    var closed = 0
+    model.onAccountChanged = { closed += 1 }
+    await model.start()
+    model.form.set("region", text: "South Bay")
+
+    host.send(.accountsChanged(AccountsChanged(activeAccountId: "account-a")), named: "accounts.changed")
+    XCTAssertEqual(closed, 0)
+    host.send(.accountsChanged(AccountsChanged(activeAccountId: "account-b")), named: "accounts.changed")
+    XCTAssertEqual(closed, 1)
+    XCTAssertEqual(model.phase, .ownerChanged)
+    let saved = await model.save()
+    XCTAssertFalse(saved)
+    XCTAssertEqual(host.count(Methods.ValvesSave.self), 0)
+  }
+}
+
+/// Runs the core's shared Direct MCP content cases
+/// (`packages/conduit_core/test/fixtures/direct_mcp_content/insertion.json`)
+/// against the page's copy of the rules.
+final class McpInsertionFixtureTests: XCTestCase {
+  static let fixture = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()  // ConduitScreensTests
+    .deletingLastPathComponent()  // Tests
+    .deletingLastPathComponent()  // ConduitScreens
+    .deletingLastPathComponent()  // ios
+    .deletingLastPathComponent()  // the repository
+    .appendingPathComponent("packages/conduit_core/test/fixtures/direct_mcp_content/insertion.json")
+
+  var file: [String: Any] = [:]
+
+  override func setUpWithError() throws {
+    file = try XCTUnwrap(
+      try JSONSerialization.jsonObject(with: Data(contentsOf: Self.fixture)) as? [String: Any])
+  }
+
+  func cases(_ key: String) throws -> [[String: Any]] {
+    let cases = try XCTUnwrap(file[key] as? [[String: Any]])
+    XCTAssertFalse(cases.isEmpty, key)
+    return cases
+  }
+
+  func text(_ value: Any?) -> String {
+    if let repeated = value as? [String: Any] {
+      return String(
+        repeating: repeated["repeat"] as? String ?? "", count: repeated["count"] as? Int ?? 0)
+    }
+    return value as? String ?? ""
+  }
+
+  func testTheLimits() throws {
+    let limits = try XCTUnwrap(file["limits"] as? [String: Int])
+    XCTAssertEqual(limits["insertionBytes"], McpInsertion.maxInsertionBytes)
+    XCTAssertEqual(limits["argumentBytes"], McpInsertion.maxArgumentBytes)
+  }
+
+  func testTheInsertionText() throws {
+    let roles = try XCTUnwrap(file["roles"] as? [String: String])
+    for testCase in try cases("insertion") {
+      let messages = (testCase["messages"] as? [[String: String]] ?? []).map {
+        McpPromptMessage(role: $0["role"] ?? "", text: $0["text"] ?? "")
+      }
+      let heading = testCase["heading"] as? String ?? ""
+      let inserted =
+        testCase["prompt"] as? Bool == true
+        ? McpInsertion.prompt(heading: heading, messages: messages) {
+          switch $0 {
+          case "system": roles["system"]!
+          case "assistant": roles["assistant"]!
+          default: roles["user"]!
+          }
+        }
+        : McpInsertion.resource(heading: heading, text: messages.map(\.text).joined())
+      XCTAssertEqual(inserted, testCase["expect"] as? String, testCase["name"] as? String ?? "")
+    }
+  }
+
+  func testWhereItLands() throws {
+    for testCase in try cases("atSelection") {
+      let result = McpInsertion.insert(
+        testCase["content"] as? String ?? "", into: testCase["text"] as? String ?? "",
+        start: testCase["start"] as? Int, end: testCase["end"] as? Int)
+      let expect = try XCTUnwrap(testCase["expect"] as? [String: Any])
+      let name = testCase["name"] as? String ?? ""
+      XCTAssertEqual(result.text, expect["text"] as? String, name)
+      XCTAssertEqual(result.caret, expect["caret"] as? Int, name)
+    }
+  }
+
+  func testTheByteLimits() throws {
+    for testCase in try cases("fits") {
+      XCTAssertEqual(
+        McpInsertion.fits(
+          text(testCase["content"]), into: text(testCase["text"]), start: testCase["start"] as? Int,
+          end: testCase["end"] as? Int),
+        testCase["expect"] as? Bool, testCase["name"] as? String ?? "")
+    }
+    for testCase in try cases("insertionTooLarge") {
+      XCTAssertEqual(
+        McpInsertion.tooLarge(text(testCase["text"])), testCase["expect"] as? Bool,
+        testCase["name"] as? String ?? "")
+    }
+    for testCase in try cases("argumentTooLarge") {
+      XCTAssertEqual(
+        McpInsertion.argumentTooLarge(text(testCase["text"])), testCase["expect"] as? Bool,
+        testCase["name"] as? String ?? "")
+    }
+  }
+
+  func testTheSearchFilter() throws {
+    for testCase in try cases("filter") {
+      let prompts = (testCase["prompts"] as? [[String: String]] ?? []).map {
+        McpPromptSummary(name: $0["name"]!, displayName: $0["displayName"]!, description: $0["description"]!)
+      }
+      let resources = (testCase["resources"] as? [[String: String]] ?? []).map {
+        McpResourceSummary(uri: $0["uri"]!, displayName: $0["displayName"]!, description: $0["description"]!)
+      }
+      let query = testCase["query"] as? String ?? ""
+      let name = testCase["name"] as? String ?? ""
+      XCTAssertEqual(
+        McpInsertion.filter(prompts, query).compactMap { prompt in prompts.firstIndex { $0 == prompt } },
+        testCase["expectPrompts"] as? [Int], name)
+      XCTAssertEqual(
+        McpInsertion.filter(resources, query).compactMap { resource in resources.firstIndex { $0 == resource } },
+        testCase["expectResources"] as? [Int], name)
+    }
+  }
+}
+
+final class McpInsertOutcomeTests: XCTestCase {
+  let place = McpInsertion.Place(chatId: "chat-harbour", start: 6, end: 6)
+
+  func testItLandsWhereTheCaretWasOnTheTextNowClamped() {
+    XCTAssertEqual(
+      McpInsertion.outcome("tides ", at: place, chatId: "chat-harbour", text: "Check high water", takesTyping: true),
+      .insert(text: "Check tides high water", caret: 12))
+    // The draft got shorter meanwhile: at its end.
+    XCTAssertEqual(
+      McpInsertion.outcome("X", at: place, chatId: "chat-harbour", text: "Hi", takesTyping: true),
+      .insert(text: "HiX", caret: 3))
+  }
+
+  func testAnotherChatAFieldNotTypingAndTooMuchInsertNothing() {
+    XCTAssertEqual(
+      McpInsertion.outcome("X", at: place, chatId: "chat-dunes", text: "Hello", takesTyping: true), .otherChat)
+    XCTAssertEqual(
+      McpInsertion.outcome("X", at: place, chatId: "chat-harbour", text: "Hello", takesTyping: false),
+      .notTyping)
+    XCTAssertEqual(
+      McpInsertion.outcome(
+        String(repeating: "a", count: McpInsertion.maxInsertionBytes), at: place, chatId: "chat-harbour",
+        text: "Hello", takesTyping: true),
+      .tooLarge)
+  }
+}
+
+@MainActor
+final class McpContentModelTests: XCTestCase {
+  let strings = ConduitStrings(languageTag: "en")
+  let summary = McpPromptSummary(
+    name: "summarise", displayName: "Summarise",
+    arguments: [McpPromptArgument(name: "place", label: "Place", required: true)])
+
+  func host() -> FakeHost {
+    let host = FakeHost()
+    host.answer(
+      Methods.McpList.self,
+      McpServerList(servers: [
+        McpServerSummary(id: "off", name: "Old", endpoint: "https://mcp.example.com/old", enabled: false),
+        McpServerSummary(id: "tides", name: "Tide Server", endpoint: "https://mcp.example.com/tides"),
+      ]))
+    host.answer(
+      Methods.McpContent.self,
+      McpContent(
+        serverId: "tides", serverName: "Tide Server", prompts: [summary],
+        resources: [McpResourceSummary(uri: "tides://harbour", displayName: "Harbour")]))
+    return host
+  }
+
+  func testOnlyEnabledServersShowAndTheFirstOnesContentLoads() async {
+    let host = host()
+    let model = McpContentModel(client: host, strings: strings)
+    await model.start()
+    guard case .loaded(let servers) = model.servers else { return XCTFail("\(model.servers)") }
+    XCTAssertEqual(servers.map(\.id), ["tides"])
+    XCTAssertEqual(host.params(Methods.McpContent.self), [McpRef(id: "tides")])
+    XCTAssertEqual(model.shown.prompts.map(\.name), ["summarise"])
+    model.query = "harb"
+    XCTAssertEqual(model.shown.prompts, [])
+    XCTAssertEqual(model.shown.resources.map(\.uri), ["tides://harbour"])
+  }
+
+  func testAPromptsPreviewIsWhatItInsertsAndARefusalIsWordedByItsReason() async {
+    let host = host()
+    host.answer(
+      Methods.McpGetPrompt.self,
+      McpContentPreview(messages: [
+        McpPromptMessage(role: "system", text: "You read tide tables."),
+        McpPromptMessage(role: "user", text: "Harbour Point?"),
+      ]))
+    let model = McpContentModel(client: host, strings: strings)
+    await model.start()
+    let preview = await model.preview(summary, arguments: ["place": "Harbour Point"])
+    XCTAssertEqual(
+      preview,
+      .ready("MCP prompt from Tide Server: Summarise\n\nSystem:\nYou read tide tables.\n\nUser:\nHarbour Point?"))
+    XCTAssertEqual(
+      host.params(Methods.McpGetPrompt.self),
+      [McpGetPrompt(serverId: "tides", name: "summarise", arguments: ["place": "Harbour Point"])])
+
+    host.answers[Methods.McpReadResource.name] = [
+      .failure(RpcError(code: .invalidParams, args: ["reason": "unsupported"]))
+    ]
+    let refused = await model.preview(McpResourceSummary(uri: "tides://harbour", displayName: "Harbour"))
+    XCTAssertEqual(refused, .failed(.unsupported))
+    XCTAssertEqual(McpLoadFailure.unsupported.words(strings), strings.directMcpContentUnsupported)
+
+    host.answer(
+      Methods.McpReadResource.self,
+      McpContentPreview(messages: [
+        McpPromptMessage(role: "", text: String(repeating: "a", count: McpInsertion.maxInsertionBytes))
+      ]))
+    let large = await model.preview(McpResourceSummary(uri: "tides://harbour", displayName: "Harbour"))
+    XCTAssertEqual(large, .failed(.tooLarge))
+  }
+
+  func testArgumentsAreCheckedAndEmptyOnesAreNotSent() {
+    XCTAssertEqual(
+      McpContentModel.problems(summary, ["place": "  "], strings: strings), ["place": strings.requiredFieldHelper])
+    XCTAssertEqual(
+      McpContentModel.problems(
+        summary, ["place": String(repeating: "a", count: McpInsertion.maxArgumentBytes + 1)], strings: strings),
+      ["place": strings.directMcpContentTooLarge])
+    XCTAssertEqual(McpContentModel.problems(summary, ["place": "Harbour"], strings: strings), [:])
+    XCTAssertEqual(McpContentModel.arguments(["place": "Harbour", "day": ""]), ["place": "Harbour"])
+  }
+
+  func testNoServerAndAFailedListSaySo() async {
+    let none = FakeHost()
+    none.answer(Methods.McpList.self, McpServerList(servers: []))
+    let empty = McpContentModel(client: none, strings: strings)
+    await empty.start()
+    XCTAssertEqual(empty.servers, .loaded([]))
+    XCTAssertEqual(none.count(Methods.McpContent.self), 0)
+
+    let failing = FakeHost()
+    failing.fail(Methods.McpList.self, .offline)
+    let failed = McpContentModel(client: failing, strings: strings)
+    await failed.start()
+    XCTAssertEqual(failed.servers, .failed)
+  }
+}

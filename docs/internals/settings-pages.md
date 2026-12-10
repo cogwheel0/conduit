@@ -54,6 +54,11 @@ app does not get.
   client caused. A renderer must take a page equal to what it already shows
   without redrawing: a row the person is dragging, or a switch mid-flip,
   would otherwise jump.
+- **A host says when a page comes on screen** (`SettingsPages.opened`),
+  each time, before it watches the page. The core keeps what it read
+  while anything listens, so without this a page showing a server's record
+  (a model's own prompt) would show one read earlier, and a save from it
+  would overwrite a newer one.
 - **A client names the row kinds it draws** when it opens a page. The core
   replaces any other kind with the nearest simpler one that holds the same
   value, or with the row's title and a line saying this version cannot show

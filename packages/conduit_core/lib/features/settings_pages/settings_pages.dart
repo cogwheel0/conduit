@@ -1,9 +1,9 @@
 /// Settings as the core describes it: what each page holds, in the app's
 /// language, for the client that draws it, and what each row does.
 ///
-/// A host draws a page by watching [settingsPageProvider], and sends a row's
-/// change to [SettingsPages.act]. `docs/internals/settings-pages.md` says
-/// why the text is the core's.
+/// A host draws a page by watching [settingsPageProvider] after it tells
+/// [SettingsPages.opened], and sends a row's change to [SettingsPages.act].
+/// `docs/internals/settings-pages.md` says why the text is the core's.
 library;
 
 import 'package:riverpod/riverpod.dart';
@@ -63,6 +63,12 @@ final class SettingsPages {
     _ref.read(currentUserProvider2)?.id,
     _ref.read(apiServiceProvider)?.serverConfig.id,
   );
+
+  /// Says [pageId] has come on screen, each time it does, before the host
+  /// watches it. A page that shows a record kept on the server reads it
+  /// again, so a record read earlier, which a listener elsewhere has kept,
+  /// is not shown as the server's now.
+  void opened(String pageId) => openedChatModelSettingsPage(_ref, pageId);
 
   /// Does what the row [rowId] of [pageId] does, with the [value] the
   /// client holds for it. Completes when it is done.

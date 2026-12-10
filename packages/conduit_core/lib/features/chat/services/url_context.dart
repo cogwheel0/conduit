@@ -61,3 +61,54 @@ Future<UrlContext> readUrlContext(ApiService api, String url) async {
     collectionName: result?['collection_name']?.toString(),
   );
 }
+
+/// Why a web page was not attached.
+enum UrlContextRefusal {
+  /// The chat, account or model it was asked for no longer shows: asking
+  /// again with another address cannot attach it either.
+  ownerChanged,
+
+  /// Not an http or https address.
+  invalidUrl,
+
+  /// A YouTube video with no transcript.
+  noTranscript,
+
+  /// A page with no readable text.
+  noReadableContent,
+
+  /// The read failed (no server, or the request threw).
+  failed,
+}
+
+/// Reads [url] through [read] and gives it to [attach], for an attach asked
+/// for by an owner [ownerIsCurrent] says still shows; null once attached.
+/// The owner is asked again after the read, whatever the read answered, so
+/// a refusal says the owner changed when it did.
+Future<UrlContextRefusal?> attachUrlContext(
+  String url, {
+  required bool Function() ownerIsCurrent,
+  required Future<UrlContext> Function(String url)? read,
+  required void Function(UrlContext page) attach,
+}) async {
+  if (!ownerIsCurrent()) return UrlContextRefusal.ownerChanged;
+  if (read == null) return UrlContextRefusal.failed;
+  final trimmed = url.trim();
+  if (!isFetchableUrl(trimmed)) return UrlContextRefusal.invalidUrl;
+  final UrlContext page;
+  try {
+    page = await read(trimmed);
+  } on Object {
+    return ownerIsCurrent()
+        ? UrlContextRefusal.failed
+        : UrlContextRefusal.ownerChanged;
+  }
+  if (!ownerIsCurrent()) return UrlContextRefusal.ownerChanged;
+  if (page.content.isEmpty) {
+    return page.youtube
+        ? UrlContextRefusal.noTranscript
+        : UrlContextRefusal.noReadableContent;
+  }
+  attach(page);
+  return null;
+}
