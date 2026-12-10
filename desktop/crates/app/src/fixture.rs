@@ -17,6 +17,8 @@
 //! Nothing here touches the user's data: no daemon starts (the connection
 //! has no master key), and preferences live in a temporary folder.
 
+mod hermes_menu;
+
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -347,9 +349,10 @@ fn hermes_answer(method: &str, setup: Option<(bool, bool)>) -> Option<Value> {
     let (alone, long) = setup?;
     let now = Local::now().timestamp_millis();
     let hour = 3_600_000_i64;
+    // The gateway keeps read state: one session has news.
     let session = |id: &str, title: &str, ago: i64, pinned: bool| {
         json!({"id": id, "chatId": format!("local:hermes_{id}"), "title": title,
-               "updatedAtMs": now - ago, "pinned": pinned})
+               "updatedAtMs": now - ago, "pinned": pinned, "unread": id == "s2"})
     };
     Some(match method {
         "accounts.list" if alone => {
@@ -1214,6 +1217,9 @@ fn hermes_pages(
             settle(cx, 700).await;
             passed &= crate::smoke::shoot(handle, name("sidebar", dark, comfortable), cx).await;
         }
+        set(false, false, cx);
+        settle(cx, 700).await;
+        passed &= hermes_menu::hermes_menus(handle, &view, &stores, &shots, side, cx).await;
         stores
             .navigation
             .update(cx, |n, cx| n.open_item(AreaItem::HermesCapabilities, cx));
