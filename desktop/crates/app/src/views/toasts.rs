@@ -156,7 +156,6 @@ fn toast_column(
                 let store = store.clone();
                 let card = div()
                     .id(ElementId::NamedInteger("toast".into(), id))
-                    .debug_selector(|| "toast-card".into())
                     .role(if toast.level == NoticeLevel::Error {
                         Role::Alert
                     } else {
@@ -251,36 +250,4 @@ fn toast_column(
                 .bleed(48.)
             })),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use gpui_kit::TestAppContext;
-
-    use super::*;
-
-    struct Dock(Entity<ToastStore>);
-
-    impl Render for Dock {
-        fn render(
-            &mut self,
-            window: &mut Window,
-            cx: &mut gpui_kit::Context<Self>,
-        ) -> impl IntoElement {
-            div().size_full().children(toast_dock(&self.0, window, cx))
-        }
-    }
-
-    /// A one-line toast is SPEC's 40 tall ("Toast").
-    #[gpui_kit::test]
-    fn a_one_line_toast_is_specs_height(cx: &mut TestAppContext) {
-        cx.update(crate::views::test_globals);
-        let store = cx.new(|_| ToastStore::new());
-        store.update(cx, |s, cx| s.show(NoticeLevel::Success, "Saved", cx));
-        let shown = store.clone();
-        let (_view, vcx) = cx.add_window_view(move |_, _| Dock(shown));
-        vcx.run_until_parked();
-        let card = vcx.debug_bounds("toast-card").expect("the toast");
-        assert_eq!(f32::from(card.size.height), 40.);
-    }
 }

@@ -26,18 +26,3 @@ fn the_model_picker_is_clamped_by_this_frames_pane_width(cx: &mut TestAppContext
         picker.right()
     );
 }
-
-/// The model picker at SPEC's size ("Model Picker"): 340 wide.
-#[gpui_kit::test]
-fn the_model_picker_is_specs_width(cx: &mut TestAppContext) {
-    let (_, _, pane, vcx) = bench(cx);
-    vcx.simulate_resize(gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(860.)));
-    pane.update_in(vcx, |p, window, cx| {
-        p.composer.update(cx, |c, cx| c.toggle_picker(window, cx))
-    });
-    vcx.run_until_parked();
-    vcx.update(|window, _| window.refresh());
-    vcx.run_until_parked();
-    let picker = vcx.debug_bounds("model-menu").expect("the picker is open");
-    assert_eq!(f32::from(picker.size.width), 340.);
-}

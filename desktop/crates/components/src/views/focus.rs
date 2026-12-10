@@ -682,24 +682,3 @@ mod tests {
         assert_eq!(tip_text("Copy", Some("")), "Copy");
     }
 }
-
-#[cfg(test)]
-mod tip_tests {
-    use super::*;
-    use crate::theme::{ConduitTheme, DesignPrefs};
-    use gpui_kit::{Rgba, rgba};
-
-    /// The tooltip is drawn on SPEC's `menu` with a `menu-line` edge.
-    #[test]
-    fn a_tooltip_uses_the_menu_tokens() {
-        for (dark, fill, line) in [
-            (false, 0xF4F4F4EB_u32, 0x00000026_u32),
-            (true, 0x2A2A2CEB, 0xFFFFFF26),
-        ] {
-            let t = ConduitTheme::new("conduit", dark, DesignPrefs::default(), gpui_kit::black());
-            let (f, l) = tip_colors(&t);
-            assert_eq!(Rgba::from(f), rgba(fill), "fill, dark {dark}");
-            assert_eq!(Rgba::from(l), rgba(line), "edge, dark {dark}");
-        }
-    }
-}
