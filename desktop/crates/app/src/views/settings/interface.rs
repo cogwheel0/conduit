@@ -8,12 +8,12 @@
 //! Each switch shows at once what it asked for and the daemon's answer
 //! after ([`InterfaceStore::set`]).
 
+use conduit_components::assets::IconName;
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::views::kit::{
-    Button, Segment, Segmented, Switch, bare_input, field_frame, setting_row,
-};
+use conduit_components::views::kit::{Button, Segment, Segmented, Switch, bare_input, field_frame};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{ChatTextDirectionDto, InterfaceSettingsDto, InterfaceSettingsPatch};
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -40,7 +40,14 @@ fn switch(
     let control = Switch::new(id, title.clone(), on).on_click(Rc::new(move |_, _, cx| {
         store.update(cx, |s, cx| s.set(patch(!on), cx));
     }));
-    setting_row(title, Some(subtitle.into()), control, cx).into_any_element()
+    settings_row(
+        interface_icon(id),
+        title,
+        Some(subtitle.into()),
+        control,
+        cx,
+    )
+    .into_any_element()
 }
 
 /// "That setting couldn't be saved." while the last change was refused.
@@ -222,7 +229,7 @@ fn size_row(
         );
     // What is typed is not saved until it is a size.
     let error = invalid.then(|| SharedString::from(l10n.chat_setting_error_range("1", "16384")));
-    setting_row(label, error, field, cx).into_any_element()
+    settings_row(Some(IconName::Image), label, error, field, cx).into_any_element()
 }
 
 /// Detect Artifacts Automatically (the side pane opens by itself when an
@@ -253,7 +260,8 @@ pub fn detect_artifacts_section(
         SharedString::default(),
         None,
         vec![
-            setting_row(
+            settings_row(
+                Some(IconName::PanelRight),
                 title,
                 Some(l10n.desktop_detect_artifacts_description().into()),
                 control,
@@ -516,7 +524,8 @@ pub fn chat_sections(
         SharedString::default(),
         None,
         vec![
-            setting_row(
+            settings_row(
+                Some(IconName::SlidersHorizontal),
                 l10n.desktop_default_parameters(),
                 Some(l10n.desktop_default_parameters_description().into()),
                 edit,
@@ -640,7 +649,14 @@ fn appearance_switches(
                     },
                     cx,
                 ),
-                setting_row(l10n.desktop_text_direction(), None, direction, cx).into_any_element(),
+                settings_row(
+                    Some(IconName::Pilcrow),
+                    l10n.desktop_text_direction(),
+                    None,
+                    direction,
+                    cx,
+                )
+                .into_any_element(),
             ],
             cx,
         )
@@ -854,4 +870,29 @@ mod tests {
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0]["imageCompressionWidth"], 1300);
     }
+}
+
+/// An Interface switch's glyph by its id (one per meaning; the options
+/// under a parent switch take none of their own).
+fn interface_icon(id: &str) -> Option<IconName> {
+    Some(match id {
+        "title-auto-generation" => IconName::Heading1,
+        "follow-up-auto-generation" => IconName::CornerDownLeft,
+        "tags-auto-generation" => IconName::Hash,
+        "response-auto-scroll" => IconName::ArrowDown,
+        "scroll-on-version-change" => IconName::GitBranch,
+        "markdown-in-your-messages" => IconName::FileText,
+        "collapse-code-blocks" => IconName::SquareCode,
+        "expand-details" => IconName::ChevronDown,
+        "auto-copy-response" => IconName::Copy,
+        "paste-large-text-as-file" => IconName::Paperclip,
+        "image-compression" => IconName::Image,
+        "chat-bubbles" => IconName::MessageSquare,
+        "widescreen-mode" => IconName::Maximize2,
+        "show-your-name" => IconName::User,
+        "multi-model-tabs" => IconName::Columns2,
+        "auto-playback-response" => IconName::Play,
+        "speech-auto-send" => IconName::Mic,
+        _ => return None,
+    })
 }

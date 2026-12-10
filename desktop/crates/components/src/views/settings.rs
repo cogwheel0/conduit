@@ -565,6 +565,18 @@ pub fn settings_section(
     settings_section_noted(title, None, footer, rows, cx)
 }
 
+/// A sheet's titled group (Add Account, an editor): today's form, its
+/// rules at the 12 pt inset of rows with no icon column.
+pub fn form_section(
+    title: impl Into<SharedString>,
+    footer: Option<SharedString>,
+    rows: Vec<AnyElement>,
+    cx: &App,
+) -> Div {
+    let title: SharedString = title.into();
+    crate::views::kit::grouped_section((!title.is_empty()).then_some(title), rows, footer, cx)
+}
+
 /// [`settings_section`] with an explanation under its heading (SPEC
 /// "Settings Heading" note), never a paragraph floating between cards.
 pub fn settings_section_noted(
@@ -588,7 +600,11 @@ pub fn settings_section_noted(
                 id, title, note, cx,
             ))
         })
-        .child(grouped(rows, cx))
+        .child(crate::views::kit::grouped_inset(
+            rows,
+            crate::views::kit::SETTINGS_LABEL_INSET,
+            cx,
+        ))
         .when_some(footer, |d, footer| {
             d.child(
                 div()

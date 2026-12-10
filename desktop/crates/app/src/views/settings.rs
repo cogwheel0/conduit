@@ -55,6 +55,7 @@ pub mod tailscale;
 pub mod user_variables;
 pub mod webhook_editor;
 
+use conduit_components::views::kit::{settings_row, settings_warning_row};
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
@@ -68,7 +69,7 @@ use conduit_components::views::focus::{
     ControlExt as _, RadioGroupExt as _, Ring, radio_option_id,
 };
 use conduit_components::views::kit::{
-    Button, IconButton, Segment, Segmented, SelectHandler, Switch, setting_row, warning_row,
+    Button, IconButton, Segment, Segmented, SelectHandler, Switch,
 };
 use conduit_components::views::settings::{
     PaletteChoice, SchemeTile, SettingsTab, SettingsWindow, palette_picker_with, scheme_tiles,
@@ -347,6 +348,95 @@ pub fn shortcut_label(action: ShortcutAction, l10n: &L10n) -> String {
         A::VoiceCall => l10n.voice_call_title(),
         A::ToggleSidePane => l10n.desktop_shortcut_toggle_side_pane(),
     }
+}
+
+/// A shortcut's glyph in Settings › Keyboard (one per meaning: the same
+/// glyph as the Settings row or menu item for the same thing).
+pub fn shortcut_icon(action: ShortcutAction) -> Option<IconName> {
+    use ShortcutAction as A;
+    Some(match action {
+        A::NewChat => IconName::SquarePen,
+        A::OpenPalette => IconName::Command,
+        A::FocusComposer => IconName::TextCursorInput,
+        A::FocusModelPicker => IconName::Cpu,
+        A::StopGenerating => IconName::Square,
+        A::OpenSettings => IconName::Settings,
+        A::ShowShortcuts => IconName::Keyboard,
+        A::CopyLastResponse => IconName::Copy,
+        A::CopyLastCodeBlock => IconName::SquareCode,
+        A::AllowRequest => IconName::Check,
+        A::DenyRequest => IconName::X,
+        A::Dictate => IconName::Mic,
+        A::ToggleSidebar => IconName::PanelLeft,
+        A::ReadAloud => IconName::Play,
+        A::VoiceCall => IconName::AudioWaveform,
+        A::ToggleSidePane => IconName::PanelRight,
+    })
+}
+
+/// A fixed command's glyph in Settings › Keyboard; none where no glyph
+/// says it (Quit, Actual Size, Select All).
+pub fn fixed_icon(command: FixedCommand) -> Option<IconName> {
+    use FixedCommand as F;
+    Some(match command {
+        F::NewTemporaryChat => IconName::ClockFading,
+        F::SearchChats | F::FindInChat => IconName::Search,
+        F::DeleteChat => IconName::Trash,
+        F::NextChat | F::FindNext => IconName::ArrowDown,
+        F::PreviousChat | F::FindPrevious => IconName::ArrowUp,
+        F::Regenerate => IconName::RotateCcw,
+        F::StopSpeaking => IconName::Square,
+        F::ExpandEditor | F::FullScreen => IconName::Maximize2,
+        F::AskConduit => IconName::Sparkles,
+        F::ChatSettings => IconName::SlidersHorizontal,
+        F::ZoomIn => IconName::ZoomIn,
+        F::ZoomOut => IconName::ZoomOut,
+        F::Settings => IconName::Settings,
+        F::Hide | F::HideOthers => IconName::EyeOff,
+        F::CloseWindow => IconName::X,
+        F::Minimize => IconName::Minimize2,
+        F::Back => IconName::ArrowLeft,
+        F::Forward => IconName::ArrowRight,
+        F::GoToSection(_) => IconName::Hash,
+        F::NextArea | F::PreviousArea => IconName::Columns2,
+        F::ActualSize | F::Quit => return None,
+    })
+}
+
+/// An area key's glyph in Settings › Keyboard (the Format menu's own).
+pub fn area_icon(key: keymap::AreaKey) -> Option<IconName> {
+    use keymap::AreaKey as K;
+    Some(match key {
+        K::NewNote => IconName::NotebookPen,
+        K::Title => IconName::Heading1,
+        K::Heading => IconName::Heading2,
+        K::Subheading => IconName::Heading3,
+        K::Body => IconName::Pilcrow,
+        K::Bold => IconName::Bold,
+        K::Italic => IconName::Italic,
+        K::Strikethrough => IconName::Strikethrough,
+        K::Code => IconName::Code,
+        K::Link => IconName::Link,
+        K::BulletedList => IconName::List,
+        K::NumberedList => IconName::ListOrdered,
+        K::Checklist => IconName::ListChecks,
+        K::MarkChecked => IconName::Check,
+        K::Quote => IconName::TextQuote,
+        K::CodeBlock => IconName::SquareCode,
+        K::SaveWorkspaceItem | K::SaveCalendarEvent | K::SaveScheduledTask | K::SaveHermesJob => {
+            IconName::Save
+        }
+        K::CalendarEarlier => IconName::ArrowLeft,
+        K::CalendarLater => IconName::ArrowRight,
+        K::CalendarToday => IconName::Calendar,
+        K::DeleteCalendarItem | K::DeleteScheduledTask => IconName::Trash,
+        K::TerminalFind => IconName::Search,
+        K::TerminalCopy => IconName::Copy,
+        K::TerminalClearScrollback => IconName::Trash,
+        K::SavePdf => IconName::FileDown,
+        K::SendInRoom => IconName::ArrowUp,
+        K::TerminalPaste | K::TerminalSelectAll | K::SwitchHistory => return None,
+    })
 }
 
 /// Two sentences as one footer: a space between them, none after a
@@ -1180,13 +1270,33 @@ impl SettingsView {
                 // (`DesignPrefs::for_os`): it is always solid, so no choice.
                 cfg!(target_os = "macos")
                     .then(|| {
-                        setting_row(l10n.desktop_sidebar(), None, sidebar, cx).into_any_element()
+                        settings_row(
+                            Some(IconName::PanelLeft),
+                            l10n.desktop_sidebar(),
+                            None,
+                            sidebar,
+                            cx,
+                        )
+                        .into_any_element()
                     })
                     .into_iter()
                     .chain([
-                        setting_row(l10n.desktop_density(), None, density, cx).into_any_element(),
-                        setting_row(l10n.desktop_ui_font_size(), None, text_size, cx)
-                            .into_any_element(),
+                        settings_row(
+                            Some(IconName::List),
+                            l10n.desktop_density(),
+                            None,
+                            density,
+                            cx,
+                        )
+                        .into_any_element(),
+                        settings_row(
+                            Some(IconName::TextCursorInput),
+                            l10n.desktop_ui_font_size(),
+                            None,
+                            text_size,
+                            cx,
+                        )
+                        .into_any_element(),
                     ])
                     .collect(),
                 cx,
@@ -1291,7 +1401,13 @@ impl SettingsView {
                 .role(Role::RadioGroup)
                 .aria_label(SharedString::from(l10n.app_language()))
                 .radio_group(selected, count, Some(choose), cx)
-                .child(settings_section(SharedString::default(), None, rows, cx))
+                // A radio list with no glyphs: the form's 12 pt rules.
+                .child(conduit_components::views::settings::form_section(
+                    SharedString::default(),
+                    None,
+                    rows,
+                    cx,
+                ))
                 .into_any_element(),
         ]
     }
@@ -1353,8 +1469,14 @@ impl SettingsView {
                             _ => describe(&keymap::fixed_stroke(command), mac),
                         };
                         rows.push(
-                            setting_row(label.clone(), None, fixed_keys(command, keys, label), cx)
-                                .into_any_element(),
+                            settings_row(
+                                fixed_icon(command),
+                                label.clone(),
+                                None,
+                                fixed_keys(command, keys, label),
+                                cx,
+                            )
+                            .into_any_element(),
                         );
                     }
                     KeyRow::Area(key) => {
@@ -1367,7 +1489,9 @@ impl SettingsView {
                             SharedString::default(),
                         )
                         .fixed(true);
-                        rows.push(setting_row(label, None, field, cx).into_any_element());
+                        rows.push(
+                            settings_row(area_icon(key), label, None, field, cx).into_any_element(),
+                        );
                     }
                     KeyRow::QuickAsk => {
                         if recording_quick_ask && let Some(m) = &quick_ask_message {
@@ -1377,8 +1501,14 @@ impl SettingsView {
                         }
                         let control = self.quick_ask_shortcut(&desktop, recording_quick_ask, cx);
                         rows.push(
-                            setting_row(l10n.desktop_quick_ask_title(), None, control, cx)
-                                .into_any_element(),
+                            settings_row(
+                                Some(IconName::Zap),
+                                l10n.desktop_quick_ask_title(),
+                                None,
+                                control,
+                                cx,
+                            )
+                            .into_any_element(),
                         );
                     }
                 }
@@ -1447,7 +1577,8 @@ impl SettingsView {
                 l10n.terminal(),
                 Some(l10n.desktop_terminal_option_as_meta_footer().into()),
                 vec![
-                    setting_row(
+                    settings_row(
+                        Some(IconName::Terminal),
                         l10n.desktop_terminal_option_as_meta(),
                         None,
                         meta_switch,
@@ -1525,7 +1656,7 @@ impl SettingsView {
                 })
             })),
         );
-        setting_row(label, None, trailing, cx).into_any_element()
+        settings_row(shortcut_icon(action), label, None, trailing, cx).into_any_element()
     }
 
     /// Quick Ask's chord: a recorder (off while Quick Ask is), and a reset
@@ -1641,14 +1772,16 @@ impl SettingsView {
             let value =
                 |v: Option<String>| controls::value(v.unwrap_or_else(|| "\u{2014}".into()), cx);
             let mut rows = vec![
-                setting_row(
+                settings_row(
+                    Some(IconName::Server),
                     l10n.server_name_label(),
                     None,
                     value(info.server_name.clone().map(|n| privacy::host(&n, cx))),
                     cx,
                 )
                 .into_any_element(),
-                setting_row(
+                settings_row(
+                    Some(IconName::Info),
                     l10n.server_version_label(),
                     None,
                     value(info.server_version.clone()),
@@ -1658,7 +1791,8 @@ impl SettingsView {
             ];
             if info.latest_version.is_some() {
                 rows.push(
-                    setting_row(
+                    settings_row(
+                        Some(IconName::Info),
                         l10n.latest_version_label(),
                         None,
                         value(info.latest_version.clone()),
@@ -1781,7 +1915,8 @@ impl SettingsView {
                 .on_click(Rc::new(|_, _, cx| crate::updates::check_for_updates(cx))),
         };
         rows.push(
-            setting_row(
+            settings_row(
+                Some(IconName::Download),
                 l10n.desktop_software_update(),
                 subtitle.map(Into::into),
                 check,
@@ -1802,8 +1937,14 @@ impl SettingsView {
                 view.update(cx, |_, cx| cx.notify()).ok();
             }));
             rows.push(
-                setting_row(l10n.desktop_automatic_update_checks(), None, auto, cx)
-                    .into_any_element(),
+                settings_row(
+                    Some(IconName::RefreshCw),
+                    l10n.desktop_automatic_update_checks(),
+                    None,
+                    auto,
+                    cx,
+                )
+                .into_any_element(),
             );
         }
         settings_section(l10n.desktop_updates_section(), None, rows, cx).into_any_element()
@@ -2356,7 +2497,8 @@ impl SettingsView {
                 // Windows and Linux have no menu-bar item to close to.
                 cfg!(target_os = "macos")
                     .then(|| {
-                        setting_row(
+                        settings_row(
+                            Some(IconName::AppWindow),
                             l10n.desktop_close_to_menu_bar(),
                             Some(l10n.desktop_close_to_menu_bar_description().into()),
                             close,
@@ -2366,7 +2508,8 @@ impl SettingsView {
                     })
                     .into_iter()
                     .chain([if login_unavailable {
-                        warning_row(
+                        settings_warning_row(
+                            Some(IconName::Monitor),
                             l10n.desktop_launch_at_login(),
                             login_hint,
                             login_control,
@@ -2374,7 +2517,8 @@ impl SettingsView {
                         )
                         .into_any_element()
                     } else {
-                        setting_row(
+                        settings_row(
+                            Some(IconName::Monitor),
                             l10n.desktop_launch_at_login(),
                             Some(login_hint),
                             login_control,
@@ -2390,9 +2534,16 @@ impl SettingsView {
                 l10n.desktop_quick_ask_title(),
                 shortcut_note,
                 vec![
-                    setting_row(l10n.desktop_quick_ask_enabled(), None, quick, cx)
-                        .into_any_element(),
-                    setting_row(
+                    settings_row(
+                        Some(IconName::Zap),
+                        l10n.desktop_quick_ask_enabled(),
+                        None,
+                        quick,
+                        cx,
+                    )
+                    .into_any_element(),
+                    settings_row(
+                        Some(IconName::Keyboard),
                         l10n.desktop_quick_ask_shortcut(),
                         None,
                         shortcut_control,
@@ -2488,7 +2639,8 @@ impl SettingsView {
                 None,
                 controls
                     .into_iter()
-                    .chain([setting_row(
+                    .chain([settings_row(
+                        Some(IconName::Database),
                         l10n.desktop_local_data(),
                         Some(clear_local_data_hint(&l10n).into()),
                         Button::new("clear-local-data", l10n.desktop_clear_ellipsis())
@@ -2509,7 +2661,8 @@ impl SettingsView {
                 None,
                 vec![
                     // The row names what is made; the button, what it does.
-                    setting_row(
+                    settings_row(
+                        Some(IconName::FileText),
                         l10n.desktop_diagnostic_report(),
                         Some(state.unwrap_or_else(|| export_diagnostics_hint(&l10n).into())),
                         Button::new("export-diagnostics", l10n.desktop_export_ellipsis())
@@ -2521,7 +2674,8 @@ impl SettingsView {
                     .into_any_element(),
                     // "Background Service Version  1.4.2 (1.56.0)": the protocol in
                     // parentheses, as About This Mac shows a build.
-                    setting_row(
+                    settings_row(
+                        Some(IconName::Layers),
                         l10n.desktop_about_daemon(),
                         None,
                         value(helper_version(
@@ -2531,15 +2685,22 @@ impl SettingsView {
                         cx,
                     )
                     .into_any_element(),
-                    setting_row(
+                    settings_row(
+                        Some(IconName::Folder),
                         l10n.desktop_about_user_data(),
                         None,
                         path(&paths.user_data),
                         cx,
                     )
                     .into_any_element(),
-                    setting_row(l10n.desktop_about_logs(), None, path(&paths.logs), cx)
-                        .into_any_element(),
+                    settings_row(
+                        Some(IconName::ScrollText),
+                        l10n.desktop_about_logs(),
+                        None,
+                        path(&paths.logs),
+                        cx,
+                    )
+                    .into_any_element(),
                 ],
                 cx,
             )

@@ -4,9 +4,11 @@
 //! health (connected, latency and quality, the last heartbeat,
 //! reconnects), which `socket.health` keeps current.
 
+use conduit_components::assets::IconName;
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
-use conduit_components::views::kit::{Segment, Segmented, setting_row};
+use conduit_components::views::kit::{Segment, Segmented};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{AppSettingsPatch, ConnectionHealth};
 use gpui_kit::prelude::*;
@@ -71,7 +73,16 @@ pub fn sections(stores: &Stores, cx: &mut App) -> Vec<AnyElement> {
         settings_section(
             SharedString::default(),
             Some(footer.into()),
-            vec![setting_row(l10n.transport_mode(), None, transport, cx).into_any_element()],
+            vec![
+                settings_row(
+                    Some(IconName::Link),
+                    l10n.transport_mode(),
+                    None,
+                    transport,
+                    cx,
+                )
+                .into_any_element(),
+            ],
             cx,
         )
         .into_any_element(),
@@ -109,15 +120,24 @@ fn health_section(h: &ConnectionHealth, l10n: &L10n, cx: &mut App) -> AnyElement
         _ => "\u{2014}".into(),
     };
     let mut rows = vec![
-        setting_row(
+        settings_row(
+            Some(IconName::Wifi),
             l10n.account_status(),
             Some(SharedString::from(transport)),
             status_value,
             cx,
         )
         .into_any_element(),
-        setting_row(l10n.socket_latency_label(), None, value(latency, cx), cx).into_any_element(),
-        setting_row(
+        settings_row(
+            Some(IconName::Clock),
+            l10n.socket_latency_label(),
+            None,
+            value(latency, cx),
+            cx,
+        )
+        .into_any_element(),
+        settings_row(
+            Some(IconName::RotateCw),
             l10n.socket_reconnects_label(),
             None,
             value(h.reconnects.to_string(), cx),

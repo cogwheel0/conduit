@@ -666,17 +666,32 @@ pub fn warning_row(
     control: impl IntoElement,
     cx: &App,
 ) -> Div {
+    warning_row_in(None, title, message, control, cx)
+}
+
+/// [`warning_row`] on a Settings page: SPEC's 40 pt icon column first
+/// (kept empty when `icon` is `None`).
+pub fn settings_warning_row(
+    icon: Option<IconName>,
+    title: impl Into<SharedString>,
+    message: impl Into<SharedString>,
+    control: impl IntoElement,
+    cx: &App,
+) -> Div {
+    warning_row_in(Some(icon), title, message, control, cx)
+}
+
+fn warning_row_in(
+    column: Option<Option<IconName>>,
+    title: impl Into<SharedString>,
+    message: impl Into<SharedString>,
+    control: impl IntoElement,
+    cx: &App,
+) -> Div {
     let t = cx.conduit();
     let r = t.roles;
     let tone = crate::theme::legible_text(r.warning, r.text, grouped_tones(t).1, 3.0);
-    div()
-        .w_full()
-        .min_h(px(SETTINGS_ROW_NOTED))
-        .px(px(12.))
-        .py(px(7.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
+    row_frame(column, SETTINGS_ROW_NOTED, cx)
         .child(
             div()
                 .flex_1()
@@ -1104,6 +1119,12 @@ pub fn field_fill_hover(t: &ConduitTheme) -> Hsla {
 /// the row text), the phone's inset-grouped lists and System Settings'
 /// groups.
 pub fn grouped(rows: Vec<AnyElement>, cx: &App) -> Div {
+    grouped_inset(rows, 12., cx)
+}
+
+/// [`grouped`] whose rules start `inset` in (a Settings page's rows: at
+/// [`SETTINGS_LABEL_INSET`], under the label after the icon column).
+pub fn grouped_inset(rows: Vec<AnyElement>, inset: f32, cx: &App) -> Div {
     let t = cx.conduit();
     let (card, separator) = crate::views::primitives::group_tones(t);
     let n = rows.len();
@@ -1123,7 +1144,7 @@ pub fn grouped(rows: Vec<AnyElement>, cx: &App) -> Div {
             // SPEC: a half-point rule in `separator`, inset to the label.
             group = group.child(
                 div()
-                    .pl(px(12.))
+                    .pl(px(inset))
                     .child(div().h(px(crate::theme::HAIRLINE)).bg(separator)),
             );
         }
@@ -1284,6 +1305,80 @@ pub fn setting_row_notes(
     control: impl IntoElement,
     cx: &App,
 ) -> Div {
+    row_with_notes(None, title, notes, control, cx)
+}
+
+/// A row on a Settings page (SPEC "Settings Row"): the 40 pt icon column
+/// with an outline glyph 16 in secondary text, then the label over its
+/// note, then the control. The column is kept when `icon` is `None`, so
+/// labels line up and nothing moves if a glyph or a value comes later.
+pub fn settings_row(
+    icon: Option<IconName>,
+    title: impl Into<SharedString>,
+    subtitle: Option<SharedString>,
+    control: impl IntoElement,
+    cx: &App,
+) -> Div {
+    row_with_notes(
+        Some(icon),
+        title,
+        subtitle.into_iter().collect(),
+        control,
+        cx,
+    )
+}
+
+/// [`settings_row`] with several notes, each on its own line.
+pub fn settings_row_notes(
+    icon: Option<IconName>,
+    title: impl Into<SharedString>,
+    notes: Vec<SharedString>,
+    control: impl IntoElement,
+    cx: &App,
+) -> Div {
+    row_with_notes(Some(icon), title, notes, control, cx)
+}
+
+/// Where a Settings row's label starts, and so its rule (SPEC: after the
+/// 40 pt icon column).
+pub const SETTINGS_LABEL_INSET: f32 = 40.;
+
+/// A row's frame: SPEC's least height and padding, with the 40 pt icon
+/// column when `column` is `Some` (a Settings page) or the 12 pt inset of
+/// a sheet's form when it is `None`.
+fn row_frame(column: Option<Option<IconName>>, least: f32, cx: &App) -> Div {
+    let r = cx.conduit().roles;
+    let row = div()
+        .w_full()
+        .min_h(px(least))
+        .pr(px(12.))
+        .py(px(7.))
+        .flex()
+        .items_center()
+        .gap(px(8.));
+    match column {
+        None => row.pl(px(12.)),
+        // The column is 40 with the row's 8 pt gap in it: the glyph's centre
+        // at 20, the label at 40 (SPEC).
+        Some(glyph) => row.child(
+            div()
+                .w(px(SETTINGS_LABEL_INSET - 8.))
+                .flex_none()
+                .flex()
+                .pl(px(12.))
+                .children(glyph.map(|i| icon(i, 16., r.text_subtle))),
+        ),
+    }
+    .debug_selector(|| "setting-row".into())
+}
+
+fn row_with_notes(
+    column: Option<Option<IconName>>,
+    title: impl Into<SharedString>,
+    notes: Vec<SharedString>,
+    control: impl IntoElement,
+    cx: &App,
+) -> Div {
     let t = cx.conduit();
     let r = t.roles;
     // SPEC "Settings Row": at least 40 (54 with a note), growing with long
@@ -1293,14 +1388,7 @@ pub fn setting_row_notes(
     } else {
         SETTINGS_ROW_NOTED
     };
-    div()
-        .w_full()
-        .min_h(px(least))
-        .px(px(12.))
-        .py(px(7.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
+    row_frame(column, least, cx)
         .child(
             // min_w_0: a long subtitle wraps instead of pushing the control
             // out of the row.
@@ -1312,6 +1400,7 @@ pub fn setting_row_notes(
                 .gap(px(1.))
                 .child(
                     div()
+                        .debug_selector(|| "setting-row-label".into())
                         .text_size(px(13.))
                         .text_color(r.text)
                         .child(title.into()),

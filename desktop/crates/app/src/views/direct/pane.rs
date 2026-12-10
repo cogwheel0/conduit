@@ -22,12 +22,13 @@
 //! Each connection and server opens in a sheet ([`DirectEditorSheet`],
 //! [`McpServerSheet`]); its switch turns it on or off in place.
 
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::with_alpha;
-use conduit_components::views::kit::{Button, ClickHandler, Switch, setting_row};
+use conduit_components::views::kit::{Button, ClickHandler, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     AppleAvailability, AppleModelKind, AppleModelStatus, AppleModels, AppleUnavailableReason,
@@ -737,7 +738,10 @@ impl DirectPane {
             .icon(IconName::Plus)
             .on_click(add);
         let rows: Vec<AnyElement> = if connections.is_empty() {
-            vec![setting_row(empty.0, Some(empty.1.into()), add_button, cx).into_any_element()]
+            vec![
+                settings_row(None, empty.0, Some(empty.1.into()), add_button, cx)
+                    .into_any_element(),
+            ]
         } else {
             connections
                 .iter()
@@ -783,7 +787,8 @@ impl DirectPane {
             .unwrap_or_default();
         let rows: Vec<AnyElement> = if self.mcp_failed {
             vec![
-                setting_row(
+                settings_row(
+                    None,
                     l10n.desktop_mcp_load_failed(),
                     None,
                     Button::new("mcp-retry", l10n.retry())
@@ -794,7 +799,8 @@ impl DirectPane {
             ]
         } else if servers.is_empty() {
             vec![
-                setting_row(
+                settings_row(
+                    None,
                     l10n.direct_mcp_empty_title(),
                     Some(l10n.desktop_mcp_reachability_help().into()),
                     Button::new("mcp-add", l10n.desktop_mcp_add_ellipsis())
@@ -1090,7 +1096,8 @@ impl DirectPane {
             ),
         };
         let rows = vec![
-            setting_row(
+            settings_row(
+                Some(IconName::Search),
                 l10n.web_search_engine_label(),
                 None,
                 controls::popup(
@@ -1105,7 +1112,8 @@ impl DirectPane {
                 cx,
             )
             .into_any_element(),
-            setting_row(
+            settings_row(
+                Some(IconName::ShieldCheck),
                 l10n.web_search_safe_search_label(),
                 None,
                 controls::popup(
@@ -1120,7 +1128,8 @@ impl DirectPane {
                 cx,
             )
             .into_any_element(),
-            setting_row(
+            settings_row(
+                Some(IconName::Globe),
                 l10n.desktop_web_search_region(),
                 None,
                 controls::popup(
@@ -1249,7 +1258,8 @@ impl Render for DirectPane {
                         .into(),
                     ),
                     vec![
-                        setting_row(
+                        settings_row(
+                            Some(IconName::Cloud),
                             l10n.sync_direct_history(),
                             None,
                             Switch::new("direct-history", l10n.sync_direct_history(), sync)
@@ -1357,7 +1367,8 @@ impl Render for DirectPane {
                     l10n.attachments(),
                     Some(l10n.direct_images_per_request_footer().into()),
                     vec![
-                        setting_row(
+                        settings_row(
+                            Some(IconName::Image),
                             l10n.desktop_images_per_request(),
                             None,
                             controls::popup(

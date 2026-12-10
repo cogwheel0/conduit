@@ -9,9 +9,11 @@
 //! The settings are core's (`notifications.*`); the master toggle and the
 //! sounds are mirrored to the Open WebUI account, as on the phone.
 
+use conduit_components::assets::IconName;
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
-use conduit_components::views::kit::{Button, Switch, setting_row};
+use conduit_components::views::kit::{Button, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     NoParams, NotificationSettingsDto, NotificationSettingsPatch, WebhookDto, WebhookList, methods,
@@ -219,14 +221,16 @@ impl NotificationsPane {
             SharedString::default(),
             footer,
             vec![
-                setting_row(
+                settings_row(
+                    Some(IconName::Bell),
                     l10n.notifications_enabled_title(),
                     Some(l10n.notifications_enabled_description().into()),
                     master,
                     cx,
                 )
                 .into_any_element(),
-                setting_row(
+                settings_row(
+                    Some(IconName::Settings),
                     l10n.notification_system_settings_title(),
                     Some(l10n.notification_system_settings_description().into()),
                     open,
@@ -255,7 +259,14 @@ impl NotificationsPane {
             .on_click(Rc::new(move |_, _, cx| {
                 let _ = view.update(cx, |v, cx| v.set(patch(!on), cx));
             }));
-        setting_row(title, Some(subtitle.into()), control, cx).into_any_element()
+        settings_row(
+            notification_icon(id),
+            title,
+            Some(subtitle.into()),
+            control,
+            cx,
+        )
+        .into_any_element()
     }
 
     fn surfaces(
@@ -398,7 +409,8 @@ impl NotificationsPane {
         if list.failed {
             let view = view.clone();
             rows.push(
-                setting_row(
+                settings_row(
+                    None,
                     l10n.notification_targets_load_failed(),
                     None,
                     Button::new("webhooks-retry", l10n.retry()).on_click(Rc::new(
@@ -412,7 +424,8 @@ impl NotificationsPane {
             );
         } else if list.items.is_empty() {
             rows.push(
-                setting_row(l10n.notification_targets_empty(), None, div(), cx).into_any_element(),
+                settings_row(None, l10n.notification_targets_empty(), None, div(), cx)
+                    .into_any_element(),
             );
         }
         for (i, hook) in list.items.iter().enumerate() {
@@ -433,7 +446,8 @@ impl NotificationsPane {
         if list.stale {
             let view = view.clone();
             rows.push(
-                setting_row(
+                settings_row(
+                    None,
                     l10n.notification_targets_stale(),
                     None,
                     Button::new("webhooks-stale-retry", l10n.retry()).on_click(Rc::new(
@@ -504,7 +518,7 @@ impl NotificationsPane {
             .gap(px(10.))
             .child(controls::value(status, cx))
             .child(edit);
-        setting_row(hook.id.clone(), Some(subtitle.into()), control, cx).into_any_element()
+        settings_row(None, hook.id.clone(), Some(subtitle.into()), control, cx).into_any_element()
     }
 }
 
@@ -614,4 +628,17 @@ mod tests {
         let owner = pane.read_with(vcx, |p, _| p.webhooks.as_ref().map(|l| l.owner.clone()));
         assert_eq!(owner.as_deref(), Some("w2"));
     }
+}
+
+/// A notification switch's glyph by its id; the options under a parent
+/// switch (always play the sound, mentions only) take none of their own.
+fn notification_icon(id: &str) -> Option<IconName> {
+    Some(match id {
+        "notification-banner" => IconName::Bell,
+        "notification-system" => IconName::Monitor,
+        "notification-sound" => IconName::AudioLines,
+        "notification-chat" => IconName::MessageSquare,
+        "notification-channel" => IconName::Hash,
+        _ => return None,
+    })
 }

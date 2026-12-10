@@ -2,9 +2,10 @@
 //! redesign's "Settings Row", "Mac Switch" and "Mac Popup"): Settings has
 //! one density, so its rows don't grow with the chat's.
 
+use conduit_components::assets::IconName;
 use conduit_components::theme::{ConduitTheme, Density, DesignPrefs, install};
 use conduit_components::views::focus::KeyboardAccess;
-use conduit_components::views::kit::{Switch, setting_row};
+use conduit_components::views::kit::{Switch, setting_row, settings_row};
 use conduit_components::views::settings::popup_button;
 use gpui_kit::prelude::*;
 use gpui_kit::{TestAppContext, VisualTestContext, div, point, px, size};
@@ -110,4 +111,36 @@ fn a_switch_has_spec_knob_and_a_pop_up_is_22_tall(cx: &mut TestAppContext) {
     assert_eq!(knob, 16., "the knob was {knob}");
     let popup = f32::from(vcx.debug_bounds("popup").expect("pop-up drawn").size.height);
     assert_eq!(popup, 22., "the pop-up was {popup} tall");
+}
+
+/// A Settings page's row keeps SPEC's 40 pt icon column whether or not it
+/// has a glyph, so its label starts at 40 either way (nothing moves when a
+/// glyph or a value comes later); a sheet's form row keeps its 12 pt inset.
+#[gpui_kit::test]
+fn a_settings_rows_label_starts_after_the_icon_column(cx: &mut TestAppContext) {
+    setup(cx, Density::Standard);
+    let vcx = cx.add_empty_window();
+    let label_x = |vcx: &mut VisualTestContext, icon: Option<Option<IconName>>| {
+        vcx.draw(
+            point(px(0.), px(0.)),
+            size(px(600.), px(200.)),
+            move |_, cx| match icon {
+                Some(icon) => settings_row(icon, "Open at Login", None, div(), cx),
+                None => setting_row("Open at Login", None, div(), cx),
+            },
+        );
+        f32::from(
+            vcx.debug_bounds("setting-row-label")
+                .expect("label")
+                .origin
+                .x,
+        )
+    };
+    assert_eq!(label_x(vcx, Some(Some(IconName::Bell))), 40.);
+    assert_eq!(
+        label_x(vcx, Some(None)),
+        40.,
+        "an empty column keeps its room"
+    );
+    assert_eq!(label_x(vcx, None), 12., "a sheet's row");
 }

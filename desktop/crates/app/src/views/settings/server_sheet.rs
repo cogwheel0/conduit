@@ -27,7 +27,7 @@ use conduit_components::announce::{Priority, announce};
 use conduit_components::assets::{IconName, icon};
 use conduit_components::views::focus::{ControlExt as _, pressed_fill};
 use conduit_components::views::kit::{Button, IconButton, badge};
-use conduit_components::views::settings::{AccountActions, accounts_list_with, settings_section};
+use conduit_components::views::settings::{AccountActions, accounts_list_with, form_section};
 use conduit_daemon::RpcError;
 use conduit_protocol::{
     Event, ExternalAuthCompletion, ServerAddressChangeOutcome, ServerAddressCheckOutcome,
@@ -661,7 +661,7 @@ impl ServerSheet {
         .on_click(Rc::new(move |_, window, cx| {
             let _ = view.update(cx, |s, cx| s.add_account(window, cx));
         }));
-        settings_section(
+        form_section(
             l10n.accounts_title(),
             None,
             vec![
@@ -820,7 +820,7 @@ impl ServerSheet {
             .on_click(Rc::new(move |_, window, cx| {
                 let _ = view.update(cx, |s, cx| s.edit(None, window, cx));
             }));
-        settings_section(
+        form_section(
             l10n.accounts_server_addresses(),
             Some(l10n.accounts_server_addresses_help().into()),
             vec![

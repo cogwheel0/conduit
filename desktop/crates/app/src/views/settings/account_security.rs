@@ -39,12 +39,14 @@
 //! closed or Generate is asked again; `sign_in_first` stays through edits,
 //! until Sign In Again, Cancel, or the pane forgets.
 
+use conduit_components::assets::IconName;
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::theme::mono_font;
-use conduit_components::views::kit::{Button, ClickHandler, setting_row};
+use conduit_components::views::kit::{Button, ClickHandler};
 use conduit_components::views::onboarding::link;
 use conduit_components::views::settings::settings_section;
 use conduit_daemon::RpcError;
@@ -1271,7 +1273,8 @@ impl AccountSecurityPane {
                         let _ = view.update(cx, |v, cx| v.retry_two_step(cx));
                     },
                 ));
-            setting_row(
+            settings_row(
+                None,
                 l10n.desktop_action_failed(),
                 None,
                 retry.into_any_element(),
@@ -1309,12 +1312,19 @@ impl AccountSecurityPane {
             } else {
                 div().into_any_element()
             };
-            setting_row(title, Some(detail.into()), control, cx)
+            settings_row(
+                Some(IconName::Lock),
+                title,
+                Some(detail.into()),
+                control,
+                cx,
+            )
         };
         // As the web, the line stays whether Manage is open or not
         // (`Mfa.svelte:122-125`).
         let sign_in_first = self.sign_in_first.then(|| {
-            setting_row(
+            settings_row(
+                None,
                 l10n.desktop_two_step_sign_in_first(),
                 None,
                 Button::new(
@@ -1652,7 +1662,8 @@ impl AccountSecurityPane {
                 .child(forms::form_note(text, false, cx))
                 .into_any_element()
         });
-        let row = setting_row(
+        let row = settings_row(
+            Some(IconName::KeyRound),
             l10n.api_key(),
             Some(l10n.desktop_account_api_key_description().into()),
             control,
