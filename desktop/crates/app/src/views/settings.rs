@@ -803,9 +803,6 @@ impl SettingsView {
         self.about_info = None;
         self.about_failed = false;
         self.about_round += 1;
-        self.stores
-            .app_settings
-            .update(cx, |s, cx| s.forget_health(cx));
     }
 
     /// Gives focus back to the window itself (nothing ringed), as it opens.
@@ -4694,42 +4691,55 @@ mod redesign_tests {
         );
     }
 
-    /// Another account in charge forgets the last one's connection health
-    /// (the new server's row shows none until its own arrives).
+    /// Another account in charge forgets the last one's connection health,
+    /// whether or not Settings is open: Settings opened after the change
+    /// shows none until the new server's own answer arrives.
     #[gpui_kit::test]
     fn another_account_forgets_the_last_ones_health(cx: &mut TestAppContext) {
-        use conduit_protocol::{AccountList, ConnectionHealth};
-        let (view, vcx) = open_seeded(cx);
-        let stores = view.read_with(vcx, |v, _| v.stores.clone());
-        let health: ConnectionHealth =
-            serde_json::from_value(serde_json::json!({"available": true, "connected": true}))
-                .expect("health");
-        vcx.update(|_, cx| {
+        use crate::stores::connection::ConnectionEvent;
+        use conduit_protocol::{AccountsChanged, ConnectionHealth, Event, methods};
+        let health = |connected: bool| -> ConnectionHealth {
+            serde_json::from_value(serde_json::json!({"available": true, "connected": connected}))
+                .expect("health")
+        };
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let last = health(true);
+        cx.update(|cx| stores.app_settings.update(cx, |s, _| s.health = Some(last)));
+        // Settings is closed when another account takes charge.
+        daemon.returns::<methods::DataConnection>(health(false));
+        let held = daemon.hold::<methods::DataConnection>();
+        let changed = ConnectionEvent::Daemon(Box::new(Event::AccountsChanged(AccountsChanged {
+            active_account_id: Some("acct-2".into()),
+        })));
+        cx.update(|cx| {
             stores
                 .app_settings
-                .update(cx, |s, _| s.health = Some(health))
+                .update(cx, |s, cx| s.on_connection(&changed, cx))
         });
-        let other: AccountList = serde_json::from_value(serde_json::json!({
-            "accounts": [{
-                "id": "acct-2",
-                "serverId": "srv-2",
-                "connection": {"id": "srv-2", "name": "Harbour", "url": "https://harbour.example.test", "isActive": true},
-                "user": {"name": "Riley Example", "email": "riley@example.test"},
-                "isActive": true,
-                "hasSession": true,
-            }],
-            "activeAccountId": "acct-2",
-        }))
-        .expect("an account");
-        vcx.update(|_, cx| {
-            stores.accounts.update(cx, |a, cx| {
-                a.adopt(other, cx);
-            });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let shown = stores.clone();
+        let (_view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, shown, Tab::Connections, window, cx)
         });
         draw_settled(vcx);
-        assert!(
-            vcx.update(|_, cx| stores.app_settings.read(cx).health.is_none()),
-            "the last server's health stayed"
+        assert_eq!(
+            vcx.update(|_, cx| stores.app_settings.read(cx).health.clone()),
+            None,
+            "the last server's health outlived its account"
+        );
+        held.release();
+        draw_settled(vcx);
+        assert_eq!(
+            vcx.update(|_, cx| stores.app_settings.read(cx).health.clone()),
+            Some(health(false)),
+            "the new server's own answer"
         );
     }
 
