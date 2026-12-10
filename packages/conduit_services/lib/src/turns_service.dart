@@ -1364,8 +1364,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
       final onDevice = route.destination == AttachmentDestination.device;
       if (directHeld.isNotEmpty && !onDevice) throw _directFilesElsewhere;
+      // A picture sent inline goes in the request too; a stored file's id
+      // (an Open WebUI upload) would reach the model as nothing.
       if (onDevice &&
-          request.fileIds.any((id) => !DirectFilesService.holds(id))) {
+          request.fileIds.any(
+            (id) =>
+                !DirectFilesService.holds(id) && !id.startsWith('data:image/'),
+          )) {
         throw const RpcError(
           code: ConduitErrorCodes.invalidParams,
           args: <String, String>{'reason': 'notHeld'},

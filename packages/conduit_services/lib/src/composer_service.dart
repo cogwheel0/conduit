@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
-    show AttachmentDestination;
+    show AttachmentDestination, AttachmentRoute;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
@@ -169,15 +169,21 @@ final class ComposerService {
       account,
     );
     // Where this message's files go is the core's to say; the composer draws
-    // it and holds no rule of its own.
-    final route = attachmentRouteForChat(
-      _container,
-      chat: conversation,
-      model: model,
-      hermesTakesFiles: hermesFiles,
-    );
+    // it and holds no rule of its own. Unread, it is not known: the composer
+    // then keeps a file and sends it nowhere.
+    AttachmentRoute? route;
+    try {
+      route = attachmentRouteForChat(
+        _container,
+        chat: conversation,
+        model: model,
+        hermesTakesFiles: hermesFiles,
+      );
+    } on Object catch (error) {
+      DebugLogger.error('route-failed', scope: 'daemon/composer', error: error);
+    }
     final directLimits =
-        route.destination == AttachmentDestination.device && model != null
+        route?.destination == AttachmentDestination.device && model != null
         ? directLimitsFor(_container, model)
         : null;
     account.require('the composer options are answered');
@@ -224,11 +230,13 @@ final class ComposerService {
       redirect: composerRedirectAvailable(read, model),
       hermesPaths: isHermesDesktopComposer(read, model),
       hermesFiles: hermesFiles,
-      attachmentRoute: AttachmentRouteDto(
-        destination: route.destination.name,
-        refusal: route.refusal?.name,
-        sendRefusal: route.sendRefusal?.name,
-      ),
+      attachmentRoute: route == null
+          ? null
+          : AttachmentRouteDto(
+              destination: route.destination.name,
+              refusal: route.refusal?.name,
+              sendRefusal: route.sendRefusal?.name,
+            ),
       directLimits: directLimits == null
           ? null
           : DirectAttachmentLimitsDto(
