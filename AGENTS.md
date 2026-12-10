@@ -112,7 +112,10 @@ else's task.
    protocol's goldens, the Mac app's Rust types and the Swift types in
    `ios/ConduitProtocol`: when a DTO in `packages/conduit_protocol` changes,
    run its `tool/dump_goldens.dart`, `tool/generate_rust.dart` and
-   `tool/generate_swift.dart` and commit what they write. When a palette in
+   `tool/generate_swift.dart` and commit what they write. They write
+   `kConduitProtocolVersion` too, from the wire schema: never edit it by
+   hand, and after a merge conflict on it take either side and run them
+   again. When a palette in
    `packages/conduit_theme` changes, run its `bin/export_theme_json.dart` and
    `bin/export_theme_swift.dart` and commit the Mac app's `palettes.json` and
    `ios/ConduitTheme`'s `Generated.swift` with it. The phone's computed
@@ -192,7 +195,8 @@ and say which entries applied:
   `packages/conduit_protocol/` or `desktop/crates/protocol/src/generated.rs`
   changed (a protocol change needs that check to `pass`: a `skip` means the
   pinned Rust toolchain's `rustfmt` is missing; install it and run again).
-  It ends by naming the CI jobs it left out.
+  That check and the package's tests fail when `kConduitProtocolVersion` is
+  not what the wire schema gives. It ends by naming the CI jobs it left out.
 - While you iterate, run `flutter test <file>` for the app, or `dart test
   <file>` from a package's own directory.
 - **Do not run the whole suite** (`dart run tool/run_test_shards.dart`, or a

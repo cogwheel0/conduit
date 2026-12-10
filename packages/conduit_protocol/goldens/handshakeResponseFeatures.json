@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.137.0",
+  "protocolVersion": "wire-0123456789ab",
   "daemonVersion": "0.0.0",
   "sessionId": "phone-1",
   "capabilities": {
