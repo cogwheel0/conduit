@@ -390,6 +390,10 @@ enum PlatformNativeChatPageHandOffKind {
 
   /// Stop reading aloud; the page stays.
   stopReadAloud,
+
+  /// The person pressed the action the composer's notice `revision`
+  /// offered ([PlatformNativeChatPageState.composerNoticeAction]).
+  composerNoticeAction,
 }
 
 /// How a system-browser sign-in ended.
@@ -5403,6 +5407,7 @@ class PlatformNativeChatPageState {
     required this.dictation,
     this.composerNotice,
     required this.composerNoticeRevision,
+    this.composerNoticeAction,
     this.attachActions,
     required this.tray,
   });
@@ -5496,6 +5501,12 @@ class PlatformNativeChatPageState {
 
   int composerNoticeRevision;
 
+  /// What the composer's notice offers to do about it, as its button's
+  /// label (Retry, for a draft that could not be read or saved): pressed,
+  /// it comes back as a `composerNoticeAction` hand-off with the notice's
+  /// revision. Null: the notice only says.
+  String? composerNoticeAction;
+
   /// The composer's attach panel, as the standard page's plus lists it for
   /// the chat's backend and model; empty: plus is hidden; null: not listed
   /// yet (plus shows, with the last list the page had).
@@ -5534,6 +5545,7 @@ class PlatformNativeChatPageState {
       dictation,
       composerNotice,
       composerNoticeRevision,
+      composerNoticeAction,
       attachActions,
       tray,
     ];
@@ -5575,9 +5587,10 @@ class PlatformNativeChatPageState {
       dictation: result[25]! as PlatformNativeChatDictation,
       composerNotice: result[26] as String?,
       composerNoticeRevision: result[27]! as int,
-      attachActions: (result[28] as List<Object?>?)
+      composerNoticeAction: result[28] as String?,
+      attachActions: (result[29] as List<Object?>?)
           ?.cast<PlatformKeyboardAttachmentActionConfig>(),
-      tray: (result[29]! as List<Object?>).cast<PlatformNativeChatTrayItem>(),
+      tray: (result[30]! as List<Object?>).cast<PlatformNativeChatTrayItem>(),
     );
   }
 
@@ -5619,6 +5632,7 @@ class PlatformNativeChatPageState {
         _deepEquals(dictation, other.dictation) &&
         _deepEquals(composerNotice, other.composerNotice) &&
         _deepEquals(composerNoticeRevision, other.composerNoticeRevision) &&
+        _deepEquals(composerNoticeAction, other.composerNoticeAction) &&
         _deepEquals(attachActions, other.attachActions) &&
         _deepEquals(tray, other.tray);
   }
@@ -5629,7 +5643,7 @@ class PlatformNativeChatPageState {
 
   @override
   String toString() {
-    return 'PlatformNativeChatPageState(chatId: $chatId, title: $title, model: $model, showsModel: $showsModel, readOnly: $readOnly, temporary: $temporary, hermes: $hermes, answering: $answering, moreItems: $moreItems, moreRevision: $moreRevision, rightToLeft: $rightToLeft, languageTag: $languageTag, pageColor: $pageColor, pageTextColor: $pageTextColor, draft: $draft, draftChatId: $draftChatId, draftRead: $draftRead, draftRevision: $draftRevision, sendOnEnter: $sendOnEnter, regenerates: $regenerates, deletes: $deletes, inlineActions: $inlineActions, readAloudMessageId: $readAloudMessageId, readAloud: $readAloud, readAloudUsable: $readAloudUsable, dictation: $dictation, composerNotice: $composerNotice, composerNoticeRevision: $composerNoticeRevision, attachActions: $attachActions, tray: $tray)';
+    return 'PlatformNativeChatPageState(chatId: $chatId, title: $title, model: $model, showsModel: $showsModel, readOnly: $readOnly, temporary: $temporary, hermes: $hermes, answering: $answering, moreItems: $moreItems, moreRevision: $moreRevision, rightToLeft: $rightToLeft, languageTag: $languageTag, pageColor: $pageColor, pageTextColor: $pageTextColor, draft: $draft, draftChatId: $draftChatId, draftRead: $draftRead, draftRevision: $draftRevision, sendOnEnter: $sendOnEnter, regenerates: $regenerates, deletes: $deletes, inlineActions: $inlineActions, readAloudMessageId: $readAloudMessageId, readAloud: $readAloud, readAloudUsable: $readAloudUsable, dictation: $dictation, composerNotice: $composerNotice, composerNoticeRevision: $composerNoticeRevision, composerNoticeAction: $composerNoticeAction, attachActions: $attachActions, tray: $tray)';
   }
 }
 
@@ -5775,6 +5789,56 @@ class PlatformNativeChatPageHandOff {
   @override
   String toString() {
     return 'PlatformNativeChatPageHandOff(kind: $kind, index: $index, revision: $revision, text: $text, chatId: $chatId, anchorMessageId: $anchorMessageId, anchorOffset: $anchorOffset, anchorFraction: $anchorFraction, anchorAtEnd: $anchorAtEnd, messageIds: $messageIds, version: $version, accepted: $accepted, paths: $paths, names: $names, images: $images)';
+  }
+}
+
+/// Why a web page was not read into the chat, in the app's words, and
+/// whether asking again with another address can work: not once the chat,
+/// account or model it was asked for has changed.
+class PlatformNativeChatWebPageRefusal {
+  PlatformNativeChatWebPageRefusal({required this.words, required this.retry});
+
+  /// Empty: nothing to say (the chat page has gone).
+  String words;
+
+  bool retry;
+
+  List<Object?> _toList() {
+    return <Object?>[words, retry];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformNativeChatWebPageRefusal decode(Object result) {
+    result as List<Object?>;
+    return PlatformNativeChatWebPageRefusal(
+      words: result[0]! as String,
+      retry: result[1]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformNativeChatWebPageRefusal ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(words, other.words) && _deepEquals(retry, other.retry);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformNativeChatWebPageRefusal(words: $words, retry: $retry)';
   }
 }
 
@@ -6549,26 +6613,29 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PlatformNativeChatPageHandOff) {
       buffer.putUint8(220);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushSubscription) {
+    } else if (value is PlatformNativeChatWebPageRefusal) {
       buffer.putUint8(221);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushToken) {
+    } else if (value is PlatformPushSubscription) {
       buffer.putUint8(222);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushConfig) {
+    } else if (value is PlatformPushToken) {
       buffer.putUint8(223);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushMessage) {
+    } else if (value is PlatformPushConfig) {
       buffer.putUint8(224);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushTap) {
+    } else if (value is PlatformPushMessage) {
       buffer.putUint8(225);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBrowserAuthRequest) {
+    } else if (value is PlatformPushTap) {
       buffer.putUint8(226);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBrowserAuthResult) {
+    } else if (value is PlatformBrowserAuthRequest) {
       buffer.putUint8(227);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformBrowserAuthResult) {
+      buffer.putUint8(228);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -6821,18 +6888,20 @@ class _PigeonCodec extends StandardMessageCodec {
       case 220:
         return PlatformNativeChatPageHandOff.decode(readValue(buffer)!);
       case 221:
-        return PlatformPushSubscription.decode(readValue(buffer)!);
+        return PlatformNativeChatWebPageRefusal.decode(readValue(buffer)!);
       case 222:
-        return PlatformPushToken.decode(readValue(buffer)!);
+        return PlatformPushSubscription.decode(readValue(buffer)!);
       case 223:
-        return PlatformPushConfig.decode(readValue(buffer)!);
+        return PlatformPushToken.decode(readValue(buffer)!);
       case 224:
-        return PlatformPushMessage.decode(readValue(buffer)!);
+        return PlatformPushConfig.decode(readValue(buffer)!);
       case 225:
-        return PlatformPushTap.decode(readValue(buffer)!);
+        return PlatformPushMessage.decode(readValue(buffer)!);
       case 226:
-        return PlatformBrowserAuthRequest.decode(readValue(buffer)!);
+        return PlatformPushTap.decode(readValue(buffer)!);
       case 227:
+        return PlatformBrowserAuthRequest.decode(readValue(buffer)!);
+      case 228:
         return PlatformBrowserAuthResult.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -8401,8 +8470,11 @@ abstract class NativeChatPageFlutterApi {
 
   /// Reads the web page at [url] into the composer's context, as the
   /// standard page's Web Page does, for the address asked for with [token];
-  /// null when it did, else why not, in the app's words.
-  Future<String?> attachWebPage(String url, int token);
+  /// null when it did, else why not.
+  Future<PlatformNativeChatWebPageRefusal?> attachWebPage(
+    String url,
+    int token,
+  );
 
   static void setUp(
     NativeChatPageFlutterApi? api, {
@@ -8475,7 +8547,8 @@ abstract class NativeChatPageFlutterApi {
           final String arg_url = args[0]! as String;
           final int arg_token = args[1]! as int;
           try {
-            final String? output = await api.attachWebPage(arg_url, arg_token);
+            final PlatformNativeChatWebPageRefusal? output = await api
+                .attachWebPage(arg_url, arg_token);
             return wrapResponse(result: output);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

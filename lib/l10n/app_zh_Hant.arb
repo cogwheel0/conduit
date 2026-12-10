@@ -5416,6 +5416,7 @@
   "nativeChatPageAttachmentWaiting": "等待上傳",
   "nativeChatPageAttachmentUploading": "正在上傳",
   "nativeChatPageTrayChanged": "附件已變更。請檢查後重新傳送。",
+  "nativeChatPagePicksNotCopied": "{count, plural, other{有 {count} 個所選檔案無法附加。}}",
   "nativeChatPageContextNotOffered": "此模型無法接收網頁或知識庫。請移除後重新傳送。",
   "attachmentOwnerChanged": "選擇期間聊天、帳戶或模型已變更。未附加任何內容。",
   "chatListSectionExpanded": "已展開",

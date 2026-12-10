@@ -10030,6 +10030,7 @@
   "nativeChatPageAttachmentWaiting": "Oczekuje na przesłanie",
   "nativeChatPageAttachmentUploading": "Przesyłanie",
   "nativeChatPageTrayChanged": "Załączniki się zmieniły. Sprawdź je i wyślij ponownie.",
+  "nativeChatPagePicksNotCopied": "{count, plural, one{Nie udało się dołączyć wybranego pliku.} few{Nie udało się dołączyć {count} wybranych plików.} many{Nie udało się dołączyć {count} wybranych plików.} other{Nie udało się dołączyć {count} wybranego pliku.}}",
   "nativeChatPageContextNotOffered": "Ten model nie przyjmuje stron internetowych ani wiedzy. Usuń je i wyślij ponownie.",
   "attachmentOwnerChanged": "Czat, konto lub model zmienił się podczas wybierania. Nic nie zostało dołączone.",
   "chatListSectionExpanded": "Rozwinięte",

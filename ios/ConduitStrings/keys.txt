@@ -236,6 +236,7 @@ attachmentLabel
 nativeChatPageAttachmentWaiting
 nativeChatPageAttachmentUploading
 nativeChatPageTrayChanged
+nativeChatPagePicksNotCopied
 nativeChatPageContextNotOffered
 queuedDraftUploading
 hermesFilesOnlyInHermesChats

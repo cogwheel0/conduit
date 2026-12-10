@@ -5416,6 +5416,7 @@
   "nativeChatPageAttachmentWaiting": "In attesa di caricamento",
   "nativeChatPageAttachmentUploading": "Caricamento in corso",
   "nativeChatPageTrayChanged": "Gli allegati sono cambiati. Controllali e invia di nuovo.",
+  "nativeChatPagePicksNotCopied": "{count, plural, one{Non è stato possibile allegare un file scelto.} other{Non è stato possibile allegare {count} file scelti.}}",
   "nativeChatPageContextNotOffered": "Questo modello non accetta pagine web né conoscenza. Rimuovili e invia di nuovo.",
   "attachmentOwnerChanged": "La chat, l’account o il modello è cambiato mentre sceglievi. Non è stato allegato nulla.",
   "chatListSectionExpanded": "Espanso",

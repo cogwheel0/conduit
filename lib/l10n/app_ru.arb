@@ -5453,6 +5453,7 @@
   "nativeChatPageAttachmentWaiting": "Ожидает загрузки",
   "nativeChatPageAttachmentUploading": "Загрузка",
   "nativeChatPageTrayChanged": "Вложения изменились. Проверьте их и отправьте снова.",
+  "nativeChatPagePicksNotCopied": "{count, plural, one{Не удалось прикрепить {count} выбранный файл.} few{Не удалось прикрепить {count} выбранных файла.} many{Не удалось прикрепить {count} выбранных файлов.} other{Не удалось прикрепить {count} выбранного файла.}}",
   "nativeChatPageContextNotOffered": "Эта модель не принимает веб-страницы и знания. Удалите их и отправьте снова.",
   "attachmentOwnerChanged": "Чат, аккаунт или модель изменились, пока вы выбирали. Ничего не прикреплено.",
   "chatListSectionExpanded": "Развёрнуто",

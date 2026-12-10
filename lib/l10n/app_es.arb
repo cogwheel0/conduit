@@ -5416,6 +5416,7 @@
   "nativeChatPageAttachmentWaiting": "Esperando para subir",
   "nativeChatPageAttachmentUploading": "Subiendo",
   "nativeChatPageTrayChanged": "Los adjuntos cambiaron. Revísalos y vuelve a enviar.",
+  "nativeChatPagePicksNotCopied": "{count, plural, one{No se pudo adjuntar un archivo que elegiste.} other{No se pudieron adjuntar {count} archivos que elegiste.}}",
   "nativeChatPageContextNotOffered": "Este modelo no admite páginas web ni conocimiento. Quítalos y vuelve a enviar.",
   "attachmentOwnerChanged": "El chat, la cuenta o el modelo cambió mientras elegías. No se adjuntó nada.",
   "chatListSectionExpanded": "Expandido",

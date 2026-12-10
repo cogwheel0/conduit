@@ -5415,6 +5415,7 @@
   "nativeChatPageAttachmentWaiting": "Wacht op uploaden",
   "nativeChatPageAttachmentUploading": "Bezig met uploaden",
   "nativeChatPageTrayChanged": "De bijlagen zijn gewijzigd. Controleer ze en verstuur opnieuw.",
+  "nativeChatPagePicksNotCopied": "{count, plural, one{Een gekozen bestand kon niet worden bijgevoegd.} other{{count} gekozen bestanden konden niet worden bijgevoegd.}}",
   "nativeChatPageContextNotOffered": "Dit model kan geen webpagina’s of kennis ontvangen. Verwijder ze en verstuur opnieuw.",
   "attachmentOwnerChanged": "De chat, het account of het model is gewijzigd terwijl je koos. Er is niets bijgevoegd.",
   "chatListSectionExpanded": "Uitgevouwen",

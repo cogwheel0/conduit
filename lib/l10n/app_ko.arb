@@ -5188,6 +5188,7 @@
   "nativeChatPageAttachmentWaiting": "업로드 대기 중",
   "nativeChatPageAttachmentUploading": "업로드 중",
   "nativeChatPageTrayChanged": "첨부 항목이 바뀌었습니다. 확인한 뒤 다시 보내세요.",
+  "nativeChatPagePicksNotCopied": "{count, plural, other{선택한 파일 {count}개를 첨부하지 못했습니다.}}",
   "nativeChatPageContextNotOffered": "이 모델은 웹 페이지나 지식을 받을 수 없습니다. 제거한 뒤 다시 보내세요.",
   "attachmentOwnerChanged": "선택하는 동안 채팅, 계정 또는 모델이 바뀌었습니다. 아무것도 첨부되지 않았습니다.",
   "chatListSectionExpanded": "펼쳐짐",

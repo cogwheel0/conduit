@@ -7544,6 +7544,7 @@
   "nativeChatPageAttachmentWaiting": "Čeká na nahrání",
   "nativeChatPageAttachmentUploading": "Nahrávání",
   "nativeChatPageTrayChanged": "Přílohy se změnily. Zkontrolujte je a odešlete znovu.",
+  "nativeChatPagePicksNotCopied": "{count, plural, one{Vybraný soubor se nepodařilo připojit.} few{{count} vybrané soubory se nepodařilo připojit.} many{{count} vybraného souboru se nepodařilo připojit.} other{{count} vybraných souborů se nepodařilo připojit.}}",
   "nativeChatPageContextNotOffered": "Tento model nepřijímá webové stránky ani znalosti. Odeberte je a odešlete znovu.",
   "attachmentOwnerChanged": "Chat, účet nebo model se během výběru změnil. Nic nebylo připojeno.",
   "chatListSectionExpanded": "Rozbaleno",

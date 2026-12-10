@@ -73,7 +73,9 @@ void main() {
         ),
         removeAttachment: (key) => did.add('remove $key'),
         attachWebPage: (url, token) async =>
-            url.startsWith('https:') && token == 7 ? null : 'Bad',
+            url.startsWith('https:') && token == 7
+            ? null
+            : PlatformNativeChatWebPageRefusal(words: 'Bad', retry: true),
         readAloud: (messageIds, version) {
           did.add('read ${messageIds.join(',')} version $version');
           return messageIds.isNotEmpty;
@@ -640,6 +642,56 @@ void main() {
       });
     });
 
+    test('a notice\'s action (Retry for a draft not read) reaches the page, '
+        'and pressed runs once, only for the notice on screen', () {
+      fakeAsync((async) {
+        var retried = 0;
+        page.handOffs = handOffs();
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+
+        page.composerNotice(
+          'The draft could not be read',
+          action: 'Retry',
+          onAction: () => retried++,
+        );
+        async.flushMicrotasks();
+        verify(
+          () => api.update(
+            _state(
+              chatId: 'chat-ebb',
+              composerNotice: 'The draft could not be read',
+              composerNoticeRevision: 1,
+              composerNoticeAction: 'Retry',
+            ),
+          ),
+        ).called(1);
+
+        Future<bool> press(int revision) => page.handOff(
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.composerNoticeAction,
+            revision: revision,
+          ),
+        );
+        late bool first, again;
+        press(1).then((value) => first = value);
+        async.flushMicrotasks();
+        press(1).then((value) => again = value);
+        async.flushMicrotasks();
+        check(first).isTrue();
+        check(again).isFalse();
+        check(retried).equals(1);
+
+        // A later notice says only; the earlier one's button does nothing.
+        page.composerNotice('Saved', action: 'Retry', onAction: () {});
+        page.composerNotice('Voice input is not available');
+        late bool stale;
+        press(2).then((value) => stale = value);
+        async.flushMicrotasks();
+        check(stale).isFalse();
+      });
+    });
+
     test('the dictation\'s level goes to the page only while it is up, and '
         'not each repeat', () {
       fakeAsync((async) {
@@ -728,7 +780,10 @@ void main() {
         ),
       ).isTrue();
       check(await page.attachWebPage('https://example.com/tides', 7)).isNull();
-      check(await page.attachWebPage('example', 7)).equals('Bad');
+      check(await page.attachWebPage('example', 7))
+          .isNotNull()
+          .has((refusal) => refusal.words, 'words')
+          .equals('Bad');
       check(did).deepEquals([
         'attach shore.png,dune.png as photos for 7',
         'remove file:/tmp/a',
@@ -1058,6 +1113,7 @@ PlatformNativeChatPageState _state({
   PlatformNativeChatDictation dictation = PlatformNativeChatDictation.idle,
   String? composerNotice,
   int composerNoticeRevision = 0,
+  String? composerNoticeAction,
   List<PlatformKeyboardAttachmentActionConfig>? attachActions,
   List<PlatformNativeChatTrayItem> tray = const [],
 }) => PlatformNativeChatPageState(
@@ -1100,6 +1156,7 @@ PlatformNativeChatPageState _state({
   dictation: dictation,
   composerNotice: composerNotice,
   composerNoticeRevision: composerNoticeRevision,
+  composerNoticeAction: composerNoticeAction,
   attachActions: attachActions,
   tray: tray,
 );

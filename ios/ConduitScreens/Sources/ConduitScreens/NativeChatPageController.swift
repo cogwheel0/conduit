@@ -57,6 +57,9 @@
       case readAloud(messageIds: [String], version: Int?)
       /// Stop reading aloud; the page stays.
       case stopReadAloud
+      /// The person pressed the action the composer's notice `revision`
+      /// offered (Retry).
+      case composerNoticeAction(Int)
     }
 
     /// The page's own drag toward the drawer, in points toward open.
@@ -77,9 +80,10 @@
     }
 
     /// Reads a web page into the composer's context, for the picker token
-    /// it was asked with: the answer is nil when it did, else why not, in
-    /// the app's words.
-    public var onAttachWebPage: ((String, Int, @escaping (Result<String?, Error>) -> Void) -> Void)? {
+    /// it was asked with: the answer is nil when it did, else why not.
+    public var onAttachWebPage:
+      ((String, Int, @escaping (Result<WebPageRefusal?, Error>) -> Void) -> Void)?
+    {
       didSet { page.onAttachWebPage = onAttachWebPage }
     }
     public var onPan: ((Pan) -> Void)?
@@ -124,7 +128,7 @@
     private func handOff(_ request: HandOff) {
       switch request {
       case .draft, .readAloud, .stopReadAloud, .stopDictation, .cancelDictation, .sendStarted,
-        .sendSettled, .attachAction, .attachFiles, .removeAttachment:
+        .sendSettled, .attachAction, .attachFiles, .removeAttachment, .composerNoticeAction:
         break
       case .dictate:
         // The field takes no typing while dictation writes the draft.
@@ -406,7 +410,7 @@
     /// The app's own hand-off, past the page: a send's answer reaches the
     /// app even when the page has gone meanwhile.
     var appHandOff: ((NativeChatPageController.HandOff) -> Void)?
-    var onAttachWebPage: ((String, Int, @escaping (Result<String?, Error>) -> Void) -> Void)?
+    var onAttachWebPage: ((String, Int, @escaping (Result<WebPageRefusal?, Error>) -> Void) -> Void)?
     private let picks = NativePicks()
 
     private let model: TranscriptModel?
@@ -454,8 +458,8 @@
     private var recordingClock: Timer?
     /// The dictation's state VoiceOver last heard of.
     private var announced: DictationFace.Status?
-    /// The last of the composer's notices said here.
-    private var saidNotice = 0
+    /// The notices to say here, each once it can be seen.
+    private var notices = PageNotices()
 
     init(model: TranscriptModel?, strings: ConduitStrings) {
       self.model = model
@@ -513,6 +517,12 @@
       composer.onShowAttachmentError = { [weak self] words in self?.say(words) }
       picks.onPicked = { [weak self] paths, names, images, token in
         self?.handOff?(.attachFiles(paths: paths, names: names, images: images, token: token))
+      }
+      picks.onNotCopied = { [weak self] count in
+        guard let self else { return }
+        PageLog.log.notice("pick-not-copied")
+        self.notices.page(self.strings.nativeChatPagePicksNotCopied(count: count))
+        self.sayWaiting()
       }
 
       stopReading.configuration?.image = UIImage(systemName: "speaker.wave.2")
@@ -746,10 +756,11 @@
           let typed = alert?.textFields?.first?.text ?? ""
           onAttachWebPage(typed, token) { [weak self] result in
             guard let self else { return }
-            switch result {
-            case .success(nil): break
-            case .success(let words?): self.askWebPage(token: token, url: typed, message: words)
-            case .failure: self.askWebPage(token: token, url: typed, message: self.strings.errorMessage)
+            switch WebPageRefusal.next(result, failed: self.strings.errorMessage) {
+            case .done, .close(nil): break
+            case .askAgain(let words): self.askWebPage(token: token, url: typed, message: words)
+            // Its chat, account or model changed: that token never attaches.
+            case .close(let words?): self.say(words)
             }
           }
         })
@@ -763,12 +774,52 @@
       return top
     }
 
-    /// Says `message` in an alert with OK.
+    /// Says `message` in an alert with OK, once it can be seen.
     private func say(_ message: String) {
-      let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-      alert.addAction(UIAlertAction(title: strings.ok, style: .cancel))
+      notices.page(message)
+      sayWaiting()
+    }
+
+    /// Whether a notice can be shown now: nothing over the page is coming
+    /// or going (UIKit presents nothing over a controller that is), and no
+    /// alert is up (one at a time).
+    private var settled: Bool {
+      var top: UIViewController = self
+      while let presented = top.presentedViewController {
+        if presented.isBeingPresented || presented.isBeingDismissed || presented is UIAlertController {
+          return false
+        }
+        top = presented
+      }
+      return true
+    }
+
+    /// Says the notices waiting, one at a time, each once nothing over the
+    /// page moves: one that came while a picker or an alert went waits.
+    private func sayWaiting() {
+      guard !notices.isEmpty, isViewLoaded else { return }
+      guard settled, let notice = notices.next(canPresent: true) else {
+        guard !waitingToSay else { return }
+        waitingToSay = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+          self?.waitingToSay = false
+          self?.sayWaiting()
+        }
+        return
+      }
+      let alert = UIAlertController(title: nil, message: notice.text, preferredStyle: .alert)
+      alert.addAction(
+        UIAlertAction(title: strings.ok, style: .cancel) { [weak self] _ in self?.sayWaiting() })
+      if let action = notice.action, let revision = notice.revision {
+        alert.addAction(
+          UIAlertAction(title: action, style: .default) { [weak self] _ in
+            self?.handOff?(.composerNoticeAction(revision))
+            self?.sayWaiting()
+          })
+      }
       topmost.present(alert, animated: true)
     }
+    private var waitingToSay = false
 
     // MARK: Dictation
 
@@ -823,11 +874,12 @@
 
     /// A passing notice from the app's composer, said once.
     private func sayNotice() {
-      guard facts.composerNoticeRevision > saidNotice else { return }
-      saidNotice = facts.composerNoticeRevision
-      guard let message = facts.composerNotice else { return }
+      let before = notices
+      notices.composer(
+        facts.composerNotice, action: facts.composerNoticeAction, revision: facts.composerNoticeRevision)
+      guard notices != before else { return }
       PageLog.log.notice("composer-notice")
-      say(message)
+      sayWaiting()
     }
 
     /// What the app says about acting on the messages, for the model's

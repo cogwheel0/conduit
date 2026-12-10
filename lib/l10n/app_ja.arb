@@ -7238,6 +7238,7 @@
   "nativeChatPageAttachmentWaiting": "アップロード待ち",
   "nativeChatPageAttachmentUploading": "アップロード中",
   "nativeChatPageTrayChanged": "添付ファイルが変わりました。確認してからもう一度送信してください。",
+  "nativeChatPagePicksNotCopied": "{count, plural, other{選択したファイルのうち {count} 件を添付できませんでした。}}",
   "nativeChatPageContextNotOffered": "このモデルはウェブページやナレッジを受け付けません。削除してからもう一度送信してください。",
   "attachmentOwnerChanged": "選択中にチャット、アカウント、またはモデルが変わりました。何も添付されていません。",
   "chatListSectionExpanded": "展開",

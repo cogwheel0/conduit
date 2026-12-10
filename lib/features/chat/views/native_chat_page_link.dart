@@ -74,11 +74,16 @@ class NativeChatPageLink {
   }
 
   /// Says [message], a passing notice the composer would draw under the
-  /// page, on the page; false when the page does not cover it (the
-  /// composer shows it itself).
-  bool composerNotice(String message) {
+  /// page, on the page, with a button labelled [action] that runs
+  /// [onAction]; false when the page does not cover it (the composer shows
+  /// it itself).
+  bool composerNotice(
+    String message, {
+    String? action,
+    void Function()? onAction,
+  }) {
     if (!covered) return false;
-    _page.composerNotice(message);
+    _page.composerNotice(message, action: action, onAction: onAction);
     return true;
   }
 

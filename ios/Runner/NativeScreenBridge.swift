@@ -456,7 +456,8 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         ) { result in
           MainActor.assumeIsolated {
             switch result {
-            case .success(let words): done(.success(words))
+            case .success(let refusal):
+              done(.success(refusal.map { WebPageRefusal(words: $0.words, retry: $0.retry) }))
             case .failure(let error): done(.failure(error))
             }
           }
@@ -606,7 +607,13 @@ extension NativeScreenBridge: NativeChatPageHostApi {
     }
 
     private func chatPageHandOff(_ request: NativeChatPageController.HandOff) {
-      guard let messenger = host?.messenger else { return }
+      // Picks the app does not take are not left in the staging folder.
+      let staged: [String] =
+        if case .attachFiles(let paths, _, _, _) = request { paths } else { [] }
+      guard let messenger = host?.messenger else {
+        if !staged.isEmpty { DispatchQueue.global(qos: .utility).async { StagedPicks.discard(staged) } }
+        return
+      }
       var platform: PlatformNativeChatPageHandOff =
         switch request {
         case .sidebar: PlatformNativeChatPageHandOff(kind: .sidebar)
@@ -638,6 +645,8 @@ extension NativeScreenBridge: NativeChatPageHostApi {
           PlatformNativeChatPageHandOff(
             kind: .readAloud, messageIds: messageIds, version: version.map(Int64.init))
         case .stopReadAloud: PlatformNativeChatPageHandOff(kind: .stopReadAloud)
+        case .composerNoticeAction(let revision):
+          PlatformNativeChatPageHandOff(kind: .composerNoticeAction, revision: Int64(revision))
         }
       // Whatever shows Flutter's page shows it where the person was reading.
       // An attach action may step aside too (one Flutter's page draws).
@@ -660,7 +669,13 @@ extension NativeScreenBridge: NativeChatPageHostApi {
       }
       // Draft edits and hand-offs share this channel, so an edit always
       // reaches Flutter before the step aside that follows it.
-      NativeChatPageFlutterApi(binaryMessenger: messenger).handOff(request: platform) { _ in }
+      NativeChatPageFlutterApi(binaryMessenger: messenger).handOff(request: platform) { result in
+        // Not taken (no chat page, or refused): the copies are the page's
+        // to remove. Taken, the app keeps or removes them itself.
+        if case .success(true) = result { return }
+        guard !staged.isEmpty else { return }
+        DispatchQueue.global(qos: .utility).async { StagedPicks.discard(staged) }
+      }
     }
 
     /// The page's own drag: Flutter is asked for the drawer, which it shows
@@ -745,6 +760,7 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         dictation: ChatPageFacts.Dictation(state.dictation),
         composerNotice: state.composerNotice,
         composerNoticeRevision: Int(state.composerNoticeRevision),
+        composerNoticeAction: state.composerNoticeAction,
         attachOffered: state.attachActions.map { !$0.isEmpty },
         tray: state.tray.map(ChatPageFacts.TrayItem.init),
         // The panel's switches that are on show in the pill.

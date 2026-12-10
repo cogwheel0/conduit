@@ -192,6 +192,7 @@ extension ConduitStrings {
         "nativeChatPageAttachmentWaiting": .text("Čeká na nahrání"),
         "nativeChatPageAttachmentUploading": .text("Nahrávání"),
         "nativeChatPageTrayChanged": .text("Přílohy se změnily. Zkontrolujte je a odešlete znovu."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Vybraný soubor se nepodařilo připojit.", .few: "%1$ld vybrané soubory se nepodařilo připojit.", .many: "%1$ld vybraného souboru se nepodařilo připojit.", .other: "%1$ld vybraných souborů se nepodařilo připojit."])]),
         "nativeChatPageContextNotOffered": .text("Tento model nepřijímá webové stránky ani znalosti. Odeberte je a odešlete znovu."),
         "queuedDraftUploading": .text("Čekání na dokončení nahrávání souboru"),
         "hermesFilesOnlyInHermesChats": .text("Hermes přijímá soubory jen ve svých vlastních chatech."),
@@ -404,6 +405,7 @@ extension ConduitStrings {
         "nativeChatPageAttachmentWaiting": .text("Wartet auf Upload"),
         "nativeChatPageAttachmentUploading": .text("Wird hochgeladen"),
         "nativeChatPageTrayChanged": .text("Die Anhänge haben sich geändert. Prüfen Sie sie und senden Sie erneut."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Eine ausgewählte Datei konnte nicht angehängt werden.", .other: "%1$ld ausgewählte Dateien konnten nicht angehängt werden."])]),
         "nativeChatPageContextNotOffered": .text("Dieses Modell nimmt keine Webseiten oder Wissen an. Entfernen Sie sie und senden Sie erneut."),
         "queuedDraftUploading": .text("Warten, bis eine Datei hochgeladen ist"),
         "hermesFilesOnlyInHermesChats": .text("Hermes nimmt Dateien nur in seinen eigenen Chats an."),
@@ -616,6 +618,7 @@ extension ConduitStrings {
         "nativeChatPageAttachmentWaiting": .text("Esperando para subir"),
         "nativeChatPageAttachmentUploading": .text("Subiendo"),
         "nativeChatPageTrayChanged": .text("Los adjuntos cambiaron. Revísalos y vuelve a enviar."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "No se pudo adjuntar un archivo que elegiste.", .other: "No se pudieron adjuntar %1$ld archivos que elegiste."])]),
         "nativeChatPageContextNotOffered": .text("Este modelo no admite páginas web ni conocimiento. Quítalos y vuelve a enviar."),
         "queuedDraftUploading": .text("Esperando a que termine de subirse un archivo"),
         "hermesFilesOnlyInHermesChats": .text("Hermes solo admite archivos en sus propios chats."),
@@ -828,6 +831,7 @@ extension ConduitStrings {
         "nativeChatPageAttachmentWaiting": .text("En attente d'envoi"),
         "nativeChatPageAttachmentUploading": .text("Envoi en cours"),
         "nativeChatPageTrayChanged": .text("Les pièces jointes ont changé. Vérifiez-les et renvoyez."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Un fichier choisi n’a pas pu être joint.", .other: "%1$ld fichiers choisis n’ont pas pu être joints."])]),
         "nativeChatPageContextNotOffered": .text("Ce modèle n’accepte ni pages web ni connaissances. Retirez-les et renvoyez."),
         "queuedDraftUploading": .text("En attente de la fin du téléversement d’un fichier"),
         "hermesFilesOnlyInHermesChats": .text("Hermes n’accepte des fichiers que dans ses propres chats."),
@@ -1040,6 +1044,7 @@ extension ConduitStrings {
         "nativeChatPageAttachmentWaiting": .text("In attesa di caricamento"),
         "nativeChatPageAttachmentUploading": .text("Caricamento in corso"),
         "nativeChatPageTrayChanged": .text("Gli allegati sono cambiati. Controllali e invia di nuovo."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Non è stato possibile allegare un file scelto.", .other: "Non è stato possibile allegare %1$ld file scelti."])]),
         "nativeChatPageContextNotOffered": .text("Questo modello non accetta pagine web né conoscenza. Rimuovili e invia di nuovo."),
         "queuedDraftUploading": .text("In attesa che un file finisca di caricarsi"),
         "hermesFilesOnlyInHermesChats": .text("Hermes accetta file solo nelle proprie chat."),
@@ -1252,6 +1257,7 @@ extension ConduitStrings {
         "nativeChatPageAttachmentWaiting": .text("アップロード待ち"),
         "nativeChatPageAttachmentUploading": .text("アップロード中"),
         "nativeChatPageTrayChanged": .text("添付ファイルが変わりました。確認してからもう一度送信してください。"),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "選択したファイルのうち %1$ld 件を添付できませんでした。"])]),
         "nativeChatPageContextNotOffered": .text("このモデルはウェブページやナレッジを受け付けません。削除してからもう一度送信してください。"),
         "queuedDraftUploading": .text("ファイルのアップロード完了を待っています"),
         "hermesFilesOnlyInHermesChats": .text("Hermes がファイルを受け付けるのは、Hermes 自身のチャットだけです。"),
@@ -1464,6 +1470,7 @@ extension ConduitStrings {
         "nativeChatPageAttachmentWaiting": .text("업로드 대기 중"),
         "nativeChatPageAttachmentUploading": .text("업로드 중"),
         "nativeChatPageTrayChanged": .text("첨부 항목이 바뀌었습니다. 확인한 뒤 다시 보내세요."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "선택한 파일 %1$ld개를 첨부하지 못했습니다."])]),
         "nativeChatPageContextNotOffered": .text("이 모델은 웹 페이지나 지식을 받을 수 없습니다. 제거한 뒤 다시 보내세요."),
         "queuedDraftUploading": .text("파일 업로드가 끝나기를 기다리는 중"),
         "hermesFilesOnlyInHermesChats": .text("Hermes는 자체 채팅에서만 파일을 받습니다."),
@@ -1676,6 +1683,7 @@ extension ConduitStrings {
         "nativeChatPageAttachmentWaiting": .text("Wacht op uploaden"),
         "nativeChatPageAttachmentUploading": .text("Bezig met uploaden"),
         "nativeChatPageTrayChanged": .text("De bijlagen zijn gewijzigd. Controleer ze en verstuur opnieuw."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Een gekozen bestand kon niet worden bijgevoegd.", .other: "%1$ld gekozen bestanden konden niet worden bijgevoegd."])]),
         "nativeChatPageContextNotOffered": .text("Dit model kan geen webpagina’s of kennis ontvangen. Verwijder ze en verstuur opnieuw."),
         "queuedDraftUploading": .text("Wachten tot een bestand is geüpload"),
         "hermesFilesOnlyInHermesChats": .text("Hermes neemt alleen bestanden aan in zijn eigen chats."),
@@ -1888,6 +1896,7 @@ extension ConduitStrings {
         "nativeChatPageAttachmentWaiting": .text("Oczekuje na przesłanie"),
         "nativeChatPageAttachmentUploading": .text("Przesyłanie"),
         "nativeChatPageTrayChanged": .text("Załączniki się zmieniły. Sprawdź je i wyślij ponownie."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Nie udało się dołączyć wybranego pliku.", .few: "Nie udało się dołączyć %1$ld wybranych plików.", .many: "Nie udało się dołączyć %1$ld wybranych plików.", .other: "Nie udało się dołączyć %1$ld wybranego pliku."])]),
         "nativeChatPageContextNotOffered": .text("Ten model nie przyjmuje stron internetowych ani wiedzy. Usuń je i wyślij ponownie."),
         "queuedDraftUploading": .text("Czekam na zakończenie przesyłania pliku"),
         "hermesFilesOnlyInHermesChats": .text("Hermes przyjmuje pliki tylko we własnych czatach."),
@@ -2100,6 +2109,7 @@ extension ConduitStrings {
         "nativeChatPageAttachmentWaiting": .text("Ожидает загрузки"),
         "nativeChatPageAttachmentUploading": .text("Загрузка"),
         "nativeChatPageTrayChanged": .text("Вложения изменились. Проверьте их и отправьте снова."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Не удалось прикрепить %1$ld выбранный файл.", .few: "Не удалось прикрепить %1$ld выбранных файла.", .many: "Не удалось прикрепить %1$ld выбранных файлов.", .other: "Не удалось прикрепить %1$ld выбранного файла."])]),
         "nativeChatPageContextNotOffered": .text("Эта модель не принимает веб-страницы и знания. Удалите их и отправьте снова."),
         "queuedDraftUploading": .text("Ожидание загрузки файла"),
         "hermesFilesOnlyInHermesChats": .text("Hermes принимает файлы только в своих собственных чатах."),
@@ -2312,6 +2322,7 @@ extension ConduitStrings {
         "nativeChatPageAttachmentWaiting": .text("Čaká na nahratie"),
         "nativeChatPageAttachmentUploading": .text("Nahrávanie"),
         "nativeChatPageTrayChanged": .text("Prílohy sa zmenili. Skontrolujte ich a odošlite znova."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Vybraný súbor sa nepodarilo pripojiť.", .few: "%1$ld vybrané súbory sa nepodarilo pripojiť.", .many: "%1$ld vybraného súboru sa nepodarilo pripojiť.", .other: "%1$ld vybraných súborov sa nepodarilo pripojiť."])]),
         "nativeChatPageContextNotOffered": .text("Tento model neprijíma webové stránky ani znalosti. Odstráňte ich a odošlite znova."),
         "queuedDraftUploading": .text("Čaká sa na dokončenie nahrávania súboru"),
         "hermesFilesOnlyInHermesChats": .text("Hermes prijíma súbory len vo svojich vlastných chatoch."),
@@ -2524,6 +2535,7 @@ extension ConduitStrings {
         "nativeChatPageAttachmentWaiting": .text("等待上传"),
         "nativeChatPageAttachmentUploading": .text("正在上传"),
         "nativeChatPageTrayChanged": .text("附件已更改。请检查后重新发送。"),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "有 %1$ld 个所选文件无法附加。"])]),
         "nativeChatPageContextNotOffered": .text("此模型无法接收网页或知识库。请移除后重新发送。"),
         "queuedDraftUploading": .text("正在等待文件上传完成"),
         "hermesFilesOnlyInHermesChats": .text("Hermes 只在它自己的聊天中接受文件。"),
@@ -2736,6 +2748,7 @@ extension ConduitStrings {
         "nativeChatPageAttachmentWaiting": .text("等待上傳"),
         "nativeChatPageAttachmentUploading": .text("正在上傳"),
         "nativeChatPageTrayChanged": .text("附件已變更。請檢查後重新傳送。"),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "有 %1$ld 個所選檔案無法附加。"])]),
         "nativeChatPageContextNotOffered": .text("此模型無法接收網頁或知識庫。請移除後重新傳送。"),
         "queuedDraftUploading": .text("正在等待檔案上傳完成"),
         "hermesFilesOnlyInHermesChats": .text("Hermes 只在它自己的聊天中接受檔案。"),
@@ -2948,6 +2961,7 @@ extension ConduitStrings {
         "nativeChatPageAttachmentWaiting": .text("Waiting to upload"),
         "nativeChatPageAttachmentUploading": .text("Uploading"),
         "nativeChatPageTrayChanged": .text("The attachments changed. Check them and send again."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "A file you picked couldn't be attached.", .other: "%1$ld files you picked couldn't be attached."])]),
         "nativeChatPageContextNotOffered": .text("This model cannot take web pages or knowledge. Remove them and send again."),
         "queuedDraftUploading": .text("Waiting for a file to finish uploading"),
         "hermesFilesOnlyInHermesChats": .text("Hermes takes files only in its own chats."),
@@ -4095,6 +4109,13 @@ extension ConduitStrings {
   ///
   /// After 'Not sent ·' on the native iPhone chat page: the message was not sent because its attachments changed after the person looked at them (a file finished uploading, or one arrived from the share sheet). The page now shows them as they are.
   public var nativeChatPageTrayChanged: String { self.table.text("nativeChatPageTrayChanged") }
+
+  /// {count, plural, one{A file you picked couldn't be attached.} other{{count} files you picked couldn't be attached.}}
+  ///
+  /// Alert on the native iPhone chat page after a pick: some of the files or photos the person picked could not be copied for the app, so they were left out; the others were attached. {count} is how many were left out.
+  public func nativeChatPagePicksNotCopied(count a1: Int) -> String {
+    self.table.format("nativeChatPagePicksNotCopied", [a1])
+  }
 
   /// This model cannot take web pages or knowledge. Remove them and send again.
   ///

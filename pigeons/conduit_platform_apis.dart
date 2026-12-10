@@ -1724,6 +1724,7 @@ class PlatformNativeChatPageState {
     required this.dictation,
     this.composerNotice,
     required this.composerNoticeRevision,
+    this.composerNoticeAction,
     this.attachActions,
     required this.tray,
   });
@@ -1811,6 +1812,12 @@ class PlatformNativeChatPageState {
   String? composerNotice;
   int composerNoticeRevision;
 
+  /// What the composer's notice offers to do about it, as its button's
+  /// label (Retry, for a draft that could not be read or saved): pressed,
+  /// it comes back as a `composerNoticeAction` hand-off with the notice's
+  /// revision. Null: the notice only says.
+  String? composerNoticeAction;
+
   /// The composer's attach panel, as the standard page's plus lists it for
   /// the chat's backend and model; empty: plus is hidden; null: not listed
   /// yet (plus shows, with the last list the page had).
@@ -1887,6 +1894,10 @@ enum PlatformNativeChatPageHandOffKind {
 
   /// Stop reading aloud; the page stays.
   stopReadAloud,
+
+  /// The person pressed the action the composer's notice `revision`
+  /// offered ([PlatformNativeChatPageState.composerNoticeAction]).
+  composerNoticeAction,
 }
 
 class PlatformNativeChatPageHandOff {
@@ -1981,6 +1992,17 @@ abstract class NativeChatPageHostApi {
   );
 }
 
+/// Why a web page was not read into the chat, in the app's words, and
+/// whether asking again with another address can work: not once the chat,
+/// account or model it was asked for has changed.
+class PlatformNativeChatWebPageRefusal {
+  PlatformNativeChatWebPageRefusal({required this.words, required this.retry});
+
+  /// Empty: nothing to say (the chat page has gone).
+  String words;
+  bool retry;
+}
+
 @FlutterApi()
 abstract class NativeChatPageFlutterApi {
   /// Asks Flutter to act; false when it did not.
@@ -1992,9 +2014,9 @@ abstract class NativeChatPageFlutterApi {
 
   /// Reads the web page at [url] into the composer's context, as the
   /// standard page's Web Page does, for the address asked for with [token];
-  /// null when it did, else why not, in the app's words.
+  /// null when it did, else why not.
   @async
-  String? attachWebPage(String url, int token);
+  PlatformNativeChatWebPageRefusal? attachWebPage(String url, int token);
 }
 
 /// Android only. Writes images to the shared Pictures collection.

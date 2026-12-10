@@ -134,7 +134,11 @@ class NativeChatPageHandOffs {
 
   /// Reads the web page at [url] into the composer's context, for the
   /// picker [token]; null when it did, else why not.
-  final Future<String?> Function(String url, int token) attachWebPage;
+  final Future<PlatformNativeChatWebPageRefusal?> Function(
+    String url,
+    int token,
+  )
+  attachWebPage;
 
   /// Reads the answer [messageIds] names aloud (a grouped response's in
   /// order), or the [version] shown in its place, as its footer's Read aloud
@@ -197,6 +201,10 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   PlatformNativeChatDictation _dictation = PlatformNativeChatDictation.idle;
   String? _notice;
   int _noticeRevision = 0;
+
+  /// What the last notice offers to do about it: its button's label, and
+  /// what the button does.
+  ({String label, void Function() run})? _noticeAction;
 
   /// The composer's attach panel (null until the composer has listed it;
   /// kept across pages and chats until it lists it again) and tray.
@@ -333,10 +341,19 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     );
   }
 
-  /// A passing notice the composer would show, said on the page instead.
-  void composerNotice(String message) {
+  /// A passing notice the composer would show, said on the page instead,
+  /// with what it offers to do about it ([action] labels the button that
+  /// runs [onAction]).
+  void composerNotice(
+    String message, {
+    String? action,
+    void Function()? onAction,
+  }) {
     _notice = message;
     _noticeRevision++;
+    _noticeAction = action != null && onAction != null
+        ? (label: action, run: onAction)
+        : null;
     _scheduleSync();
   }
 
@@ -396,6 +413,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
       dictation: _dictation,
       composerNotice: _notice,
       composerNoticeRevision: _noticeRevision,
+      composerNoticeAction: _noticeAction?.label,
       attachActions: _attachActions,
       tray: _tray,
     );
@@ -552,6 +570,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     // to say yet.
     _draftRevision = 0;
     _notice = null;
+    _noticeAction = null;
     _levelSlot?.cancel();
     _levelSlot = null;
     _levelSent = null;
@@ -690,6 +709,14 @@ class NativeChatPage implements NativeChatPageFlutterApi {
           return handOffs.readAloud(ids, request.version);
         case PlatformNativeChatPageHandOffKind.stopReadAloud:
           handOffs.stopReadAloud();
+        case PlatformNativeChatPageHandOffKind.composerNoticeAction:
+          final action = _noticeAction;
+          // Only the notice on screen: a later one replaced its action.
+          if (action == null || request.revision != _noticeRevision) {
+            return false;
+          }
+          _noticeAction = null;
+          action.run();
       }
       return true;
     } on Object catch (error, stackTrace) {
@@ -699,7 +726,10 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   }
 
   @override
-  Future<String?> attachWebPage(String url, int token) async {
+  Future<PlatformNativeChatWebPageRefusal?> attachWebPage(
+    String url,
+    int token,
+  ) async {
     final handOffs = this.handOffs;
     // The page says the app's error wording for a failure it is told.
     if (handOffs == null) throw StateError('no chat page');

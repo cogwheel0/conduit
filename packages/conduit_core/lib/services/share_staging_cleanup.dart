@@ -9,7 +9,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 const shareStagingDirectoryName = 'conduit-shared-intents';
 
 /// Where the native chat page copies what its pickers picked
-/// (`NativePicks.directoryName` in `ios/ConduitScreens`).
+/// (`StagedPicks.directoryName` in `ios/ConduitScreens`).
 const nativePickStagingDirectoryName = 'conduit-native-picks';
 const _ownedTemporaryStagingDirectories = {
   shareStagingDirectoryName,
