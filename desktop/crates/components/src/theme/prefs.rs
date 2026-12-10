@@ -224,6 +224,13 @@ pub struct Metrics {
     pub model_line: f32,
     /// The composer on one line (44 / 54).
     pub composer_height: f32,
+    /// The composer capsule's padding around its row (6 / 11): with the
+    /// row's 32 pt controls, 44 / 54 tall on one line.
+    pub composer_padding: f32,
+    /// The user's bubble: its padding above and below the text (8 / 9;
+    /// 12 at the sides in both) and the widest its text runs (440 / 480).
+    pub bubble_padding_y: f32,
+    pub bubble_text_width: f32,
 }
 
 impl Metrics {
@@ -250,6 +257,9 @@ impl Metrics {
                 title: 13.,
                 model_line: 11.,
                 composer_height: 44.,
+                composer_padding: 6.,
+                bubble_padding_y: 8.,
+                bubble_text_width: 440.,
             },
             Density::Comfortable => Self {
                 row_height: 44.,
@@ -268,6 +278,9 @@ impl Metrics {
                 title: 15.,
                 model_line: 12.,
                 composer_height: 54.,
+                composer_padding: 11.,
+                bubble_padding_y: 9.,
+                bubble_text_width: 480.,
                 ..Self::for_density(Density::Standard)
             },
         }

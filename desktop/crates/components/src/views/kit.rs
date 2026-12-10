@@ -209,6 +209,9 @@ pub struct Button {
     trailing_shortcut: Option<SharedString>,
     full_width: bool,
     large: bool,
+    /// Its corners in place of the control radius (the read-only notice's
+    /// 14, inside a capsule).
+    radius: Option<f32>,
     disabled: bool,
     on_click: Option<ClickHandler>,
 }
@@ -223,9 +226,15 @@ impl Button {
             trailing_shortcut: None,
             full_width: false,
             large: false,
+            radius: None,
             disabled: false,
             on_click: None,
         }
+    }
+    /// Corners of `radius` in place of the control radius.
+    pub fn radius(mut self, radius: f32) -> Self {
+        self.radius = Some(radius);
+        self
     }
     pub fn kind(mut self, kind: ButtonKind) -> Self {
         self.kind = kind;
@@ -315,7 +324,7 @@ impl RenderOnce for Button {
         let ring = if self.large {
             height / 2.
         } else {
-            f32::from(t.control_radius())
+            self.radius.unwrap_or(f32::from(t.control_radius()))
         };
         let disabled = self.disabled;
         let el = div()
@@ -334,7 +343,10 @@ impl RenderOnce for Button {
             .gap(px(6.))
             // A large button is the phone's capsule call to action.
             .when(self.large, |d| d.rounded_full())
-            .when(!self.large, |d| d.rounded(t.control_radius()))
+            .when(!self.large, |d| match self.radius {
+                Some(radius) => d.rounded(px(radius)),
+                None => d.rounded(t.control_radius()),
+            })
             .bg(bg)
             .when_some(border, |d, b| d.border_1().border_color(b))
             .when(self.kind == ButtonKind::Secondary, |d| {
