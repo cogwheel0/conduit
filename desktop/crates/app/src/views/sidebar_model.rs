@@ -3648,14 +3648,12 @@ mod tests {
     /// Cases on which the desktop dates a Hermes room differently from the
     /// core, each with its row in
     /// docs/parity/desktop.md.
-    const ROOM_ACTIVITY_DIFFERENCES: &[(&str, &str)] = &[
-        (
-            "six whole days before",
-            "the desktop counts calendar days, so midnight six days back is still a \
+    const ROOM_ACTIVITY_DIFFERENCES: &[(&str, &str)] = &[(
+        "six whole days before",
+        "the desktop counts calendar days, so midnight six days back is still a \
              weekday; the core wants the date from six whole days before today \
              began. Its row is in docs/parity/desktop.md",
-        ),
-    ];
+    )];
 
     /// The core's shared cases (`hermes_room_activity.json`): how a Hermes
     /// room's row dates its last activity, which the desktop's room row
