@@ -229,12 +229,35 @@ void main() {
     check(container.read(appSettingsProvider).quickPills).deepEquals(['web']);
   });
 
-  test('a page the core does not describe is not found', () {
+  test('a page the core does not describe is not found, and one it fails '
+      'to describe is let go', () async {
     attach('phone');
-    check(() => service.open('phone', _open('no-such-page')))
-        .throws<RpcError>()
-        .has((e) => e.code, 'code')
-        .equals(ConduitErrorCodes.notFound);
+    // The last names a model by bytes that are not UTF-8.
+    for (final id in ['no-such-page', 'model-prompt:%FF']) {
+      check(because: id, () => service.open('phone', _open(id)))
+          .throws<RpcError>()
+          .has((e) => e.code, 'code')
+          .equals(ConduitErrorCodes.notFound);
+    }
+
+    var described = 0;
+    final broken = ProviderContainer(
+      // A failure is final at once: no retry waits on a timer.
+      retry: (_, _) => null,
+      overrides: [
+        core.settingsPageProvider.overrideWith((ref, request) {
+          described++;
+          ref.onDispose(() => described--);
+          throw StateError('cannot describe');
+        }),
+      ],
+    );
+    addTearDown(broken.dispose);
+    final failing = SettingsPagesService(broken, events: events);
+    addTearDown(failing.close);
+    check(() => failing.open('phone', _open('chats'))).throws<Object>();
+    await pumpEventQueue();
+    check(described).equals(0);
   });
 
   test('a language change sends every open page again, in it', () async {

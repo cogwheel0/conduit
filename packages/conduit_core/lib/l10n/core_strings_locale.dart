@@ -20,9 +20,9 @@ final systemLanguageTagsProvider = Provider<List<String>>(
 ///
 /// The rule the app resolves its own localizations by (`lib/main.dart`),
 /// kept the same so the core's text is in the language the rest of the app
-/// is in: a tag with the `Hant` script or a Taiwan, Hong Kong or Macau
-/// region is Traditional Chinese whatever its language; any other matches
-/// on its language alone.
+/// is in: a tag with the `Hant` script is Traditional Chinese, and so is
+/// Chinese or Cantonese with a Taiwan, Hong Kong or Macau region and no
+/// `Hans` script; any other matches on its language alone.
 String? coreStringsLocaleFor(Iterable<String> tags) {
   for (final tag in tags) {
     final parts = tag
@@ -43,9 +43,12 @@ String? coreStringsLocaleFor(Iterable<String> tags) {
         region = part.toUpperCase();
       }
     }
-    if (script == 'hant' || const {'TW', 'HK', 'MO'}.contains(region)) {
-      return 'zh_Hant';
-    }
+    final traditional =
+        script == 'hant' ||
+        (script != 'hans' &&
+            const {'zh', 'yue'}.contains(language) &&
+            const {'TW', 'HK', 'MO'}.contains(region));
+    if (traditional) return 'zh_Hant';
     if (CoreStrings.locales.contains(language)) return language;
   }
   return null;

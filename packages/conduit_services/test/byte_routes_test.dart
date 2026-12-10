@@ -6,6 +6,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:io';
 
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show openWebUiAuthSessionEpochProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:stream_channel/stream_channel.dart';
@@ -13,6 +16,7 @@ import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_hermes_gateway.dart';
+import 'support/scripted_openai.dart';
 
 /// The byte routes and tunnels with no HTTP server: what each answers, as
 /// the daemon's shelf adapter passes it on. The token and origin gate is
@@ -103,11 +107,35 @@ void main() {
     expect(routes.tunnel('/files/s1/f1'), isNull);
   });
 
+  // The phone's tray holds a Direct model's files: its host is never a
+  // second holder.
+  test('a host that keeps its own files refuses /direct-files', () async {
+    build();
+    final phone = ProtocolByteRoutes(
+      services: () => services,
+      media: media,
+      holdsDirectFiles: false,
+    );
+    final answer = await phone.handle(
+      ByteRequest(
+        method: 'POST',
+        url: Uri.parse(ConduitHttpRoutes.directFiles.substring(1)),
+        headers: const <String, String>{
+          'x-conduit-filename': 'heron-notes.txt',
+          'x-conduit-model': 'direct:p:m',
+        },
+        read: () => Stream<List<int>>.value(utf8.encode('Herons at dawn.')),
+      ),
+    )!;
+    expectProblem(answer, 501, ConduitErrorCodes.unsupported);
+  });
+
   test('before the services are built, the routes that need them say the '
       'core is starting', () async {
     for (final (method, path) in <(String, String)>[
       ('POST', ConduitHttpRoutes.upload),
       ('POST', ConduitHttpRoutes.hermesFiles),
+      ('POST', ConduitHttpRoutes.directFiles),
       ('POST', ConduitHttpRoutes.terminalUpload),
       ('GET', ConduitHttpRoutes.file('s1', 'f1')),
       ('POST', ConduitHttpRoutes.transcribe),
@@ -204,6 +232,95 @@ void main() {
     expectProblem(answer, 400, ConduitErrorCodes.invalidParams);
     // Read through the first chunk past the limit, and no further.
     expect(pulled, HermesFilesService.largestFile ~/ chunk.length + 1);
+  });
+
+  /// A Direct model on a scripted endpoint, its files held on this computer.
+  Future<String> directModel() async {
+    final provider = await ScriptedOpenAi.start();
+    addTearDown(provider.close);
+    final direct = DirectService(runtime.container);
+    await direct.setPreferred(preferred: true);
+    await direct.setHistory(localOnly: true);
+    final saved = await direct.save(
+      DirectConnectionEdit(
+        name: 'Scripted',
+        kind: DirectKind.openai,
+        baseUrl: provider.baseUrl,
+        manualModelIds: const <String>['scripted-model'],
+      ),
+    );
+    return DirectModelId.encode(saved.connections.single.id, 'scripted-model');
+  }
+
+  test('an upload to /direct-files is held for the account in charge as it '
+      'arrived: one that changes before the body ends holds nothing', () async {
+    build();
+    final model = await directModel();
+    Stream<List<int>> body() async* {
+      yield utf8.encode('Herons at dawn. ');
+      // Another session takes charge between the headers and the body's end.
+      runtime.container.invalidate(openWebUiAuthSessionEpochProvider);
+      runtime.container.read(openWebUiAuthSessionEpochProvider);
+      yield utf8.encode('Egrets at dusk.');
+    }
+
+    final answer = await routes.handle(
+      ByteRequest(
+        method: 'POST',
+        url: Uri.parse(ConduitHttpRoutes.directFiles.substring(1)),
+        headers: <String, String>{
+          'x-conduit-filename': 'heron-notes.txt',
+          'x-conduit-model': model,
+        },
+        read: body,
+      ),
+    )!;
+    expectProblem(answer, 401, ConduitErrorCodes.sessionExpired);
+  });
+
+  test('a file whose body runs past its stated length is read no further '
+      'than that length, and nothing is kept', () async {
+    build();
+    final gateway = await FakeHermesGateway.start();
+    addTearDown(gateway.close);
+    await services.hermes.saveSettings(
+      HermesSettingsEdit(
+        baseUrl: gateway.baseUrl,
+        mode: 'desktop',
+        desktopAuthKind: 'legacyToken',
+        legacyToken: 'token',
+      ),
+    );
+    final model = await directModel();
+    for (final (route, headers) in <(String, Map<String, String>)>[
+      (ConduitHttpRoutes.hermesFiles, const {}),
+      (ConduitHttpRoutes.directFiles, {'x-conduit-model': model}),
+    ]) {
+      var pulled = 0;
+      final chunk = Uint8List(64 * 1024);
+      Stream<List<int>> body() async* {
+        for (var i = 0; i < 64; i++) {
+          pulled++;
+          yield chunk;
+        }
+      }
+
+      final answer = await routes.handle(
+        ByteRequest(
+          method: 'POST',
+          url: Uri.parse(route.substring(1)),
+          headers: <String, String>{
+            'x-conduit-filename': 'tides.txt',
+            'content-length': '1024',
+            'transfer-encoding': 'chunked',
+            ...headers,
+          },
+          read: body,
+        ),
+      )!;
+      expectProblem(answer, 400, ConduitErrorCodes.invalidParams);
+      expect(pulled, 1, reason: route);
+    }
   });
 
   test('each route takes only its own method', () async {

@@ -34,11 +34,18 @@ final class SettingsPagesService {
       ),
     );
     final open = _OpenPage(asked);
+    _container.read(core.settingsPagesProvider).opened(request.pageId);
     final subscription = _container.listen<core.SettingsPage?>(
       core.settingsPageProvider(asked),
       (_, next) => _changed(sessionId, open, next),
     );
-    final page = subscription.read();
+    final core.SettingsPage? page;
+    try {
+      page = subscription.read();
+    } catch (_) {
+      subscription.close();
+      rethrow;
+    }
     if (page == null) {
       subscription.close();
       throw RpcError(
