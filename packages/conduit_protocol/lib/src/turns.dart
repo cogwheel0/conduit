@@ -74,6 +74,24 @@ abstract class SendTurn with _$SendTurn {
     /// such as the desktop's daemon; refused (`conflict`) once another chat
     /// is open.
     @Default(false) bool openChat,
+
+    /// With [openChat]: what the message takes from the app composer's tray,
+    /// as the page showed it: the key of each finished file and each context
+    /// attachment (the core's `composerTrayFileKey` and
+    /// `composerTrayContextKey`). They leave the tray once the message is
+    /// admitted; a file still uploading is not named, and stays. Refused
+    /// (`conflict`), writing nothing, when the tray no longer matches, as
+    /// checked again when the send takes it: `trayChanged` (a named item is
+    /// gone, or one ready to send is not named), `trayNotReady` (a named file
+    /// has not finished uploading), `hermesFiles` (Hermes files outside a
+    /// Hermes chat); `rpc.unsupported` with `contextNotOffered` when context
+    /// goes to a model that takes none: a Hermes agent, a LibreChat model or
+    /// a Direct connection on the device. Null keeps the rule without it: a
+    /// send in the open chat is refused (`composerHolds`) while the tray
+    /// holds anything.
+    /// Not with [fileIds], [context], [knowledge] or [compareModels], nor
+    /// without [openChat] (`invalidParams`).
+    List<String>? shownTray,
   }) = _SendTurn;
 
   factory SendTurn.fromJson(Map<String, dynamic> json) =>

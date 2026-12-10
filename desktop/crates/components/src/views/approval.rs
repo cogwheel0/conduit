@@ -13,14 +13,13 @@ use gpui_kit::{
 use crate::announce::{Priority, live_text};
 use crate::assets::IconName;
 use crate::strings::{ActiveStrings as _, fill};
-use crate::theme::{ActiveConduitTheme, mono_font, with_alpha};
-use crate::views::composer::composer_frame;
+use crate::theme::{ActiveConduitTheme, mono_font};
 use crate::views::focus::{
     Ring, control_focus_handle, full_keyboard_access, pressed_fill, radio_keys, radio_step,
     ring_overlay,
 };
 use crate::views::kit::{
-    Button, ButtonKind, ClickHandler, SelectHandler, bare_input, field_frame, icon_tile, radio_dot,
+    Button, ButtonKind, ClickHandler, SelectHandler, bare_input, field_frame, radio_dot,
 };
 
 /// A code box inside the card: the code blocks' fill in light; in dark the
@@ -32,6 +31,14 @@ fn inset_fill(t: &crate::ConduitTheme) -> gpui_kit::Hsla {
         crate::theme::composite(t.roles.raised, t.surfaces.panel)
     }
 }
+
+/// The approval card's widest (SPEC: 380).
+pub const APPROVAL_WIDTH: f32 = 380.;
+/// Its glyph beside the title, and the gap after it (SPEC: 15, 10).
+const APPROVAL_GLYPH: f32 = 15.;
+const APPROVAL_GLYPH_GAP: f32 = 10.;
+/// Where the card's body and note start: under the title, past the glyph.
+const BODY_INSET: f32 = APPROVAL_GLYPH + APPROVAL_GLYPH_GAP;
 
 /// One choice of a select prompt.
 #[derive(Clone, Debug, PartialEq)]
@@ -716,11 +723,10 @@ impl RenderOnce for ApprovalCard {
                 _ => true,
             };
         let body = self.body.unwrap_or(body);
-        // Docked on the composer, it is drawn as the composer is: the same
-        // fill, outline, corner radius and shadow (and, docked, its width),
-        // so the two read as one stack. The request's glyph is neutral, as
-        // the answer header's: tint is kept for what is destructive or done.
-        let frame = composer_frame(&t);
+        // SPEC's Approval Card: a page-coloured card with a hairline in the
+        // strong border tone and a soft shadow, at most 380 wide, docked
+        // over the composer. The request's glyph is neutral beside its
+        // title: tint is kept for what is destructive or done.
         let place = |(c, n): (usize, usize)| {
             fill(
                 &st.position,
@@ -746,28 +752,33 @@ impl RenderOnce for ApprovalCard {
                 )
                 .attempt(self.step.map_or(0, |i| i as u64)),
             )
+            .debug_selector(|| "approval-card".into())
             .w_full()
+            .max_w(px(APPROVAL_WIDTH))
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .p(px(16.))
-            .rounded(px(frame.radius))
-            .border_1()
-            .border_color(frame.border)
-            .bg(frame.fill)
-            .shadow(frame.shadow)
+            .gap(px(10.))
+            .p(px(14.))
+            .rounded(px(t.radii().card))
+            .bg(t.surfaces.panel)
+            .shadow(vec![crate::theme::drop_shadow(
+                1.,
+                3.,
+                crate::theme::shadow_tone(t.dark),
+            )])
+            .map(|d| crate::views::primitives::hairline(d, r.border_strong))
             .child(
                 div()
                     .flex()
                     .items_start()
-                    .gap(px(10.))
-                    .child(icon_tile(
-                        tile,
-                        30.,
-                        with_alpha(r.text, if t.dark { 0.14 } else { 0.07 }),
-                        r.text_subtle,
-                        8.,
-                    ))
+                    .gap(px(APPROVAL_GLYPH_GAP))
+                    .child(
+                        div()
+                            .h(px(m.control * 1.4))
+                            .flex()
+                            .items_center()
+                            .child(crate::assets::icon(tile, APPROVAL_GLYPH, r.text)),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -777,7 +788,8 @@ impl RenderOnce for ApprovalCard {
                             .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(m.control + 1.))
+                                    .text_size(px(m.control))
+                                    .line_height(relative(1.4))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(r.text)
                                     .child(self.title.clone()),
@@ -803,7 +815,7 @@ impl RenderOnce for ApprovalCard {
                             .child(self.source.clone()),
                     ),
             )
-            .when(has_body, |d| d.child(div().pl(px(40.)).child(body)))
+            .when(has_body, |d| d.child(div().pl(px(BODY_INSET)).child(body)))
             .when_some(self.note, |d, note| {
                 let alert = self.note_alert;
                 d.child(
@@ -818,7 +830,7 @@ impl RenderOnce for ApprovalCard {
                                     Priority::High,
                                 ))
                         })
-                        .pl(px(40.))
+                        .pl(px(BODY_INSET))
                         .text_size(px(m.small))
                         .text_color(if alert { r.danger } else { r.text_subtle })
                         .child(note),
