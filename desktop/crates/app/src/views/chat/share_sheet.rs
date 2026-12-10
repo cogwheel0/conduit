@@ -14,7 +14,7 @@
 use conduit_components::ActiveConduitTheme as _;
 
 use conduit_components::views::kit::Button;
-use conduit_protocol::{ChatShare, NoticeLevel, ShareAudience};
+use conduit_protocol::{ChatShare, ChatShareUnavailable, NoticeLevel, RpcError, ShareAudience};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Context, FocusHandle, Focusable, FontWeight, Role, SharedString, Window, div, px, relative,
@@ -24,7 +24,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 
 pub const WIDTH: f32 = 480.;
-pub const HEIGHT: f32 = 330.;
+pub const HEIGHT: f32 = 356.;
 /// A LibreChat link has no Who Has Access row (it is public), so its sheet
 /// is that row shorter.
 pub const LIBRECHAT_HEIGHT: f32 = HEIGHT - 56.;
@@ -69,6 +69,8 @@ pub struct ShareSheet {
     pub busy: bool,
     /// The link was just copied.
     pub copied: bool,
+    /// Why the last call failed, as a sentence.
+    pub failure: Option<String>,
     focus: FocusHandle,
 }
 
@@ -87,6 +89,7 @@ impl ShareSheet {
             share: None,
             busy: false,
             copied: false,
+            failure: None,
             focus,
         };
         sheet.call(false, None, false, cx);
@@ -95,6 +98,40 @@ impl ShareSheet {
 
     pub fn linked(&self) -> bool {
         self.share.as_ref().is_some_and(|s| s.share_id.is_some())
+    }
+
+    pub fn can_publish(&self) -> bool {
+        self.share.as_ref().is_some_and(|s| s.can_publish)
+    }
+
+    /// The sentence at the top: why the chat has no link here, or what the
+    /// link there is and what this account may do with it.
+    pub fn status_text(&self, l10n: &L10n) -> String {
+        let linked = self.linked();
+        let can_publish = self.can_publish();
+        match self.share.as_ref().and_then(|s| s.unavailable) {
+            Some(why) => unavailable_text(why, l10n),
+            None if self.copied => l10n.desktop_share_link_copied(),
+            // Before the first read, what the sheet is for.
+            None if self.share.is_none() => l10n.share_chat_description(),
+            None if linked && can_publish => l10n.share_chat_existing(),
+            None if linked => l10n.desktop_share_chat_copy_only(),
+            None if can_publish => l10n.share_chat_description(),
+            None => l10n.library_access_account_cant_share(),
+        }
+    }
+
+    fn url(&self) -> Option<String> {
+        self.share.as_ref().and_then(|s| s.url.clone())
+    }
+
+    /// What a publish sends after a read the server did not confirm: the
+    /// share id that read gave (empty for none); none after a confirmed one.
+    fn unconfirmed_share_id(&self) -> Option<String> {
+        self.share
+            .as_ref()
+            .filter(|s| !s.confirmed)
+            .map(|s| s.share_id.clone().unwrap_or_default())
     }
 
     /// `chats.share`: reads, publishes (`publish`) or sets who may open it;
@@ -107,11 +144,17 @@ impl ShareSheet {
         cx: &mut Context<Self>,
     ) {
         let id = self.chat_id.clone();
+        let unconfirmed = if publish {
+            self.unconfirmed_share_id()
+        } else {
+            None
+        };
         let task = self
             .stores
             .chat_list
-            .update(cx, |c, cx| c.share(&id, publish, audience, cx));
+            .update(cx, |c, cx| c.share(&id, publish, audience, unconfirmed, cx));
         self.busy = true;
+        self.failure = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -125,8 +168,10 @@ impl ShareSheet {
                         }
                         s.share = Some(share);
                     }
-                    // The list store says it failed.
-                    Err(e) => log::warn!("chats.share: {e}"),
+                    Err(e) => {
+                        log::warn!("chats.share: {e}");
+                        s.failure = Some(failure_text(&e, cx.l10n()));
+                    }
                 }
                 cx.notify();
             });
@@ -135,9 +180,21 @@ impl ShareSheet {
     }
 
     /// Copy Link, or Update and Copy Link once there is one: the link shows
-    /// the chat as it is now.
+    /// the chat as it is now. An account that may not publish copies the
+    /// link it was given as it is.
     pub fn copy_link(&mut self, cx: &mut Context<Self>) {
-        self.call(true, None, true, cx);
+        if self.busy {
+            return;
+        }
+        if self.can_publish() {
+            return self.call(true, None, true, cx);
+        }
+        if let Some(url) = self.url() {
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url));
+            self.copied = true;
+            self.failure = None;
+            cx.notify();
+        }
     }
 
     /// Who Has Access › Edit…: this sheet goes and the access sheet for the
@@ -173,61 +230,113 @@ impl ShareSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match self.share.as_ref().and_then(|s| s.url.clone()) {
+        if self.busy {
+            return;
+        }
+        match self.url() {
             Some(url) => {
                 crate::shell::share::share(crate::shell::share::Shared::Url(url), at, window, cx)
             }
-            None => {
+            None if self.can_publish() => {
                 let id = self.chat_id.clone();
+                let unconfirmed = self.unconfirmed_share_id();
                 let task = self
                     .stores
                     .chat_list
-                    .update(cx, |c, cx| c.share(&id, true, None, cx));
+                    .update(cx, |c, cx| c.share(&id, true, None, unconfirmed, cx));
                 self.busy = true;
+                self.failure = None;
+                cx.notify();
                 cx.spawn_in(window, async move |this, cx| {
                     let result = task.await;
                     let _ = this.update_in(cx, |s: &mut Self, window, cx| {
                         s.busy = false;
-                        if let Ok(share) = result {
-                            if let Some(url) = share.url.clone() {
-                                crate::shell::share::share(
-                                    crate::shell::share::Shared::Url(url),
-                                    at,
-                                    window,
-                                    cx,
-                                );
+                        match result {
+                            Ok(share) => {
+                                if let Some(url) = share.url.clone() {
+                                    crate::shell::share::share(
+                                        crate::shell::share::Shared::Url(url),
+                                        at,
+                                        window,
+                                        cx,
+                                    );
+                                }
+                                s.share = Some(share);
                             }
-                            s.share = Some(share);
+                            Err(e) => {
+                                log::warn!("chats.share: {e}");
+                                s.failure = Some(failure_text(&e, cx.l10n()));
+                            }
                         }
                         cx.notify();
                     });
                 })
                 .detach();
             }
+            None => {}
         }
     }
 
     /// Delete This Link: whoever has it can no longer open the chat.
     pub fn delete_link(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
         let id = self.chat_id.clone();
-        let task = self.stores.chat_list.update(cx, |c, cx| c.unshare(&id, cx));
+        let task = self
+            .stores
+            .chat_list
+            .update(cx, |c, cx| c.unshare(&id, false, cx));
         self.busy = true;
+        self.failure = None;
         cx.notify();
         let toasts = self.stores.toasts.clone();
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |s: &mut Self, cx| {
                 s.busy = false;
-                if let Ok(share) = result {
-                    s.share = Some(share);
-                    s.copied = false;
-                    let text = cx.l10n().shared_link_deleted();
-                    toasts.update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
+                match result {
+                    Ok(share) => {
+                        s.share = Some(share);
+                        s.copied = false;
+                        let text = cx.l10n().shared_link_deleted();
+                        toasts.update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
+                    }
+                    Err(e) => {
+                        log::warn!("chats.unshare: {e}");
+                        s.failure = Some(failure_text(&e, cx.l10n()));
+                    }
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+}
+
+/// Why a chat has no link to share here, as Share Chat says it in place of
+/// its controls.
+pub fn unavailable_text(why: ChatShareUnavailable, l10n: &L10n) -> String {
+    match why {
+        ChatShareUnavailable::OnDevice => l10n.desktop_share_chat_on_device(),
+        ChatShareUnavailable::Temporary => l10n.desktop_share_chat_temporary(),
+        ChatShareUnavailable::Hermes => l10n.desktop_share_chat_hermes(),
+        ChatShareUnavailable::ReadOnly => l10n.desktop_share_chat_read_only(),
+        ChatShareUnavailable::Unknown => l10n.desktop_share_chat_unsupported(),
+    }
+}
+
+pub fn failure_text(e: &RpcError, l10n: &L10n) -> String {
+    match (e.code.as_str(), e.args.get("reason").map(String::as_str)) {
+        ("rpc.unauthorized", _) => l10n.library_access_account_cant_share(),
+        ("auth.sessionExpired", Some("account")) => l10n.desktop_share_chat_account_changed(),
+        ("capability.unsupported", why) => {
+            match why.and_then(|w| serde_json::from_value(serde_json::Value::from(w)).ok()) {
+                Some(why) => unavailable_text(why, l10n),
+                None => l10n.desktop_share_chat_unsupported(),
+            }
+        }
+        _ => l10n.desktop_share_failed(),
     }
 }
 
@@ -244,18 +353,19 @@ impl Render for ShareSheet {
         let (r, m) = (t.roles, t.metrics);
         let weak = cx.entity().downgrade();
         let linked = self.linked();
-        let status = if self.copied {
-            l10n.desktop_share_link_copied()
-        } else if linked {
-            l10n.share_chat_existing()
-        } else {
-            l10n.share_chat_description()
-        };
-        let url = self.share.as_ref().and_then(|s| s.url.clone());
+        let can_publish = self.can_publish();
+        let unavailable = self.share.as_ref().and_then(|s| s.unavailable);
+        let status = self.status_text(&l10n);
+        let url = self.url();
         let audience = self.share.as_ref().and_then(|s| s.audience);
-        let librechat = cx
-            .try_global::<crate::AppState>()
-            .is_some_and(|s| s.stores.accounts.read(cx).libre_chat_in_charge());
+        let audience_offered = self.share.as_ref().is_some_and(|s| s.audience_offered);
+        // Copy and Share… where there is a link to hand out as it is, or
+        // this account may make one; held while the first read is out, and
+        // not offered once it failed.
+        let offers_copy = match &self.share {
+            None => self.busy,
+            Some(s) => s.unavailable.is_none() && (s.can_publish || s.url.is_some()),
+        };
         let row = |id: &'static str, title: String, detail: Option<String>| {
             div()
                 .id(id)
@@ -300,12 +410,28 @@ impl Render for ShareSheet {
             .gap(px(8.))
             .child(
                 div()
+                    .id("share-status")
+                    .debug_selector(|| "share-status".into())
+                    .role(Role::Label)
+                    .aria_label(SharedString::from(status.clone()))
                     .text_size(px(m.small))
                     .line_height(relative(1.35))
                     .text_color(r.text_subtle)
                     .child(SharedString::from(status)),
             )
-            .when_some(url, |d, url| {
+            .when_some(self.failure.clone(), |d, failure| {
+                d.child(
+                    div()
+                        .id("share-failure")
+                        .role(Role::Alert)
+                        .aria_label(SharedString::from(failure.clone()))
+                        .text_size(px(m.small))
+                        .line_height(relative(1.35))
+                        .text_color(r.danger)
+                        .child(SharedString::from(failure)),
+                )
+            })
+            .when_some(url.filter(|_| unavailable.is_none()), |d, url| {
                 d.child(
                     div()
                         .id("share-url")
@@ -323,45 +449,49 @@ impl Render for ShareSheet {
                         .child(SharedString::from(url)),
                 )
             })
-            .child(
-                div()
-                    .flex()
-                    .gap(px(8.))
-                    .child(
-                        Button::new(
-                            "share-copy",
-                            if linked {
-                                l10n.update_and_copy_link()
-                            } else {
-                                l10n.copy_link()
-                            },
+            .when(offers_copy, |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "share-copy".into())
+                        .flex()
+                        .gap(px(8.))
+                        .child(
+                            Button::new(
+                                "share-copy",
+                                if linked && can_publish {
+                                    l10n.update_and_copy_link()
+                                } else {
+                                    l10n.copy_link()
+                                },
+                            )
+                            .disabled(self.busy)
+                            .on_click(std::rc::Rc::new({
+                                let s = weak.clone();
+                                move |_, _, cx| {
+                                    let _ = s.update(cx, |s, cx| s.copy_link(cx));
+                                }
+                            })),
                         )
-                        .disabled(self.busy)
-                        .on_click(std::rc::Rc::new({
-                            let s = weak.clone();
-                            move |_, _, cx| {
-                                let _ = s.update(cx, |s, cx| s.copy_link(cx));
-                            }
-                        })),
-                    )
-                    .when(crate::shell::share::OFFERED, |d| {
-                        d.child(
-                            Button::new("share-system", l10n.share_system_sheet())
-                                .disabled(self.busy)
-                                .on_click(std::rc::Rc::new({
-                                    let s = weak.clone();
-                                    move |e, window, cx| {
-                                        let at = e.position();
-                                        let _ = s.update(cx, |s, cx| s.share_link(at, window, cx));
-                                    }
-                                })),
-                        )
-                    }),
-            )
+                        .when(crate::shell::share::OFFERED, |d| {
+                            d.child(
+                                Button::new("share-system", l10n.share_system_sheet())
+                                    .disabled(self.busy)
+                                    .on_click(std::rc::Rc::new({
+                                        let s = weak.clone();
+                                        move |e, window, cx| {
+                                            let at = e.position();
+                                            let _ =
+                                                s.update(cx, |s, cx| s.share_link(at, window, cx));
+                                        }
+                                    })),
+                            )
+                        }),
+                )
+            })
             .when(linked, |d| d.child(div().h(px(1.)).bg(r.border)))
-            // Who may open it: Open WebUI's access grants. A LibreChat link
-            // is public, as the phone's sheet shows it.
-            .when(linked && !librechat, |d| {
+            // Who may open it, where it can be chosen (an Open WebUI
+            // chat's access grants; a LibreChat link opens for anyone).
+            .when(linked && audience_offered, |d| {
                 d.child(
                     row(
                         "share-audience-row",
@@ -375,6 +505,7 @@ impl Render for ShareSheet {
                         ),
                     )
                     .role(Role::Group)
+                    .debug_selector(|| "share-audience-row".into())
                     .aria_label(SharedString::from(l10n.chat_share_audience()))
                     .child(audience_button),
                 )
@@ -450,6 +581,252 @@ mod tests {
         assert!(
             done.top() >= delete.bottom(),
             "Done {done:?} covers Delete {delete:?}"
+        );
+    }
+
+    use conduit_protocol::methods;
+    use gpui_kit::{Entity, VisualTestContext};
+
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    const URL: &str = "https://chat.example.org/s/s1";
+
+    /// A read's answer: a link (`linked`) or none, and the host's verdicts.
+    fn read(linked: bool, can_publish: bool, audience_offered: bool, confirmed: bool) -> ChatShare {
+        ChatShare {
+            chat_id: "c1".into(),
+            share_id: linked.then(|| "s1".into()),
+            url: linked.then(|| URL.into()),
+            audience: (linked && audience_offered).then_some(ShareAudience::Private),
+            unavailable: None,
+            confirmed,
+            can_publish,
+            audience_offered,
+        }
+    }
+
+    fn unavailable(why: ChatShareUnavailable) -> ChatShare {
+        ChatShare {
+            unavailable: Some(why),
+            ..read(false, false, false, false)
+        }
+    }
+
+    /// Share Chat over a daemon that answers its read with `first`.
+    fn opened(
+        cx: &mut gpui_kit::TestAppContext,
+        first: Result<ChatShare, RpcError>,
+    ) -> (FakeDaemon, Entity<ShareSheet>, &mut VisualTestContext) {
+        let (daemon, stores, _) = crate::views::sheet::bench::bench(cx);
+        match first {
+            Ok(share) => daemon.returns::<methods::ChatsShare>(share),
+            Err(e) => daemon.once::<methods::ChatsShare>(Err(e)),
+        };
+        let (sheet, vcx) =
+            cx.add_window_view(move |window, cx| ShareSheet::new(stores, "c1".into(), window, cx));
+        vcx.simulate_resize(gpui_kit::size(px(WIDTH), px(HEIGHT)));
+        vcx.run_until_parked();
+        (daemon, sheet, vcx)
+    }
+
+    fn published(daemon: &FakeDaemon) -> Vec<serde_json::Value> {
+        daemon
+            .calls::<methods::ChatsShare>()
+            .into_iter()
+            .filter(|p| p["publish"] != serde_json::Value::Bool(false))
+            .collect()
+    }
+
+    fn refusal(code: &str, reason: Option<&str>) -> RpcError {
+        let mut e = conduit_daemon::protocol::error(code, "refused");
+        if let Some(reason) = reason {
+            e.args.insert("reason".into(), reason.into());
+        }
+        e
+    }
+
+    /// What each answer offers: Copy and Share… where a link can be handed
+    /// out or made, Who Has Access where it can be chosen, Delete where
+    /// there is a link, and only Done where the chat can have none here or
+    /// the read failed. A status line says why in every state.
+    #[gpui_kit::test]
+    fn each_answer_offers_only_what_it_allows(cx: &mut gpui_kit::TestAppContext) {
+        let cases: [(&str, Result<ChatShare, RpcError>, [bool; 3]); 10] = [
+            (
+                "may publish, no link",
+                Ok(read(false, true, true, true)),
+                [true, false, false],
+            ),
+            (
+                "may publish, a link",
+                Ok(read(true, true, true, true)),
+                [true, true, true],
+            ),
+            (
+                "a link, no audience to choose",
+                Ok(read(true, true, false, true)),
+                [true, false, true],
+            ),
+            (
+                "may not publish, a link",
+                Ok(read(true, false, true, true)),
+                [true, true, true],
+            ),
+            (
+                "may not publish, no link",
+                Ok(read(false, false, true, true)),
+                [false, false, false],
+            ),
+            (
+                "on this Mac",
+                Ok(unavailable(ChatShareUnavailable::OnDevice)),
+                [false; 3],
+            ),
+            (
+                "temporary",
+                Ok(unavailable(ChatShareUnavailable::Temporary)),
+                [false; 3],
+            ),
+            (
+                "Hermes",
+                Ok(unavailable(ChatShareUnavailable::Hermes)),
+                [false; 3],
+            ),
+            (
+                "another user's",
+                Ok(unavailable(ChatShareUnavailable::ReadOnly)),
+                [false; 3],
+            ),
+            (
+                "the read failed",
+                Err(refusal("auth.sessionExpired", Some("account"))),
+                [false; 3],
+            ),
+        ];
+        for (name, first, [copy, audience, delete]) in cases {
+            let (_, sheet, vcx) = opened(cx, first);
+            let mut offered = |s: &'static str| vcx.debug_bounds(s).is_some();
+            assert_eq!(
+                [
+                    offered("share-copy"),
+                    offered("share-audience-row"),
+                    offered("share-delete")
+                ],
+                [copy, audience, delete],
+                "{name}: Copy, Who Has Access, Delete"
+            );
+            assert!(offered("share-done"), "{name}: Done");
+            assert!(offered("share-status"), "{name}: the status line");
+            let l10n = L10n::new("en");
+            let said = sheet.read_with(vcx, |s, _| {
+                [s.status_text(&l10n), s.failure.clone().unwrap_or_default()].concat()
+            });
+            assert!(!said.trim().is_empty(), "{name}: says why");
+        }
+    }
+
+    /// Where the account may not publish, Copy copies the link the read
+    /// gave as it is: the host refuses a publish.
+    #[gpui_kit::test]
+    fn an_account_that_may_not_publish_copies_the_link_as_it_is(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, sheet, vcx) = opened(cx, Ok(read(true, false, true, true)));
+        sheet.update(vcx, |s, cx| s.copy_link(cx));
+        vcx.run_until_parked();
+        assert!(
+            published(&daemon).is_empty(),
+            "{:?}",
+            daemon.calls::<methods::ChatsShare>()
+        );
+        assert_eq!(
+            vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+            Some(URL)
+        );
+    }
+
+    /// A publish after a read the server did not confirm sends that read's
+    /// share id; one after a confirmed read sends none.
+    #[gpui_kit::test]
+    fn a_publish_sends_an_unconfirmed_reads_share_id(cx: &mut gpui_kit::TestAppContext) {
+        for (confirmed, sent) in [(false, Some("s1")), (true, None)] {
+            let (daemon, sheet, vcx) = opened(cx, Ok(read(true, true, true, confirmed)));
+            sheet.update(vcx, |s, cx| s.copy_link(cx));
+            vcx.run_until_parked();
+            let published = published(&daemon);
+            assert_eq!(published.len(), 1, "{published:?}");
+            assert_eq!(
+                published[0]["unconfirmedShareId"].as_str(),
+                sent,
+                "confirmed {confirmed}"
+            );
+        }
+    }
+
+    /// A publish starting clears the last refusal and holds the controls:
+    /// a second click while it is out starts no second publish.
+    #[gpui_kit::test]
+    fn a_second_click_starts_no_second_publish(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, sheet, vcx) = opened(cx, Ok(read(false, true, true, true)));
+        let _held = daemon.hold::<methods::ChatsShare>();
+        sheet.update(vcx, |s, _| s.failure = Some("an earlier refusal".into()));
+        for _ in 0..2 {
+            sheet.update_in(vcx, |s, window, cx| {
+                s.share_link(gpui_kit::point(px(0.), px(0.)), window, cx)
+            });
+            sheet.update(vcx, |s, cx| s.copy_link(cx));
+            vcx.run_until_parked();
+        }
+        assert_eq!(
+            published(&daemon).len(),
+            1,
+            "{:?}",
+            daemon.calls::<methods::ChatsShare>()
+        );
+        assert_eq!(sheet.read_with(vcx, |s, _| s.failure.clone()), None);
+    }
+
+    /// The host's refusals are each said in the sheet, of a publish and of
+    /// a delete alike.
+    #[gpui_kit::test]
+    fn a_refusal_is_said_in_the_sheet(cx: &mut gpui_kit::TestAppContext) {
+        let l10n = L10n::new("en");
+        for (error, sentence) in [
+            (
+                refusal("rpc.unauthorized", None),
+                l10n.library_access_account_cant_share(),
+            ),
+            (
+                refusal("auth.sessionExpired", Some("account")),
+                l10n.desktop_share_chat_account_changed(),
+            ),
+            (
+                refusal("capability.unsupported", Some("temporary")),
+                unavailable_text(ChatShareUnavailable::Temporary, &l10n),
+            ),
+            (
+                refusal("capability.unsupported", None),
+                l10n.desktop_share_chat_unsupported(),
+            ),
+            (
+                refusal("net.serverError", None),
+                l10n.desktop_share_failed(),
+            ),
+        ] {
+            assert_eq!(failure_text(&error, &l10n), sentence, "{error:?}");
+        }
+        let (daemon, sheet, vcx) = opened(cx, Ok(read(true, true, true, true)));
+        daemon.once::<methods::ChatsShare>(Err(refusal("rpc.unauthorized", None)));
+        sheet.update(vcx, |s, cx| s.copy_link(cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            sheet.read_with(vcx, |s, _| s.failure.clone()),
+            Some(l10n.library_access_account_cant_share())
+        );
+        daemon.once::<methods::ChatsUnshare>(Err(refusal("auth.sessionExpired", Some("account"))));
+        sheet.update(vcx, |s, cx| s.delete_link(cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            sheet.read_with(vcx, |s, _| s.failure.clone()),
+            Some(l10n.desktop_share_chat_account_changed())
         );
     }
 

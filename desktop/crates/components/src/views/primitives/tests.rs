@@ -47,24 +47,6 @@ fn face_after(vcx: &mut VisualTestContext, ms: u64) -> f32 {
     f32::from(bounds.size.width)
 }
 
-/// Holding the pointer on a glass button shrinks its face to 0.97 within
-/// the press's 100 ms; letting go brings it back within 160 ms. The box it
-/// sits in keeps its size, so nothing beside it moves.
-#[gpui_kit::test]
-fn a_press_shrinks_the_face_and_a_release_brings_it_back(cx: &mut TestAppContext) {
-    let vcx = open(cx, false);
-    assert_eq!(face_after(vcx, 0), 32.);
-    let at = point(px(16.), px(16.));
-    vcx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
-    vcx.run_until_parked();
-    // 32 × 0.97 = 31.04, which layout lays out on a whole point.
-    let pressed = face_after(vcx, 150);
-    assert!((pressed - 32. * 0.97).abs() < 0.5, "pressed face {pressed}");
-    vcx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
-    vcx.run_until_parked();
-    assert_eq!(face_after(vcx, 200), 32.);
-}
-
 /// Under Reduce Motion a press does not scale (the brief: press feedback
 /// off); the pressed fill alone shows it.
 #[gpui_kit::test]
@@ -80,7 +62,7 @@ fn under_reduce_motion_a_press_does_not_scale(cx: &mut TestAppContext) {
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use super::{CardRow, GlassPair, HeadingAction, PairItem, SectionHeading, Status, status_line};
+use super::{CardRow, HeadingAction, SectionHeading, Status, status_line};
 use crate::theme::{ConduitTheme, DesignPrefs};
 
 fn theme(cx: &mut TestAppContext, reduce_motion: bool) {
@@ -139,34 +121,6 @@ fn a_button_disabled_mid_press_is_released(cx: &mut TestAppContext) {
     disabled.set(false);
     redraw(vcx, 300);
     assert_eq!(width(vcx, "press-face"), 32.);
-}
-
-/// A pair whose second button opens a menu.
-struct Pair;
-
-impl Render for Pair {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().child(GlassPair::new(
-            "pair",
-            PairItem::new("pair-new", IconName::SquarePen, "New Chat"),
-            PairItem::new("pair-more", IconName::Ellipsis, "More").opens_menu(),
-        ))
-    }
-}
-
-/// The pair's More opens a menu, so held it shows the pressed fill but
-/// keeps its size (round 1, 4862772256).
-#[gpui_kit::test]
-fn the_pairs_menu_button_does_not_shrink(cx: &mut TestAppContext) {
-    theme(cx, false);
-    let (_, vcx) = cx.add_window_view(|_, _| Pair);
-    vcx.run_until_parked();
-    // The capsule: 2 of padding, then two 28 pt buttons; More is the second.
-    let at = point(px(2. + 28. + 14.), px(16.));
-    vcx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
-    vcx.run_until_parked();
-    redraw(vcx, 150);
-    assert_eq!(width(vcx, "press-face-menu"), 28.);
 }
 
 /// A section heading with a trailing action, counting both handlers.

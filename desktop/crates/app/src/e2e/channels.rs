@@ -38,13 +38,18 @@ use crate::stores::session::Route;
 use crate::views::channels::{ChannelCommand, ChannelMenu, ChannelPane};
 
 /// The peer helper: Riley, acting on the local server the pass's env file
-/// (`env`, the one `--e2e-env` chose) describes.
+/// (`env`, the one `--e2e-env` chose) describes. `owui.sh` writes that file
+/// in its instance's folder, so a folder beside it holding an instance's
+/// `state` is the instance asked, whatever `CONDUIT_OWUI_DIR` names.
 pub(super) fn peer(env: Option<&Path>, args: &[&str]) -> Option<serde_json::Value> {
     let script =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tool/local_owui/owui.sh");
     let mut command = Command::new(script);
     if let Some(env) = env {
         command.env("CONDUIT_OWUI_ENV", env);
+        if let Some(instance) = env.parent().filter(|d| d.join("state").is_dir()) {
+            command.env("CONDUIT_OWUI_DIR", instance);
+        }
     }
     let out = command.arg("peer").args(args).output().ok()?;
     if !out.status.success() {

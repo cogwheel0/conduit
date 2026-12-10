@@ -5754,7 +5754,7 @@ impl SidebarView {
         let task = self
             .stores
             .chat_list
-            .update(cx, |c, cx| c.share(chat_id, true, None, cx));
+            .update(cx, |c, cx| c.share(chat_id, true, None, None, cx));
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let Ok(share) = task.await else {
                 return;

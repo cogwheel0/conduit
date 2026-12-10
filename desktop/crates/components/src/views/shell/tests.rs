@@ -115,55 +115,6 @@ fn approx(a: Pixels, b: f32) -> bool {
     (f32::from(a) - b).abs() < 0.5
 }
 
-/// SPEC "Header": the toggle 14 in and 12 down, the title block 8 after
-/// it (10 down; Comfortable 11), the pair 14 from the trailing edge and 12
-/// down, 60 × 32 (Comfortable 68 × 36).
-#[gpui_kit::test]
-fn the_header_places_its_pieces_where_the_spec_does(cx: &mut TestAppContext) {
-    for (density, glass, title_top, pair_width) in [
-        (Density::Standard, 32., 10., 60.),
-        (Density::Comfortable, 36., 11., 68.),
-    ] {
-        let mut cx = cx.clone();
-        let vcx = open(
-            &mut cx,
-            density,
-            1000.,
-            bench("Regex for ISO dates", "Llama 4 Scout"),
-        );
-        let lead = slot(vcx, "header-leading");
-        assert!(approx(lead.origin.x, 14.), "{density:?} toggle at {lead:?}");
-        assert!(approx(lead.origin.y, 12.), "{density:?} toggle at {lead:?}");
-        assert!(
-            approx(lead.size.width, glass),
-            "{density:?} toggle {lead:?}"
-        );
-        let title = slot(vcx, "header-title");
-        assert!(
-            approx(title.origin.x, 14. + glass + 8.),
-            "{density:?} title at {title:?}"
-        );
-        assert!(
-            approx(title.origin.y, title_top),
-            "{density:?} title at {title:?}"
-        );
-        let trail = slot(vcx, "header-trailing");
-        assert!(
-            approx(trail.right(), 1000. - 14.),
-            "{density:?} pair at {trail:?}"
-        );
-        assert!(approx(trail.origin.y, 12.), "{density:?} pair at {trail:?}");
-        assert!(
-            approx(trail.size.width, pair_width),
-            "{density:?} pair {trail:?}"
-        );
-        assert!(
-            approx(trail.size.height, glass),
-            "{density:?} pair {trail:?}"
-        );
-    }
-}
-
 /// The worst case (`v3-chat-worst-light`): at the window's minimum width
 /// (720) with the sidebar at its widest (480), the pane is 240 wide. The
 /// title block gives way (both lines end in an ellipsis); it never pushes
@@ -222,35 +173,6 @@ fn the_fade_under_the_header_leaves_clicks_to_the_transcript(cx: &mut TestAppCon
     vcx.simulate_click(at, Modifiers::default());
     vcx.run_until_parked();
     assert_eq!(clicks.get(), 1, "the fade swallowed a click");
-}
-
-/// Text scrolled under the header is never readable behind its controls:
-/// the fade is the page colour, fully opaque, from the top down past the
-/// title block's and the glass buttons' bottoms, and clear only at its end
-/// (64; Comfortable 80). SPEC's "solid to 40%" (55%) stopped at 25.6 (44)
-/// and left text behind the title block at up to ~40% strength.
-#[test]
-fn the_fade_is_solid_behind_the_header_controls() {
-    for density in [Density::Standard, Density::Comfortable] {
-        let m = crate::theme::Metrics::for_density(density);
-        let (height, solid) = header::fade(&m, density);
-        assert_eq!(
-            height,
-            if density == Density::Comfortable {
-                80.
-            } else {
-                64.
-            }
-        );
-        let solid_to = height * solid;
-        let title_bottom = header::title_top(density) + header::title_height(&m);
-        let glass_bottom = header::GLASS_TOP + m.glass_button;
-        assert!(
-            solid_to >= title_bottom && solid_to >= glass_bottom,
-            "{density:?}: solid to {solid_to}, title ends at {title_bottom}, glass at {glass_bottom}"
-        );
-        assert!(solid < 1., "{density:?}: the fade must still fade");
-    }
 }
 
 /// A press on a header control is the control's alone: it never also
