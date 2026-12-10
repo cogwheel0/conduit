@@ -5,7 +5,7 @@
 // ([directFileVerdict]). Clients show these verdicts; one that must apply a
 // rule itself runs the cases in `test/fixtures/transcript/attachment_route.json`.
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
-    show ChatSendRouteFacts;
+    show ChatSendRefusal, ChatSendRouteFacts, chatSendRefusal;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectMaxDecodedImageBytes;
 import 'package:conduit_core/features/direct_connections/services/direct_local_document_service.dart';
@@ -44,34 +44,36 @@ enum AttachmentRouteRefusal {
 
   /// The Hermes connection in use takes no files from this host.
   hermesTakesNoFiles,
-
-  /// A LibreChat chat with a model that is not LibreChat's: its send is
-  /// refused, and its files go to no other server meanwhile.
-  libreChatChatOtherModel,
 }
 
 /// The verdict on where a chat's next message's files go.
 final class AttachmentRoute {
-  const AttachmentRoute(this.destination, {this.refusal});
+  const AttachmentRoute(this.destination, {this.refusal, this.sendRefusal});
 
   final AttachmentDestination destination;
 
-  /// Set only with [AttachmentDestination.refused].
+  /// Why the files are refused when the message itself would be sent.
   final AttachmentRouteRefusal? refusal;
+
+  /// Why the message itself would be refused ([chatSendRefusal]): its files
+  /// are refused (or, with no model yet, wait) and go to no server.
+  final ChatSendRefusal? sendRefusal;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'destination': destination.name,
     if (refusal != null) 'refusal': refusal!.name,
+    if (sendRefusal != null) 'sendRefusal': sendRefusal!.name,
   };
 
   @override
   bool operator ==(Object other) =>
       other is AttachmentRoute &&
       other.destination == destination &&
-      other.refusal == refusal;
+      other.refusal == refusal &&
+      other.sendRefusal == sendRefusal;
 
   @override
-  int get hashCode => Object.hash(destination, refusal);
+  int get hashCode => Object.hash(destination, refusal, sendRefusal);
 
   @override
   String toString() => 'AttachmentRoute(${toJson()})';
@@ -80,6 +82,11 @@ final class AttachmentRoute {
 /// Where files attached now go, for the next message as [facts] route it
 /// (`chatSendRouteFactsFor`, the one reading of which backend a send goes
 /// to) in [chatId] (null: a new chat).
+///
+/// Decided after the send's own verdict ([chatSendRefusal], with
+/// [directLocalChat] and [directModelUnbound] as `chatSendRefusalFor` reads
+/// them): a file is never sent anywhere for a message the send will refuse.
+/// With no model yet it waits; any other refusal refuses it.
 ///
 /// [channel]: a channel's message, which goes to its Open WebUI server.
 /// [hermesTakesFiles]: whether this host can carry files to the Hermes
@@ -93,12 +100,25 @@ final class AttachmentRoute {
 AttachmentRoute attachmentRouteFor(
   ChatSendRouteFacts facts, {
   required String? chatId,
+  bool directLocalChat = false,
+  bool directModelUnbound = false,
   bool channel = false,
   bool? hermesTakesFiles,
 }) {
   if (channel) return const AttachmentRoute(AttachmentDestination.openWebUi);
-  if (!facts.modelSelected) {
-    return const AttachmentRoute(AttachmentDestination.pending);
+  final sendRefusal = chatSendRefusal(
+    facts,
+    newChat: chatId == null,
+    directLocalChat: directLocalChat,
+    directModelUnbound: directModelUnbound,
+  );
+  if (sendRefusal != null) {
+    return AttachmentRoute(
+      sendRefusal == ChatSendRefusal.noModel
+          ? AttachmentDestination.pending
+          : AttachmentDestination.refused,
+      sendRefusal: sendRefusal,
+    );
   }
   if (facts.hermesModel) {
     if (!hermesFilesAllowedInChat(chatId)) {
@@ -118,12 +138,6 @@ AttachmentRoute attachmentRouteFor(
   }
   if (facts.libreChatModel) {
     return const AttachmentRoute(AttachmentDestination.libreChat);
-  }
-  if (facts.libreChatChat) {
-    return const AttachmentRoute(
-      AttachmentDestination.refused,
-      refusal: AttachmentRouteRefusal.libreChatChatOtherModel,
-    );
   }
   if (facts.directBinding == DirectModelSource.device) {
     return const AttachmentRoute(AttachmentDestination.device);

@@ -29,27 +29,15 @@ void main() {
     final cases = (file['routes'] as List).cast<Map<String, dynamic>>();
     check(cases.length).isGreaterThan(10);
     for (final c in cases) {
-      final f = {
+      final facts = _facts({
         ...file['base'] as Map<String, dynamic>,
         ...c['facts'] as Map<String, dynamic>,
-      };
-      final binding = f['directBinding'] as String?;
-      final ChatSendRouteFacts facts = (
-        temporaryChat: f['temporaryChat'] as bool,
-        temporaryChatEnabled: f['temporaryChatEnabled'] as bool,
-        hasDatabase: f['hasDatabase'] as bool,
-        reviewerMode: f['reviewerMode'] as bool,
-        modelSelected: f['modelSelected'] as bool,
-        hermesModel: f['hermesModel'] as bool,
-        libreChatModel: f['libreChatModel'] as bool,
-        libreChatChat: f['libreChatChat'] as bool,
-        directBinding: binding == null
-            ? null
-            : DirectModelSource.values.byName(binding),
-      );
+      });
       final route = attachmentRouteFor(
         facts,
         chatId: c['chatId'] as String?,
+        directLocalChat: c['directLocalChat'] as bool? ?? false,
+        directModelUnbound: c['directModelUnbound'] as bool? ?? false,
         channel: c['channel'] as bool? ?? false,
         hermesTakesFiles: c['hermesTakesFiles'] as bool?,
       );
@@ -58,6 +46,65 @@ void main() {
         route.toJson(),
       ).deepEquals(c['expected'] as Map<String, dynamic>);
     }
+  });
+
+  // send_route.json's facts, each in a new chat and an open one, kept on
+  // the device or not, with a Direct identity unbound or not: wherever the
+  // send would refuse the message, its files go to no server.
+  test('a message the send will refuse never sends its files anywhere', () {
+    final sends = jsonDecode(
+      File('test/fixtures/transcript/send_route.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    const destinations = {
+      AttachmentDestination.openWebUi,
+      AttachmentDestination.hermes,
+      AttachmentDestination.device,
+      AttachmentDestination.libreChat,
+    };
+    var refused = 0;
+    for (final c in (sends['cases'] as List).cast<Map<String, dynamic>>()) {
+      final facts = _facts({
+        ...sends['base'] as Map<String, dynamic>,
+        ...c['facts'] as Map<String, dynamic>,
+      });
+      for (final chatId in <String?>[null, 'c1']) {
+        for (final directLocalChat in [false, true]) {
+          for (final directModelUnbound in [false, true]) {
+            if (directModelUnbound &&
+                (!facts.modelSelected || facts.directBinding != null)) {
+              continue;
+            }
+            final refusal = chatSendRefusal(
+              facts,
+              newChat: chatId == null,
+              directLocalChat: directLocalChat,
+              directModelUnbound: directModelUnbound,
+            );
+            final route = attachmentRouteFor(
+              facts,
+              chatId: chatId,
+              directLocalChat: directLocalChat,
+              directModelUnbound: directModelUnbound,
+              hermesTakesFiles: true,
+            );
+            final because =
+                '${c['name']} (chat $chatId, on the device $directLocalChat, '
+                'unbound $directModelUnbound)';
+            if (refusal == null) {
+              check(because: because, route.sendRefusal).isNull();
+              continue;
+            }
+            refused++;
+            check(because: because, route.sendRefusal).equals(refusal);
+            check(
+              because: because,
+              destinations.contains(route.destination),
+            ).isFalse();
+          }
+        }
+      }
+    }
+    check(refused).isGreaterThan(10);
   });
 
   test('a Direct model\'s file is decided as the shared cases say', () {
@@ -186,4 +233,21 @@ void main() {
           .equals(kLibreChatDefaultServerFileSizeLimit);
     });
   });
+}
+
+ChatSendRouteFacts _facts(Map<String, dynamic> f) {
+  final binding = f['directBinding'] as String?;
+  return (
+    temporaryChat: f['temporaryChat'] as bool,
+    temporaryChatEnabled: f['temporaryChatEnabled'] as bool,
+    hasDatabase: f['hasDatabase'] as bool,
+    reviewerMode: f['reviewerMode'] as bool,
+    modelSelected: f['modelSelected'] as bool,
+    hermesModel: f['hermesModel'] as bool,
+    libreChatModel: f['libreChatModel'] as bool,
+    libreChatChat: f['libreChatChat'] as bool,
+    directBinding: binding == null
+        ? null
+        : DirectModelSource.values.byName(binding),
+  );
 }

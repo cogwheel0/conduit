@@ -286,6 +286,22 @@ ChatSendRouteFacts chatSendRouteFactsFor(
   );
 }
 
+/// Why the send would refuse the next message in [chat] ([chatSendRefusal]),
+/// read from [ref] as the send reads it; null when it would try it.
+ChatSendRefusal? chatSendRefusalFor(dynamic ref, {required Conversation? chat}) {
+  final model = ref.read(selectedModelProvider) as Model?;
+  final facts = chatSendRouteFactsFor(ref, chat: chat);
+  return chatSendRefusal(
+    facts,
+    newChat: chat == null,
+    directLocalChat: isDirectLocalConversation(chat),
+    directModelUnbound:
+        model != null &&
+        hasReservedDirectIdentity(model) &&
+        facts.directBinding == null,
+  );
+}
+
 /// [onAdmissionCommitted] runs once, after the rows and outbox operation are
 /// committed and before the outbox is drained. A caller that passes it needs
 /// that certification, so a send that would take an inline path throws
