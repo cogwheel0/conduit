@@ -101,6 +101,11 @@ class _ChatTimelineScrollPosition extends ScrollPositionWithSingleContext {
 
   double? pendingMcpScrollOffset;
 
+  bool _resolvedThisLayout = false;
+
+  /// [pixels] when the last layout accepted the content dimensions.
+  double? _settledPixels;
+
   /// The velocity of a spring move under way, or zero.
   double get springVelocity => switch (activity) {
     final _SpringScrollActivity spring => spring.velocity,
@@ -125,6 +130,7 @@ class _ChatTimelineScrollPosition extends ScrollPositionWithSingleContext {
     if (!hasViewportDimension) {
       return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
     }
+    _resolvedThisLayout = false;
     final settled = super.applyContentDimensions(
       minScrollExtent,
       _layout._resolveMaxScrollExtent(
@@ -134,6 +140,23 @@ class _ChatTimelineScrollPosition extends ScrollPositionWithSingleContext {
       ),
     );
     _layout._lastUsableBottom = _layout._usableBottom(viewportDimension);
+    if (settled && !_resolvedThisLayout && pixels == _settledPixels) {
+      // Flutter asks for a correction only when an extent changed, but rows
+      // can trade height around the reading row and leave them equal. Only
+      // the rows moved, so the same rules apply.
+      final metrics = copyWith();
+      final target = _layout._resolveLayoutOffset(
+        this,
+        metrics,
+        metrics,
+        extentsChanged: false,
+      );
+      if (target != null && (pixels - target).abs() > _epsilon) {
+        correctPixels(target);
+        return false;
+      }
+    }
+    if (settled) _settledPixels = pixels;
     return settled;
   }
 
@@ -142,6 +165,7 @@ class _ChatTimelineScrollPosition extends ScrollPositionWithSingleContext {
     ScrollMetrics oldPosition,
     ScrollMetrics newPosition,
   ) {
+    _resolvedThisLayout = true;
     final target = _layout._resolveLayoutOffset(this, oldPosition, newPosition);
     if (target != null && (pixels - target).abs() > _epsilon) {
       correctPixels(target);
@@ -567,8 +591,8 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   final GlobalKey _viewportKey = GlobalKey();
   final GlobalKey _centerSliverKey = GlobalKey();
   _RenderSliverTimelineReserve? _reserve;
-  // Parking a kept-alive row detaches it (and re-adopts it without layout),
-  // so a registered row is always one laid out where its list put it.
+  // Includes rows parked in a keep-alive bucket; skip those that are
+  // [_RenderTimelineRowLayout.parked].
   final Map<String, _RenderTimelineRowLayout> _mountedRows =
       <String, _RenderTimelineRowLayout>{};
   final Map<String, double> _rowExtents = <String, double>{};
@@ -641,14 +665,16 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   double? _resolveLayoutOffset(
     _ChatTimelineScrollPosition position,
     ScrollMetrics oldMetrics,
-    ScrollMetrics newMetrics,
-  ) {
+    ScrollMetrics newMetrics, {
+    bool extentsChanged = true,
+  }) {
     final usableBottom = _usableBottom(newMetrics.viewportDimension);
     final previousUsableBottom = _lastUsableBottom;
     _lastUsableBottom = usableBottom;
     if (!mounted) return null;
-    final mcpOffset = position.pendingMcpScrollOffset;
-    position.pendingMcpScrollOffset = null;
+    // The app's growth that this offset answers changes an extent.
+    final mcpOffset = extentsChanged ? position.pendingMcpScrollOffset : null;
+    if (extentsChanged) position.pendingMcpScrollOffset = null;
     // A lazy sliver's estimate can be too short until the corrected layout.
     if (mcpOffset != null) return mcpOffset;
     final seek = _resolveRecenterOffset(newMetrics);
@@ -1134,7 +1160,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   // pre-jump rect and double-apply corrections.
   Rect? _rowRect(String messageId) {
     final box = _mountedRows[messageId];
-    return box == null ? null : _globalRectForBox(box);
+    return box == null || box.parked ? null : _globalRectForBox(box);
   }
 
   void _recordRowExtent(String id, double extent) {
@@ -1164,6 +1190,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       final box = entry.value;
       if (!box.attached ||
           !box.hasSize ||
+          box.parked ||
           !identical(box.owner, viewport.owner)) {
         continue;
       }
@@ -2266,6 +2293,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     final row = _TimelineRowLayout(
       messageId: id,
       onLayout: _handleRowLayout,
+      onAttach: _handleRowAttach,
       onDetach: _handleRowDetach,
       child: IndexedSemantics(
         index: chronologicalIndex,
@@ -2326,6 +2354,10 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   ) {
     _mountedRows[messageId] = box;
     _recordRowExtent(messageId, extent);
+  }
+
+  void _handleRowAttach(String messageId, _RenderTimelineRowLayout box) {
+    _mountedRows[messageId] = box;
   }
 
   void _handleRowDetach(String messageId, _RenderTimelineRowLayout box) {
@@ -2481,7 +2513,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
           seek.viewportOffset * metrics.viewportDimension;
     }
     final box = _mountedRows[seek.id];
-    if (box == null || !box.attached) return null;
+    if (box == null || !box.attached || box.parked) return null;
     _pendingRecenter = null;
     return seek.fraction * box.extent +
         seek.viewportOffset * metrics.viewportDimension;
@@ -2900,6 +2932,7 @@ class _TimelineRowLayout extends SingleChildRenderObjectWidget {
   const _TimelineRowLayout({
     required this.messageId,
     required this.onLayout,
+    required this.onAttach,
     required this.onDetach,
     required super.child,
   });
@@ -2907,6 +2940,7 @@ class _TimelineRowLayout extends SingleChildRenderObjectWidget {
   final String messageId;
   final void Function(String id, double extent, _RenderTimelineRowLayout box)
   onLayout;
+  final void Function(String id, _RenderTimelineRowLayout box) onAttach;
   final void Function(String id, _RenderTimelineRowLayout box) onDetach;
 
   @override
@@ -2914,6 +2948,7 @@ class _TimelineRowLayout extends SingleChildRenderObjectWidget {
       _RenderTimelineRowLayout(
         messageId: messageId,
         onLayout: onLayout,
+        onAttach: onAttach,
         onDetach: onDetach,
       );
 
@@ -2925,6 +2960,7 @@ class _TimelineRowLayout extends SingleChildRenderObjectWidget {
     renderObject
       ..messageId = messageId
       ..onLayout = onLayout
+      ..onAttach = onAttach
       ..onDetach = onDetach;
   }
 }
@@ -2933,6 +2969,7 @@ class _RenderTimelineRowLayout extends RenderProxyBox {
   _RenderTimelineRowLayout({
     required String messageId,
     required this.onLayout,
+    required this.onAttach,
     required this.onDetach,
   }) : _messageId = messageId;
 
@@ -2947,8 +2984,28 @@ class _RenderTimelineRowLayout extends RenderProxyBox {
 
   void Function(String id, double extent, _RenderTimelineRowLayout box)
   onLayout;
+  void Function(String id, _RenderTimelineRowLayout box) onAttach;
   void Function(String id, _RenderTimelineRowLayout box) onDetach;
   double extent = 0;
+
+  /// The list entry this row belongs to (the delegate's repaint boundary,
+  /// whose only child the row is), or `null` outside a list.
+  RenderObject? get _listEntry {
+    RenderObject entry = this;
+    while (entry.parent is! RenderSliver) {
+      final parent = entry.parent;
+      if (parent == null) return null;
+      entry = parent;
+    }
+    return entry;
+  }
+
+  /// Whether the row's list holds it in its keep-alive bucket, attached but
+  /// neither laid out nor painted.
+  bool get parked => switch (_listEntry?.parentData) {
+    final SliverMultiBoxAdaptorParentData data => data.keptAlive,
+    _ => false,
+  };
 
   /// This row's top as a scroll offset in its viewport, read from the
   /// sliver layout offsets rather than any size, so it is safe while the
@@ -2958,15 +3015,14 @@ class _RenderTimelineRowLayout extends RenderProxyBox {
   /// repaint boundary), so its top is the entry's.
   double? get laidOutTop {
     if (!attached) return null;
-    RenderObject entry = this;
-    while (entry.parent is! RenderSliver) {
-      final parent = entry.parent;
-      if (parent == null) return null;
-      entry = parent;
-    }
+    final entry = _listEntry;
+    if (entry == null) return null;
     final list = entry.parent! as RenderSliver;
     final parentData = entry.parentData;
-    if (parentData is! SliverMultiBoxAdaptorParentData) return null;
+    if (parentData is! SliverMultiBoxAdaptorParentData ||
+        parentData.keptAlive) {
+      return null;
+    }
     final layoutOffset = parentData.layoutOffset;
     if (layoutOffset == null) return null;
     var top = list;
@@ -2992,6 +3048,15 @@ class _RenderTimelineRowLayout extends RenderProxyBox {
     super.performLayout();
     extent = size.height;
     onLayout(_messageId, extent, this);
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    // A row back from its list's keep-alive bucket keeps its old layout when
+    // its constraints are unchanged, so it may never reach [performLayout].
+    // Its parked flag is cleared only after this, so readers check [parked].
+    if (hasSize) onAttach(_messageId, this);
   }
 
   @override

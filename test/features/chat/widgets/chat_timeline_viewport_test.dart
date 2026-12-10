@@ -2085,6 +2085,65 @@ void main() {
     check(controller.rowRect('message-16')!.top).isCloseTo(before, 1);
   });
 
+  _viewportTest(
+    'the reading row holds in its frame when rows around it trade height',
+    (tester) async {
+      final controller = _controller(tester);
+      final ids = List<String>.generate(40, (index) => 'message-$index');
+      final heights = <String, double>{};
+      late StateSetter rebuild;
+      // A stable builder, as the app has: a new one forgets measured rows.
+      Widget rowBuilder(BuildContext context, int index) =>
+          SizedBox(height: heights[ids[index]] ?? 52, child: Text(ids[index]));
+
+      await tester.pumpWidget(
+        _viewportHost(
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return _viewport(
+                controller: controller,
+                ids: ids,
+                maintainVisibleAnchor: true,
+                followLatest: false,
+                rowBuilder: rowBuilder,
+                rowRebuildKeys: [for (final id in ids) heights[id]],
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final jumped = controller.jumpMessageToTop('message-16');
+      await tester.pumpAndSettle();
+      check(await jumped).isTrue();
+      final visible = controller.visibleMessageIds;
+      final middle = visible[visible.length ~/ 2];
+      final before = controller.rowRect(middle)!.top;
+      final extentBefore = tester
+          .state<ScrollableState>(find.byType(Scrollable))
+          .position
+          .maxScrollExtent;
+
+      // One row above the reading row grows by what one below it loses, so
+      // the scroll extents do not change.
+      rebuild(() {
+        heights[visible[1]] = 104;
+        heights[visible[visible.length - 2]] = 0;
+      });
+      await tester.pump();
+
+      check(
+        tester
+            .state<ScrollableState>(find.byType(Scrollable))
+            .position
+            .maxScrollExtent,
+      ).isCloseTo(extentBefore, 0.5);
+      check(controller.rowRect(visible[1])!.height).isCloseTo(104, 0.5);
+      check(controller.rowRect(middle)!.top).isCloseTo(before, 1);
+    },
+  );
+
   _viewportTest('anchor capture prefers the long row intersecting the inset', (
     tester,
   ) async {
@@ -2605,6 +2664,13 @@ void main() {
     await tester.pumpAndSettle();
 
     check(reportedPinSpaces.last).isCloseTo(reserve, 0.5);
+
+    // Back on screen, the parked prompt returns without a new layout of its
+    // own and is tracked again.
+    position.jumpTo(position.pixels + 1500);
+    await tester.pumpAndSettle();
+    check(controller.rowRect('user')).isNotNull();
+    check(controller.visibleMessageIds).contains('user');
   });
 
   _viewportTest('the reserve under a pinned prompt is exact in its frame', (
