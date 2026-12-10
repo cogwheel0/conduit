@@ -1,0 +1,56 @@
+{
+  "id": "chats",
+  "title": "Chats",
+  "sections": [
+    {
+      "rows": [
+        {
+          "id": "message-actions",
+          "kind": "navigation",
+          "title": "Message Actions",
+          "symbol": "ellipsis.circle",
+          "options": [],
+          "opens": "message-actions",
+          "destructive": false,
+          "accent": false,
+          "checked": false,
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "rows": [
+        {
+          "id": "android-assistant-trigger",
+          "kind": "segment",
+          "title": "Android Digital Assistant",
+          "symbol": "sparkles",
+          "value": {
+            "text": "overlay"
+          },
+          "options": [
+            {
+              "id": "overlay",
+              "label": "Show Overlay",
+              "enabled": true,
+              "destructive": false
+            },
+            {
+              "id": "newChat",
+              "label": "Open a New Chat",
+              "enabled": true,
+              "destructive": false
+            }
+          ],
+          "destructive": false,
+          "accent": false,
+          "checked": false,
+          "disabled": false
+        }
+      ],
+      "footer": "Choose what happens when you trigger the assistant."
+    }
+  ],
+  "busy": false,
+  "edited": false
+}

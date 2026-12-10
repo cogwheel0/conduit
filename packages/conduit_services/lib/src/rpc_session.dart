@@ -24,6 +24,7 @@ import 'models_service.dart';
 import 'servers_service.dart';
 import 'settings_service.dart';
 import 'system_service.dart';
+import 'settings_pages_service.dart';
 import 'tailscale_service.dart';
 import 'turn_frames.dart';
 import 'turns_service.dart';
@@ -81,6 +82,7 @@ final class CoreServices {
     this.mcp,
     this.webSearch,
     this.tailscale,
+    this.settingsPages,
     this.notes,
     this.channels,
     this.workspace,
@@ -135,6 +137,10 @@ final class CoreServices {
   final McpService? mcp;
   final WebSearchService? webSearch;
   final TailscaleService? tailscale;
+
+  /// `settingsPages.*`: Settings as the core describes it. Null on a host
+  /// that does not offer it.
+  final SettingsPagesService? settingsPages;
   final NotesService? notes;
   final ChannelsService? channels;
   final WorkspaceService? workspace;
@@ -276,6 +282,7 @@ class RpcSession {
   McpService? get _mcp => _services().mcp;
   WebSearchService? get _webSearch => _services().webSearch;
   TailscaleService? get _tailscale => _services().tailscale;
+  SettingsPagesService? get _settingsPages => _services().settingsPages;
   NotesService? get _notes => _services().notes;
   ChannelsService? get _channels => _services().channels;
   WorkspaceService? get _workspace => _services().workspace;
@@ -350,6 +357,8 @@ class RpcSession {
     _hermesRooms?.forgetWindow(sessionId);
     // Its Apple engine runs nothing more; its commands are not answered.
     _apple?.forgetWindow(sessionId);
+    // The Settings pages it had open are on no screen.
+    _settingsPages?.forgetWindow(sessionId);
     // The import it read, passwords and all, goes with it.
     _admin?.forgetWindow(sessionId);
     // What this window was recording is kept for its next launch.
@@ -1456,6 +1465,19 @@ class RpcSession {
       ConduitMethodSpecs.tailscaleWebviewProxy,
       (p) => _requireTailscale().webviewProxy(p),
     );
+
+    // settingsPages.*.
+    _on(
+      ConduitMethodSpecs.settingsPagesOpen,
+      (p) => _need(_settingsPages).open(sessionId, p),
+    );
+    _on(
+      ConduitMethodSpecs.settingsPagesAct,
+      (p) => _need(_settingsPages).act(sessionId, p),
+    );
+    _on(ConduitMethodSpecs.settingsPagesLeave, (p) {
+      _need(_settingsPages).leave(sessionId, p);
+    });
 
     // channels.*.
     const ok = OkResult(ok: true);

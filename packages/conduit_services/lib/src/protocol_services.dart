@@ -54,6 +54,7 @@ import 'servers_service.dart';
 import 'settings_service.dart';
 import 'speech_service.dart';
 import 'system_service.dart';
+import 'settings_pages_service.dart';
 import 'tailscale_service.dart';
 import 'time_zone_sync.dart';
 import 'temporary_chats.dart';
@@ -76,6 +77,7 @@ final class ProtocolHostPorts {
     this.localTranscriber,
     this.chatScopeOverrides,
     this.sharesAppContainer = false,
+    this.offersSettingsPages = false,
   });
 
   /// The ports the windows answer; the container must hold the overrides
@@ -106,11 +108,22 @@ final class ProtocolHostPorts {
   /// answer `rpc.unsupported`. The host applies no [WindowPorts.overrides]
   /// to that container either.
   final bool sharesAppContainer;
+
+  /// The host serves `settingsPages.*`, whose text the core words in the
+  /// app's language: the container must know that language
+  /// (`coreStringsLocaleProvider`), and follow it when it changes. Without
+  /// it the namespace answers `rpc.unsupported`.
+  final bool offersSettingsPages;
 }
 
 /// What a host that shares an app's container does not serve: the app does
 /// these itself ([ProtocolHostPorts.sharesAppContainer]).
-const List<HostNamespace> sharedContainerNotOffered = HostNamespace.values;
+const List<HostNamespace> sharedContainerNotOffered = <HostNamespace>[
+  HostNamespace.speech,
+  HostNamespace.calls,
+  HostNamespace.apple,
+  HostNamespace.location,
+];
 
 /// The protocol's services over one container: built, wired to each other
 /// and to the host's ports, and stopped in the order they depend on.
@@ -242,6 +255,9 @@ final class ProtocolServices {
     _mcp = McpService(container);
     _webSearch = WebSearchService(container);
     _tailscale = TailscaleService(container, events: events);
+    if (ports.offersSettingsPages) {
+      _settingsPages = SettingsPagesService(container, events: events);
+    }
     _notes = NotesService(container, events: events, paths: ports.paths);
     _channels = ChannelsService(
       container,
@@ -321,7 +337,10 @@ final class ProtocolServices {
     _capabilities = CapabilitiesService(
       container,
       events: events,
-      notOffered: shared ? sharedContainerNotOffered : const <HostNamespace>[],
+      notOffered: <HostNamespace>[
+        if (shared) ...sharedContainerNotOffered,
+        if (!ports.offersSettingsPages) HostNamespace.settingsPages,
+      ],
       // Not from inside the constructor: a host that refuses the first
       // answer must find the watcher already held, so [dispose] stops it.
       onChange: (capabilities) {
@@ -392,6 +411,7 @@ final class ProtocolServices {
   WebSearchService get webSearch => _webSearch!;
   TailscaleService? _tailscale;
   TailscaleService get tailscale => _tailscale!;
+  SettingsPagesService? _settingsPages;
   NotesService? _notes;
   NotesService get notes => _notes!;
   ChannelsService? _channels;
@@ -481,6 +501,7 @@ final class ProtocolServices {
     mcp: _mcp,
     webSearch: _webSearch,
     tailscale: _tailscale,
+    settingsPages: _settingsPages,
     notes: _notes,
     channels: _channels,
     workspace: _workspace,
@@ -609,6 +630,7 @@ final class ProtocolServices {
     _timeZone?.dispose();
     _capabilities?.dispose();
     _tailscale?.close();
+    _settingsPages?.close();
     // What windows still open were recording is kept for the next launch,
     // as their closing would have kept it: they no longer reach the
     // recordings service.

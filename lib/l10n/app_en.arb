@@ -12498,5 +12498,9 @@
   "tailscalePrivacyNote": "When enabled, Conduit connects to Tailscale's control plane and DERP relays (or your custom Headscale server). Tailscale telemetry logging is disabled, and node keys stay in your device's secure storage.",
   "@tailscalePrivacyNote": {
     "description": "Opt-in privacy footer shown on the Tailscale settings screen explaining control plane / DERP relay connections, disabled telemetry, and secure key storage"
+  },
+  "settingsRowNotAvailable": "Not available in this version",
+  "@settingsRowNotAvailable": {
+    "description": "Shown under a Settings row's title when this version of the app cannot draw that row."
   }
 }

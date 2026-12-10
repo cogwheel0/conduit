@@ -2223,6 +2223,11 @@ class NativeSheetHydrationService {
     }
   }
 
+  // Chats, Message Actions and Quick Actions are described a second time by
+  // the core (`conduit_core/features/settings_pages`), which is to replace
+  // this description (docs/parity/flutter.md). Until it does, a row changed
+  // here is changed there too.
+
   /// The Message actions row: a page of its own, which explains itself.
   NativeSheetItemConfig _nativeMessageActionsItem(AppLocalizations l10n) =>
       NativeSheetItemConfig(

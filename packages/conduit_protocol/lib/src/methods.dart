@@ -862,6 +862,28 @@ abstract final class ConduitMethods {
   static const String settingsAbout = 'settings.about';
 
   // ---------------------------------------------------------------------
+  // settingsPages.* -- Settings as the core describes it, page by page,
+  // for a client that draws rows by their kind. A phone's host serves it;
+  // `conduitd` does not (`Capabilities.notOffered`).
+  // ---------------------------------------------------------------------
+
+  /// A page as it is now, for the platform and the row kinds the client
+  /// names, and from then on `settingsPages.changed` whenever it changes.
+  /// `resource.notFound` for a page the core does not describe. Opening a
+  /// page again replaces what the session said it draws.
+  static const String settingsPagesOpen = 'settingsPages.open';
+
+  /// A row was tapped or changed. Answers with the page as it is after,
+  /// which a client that already shows it has nothing to do with. A row
+  /// the page no longer has changes nothing. `rpc.invalidParams` for a
+  /// page this session has not opened.
+  static const String settingsPagesAct = 'settingsPages.act';
+
+  /// The page is gone from the screen: no more `settingsPages.changed` for
+  /// it.
+  static const String settingsPagesLeave = 'settingsPages.leave';
+
+  // ---------------------------------------------------------------------
   // profile.* -- the Open WebUI account's profile.
   // ---------------------------------------------------------------------
 
@@ -1908,6 +1930,7 @@ abstract final class ConduitMethods {
   /// page's text or a YouTube video's transcript, for a new chat.
   static const String intentsSendLink = 'intents.sendLink';
   static const String settingsPrefix = 'settings.';
+  static const String settingsPagesPrefix = 'settingsPages.';
   static const String syncPrefix = 'sync.';
   static const String socketPrefix = 'socket.';
   static const String profilePrefix = 'profile.';
@@ -1959,6 +1982,7 @@ abstract final class ConduitMethods {
     librechatPrefix,
     intentsPrefix,
     settingsPrefix,
+    settingsPagesPrefix,
     syncPrefix,
     socketPrefix,
     profilePrefix,
