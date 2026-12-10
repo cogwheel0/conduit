@@ -799,7 +799,7 @@ impl SettingsView {
     /// opens anything (no slide).
     pub fn open_first_hit(&mut self, cx: &mut Context<Self>) {
         if let Some(tab) = self.listed(cx).first().copied() {
-            self.show_tab(tab, cx);
+            self.show_tab_now(tab, cx);
         }
     }
 
