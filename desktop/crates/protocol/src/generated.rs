@@ -6865,8 +6865,10 @@ pub struct ChatShare {
     #[serde(default)]
     pub confirmed: bool,
     /// This account may make a link, or update the one there is: an Open
-    /// WebUI chat of its own, or a LibreChat chat where the role may make
-    /// public links. A link there is can be deleted either way.
+    /// WebUI chat of its own where the account is an admin or has
+    /// `chat.share`, or a LibreChat chat where the role may make public
+    /// links. A permission that cannot be read reads as no. A link there is
+    /// still shows, to copy as it is, and can be deleted either way.
     #[serde(default)]
     pub can_publish: bool,
     /// Who may open the link can be chosen (`audience`): an Open WebUI

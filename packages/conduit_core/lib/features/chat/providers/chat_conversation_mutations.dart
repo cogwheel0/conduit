@@ -582,8 +582,9 @@ enum ShareLinkUnavailable {
 /// empty. Otherwise [shareId] is the link's (empty for none), [confirmed]
 /// whether the chat's server said so just now (false: it could not answer
 /// in time, and [shareId] is what this device holds), [canPublish] whether
-/// this account may make or update a link (a LibreChat role may not; it can
-/// still delete one), and [audienceOffered] whether who may open the link
+/// this account may make or update a link (Open WebUI's `chat.share`, a
+/// LibreChat role's shared-link permission; a link there is can still be
+/// copied as it is and deleted), and [audienceOffered] whether who may open the link
 /// can be chosen (an Open WebUI link; a LibreChat link opens for whoever
 /// has it).
 typedef ChatShareLinkState = ({
