@@ -48,6 +48,32 @@ fn selected_id(cx: &mut App) -> Option<String> {
     composer(cx)?.read(cx).models.as_ref()?.selected_id.clone()
 }
 
+/// The daemon's model list for `chat` (None: New Chat), asked now.
+async fn daemon_list(chat: Option<&str>, cx: &mut AsyncApp) -> Option<conduit_protocol::ModelList> {
+    let rpc = cx.update(|cx| cx.global::<AppState>().stores.connection.read(cx).rpc());
+    rpc.call::<methods::ModelsList>(&conduit_protocol::ModelListQuery {
+        chat_id: chat.map(str::to_string),
+        temporary: false,
+    })
+    .await
+    .ok()
+}
+
+/// Whether the daemon's list for `chat` comes to have `model` picked
+/// (asked again until it does, 30 s at most).
+async fn wait_for_pick(chat: Option<&str>, model: &str, cx: &mut AsyncApp) -> bool {
+    for _ in 0..30 {
+        if daemon_list(chat, cx)
+            .await
+            .is_some_and(|l| l.selected_id.as_deref() == Some(model))
+        {
+            return true;
+        }
+        settle(cx, 1000).await;
+    }
+    false
+}
+
 /// Chooses the chats' terminal (None: none), as the composer's Terminal
 /// section does.
 async fn choose_terminal(server: Option<&str>, cx: &mut AsyncApp) -> bool {
@@ -385,50 +411,37 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     // ── Turning the terminal off: New Chat's agent goes, a chat's stays ──
     // The daemon's rule (`ModelsService._checkNewChat`): a new chat runs on
     // the terminal selected, so its agent goes with it; a saved chat's own
-    // agent runs on its own terminal and stays.
+    // agent runs on its own terminal and stays. Each check reads a
+    // `models.list` asked after the change: an answer from before it could
+    // say the same and prove nothing.
+    let saved_chat = cx
+        .update(|cx| chat_store(cx).map(|s| s.read(cx).chat_id().to_string()))
+        .unwrap_or_default();
     in_pane(cx, |p, _, cx| {
         p.composer_store
             .update(cx, |c, cx| c.select_model(&codex_id, cx))
     });
-    // The daemon's answer, not the picker's own mark: the composer asks for
-    // its options once `models.select` is through.
-    let picked = |cx: &mut App| {
-        selected_id(cx).as_deref() == Some(codex_id.as_str())
-            && composer(cx).is_some_and(|c| {
-                let c = c.read(cx);
-                c.options.agent_chat
-                    && c.model_controls
-                        .as_ref()
-                        .is_some_and(|m| m.model_id.as_deref() == Some(codex_id.as_str()))
-            })
-    };
-    let again = wait_until(cx, Duration::from_secs(30), &picked).await;
-    settle(cx, 500).await;
-    pass &= ok("Codex is the saved chat's model again", again);
+    let saved_pick = wait_for_pick(Some(&saved_chat), &codex_id, cx).await;
+    pass &= ok("Codex is the saved chat's model again", saved_pick);
     pass &= ok(
         "the terminal is turned off",
         choose_terminal(None, cx).await,
     );
-    // Its own agent stays listed too: the chat runs on its own terminal.
-    settle(cx, 1500).await;
+    let after = daemon_list(Some(&saved_chat), cx).await;
     pass &= ok(
         &format!(
             "without its terminal the saved chat keeps its own agent ({:?})",
-            cx.update(selected_id)
+            after.as_ref().and_then(|l| l.selected_id.clone())
         ),
-        cx.update(selected_id).as_deref() == Some(codex_id.as_str()),
+        after.is_some_and(|l| l.selected_id.as_deref() == Some(codex_id.as_str())),
     );
-    // New Chat, on the terminal, with Codex picked.
+    // New Chat, on the terminal, with Codex picked: the daemon's own
+    // answer for New Chat says so before the terminal goes.
     pass &= ok(
         "the Build box is the chats' terminal again",
         choose_terminal(Some(TERMINAL), cx).await,
     );
     new_chat(cx).await;
-    cx.update(|cx| {
-        if let Some(c) = composer(cx) {
-            c.update(cx, |c, cx| c.refresh_models(cx));
-        }
-    });
     let offered = wait_until(cx, Duration::from_secs(30), |cx| {
         composer(cx).is_some_and(|c| {
             c.read(cx)
@@ -442,29 +455,24 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         p.composer_store
             .update(cx, |c, cx| c.select_model(&codex_id, cx))
     });
-    let new_picked = offered && wait_until(cx, Duration::from_secs(30), &picked).await;
-    settle(cx, 500).await;
-    pass &= ok("Codex is New Chat's model", new_picked);
+    let new_pick = offered && wait_for_pick(None, &codex_id, cx).await;
+    pass &= ok("Codex is New Chat's model, as the daemon has it", new_pick);
     pass &= ok(
         "the terminal is turned off again",
         choose_terminal(None, cx).await,
     );
-    let restored = wait_until(cx, Duration::from_secs(30), |cx| {
-        selected_id(cx).is_some_and(|id| !id.starts_with("agent:"))
-            && composer(cx).is_some_and(|c| {
-                c.read(cx)
-                    .models
-                    .as_ref()
-                    .is_some_and(|l| l.agents.is_empty())
-            })
-    })
-    .await;
+    let restored = daemon_list(None, cx).await;
     pass &= ok(
         &format!(
             "without its terminal New Chat's agent gives way to the default model ({:?})",
-            cx.update(selected_id)
+            restored.as_ref().and_then(|l| l.selected_id.clone())
         ),
-        restored,
+        restored.is_some_and(|l| {
+            l.selected_id
+                .as_deref()
+                .is_some_and(|id| !id.starts_with("agent:"))
+                && l.agents.is_empty()
+        }),
     );
     println!("SMOKE e2e skip a live agent turn: the stand-in terminal runs no agent session");
     pass

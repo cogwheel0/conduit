@@ -292,6 +292,25 @@ impl E2eInputs {
     }
 }
 
+/// Why this run's pass was skipped, when it was: it needs a rig this run
+/// does not have. The verdict then says SKIPPED, not passed.
+static SKIPPED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Skips the whole pass for `reason` (what to run instead): it is neither
+/// passed nor failed.
+pub(crate) fn skip_pass(reason: &str) -> bool {
+    println!("SMOKE e2e skip {reason}");
+    if let Ok(mut skipped) = SKIPPED.lock() {
+        *skipped = Some(reason.to_string());
+    }
+    true
+}
+
+/// The reason the pass was skipped, if it was.
+pub(crate) fn skipped() -> Option<String> {
+    SKIPPED.lock().ok().and_then(|s| s.clone())
+}
+
 /// A tag unique to this run (the app's start, in milliseconds): a pass puts
 /// it in what it posts, and looks for exactly that, so an earlier run's
 /// message of the same words never passes for this run's.
