@@ -128,12 +128,17 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     settle(cx, 600).await;
     shoot_main(dir, "integration-sent", cx).await;
 
-    // 2. ⌘N from the sidebar's search field: a new chat, ready to type.
-    in_main(cx, |mw, window, cx| {
-        let search = mw.sidebar.read(cx).search.clone();
-        search.update(cx, |s, cx| s.focus(window, cx));
-    });
+    // 2. ⌘N from the sidebar's search field, opened as a person opens it
+    // (Edit › Find › Search Chats, ⌥⌘F): a new chat, ready to type.
+    dispatch(&crate::actions::FindChats, cx);
     settle(cx, 200).await;
+    let searching = in_main(cx, |mw, window, cx| {
+        let s = mw.sidebar.read(cx);
+        let field = gpui_kit::Focusable::focus_handle(s.search.read(cx), cx);
+        s.search_shown(cx) && field.is_focused(window)
+    })
+    .unwrap_or(false);
+    pass &= ok("⌥⌘F opens the search field, the keyboard in it", searching);
     dispatch(&crate::actions::NewChat, cx);
     settle(cx, 500).await;
     let fresh = cx.update(|cx| {
@@ -170,9 +175,10 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     let controls = ax(main, "integration-opened", dir, cx).await;
     pass &= ok(
         "the sidebar and the chat view are both in the AX tree",
-        // New Chat is the first of the sidebar's top rows, in the list's tree.
-        has(&controls, "TreeItem", "New Chat")
-            && has(&controls, "TextInput", "Search chats")
+        // New Chat is the sidebar's round compose button; search is the
+        // button that opens the field in place.
+        has(&controls, "Button", "New Chat")
+            && has(&controls, "Button", "Search chats")
             && has(&controls, "MultilineTextInput", "Message"),
     );
 

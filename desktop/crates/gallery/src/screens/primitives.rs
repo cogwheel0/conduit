@@ -52,7 +52,7 @@ impl Page {
             Page::Glass | Page::GlassOpaque => (980., 660.),
             Page::DiscAndTitle => (1080., 540.),
             Page::Settings => (1000., 860.),
-            Page::Sidebar => (980., 640.),
+            Page::Sidebar => (1380., 900.),
         }
     }
 
@@ -270,6 +270,30 @@ fn glass_page(cx: &App) -> Div {
                 "Round glass button, large",
                 "44, the phone's size",
                 cells(96., states("glass-large", true), cx),
+                cx,
+            )
+            .into_any_element(),
+            section(
+                "Round glass button, toggled",
+                "in while what it opens is open (the sidebar's search)",
+                cells(
+                    96.,
+                    vec![
+                        (
+                            "Off",
+                            GlassButton::new("glass-search-off", IconName::Search, "Search chats")
+                                .toggled(false)
+                                .into_any_element(),
+                        ),
+                        (
+                            "On",
+                            GlassButton::new("glass-search-on", IconName::Search, "Search chats")
+                                .toggled(true)
+                                .into_any_element(),
+                        ),
+                    ],
+                    cx,
+                ),
                 cx,
             )
             .into_any_element(),
@@ -627,6 +651,120 @@ fn sample_row(
         })
 }
 
+/// R3's rows and controls as the app draws them: destination, chat rows
+/// with each lead mark, a nested folder with guides, the monogram's
+/// faces, the search field and the backend switcher.
+fn r3_rows(cx: &App) -> Div {
+    use conduit_components::views::model::ChatRow;
+    use conduit_components::views::sidebar::{
+        AccountBadge, BackendSlot, BackendSwitcher, FolderLine, ItemLine, RowState, account_badge,
+        chat_row, folder_row, item_row, search_pill,
+    };
+    let t = cx.conduit().clone();
+    let st = conduit_components::Strings::default();
+    let plain = RowState::default();
+    let selected = RowState {
+        selected: true,
+        ..plain
+    };
+    let key = RowState {
+        selected: true,
+        keyboard: true,
+        ..plain
+    };
+    let dest = ItemLine {
+        id: "g-notes".into(),
+        icon: IconName::FileText,
+        title: "Notes".into(),
+        trailing: None,
+        description: None,
+        pinned: false,
+        emphasized: false,
+    };
+    let mut unread = ChatRow::new("g-orbit", "Orbital period of a moon", "8:12 AM");
+    unread.unread = true;
+    let mut working = ChatRow::new("g-dough", "Sourdough hydration math", "7:40 AM");
+    working.streaming = true;
+    working.reduce_motion = true;
+    let pinned = ChatRow::new("g-tides", "Why tides lag the moon", "Mon").pinned();
+    let place = TreePlace {
+        carries: vec![],
+        last: true,
+    };
+    let folder = FolderLine {
+        id: "g-seeds".into(),
+        name: "Seeds".into(),
+        count: Some(2),
+        count_label: "2 chats".into(),
+        expanded: true,
+        badge: None,
+        emoji: None,
+    };
+    div()
+        .w(px(280.))
+        .flex()
+        .flex_col()
+        .gap(px(1.))
+        .p(px(8.))
+        .rounded(px(12.))
+        .bg(t.roles.sidebar)
+        .child(item_row(&dest, plain, &t))
+        .child(chat_row(
+            &ChatRow::new("g-regex", "Regex for ISO dates", "9:41 AM"),
+            selected,
+            None,
+            vec![],
+            None,
+            &t,
+        ))
+        .child(chat_row(&unread, plain, None, vec![], None, &t))
+        .child(chat_row(&working, plain, None, vec![], None, &t))
+        .child(chat_row(&pinned, plain, None, vec![], None, &t))
+        .child(chat_row(
+            &ChatRow::new("g-bike", "Bike fit notes (keyboard)", "6:05 PM"),
+            key,
+            None,
+            vec![],
+            None,
+            &t,
+        ))
+        .child(folder_row(&folder, Some(&place), plain, None, &t))
+        .child(
+            div()
+                .mt(px(10.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(account_badge(&AccountBadge::Initials("AT".into()), 26., &t))
+                .child(account_badge(&AccountBadge::Plate("H".into()), 26., &t))
+                .child(account_badge(&AccountBadge::App, 26., &t))
+                .child(BackendSwitcher::new(
+                    "g-switcher",
+                    "History",
+                    vec![
+                        BackendSlot {
+                            letters: "OI".into(),
+                            label: "Open WebUI".into(),
+                            dot: None,
+                        },
+                        BackendSlot {
+                            letters: "H".into(),
+                            label: "Hermes".into(),
+                            dot: Some("Unread".into()),
+                        },
+                    ],
+                    0,
+                )),
+        )
+        .child(div().mt(px(10.)).child(search_pill(
+            Some(div().child("tide").into_any_element()),
+            true,
+            &t,
+            &st,
+            Some(noop()),
+        )))
+}
+
 fn sidebar_page(cx: &App) -> Div {
     let t = cx.conduit().clone();
     let r = t.roles;
@@ -761,7 +899,9 @@ fn sidebar_page(cx: &App) -> Div {
         vec![
             div()
                 .flex()
-                .gap(px(40.))
+                .flex_wrap()
+                .gap_x(px(40.))
+                .gap_y(px(28.))
                 .child(
                     div()
                         .w(px(300.))
@@ -796,6 +936,12 @@ fn sidebar_page(cx: &App) -> Div {
                     "Tree guides",
                     "0.75 lines; the last child ticks",
                     tree,
+                    cx,
+                ))
+                .child(section(
+                    "Sidebar rows (R3)",
+                    "each mark; the controls",
+                    r3_rows(cx),
                     cx,
                 ))
                 .child(section("Selection wash", "", washes, cx))

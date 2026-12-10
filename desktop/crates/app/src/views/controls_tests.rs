@@ -292,6 +292,87 @@ fn the_arrows_choose_inside_a_segmented_control(cx: &mut TestAppContext) {
     assert_eq!(chosen.get(), 2);
 }
 
+/// The sidebar's backend switcher between two buttons.
+struct SwitcherBench {
+    chosen: Rc<Cell<usize>>,
+}
+
+impl Render for SwitcherBench {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use conduit_components::views::sidebar::{BackendSlot, BackendSwitcher};
+        let chosen = self.chosen.clone();
+        let slot = |letters: &str, label: &str| BackendSlot {
+            letters: letters.to_string().into(),
+            label: label.to_string().into(),
+            dot: None,
+        };
+        div().size_full().child(
+            div()
+                .absolute()
+                .top(px(20.))
+                .left(px(20.))
+                .flex()
+                .gap(px(20.))
+                .child(IconButton::new("before", IconName::SquarePen, "New Chat"))
+                .child(
+                    BackendSwitcher::new(
+                        "history",
+                        "History",
+                        vec![
+                            slot("OI", "Open WebUI"),
+                            slot("H", "Hermes"),
+                            slot("D", "Direct"),
+                        ],
+                        self.chosen.get(),
+                    )
+                    .on_select(Rc::new(move |i, _, _| chosen.set(i))),
+                )
+                .child(IconButton::new("after", IconName::Settings, "Settings")),
+        )
+    }
+}
+
+/// The backend switcher is one Tab stop, as the segmented control it
+/// replaced: the arrows choose a backend and the ring follows the choice.
+#[gpui_kit::test]
+fn the_backend_switcher_is_one_stop_whose_arrows_choose(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        install(
+            ConduitTheme::new("conduit", false, DesignPrefs::default(), gpui_kit::black()),
+            cx,
+        );
+        cx.set_global(conduit_components::Strings::default());
+        cx.set_global(KeyboardAccess { all_controls: true });
+    });
+    let chosen = Rc::new(Cell::new(0));
+    let shared = chosen.clone();
+    let (view, vcx) = cx.add_window_view(move |_, _| SwitcherBench { chosen: shared });
+    draw(vcx);
+    tab(vcx);
+    let first = vcx.update(|window, cx| window.focused(cx));
+    tab(vcx);
+    let ring = |vcx: &mut VisualTestContext| vcx.debug_bounds("focus-ring").map(|b| b.origin.x);
+    let before = ring(vcx).expect("the chosen backend rings");
+    let press = |keys: &str, vcx: &mut VisualTestContext| {
+        vcx.simulate_keystrokes(keys);
+        vcx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+        draw(vcx);
+    };
+    press("right", vcx);
+    assert_eq!(chosen.get(), 1, "→ chooses the next backend");
+    let after = ring(vcx).expect("the ring follows the choice");
+    assert!(after > before, "{after:?} after {before:?}");
+    press("end", vcx);
+    assert_eq!(chosen.get(), 2);
+    press("left", vcx);
+    assert_eq!(chosen.get(), 1);
+    // One stop: Tab goes on to Settings, then round to New Chat.
+    tab(vcx);
+    tab(vcx);
+    assert_eq!(vcx.update(|window, cx| window.focused(cx)), first);
+}
+
 #[gpui_kit::test]
 fn a_click_on_a_segment_chooses_it_without_a_ring(cx: &mut TestAppContext) {
     let (_, vcx, chosen) = loop_bench(cx);
@@ -414,16 +495,16 @@ impl Render for Rows {
             .child(chat_row(
                 &row("plain"),
                 RowState::default(),
-                0.,
+                None,
                 vec![],
                 None,
                 &t,
             ))
-            .child(chat_row(&row("read-only"), hovered, 0., vec![], None, &t))
+            .child(chat_row(&row("read-only"), hovered, None, vec![], None, &t))
             .child(chat_row(
                 &row("with-more"),
                 hovered,
-                0.,
+                None,
                 vec![RowAction::new("more", IconName::Ellipsis, "More")],
                 None,
                 &t,
@@ -536,7 +617,7 @@ impl Render for SearchBench {
             Rc::new(move |_, _, _| cleared.set(cleared.get() + 1));
         div().size_full().child(
             SidebarFrame::new(div(), synced, account)
-                .search(div().child("tides"))
+                .search(div().child("tides"), true, false)
                 .on_clear_search(self.clear.then_some(handler)),
         )
     }
@@ -576,6 +657,44 @@ fn the_search_field_clears_with_its_cancel_button_only_while_it_has_text(cx: &mu
     typed.simulate_click(x.center(), Modifiers::none());
     draw(typed);
     assert_eq!(cleared.get(), 1, "the ⓧ clears the field");
+}
+
+/// The sidebar's top row matches the header's in each density (52, and
+/// 56 at Comfortable, 12 + 36 + 8), so the monogram and search line up
+/// with the header's buttons across the divider.
+#[gpui_kit::test]
+fn the_sidebar_top_row_matches_the_headers_height(cx: &mut TestAppContext) {
+    use conduit_components::theme::Density;
+    for (density, want) in [(Density::Standard, 52.), (Density::Comfortable, 56.)] {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            install(
+                ConduitTheme::new(
+                    "conduit",
+                    false,
+                    DesignPrefs {
+                        density,
+                        ..DesignPrefs::default()
+                    },
+                    gpui_kit::black(),
+                ),
+                cx,
+            );
+            cx.set_global(conduit_components::Strings::default());
+            cx.set_global(KeyboardAccess {
+                all_controls: false,
+            });
+        });
+        let (_, vcx) = cx.add_window_view(|_, _| SearchBench {
+            clear: false,
+            cleared: Rc::default(),
+        });
+        draw(vcx);
+        let row = vcx
+            .debug_bounds("sidebar-top-row")
+            .expect("the sidebar's top row");
+        assert_eq!(f32::from(row.size.height), want, "{density:?}");
+    }
 }
 
 /// A form field with two lines of help under it, as onboarding's Server
