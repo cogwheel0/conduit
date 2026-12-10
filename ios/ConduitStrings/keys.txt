@@ -226,6 +226,13 @@ dictation
 stopRecording
 recordingAudio
 transcribingAudio
+webPage
+attachWebpageDescription
+webpageUrlLabel
+attach
+nativeChatPageRemoveAttachment
+nativeChatPageAttachmentWaiting
+nativeChatPageAttachmentUploading
 regenerate
 noModelsAvailable
 chatDataControlsResponseRunning

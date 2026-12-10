@@ -16,7 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/utils/model_logos.dart'
     show ModelLogos, modelLogoCatalogRevisionProvider;
 
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 import 'dart:collection';
 import 'dart:math' as math;
 
@@ -111,7 +111,7 @@ import '../../../shared/widgets/markdown/markdown_compile_service.dart';
 
 import '../../../platform/android_assistant_handler.dart';
 import '../../../platform/conduit_platform_apis.g.dart'
-    show PlatformNativeChatReadAloud;
+    show PlatformNativeChatPicker, PlatformNativeChatReadAloud;
 import '../../../platform/native_chat_page.dart';
 import '../../../platform/native_drawer.dart' show NativeDrawer;
 import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
@@ -131,6 +131,10 @@ import '../widgets/context_attachment_widget.dart';
 import '../widgets/server_file_picker_sheet.dart';
 import '../services/clipboard_attachment_service.dart';
 import '../services/file_attachment_service.dart';
+import '../widgets/composer_overflow_items.dart'
+    show composerActionNeedsStandardPage;
+import 'package:conduit_core/services/share_staging_cleanup.dart'
+    show cleanupTerminalAttachmentFile;
 
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
@@ -2132,7 +2136,103 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   void _showHermesFilesOnlyInHermesChats() {
     if (!mounted) return;
+    // Under the native chat page a snack bar would be drawn under it.
+    if (_nativePage?.composerNotice(
+          hermesFilesRefusedMessage(
+            AppLocalizations.of(context)!,
+            HermesFilesRefusal.notItsOwnChat,
+          ),
+        ) ??
+        false) {
+      return;
+    }
     showHermesFilesRefused(context, HermesFilesRefusal.notItsOwnChat);
+  }
+
+  /// Takes the tray item [key] (as the native page names it) out of the
+  /// composer's tray, as its card's remove does.
+  void _removeTrayItem(String key) {
+    for (final file in ref.read(attachedFilesProvider)) {
+      if (nativeTrayFileKey(file) == key) {
+        unawaited(
+          ref
+              .read(mediaUploadControllerProvider)
+              .removeAttachment(file.file.path),
+        );
+        return;
+      }
+    }
+    for (final attachment in ref.read(contextAttachmentsProvider)) {
+      if (nativeTrayContextKey(attachment) == key) {
+        ref.read(contextAttachmentsProvider.notifier).remove(attachment.id);
+        return;
+      }
+    }
+  }
+
+  /// Whether the native chat page covers this page: its own pickers and
+  /// alerts present over it, where this page's would be drawn under it.
+  bool get _nativePageCovers => _nativePage?.covered ?? false;
+
+  /// The Files picker's types for the selected model.
+  List<String>? _localFilePickerExtensions() => chatLocalFilePickerExtensions(
+    ref.read(selectedModelProvider),
+    desktopHermes:
+        ref.read(hermesConfigProvider).mode == HermesBackendMode.desktopGateway,
+    hermesResponsesFiles:
+        ref.read(hermesCapabilitiesProvider).asData?.value.inputFiles == true,
+  );
+
+  /// Takes what a picker picked, as every way into the composer's tray
+  /// from a picker does ([acceptPickedAttachments]).
+  Future<bool> _acceptPicked(
+    List<LocalAttachment> picked, {
+    required bool convertImages,
+    Future<void> Function(String path)? discardStaged,
+  }) {
+    final upload = ref.read(mediaUploadControllerProvider);
+    return acceptPickedAttachments(
+      picked,
+      convertImages: convertImages,
+      addFiles: ref.read(attachedFilesProvider.notifier).addFiles,
+      upload: (attachment, size) => upload.upload(
+        filePath: attachment.file.path,
+        fileName: attachment.displayName,
+        fileSize: size,
+      ),
+      discardStaged: discardStaged,
+    );
+  }
+
+  /// What the native chat page's pickers picked and copied ([paths], shown
+  /// as [names]): taken as this page's own picks are, after the same
+  /// Hermes check its plus runs before a picker opens; the copies go when
+  /// they are not taken.
+  Future<void> _attachNativePicks(
+    List<String> paths,
+    List<String> names, {
+    required bool images,
+  }) async {
+    Future<void> discard(String path) async {
+      await cleanupTerminalAttachmentFile(path);
+    }
+
+    if (paths.isEmpty ||
+        paths.length != names.length ||
+        _refuseHermesFilesHere()) {
+      for (final path in paths) {
+        await discard(path);
+      }
+      return;
+    }
+    await _acceptPicked(
+      [
+        for (var i = 0; i < paths.length; i++)
+          LocalAttachment(file: File(paths[i]), displayName: names[i]),
+      ],
+      convertImages: images,
+      discardStaged: discard,
+    );
   }
 
   void _handleFileAttachment() async {
@@ -2144,6 +2244,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return;
     }
 
+    if (_nativePageCovers) {
+      _nativePage!.presentPicker(
+        PlatformNativeChatPicker.files,
+        _localFilePickerExtensions(),
+      );
+      return;
+    }
+
     final fileService = ref.read(fileAttachmentServiceProvider);
     if (fileService == null) {
       return;
@@ -2151,46 +2259,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     try {
       final attachments = await fileService.pickFiles(
-        allowedExtensions: chatLocalFilePickerExtensions(
-          ref.read(selectedModelProvider),
-          desktopHermes:
-              ref.read(hermesConfigProvider).mode ==
-              HermesBackendMode.desktopGateway,
-          hermesResponsesFiles:
-              ref.read(hermesCapabilitiesProvider).asData?.value.inputFiles ==
-              true,
-        ),
+        allowedExtensions: _localFilePickerExtensions(),
       );
-      if (attachments.isEmpty) return;
-
-      // Keep the 20 MB guardrail for images; non-image uploads can be larger.
-      for (final attachment in attachments) {
-        final fileSize = await attachment.file.length();
-        if (attachment.isImage && !validateFileSize(fileSize, 20)) {
-          if (!mounted) return;
-          return;
-        }
-      }
-
-      // Add files to the attachment list
-      ref.read(attachedFilesProvider.notifier).addFiles(attachments);
-
-      // Drive uploads via the shared media-upload controller (fold-out, not an
-      // outbox op) for unified retry/progress.
-      for (final attachment in attachments) {
-        unawaited(
-          ref
-              .read(mediaUploadControllerProvider)
-              .upload(
-                filePath: attachment.file.path,
-                fileName: attachment.displayName,
-                fileSize: await attachment.file.length(),
-              )
-              .catchError((Object e) {
-                DebugLogger.log('Upload failed: $e', scope: 'chat/page');
-              }),
-        );
-      }
+      if (attachments.isEmpty || !mounted) return;
+      await _acceptPicked(attachments, convertImages: false);
     } catch (e) {
       if (!mounted) return;
       DebugLogger.log('File selection failed: $e', scope: 'chat/page');
@@ -2210,6 +2282,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           return;
         }
         try {
+          // From the top view controller: over the native chat page too.
           final selectedId = await NativeSheetBridge.instance
               .presentOptionsSelector(
                 title: AppLocalizations.of(context)!.files,
@@ -2239,6 +2312,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             return;
           }
         }
+        // This page's sheet would be drawn under the native chat page.
+        if (_nativePage?.composerNotice(
+              AppLocalizations.of(context)!.errorMessage,
+            ) ??
+            false) {
+          return;
+        }
+        if (!mounted) return;
         ThemedSheets.showCustom<void>(
           context: context,
           isScrollControlled: true,
@@ -2277,6 +2358,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return;
     }
 
+    if (_nativePageCovers) {
+      _nativePage!.presentPicker(
+        fromCamera
+            ? PlatformNativeChatPicker.camera
+            : PlatformNativeChatPicker.photos,
+        null,
+      );
+      return;
+    }
+
     final fileService = ref.read(fileAttachmentServiceProvider);
     if (fileService == null) {
       DebugLogger.log(
@@ -2307,52 +2398,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         return;
       }
 
-      final imageSizes = <LocalAttachment, int>{};
-      for (final attachment in attachments) {
-        DebugLogger.log(
-          'Image selected: ${attachment.file.path}',
-          scope: 'chat/page',
-        );
-        DebugLogger.log(
-          'Image display name: ${attachment.displayName}',
-          scope: 'chat/page',
-        );
-        final imageSize = await attachment.file.length();
-        imageSizes[attachment] = imageSize;
-        DebugLogger.log('Image size: $imageSize bytes', scope: 'chat/page');
-
-        // Validate file size (default 20MB limit like OpenWebUI)
-        if (!validateFileSize(imageSize, 20)) {
-          if (!mounted) return;
-          return;
-        }
-      }
-
-      // Add images to the attachment list
-      ref.read(attachedFilesProvider.notifier).addFiles(attachments);
-      DebugLogger.log(
-        'Images added to attachment list: ${attachments.length}',
-        scope: 'chat/page',
-      );
-
-      // Drive uploads via the shared media-upload controller for unified
-      // retry/progress.
-      DebugLogger.log('Uploading image(s)...', scope: 'chat/page');
-      for (final attachment in attachments) {
-        unawaited(
-          ref
-              .read(mediaUploadControllerProvider)
-              .upload(
-                filePath: attachment.file.path,
-                fileName: attachment.displayName,
-                fileSize:
-                    imageSizes[attachment] ?? await attachment.file.length(),
-              )
-              .catchError((Object e) {
-                DebugLogger.log('Image upload failed: $e', scope: 'chat/page');
-              }),
-        );
-      }
+      if (!mounted) return;
+      // The picker converted as it picked.
+      await _acceptPicked(attachments, convertImages: false);
     } catch (e) {
       DebugLogger.log('Image attachment error: $e', scope: 'chat/page');
       if (!mounted) return;
@@ -2398,9 +2446,40 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
+  /// Reads the web page at [url] into the composer's context; null when it
+  /// did, else why not, in the app's words. The Web Page dialog, and the
+  /// native chat page's own, both read through here.
+  Future<String?> _attachWebPage(String url) async {
+    final api = ref.read(apiServiceProvider);
+    final l10n = AppLocalizations.of(context)!;
+    if (api == null) return l10n.failedToAttachContent;
+    final trimmedUrl = url.trim();
+    final parsed = Uri.tryParse(trimmedUrl);
+    if (parsed == null ||
+        !(parsed.isScheme('http') || parsed.isScheme('https'))) {
+      return l10n.invalidHttpUrl;
+    }
+    try {
+      final page = await readUrlContext(api, trimmedUrl);
+      if (page.content.isEmpty) {
+        return page.youtube
+            ? l10n.youtubeTranscriptFetchFailed
+            : l10n.webpageNoReadableContent;
+      }
+      ref.read(contextAttachmentsProvider.notifier).addUrlContext(page);
+      return null;
+    } catch (_) {
+      return l10n.failedToAttachContent;
+    }
+  }
+
   Future<void> _promptAttachWebpage() async {
     final api = ref.read(apiServiceProvider);
     if (api == null) return;
+    if (_nativePageCovers) {
+      _nativePage!.presentPicker(PlatformNativeChatPicker.webPage, null);
+      return;
+    }
     final l10n = AppLocalizations.of(context)!;
     String url = '';
     bool submitting = false;
@@ -2475,29 +2554,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                             errorText = null;
                           });
                           try {
-                            final trimmedUrl = url.trim();
-                            final page = await readUrlContext(
-                              api,
-                              trimmedUrl,
-                            );
-                            if (page.content.isEmpty) {
-                              setError(
-                                page.youtube
-                                    ? l10n.youtubeTranscriptFetchFailed
-                                    : l10n.webpageNoReadableContent,
-                              );
+                            final failure = await _attachWebPage(url);
+                            if (failure != null) {
+                              setError(failure);
                               return;
                             }
-                            ref
-                                .read(contextAttachmentsProvider.notifier)
-                                .addUrlContext(page);
-
                             if (!mounted || !dialogContext.mounted) {
                               return;
                             }
                             Navigator.of(dialogContext).pop();
-                          } catch (_) {
-                            setError(l10n.failedToAttachContent);
                           } finally {
                             if (mounted) {
                               setState(() => submitting = false);
@@ -4574,17 +4639,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   /// Whether this page holds something the native chat page over it cannot
-  /// show: a prompt or approval the composer shows, files or context in
-  /// its tray (from a share or an intent), or a draft with a model or a
-  /// skill picked into it.
+  /// show: a prompt or approval the composer shows, or a draft with a model
+  /// or a skill picked into it. Files and context in the tray show on the
+  /// page.
   bool _nativePageNeedsFlutter(WidgetRef watchRef) {
     if (_nativePage?.composer?.holdsMentions ?? false) return true;
-    if (watchRef.watch(attachedFilesProvider.select((f) => f.isNotEmpty)) ||
-        watchRef.watch(
-          contextAttachmentsProvider.select((a) => a.isNotEmpty),
-        )) {
-      return true;
-    }
     final prompts = _watchComposerPrompts(watchRef);
     return prompts.persisted != null ||
         prompts.live != null ||
@@ -5191,6 +5250,18 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         sendStarted: (send) => link.composer?.sendStarted(send),
         sendSettled: (send, accepted) =>
             link.composer?.sendSettled(send, accepted),
+        runAttachAction: (id) => link.composer?.runAttachAction(id),
+        attachActionNeedsStandardPage: composerActionNeedsStandardPage,
+        attachFiles: (paths, names, images) {
+          if (mounted) {
+            unawaited(_attachNativePicks(paths, names, images: images));
+          }
+        },
+        removeAttachment: (key) {
+          if (mounted) _removeTrayItem(key);
+        },
+        attachWebPage: (url) async =>
+            mounted ? await _attachWebPage(url) : null,
         readAloud: (messageIds, version) {
           if (!mounted) return false;
           // What the answer's own footer reads, from the app's transcript,

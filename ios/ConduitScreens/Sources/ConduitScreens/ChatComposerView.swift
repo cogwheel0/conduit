@@ -16,6 +16,12 @@
     var onDictate: (() -> Void)?
     var onCancelDictation: (() -> Void)?
     var onStopDictation: (() -> Void)?
+    /// A chip's Remove, by the tray item's key.
+    var onRemoveAttachment: ((String) -> Void)?
+    /// A switch's mark tapped: it goes off, by the panel action's id.
+    var onSwitchOff: ((String) -> Void)?
+    /// A failed chip tapped: its words.
+    var onShowAttachmentError: ((String) -> Void)?
 
     private let pill: UIVisualEffectView
     private let field = ComposerTextView(usingTextLayoutManager: true)
@@ -25,6 +31,10 @@
     private let primary = UIButton(type: .system)
     private let disc = UIView()
     private let meter = LevelMeter()
+    private let strip = ComposerTrayStrip()
+    private var stripTop: NSLayoutConstraint!
+    private var fieldAfterPlus: NSLayoutConstraint!
+    private var fieldAtEdge: NSLayoutConstraint!
     private let working = UIActivityIndicatorView(style: .medium)
     private var face = DictationFace(.idle)
     private var fieldHeight: NSLayoutConstraint!
@@ -92,6 +102,9 @@
       meter.isUserInteractionEnabled = false
       working.hidesWhenStopped = true
       working.isUserInteractionEnabled = false
+      strip.onRemove = { [weak self] key in self?.onRemoveAttachment?(key) }
+      strip.onSwitchOff = { [weak self] id in self?.onSwitchOff?(id) }
+      strip.onShowError = { [weak self] words in self?.onShowAttachmentError?(words) }
       for control in [plus, microphone] {
         control.tintColor = .secondaryLabel
       }
@@ -102,17 +115,20 @@
       disc.isUserInteractionEnabled = false
       primary.addAction(UIAction { [weak self] _ in self?.onPrimary?() }, for: .primaryActionTriggered)
 
-      for view in [pill, field, placeholder, plus, microphone, primary, disc, meter, working] as [UIView] {
+      for view in [pill, field, placeholder, plus, microphone, primary, disc, meter, working, strip] as [UIView] {
         view.translatesAutoresizingMaskIntoConstraints = false
       }
       addSubview(pill)
       // Send's 44-point target reaches 7 points over the microphone's: the
       // microphone is on top there, so a touch on it never sends or stops.
-      for view in [plus, field, placeholder, disc, meter, primary, microphone, working] as [UIView] {
+      for view in [strip, plus, field, placeholder, disc, meter, primary, microphone, working] as [UIView] {
         pill.contentView.addSubview(view)
       }
       let content = pill.contentView
       fieldHeight = field.heightAnchor.constraint(equalToConstant: 40)
+      stripTop = strip.topAnchor.constraint(equalTo: content.topAnchor, constant: 0)
+      fieldAfterPlus = field.leadingAnchor.constraint(equalTo: plus.trailingAnchor, constant: 2)
+      fieldAtEdge = field.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16)
       NSLayoutConstraint.activate([
         pill.topAnchor.constraint(equalTo: topAnchor),
         pill.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -123,8 +139,11 @@
         plus.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 5),
         plus.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -5),
 
-        field.leadingAnchor.constraint(equalTo: plus.trailingAnchor, constant: 2),
-        field.topAnchor.constraint(equalTo: content.topAnchor, constant: 7),
+        fieldAfterPlus,
+        stripTop,
+        strip.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+        strip.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+        field.topAnchor.constraint(equalTo: strip.bottomAnchor, constant: 7),
         field.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -7),
         fieldHeight,
 
@@ -221,6 +240,44 @@
     /// The field, for VoiceOver to land on.
     var textField: UIView { field }
 
+    /// Whether plus offers anything (the app's panel lists something).
+    var attachOffered = true {
+      didSet { if attachOffered != oldValue { showFace() } }
+    }
+
+    /// The app's panel is in the keyboard's place.
+    var panelShown: Bool { field.inputView != nil }
+
+    /// Puts `panel` in the keyboard's place, or the keyboard back with nil.
+    func showPanel(_ panel: UIView?) {
+      guard panel !== field.inputView else { return }
+      field.inputView = panel
+      if panel != nil, !field.isFirstResponder {
+        field.becomeFirstResponder()
+      } else {
+        field.reloadInputViews()
+      }
+      showFace()
+    }
+
+    /// The tray's chips and the switches that are on, inside the pill.
+    func show(tray: [ChatPageFacts.TrayItem], switches: [ChatPageFacts.ActiveSwitch], strings: ConduitStrings) {
+      strip.show(tray: tray, switches: switches, strings: strings)
+      let top: CGFloat = strip.isEmpty ? 0 : 6
+      if stripTop.constant != top {
+        stripTop.constant = top
+        superview?.setNeedsLayout()
+      }
+    }
+
+    func textViewDidEndEditing(_ textView: UITextView) {
+      // The keyboard went with the panel: the next tap in the field types.
+      if field.inputView != nil {
+        field.inputView = nil
+        showFace()
+      }
+    }
+
     /// Whether the microphone is offered: not while a question is edited.
     var dictationOffered = true {
       didSet { if dictationOffered != oldValue { showFace() } }
@@ -254,15 +311,28 @@
     }
 
     private func showFace() {
+      let plusShown: Bool
       switch face.leading {
       case .plus:
-        plus.setImage(UIImage(systemName: "plus"), for: .normal)
+        // While the panel is up, plus brings the keyboard back.
+        plus.setImage(UIImage(systemName: panelShown ? "keyboard" : "plus"), for: .normal)
         plus.isEnabled = true
         plus.accessibilityLabel = strings?.attachments
+        plus.accessibilityTraits = panelShown ? [.button, .selected] : .button
+        plusShown = attachOffered
       case .cancel(let enabled):
         plus.setImage(UIImage(systemName: "xmark"), for: .normal)
         plus.isEnabled = enabled
         plus.accessibilityLabel = strings?.cancel
+        plus.accessibilityTraits = .button
+        plusShown = true
+      }
+      if plus.isHidden == plusShown {
+        plus.isHidden = !plusShown
+        fieldAfterPlus.isActive = false
+        fieldAtEdge.isActive = false
+        (plusShown ? fieldAfterPlus : fieldAtEdge).isActive = true
+        setNeedsLayout()
       }
       switch face.trailing {
       case .microphone:
@@ -341,7 +411,8 @@
     /// width comes from the composer's, which is known first.
     private func fit() {
       placeholder.isHidden = !(field.text ?? "").isEmpty
-      let width = Self.fieldWidth(composer: bounds.width)
+      // Without plus the field starts nearer the pill's edge.
+      let width = Self.fieldWidth(composer: bounds.width) + (plus.isHidden ? 35 : 0)
       guard width > 0 else { return }
       let fits = ceil(field.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
       let fitted = ComposerLayout.fieldHeight(

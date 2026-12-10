@@ -1,4 +1,9 @@
+import 'dart:io';
+
+import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/services/file_attachment_service.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
+    show LocalAttachment;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -58,5 +63,78 @@ void main() {
     final container = containerFor(_libreChatModel, libreChat: null);
 
     expect(container.read(fileAttachmentServiceProvider), isNull);
+  });
+
+  group('a pick is taken as the composer takes its own', () {
+    late Directory folder;
+    late List<String> added;
+    late List<String> uploaded;
+    late List<String> discarded;
+
+    setUp(() async {
+      folder = await Directory.systemTemp.createTemp('picked-test');
+      addTearDown(() => folder.delete(recursive: true));
+      added = [];
+      uploaded = [];
+      discarded = [];
+    });
+
+    Future<LocalAttachment> picked(String name, int bytes) async {
+      final file = File('${folder.path}/$name');
+      await file.writeAsBytes(List.filled(bytes, 1));
+      return LocalAttachment(file: file, displayName: name);
+    }
+
+    Future<bool> accept(
+      List<LocalAttachment> picks, {
+      bool convertImages = false,
+      bool staged = true,
+    }) => acceptPickedAttachments(
+      picks,
+      convertImages: convertImages,
+      convert: (pick) async => LocalAttachment(
+        file: pick.file,
+        displayName: '${pick.displayName}.jpg',
+      ),
+      addFiles: (attachments) =>
+          added.addAll(attachments.map((a) => a.displayName)),
+      upload: (attachment, size) async =>
+          uploaded.add('${attachment.displayName} $size'),
+      discardStaged: staged ? (path) async => discarded.add(path) : null,
+    );
+
+    test('files and photos are added and each uploads with its size', () async {
+      final note = await picked('tides.txt', 12);
+      final photo = await picked('shore.png', 30);
+      check(await accept([note, photo])).isTrue();
+      check(added).deepEquals(['tides.txt', 'shore.png']);
+      check(uploaded).deepEquals(['tides.txt 12', 'shore.png 30']);
+      check(discarded).isEmpty();
+    });
+
+    test('photos are converted first when the picker did not', () async {
+      final photo = await picked('shore.heic', 30);
+      check(await accept([photo], convertImages: true)).isTrue();
+      check(added).deepEquals(['shore.heic.jpg']);
+    });
+
+    test('an image over 20 MB refuses the whole pick, silently, and the '
+        "page's staged copies go", () async {
+      final note = await picked('tides.txt', 12);
+      final huge = await picked('cliff.png', 20 * 1024 * 1024 + 1);
+      check(await accept([note, huge])).isFalse();
+      check(added).isEmpty();
+      check(uploaded).isEmpty();
+      check(discarded).deepEquals([note.file.path, huge.file.path]);
+    });
+
+    test(
+      "the composer's own picks are left where its picker put them",
+      () async {
+        final huge = await picked('cliff.png', 20 * 1024 * 1024 + 1);
+        check(await accept([huge], staged: false)).isFalse();
+        check(await huge.file.exists()).isTrue();
+      },
+    );
   });
 }

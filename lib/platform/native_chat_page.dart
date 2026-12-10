@@ -60,6 +60,11 @@ class NativeChatPageHandOffs {
     required this.cancelDictation,
     required this.sendStarted,
     required this.sendSettled,
+    required this.runAttachAction,
+    required this.attachActionNeedsStandardPage,
+    required this.attachFiles,
+    required this.removeAttachment,
+    required this.attachWebPage,
     required this.readAloud,
     required this.stopReadAloud,
     required this.keepReadingPosition,
@@ -105,6 +110,26 @@ class NativeChatPageHandOffs {
 
   /// The page's send [send] was taken ([accepted]) or refused.
   final void Function(int send, bool accepted) sendSettled;
+
+  /// Runs the attach panel's action [id], as the standard page's panel
+  /// does.
+  final void Function(String id) runAttachAction;
+
+  /// Whether the action [id] is drawn by Flutter's page: it runs once the
+  /// page has stepped aside.
+  final bool Function(String id) attachActionNeedsStandardPage;
+
+  /// Attaches the files the page's pickers picked and copied ([paths],
+  /// shown as [names]; photos when [images]).
+  final void Function(List<String> paths, List<String> names, bool images)
+  attachFiles;
+
+  /// Takes the tray item [key] out of the composer's tray.
+  final void Function(String key) removeAttachment;
+
+  /// Reads the web page at [url] into the composer's context; null when it
+  /// did, else why not.
+  final Future<String?> Function(String url) attachWebPage;
 
   /// Reads the answer [messageIds] names aloud (a grouped response's in
   /// order), or the [version] shown in its place, as its footer's Read aloud
@@ -167,6 +192,10 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   PlatformNativeChatDictation _dictation = PlatformNativeChatDictation.idle;
   String? _notice;
   int _noticeRevision = 0;
+
+  /// The composer's attach panel and tray.
+  List<PlatformKeyboardAttachmentActionConfig> _attachActions = const [];
+  List<PlatformNativeChatTrayItem> _tray = const [];
 
   /// The dictation's level: the last sent, and the latest waiting for the
   /// next slot.
@@ -265,6 +294,34 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     _scheduleSync();
   }
 
+  /// The composer's attach panel and tray changed (or not: the same again
+  /// sends nothing).
+  void composerAttach(
+    List<PlatformKeyboardAttachmentActionConfig> actions,
+    List<PlatformNativeChatTrayItem> tray,
+  ) {
+    if (listEquals(actions, _attachActions) && listEquals(tray, _tray)) return;
+    _attachActions = actions;
+    _tray = tray;
+    _scheduleSync();
+  }
+
+  /// Has the page present [picker] for the composer, while it is up.
+  void presentPicker(
+    PlatformNativeChatPicker picker,
+    List<String>? extensions,
+  ) {
+    if (_phase != _Phase.showing) return;
+    unawaited(
+      api.presentPicker(picker, extensions).catchError((
+        Object error,
+        StackTrace stack,
+      ) {
+        _logFailure('present-picker', error, stack);
+      }),
+    );
+  }
+
   /// A passing notice the composer would show, said on the page instead.
   void composerNotice(String message) {
     _notice = message;
@@ -328,6 +385,8 @@ class NativeChatPage implements NativeChatPageFlutterApi {
       dictation: _dictation,
       composerNotice: _notice,
       composerNoticeRevision: _noticeRevision,
+      attachActions: _attachActions,
+      tray: _tray,
     );
   }
 
@@ -592,6 +651,24 @@ class NativeChatPage implements NativeChatPageFlutterApi {
           final send = request.revision;
           if (send == null) return false;
           handOffs.sendSettled(send, request.accepted ?? false);
+        case PlatformNativeChatPageHandOffKind.attachAction:
+          final id = request.text;
+          if (id == null || id.isEmpty) return false;
+          // What Flutter's page draws runs once the page has gone.
+          if (handOffs.attachActionNeedsStandardPage(id)) {
+            _pressAfterLeaving(handOffs, (owner) => owner.runAttachAction(id));
+          } else {
+            handOffs.runAttachAction(id);
+          }
+        case PlatformNativeChatPageHandOffKind.attachFiles:
+          final paths = [...?request.paths];
+          final names = [...?request.names];
+          if (paths.isEmpty || paths.length != names.length) return false;
+          handOffs.attachFiles(paths, names, request.images ?? false);
+        case PlatformNativeChatPageHandOffKind.removeAttachment:
+          final key = request.text;
+          if (key == null) return false;
+          handOffs.removeAttachment(key);
         // The app's own speech reads; nothing of it is drawn under the page.
         case PlatformNativeChatPageHandOffKind.readAloud:
           final ids = [...?request.messageIds];
@@ -604,6 +681,19 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     } on Object catch (error, stackTrace) {
       _logFailure('hand-off', error, stackTrace);
       return false;
+    }
+  }
+
+  @override
+  Future<String?> attachWebPage(String url) async {
+    final handOffs = this.handOffs;
+    // The page says the app's error wording for a failure it is told.
+    if (handOffs == null) throw StateError('no chat page');
+    try {
+      return await handOffs.attachWebPage(url);
+    } on Object catch (error, stackTrace) {
+      _logFailure('attach-web-page', error, stackTrace);
+      rethrow;
     }
   }
 

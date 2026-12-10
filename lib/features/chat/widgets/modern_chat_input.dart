@@ -129,7 +129,7 @@ import 'composer_prominent_button.dart';
 import '../../../shared/widgets/chat_action_button.dart' show NativeSymbolGlyph;
 import '../views/native_chat_page_link.dart';
 import '../../../platform/conduit_platform_apis.g.dart'
-    show PlatformNativeChatDictation;
+    show PlatformKeyboardAttachmentActionConfig, PlatformNativeChatDictation;
 import 'composer_overflow_items.dart';
 import 'composer_overflow_menu.dart';
 import 'mention_text_controller.dart';
@@ -1138,6 +1138,27 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   void _startDictationForNativePage() {
     if (!mounted || _isDeactivated || _isRecording || _startingVoice) return;
     unawaited(_startVoice(focus: false));
+  }
+
+  /// The attach panel the native page shows: this composer's own list, read
+  /// through [read] (the native page's cover watches through it).
+  List<PlatformKeyboardAttachmentActionConfig> _nativePageAttachActions(
+    ComposerRead read,
+  ) {
+    if (!mounted || _isDeactivated || !widget.enabled) return const [];
+    final l10n = AppLocalizations.of(context);
+    if (l10n == null) return const [];
+    final connections = _currentNativeConnections(read);
+    // A connection row toggles for the account its list was built for.
+    _nativeConnectionsOwner = connections.owner;
+    return [
+      for (final action in _currentNativeKeyboardAttachmentActions(
+        l10n: l10n,
+        connections: connections,
+        read: read,
+      ))
+        action.toPlatform(),
+    ];
   }
 
   /// The native page's Done.
@@ -3491,11 +3512,16 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     return ref.read(visionCapableModelsProvider).contains(model.id);
   }
 
-  ComposerOverflowAttachmentAvailability get _overflowAttachmentAvailability {
-    final model = ref.read(selectedModelProvider);
+  ComposerOverflowAttachmentAvailability get _overflowAttachmentAvailability =>
+      _attachmentAvailability(ref.read);
+
+  ComposerOverflowAttachmentAvailability _attachmentAvailability(
+    ComposerRead read,
+  ) {
+    final model = read(selectedModelProvider);
     // The kinds are conduit_core's (composer_availability.dart); this
     // composer offers those it has a picker for.
-    final kinds = composerAttachmentKinds(ref.read, model);
+    final kinds = composerAttachmentKinds(read, model);
     if (model != null && isLibreChatModel(model)) {
       return ComposerOverflowAttachmentAvailability(
         file: widget.onFileAttachment != null,
@@ -3541,12 +3567,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     required bool hasMessage,
     required bool draftNoteAvailable,
     required CodeInterpreterOffer? codeInterpreter,
+    ComposerRead? read,
   }) {
     if (kIsWeb || !Platform.isIOS) {
       return const <IosKeyboardAttachmentActionConfig>[];
     }
 
-    final selectedModel = ref.read(selectedModelProvider);
+    final selectedModel = (read ?? ref.read)(selectedModelProvider);
     final hermesMode = selectedModel != null && isHermesModel(selectedModel);
 
     final directMode =
@@ -3558,7 +3585,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     return buildIosKeyboardAttachmentActions(
       l10n: l10n,
-      attachmentAvailability: _overflowAttachmentAvailability,
+      attachmentAvailability: _attachmentAvailability(read ?? ref.read),
       hermesMode: hermesMode,
       directMode: directMode || libreChatMode,
       webSearchAvailable: webSearchAvailable,
@@ -3594,39 +3621,41 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   /// Personal connections for the native panel; none for the model families
   /// that have no Open WebUI account behind them.
-  ComposerPersonalConnections _currentNativeConnections() {
-    final selectedModel = ref.read(selectedModelProvider);
+  ComposerPersonalConnections _currentNativeConnections([ComposerRead? read]) {
+    final r = read ?? ref.read;
+    final selectedModel = r(selectedModelProvider);
     if (selectedModel != null &&
         (isHermesModel(selectedModel) ||
             isLibreChatModel(selectedModel) ||
             hasReservedDirectIdentity(selectedModel))) {
       return ComposerPersonalConnections.none;
     }
-    return readComposerPersonalConnections(ref.read);
+    return readComposerPersonalConnections(r);
   }
 
   List<IosKeyboardAttachmentActionConfig>
   _currentNativeKeyboardAttachmentActions({
     required AppLocalizations l10n,
     required ComposerPersonalConnections connections,
+    ComposerRead? read,
   }) {
-    final selectedModel = ref.read(selectedModelProvider);
+    final r = read ?? ref.read;
+    final selectedModel = r(selectedModelProvider);
     final directMode =
         selectedModel != null && hasReservedDirectIdentity(selectedModel);
     final directToolsAvailable =
         directMode &&
         directBindingSupportsLocalMcp(
-          ref.read(directModelRegistryProvider).resolve(selectedModel),
+          r(directModelRegistryProvider).resolve(selectedModel),
         );
     final tools = directMode
         ? (directToolsAvailable
-              ? ref.read(directMcpToolsProvider)
+              ? r(directMcpToolsProvider)
               : const AsyncData<List<Tool>>([]))
         : selectedModel != null && isLibreChatModel(selectedModel)
-        ? ref
-              .read(libreChatComposerOptionsProvider)
+        ? r(libreChatComposerOptionsProvider)
               .whenData((options) => libreChatComposerTools(l10n, options))
-        : ref.read(toolsListProvider);
+        : r(toolsListProvider);
     final availableTools = tools.maybeWhen<List<Tool>>(
       data: (tools) => tools,
       orElse: () => const <Tool>[],
@@ -3634,21 +3663,22 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     return _nativeKeyboardAttachmentActions(
       l10n: l10n,
-      webSearchAvailable: ref.read(webSearchAvailableProvider),
-      webSearchEnabled: ref.read(webSearchEnabledProvider),
-      imageGenerationAvailable: ref.read(imageGenerationAvailableProvider),
-      imageGenerationEnabled: ref.read(imageGenerationEnabledProvider),
+      webSearchAvailable: r(webSearchAvailableProvider),
+      webSearchEnabled: r(webSearchEnabledProvider),
+      imageGenerationAvailable: r(imageGenerationAvailableProvider),
+      imageGenerationEnabled: r(imageGenerationEnabledProvider),
       availableTools: availableTools,
-      selectedToolIds: ref.read(selectedToolIdsProvider),
+      selectedToolIds: r(selectedToolIdsProvider),
       availableFilters:
-          ref.read(selectedModelProvider)?.filters ?? const <ToggleFilter>[],
-      selectedFilterIds: ref.read(selectedFilterIdsProvider),
+          r(selectedModelProvider)?.filters ?? const <ToggleFilter>[],
+      selectedFilterIds: r(selectedFilterIdsProvider),
       connections: connections,
-      toolSettingsAvailable: ref.read(personalValvesCommandAvailableProvider),
-      compareModelsAvailable: _comparisonCommandAvailable(ref.read),
+      toolSettingsAvailable: r(personalValvesCommandAvailableProvider),
+      compareModelsAvailable: _comparisonCommandAvailable(r),
       hasMessage: _controller.text.trim().isNotEmpty,
-      draftNoteAvailable: _draftNoteActionAvailable(ref.read),
-      codeInterpreter: ref.read(codeInterpreterOfferProvider),
+      draftNoteAvailable: _draftNoteActionAvailable(r),
+      codeInterpreter: r(codeInterpreterOfferProvider),
+      read: r,
     );
   }
 
@@ -6375,6 +6405,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                 _showVoiceUnavailable(
                   AppLocalizations.of(context)!.errorMessage,
                 );
+              } else {
+                // The saved recording's repair row is the standard page's.
+                widget.nativePage?.flutterPageNeeded();
               }
             },
           );
@@ -6632,6 +6665,15 @@ final class _NativeComposer implements NativeComposerPort {
   @override
   void sendSettled(int send, bool accepted) =>
       unawaited(_input._nativeSendSettled(send, accepted));
+
+  @override
+  List<PlatformKeyboardAttachmentActionConfig> attachActions(
+    ComposerRead read,
+  ) => _input._nativePageAttachActions(read);
+
+  @override
+  void runAttachAction(String id) =>
+      _input._handleNativeKeyboardAttachmentAction(id);
 
   @override
   bool get holdsMentions => _input._controller.hasMentions;

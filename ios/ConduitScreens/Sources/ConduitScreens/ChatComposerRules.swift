@@ -23,16 +23,31 @@ public enum ComposerRules {
     case stepAside
   }
 
-  public static func button(text: String, answering: Bool) -> Button {
+  public static func button(
+    text: String, tray: [ChatPageFacts.TrayItem] = [], answering: Bool
+  ) -> Button {
     let typed = !trimmed(text).isEmpty
     if answering, !typed { return .stop }
-    return .send(enabled: typed)
+    return .send(enabled: sendable(text: text, tray: tray))
   }
 
-  public static func tap(text: String, answering: Bool) -> Tap {
+  public static func tap(
+    text: String, tray: [ChatPageFacts.TrayItem] = [], answering: Bool
+  ) -> Tap {
     let words = trimmed(text)
-    if words.isEmpty { return answering ? .stop : .none }
+    if words.isEmpty, answering { return .stop }
+    if !sendable(text: text, tray: tray) { return .none }
     return answering ? .stepAside : .send(words)
+  }
+
+  /// Whether the draft with `tray` sends, as the standard composer's Send
+  /// (`draftHasSendableContent`, every file uploaded): words, or a file that
+  /// finished uploading, and no file still on its way or failed. Context
+  /// alone is no message.
+  public static func sendable(text: String, tray: [ChatPageFacts.TrayItem]) -> Bool {
+    let files = tray.filter { !$0.context }
+    guard files.allSatisfy({ $0.status == .completed }) else { return false }
+    return !trimmed(text).isEmpty || !files.isEmpty
   }
 
   /// Return on a hardware keyboard, with what was held.
@@ -599,7 +614,8 @@ public struct DictationFace: Equatable, Sendable {
     case .idle:
       self.init(leading: .plus, trailing: .microphone, primary: .button, status: nil)
     case .starting:
-      self.init(leading: .cancel(enabled: true), trailing: .done(enabled: false), primary: .meter, status: .recording)
+      // Nothing is recorded yet: a permission prompt may still be up.
+      self.init(leading: .cancel(enabled: true), trailing: .done(enabled: false), primary: .meter, status: nil)
     case .listening:
       self.init(leading: .cancel(enabled: true), trailing: .done(enabled: true), primary: .meter, status: .recording)
     case .transcribing:

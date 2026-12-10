@@ -43,6 +43,14 @@
       case sendStarted(Int)
       /// The page's send `number` was taken, or refused.
       case sendSettled(Int, accepted: Bool)
+      /// Run the attach panel's action `id`, as the standard page's panel
+      /// does; one the standard page draws steps aside first.
+      case attachAction(String)
+      /// Attach the files the page's pickers picked and copied, shown as
+      /// `names`; photos when `images`.
+      case attachFiles(paths: [String], names: [String], images: Bool)
+      /// Take the tray item `key` out of the composer's tray.
+      case removeAttachment(String)
       /// Read the answer `messageIds` names aloud (a response's in order),
       /// or the version `version` shown in its place; the page stays.
       case readAloud(messageIds: [String], version: Int?)
@@ -58,6 +66,18 @@
     }
 
     public var onHandOff: ((HandOff) -> Void)?
+
+    /// The app's attach panel, which the page shows in place of its
+    /// keyboard; without one, plus steps aside to the standard page's.
+    public weak var panelSource: ChatAttachmentPanelSource? {
+      didSet { page.panelSource = panelSource }
+    }
+
+    /// Reads a web page into the composer's context: the answer is nil when
+    /// it did, else why not, in the app's words.
+    public var onAttachWebPage: ((String, @escaping (Result<String?, Error>) -> Void) -> Void)? {
+      didSet { page.onAttachWebPage = onAttachWebPage }
+    }
     public var onPan: ((Pan) -> Void)?
 
     /// Called once the page has left the screen for good: dismissed, or gone
@@ -100,7 +120,7 @@
     private func handOff(_ request: HandOff) {
       switch request {
       case .draft, .readAloud, .stopReadAloud, .stopDictation, .cancelDictation, .sendStarted,
-        .sendSettled:
+        .sendSettled, .attachAction, .attachFiles, .removeAttachment:
         break
       case .dictate:
         // The field takes no typing while dictation writes the draft.
@@ -118,6 +138,19 @@
     public func dictationLevel(_ level: Int) {
       guard isViewLoaded, UIApplication.shared.applicationState == .active else { return }
       page.dictationLevel(level)
+    }
+
+    /// Presents a system picker for the app's composer, which has checked
+    /// the chat takes what it picks.
+    public func presentPicker(_ picker: ChatPicker) {
+      guard isViewLoaded, presentedViewController == nil else { return }
+      page.presentPicker(picker)
+    }
+
+    /// Asks for a web page's address for the app's composer.
+    public func askWebPage() {
+      guard isViewLoaded, presentedViewController == nil else { return }
+      page.askWebPage()
     }
 
     /// Where the person is reading, for the standard page to open there.
@@ -363,6 +396,9 @@
     var handOff: ((NativeChatPageController.HandOff) -> Void)? {
       didSet { transcript?.handOff = handOff }
     }
+    weak var panelSource: ChatAttachmentPanelSource?
+    var onAttachWebPage: ((String, @escaping (Result<String?, Error>) -> Void) -> Void)?
+    private let picks = NativePicks()
 
     private let model: TranscriptModel?
     private let transcript: ChatTranscriptController?
@@ -459,10 +495,16 @@
 
       composer.onEdit = { [weak self] text in self?.edited(text) }
       composer.onPrimary = { [weak self] in self?.primary() }
-      composer.onAttach = { [weak self] in self?.handOff?(.attach) }
       composer.onDictate = { [weak self] in self?.handOff?(.dictate) }
       composer.onStopDictation = { [weak self] in self?.handOff?(.stopDictation) }
       composer.onCancelDictation = { [weak self] in self?.handOff?(.cancelDictation) }
+      composer.onAttach = { [weak self] in self?.togglePanel() }
+      composer.onRemoveAttachment = { [weak self] key in self?.handOff?(.removeAttachment(key)) }
+      composer.onSwitchOff = { [weak self] id in self?.handOff?(.attachAction(id)) }
+      composer.onShowAttachmentError = { [weak self] words in self?.say(words) }
+      picks.onPicked = { [weak self] paths, names, images in
+        self?.handOff?(.attachFiles(paths: paths, names: names, images: images))
+      }
 
       stopReading.configuration?.image = UIImage(systemName: "speaker.wave.2")
       stopReading.configuration?.imagePadding = 6
@@ -615,7 +657,96 @@
       putHeldTextBack()
       showButton()
       showDictation()
+      showTray()
       sayNotice()
+    }
+
+    // MARK: Attach
+
+    /// The composer's plus, its panel's switches that are on, and its tray,
+    /// as the app says; none of it while a question is edited (the app's
+    /// edit takes no attachments).
+    private func showTray() {
+      let editing = editingQuestion != nil
+      composer.attachOffered = facts.attachOffered && !editing
+      composer.show(
+        tray: editing ? [] : facts.tray, switches: editing ? [] : facts.activeSwitches, strings: strings)
+      if editing, composer.panelShown { composer.showPanel(nil) }
+    }
+
+    /// Plus: the app's panel in the keyboard's place, or the keyboard back.
+    /// Without the app's panel, the standard page's plus.
+    private func togglePanel() {
+      if composer.panelShown {
+        composer.showPanel(nil)
+        return
+      }
+      guard let source = panelSource else {
+        handOff?(.attach)
+        return
+      }
+      guard composer.takesTyping,
+        let panel = source.panel(onSelect: { [weak self] id, dismisses in self?.panelPicked(id, dismisses) })
+      else { return }
+      composer.showPanel(panel)
+    }
+
+    private func panelPicked(_ id: String, _ dismisses: Bool) {
+      if dismisses {
+        composer.showPanel(nil)
+        composer.endEditing()
+      }
+      handOff?(.attachAction(id))
+    }
+
+    func presentPicker(_ picker: ChatPicker) {
+      composer.endEditing()
+      picks.present(picker, from: self)
+    }
+
+    /// The standard page's Web Page, asked here: the address, then the
+    /// app reads the page; asked again with the app's words when it cannot.
+    func askWebPage(url: String = "", message: String? = nil) {
+      composer.endEditing()
+      let alert = UIAlertController(
+        title: strings.webPage, message: message ?? strings.attachWebpageDescription, preferredStyle: .alert)
+      alert.addTextField { field in
+        field.placeholder = self.strings.webpageUrlLabel
+        field.text = url
+        field.keyboardType = .URL
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.textContentType = .URL
+      }
+      alert.addAction(UIAlertAction(title: strings.cancel, style: .cancel))
+      alert.addAction(
+        UIAlertAction(title: strings.attach, style: .default) { [weak self, weak alert] _ in
+          guard let self, let onAttachWebPage = self.onAttachWebPage else { return }
+          let typed = alert?.textFields?.first?.text ?? ""
+          onAttachWebPage(typed) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(nil): break
+            case .success(let words?): self.askWebPage(url: typed, message: words)
+            case .failure: self.askWebPage(url: typed, message: self.strings.errorMessage)
+            }
+          }
+        })
+      topmost.present(alert, animated: true)
+    }
+
+    /// What is presented over the page now, or the page.
+    private var topmost: UIViewController {
+      var top: UIViewController = self
+      while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
+      return top
+    }
+
+    /// Says `message` in an alert with OK.
+    private func say(_ message: String) {
+      let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+      alert.addAction(UIAlertAction(title: strings.ok, style: .cancel))
+      topmost.present(alert, animated: true)
     }
 
     // MARK: Dictation
@@ -674,12 +805,8 @@
       guard facts.composerNoticeRevision > saidNotice else { return }
       saidNotice = facts.composerNoticeRevision
       guard let message = facts.composerNotice else { return }
-      var top: UIViewController = self
-      while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
       PageLog.log.notice("composer-notice")
-      let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-      alert.addAction(UIAlertAction(title: strings.ok, style: .cancel))
-      top.present(alert, animated: true)
+      say(message)
     }
 
     /// What the app says about acting on the messages, for the model's
@@ -726,7 +853,10 @@
       guard let model, !facts.readOnly, facts.dictation == .idle else { return }
       // The services keep a temporary chat's transcript and refuse to cut
       // it: the standard page edits there.
-      if facts.temporary {
+      // The app's edit also takes the tray's context with it, so the
+      // services refuse a page's edit while the tray holds anything
+      // (`composerHolds`): the standard page edits then.
+      if facts.temporary || !facts.tray.isEmpty {
         handOff?(.stepAside)
         return
       }
@@ -735,6 +865,7 @@
       showTyping()
       editingBar.isHidden = false
       composer.dictationOffered = false
+      showTray()
       tellModel()
       showButton()
       view.setNeedsLayout()
@@ -753,6 +884,7 @@
     private func closeEdit() {
       editingBar.isHidden = true
       composer.dictationOffered = true
+      showTray()
       composer.text = draft.text
       showTyping()
       tellModel()
@@ -848,7 +980,8 @@
     private func showButton() {
       composer.show(
         button: editingQuestion != nil
-          ? .send(enabled: editSendable) : ComposerRules.button(text: composer.text, answering: answering),
+          ? .send(enabled: editSendable)
+          : ComposerRules.button(text: composer.text, tray: facts.tray, answering: answering),
         strings: strings, ink: ink, paper: paper)
     }
 
@@ -874,7 +1007,7 @@
         sendEdit()
         return
       }
-      switch ComposerRules.tap(text: composer.text, answering: answering) {
+      switch ComposerRules.tap(text: composer.text, tray: facts.tray, answering: answering) {
       case .none:
         break
       case .stop:

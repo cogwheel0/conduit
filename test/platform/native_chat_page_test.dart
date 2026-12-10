@@ -20,7 +20,10 @@ class _MockPageApi extends Mock implements NativeChatPageHostApi {}
 typedef _Kind = PlatformNativeChatPageHandOffKind;
 
 void main() {
-  setUpAll(() => registerFallbackValue(_state()));
+  setUpAll(() {
+    registerFallbackValue(_state());
+    registerFallbackValue(PlatformNativeChatPicker.files);
+  });
 
   late _MockPageApi api;
   late NativeChatPage page;
@@ -63,6 +66,12 @@ void main() {
         sendStarted: (send) => did.add('send $send started'),
         sendSettled: (send, accepted) =>
             did.add('send $send ${accepted ? 'taken' : 'refused'}'),
+        runAttachAction: (id) => did.add('panel $id'),
+        attachActionNeedsStandardPage: (id) => id == 'compareModels',
+        attachFiles: (paths, names, images) =>
+            did.add('attach ${names.join(',')}${images ? ' as photos' : ''}'),
+        removeAttachment: (key) => did.add('remove $key'),
+        attachWebPage: (url) async => url.startsWith('https:') ? null : 'Bad',
         readAloud: (messageIds, version) {
           did.add('read ${messageIds.join(',')} version $version');
           return messageIds.isNotEmpty;
@@ -683,6 +692,109 @@ void main() {
       });
     });
 
+    test('a panel action runs in place, and one Flutter\'s page draws '
+        'runs once the page has stepped aside', () {
+      fakeAsync((async) {
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+
+        page
+            .handOff(
+              PlatformNativeChatPageHandOff(
+                kind: _Kind.attachAction,
+                text: 'webSearch',
+              ),
+            )
+            .ignore();
+        async.flushMicrotasks();
+        check(did).deepEquals(['panel webSearch']);
+        verifyNever(() => api.dismiss(any()));
+
+        page
+            .handOff(
+              PlatformNativeChatPageHandOff(
+                kind: _Kind.attachAction,
+                text: 'compareModels',
+              ),
+            )
+            .ignore();
+        async.flushMicrotasks();
+        verify(() => api.dismiss(true)).called(1);
+        check(did).deepEquals(['panel webSearch']);
+        page.gone();
+        check(did).deepEquals(['panel webSearch', 'panel compareModels']);
+      });
+    });
+
+    test('picked files, a removal and a web page reach the composer; a pick '
+        'with a name missing is refused', () async {
+      page.handOffs = handOffs();
+      check(
+        await page.handOff(
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.attachFiles,
+            paths: ['/tmp/a', '/tmp/b'],
+            names: ['shore.png', 'dune.png'],
+            images: true,
+          ),
+        ),
+      ).isTrue();
+      check(
+        await page.handOff(
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.attachFiles,
+            paths: ['/tmp/a'],
+            names: [],
+          ),
+        ),
+      ).isFalse();
+      check(
+        await page.handOff(
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.removeAttachment,
+            text: 'file:/tmp/a',
+          ),
+        ),
+      ).isTrue();
+      check(await page.attachWebPage('https://example.com/tides')).isNull();
+      check(await page.attachWebPage('example')).equals('Bad');
+      check(did).deepEquals([
+        'attach shore.png,dune.png as photos',
+        'remove file:/tmp/a',
+      ]);
+    });
+
+    test('the composer\'s panel and tray reach the page, the same again '
+        'sends nothing, and a picker is asked for only while it is up', () {
+      fakeAsync((async) {
+        when(() => api.presentPicker(any(), any())).thenAnswer((_) async {});
+        page.presentPicker(PlatformNativeChatPicker.photos, null);
+        verifyNever(() => api.presentPicker(any(), any()));
+
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        final actions = [_action('photo')];
+        final tray = [_trayItem('file:/tmp/shore.png')];
+        page.composerAttach(actions, tray);
+        async.flushMicrotasks();
+        verify(
+          () => api.update(
+            _state(chatId: 'chat-ebb', attachActions: actions, tray: tray),
+          ),
+        ).called(1);
+        page.composerAttach(
+          [_action('photo')],
+          [_trayItem('file:/tmp/shore.png')],
+        );
+        async.flushMicrotasks();
+        verifyNever(() => api.update(any()));
+
+        page.presentPicker(PlatformNativeChatPicker.files, ['txt']);
+        verify(() => api.presentPicker(PlatformNativeChatPicker.files, ['txt']))
+            .called(1);
+      });
+    });
+
     test('a step aside carries where the person was reading to Flutter\'s '
         'page, the latest message included', () {
       fakeAsync((async) {
@@ -947,6 +1059,8 @@ PlatformNativeChatPageState _state({
   PlatformNativeChatDictation dictation = PlatformNativeChatDictation.idle,
   String? composerNotice,
   int composerNoticeRevision = 0,
+  List<PlatformKeyboardAttachmentActionConfig> attachActions = const [],
+  List<PlatformNativeChatTrayItem> tray = const [],
 }) => PlatformNativeChatPageState(
   chatId: chatId,
   title: title,
@@ -987,4 +1101,27 @@ PlatformNativeChatPageState _state({
   dictation: dictation,
   composerNotice: composerNotice,
   composerNoticeRevision: composerNoticeRevision,
+  attachActions: attachActions,
+  tray: tray,
+);
+
+PlatformKeyboardAttachmentActionConfig _action(String id) =>
+    PlatformKeyboardAttachmentActionConfig(
+      id: id,
+      label: id,
+      sfSymbol: 'photo',
+      section: 'attachments',
+      kind: PlatformKeyboardAttachmentActionKind.command,
+      enabled: true,
+      selected: false,
+      dismissesKeyboard: true,
+    );
+
+PlatformNativeChatTrayItem _trayItem(String key) => PlatformNativeChatTrayItem(
+  key: key,
+  name: 'shore.png',
+  image: true,
+  context: false,
+  status: PlatformNativeChatTrayStatus.uploading,
+  progress: 40,
 );

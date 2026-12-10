@@ -409,7 +409,8 @@ final class ChatComposerRulesTests: XCTestCase {
       DictationFace(leading: .plus, trailing: .microphone, primary: .button, status: nil))
     XCTAssertEqual(
       DictationFace(.starting),
-      DictationFace(leading: .cancel(enabled: true), trailing: .done(enabled: false), primary: .meter, status: .recording))
+      DictationFace(leading: .cancel(enabled: true), trailing: .done(enabled: false), primary: .meter, status: nil),
+      "nothing is recorded yet (a permission prompt may be up): the capsule says nothing and no clock runs")
     XCTAssertEqual(
       DictationFace(.listening),
       DictationFace(leading: .cancel(enabled: true), trailing: .done(enabled: true), primary: .meter, status: .recording))
@@ -417,6 +418,25 @@ final class ChatComposerRulesTests: XCTestCase {
       DictationFace(.transcribing),
       DictationFace(leading: .cancel(enabled: false), trailing: .working, primary: .meter, status: .transcribing),
       "the words are on their way: nothing to cancel or finish")
+  }
+
+  func testSendFollowsTheStandardComposersRuleWithFiles() {
+    func file(_ status: ChatPageFacts.TrayItem.Status) -> ChatPageFacts.TrayItem {
+      ChatPageFacts.TrayItem(key: "file:/tmp/\(status)", name: "shore.png", status: status)
+    }
+    let page = ChatPageFacts.TrayItem(key: "context:c1", name: "Tides", context: true, status: .completed)
+    XCTAssertTrue(ComposerRules.sendable(text: "", tray: [file(.completed)]), "a file alone is a message")
+    XCTAssertFalse(ComposerRules.sendable(text: "", tray: [page]), "context alone is not")
+    XCTAssertTrue(ComposerRules.sendable(text: "Tides?", tray: [page]))
+    XCTAssertFalse(
+      ComposerRules.sendable(text: "Tides?", tray: [file(.completed), file(.uploading)]),
+      "Send waits for every file, as the standard page's")
+    XCTAssertFalse(ComposerRules.sendable(text: "Tides?", tray: [file(.failed)]), "a failed file is removed first")
+    XCTAssertFalse(ComposerRules.sendable(text: " ", tray: []))
+    XCTAssertEqual(ComposerRules.button(text: "", tray: [file(.completed)], answering: false), .send(enabled: true))
+    XCTAssertEqual(ComposerRules.button(text: "", tray: [file(.completed)], answering: true), .stop)
+    XCTAssertEqual(ComposerRules.tap(text: " ", tray: [file(.completed)], answering: false), .send(""))
+    XCTAssertEqual(ComposerRules.tap(text: "Tides?", tray: [file(.pending)], answering: false), .none)
   }
 
   func testTheRecordingTimeReadsAsMinutesAndSeconds() {

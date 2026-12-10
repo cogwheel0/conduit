@@ -182,6 +182,13 @@ extension ConduitStrings {
         "stopRecording": .text("Zastavit nahrávání"),
         "recordingAudio": .text("Nahrávání..."),
         "transcribingAudio": .text("Přepis..."),
+        "webPage": .text("Webová stránka"),
+        "attachWebpageDescription": .text("Vložte URL a načtěte její obsah do chatu."),
+        "webpageUrlLabel": .text("URL webové stránky"),
+        "attach": .text("Připojit"),
+        "nativeChatPageRemoveAttachment": .text("Odebrat"),
+        "nativeChatPageAttachmentWaiting": .text("Čeká na nahrání"),
+        "nativeChatPageAttachmentUploading": .text("Nahrávání"),
         "regenerate": .text("Znovu vygenerovat"),
         "noModelsAvailable": .text("Nejsou dostupné žádné modely"),
         "chatDataControlsResponseRunning": .text("Odpověď se ještě generuje. Zastavte ji a zkuste to znovu."),
@@ -380,6 +387,13 @@ extension ConduitStrings {
         "stopRecording": .text("Aufnahme stoppen"),
         "recordingAudio": .text("Aufnahme..."),
         "transcribingAudio": .text("Wird transkribiert..."),
+        "webPage": .text("Webseite"),
+        "attachWebpageDescription": .text("Füge eine URL ein, um deren Inhalt in den Chat zu übernehmen."),
+        "webpageUrlLabel": .text("Webseiten-URL"),
+        "attach": .text("Anhängen"),
+        "nativeChatPageRemoveAttachment": .text("Entfernen"),
+        "nativeChatPageAttachmentWaiting": .text("Wartet auf Upload"),
+        "nativeChatPageAttachmentUploading": .text("Wird hochgeladen"),
         "regenerate": .text("Neu generieren"),
         "noModelsAvailable": .text("Keine Modelle verfügbar"),
         "chatDataControlsResponseRunning": .text("Eine Antwort läuft noch. Stoppe sie und versuche es dann erneut."),
@@ -578,6 +592,13 @@ extension ConduitStrings {
         "stopRecording": .text("Detener grabación"),
         "recordingAudio": .text("Grabando..."),
         "transcribingAudio": .text("Transcribiendo..."),
+        "webPage": .text("Página Web"),
+        "attachWebpageDescription": .text("Pega una URL para incorporar su contenido al chat."),
+        "webpageUrlLabel": .text("URL de la página web"),
+        "attach": .text("Adjuntar"),
+        "nativeChatPageRemoveAttachment": .text("Quitar"),
+        "nativeChatPageAttachmentWaiting": .text("Esperando para subir"),
+        "nativeChatPageAttachmentUploading": .text("Subiendo"),
         "regenerate": .text("Regenerar"),
         "noModelsAvailable": .text("No hay modelos disponibles"),
         "chatDataControlsResponseRunning": .text("Una respuesta sigue en curso. Detenla e inténtalo de nuevo."),
@@ -776,6 +797,13 @@ extension ConduitStrings {
         "stopRecording": .text("Arrêter l'enregistrement"),
         "recordingAudio": .text("Enregistrement..."),
         "transcribingAudio": .text("Transcription..."),
+        "webPage": .text("Page Web"),
+        "attachWebpageDescription": .text("Collez une URL pour intégrer son contenu au chat."),
+        "webpageUrlLabel": .text("URL de la page web"),
+        "attach": .text("Joindre"),
+        "nativeChatPageRemoveAttachment": .text("Retirer"),
+        "nativeChatPageAttachmentWaiting": .text("En attente d'envoi"),
+        "nativeChatPageAttachmentUploading": .text("Envoi en cours"),
         "regenerate": .text("Régénérer"),
         "noModelsAvailable": .text("Aucun modèle disponible"),
         "chatDataControlsResponseRunning": .text("Une réponse est encore en cours. Arrêtez-la, puis réessayez."),
@@ -974,6 +1002,13 @@ extension ConduitStrings {
         "stopRecording": .text("Interrompi registrazione"),
         "recordingAudio": .text("Registrazione..."),
         "transcribingAudio": .text("Trascrizione in corso..."),
+        "webPage": .text("Pagina Web"),
+        "attachWebpageDescription": .text("Incolla un URL per acquisirne il contenuto nella chat."),
+        "webpageUrlLabel": .text("URL della pagina web"),
+        "attach": .text("Allega"),
+        "nativeChatPageRemoveAttachment": .text("Rimuovi"),
+        "nativeChatPageAttachmentWaiting": .text("In attesa di caricamento"),
+        "nativeChatPageAttachmentUploading": .text("Caricamento in corso"),
         "regenerate": .text("Rigenera"),
         "noModelsAvailable": .text("Nessun modello disponibile"),
         "chatDataControlsResponseRunning": .text("Una risposta è ancora in corso. Interrompila, poi riprova."),
@@ -1172,6 +1207,13 @@ extension ConduitStrings {
         "stopRecording": .text("録音を停止"),
         "recordingAudio": .text("録音中..."),
         "transcribingAudio": .text("文字起こし中..."),
+        "webPage": .text("Web ページ"),
+        "attachWebpageDescription": .text("URLを貼り付けて、その内容をチャットに取り込みます。"),
+        "webpageUrlLabel": .text("ウェブページURL"),
+        "attach": .text("添付"),
+        "nativeChatPageRemoveAttachment": .text("削除"),
+        "nativeChatPageAttachmentWaiting": .text("アップロード待ち"),
+        "nativeChatPageAttachmentUploading": .text("アップロード中"),
         "regenerate": .text("再生成"),
         "noModelsAvailable": .text("利用可能なモデルがありません"),
         "chatDataControlsResponseRunning": .text("返信がまだ実行中です。停止してから、もう一度お試しください。"),
@@ -1370,6 +1412,13 @@ extension ConduitStrings {
         "stopRecording": .text("녹음 중지"),
         "recordingAudio": .text("녹음 중..."),
         "transcribingAudio": .text("받아쓰는 중..."),
+        "webPage": .text("웹 페이지"),
+        "attachWebpageDescription": .text("URL을 붙여넣어 내용을 채팅에 가져옵니다."),
+        "webpageUrlLabel": .text("웹페이지 URL"),
+        "attach": .text("첨부"),
+        "nativeChatPageRemoveAttachment": .text("제거"),
+        "nativeChatPageAttachmentWaiting": .text("업로드 대기 중"),
+        "nativeChatPageAttachmentUploading": .text("업로드 중"),
         "regenerate": .text("재생성"),
         "noModelsAvailable": .text("사용 가능한 모델 없음"),
         "chatDataControlsResponseRunning": .text("답변이 아직 진행 중입니다. 중지한 후 다시 시도하세요."),
@@ -1568,6 +1617,13 @@ extension ConduitStrings {
         "stopRecording": .text("Opname stoppen"),
         "recordingAudio": .text("Opnemen..."),
         "transcribingAudio": .text("Transcriberen..."),
+        "webPage": .text("Webpagina"),
+        "attachWebpageDescription": .text("Plak een URL om de inhoud in de chat op te nemen."),
+        "webpageUrlLabel": .text("Webpagina-URL"),
+        "attach": .text("Bijvoegen"),
+        "nativeChatPageRemoveAttachment": .text("Verwijderen"),
+        "nativeChatPageAttachmentWaiting": .text("Wacht op uploaden"),
+        "nativeChatPageAttachmentUploading": .text("Bezig met uploaden"),
         "regenerate": .text("Opnieuw genereren"),
         "noModelsAvailable": .text("Geen modellen beschikbaar"),
         "chatDataControlsResponseRunning": .text("Er loopt nog een reactie. Stop die en probeer het opnieuw."),
@@ -1766,6 +1822,13 @@ extension ConduitStrings {
         "stopRecording": .text("Zatrzymaj nagrywanie"),
         "recordingAudio": .text("Nagrywanie…"),
         "transcribingAudio": .text("Transkrypcja…"),
+        "webPage": .text("Strona internetowa"),
+        "attachWebpageDescription": .text("Wklej adres URL, aby pobrać treść strony do czatu."),
+        "webpageUrlLabel": .text("Adres URL strony"),
+        "attach": .text("Załącz"),
+        "nativeChatPageRemoveAttachment": .text("Usuń"),
+        "nativeChatPageAttachmentWaiting": .text("Oczekuje na przesłanie"),
+        "nativeChatPageAttachmentUploading": .text("Przesyłanie"),
         "regenerate": .text("Wygeneruj ponownie"),
         "noModelsAvailable": .text("Brak dostępnych modeli"),
         "chatDataControlsResponseRunning": .text("Odpowiedź jest nadal generowana. Zatrzymaj ją i spróbuj ponownie."),
@@ -1964,6 +2027,13 @@ extension ConduitStrings {
         "stopRecording": .text("Остановить запись"),
         "recordingAudio": .text("Запись..."),
         "transcribingAudio": .text("Расшифровка..."),
+        "webPage": .text("Веб-страница"),
+        "attachWebpageDescription": .text("Вставьте URL, чтобы добавить содержимое в чат."),
+        "webpageUrlLabel": .text("URL веб-страницы"),
+        "attach": .text("Прикрепить"),
+        "nativeChatPageRemoveAttachment": .text("Удалить"),
+        "nativeChatPageAttachmentWaiting": .text("Ожидает загрузки"),
+        "nativeChatPageAttachmentUploading": .text("Загрузка"),
         "regenerate": .text("Регенерировать"),
         "noModelsAvailable": .text("Нет доступных моделей"),
         "chatDataControlsResponseRunning": .text("Ответ ещё формируется. Остановите его и повторите попытку."),
@@ -2162,6 +2232,13 @@ extension ConduitStrings {
         "stopRecording": .text("Zastaviť nahrávanie"),
         "recordingAudio": .text("Nahráva sa..."),
         "transcribingAudio": .text("Prepis..."),
+        "webPage": .text("Webová stránka"),
+        "attachWebpageDescription": .text("Vložte URL a načítajte jej obsah do chatu."),
+        "webpageUrlLabel": .text("URL webovej stránky"),
+        "attach": .text("Pripojiť"),
+        "nativeChatPageRemoveAttachment": .text("Odstrániť"),
+        "nativeChatPageAttachmentWaiting": .text("Čaká na nahratie"),
+        "nativeChatPageAttachmentUploading": .text("Nahrávanie"),
         "regenerate": .text("Znova vygenerovať"),
         "noModelsAvailable": .text("Nie sú dostupné žiadne modely"),
         "chatDataControlsResponseRunning": .text("Odpoveď sa ešte generuje. Zastavte ju a skúste to znova."),
@@ -2360,6 +2437,13 @@ extension ConduitStrings {
         "stopRecording": .text("停止录音"),
         "recordingAudio": .text("录音中..."),
         "transcribingAudio": .text("正在转录..."),
+        "webPage": .text("网页"),
+        "attachWebpageDescription": .text("粘贴 URL，将其内容提取到聊天中。"),
+        "webpageUrlLabel": .text("网页 URL"),
+        "attach": .text("附加"),
+        "nativeChatPageRemoveAttachment": .text("移除"),
+        "nativeChatPageAttachmentWaiting": .text("等待上传"),
+        "nativeChatPageAttachmentUploading": .text("正在上传"),
         "regenerate": .text("重新生成"),
         "noModelsAvailable": .text("无可用模型"),
         "chatDataControlsResponseRunning": .text("仍有回复正在生成。请先停止，然后重试。"),
@@ -2558,6 +2642,13 @@ extension ConduitStrings {
         "stopRecording": .text("停止錄音"),
         "recordingAudio": .text("錄音中..."),
         "transcribingAudio": .text("正在轉錄..."),
+        "webPage": .text("網頁"),
+        "attachWebpageDescription": .text("貼上 URL，將其內容擷取到聊天中。"),
+        "webpageUrlLabel": .text("網頁 URL"),
+        "attach": .text("附加"),
+        "nativeChatPageRemoveAttachment": .text("移除"),
+        "nativeChatPageAttachmentWaiting": .text("等待上傳"),
+        "nativeChatPageAttachmentUploading": .text("正在上傳"),
         "regenerate": .text("重新生成"),
         "noModelsAvailable": .text("無可用模型"),
         "chatDataControlsResponseRunning": .text("仍有回覆正在產生。請先停止，然後再試一次。"),
@@ -2756,6 +2847,13 @@ extension ConduitStrings {
         "stopRecording": .text("Stop Recording"),
         "recordingAudio": .text("Recording..."),
         "transcribingAudio": .text("Transcribing..."),
+        "webPage": .text("Web Page"),
+        "attachWebpageDescription": .text("Paste a URL to ingest its content into the chat."),
+        "webpageUrlLabel": .text("Webpage URL"),
+        "attach": .text("Attach"),
+        "nativeChatPageRemoveAttachment": .text("Remove"),
+        "nativeChatPageAttachmentWaiting": .text("Waiting to upload"),
+        "nativeChatPageAttachmentUploading": .text("Uploading"),
         "regenerate": .text("Regenerate"),
         "noModelsAvailable": .text("No models available"),
         "chatDataControlsResponseRunning": .text("A reply is still running. Stop it, then try again."),
@@ -2946,6 +3044,13 @@ extension ConduitStrings {
     ("stopRecording", \.stopRecording),
     ("recordingAudio", \.recordingAudio),
     ("transcribingAudio", \.transcribingAudio),
+    ("webPage", \.webPage),
+    ("attachWebpageDescription", \.attachWebpageDescription),
+    ("webpageUrlLabel", \.webpageUrlLabel),
+    ("attach", \.attach),
+    ("nativeChatPageRemoveAttachment", \.nativeChatPageRemoveAttachment),
+    ("nativeChatPageAttachmentWaiting", \.nativeChatPageAttachmentWaiting),
+    ("nativeChatPageAttachmentUploading", \.nativeChatPageAttachmentUploading),
     ("regenerate", \.regenerate),
     ("noModelsAvailable", \.noModelsAvailable),
     ("chatDataControlsResponseRunning", \.chatDataControlsResponseRunning),
@@ -3835,6 +3940,41 @@ extension ConduitStrings {
   ///
   /// Status text while a finished voice recording is being transcribed by the server.
   public var transcribingAudio: String { self.table.text("transcribingAudio") }
+
+  /// Web Page
+  ///
+  /// Attach a web page label.
+  public var webPage: String { self.table.text("webPage") }
+
+  /// Paste a URL to ingest its content into the chat.
+  ///
+  /// Description shown in the web page attachment dialog.
+  public var attachWebpageDescription: String { self.table.text("attachWebpageDescription") }
+
+  /// Webpage URL
+  ///
+  /// Label for the URL field in the web page attachment dialog.
+  public var webpageUrlLabel: String { self.table.text("webpageUrlLabel") }
+
+  /// Attach
+  ///
+  /// Button label to attach content to the current chat or folder chat.
+  public var attach: String { self.table.text("attach") }
+
+  /// Remove
+  ///
+  /// On an attachment in the native iPhone chat page's message box (a photo, a file or a web page about to be sent): takes it out of the message. Spoken by VoiceOver and the button's label. One word.
+  public var nativeChatPageRemoveAttachment: String { self.table.text("nativeChatPageRemoveAttachment") }
+
+  /// Waiting to upload
+  ///
+  /// Spoken by VoiceOver for an attachment in the native iPhone chat page's message box that has not started uploading yet (for example while offline).
+  public var nativeChatPageAttachmentWaiting: String { self.table.text("nativeChatPageAttachmentWaiting") }
+
+  /// Uploading
+  ///
+  /// Spoken by VoiceOver for an attachment in the native iPhone chat page's message box while it uploads; the percentage follows.
+  public var nativeChatPageAttachmentUploading: String { self.table.text("nativeChatPageAttachmentUploading") }
 
   /// Regenerate
   ///

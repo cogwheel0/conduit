@@ -86,6 +86,63 @@ public struct ChatPageFacts: Equatable, Sendable {
   /// once per `composerNoticeRevision`.
   public var composerNotice: String?
   public var composerNoticeRevision: Int
+  /// The composer's plus offers something (its panel lists anything).
+  public var attachOffered: Bool
+  /// The composer's tray: its files and context, as the chips show them.
+  public var tray: [TrayItem]
+  public struct TrayItem: Equatable, Sendable {
+    public enum Status: Equatable, Sendable {
+      case pending
+      case uploading
+      case completed
+      case failed
+    }
+    /// Names it to the services and in a removal.
+    public var key: String
+    public var name: String
+    public var size: Int?
+    public var image: Bool
+    /// Context (a web page, a knowledge base), not a file.
+    public var context: Bool
+    public var status: Status
+    /// While uploading: 0 to 100.
+    public var progress: Int?
+    /// Why it failed, in the standard card's words.
+    public var error: String?
+    /// A local image's file, for its thumbnail.
+    public var thumbnailPath: String?
+
+    public init(
+      key: String, name: String, size: Int? = nil, image: Bool = false, context: Bool = false,
+      status: Status, progress: Int? = nil, error: String? = nil, thumbnailPath: String? = nil
+    ) {
+      self.key = key
+      self.name = name
+      self.size = size
+      self.image = image
+      self.context = context
+      self.status = status
+      self.progress = progress
+      self.error = error
+      self.thumbnailPath = thumbnailPath
+    }
+  }
+  /// The panel's switches that are on (web search, a tool…): shown in the
+  /// pill, each turned off by a tap.
+  public var activeSwitches: [ActiveSwitch]
+  public struct ActiveSwitch: Equatable, Sendable {
+    /// The panel's action id.
+    public var id: String
+    public var label: String
+    /// An SF Symbol name.
+    public var symbol: String
+
+    public init(id: String, label: String, symbol: String) {
+      self.id = id
+      self.label = label
+      self.symbol = symbol
+    }
+  }
 
   public init(
     chatId: String? = nil, title: String? = nil, model: String = "", showsModel: Bool = true,
@@ -97,7 +154,8 @@ public struct ChatPageFacts: Equatable, Sendable {
     sendOnEnter: Bool = false, regenerates: Bool = true, deletes: Bool = true,
     inlineActions: [String]? = nil, readAloudMessageId: String? = nil,
     readAloud: MessageFacts.ReadAloud = .idle, readAloudUsable: Bool = true,
-    dictation: Dictation = .idle, composerNotice: String? = nil, composerNoticeRevision: Int = 0
+    dictation: Dictation = .idle, composerNotice: String? = nil, composerNoticeRevision: Int = 0,
+    attachOffered: Bool = false, tray: [TrayItem] = [], activeSwitches: [ActiveSwitch] = []
   ) {
     self.chatId = chatId
     self.title = title
@@ -127,6 +185,9 @@ public struct ChatPageFacts: Equatable, Sendable {
     self.dictation = dictation
     self.composerNotice = composerNotice
     self.composerNoticeRevision = composerNoticeRevision
+    self.attachOffered = attachOffered
+    self.tray = tray
+    self.activeSwitches = activeSwitches
   }
 }
 
@@ -142,6 +203,9 @@ extension ChatPageFacts {
     facts.dictation = .idle
     facts.composerNotice = nil
     facts.composerNoticeRevision = 0
+    facts.attachOffered = false
+    facts.tray = []
+    facts.activeSwitches = []
     return facts
   }
 }

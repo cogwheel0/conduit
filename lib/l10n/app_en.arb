@@ -12283,6 +12283,18 @@
   "@nativeChatPageEditing": {
     "description": "Above the native iPhone chat page's message box while the person edits one of their own messages there: the box holds the message's text, and sending it sends the message again changed. Beside a Cancel button. One word."
   },
+  "nativeChatPageRemoveAttachment": "Remove",
+  "@nativeChatPageRemoveAttachment": {
+    "description": "On an attachment in the native iPhone chat page's message box (a photo, a file or a web page about to be sent): takes it out of the message. Spoken by VoiceOver and the button's label. One word."
+  },
+  "nativeChatPageAttachmentWaiting": "Waiting to upload",
+  "@nativeChatPageAttachmentWaiting": {
+    "description": "Spoken by VoiceOver for an attachment in the native iPhone chat page's message box that has not started uploading yet (for example while offline)."
+  },
+  "nativeChatPageAttachmentUploading": "Uploading",
+  "@nativeChatPageAttachmentUploading": {
+    "description": "Spoken by VoiceOver for an attachment in the native iPhone chat page's message box while it uploads; the percentage follows."
+  },
   "chatListSectionExpanded": "Expanded",
   "@chatListSectionExpanded": {
     "description": "Spoken by VoiceOver after the name of a section or folder in the native chat list (iOS 17 and earlier) when it is open and shows its chats. One word."
