@@ -154,6 +154,10 @@ import UIKit
 
     func addStack(_ stack: UIViewController) {
       guard self.stack == nil else { return }
+      // Flutter's text field lets go of the keys, and the engine tells
+      // Flutter, which unfocuses it: with no field focused, Flutter's text
+      // input cannot take the keys back while the screen is up, nor after.
+      contentView.endEditing(true)
       addChild(stack)
       stack.view.frame = view.bounds
       stack.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
