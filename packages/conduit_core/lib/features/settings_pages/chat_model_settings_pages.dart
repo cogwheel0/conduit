@@ -293,10 +293,22 @@ final class ModelOwnPromptNotifier extends AsyncNotifier<ModelOwnPrompt?> {
   }
 
   /// Holds [prompt] as what the server keeps, for [owner], without reading.
-  void _hold((String?, String?) owner, ModelOwnPrompt prompt) {
+  /// Returns the generation the record is held as.
+  int _hold((String?, String?) owner, ModelOwnPrompt prompt) {
     _generation++;
     _known = (owner: owner, prompt: prompt);
     state = AsyncData(prompt);
+    return _generation;
+  }
+
+  /// Puts back [prompt] in place of what [generation] held, unless a read
+  /// or another save has held something newer since.
+  void _restore(
+    int generation,
+    (String?, String?) owner,
+    ModelOwnPrompt prompt,
+  ) {
+    if (generation == _generation) _hold(owner, prompt);
   }
 }
 
@@ -484,7 +496,7 @@ Future<void> _saveModelPrompt(Ref ref, String modelId, String prompt) async {
 
     // Shown as it will be kept from the moment the save starts, so the
     // server's answer is no change, and what is typed after it stays.
-    ref.read(held.notifier)._hold(owner, (
+    final optimistic = ref.read(held.notifier)._hold(owner, (
       editable: true,
       writable: true,
       prompt: prompt.trim(),
@@ -496,7 +508,9 @@ Future<void> _saveModelPrompt(Ref ref, String modelId, String prompt) async {
           .updateModelSystemPrompt(modelId, prompt);
     } catch (_) {
       // Not saved: the page shows what the server still has.
-      if (sameAccount()) ref.read(held.notifier)._hold(owner, record);
+      if (sameAccount()) {
+        ref.read(held.notifier)._restore(optimistic, owner, record);
+      }
       rethrow;
     }
     if (!sameAccount()) return;

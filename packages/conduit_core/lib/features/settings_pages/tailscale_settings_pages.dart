@@ -115,6 +115,16 @@ SettingsPage buildTailscalePage(
   final keyHeld =
       (draft[_authKeyId]?.trim().isNotEmpty ?? false) || config.hasAuthKey;
 
+  // Until the node's saved settings are read, the page waits: its fields
+  // would show blanks, and a Save would store them.
+  if (!snapshot.initialized) {
+    return settingsListPage(
+      id: settingsTailscalePageId,
+      title: strings.tailscaleTitle,
+      rows: [settingsLoadingRow(strings, settingsTailscalePageId)],
+    );
+  }
+
   SettingsRow info(String id, String title, String? text, String symbol) =>
       SettingsRow(
         id: id,
@@ -320,14 +330,9 @@ final _noticesProvider =
     NotifierProvider.autoDispose<_Notices, TailscalePageNotices>(_Notices.new);
 
 final class _Notices extends Notifier<TailscalePageNotices> {
-  /// Counts the visits, so a save answering after the page was left, or
-  /// opened again, says nothing on the next.
-  int visit = 0;
-
   @override
   TailscalePageNotices build() {
     ref.watch(settingsPageOpensProvider(settingsTailscalePageId));
-    visit++;
     return const TailscalePageNotices();
   }
 
@@ -361,18 +366,40 @@ void openedTailscaleSettingsPage(Ref ref, String pageId) {
   unawaited(ref.read(tailscaleControllerProvider.notifier).bootstrap());
 }
 
-/// Does what [rowId] of Settings › Tailscale does with [value]. A row it
-/// lacks, or a value of the wrong kind, changes nothing.
+/// The visit of the page now (`settingsPageOpensProvider`).
+int _visitNow(Ref ref) =>
+    ref.read(settingsPageOpensProvider(settingsTailscalePageId));
+
+/// Does what [rowId] of Settings › Tailscale does with [value], sent on
+/// [visit] of the page. A row it lacks, or a value of the wrong kind,
+/// changes nothing.
+///
+/// What was typed, a Save, and a copy belong to the visit they were sent
+/// on: one still waiting its turn when the page is opened again is dropped,
+/// so text left behind, a key above all, is never saved on another.
 Future<void> actOnTailscaleSettingsPage(
   Ref ref,
   String rowId,
-  SettingsValue? value,
-) async {
+  SettingsValue? value, {
+  required int visit,
+}) async {
   final node = ref.read(tailscaleControllerProvider.notifier);
   final draft = settingsDraftProvider(settingsTailscalePageId);
   final text = value is SettingsText ? value.text : null;
-  void notices(TailscalePageNotices Function(TailscalePageNotices) change) =>
-      ref.read(_noticesProvider.notifier).update(change);
+  bool sameVisit() => ref.mounted && _visitNow(ref) == visit;
+  void notices(TailscalePageNotices Function(TailscalePageNotices) change) {
+    if (sameVisit()) ref.read(_noticesProvider.notifier).update(change);
+  }
+
+  if (!sameVisit() &&
+      (rowId == _hostnameId ||
+          rowId == _controlUrlId ||
+          rowId == _authKeyId ||
+          rowId == _saveId ||
+          rowId == _copyAuthUrlId ||
+          rowId.startsWith(_peerPrefix))) {
+    return;
+  }
 
   switch (rowId) {
     case _enabledId:
@@ -393,9 +420,9 @@ Future<void> actOnTailscaleSettingsPage(
       ref.read(draft.notifier).set(rowId, text);
       notices((it) => it.copyWith(save: () => null));
     case _saveId:
-      await _save(ref);
+      await _save(ref, visit);
     case _clearAuthKeyId:
-      await _saving(ref, () async {
+      await _saving(ref, _visitNow(ref), () async {
         await node.updateConfig(clearAuthKey: true);
         ref.read(draft.notifier).remove(_authKeyId);
       });
@@ -451,34 +478,35 @@ Future<void> _openSignIn(Ref ref) async {
 }
 
 /// Saves the three fields as typed, trimmed, as one change.
-Future<void> _save(Ref ref) async {
+Future<void> _save(Ref ref, int visit) async {
   final draft = ref.read(settingsDraftProvider(settingsTailscalePageId));
-  final config = ref.read(tailscaleControllerProvider).config;
   final key = draft[_authKeyId]?.trim() ?? '';
-  await _saving(ref, () async {
-    await ref
-        .read(tailscaleControllerProvider.notifier)
-        .updateConfig(
-          hostname: (draft[_hostnameId] ?? config.hostname).trim(),
-          controlUrl: (draft[_controlUrlId] ?? config.controlUrl).trim(),
-          authKey: key.isEmpty ? null : key,
-        );
+  await _saving(ref, visit, () async {
+    final node = ref.read(tailscaleControllerProvider.notifier);
+    // A field left as it is keeps what is saved, which is only known once
+    // it has been read: saving the defaults instead would write blanks.
+    await node.bootstrap();
+    final config = ref.read(tailscaleControllerProvider).config;
+    await node.updateConfig(
+      hostname: (draft[_hostnameId] ?? config.hostname).trim(),
+      controlUrl: (draft[_controlUrlId] ?? config.controlUrl).trim(),
+      authKey: key.isEmpty ? null : key,
+    );
     ref.read(settingsDraftProvider(settingsTailscalePageId).notifier).clear();
   });
 }
 
 /// Runs [change] with the page saying it saves, then saying how it went,
 /// on the visit it was asked on. What was typed stays when it fails.
-Future<void> _saving(Ref ref, Future<void> Function() change) async {
+Future<void> _saving(Ref ref, int visit, Future<void> Function() change) async {
   final notices = ref.read(_noticesProvider.notifier);
   if (ref.read(_noticesProvider).saving) return;
-  final visit = notices.visit;
   // Kept while it saves, with the draft, so the answer has somewhere to land.
   final holding = [
     ref.listen(_noticesProvider, (_, _) {}),
     ref.listen(settingsDraftProvider(settingsTailscalePageId), (_, _) {}),
   ];
-  bool current() => ref.mounted && notices.visit == visit;
+  bool current() => ref.mounted && _visitNow(ref) == visit;
   notices.update((it) => it.copyWith(saving: true, save: () => null));
   try {
     TailscaleSaveNotice outcome;

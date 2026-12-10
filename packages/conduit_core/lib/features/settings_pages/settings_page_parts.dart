@@ -82,8 +82,13 @@ SettingsPage settingsListPage({
 
 /// How often each page has been opened (`SettingsPages.opened`). What a
 /// page holds for one visit starts over on the next.
-final settingsPageOpensProvider = NotifierProvider.autoDispose
-    .family<SettingsPageOpens, int, String>(SettingsPageOpens.new);
+///
+/// Kept, not disposed with the page: the count names a visit, so a change
+/// sent on one can tell it is not the next one's.
+final settingsPageOpensProvider =
+    NotifierProvider.family<SettingsPageOpens, int, String>(
+      SettingsPageOpens.new,
+    );
 
 final class SettingsPageOpens extends Notifier<int> {
   SettingsPageOpens(String _);
@@ -98,7 +103,8 @@ final class SettingsPageOpens extends Notifier<int> {
 /// by row id. The page's rule draws it over what is saved.
 ///
 /// It lives while the page is watched, so leaving the page drops it, and it
-/// starts empty on each visit and when another account takes over.
+/// starts empty on each visit and when the signed-in Open WebUI user or
+/// server changes, the account `SettingsPages.act` checks.
 final settingsDraftProvider = NotifierProvider.autoDispose
     .family<SettingsDraft, Map<String, String>, String>(SettingsDraft.new);
 

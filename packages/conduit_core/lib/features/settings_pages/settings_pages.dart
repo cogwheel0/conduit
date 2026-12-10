@@ -89,6 +89,8 @@ final class SettingsPages {
   /// and the page, read again, says what was kept.
   Future<void> act(String pageId, String rowId, [SettingsValue? value]) {
     final owner = _owner();
+    // The visit it was sent on, for a page whose rows belong to one.
+    final visit = _ref.read(settingsPageOpensProvider(pageId));
     return _queue = _queue.then((_) async {
       if (!_ref.mounted || owner != _owner()) return;
       try {
@@ -98,7 +100,7 @@ final class SettingsPages {
         if (isChatsSettingsPage(pageId)) {
           await actOnChatsSettingsPage(_ref, pageId, rowId, value);
         } else if (isTailscaleSettingsPage(pageId)) {
-          await actOnTailscaleSettingsPage(_ref, rowId, value);
+          await actOnTailscaleSettingsPage(_ref, rowId, value, visit: visit);
         } else {
           await actOnChatModelSettingsPage(_ref, pageId, rowId, value);
         }

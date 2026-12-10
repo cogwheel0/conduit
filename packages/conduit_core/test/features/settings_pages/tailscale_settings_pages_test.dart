@@ -79,7 +79,10 @@ final class _Runtime implements TailscaleRuntimePort {
       _events.add(TailscaleStatusRuntimeEvent(status));
 
   @override
-  Future<void> start(TailscaleStartParams params) async {}
+  Future<void> start(TailscaleStartParams params) async => startGate?.future;
+
+  /// When set, a start waits for it.
+  Completer<void>? startGate;
 
   @override
   Future<TailscaleStatus?> refreshStatus() async => null;
@@ -98,6 +101,15 @@ final class _Runtime implements TailscaleRuntimePort {
 final class _Secure extends InMemorySecureKeyValueStore {
   bool refuseKey = false;
 
+  /// When set, reading the auth key waits for it.
+  Completer<void>? keyReadGate;
+
+  @override
+  Future<String?> read({required String key}) async {
+    if (key == 'tailscale_auth_key_v1') await keyReadGate?.future;
+    return super.read(key: key);
+  }
+
   @override
   Future<void> write({required String key, required String? value}) async {
     if (refuseKey && key == 'tailscale_auth_key_v1') {
@@ -113,8 +125,14 @@ final class _Clipboard implements ClipboardPort {
   @override
   Future<String?> readText() async => null;
 
+  /// When set, a write waits for it.
+  Completer<void>? gate;
+
   @override
-  Future<void> writeText(String text) async => written.add(text);
+  Future<void> writeText(String text) async {
+    await gate?.future;
+    written.add(text);
+  }
 }
 
 final class _Browser implements OpenExternalUrlPort {
@@ -171,7 +189,11 @@ void main() {
       TailscalePageNotices notices = const TailscalePageNotices(),
     }) => buildTailscalePage(
       _en,
-      snapshot: TailscaleSnapshot(config: config, status: status),
+      snapshot: TailscaleSnapshot(
+        config: config,
+        status: status,
+        initialized: true,
+      ),
       draft: draft,
       notices: notices,
     );
@@ -297,6 +319,32 @@ void main() {
     late ProviderContainer container;
     late List<SettingsPage?> seen;
 
+    /// The app's providers over this test's fakes.
+    ProviderContainer newContainer() => ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        secureStorageProvider.overrideWithValue(secure),
+        tailscaleRuntimePortProvider.overrideWithValue(runtime),
+        tailscaleRouterProvider.overrideWithValue(TailscaleRouter()),
+        clipboardPortProvider.overrideWithValue(clipboard),
+        openExternalUrlProvider.overrideWithValue(browser),
+        apiServiceProvider.overrideWithValue(null),
+        currentUserProvider2.overrideWith((ref) {
+          final id = ref.watch(_account);
+          return id == null
+              ? null
+              : User(
+                  id: id,
+                  username: id,
+                  email: '$id@example.test',
+                  role: 'user',
+                );
+        }),
+        appLanguageTagProvider.overrideWith((ref) => ref.watch(_language)),
+        systemLanguageTagsProvider.overrideWithValue(const ['en']),
+      ],
+    );
+
     setUp(() {
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
       runtime = _Runtime();
@@ -305,30 +353,7 @@ void main() {
       browser = _Browser();
       logs = _Logs();
       DebugLogger.sink = logs;
-      container = ProviderContainer(
-        retry: (_, _) => null,
-        overrides: [
-          secureStorageProvider.overrideWithValue(secure),
-          tailscaleRuntimePortProvider.overrideWithValue(runtime),
-          tailscaleRouterProvider.overrideWithValue(TailscaleRouter()),
-          clipboardPortProvider.overrideWithValue(clipboard),
-          openExternalUrlProvider.overrideWithValue(browser),
-          apiServiceProvider.overrideWithValue(null),
-          currentUserProvider2.overrideWith((ref) {
-            final id = ref.watch(_account);
-            return id == null
-                ? null
-                : User(
-                    id: id,
-                    username: id,
-                    email: '$id@example.test',
-                    role: 'user',
-                  );
-          }),
-          appLanguageTagProvider.overrideWith((ref) => ref.watch(_language)),
-          systemLanguageTagsProvider.overrideWithValue(const ['en']),
-        ],
-      );
+      container = newContainer();
       container.read(settingsPagesProvider).opened(settingsTailscalePageId);
       seen = [];
       container.listen(
@@ -472,6 +497,101 @@ void main() {
       check(logs.lines.join('\n')).not((it) => it.contains('refused-secret'));
       check(logs.lines.where((line) => line.contains('sign-in-refused'))).length
           .equals(3);
+    });
+
+    test('until the saved settings are read, the page waits, and a Save '
+        'does not write blanks over them', () async {
+      await pumpEventQueue();
+      // The app starting: settings saved on an earlier run, and reading them
+      // slow.
+      await PreferencesStore.putChecked('tailscale_hostname_v1', 'saved-name');
+      await PreferencesStore.putChecked(
+        'tailscale_control_url_v1',
+        'https://control.example.com',
+      );
+      secure.keyReadGate = Completer<void>();
+      final starting = newContainer();
+      addTearDown(starting.dispose);
+      final pages = starting.read(settingsPagesProvider);
+      pages.opened(settingsTailscalePageId);
+      final shownThen = <SettingsPage?>[];
+      starting.listen(
+        settingsPageProvider(
+          const SettingsPageRequest(
+            pageId: settingsTailscalePageId,
+            client: _client,
+          ),
+        ),
+        (_, next) => shownThen.add(next),
+        fireImmediately: true,
+      );
+      await pumpEventQueue();
+      check(_ids(shownThen.last!)).deepEquals([
+        ['tailscale-loading'],
+      ]);
+
+      final saving = pages.act(settingsTailscalePageId, 'tailscale.save');
+      await pumpEventQueue();
+      secure.keyReadGate!.complete();
+      await saving;
+      await pumpEventQueue();
+
+      final config = starting.read(tailscaleControllerProvider).config;
+      check(config.hostname).equals('saved-name');
+      check(config.controlUrl).equals('https://control.example.com');
+      check(_row(shownThen.last!, 'tailscale.hostname').value)
+          .equals(const SettingsValue.text('saved-name'));
+    });
+
+    test('a key and a Save sent on one visit and still waiting when the page '
+        'is opened again are dropped', () async {
+      await pumpEventQueue();
+      runtime.startGate = Completer<void>();
+      final pages = container.read(settingsPagesProvider);
+      final waiting = [
+        // Turning it on waits for the node to start.
+        pages.act(
+          settingsTailscalePageId,
+          'tailscale.enabled',
+          const SettingsValue.flag(true),
+        ),
+        pages.act(
+          settingsTailscalePageId,
+          'tailscale.auth-key',
+          const SettingsValue.text(_key),
+        ),
+        pages.act(settingsTailscalePageId, 'tailscale.save'),
+      ];
+      await pumpEventQueue();
+      pages.opened(settingsTailscalePageId);
+      runtime.startGate!.complete();
+      await Future.wait(waiting);
+      await pumpEventQueue();
+
+      check(await secure.read(key: 'tailscale_auth_key_v1')).isNull();
+      check(_row(shown(), 'tailscale.auth-key').placeholder)
+          .equals(_en.tailscaleAuthKeyHint);
+    });
+
+    test('a copy that finishes after the page was opened again says nothing '
+        'on the new visit', () async {
+      await pumpEventQueue();
+      runtime.emit(_connected);
+      await pumpEventQueue();
+      clipboard.gate = Completer<void>();
+      final copying = container
+          .read(settingsPagesProvider)
+          .act(settingsTailscalePageId, 'tailscale.peer:peer-1');
+      await pumpEventQueue();
+      container.read(settingsPagesProvider).opened(settingsTailscalePageId);
+      clipboard.gate!.complete();
+      await copying;
+      await pumpEventQueue();
+
+      check(clipboard.written)
+          .deepEquals(['https://studio.tail-example.ts.net']);
+      check(shown().sections[2].footer ?? '')
+          .not((it) => it.contains(_en.tailscaleAddressCopied));
     });
   });
 }
