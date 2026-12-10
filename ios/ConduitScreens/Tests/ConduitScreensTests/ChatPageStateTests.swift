@@ -467,6 +467,27 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(ComposerRules.shownTray([]), [], "named, and empty: the tray is known to be empty")
   }
 
+  func testAFileChipGrowsWithTheTextSizeAndAPhotoChipKeepsItsSide() {
+    // The caption at the default size (caption 2) and at the largest
+    // accessibility size, scaled by the system.
+    let regular = 11.0
+    let largest = 40.0
+    XCTAssertEqual(ChipSize.caption(regular), 11)
+    XCTAssertEqual(ChipSize.caption(largest), ChipSize.captionCap, "capped, as the code box's header is")
+    XCTAssertEqual(ChipSize.size(image: false, caption: regular), .init(width: 72, height: 72))
+    XCTAssertEqual(ChipSize.size(image: true, caption: regular), .init(width: 72, height: 72))
+    let file = ChipSize.size(image: false, caption: ChipSize.caption(largest))
+    XCTAssertGreaterThan(file.height, 72, "taller: two lines of the name under the symbol")
+    XCTAssertGreaterThan(file.width, 72, "wider, so a name keeps more than a few letters a line")
+    XCTAssertEqual(
+      ChipSize.size(image: true, caption: ChipSize.caption(largest)), .init(width: 72, height: 72),
+      "the picture says what it is; VoiceOver has the name")
+    XCTAssertEqual(
+      ChipSize.rowHeight(images: [true, false], caption: ChipSize.caption(largest)), file.height,
+      "one row, as tall as its tallest chip")
+    XCTAssertEqual(ChipSize.rowHeight(images: [], caption: regular), 72)
+  }
+
   func testTheRecordingTimeReadsAsMinutesAndSeconds() {
     XCTAssertEqual(DictationFace.elapsed(0), "0:00")
     XCTAssertEqual(DictationFace.elapsed(7.9), "0:07")

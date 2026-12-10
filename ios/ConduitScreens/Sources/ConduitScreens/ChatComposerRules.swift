@@ -653,3 +653,50 @@ public struct DictationFace: Equatable, Sendable {
     return "\(whole / 60):\(rest < 10 ? "0" : "")\(rest)"
   }
 }
+
+/// The size of a chip in the composer's tray strip. A photo's is fixed:
+/// its picture says what it is. A file's or a context's name is all that
+/// says what it is, so its chip grows with the text size: two lines of the
+/// name under the symbol, and wider so a line keeps a readable stretch.
+public enum ChipSize {
+  public struct Size: Equatable, Sendable {
+    public var width: Double
+    public var height: Double
+
+    public init(width: Double, height: Double) {
+      self.width = width
+      self.height = height
+    }
+  }
+
+  /// T3 Code's chip side.
+  public static let side = 72.0
+  /// The name's size at the largest text sizes: past it the chip would
+  /// crowd the pill out of the screen.
+  public static let captionCap = 24.0
+  /// Room above and below the symbol, its own height, and the gap to the
+  /// name.
+  static let top = 10.0, symbol = 22.0, gap = 4.0, bottom = 8.0
+  static let lineHeight = 1.2
+  static let lines = 2.0
+  /// A line's width in captions: about ten characters of a name.
+  static let widthPerCaption = 6.5
+
+  /// The name's point size for the system's scaled caption size.
+  public static func caption(_ scaled: Double) -> Double {
+    min(max(scaled, 10), captionCap)
+  }
+
+  public static func size(image: Bool, caption: Double) -> Size {
+    guard !image else { return Size(width: side, height: side) }
+    let height = top + symbol + gap + lines * (caption * lineHeight).rounded(.up) + bottom
+    return Size(
+      width: max(side, (caption * widthPerCaption).rounded(.up)),
+      height: max(side, height.rounded(.up)))
+  }
+
+  /// The strip's one row: as tall as its tallest chip.
+  public static func rowHeight(images: [Bool], caption: Double) -> Double {
+    images.map { size(image: $0, caption: caption).height }.max() ?? side
+  }
+}

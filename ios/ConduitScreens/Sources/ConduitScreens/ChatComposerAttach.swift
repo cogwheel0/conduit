@@ -230,7 +230,17 @@
     /// A failed item's words, said when it is tapped.
     var onShowError: ((String) -> Void)?
 
-    static let chipSide: CGFloat = 72
+    static let chipSide = CGFloat(ChipSize.side)
+
+    /// A file chip's name size: the caption text style as the person's text
+    /// size scales it, capped (`ChipSize`).
+    static func caption(_ traits: UITraitCollection) -> CGFloat {
+      CGFloat(
+        ChipSize.caption(
+          Double(UIFontMetrics(forTextStyle: .caption2).scaledValue(for: 11, compatibleWith: traits))))
+    }
+
+    private var chipsHeight: NSLayoutConstraint!
     private let stack = UIStackView()
     private let switchesScroll = UIScrollView()
     private let switchesRow = UIStackView()
@@ -267,7 +277,10 @@
       chipsRow.isLayoutMarginsRelativeArrangement = true
       // Room above the chips for Remove, which sits on their corner.
       chipsRow.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 8)
-      chipsScroll.heightAnchor.constraint(equalToConstant: Self.chipSide + 8).isActive = true
+      // Chips of different heights line up at the top, under their Remove.
+      chipsRow.alignment = .top
+      chipsHeight = chipsScroll.heightAnchor.constraint(equalToConstant: Self.chipSide + 8)
+      chipsHeight.isActive = true
       switchesScroll.heightAnchor.constraint(equalToConstant: 44).isActive = true
       stack.translatesAutoresizingMaskIntoConstraints = false
       addSubview(stack)
@@ -312,6 +325,7 @@
       }
       for chip in byKey.values { chip.removeFromSuperview() }
       chipsScroll.isHidden = tray.isEmpty
+      fitRow()
       // A group named for what it holds, not for its first chip.
       chipsScroll.accessibilityContainerType = .semanticGroup
       chipsScroll.accessibilityLabel = strings.attachments
@@ -321,6 +335,23 @@
         chipsScroll.setContentOffset(CGPoint(x: end, y: 0), animated: false)
       }
       superview?.setNeedsLayout()
+    }
+
+    /// One row, as tall as its tallest chip at this text size.
+    private func fitRow() {
+      let height =
+        CGFloat(
+          ChipSize.rowHeight(
+            images: shownTray.map { $0.thumbnailPath != nil }, caption: Double(Self.caption(traitCollection))))
+        + 8
+      guard chipsHeight.constant != height else { return }
+      chipsHeight.constant = height
+      superview?.setNeedsLayout()
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory { fitRow() }
     }
 
     private func switchButton(_ active: ChatPageFacts.ActiveSwitch) -> UIButton {
@@ -362,6 +393,8 @@
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let remove = UIButton(type: .custom)
     private var language: String??
+    private var width: NSLayoutConstraint!
+    private var height: NSLayoutConstraint!
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -376,7 +409,9 @@
       symbol.contentMode = .scaleAspectFit
       symbol.tintColor = .secondaryLabel
       symbol.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)
-      name.font = .systemFont(ofSize: 10, weight: .medium)
+      // Grows with the text size (`fitSize`): for a file it is all that
+      // says what the chip is.
+      name.numberOfLines = 2
       name.textColor = .secondaryLabel
       name.textAlignment = .center
       name.lineBreakMode = .byTruncatingMiddle
@@ -416,9 +451,11 @@
       tile.addSubview(state)
       state.addSubview(stateLabel)
       addSubview(remove)
+      width = widthAnchor.constraint(equalToConstant: side)
+      height = heightAnchor.constraint(equalToConstant: side)
       NSLayoutConstraint.activate([
-        widthAnchor.constraint(equalToConstant: side),
-        heightAnchor.constraint(equalToConstant: side),
+        width,
+        height,
         tile.leadingAnchor.constraint(equalTo: leadingAnchor),
         tile.trailingAnchor.constraint(equalTo: trailingAnchor),
         tile.topAnchor.constraint(equalTo: topAnchor),
@@ -428,7 +465,10 @@
         thumbnail.topAnchor.constraint(equalTo: tile.topAnchor),
         thumbnail.bottomAnchor.constraint(equalTo: tile.bottomAnchor),
         symbol.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
-        symbol.centerYAnchor.constraint(equalTo: tile.centerYAnchor, constant: -8),
+        symbol.topAnchor.constraint(equalTo: tile.topAnchor, constant: CGFloat(ChipSize.top)),
+        symbol.heightAnchor.constraint(equalToConstant: CGFloat(ChipSize.symbol)),
+        name.topAnchor.constraint(
+          greaterThanOrEqualTo: symbol.bottomAnchor, constant: CGFloat(ChipSize.gap)),
         name.leadingAnchor.constraint(equalTo: tile.leadingAnchor, constant: 6),
         name.trailingAnchor.constraint(equalTo: tile.trailingAnchor, constant: -6),
         name.bottomAnchor.constraint(equalTo: tile.bottomAnchor, constant: -8),
@@ -461,6 +501,21 @@
       super.point(inside: point, with: event) || remove.frame.contains(point)
     }
 
+    /// A photo keeps its side; a file's chip grows with its name's size.
+    private func fitSize() {
+      let caption = ComposerTrayStrip.caption(traitCollection)
+      let font = UIFont.systemFont(ofSize: caption, weight: .medium)
+      if name.font != font { name.font = font }
+      let size = ChipSize.size(image: item.thumbnailPath != nil, caption: Double(caption))
+      if width.constant != CGFloat(size.width) { width.constant = CGFloat(size.width) }
+      if height.constant != CGFloat(size.height) { height.constant = CGFloat(size.height) }
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory { fitSize() }
+    }
+
     @objc private func tapped() {
       if item.status == .failed, let error = item.error { onShowError?(error) }
     }
@@ -473,6 +528,7 @@
       name.isHidden = isThumbnail
       symbol.isHidden = isThumbnail
       thumbnail.isHidden = !isThumbnail
+      fitSize()
       if !isThumbnail {
         thumbnail.image = nil
         symbol.image = UIImage(systemName: item.context ? "globe" : item.image ? "photo" : "doc")
