@@ -106,6 +106,8 @@ void main() {
     ApiService api, {
     PrimaryAccountKind kind = PrimaryAccountKind.openWebUi,
     Map<String, Conversation> stored = const {},
+    User user = _me,
+    Future<Map<String, dynamic>> Function()? permissions,
   }) {
     final container = ProviderContainer(
       overrides: [
@@ -114,7 +116,10 @@ void main() {
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => _session),
         primaryAccountKindProvider.overrideWithValue(kind),
         libreChatFileBaseUrlProvider.overrideWithValue(null),
-        currentUserProvider2.overrideWith((ref) => _me),
+        currentUserProvider2.overrideWith((ref) => user),
+        userPermissionsProvider.overrideWith(
+          (ref) => permissions?.call() ?? Future.value(const {}),
+        ),
         // No audience is read: that needs a signed-in session.
         isAuthenticatedProvider2.overrideWithValue(false),
         loadConversationProvider.overrideWith((ref, id) async {
@@ -308,6 +313,64 @@ void main() {
       expect(share.shareId, 'share-old');
       expect(share.confirmed, isFalse);
       expect(share.canPublish, isTrue);
+    });
+
+    group('may be made where the account may share', () {
+      Future<ChatShare> read({
+        User user = _me,
+        Future<Map<String, dynamic>> Function()? permissions,
+      }) {
+        final api = _SharedApi(const [])
+          ..chats['chat-1'] = {'id': 'chat-1', 'share_id': 'share-9'};
+        return ChatsService(
+          containerFor(
+            api,
+            stored: {'chat-1': chat('chat-1')},
+            user: user,
+            permissions: permissions,
+          ),
+        ).share(const ShareChat(id: 'chat-1', publish: false));
+      }
+
+      Future<Map<String, dynamic>> shares(bool allowed) async => {
+        'chat': {'share': allowed},
+      };
+
+      test('not by a user without `chat.share`, who still has the link to '
+          'copy', () async {
+        final share = await read(permissions: () => shares(false));
+        expect(share.canPublish, isFalse);
+        expect(share.shareId, 'share-9');
+        expect(share.url, 'https://owui.example/s/share-9');
+        expect(share.confirmed, isTrue);
+      });
+
+      test('by a user with it', () async {
+        final share = await read(permissions: () => shares(true));
+        expect(share.canPublish, isTrue);
+      });
+
+      test('by an admin, whatever the permissions say', () async {
+        final share = await read(
+          user: const User(
+            id: 'user-1',
+            username: 'ava',
+            email: 'ava@example.com',
+            name: 'Ava',
+            role: 'admin',
+          ),
+          permissions: () => shares(false),
+        );
+        expect(share.canPublish, isTrue);
+      });
+
+      test('not while the permissions cannot be read', () async {
+        final share = await read(
+          permissions: () => Future.error(StateError('unreadable')),
+        );
+        expect(share.canPublish, isFalse);
+        expect(share.shareId, 'share-9');
+      });
     });
 
     for (final (kind, id, why) in [

@@ -673,20 +673,38 @@ Future<ChatShareLinkState> lookUpChatShareLink(
       audienceOffered: false,
     );
   }
+  // Open WebUI makes or updates a link only for an admin or an account with
+  // `chat.share`, as for its other chat actions: one that cannot be read in
+  // time, or at all, reads as not allowed. A link there is still shows.
+  Future<bool> mayShare() async {
+    try {
+      return await _readProvider(
+        ref,
+        openWebUiChatActionAllowedProvider('share').future,
+      ).timeout(timeout);
+    } catch (_) {
+      return false;
+    }
+  }
+
   if (!askServer) {
     return (
       unavailable: null,
       shareId: stored,
       confirmed: false,
-      canPublish: true,
+      canPublish: await mayShare(),
       audienceOffered: true,
     );
   }
+  // Asked beside the link; it never throws, so the link's own failure (an
+  // account change) is the one that comes out.
+  final allowed = mayShare();
   final found = await lookUpOpenWebUiShareLink(
     ref,
     conversationId,
     timeout: timeout,
   );
+  final canPublish = await allowed;
   return (
     unavailable: null,
     // Unanswered, and nothing stored for the account: what the chat holds.
@@ -694,7 +712,7 @@ Future<ChatShareLinkState> lookUpChatShareLink(
         ? found.shareId
         : stored,
     confirmed: found.confirmed,
-    canPublish: true,
+    canPublish: canPublish,
     audienceOffered: true,
   );
 }
