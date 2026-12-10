@@ -1,0 +1,255 @@
+//! NotePane's tests, moved out of `pane.rs` whole.
+
+use super::*;
+
+#[test]
+fn addresses_without_a_scheme_become_web_or_mail_links() {
+    assert_eq!(
+        normalize_url("example.com/a".into()),
+        "https://example.com/a"
+    );
+    assert_eq!(
+        normalize_url("https://a.example".into()),
+        "https://a.example"
+    );
+    assert_eq!(
+        normalize_url("ada@example.com".into()),
+        "mailto:ada@example.com"
+    );
+    assert_eq!(normalize_url("  ".into()), "");
+}
+
+#[test]
+fn upload_types_follow_the_extension() {
+    assert_eq!(mime_for("Recording.WAV"), Some("audio/wav"));
+    assert_eq!(mime_for("notes.pdf"), Some("application/pdf"));
+    assert_eq!(mime_for("archive"), None);
+}
+
+mod bench {
+    use conduit_protocol::{NoteList, NoteRecordings, NoteResult, NoteSection, NoteSummary};
+    use gpui_kit::{TestAppContext, VisualTestContext};
+
+    use super::super::super::area::NotesArea;
+    use super::*;
+    use crate::stores::navigation::AreaItem;
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    /// Page `page` of note `id`, its text `text`; the note has pages
+    /// `main`, `p2` and `p3`.
+    pub fn detail(id: &str, page: &str, text: &str) -> NoteDetail {
+        NoteDetail {
+            summary: NoteSummary {
+                id: id.into(),
+                title: "Trail log".into(),
+                updated_at_ms: 1,
+                pinned: false,
+                preview: String::new(),
+                conflict_copy: false,
+                section: NoteSection::Today,
+                can_edit: true,
+                access_unverified: false,
+                can_share: false,
+                owner: None,
+            },
+            ops: vec![serde_json::json!({ "insert": format!("{text}\n") })],
+            files: vec![],
+            pages: ["main", "p2", "p3"]
+                .iter()
+                .map(|p| NotePageDto {
+                    id: (*p).into(),
+                    title: (*p).into(),
+                    path: (*p).into(),
+                    depth: 0,
+                })
+                .collect(),
+            page_id: page.into(),
+            markdown: text.into(),
+            recovered_from: None,
+        }
+    }
+
+    /// The text a page holds on the fake server.
+    pub fn page_text(page: &str) -> &'static str {
+        match page {
+            "p2" => "Second page",
+            "p3" => "Third page",
+            _ => "Ridge at dawn",
+        }
+    }
+
+    /// The notes area with note `n1` open.
+    pub fn open(
+        cx: &mut TestAppContext,
+    ) -> (
+        FakeDaemon,
+        Stores,
+        Entity<NotesArea>,
+        &mut VisualTestContext,
+    ) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::NotesList>(NoteList { notes: vec![] });
+        daemon.returns::<methods::NotesRecordings>(NoteRecordings {
+            note_id: "n1".into(),
+            recordings: vec![],
+        });
+        daemon.on::<methods::NotesGet>(|p| {
+            let page = p["pageId"].as_str().unwrap_or("main");
+            let id = p["id"].as_str().unwrap_or("n1");
+            Ok(serde_json::to_value(NoteResult {
+                note: Some(detail(id, page, page_text(page))),
+            })
+            .unwrap())
+        });
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            let scratch = crate::temp_dir_kept_for_test();
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        // Account `a` signed in.
+        stores.accounts.update(cx, |a, cx| {
+            use crate::stores::accounts::tests::{account, list};
+            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+        });
+        stores
+            .navigation
+            .update(cx, |n, cx| n.open_item(AreaItem::Note("n1".into()), cx));
+        let s = stores.clone();
+        let (area, vcx) = cx.add_window_view(move |window, cx| NotesArea::new(s, window, cx));
+        vcx.run_until_parked();
+        (daemon, stores, area, vcx)
+    }
+
+    pub fn pane(area: &Entity<NotesArea>, vcx: &mut VisualTestContext) -> Entity<NotePane> {
+        area.read_with(vcx, |a, _| a.note_pane().cloned())
+            .expect("a note shown")
+    }
+
+    pub fn text(pane: &Entity<NotePane>, vcx: &mut VisualTestContext) -> String {
+        pane.read_with(vcx, |p, cx| p.editor.read(cx).doc.plain_text())
+    }
+}
+
+/// New Note answered after another account signed in: the note made
+/// under the first account opens in nobody's window.
+#[gpui_kit::test]
+fn a_new_note_answered_after_a_switch_opens_nothing(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    use crate::stores::navigation::{AreaItem, Selection};
+    let (daemon, stores, _area, vcx) = bench::open(cx);
+    daemon.on::<methods::NotesSave>(|_| {
+        Ok(serde_json::to_value(bench::detail("made-under-a", "main", "")).unwrap())
+    });
+    let late = daemon.hold::<methods::NotesSave>();
+    vcx.update(|_, cx| super::super::new_note(&stores, cx));
+    vcx.run_until_parked();
+    stores.accounts.update(vcx, |a, cx| {
+        a.adopt(
+            list(vec![
+                account("a", "Avery", false, true),
+                account("b", "Blair", true, true),
+            ]),
+            cx,
+        )
+    });
+    drop(late);
+    vcx.run_until_parked();
+    assert_ne!(
+        stores
+            .navigation
+            .read_with(vcx, |n, _| n.selection().clone()),
+        Selection::Area(AreaItem::Note("made-under-a".into())),
+        "the last account's new note opened under the next"
+    );
+}
+
+/// A note opened again while its save is still out shows the pane that
+/// is saving it, not a fresh one reading the stored text from before
+/// that save (whose own later save would write over it).
+#[gpui_kit::test]
+fn a_note_reopened_while_saving_shows_the_pane_saving_it(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::navigation::AreaItem;
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    daemon.on::<methods::NotesSave>(|p| {
+        let page = p["pageId"].as_str().unwrap_or("main").to_string();
+        Ok(serde_json::to_value(bench::detail("n1", &page, "kept")).unwrap())
+    });
+    let held = daemon.hold::<methods::NotesSave>();
+    pane.update(vcx, |p, cx| {
+        p.editor.update(cx, |e, cx| e.insert_text("Cairn ", cx))
+    });
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
+    vcx.run_until_parked();
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open_item(AreaItem::Note("n1".into()), cx));
+    vcx.run_until_parked();
+    let shown = bench::pane(&area, vcx);
+    assert_eq!(
+        shown.entity_id(),
+        pane.entity_id(),
+        "a second pane opened over the save still out"
+    );
+    assert!(bench::text(&shown, vcx).contains("Cairn"));
+    drop(held);
+    vcx.run_until_parked();
+}
+
+/// A note left under one account while its save is out, then opened
+/// under the next account (a note shared with both): a fresh pane, with
+/// none of the last account's words; the last account gets its own pane
+/// back once it is active again.
+#[gpui_kit::test]
+fn a_note_reopened_under_another_account_gets_its_own_pane(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    use crate::stores::navigation::AreaItem;
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    let accounts = |active: &str| {
+        list(vec![
+            account("a", "Avery", active == "a", true),
+            account("b", "Blair", active == "b", true),
+        ])
+    };
+    stores
+        .accounts
+        .update(vcx, |a, cx| a.adopt(accounts("a"), cx));
+    let pane = bench::pane(&area, vcx);
+    daemon.on::<methods::NotesSave>(|p| {
+        let page = p["pageId"].as_str().unwrap_or("main").to_string();
+        Ok(serde_json::to_value(bench::detail("n1", &page, "kept")).unwrap())
+    });
+    let held = daemon.hold::<methods::NotesSave>();
+    pane.update(vcx, |p, cx| {
+        p.editor.update(cx, |e, cx| e.insert_text("Cairn ", cx))
+    });
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
+    vcx.run_until_parked();
+    stores
+        .accounts
+        .update(vcx, |a, cx| a.adopt(accounts("b"), cx));
+    vcx.run_until_parked();
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open_item(AreaItem::Note("n1".into()), cx));
+    vcx.run_until_parked();
+    let shown = bench::pane(&area, vcx);
+    assert_ne!(
+        shown.entity_id(),
+        pane.entity_id(),
+        "the last account's pane was shown under the next account"
+    );
+    assert!(
+        !bench::text(&shown, vcx).contains("Cairn"),
+        "the last account's unsaved words showed under the next account"
+    );
+    drop(held);
+    vcx.run_until_parked();
+}
+
+mod recording;
+mod saving;
