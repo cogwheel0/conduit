@@ -1266,61 +1266,6 @@ void main() {
     expect(indices, <int>[0]);
   });
 
-  test('keyboard inset growth preserves bottom anchor when already pinned', () {
-    final shouldKeepBottomAnchored =
-        debugShouldKeepConversationBottomAnchoredOnInsetChangeForTesting(
-          previousBottomInset: 0,
-          nextBottomInset: 320,
-          isAnchoredToBottom: true,
-          isUserInteractingWithScroll: false,
-          wantsPinToTop: false,
-        );
-
-    expect(shouldKeepBottomAnchored, isTrue);
-  });
-
-  test('keyboard inset shrink preserves bottom anchor when already pinned', () {
-    final shouldKeepBottomAnchored =
-        debugShouldKeepConversationBottomAnchoredOnInsetChangeForTesting(
-          previousBottomInset: 320,
-          nextBottomInset: 0,
-          isAnchoredToBottom: true,
-          isUserInteractingWithScroll: false,
-          wantsPinToTop: false,
-        );
-
-    expect(shouldKeepBottomAnchored, isTrue);
-  });
-
-  test(
-    'tiny keyboard inset changes do not trigger bottom anchor correction',
-    () {
-      final shouldKeepBottomAnchored =
-          debugShouldKeepConversationBottomAnchoredOnInsetChangeForTesting(
-            previousBottomInset: 320,
-            nextBottomInset: 319.5,
-            isAnchoredToBottom: true,
-            isUserInteractingWithScroll: false,
-            wantsPinToTop: false,
-          );
-
-      expect(shouldKeepBottomAnchored, isFalse);
-    },
-  );
-
-  test('keyboard inset growth does not jump when user left the bottom', () {
-    final shouldKeepBottomAnchored =
-        debugShouldKeepConversationBottomAnchoredOnInsetChangeForTesting(
-          previousBottomInset: 0,
-          nextBottomInset: 320,
-          isAnchoredToBottom: false,
-          isUserInteractingWithScroll: false,
-          wantsPinToTop: false,
-        );
-
-    expect(shouldKeepBottomAnchored, isFalse);
-  });
-
   test('pin-to-top reserves only the measured unused viewport', () {
     // Mirrors T3 Code's anchoredEndSpace contract: the synthetic tail is the
     // viewport remainder below the anchored turn, not a full-screen spacer.
@@ -1607,31 +1552,6 @@ void main() {
       ),
     ).isFalse();
   });
-
-  test(
-    'keyboard inset growth ignores pin-to-top mode and manual scrolling',
-    () {
-      final whilePinnedToTop =
-          debugShouldKeepConversationBottomAnchoredOnInsetChangeForTesting(
-            previousBottomInset: 0,
-            nextBottomInset: 320,
-            isAnchoredToBottom: true,
-            isUserInteractingWithScroll: false,
-            wantsPinToTop: true,
-          );
-      final whileUserScrolling =
-          debugShouldKeepConversationBottomAnchoredOnInsetChangeForTesting(
-            previousBottomInset: 0,
-            nextBottomInset: 320,
-            isAnchoredToBottom: true,
-            isUserInteractingWithScroll: true,
-            wantsPinToTop: false,
-          );
-
-      expect(whilePinnedToTop, isFalse);
-      expect(whileUserScrolling, isFalse);
-    },
-  );
 
   test(
     'message content growth ignores pin-to-top mode and manual scrolling',

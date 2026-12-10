@@ -1,4 +1,5 @@
 import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
+import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:test/test.dart';
 
 MarkdownPreparationRequest _request({
@@ -327,8 +328,42 @@ result
     expect(() => prepared.applyPatch(patch), throwsArgumentError);
   });
 
+  test('a stray backtick in a closed tilde fence does not hold later text', () {
+    final engine = StreamingMarkdownPreparationEngine();
+    var prepared = const PreparedMarkdownText.empty();
+    const head = '~~~\na ` b\n~~~\n\nFirst paragraph.\n\n';
+
+    prepared = prepared.applyPatch(
+      engine.prepare(
+        _request(
+          sessionId: 'message-1',
+          revision: 1,
+          baseRevision: 0,
+          content: '${head}Second',
+        ),
+      ),
+    );
+    final content = '${head}Second grows';
+    final second = engine.prepare(
+      _request(
+        sessionId: 'message-1',
+        revision: 2,
+        baseRevision: 1,
+        content: content,
+      ),
+    );
+    prepared = prepared.applyPatch(second);
+
+    expect(second.rawRetainLength, head.length);
+    expect(
+      prepared.materialize(),
+      prepareMarkdownContentCanonical(content, streaming: true),
+    );
+  });
+
   test('incremental preparation matches canonical output across fixtures', () {
     final fixtures = <String>[
+      '~~~\na ` b\n~~~\n\nAfter the fence **bold** text.\n\nMore `code` here.',
       'First paragraph.\n\nSecond paragraph grows over time.',
       'Title\n---\n\nBody text.',
       '```dart\nprint("hello");\n```\n\nAfter code.',
@@ -340,6 +375,28 @@ result
       'Stable.\n\n[label]: https://example.com "a title"\n\nEnd.',
       'Stable.\r\n\r\n[label]: <https://example.com>\r\n\r\nEnd.',
       'Stable.\n\n```text\n[label]: https://example.com\n```\n\nEnd.',
+      'Intro.\n\n~~~dart\nfinal a = 1;\n\nfinal b = a ** c;\n~~~\n\nAfter **bold** text.',
+      'Intro.\n\n<!--\n\n**comment**\n-->\n\nSee [docs](https://example.com/path) and `code`.',
+      '\$\$\na * b\n\nc ** de\n\$\$\n\nAfter.',
+      '\$\$\na\n\nx*y\n\$\$',
+      '\\[\na * b\n\nc ** d\n\\]\n\nAfter *it*.',
+      '<div>\n**literal\n</div>\n\nAfter **bold** text.',
+      '<?php\n\n**x\n?>\n\nAfter **bold**.',
+      'Intro.\n\n~~~text\n<details type="tool_calls">\n~~~\n\nTail grows',
+      'Intro.\n\nUse ` here.\n~~~\nx ` y\n\n**code grows',
+      '\\[\n\n**c',
+      '${'Long words. ' * 70}\n\n\$\$\n\n**cd\n\$\$\n\nAfter **bold**.',
+      '**previous\n***\nplain text.',
+      '~~~\nx\n~~~\nAfter **bold** text.',
+      '> ~~~\n> **literal\n> ~~~\n\nAfter.',
+      '\$\$\n~~~\n\$\$\n\nAfter **bold**.',
+      'Prices \$5/kg for **apples** and 10\$/kg.',
+      '- a\n\n    Note **b** here.',
+      '# Title\n<span>\n**x** y',
+      'Run `2*3` and [docs](https://example.com/a*b) for x**2 + y**2.',
+      '- ~~~\n\n  **literal\n  ~~~\n\nAfter **bold** text.',
+      'Look ![**alt**](https://example.com/img) and **more**.',
+      '**See [docs](<https://example.com/(>) now**',
     ];
 
     for (
@@ -348,6 +405,15 @@ result
       fixtureIndex += 1
     ) {
       final fixture = fixtures[fixtureIndex];
+      final finished = prepareMarkdownContentCanonical(
+        fixture,
+        streaming: false,
+      );
+      expect(
+        completeStreamingMarkdown(finished),
+        finished,
+        reason: 'fixture=$fixtureIndex adds to finished text',
+      );
       final engine = StreamingMarkdownPreparationEngine();
       var prepared = const PreparedMarkdownText.empty();
       var revision = 0;

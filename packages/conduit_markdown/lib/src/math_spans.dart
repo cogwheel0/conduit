@@ -152,6 +152,12 @@ final class MathTokenizer {
   /// with one of [_shellQuoteOrCjkStart], one of [_closerAfterPlainStart].
   /// Content never holds a `$`, so the closing `$` is always the next one on
   /// the line and the start check can look ahead to it.
+  /// Matches one character that may follow the `$` closing inline maths,
+  /// whatever the span starts with.
+  static final closingDollarFollower = RegExp(
+    '[$_anyCloser$_closerAfterPlainStart]',
+  );
+
   static final _dollarInlinePattern = RegExp(
     r'(?<!\$)(?<!\\)\$(?!\$)'
     '(?![$_shellQuoteOrCjkStart][^\\n\$]*\\\$(?![$_anyCloser]|\$))'
