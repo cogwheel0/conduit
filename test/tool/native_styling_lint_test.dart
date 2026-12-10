@@ -98,6 +98,14 @@ void main() {
     ('// label.font = .systemFont(ofSize: 17)\n/* UIColor(white: 0) */', []),
     ('let s = "UIColor(white: 0.5, alpha: 1) \\(name)"', []),
     (
+      'let s = #"a "systemFont(ofSize: 17)" b"#\nlet t = ##"""\n UIColor(white: 0) """ x\n"""##',
+      [],
+    ),
+    (
+      'let s = #"a"#; let f = UIFont.systemFont(ofSize: 15)',
+      ['systemFont(ofSize: 15)'],
+    ),
+    (
       '#if canImport(UIKit)\n  let f = UIFont.preferredFont(forTextStyle: .body)\n#else\n  let f = NSFont.boldSystemFont(ofSize: 15)\n#endif',
       [],
     ),

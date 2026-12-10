@@ -259,6 +259,17 @@ String _blank(String source) {
         }
       }
       blank(j);
+    } else if (_rawString.matchAsPrefix(source, i) case final raw?) {
+      // A raw string ends at its quotes followed by as many number signs.
+      final close = '${raw[2]}${raw[1]}';
+      final end = source.indexOf(close, raw.end);
+      out.write(raw[0]);
+      i = raw.end;
+      blank(end < 0 ? n : end);
+      if (end >= 0) {
+        out.write(close);
+        i += close.length;
+      }
     } else if (source[i] == '"') {
       final multiline = source.startsWith('"""', i);
       final quote = multiline ? '"""' : '"';
@@ -290,6 +301,8 @@ String _blank(String source) {
   }
   return out.toString();
 }
+
+final _rawString = RegExp(r'(#+)("""|")');
 
 /// Each raw use under the screens' sources, as `path|text`, with its count.
 Map<String, int> inventoryViolations(String root) {
