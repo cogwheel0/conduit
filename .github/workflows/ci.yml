@@ -579,6 +579,9 @@ jobs:
       - run: flutter pub get
       - name: Enforce the file length cap
         run: dart tool/file_length_check.dart --base-ref "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}"
+      - name: Enforce native screen styling
+        if: ${{ !cancelled() }}
+        run: dart tool/native_styling_lint.dart --base-ref "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}"
 
   # The Python half of push notifications: the shared Web Push library, the
   # Open WebUI function and the Hermes plugin. Uses the runner's Python.

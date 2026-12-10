@@ -155,6 +155,9 @@ and say which entries applied:
 - **The seam.** No new `material_ui` or `cupertino_ui` import, and no raw
   platform control, outside `lib/shared/widgets/platform_ui`.
   `tool/platform_ui_allowlist.yaml` only shrinks.
+- **Native styling.** The native iPhone screens take colours from the
+  palette or UIKit's semantic colours, and type from text styles, never from
+  raw values. `tool/native_styling_allowlist.yaml` only shrinks.
 - **Languages.** A new string goes in `lib/l10n/app_en.arb` with an `@key`
   description, and is translated in every other locale in the same change.
   The Mac app reads those files too, and keeps its own strings in

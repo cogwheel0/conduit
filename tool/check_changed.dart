@@ -5,14 +5,14 @@
 //   dart run tool/check_changed.dart --list  print the steps without running them
 //
 // Committed, uncommitted and untracked files all count. From them it picks:
-// the platform UI seam, the file length cap, the package boundaries and the
-// ARB checks when their inputs changed; the analyzer for each workspace member
-// that changed and for every member that depends on one; the test files beside
-// the changed files, or the whole suite of a member whose tests sit beside no
-// source file; the protocol's generated Rust and Swift, the palettes'
-// generated Swift and the iOS and core strings generated from the ARBs; and
-// the format and build checks of the relay and of the desktop app's Cargo
-// workspace.
+// the platform UI seam, the file length cap, the native screens' styling, the
+// package boundaries and the ARB checks when their inputs changed; the analyzer
+// for each workspace member that changed and for every member that depends on
+// one; the test files beside the changed files, or the whole suite of a member
+// whose tests sit beside no source file; the protocol's generated Rust and
+// Swift, the palettes' generated Swift and the iOS and core strings generated
+// from the ARBs; and the format and build checks of the relay and of the
+// desktop app's Cargo workspace.
 //
 // CI still runs the full test suites and the jobs listed at the end of the
 // summary. Steps run one at a time: analyzers started together race to build
@@ -244,6 +244,21 @@ Plan planChecks(
 
   if (any(
     (path) =>
+        path.startsWith('ios/ConduitScreens/') ||
+        path.startsWith('tool/native_styling_'),
+  )) {
+    steps.add(
+      Step('Native screen styling', [
+        'dart',
+        'tool/native_styling_lint.dart',
+        '--base-ref',
+        base,
+      ]),
+    );
+  }
+
+  if (any(
+    (path) =>
         ((path.startsWith('lib/') || path.startsWith('packages/')) &&
             path.endsWith('.dart')) ||
         path.split('/').last == 'pubspec.yaml' ||
@@ -421,11 +436,12 @@ Plan planChecks(
         path.startsWith('ios/ConduitProtocol/'),
   )) {
     steps.add(
-      const Step(
-        'Protocol Swift types',
-        ['dart', 'run', 'tool/generate_swift.dart', '--check'],
-        directory: 'packages/conduit_protocol',
-      ),
+      const Step('Protocol Swift types', [
+        'dart',
+        'run',
+        'tool/generate_swift.dart',
+        '--check',
+      ], directory: 'packages/conduit_protocol'),
     );
   }
 
@@ -435,11 +451,12 @@ Plan planChecks(
         path.startsWith('ios/ConduitTheme/'),
   )) {
     steps.add(
-      const Step(
-        'Theme Swift tokens',
-        ['dart', 'run', 'bin/export_theme_swift.dart', '--check'],
-        directory: 'packages/conduit_theme',
-      ),
+      const Step('Theme Swift tokens', [
+        'dart',
+        'run',
+        'bin/export_theme_swift.dart',
+        '--check',
+      ], directory: 'packages/conduit_theme'),
     );
   }
 
