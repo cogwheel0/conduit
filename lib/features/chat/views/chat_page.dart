@@ -629,7 +629,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool _isDeactivated = false;
   double _inputHeight = 0;
   final _voiceOverlayKey = GlobalKey();
-  final _sendFlightKey = GlobalKey<ChatSendFlightScopeState>();
+  final _sendFlight = ChatPageSendFlight();
   bool _didStartupFocus = false; // one-time auto-focus on startup
   String? _lastConversationId;
   int _conversationOwnerGeneration = 0;
@@ -1235,7 +1235,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _sendMessage(
         text,
         sentFiles: files,
-        onSendPrepared: (handle) => _composerSendPrepared(handle, onPrepared),
+        onSendPrepared: _sendFlight.launching(onPrepared),
         onDraftCommitted: (handle) {
           if (!committed.isCompleted) committed.complete(handle);
         },
@@ -1249,17 +1249,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       ),
     );
     return committed.future;
-  }
-
-  /// A send typed into the composer showed its message: the text flies there.
-  void _composerSendPrepared(
-    ChatSendPlaceholderHandle handle,
-    void Function(ChatSendPlaceholderHandle) onPrepared,
-  ) {
-    if (handle.userMessageId case final id?) {
-      _sendFlightKey.currentState?.launch(id);
-    }
-    onPrepared(handle);
   }
 
   /// Sends the composer's message to the chosen models as one comparison turn.
@@ -1277,7 +1266,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       text,
       sentFiles: files,
       compareModels: models,
-      onSendPrepared: (handle) => _composerSendPrepared(handle, onPrepared),
+      onSendPrepared: _sendFlight.launching(onPrepared),
       onComparisonCommitted: (handle) => committed = handle,
     );
     return result.dispatched ? committed : null;
@@ -5218,13 +5207,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         ),
       ),
     );
-    page = ChatSendFlightScope(
-      key: _sendFlightKey,
-      clipTop:
-          MediaQuery.paddingOf(context).top +
-          conduitAdaptiveToolbarHeightOf(context),
+    page = _sendFlight.scope(
+      context,
+      page,
       currentMessageId: _currentMessageId,
-      child: page,
     );
     if (overlayStyle != null) {
       page = AnnotatedRegion<SystemUiOverlayStyle>(
