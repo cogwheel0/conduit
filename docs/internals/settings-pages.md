@@ -68,6 +68,12 @@ app does not get.
   replaces any other kind with the nearest simpler one that holds the same
   value, or with the row's title and a line saying this version cannot show
   it (`settingsRowFor`). A new kind therefore needs no client check.
+- **A symbol is one of the core's `SettingsSymbol`s**, an SF Symbol name
+  that the iPhone draws as it is and Flutter maps to a Material icon. A
+  new one goes in
+  [`settings_symbols.json`](../../packages/conduit_core/test/fixtures/settings_symbols.json)
+  too, and each renderer's test fails until it draws it. The wire still
+  carries a plain string.
 - **Row ids are the core's.** A client sends one back and reads nothing from
   it. Where a row leads is its `opens`, not its id.
 - **Text being typed is the renderer's**, because typing cannot wait for a

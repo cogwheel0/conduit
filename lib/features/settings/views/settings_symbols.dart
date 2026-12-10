@@ -9,8 +9,8 @@ import '../../../shared/widgets/platform_ui/vocabulary.dart';
 /// outlined Material icon that carries the same meaning. A symbol missing
 /// here draws a neutral dot rather than an unrelated picture.
 IconData settingsMaterialIcon(String sfSymbol) =>
-    _icons[sfSymbol] ??
-    _icons[_withoutVariant(sfSymbol)] ??
+    settingsMaterialIcons[sfSymbol] ??
+    settingsMaterialIcons[_withoutVariant(sfSymbol)] ??
     Icons.circle_outlined;
 
 /// `bell.fill` → `bell`, `person.crop.circle.badge.checkmark` stays.
@@ -23,7 +23,11 @@ String _withoutVariant(String symbol) {
   return symbol;
 }
 
-const Map<String, IconData> _icons = {
+/// Each SF Symbol a Settings page names, and its Material icon.
+@visibleForTesting
+const Map<String, IconData> settingsMaterialIcons = {
+  // A row with no glyph of its own.
+  'circle': Icons.circle_outlined,
   // Accounts and people.
   'person': Icons.person_outline,
   'person.crop.circle': Icons.account_circle_outlined,

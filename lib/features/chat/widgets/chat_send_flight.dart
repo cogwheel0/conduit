@@ -1,9 +1,13 @@
 import 'dart:math' as math;
 
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show ChatSendPlaceholderHandle;
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+
+import '../../../shared/widgets/adaptive_toolbar_components.dart';
 
 /// Carries the text of a message just sent from the composer into its bubble
 /// in the transcript.
@@ -342,6 +346,37 @@ class _Flight {
   }
 }
 
+/// The chat page's end of a flight: the scope over the page, and the launch
+/// for a send typed into its composer.
+class ChatPageSendFlight {
+  final _scope = GlobalKey<ChatSendFlightScopeState>();
+
+  /// [onPrepared], after a send typed into the composer showed its message:
+  /// the text flies there.
+  void Function(ChatSendPlaceholderHandle) launching(
+    void Function(ChatSendPlaceholderHandle) onPrepared,
+  ) => (handle) {
+    if (handle.userMessageId case final id?) {
+      _scope.currentState?.launch(id);
+    }
+    onPrepared(handle);
+  };
+
+  /// [page] under the scope, clipped below the bars over the transcript.
+  Widget scope(
+    BuildContext context,
+    Widget page, {
+    String? Function(String id)? currentMessageId,
+  }) => ChatSendFlightScope(
+    key: _scope,
+    clipTop:
+        MediaQuery.paddingOf(context).top +
+        conduitAdaptiveToolbarHeightOf(context),
+    currentMessageId: currentMessageId,
+    child: page,
+  );
+}
+
 /// What the composer's field showed when its draft was sent. The text sent
 /// to a backend can differ from it, as a mention does.
 class ChatSendFlightDraft {
@@ -354,6 +389,11 @@ class ChatSendFlightDraft {
     text = null;
     _onSettle?.call();
   }
+
+  /// The composer's text [field] over [controller], as the source of the
+  /// drafts this records.
+  Widget source(TextEditingController controller, Widget field) =>
+      ChatSendFlightSource(controller: controller, sent: this, child: field);
 }
 
 /// The composer's text field, whose text a flight takes off from.
