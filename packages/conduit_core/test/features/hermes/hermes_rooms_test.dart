@@ -399,6 +399,19 @@ void main() {
 
       check(event?.text).equals(reply);
     });
+
+    test('an event time is fractional seconds since the epoch', () {
+      final event = HermesRoomEvent.fromJson({
+        'seq': 3,
+        'kind': 'message.user',
+        'payload': {'text': 'hi'},
+        'created_at': 1767225600.25,
+      });
+
+      check(
+        event?.createdAt?.toUtc(),
+      ).equals(DateTime.utc(2026, 1, 1, 0, 0, 0, 250));
+    });
   });
 
   group('timeline', () {
