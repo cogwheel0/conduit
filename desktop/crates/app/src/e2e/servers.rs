@@ -210,17 +210,25 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     let Some((account_id, server_id)) = account else {
         return ok("an account is active", false);
     };
-    let Some(settings) = settings_tab(Tab::Accounts, dir, "accounts-servers", cx).await else {
-        return ok("Settings › Accounts opened", false);
+    // The servers are listed on Connections now, each a row opening its
+    // sheet (named for the server and its state).
+    let host = cx.update(|cx| {
+        let s = cx.global::<AppState>().stores.accounts.read(cx);
+        let host = s
+            .active()
+            .map(|a| crate::views::forms::host_of(&a.connection.url))
+            .unwrap_or_default();
+        // As the row shows it (masked under --shots).
+        crate::views::privacy::host(&host, cx)
+    });
+    let Some(settings) = settings_tab(Tab::Connections, dir, "accounts-servers", cx).await else {
+        return ok("Settings › Connections opened", false);
     };
     let ax_accounts = ax(settings, "accounts-servers", dir, cx).await;
     pass &= ok(
-        "Accounts lists the server under Servers",
-        has(
-            &ax_accounts,
-            "Button",
-            &l10n.desktop_server_settings_ellipsis(),
-        ),
+        "Connections lists the server under Open WebUI",
+        has(&ax_accounts, "Button", &host)
+            && has(&ax_accounts, "Button", &l10n.desktop_add_account_ellipsis()),
     );
     let server = server_id.clone();
     let _ = settings.update(cx, |_, window, cx| {

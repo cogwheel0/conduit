@@ -4,14 +4,15 @@
 //! health (connected, latency and quality, the last heartbeat,
 //! reconnects), which `socket.health` keeps current.
 
+use conduit_components::assets::IconName;
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
-use conduit_components::ActiveConduitTheme as _;
-use conduit_components::views::kit::{Segment, Segmented, setting_row};
+use conduit_components::views::kit::{Segment, Segmented};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{AppSettingsPatch, ConnectionHealth};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, SharedString, div, px};
+use gpui_kit::{AnyElement, App, SharedString};
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
@@ -72,7 +73,16 @@ pub fn sections(stores: &Stores, cx: &mut App) -> Vec<AnyElement> {
         settings_section(
             SharedString::default(),
             Some(footer.into()),
-            vec![setting_row(l10n.transport_mode(), None, transport, cx).into_any_element()],
+            vec![
+                settings_row(
+                    Some(IconName::Link),
+                    l10n.transport_mode(),
+                    None,
+                    transport,
+                    cx,
+                )
+                .into_any_element(),
+            ],
             cx,
         )
         .into_any_element(),
@@ -84,18 +94,14 @@ pub fn sections(stores: &Stores, cx: &mut App) -> Vec<AnyElement> {
 }
 
 fn health_section(h: &ConnectionHealth, l10n: &L10n, cx: &mut App) -> AnyElement {
-    let t = cx.conduit().clone();
-    let (dot, status) = if h.connected {
-        (t.roles.success, l10n.socket_connected())
+    use conduit_components::views::primitives::{Status, status_line};
+    // SPEC "Connection Row" status: the 7 pt dot and its word (green and
+    // red mean connection state only).
+    let status_value = if h.connected {
+        status_line(Status::Connected, l10n.socket_connected(), cx)
     } else {
-        (t.roles.danger, l10n.socket_disconnected())
+        status_line(Status::Failed, l10n.socket_disconnected(), cx)
     };
-    let status_value = div()
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .child(div().size(px(8.)).rounded_full().bg(dot))
-        .child(value(status.clone(), cx));
     let quality = match h.quality.as_str() {
         "excellent" => Some(l10n.socket_quality_excellent()),
         "good" => Some(l10n.socket_quality_good()),
@@ -114,15 +120,24 @@ fn health_section(h: &ConnectionHealth, l10n: &L10n, cx: &mut App) -> AnyElement
         _ => "\u{2014}".into(),
     };
     let mut rows = vec![
-        setting_row(
+        settings_row(
+            Some(IconName::Wifi),
             l10n.account_status(),
             Some(SharedString::from(transport)),
             status_value,
             cx,
         )
         .into_any_element(),
-        setting_row(l10n.socket_latency_label(), None, value(latency, cx), cx).into_any_element(),
-        setting_row(
+        settings_row(
+            Some(IconName::Clock),
+            l10n.socket_latency_label(),
+            None,
+            value(latency, cx),
+            cx,
+        )
+        .into_any_element(),
+        settings_row(
+            Some(IconName::RotateCw),
             l10n.socket_reconnects_label(),
             None,
             value(h.reconnects.to_string(), cx),

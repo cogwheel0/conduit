@@ -5,10 +5,11 @@
 //! chooses a personal tool server (the composer's tools) has its calls run
 //! on this Mac, by the daemon.
 
+use conduit_components::views::kit::settings_row;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use conduit_components::views::kit::{Button, Switch, setting_row};
+use conduit_components::views::kit::{Button, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_daemon::RpcError;
 use conduit_protocol::{
@@ -250,7 +251,8 @@ impl PersonalConnectionsPane {
         let mut rows: Vec<AnyElement> = vec![];
         if entries.is_empty() {
             rows.push(
-                setting_row(
+                settings_row(
+                    None,
                     if tool {
                         l10n.personal_connections_empty_tool_servers()
                     } else {
@@ -313,7 +315,8 @@ impl PersonalConnectionsPane {
                 entry.name.clone()
             };
             rows.push(
-                setting_row(
+                settings_row(
+                    None,
                     name,
                     Some(subtitle),
                     div()
@@ -435,7 +438,8 @@ impl Render for PersonalConnectionsPane {
                     SharedString::default(),
                     None,
                     vec![
-                        setting_row(
+                        settings_row(
+                            None,
                             l10n.personal_connections_selection_cleared(&names),
                             None,
                             Button::new("personal-connections-cleared-ok", l10n.ok()).on_click(
@@ -502,7 +506,7 @@ fn moved(list: &PersonalConnections, l10n: &L10n, cx: &App) -> gpui_kit::Div {
                 } else {
                     format!("{place} \u{b7} {}", l10n.disabled())
                 };
-                setting_row(name, Some(subtitle.into()), div(), cx).into_any_element()
+                settings_row(None, name, Some(subtitle.into()), div(), cx).into_any_element()
             })
             .collect();
         sections.push(settings_section(title, None, rows, cx).into_any_element());
