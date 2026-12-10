@@ -916,6 +916,50 @@ void main() {
           .equals(const SettingsValue.text('Be brief.'));
     });
 
+    test('a read still on its way when a save fails is shown when it '
+        'answers', () async {
+      final api = server({
+        'sample/writer': {
+          'id': 'sample/writer',
+          'write_access': true,
+          'params': {'system': 'Be brief.'},
+        },
+      });
+      final container = containerWith(api: api);
+      final pageId = settingsModelPromptPageId('sample/writer');
+      final seen = follow(container, pageId);
+      await pumpEventQueue();
+
+      api
+        ..updating = Completer<void>()
+        ..updateFails = true;
+      final saving = container
+          .read(settingsPagesProvider)
+          .act(
+            pageId,
+            'model-system-prompt:sample%2Fwriter',
+            const SettingsValue.text('Be curt.'),
+          );
+      await pumpEventQueue();
+      // Changed elsewhere, and the page reopens: its read is still waiting
+      // when the save fails.
+      api.records['sample/writer']!['params'] = {'system': 'Changed.'};
+      final reads = api.heldReads = [];
+      container.read(settingsPagesProvider).opened(pageId);
+      await pumpEventQueue();
+
+      api.updating!.complete();
+      await saving;
+      await pumpEventQueue();
+
+      for (final read in reads) {
+        read.complete();
+      }
+      await pumpEventQueue();
+      check(_only(seen.last!).value)
+          .equals(const SettingsValue.text('Changed.'));
+    });
+
     test('a renewed sign-in keeps the field on the page, and the save '
         'goes through it', () async {
       Map<String, Map<String, dynamic>> records() => {

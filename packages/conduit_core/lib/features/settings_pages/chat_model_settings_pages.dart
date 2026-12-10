@@ -313,7 +313,16 @@ final class ModelOwnPromptNotifier extends AsyncNotifier<ModelOwnPrompt?> {
     (String?, String?) owner,
     ModelOwnPrompt prompt,
   ) {
-    if (generation == _knownAt) _hold(owner, prompt);
+    if (generation != _knownAt) return;
+    if (generation == _generation) {
+      _hold(owner, prompt);
+      return;
+    }
+    // A read asked for since is still on its way. It stays the newest, so
+    // its answer is shown when it comes; until then, and if it fails, the
+    // old prompt is.
+    _known = (owner: owner, prompt: prompt);
+    state = AsyncData(prompt);
   }
 }
 
