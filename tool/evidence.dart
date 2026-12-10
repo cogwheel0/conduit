@@ -180,7 +180,11 @@ Map<String, String> checkoutFiles([String root = '.']) {
     files[path] = entry.split(' ')[1];
     // A submodule counts as the commit checked out in it, which is what a
     // build reads; after a branch switch the index can pin another.
-    if (entry.startsWith('160000 ')) {
+    // An empty submodule folder has no `.git`, and git there would answer
+    // with this repository's own commit.
+    if (entry.startsWith('160000 ') &&
+        FileSystemEntity.typeSync('$root/$path/.git') !=
+            FileSystemEntityType.notFound) {
       final head = Process.runSync('git', [
         'rev-parse',
         'HEAD',
