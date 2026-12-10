@@ -271,14 +271,15 @@ async fn read_only(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         &format!("its messages are shown ({} articles)", articles.len()),
         articles.len() >= 2,
     );
+    // The title says it, once: its label is the title, Read-only, then
+    // the model (the sidebar's rows say it of themselves).
     let said: Vec<&String> = controls
         .iter()
-        .filter(|c| c.contains("Read-only"))
+        .filter(|c| c.contains("Read-only") && !c.starts_with("TreeItem:"))
         .collect();
-    println!("SMOKE ro said {said:?}");
     pass &= ok(
-        "the toolbar says Read-only",
-        has(&controls, "Status", "Read-only"),
+        &format!("the title says Read-only, once ({said:?})"),
+        said.len() == 1 && said[0].starts_with("Button:Day pack checklist, Read-only, "),
     );
     pass &= ok(
         "the composer is replaced by the shared-chat notice",
