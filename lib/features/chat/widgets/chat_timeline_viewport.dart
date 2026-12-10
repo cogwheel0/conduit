@@ -140,6 +140,11 @@ class _ChatTimelineScrollPosition extends ScrollPositionWithSingleContext {
       ),
     );
     _layout._lastUsableBottom = _layout._usableBottom(viewportDimension);
+    // The reserve can shrink with the extent unchanged, which notifies no
+    // metrics but moves the latest.
+    _layout
+      .._scheduleReserveExhaustionReport()
+      .._scheduleLatestDistanceReport();
     if (settled && !_resolvedThisLayout && pixels == _settledPixels) {
       // Flutter asks for a correction only when an extent changed, but rows
       // can trade height around the reading row and leave them equal. Only
@@ -636,6 +641,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   _pendingRecenter;
   double _scrollbarScale = 1;
   bool _pinGeometryReported = false;
+  bool _reserveReportScheduled = false;
   double _pinEndSpace = 0;
   String? _cachedPinnedMessageId;
   double? _cachedPinnedTargetOffset;
@@ -715,10 +721,12 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       final atTop =
           next <= oldMetrics.minScrollExtent + _geometryEpsilon &&
           oldMetrics.maxScrollExtent > oldMetrics.minScrollExtent;
-      if (wasAtMax) {
+      if (pinned) {
+        decided = true;
+      } else if (wasAtMax) {
         next = newMetrics.maxScrollExtent;
         decided = true;
-      } else if (!atTop && !pinned) {
+      } else if (!atTop) {
         next += bottomDelta;
         decided = true;
       }
@@ -853,6 +861,10 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     }
     if (entryConfigurationChanged) {
       _syncTimelineEntries();
+    }
+    if (_pendingRecenter case final seek?
+        when !seek.alignToLatest && !_messageIdSet.contains(seek.id)) {
+      _pendingRecenter = null;
     }
     if (messageIdsChanged) {
       _refreshCenterIndex();
@@ -1603,6 +1615,22 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     widget.onPinEndSpaceChanged(next);
   }
 
+  /// A settled pin skips the maintenance that reports its space while the
+  /// reply streams, so tell the page during layout when the space runs out
+  /// or comes back, the change it acts on.
+  void _scheduleReserveExhaustionReport() {
+    if (!_pinGeometryReported || _reserveReportScheduled) return;
+    if ((_pinReserve <= _geometryEpsilon) ==
+        (_pinEndSpace <= _geometryEpsilon)) {
+      return;
+    }
+    _reserveReportScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _reserveReportScheduled = false;
+      if (mounted) _updatePinGeometry();
+    });
+  }
+
   void _restoreInitialPosition() {
     final ownerGeneration = widget.ownerGeneration;
     final saved = widget.initialAnchor;
@@ -1735,6 +1763,10 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
           !_scrollController.hasClients) {
         return;
       }
+      if (_messageIds.isEmpty) {
+        _restoreInitialPosition();
+        return;
+      }
       final position = _dimensionedPosition;
       if (position == null) {
         _settleInitialLatestPosition(ownerGeneration);
@@ -1851,11 +1883,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
         velocity: velocity,
       );
     } finally {
-      if (mounted && generation == _navigationGeneration) {
-        _programmaticNavigationActive = false;
-        _freeAnchor = null;
-        _scheduleLayoutMaintenance();
-      }
+      _endNavigation(generation);
     }
   }
 
@@ -1887,11 +1915,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       );
       return await _settleAtOldest(generation);
     } finally {
-      if (mounted && generation == _navigationGeneration) {
-        _programmaticNavigationActive = false;
-        _freeAnchor = null;
-        _scheduleLayoutMaintenance();
-      }
+      _endNavigation(generation);
     }
   }
 
@@ -1907,11 +1931,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       await WidgetsBinding.instance.endOfFrame;
       return await _settleAtOldest(generation);
     } finally {
-      if (mounted && generation == _navigationGeneration) {
-        _programmaticNavigationActive = false;
-        _freeAnchor = null;
-        _scheduleLayoutMaintenance();
-      }
+      _endNavigation(generation);
     }
   }
 
@@ -2007,45 +2027,50 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
           _dimensionedPosition == null) {
         return false;
       }
+      // A pin that hands over to following the reply mid-flight carries on
+      // to the latest with the velocity it has.
+      bool handedOff() =>
+          pinnedPrompt &&
+          widget.pinnedUserMessageId == null &&
+          widget.followLatest;
+      double? destination(ScrollMetrics position) => handedOff()
+          ? _contentLatestOffset(position)
+          : _targetOffsetForMessageTop(messageId);
       var lastTarget = target;
-      await _springTo(
-        () {
-          final position = _dimensionedPosition;
-          if (position == null) return null;
-          // A pin that hands over to following the reply mid-flight carries
-          // on to the latest with the velocity it has.
-          if (pinnedPrompt &&
-              widget.pinnedUserMessageId == null &&
-              widget.followLatest) {
-            return _contentLatestOffset(position);
-          }
-          return lastTarget =
-              _targetOffsetForMessageTop(messageId) ?? lastTarget;
+      final arrived = await _springTo(
+        () => switch (_dimensionedPosition) {
+          final position? => lastTarget = destination(position) ?? lastTarget,
+          null => null,
         },
         duration: duration,
         velocity: velocity,
       );
-      if (!mounted || generation != _navigationGeneration) return false;
+      if (!arrived || !mounted || generation != _navigationGeneration) {
+        return false;
+      }
       // The spring lands during the ticker phase, before this frame lays the
       // rows out; check the settled rect once it has.
       WidgetsBinding.instance.scheduleFrame();
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted || generation != _navigationGeneration) return false;
-      final settled = _targetOffsetForMessageTop(messageId);
       final position = _dimensionedPosition;
-      if (settled != null &&
-          position != null &&
-          (position.pixels - settled).abs() > _geometryEpsilon) {
+      final settled = position == null ? null : destination(position);
+      if (position == null || settled == null) return false;
+      if ((position.pixels - settled).abs() > _geometryEpsilon) {
         position.jumpTo(settled);
       }
+      return true;
     } finally {
-      if (mounted && generation == _navigationGeneration) {
-        _programmaticNavigationActive = false;
-        _freeAnchor = null;
-        _scheduleLayoutMaintenance();
-      }
+      _endNavigation(generation);
     }
-    return mounted && generation == _navigationGeneration;
+  }
+
+  void _endNavigation(int generation) {
+    if (!mounted || generation != _navigationGeneration) return;
+    _programmaticNavigationActive = false;
+    _pendingRecenter = null;
+    _freeAnchor = null;
+    _scheduleLayoutMaintenance();
   }
 
   Future<bool> _jumpMessageToTop(String messageId) async {
@@ -2092,11 +2117,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       }
       return true;
     } finally {
-      if (mounted && generation == _navigationGeneration) {
-        _programmaticNavigationActive = false;
-        _freeAnchor = null;
-        _scheduleLayoutMaintenance();
-      }
+      _endNavigation(generation);
     }
   }
 
