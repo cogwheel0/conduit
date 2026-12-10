@@ -86,34 +86,38 @@ pub fn chord_caps(keys: &str) -> Vec<String> {
         out.extend(chord_caps(to));
         return out;
     }
-    if keys.chars().count() > 1 && keys.contains('+') && !keys.starts_with('+') {
+    // The Mac's symbols lead: each is a cap, and what follows is the key,
+    // whatever it is (`⌘+` is Zoom In, the plus key itself).
+    if keys.starts_with(MODIFIERS) {
         let mut out: Vec<String> = vec![];
         let mut rest = keys;
-        while let Some(i) = rest.find('+') {
-            if i == 0 {
-                break;
-            }
-            out.push(rest[..i].to_string());
-            rest = &rest[i + 1..];
+        while let Some(c) = rest.chars().next().filter(|c| MODIFIERS.contains(c)) {
+            out.push(c.to_string());
+            rest = &rest[c.len_utf8()..];
         }
         if !rest.is_empty() {
             out.push(rest.to_string());
         }
         return out;
     }
-    let mut out: Vec<String> = vec![];
-    let mut key = String::new();
-    for c in keys.chars() {
-        if key.is_empty() && MODIFIERS.contains(&c) {
-            out.push(c.to_string());
-        } else {
-            key.push(c);
+    // A PC chord names its keys joined by `+`; a trailing `++` is the plus
+    // key itself (`Ctrl++`).
+    if keys.chars().count() > 1 && keys.contains('+') {
+        let (body, plus) = match keys.strip_suffix("++") {
+            Some(body) => (body, true),
+            None => (keys, false),
+        };
+        let mut out: Vec<String> = body
+            .split('+')
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect();
+        if plus {
+            out.push("+".into());
         }
+        return out;
     }
-    if !key.is_empty() {
-        out.push(key);
-    }
-    out
+    vec![keys.to_string()]
 }
 
 /// `keys` drawn as key-caps (SPEC "Keycap", 3 apart), a range's dash
