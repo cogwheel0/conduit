@@ -20,6 +20,7 @@ import 'settings_row_fallback.dart';
 
 export 'chat_model_settings_pages.dart'
     show
+        isSettingsModelPromptPageId,
         settingsDefaultModelPageId,
         settingsImageGenerationModelPageId,
         settingsModelPromptPageId,

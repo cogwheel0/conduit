@@ -8,11 +8,8 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
-import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show nativeScreensOfferedProvider;
-import 'package:conduit_core/utils/model_system_prompt.dart';
-import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 import '../../features/chat/providers/text_to_speech_provider.dart';
 import '../../features/chat/services/voice_input_service.dart'
@@ -41,7 +38,6 @@ import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
 import 'package:conduit_core/utils/model_display_name.dart';
 import 'package:conduit_core/models/server_about_info.dart';
 import 'package:conduit_core/models/server_memory.dart';
-import 'package:conduit_core/models/tool.dart';
 
 import '../network/image_header_utils.dart';
 
@@ -938,11 +934,6 @@ class NativeSheetHydrationService {
     final l10n = AppLocalizations.of(ctx);
     if (l10n == null) return;
 
-    if (detailId.startsWith('model-prompt:')) {
-      await _hydrateNativeModelPromptDetail(ctx, detailId, l10n);
-      return;
-    }
-
     // Another page on screen means the health page is not.
     if (detailId != nativeSocketHealthDetailId) {
       stopFollowing(nativeSocketHealthDetailId);
@@ -1024,7 +1015,6 @@ class NativeSheetHydrationService {
         await _hydrateNativePasswordDetail(ctx, l10n);
         return;
       case NativeSheetRoutes.appearance:
-      case NativeSheetRoutes.chats:
       case NativeSheetRoutes.dataConnection:
         if (detailId == NativeSheetRoutes.appearance) {
           _appearanceDetailPresented = true;
@@ -1054,25 +1044,8 @@ class NativeSheetHydrationService {
       case NativeSheetRoutes.notificationSettings:
         await _hydrateNativeNotificationsDetail(l10n);
         return;
-      case 'advanced-prompt-overrides':
-        await _hydrateNativeAdvancedPromptDetail(ctx, l10n);
-        return;
-      case 'default-model':
-        await _hydrateNativeDefaultModelDetail(ctx, l10n);
-        return;
-      case 'default-image-generation-model':
-        await _hydrateNativeOpenRouterImageGenerationModelDetail(ctx, l10n);
-        return;
       case 'memory-manage':
         await _hydrateNativeMemoryManageDetail(ctx, l10n);
-        return;
-      case 'message-actions':
-        await _applyNativeDetail(
-          buildNativeMessageActionsDetail(l10n, _ref.read(appSettingsProvider)),
-        );
-        return;
-      case 'quick-pills':
-        await _hydrateNativeQuickPillsDetail(ctx, l10n);
         return;
       case 'system-prompt':
         await _hydrateNativeSystemPromptDetail(ctx, l10n);
@@ -2004,28 +1977,13 @@ class NativeSheetHydrationService {
     BuildContext context,
     AppLocalizations l10n,
   ) async {
-    // Appearance reads only local settings, so it is applied before anything
-    // that waits on the server, and a failed models or tools request cannot
-    // replace it with an error row.
+    // Appearance reads only local settings, so it is applied first, and a
+    // failure reading the connection cannot replace it with an error row.
     await _applyNativeAppearanceDetail(l10n);
     try {
-      final hasOpenWebUiAccount = _ref.read(openWebUiAccountAvailableProvider);
-      final modelsFuture = _ref.read(modelsProvider.future);
-      final models = await modelsFuture;
-      final tools = hasOpenWebUiAccount
-          ? await _ref.read(toolsListProvider.future)
-          : const <Tool>[];
       if (!context.mounted) return;
-
       final appSettings = _ref.read(appSettingsProvider);
-      final openRouterImageGenerationModelItem =
-          buildNativeOpenRouterImageGenerationModelItem(
-            l10n,
-            models: models,
-            selectedModelId: appSettings.openRouterImageGenerationModel,
-          );
       final transportAvail = _ref.read(socketTransportOptionsProvider);
-      final selectedModel = _ref.read(selectedModelProvider);
       final socketService = _ref.read(socketServiceProvider);
 
       var effectiveTransport = appSettings.socketTransportMode;
@@ -2038,88 +1996,6 @@ class NativeSheetHydrationService {
       final transportLabel = effectiveTransport == 'polling'
           ? l10n.transportModePolling
           : l10n.transportModeWs;
-      final filters = selectedModel?.filters ?? const [];
-      final selectedQuickPills = availableQuickPills(
-        appSettings.quickPills,
-        quickPillCandidates(tools: tools, filters: filters),
-      );
-      final quickActionsTitle = nativeQuickActionsTitle(l10n);
-      final quickPillsSubtitle = l10n.quickActionsSelectedCount(
-        selectedQuickPills.length,
-      );
-      final defaultModelSubtitle =
-          resolveNativeSheetModelName(models, appSettings.defaultModel) ??
-          l10n.autoSelect;
-      final modelItems = <NativeSheetItemConfig>[
-        NativeSheetItemConfig(
-          id: 'default-model',
-          title: l10n.defaultModel,
-          subtitle: defaultModelSubtitle,
-          sfSymbol: 'wand.and.stars',
-        ),
-        ?openRouterImageGenerationModelItem,
-        if (hasOpenWebUiAccount)
-          NativeSheetItemConfig(
-            id: 'quick-pills',
-            title: quickActionsTitle,
-            subtitle: quickPillsSubtitle,
-            sfSymbol: 'bolt',
-          ),
-        _nativeMessageActionsItem(l10n),
-      ];
-      final promptOverridesItem = hasOpenWebUiAccount
-          ? NativeSheetItemConfig(
-              id: 'advanced-prompt-overrides',
-              title: l10n.promptOverridesTitle,
-              subtitle: l10n.advancedPromptOverridesDescription,
-              sfSymbol: 'cube.box',
-            )
-          : null;
-      await _applyNativeDetail(
-        NativeSheetDetailConfig(
-          id: NativeSheetRoutes.chats,
-          title: nativeChatsTitle(l10n),
-          sections: [
-            NativeSheetSectionConfig(items: modelItems),
-            ..._nativeChatBehaviorSections(l10n, appSettings),
-            if (promptOverridesItem != null)
-              NativeSheetSectionConfig(items: [promptOverridesItem]),
-            // Advanced stays last and on its own, as on the Flutter page: it
-            // changes what the rest of the app shows, not how chats behave.
-            _nativeChatAdvancedSection(l10n, appSettings),
-          ],
-        ),
-        detailSheets: [
-          buildNativeMessageActionsDetail(l10n, appSettings),
-          buildNativeLoadingDetail(
-            l10n: l10n,
-            id: 'default-model',
-            title: l10n.defaultModel,
-            subtitle: l10n.autoSelectDescription,
-          ),
-          if (openRouterImageGenerationModelItem != null)
-            buildNativeLoadingDetail(
-              l10n: l10n,
-              id: 'default-image-generation-model',
-              title: l10n.defaultImageGenerationModel,
-              subtitle: l10n.defaultImageGenerationModelDescription,
-            ),
-          if (hasOpenWebUiAccount)
-            buildNativeLoadingDetail(
-              l10n: l10n,
-              id: 'quick-pills',
-              title: quickActionsTitle,
-              subtitle: quickPillsSubtitle,
-            ),
-          if (hasOpenWebUiAccount)
-            buildNativeLoadingDetail(
-              l10n: l10n,
-              id: 'advanced-prompt-overrides',
-              title: l10n.promptOverridesTitle,
-              subtitle: l10n.advancedPromptOverridesDescription,
-            ),
-        ],
-      );
 
       await _applyNativeDetail(
         NativeSheetDetailConfig(
@@ -2187,267 +2063,9 @@ class NativeSheetHydrationService {
         error: error,
         stackTrace: stackTrace,
       );
-      // The behavior rows read only local settings, so they stay next to the
-      // error instead of being replaced by it.
-      await _applyNativeDetail(
-        NativeSheetDetailConfig(
-          id: NativeSheetRoutes.chats,
-          title: nativeChatsTitle(l10n),
-          sections: [
-            NativeSheetSectionConfig(items: [_nativeMessageActionsItem(l10n)]),
-            ..._nativeChatBehaviorSections(
-              l10n,
-              _ref.read(appSettingsProvider),
-            ),
-            NativeSheetSectionConfig(
-              items: [
-                NativeSheetItemConfig(
-                  id: '${NativeSheetRoutes.chats}-error',
-                  title: l10n.unableToLoadOpenWebuiSettings,
-                  sfSymbol: 'exclamationmark.triangle',
-                  kind: NativeSheetItemKind.info,
-                ),
-              ],
-            ),
-            _nativeChatAdvancedSection(l10n, _ref.read(appSettingsProvider)),
-          ],
-        ),
-        detailSheets: [
-          buildNativeMessageActionsDetail(l10n, _ref.read(appSettingsProvider)),
-        ],
-      );
       await _patchNativeDetailError(
         NativeSheetRoutes.dataConnection,
         l10n.unableToLoadOpenWebuiSettings,
-      );
-    }
-  }
-
-  // Chats and every page under it (Message Actions, Quick Actions, Default
-  // Model, Default Image Generation Model, Prompt Overrides and each model's
-  // prompt) are described a second time by the core
-  // (`conduit_core/features/settings_pages`), which is to replace this
-  // description (docs/parity/flutter.md). Until it does, a row changed here
-  // or in `native_sheet_utils.dart` is changed there too.
-
-  /// The Message actions row: a page of its own, which explains itself.
-  NativeSheetItemConfig _nativeMessageActionsItem(AppLocalizations l10n) =>
-      NativeSheetItemConfig(
-        id: 'message-actions',
-        title: l10n.messageActionsTitle,
-        sfSymbol: 'ellipsis.circle',
-      );
-
-  /// The Chats page's toggles: how the message field behaves, then how
-  /// chats and replies behave (the Computer viewer leading). They read only
-  /// local settings.
-  List<NativeSheetSectionConfig> _nativeChatBehaviorSections(
-    AppLocalizations l10n,
-    AppSettings appSettings,
-  ) {
-    return [
-      NativeSheetSectionConfig(
-        items: [
-          NativeSheetItemConfig(
-            id: 'send-on-enter',
-            title: l10n.sendOnEnter,
-            subtitle: l10n.sendOnEnterDescription,
-            sfSymbol: 'paperplane',
-            kind: NativeSheetItemKind.toggle,
-            value: appSettings.sendOnEnter,
-          ),
-          // A button in the message field, so it sits with the other
-          // message field setting rather than under Appearance.
-          NativeSheetItemConfig(
-            id: 'composer-notes-button',
-            title: l10n.showComposerNotesButton,
-            subtitle: l10n.showComposerNotesButtonDescription,
-            sfSymbol: 'note.text.badge.plus',
-            kind: NativeSheetItemKind.toggle,
-            value: appSettings.showComposerNotesButton,
-          ),
-          NativeSheetItemConfig(
-            id: 'composer-model-name',
-            title: l10n.showModelNameInComposer,
-            subtitle: l10n.showModelNameInComposerDescription,
-            sfSymbol: 'text.cursor',
-            kind: NativeSheetItemKind.toggle,
-            value: appSettings.showModelNameInComposer,
-          ),
-        ],
-      ),
-      NativeSheetSectionConfig(
-        items: [
-          NativeSheetItemConfig(
-            id: 'computer-enabled',
-            title: l10n.computerTitle,
-            subtitle: l10n.computerEnabledDescription,
-            sfSymbol: 'display',
-            kind: NativeSheetItemKind.toggle,
-            value: appSettings.computerEnabled,
-          ),
-          NativeSheetItemConfig(
-            id: 'temporary-chat-default',
-            title: l10n.temporaryChatByDefault,
-            subtitle: l10n.temporaryChatByDefaultDescription,
-            sfSymbol: 'clock.arrow.circlepath',
-            kind: NativeSheetItemKind.toggle,
-            value: appSettings.temporaryChatByDefault,
-          ),
-          NativeSheetItemConfig(
-            id: nativeCitationShowTitlesId,
-            title: l10n.citationShowTitles,
-            subtitle: l10n.citationShowTitlesDescription,
-            sfSymbol: 'link',
-            kind: NativeSheetItemKind.toggle,
-            value: appSettings.citationShowTitles,
-          ),
-          // How a streaming reply feels, so it belongs with chats, not with
-          // the connection it streams over.
-          NativeSheetItemConfig(
-            id: 'disable-haptics-streaming',
-            title: l10n.disableHapticsWhileStreaming,
-            subtitle: l10n.disableHapticsWhileStreamingDescription,
-            sfSymbol: 'waveform.path',
-            kind: NativeSheetItemKind.toggle,
-            value: appSettings.disableHapticsWhileStreaming,
-          ),
-        ],
-      ),
-      // Only Android lets Conduit be the default assistant.
-      if (defaultTargetPlatform == TargetPlatform.android)
-        NativeSheetSectionConfig(
-          footer: l10n.androidAssistantDescription,
-          items: [
-            NativeSheetItemConfig(
-              id: nativeAndroidAssistantTriggerId,
-              title: l10n.androidAssistantTitle,
-              sfSymbol: 'sparkles',
-              kind: NativeSheetItemKind.segment,
-              value: appSettings.androidAssistantTrigger.name,
-              options: [
-                NativeSheetOptionConfig(
-                  id: AndroidAssistantTrigger.overlay.name,
-                  label: l10n.androidAssistantOverlayOption,
-                ),
-                NativeSheetOptionConfig(
-                  id: AndroidAssistantTrigger.newChat.name,
-                  label: l10n.androidAssistantNewChatOption,
-                ),
-                NativeSheetOptionConfig(
-                  id: AndroidAssistantTrigger.voiceCall.name,
-                  label: l10n.androidAssistantVoiceCallOption,
-                ),
-              ],
-            ),
-          ],
-        ),
-    ];
-  }
-
-  /// The Advanced group of the native Chats page: the toggle alone, with a
-  /// footer that says what it reveals.
-  NativeSheetSectionConfig _nativeChatAdvancedSection(
-    AppLocalizations l10n,
-    AppSettings appSettings,
-  ) {
-    return NativeSheetSectionConfig(
-      footer: l10n.advancedFeaturesFooter,
-      items: [
-        NativeSheetItemConfig(
-          id: nativeAdvancedFeaturesId,
-          title: l10n.advancedFeatures,
-          subtitle: l10n.advancedFeaturesDescription,
-          sfSymbol: 'gearshape.2',
-          kind: NativeSheetItemKind.toggle,
-          value: appSettings.advancedFeaturesEnabled,
-        ),
-      ],
-    );
-  }
-
-  Future<void> _hydrateNativeDefaultModelDetail(
-    BuildContext context,
-    AppLocalizations l10n,
-  ) async {
-    try {
-      final models = await _ref.read(modelsProvider.future);
-      if (!context.mounted) return;
-      final appSettings = _ref.read(appSettingsProvider);
-      await _applyNativeDetail(
-        buildNativeDefaultModelDetail(
-          l10n,
-          models: models,
-          selectedModelId: appSettings.defaultModel,
-        ),
-      );
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'native-default-model-hydration-failed',
-        scope: 'native-sheet',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      await _patchNativeDetailError('default-model', l10n.failedToLoadModels);
-    }
-  }
-
-  Future<void> _hydrateNativeOpenRouterImageGenerationModelDetail(
-    BuildContext context,
-    AppLocalizations l10n,
-  ) async {
-    final value =
-        _ref.read(appSettingsProvider).openRouterImageGenerationModel ?? '';
-    if (!context.mounted) return;
-    await _applyNativeDetail(
-      buildNativeOpenRouterImageGenerationModelDetail(l10n, value: value),
-    );
-  }
-
-  Future<void> _hydrateNativeAdvancedPromptDetail(
-    BuildContext context,
-    AppLocalizations l10n,
-  ) async {
-    try {
-      final models = await _ref.read(modelsProvider.future);
-      if (!context.mounted) return;
-      await _applyNativeDetail(
-        NativeSheetDetailConfig(
-          id: 'advanced-prompt-overrides',
-          title: l10n.promptOverridesTitle,
-          subtitle: models.isEmpty
-              ? l10n.noAccessibleModelsFound
-              : l10n.accessibleModelsCount(models.length),
-          items: models.isEmpty
-              ? [
-                  NativeSheetItemConfig(
-                    id: 'advanced-prompt-empty',
-                    title: l10n.noAccessibleModelsFound,
-                    sfSymbol: 'exclamationmark.triangle',
-                    kind: NativeSheetItemKind.info,
-                  ),
-                ]
-              : [
-                  for (final model in models)
-                    NativeSheetItemConfig(
-                      id: 'model-prompt:${Uri.encodeComponent(model.id)}',
-                      title: model.name,
-                      sfSymbol: 'cpu',
-                    ),
-                ],
-        ),
-        detailSheets: buildNativeModelPromptLoadingDetails(l10n, models),
-      );
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'native-advanced-prompt-hydration-failed',
-        scope: 'native-sheet',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      await _patchNativeDetailError(
-        'advanced-prompt-overrides',
-        l10n.unableToLoadModels,
       );
     }
   }
@@ -2654,165 +2272,6 @@ class NativeSheetHydrationService {
         l10n.unableToLoadOpenWebuiSettings,
       );
     }
-  }
-
-  Future<void> _hydrateNativeQuickPillsDetail(
-    BuildContext context,
-    AppLocalizations l10n,
-  ) async {
-    try {
-      final tools = await _ref.read(toolsListProvider.future);
-      if (!context.mounted) return;
-      final quickActionsTitle = nativeQuickActionsTitle(l10n);
-      final appSettings = _ref.read(appSettingsProvider);
-      final selectedModel = _ref.read(selectedModelProvider);
-      final filters = selectedModel?.filters ?? const [];
-      final selected = availableQuickPills(
-        appSettings.quickPills,
-        quickPillCandidates(tools: tools, filters: filters),
-      ).toSet();
-
-      await _surface.applyDetailPatch(
-        detailId: 'quick-pills',
-        clearSubtitle: true,
-        items: [
-          NativeSheetItemConfig(
-            id: 'quick-pill:web',
-            title: l10n.web,
-            sfSymbol: 'magnifyingglass',
-            kind: NativeSheetItemKind.toggle,
-            value: selected.contains('web'),
-          ),
-          NativeSheetItemConfig(
-            id: 'quick-pill:image',
-            title: l10n.imageGen,
-            sfSymbol: 'photo',
-            kind: NativeSheetItemKind.toggle,
-            value: selected.contains('image'),
-          ),
-          for (final tool in tools)
-            NativeSheetItemConfig(
-              id: 'quick-pill:${tool.id}',
-              title: tool.name,
-              sfSymbol: 'puzzlepiece.extension',
-              kind: NativeSheetItemKind.toggle,
-              value: selected.contains(tool.id),
-            ),
-          for (final filter in filters)
-            NativeSheetItemConfig(
-              id: 'quick-pill:filter:${filter.id}',
-              title: filter.name,
-              sfSymbol: 'sparkles',
-              kind: NativeSheetItemKind.toggle,
-              value: selected.contains('filter:${filter.id}'),
-            ),
-          if (selected.isNotEmpty)
-            NativeSheetItemConfig(
-              id: 'quick-pills-clear',
-              title: l10n.clear,
-              subtitle: quickActionsTitle,
-              sfSymbol: 'xmark.circle',
-              destructive: true,
-            ),
-        ],
-      );
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'native-quick-pills-hydration-failed',
-        scope: 'native-sheet',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      await _patchNativeDetailError(
-        'quick-pills',
-        l10n.unableToLoadOpenWebuiSettings,
-      );
-    }
-  }
-
-  Future<void> _hydrateNativeModelPromptDetail(
-    BuildContext context,
-    String detailId,
-    AppLocalizations l10n,
-  ) async {
-    final encodedModel = detailId.substring('model-prompt:'.length);
-    final modelId = Uri.decodeComponent(encodedModel);
-
-    Future<void> patchFailure() async {
-      await _surface.applyDetailPatch(
-        detailId: detailId,
-        clearSubtitle: true,
-        items: [
-          NativeSheetItemConfig(
-            id: 'model-prompt-error:$encodedModel',
-            title: l10n.unableToLoadModels,
-            sfSymbol: 'exclamationmark.triangle',
-            kind: NativeSheetItemKind.info,
-          ),
-        ],
-      );
-    }
-
-    final api = _ref.read(apiServiceProvider);
-    if (api == null) {
-      await patchFailure();
-      return;
-    }
-
-    final userId = _ref.read(currentUserProvider2)?.id;
-    final detail = await api.getModelDetails(modelId);
-    // Read for an account since gone: its prompt is not put on the page
-    // another account opens by the same id, which a save would send.
-    if (!context.mounted ||
-        !identical(_ref.read(apiServiceProvider), api) ||
-        _ref.read(currentUserProvider2)?.id != userId) {
-      return;
-    }
-    if (detail == null) {
-      await _surface.applyDetailPatch(
-        detailId: detailId,
-        clearSubtitle: true,
-        items: [
-          NativeSheetItemConfig(
-            id: 'model-prompt-error:$encodedModel',
-            title: l10n.modelNoEditableServerRecord,
-            sfSymbol: 'exclamationmark.triangle',
-            kind: NativeSheetItemKind.info,
-          ),
-        ],
-      );
-      return;
-    }
-
-    final writeAccess = modelRecordWritable(detail);
-    final prompt = modelSystemPromptOf(detail) ?? '';
-
-    final items = writeAccess
-        ? [
-            NativeSheetItemConfig(
-              id: 'model-system-prompt:$encodedModel',
-              title: l10n.enterSystemPrompt,
-              sfSymbol: 'text.bubble',
-              kind: NativeSheetItemKind.multilineTextField,
-              value: prompt,
-              placeholder: l10n.enterSystemPrompt,
-            ),
-          ]
-        : [
-            NativeSheetItemConfig(
-              id: 'model-prompt-readonly:$encodedModel',
-              title: l10n.modelNoWriteAccessDescription,
-              subtitle: prompt.isEmpty ? '—' : prompt,
-              sfSymbol: 'lock',
-              kind: NativeSheetItemKind.info,
-            ),
-          ];
-
-    await _surface.applyDetailPatch(
-      detailId: detailId,
-      subtitle: l10n.modelSystemPromptEditorDescription,
-      items: items,
-    );
   }
 
   /// What's New: the releases bundled with the app, up to this one.
