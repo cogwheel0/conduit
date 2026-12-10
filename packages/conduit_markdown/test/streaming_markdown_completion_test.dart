@@ -177,6 +177,10 @@ void main() {
         '- # H\nfoo\n\n    **b',
         'Text\n2. a\n\n    **b',
         '- a\n\n    b\n# H\n    **c',
+        // Code in a quote in a list item.
+        '- a\n\n  >     **literal',
+        '1. a\n\n   >     **literal',
+        '- a\n\n  > >     **literal',
       ]) {
         expect(completeStreamingMarkdown(source), source, reason: source);
       }
@@ -214,6 +218,12 @@ void main() {
         ),
         ('- a\n  - b\n\n      **c', '- a\n  - b\n\n      **c**'),
         ('- a\n\n    b\n\n    # The *head', '- a\n\n    b\n\n    # The *head*'),
+        // The fence is indented within the item, so it closes at the item's
+        // content column.
+        (
+          '- a\n    ~~~\n    code\n  ~~~\n\n  After **b',
+          '- a\n    ~~~\n    code\n  ~~~\n\n  After **b**',
+        ),
       ]) {
         expect(completeStreamingMarkdown(source), repaired, reason: source);
       }

@@ -403,6 +403,7 @@ result
       'Look **a ![b** c](https://example.com/i) d.',
       '1. Step one\n\n    Note: **important** here.\n\n      code **x\n\nAfter *it*.',
       '- a\n  - b\n\n      **c** d\n\n    # The *head*\n\nText\n2. a\n\n    **b',
+      '- a\n\n  >     **literal\n\n  After **b** and\n    ~~~\n    code\n  ~~~\n\n  Then *c*.',
     ];
 
     for (

@@ -394,9 +394,9 @@ List<(int, int)>? _fencedRegions(String block, int? listColumn) {
       }
     }
     final content = _outdent(
-      line.replaceFirst(_quotePrefixPattern, ''),
+      line,
       listColumn,
-    );
+    ).replaceFirst(_quotePrefixPattern, '');
     // Indented code cannot interrupt a paragraph; anywhere else, such as the
     // block's first line (which may belong to a list above it), it may be
     // code.
@@ -668,10 +668,16 @@ List<int> streamingMarkdownBlockBoundaries(String source) {
     // Fences and HTML blocks open only outside `<details>` and display
     // maths. A block holding any HTML block line is left as it is.
     if (!inContainer) {
-      final fence = _openingFence(line);
+      final column = listColumn;
+      final indent = _leadingSpaces(line);
+      final inItem = column != null && indent >= column;
+      final fence =
+          _openingFence(line) ??
+          (inItem && indent < column + 4
+              ? _openingFence(line.substring(column))
+              : null);
       if (fence != null) {
-        final column = listColumn;
-        if (column != null && _leadingSpaces(line) >= column) {
+        if (inItem) {
           nestedFence = fence;
           nestedInside = column;
           nestedCloseMin = column;
