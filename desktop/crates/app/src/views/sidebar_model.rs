@@ -4,9 +4,10 @@
 //!
 //! Every chat lands in exactly one section, and none is dropped:
 //!
-//! * Archived wins over everything. An archived chat that is also pinned is
-//!   still archived; showing it under Pinned would un-archive it in all but
-//!   name.
+//! * Pinned wins over everything, archived included, as the core decides
+//!   (`sidebarChatSections`, held to its `sidebar_sections.json`): a chat
+//!   that is both pinned and archived sits under Pinned, as on the phone.
+//!   Otherwise an archived chat goes to Archived.
 //! * Pinned wins over a folder, as it does in Open WebUI.
 //! * A chat whose folder is unknown (deleted elsewhere, or not synced yet)
 //!   goes to the dated list rather than vanishing.
@@ -167,10 +168,10 @@ pub fn build_sidebar<Tz: TimeZone>(list: &ChatList, now: &DateTime<Tz>) -> Sideb
     let mut filed: HashMap<&str, Vec<ChatSummary>> = HashMap::new();
     let mut dated: HashMap<DateBucket, Vec<ChatSummary>> = HashMap::new();
     for chat in &list.chats {
-        if chat.archived {
-            archived.push(chat.clone());
-        } else if chat.pinned {
+        if chat.pinned {
             pinned.push(chat.clone());
+        } else if chat.archived {
+            archived.push(chat.clone());
         } else if let Some(id) = chat
             .folder_id
             .as_deref()
@@ -1788,14 +1789,14 @@ mod tests {
     }
 
     #[test]
-    fn archived_wins_over_pinned() {
+    fn pinned_wins_over_archived() {
         let mut a = chat("a");
         a.pinned = true;
         a.archived = true;
         let model = build_sidebar(&list(vec![a], vec![]), &now());
-        assert!(model.pinned.is_empty());
-        assert_eq!(model.archived.len(), 1);
-        assert_eq!(model.archived[0].id, "a");
+        assert!(model.archived.is_empty());
+        assert_eq!(model.pinned.len(), 1);
+        assert_eq!(model.pinned[0].id, "a");
     }
 
     #[test]
@@ -3565,5 +3566,134 @@ mod tests {
             chat: chat(id),
             depth: 0,
         }
+    }
+
+    // The core's shared cases (`sidebar_sections.json`, the core's
+    // `sidebarChatSections`): the sections every chat lands in, and the
+    // folder tree. The dated buckets are the desktop's own: every case's
+    // chats carry one time, so Recent is one bucket here, in the list's
+    // order.
+
+    /// Cases on which the desktop differs from the core, awaiting the
+    /// maintainer (see DIFFERENCES.md in the shared-case-files report).
+    const SIDEBAR_DIFFERENCES: &[(&str, &str)] = &[
+        (
+            "folders that are each other's parent stop, and are left out with their chats",
+            "the desktop breaks a parent loop and shows the looping folders at the top \
+             level with their chats; the core leaves them and their chats out. Awaiting \
+             the maintainer, see DIFFERENCES.md",
+        ),
+        (
+            "a folder listed twice does not nest inside itself",
+            "the desktop shows a folder id listed twice as two top-level folders (its \
+             chats under the first); the core shows it once. Awaiting the maintainer, \
+             see DIFFERENCES.md",
+        ),
+        (
+            "with folders off there is no folder tree",
+            "the desktop builds the folder tree whatever ChatList.foldersEnabled says; \
+             the core builds none with folders off. Awaiting the maintainer, see \
+             DIFFERENCES.md",
+        ),
+    ];
+
+    #[test]
+    fn the_core_shared_sidebar_cases() {
+        use crate::shared_cases::{bool_at, cases, same, verdict};
+        use serde_json::{Value, json};
+
+        fn described(node: &FolderNode) -> Value {
+            json!({
+                "id": node.folder.id,
+                "chats": node.chats.iter().map(|c| c.id.clone()).collect::<Vec<_>>(),
+                "children": node.children.iter().map(described).collect::<Vec<_>>(),
+            })
+        }
+        let results = cases("sidebar_sections.json")
+            .iter()
+            .map(|case| {
+                let f = case.take(&["foldersEnabled", "chats", "folders", "expected"]);
+                // The file gives only what the rule reads; the protocol
+                // wants a title and a time.
+                let chats: Vec<ChatSummary> = f["chats"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|c| {
+                        let mut c = c.clone();
+                        let o = c.as_object_mut().unwrap();
+                        o.entry("title").or_insert(json!(""));
+                        o.entry("updatedAtMs").or_insert(json!(0));
+                        serde_json::from_value(c).unwrap()
+                    })
+                    .collect();
+                let folders: Vec<FolderSummary> =
+                    serde_json::from_value(f["folders"].clone()).unwrap();
+                let mut list = list(chats, folders);
+                list.folders_enabled = bool_at(f, "foldersEnabled", true);
+                let s = build_sidebar(&list, &now());
+                let ids =
+                    |chats: &[ChatSummary]| chats.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+                let got = json!({
+                    "pinned": ids(&s.pinned),
+                    "folders": s.folders.iter().map(described).collect::<Vec<_>>(),
+                    "recent": s.recent.iter().flat_map(|(_, c)| ids(c)).collect::<Vec<_>>(),
+                    "archived": ids(&s.archived),
+                });
+                (case.name.clone(), same(got, f["expected"].clone()))
+            })
+            .collect();
+        verdict("sidebar_sections.json", results, SIDEBAR_DIFFERENCES);
+    }
+
+    /// Cases on which the desktop dates a Hermes room differently from the
+    /// core, awaiting the maintainer (see DIFFERENCES.md in the
+    /// shared-case-files report).
+    const ROOM_ACTIVITY_DIFFERENCES: &[(&str, &str)] = &[
+        (
+            "yesterday",
+            "the desktop says Yesterday, as it does on every row; the core's room \
+             row says the weekday. Awaiting the maintainer, see DIFFERENCES.md",
+        ),
+        (
+            "six whole days before",
+            "the desktop counts calendar days, so midnight six days back is still a \
+             weekday; the core wants the date from six whole days before today \
+             began. Awaiting the maintainer, see DIFFERENCES.md",
+        ),
+    ];
+
+    /// The core's shared cases (`hermes_room_activity.json`): how a Hermes
+    /// room's row dates its last activity, which the desktop's room row
+    /// takes from [`stamp_for`] (`dates::stamp`).
+    #[test]
+    fn the_core_shared_room_activity_cases() {
+        use crate::shared_cases::{cases, same, str_at, verdict};
+
+        let wall = |s: &str| {
+            Utc.from_utc_datetime(
+                &chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S").unwrap(),
+            )
+        };
+        let results = cases("hermes_room_activity.json")
+            .iter()
+            .map(|case| {
+                let f = case.take(&["now", "at", "kind"]);
+                let now = wall(str_at(f, "now").unwrap());
+                let at = wall(str_at(f, "at").unwrap()).timestamp_millis();
+                let kind = match stamp_for(at, &now) {
+                    Stamp::Time => "time",
+                    Stamp::Yesterday => "yesterday",
+                    Stamp::Weekday(_) => "weekday",
+                    Stamp::Date => "date",
+                };
+                (case.name.clone(), same(kind, str_at(f, "kind").unwrap()))
+            })
+            .collect();
+        verdict(
+            "hermes_room_activity.json",
+            results,
+            ROOM_ACTIVITY_DIFFERENCES,
+        );
     }
 }
