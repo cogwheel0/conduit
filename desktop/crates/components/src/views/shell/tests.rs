@@ -381,6 +381,9 @@ fn collapsible_controls_fold_away_earliest_first_once_the_title_is_at_its_least(
     assert_eq!(collapse_count(150., 60., &[100., 120.], 32.), 2);
     // Nothing collapsible: nothing folds.
     assert_eq!(collapse_count(10., 60., &[], 32.), 0);
+    // Into a More the header already has (overflow 0): folding adds no
+    // button and no gap. 100 + 32 + 8 = 140 fits once one has folded.
+    assert_eq!(collapse_count(140., 100., &[32., 32.], 0.), 1);
 }
 
 /// A page's foldable group: its known width and the More items it turns
