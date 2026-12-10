@@ -372,6 +372,13 @@ Future<({List<MainRun> runs, int unreadable})> fetchMainRuns() async {
       } on Object {
         stderr.writeln('Skipped ${file.path}: it is not a results file.');
         readAll = false;
+        // Set aside, so the next run downloads it again instead of reading
+        // the same broken copy.
+        try {
+          file.renameSync('${file.path}.unreadable');
+        } on FileSystemException {
+          // It stays, and is skipped again.
+        }
       }
     }
     if (!readAll) unreadable++;
