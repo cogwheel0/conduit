@@ -887,6 +887,13 @@ impl SettingsView {
             if tab == Tab::Hermes {
                 hermes_agent::tab_shown(&self.stores, cx);
             }
+            // Connections lists each Hermes connection: read again as it
+            // shows (Direct's are read by their pane as it is made).
+            if tab == Tab::Connections {
+                self.stores
+                    .hermes_admin
+                    .update(cx, |a, cx| a.refresh_connections(cx));
+            }
             cx.notify();
             // Personal Connections reads them again each time it is shown,
             // as mobile's page does (another device may have changed them).
@@ -2055,11 +2062,12 @@ impl SettingsView {
     /// opening its own page or sheet. Open WebUI's servers carry their
     /// state (the only colour here: green connected, red failed); Direct
     /// and Hermes open their pages, where their connections are managed.
-    fn connections(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn connections(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         use conduit_components::views::primitives::{
             CardRow, ConnectionRow, Status, Trailing, group_card,
         };
         let l10n = cx.l10n().clone();
+        let st = cx.strings().clone();
         let visible = Tab::visible(&self.stores, cx);
         let store = self.stores.accounts.read(cx);
         let busy = store
@@ -2196,13 +2204,67 @@ impl SettingsView {
                     .into_any_element(),
             );
         }
-        let direct = CardRow::new("connections-direct", l10n.desktop_settings_direct_tab())
-            .icon(IconName::Zap)
-            .trailing(Trailing::Chevron)
-            .last(true)
-            .on_click(go(Tab::Direct, cx));
-        // Hermes: each saved connection, the one in use marked in words
-        // (the store knows which is in use, not whether it answers).
+        // Direct: each saved connection, opening its editor, then Add
+        // Connection…, then the page with the rest (MCP servers, web
+        // search, history). The app knows no live state for these, so they
+        // carry none.
+        let pane = self.direct_pane(window, cx);
+        let saved = pane
+            .read(cx)
+            .list
+            .as_ref()
+            .map(|l| l.connections.clone())
+            .unwrap_or_default();
+        let mut direct: Vec<AnyElement> = saved
+            .into_iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let meta = format!(
+                    "{} \u{b7} {}",
+                    st.direct,
+                    privacy::host(&forms::host_of(&c.base_url), cx)
+                );
+                let pane = pane.clone();
+                let open_web_ui = c.open_web_ui;
+                ConnectionRow::new(
+                    SharedString::from(format!("connection-direct-{i}")),
+                    "D",
+                    privacy::name(&c.name, cx),
+                )
+                .meta(meta)
+                .on_click(Rc::new(move |_, window, cx| {
+                    let summary = c.clone();
+                    pane.update(cx, |p, cx| {
+                        p.open_editor(Some(summary), open_web_ui, window, cx)
+                    });
+                }))
+                .into_any_element()
+            })
+            .collect();
+        let add_pane = pane.clone();
+        direct.push(
+            CardRow::new(
+                "connections-add-direct",
+                l10n.desktop_add_connection_ellipsis(),
+            )
+            .icon(IconName::Plus)
+            .on_click(Rc::new(move |_, window, cx| {
+                add_pane.update(cx, |p, cx| p.open_editor(None, false, window, cx));
+            }))
+            .into_any_element(),
+        );
+        direct.push(
+            CardRow::new("connections-direct", l10n.desktop_settings_direct_tab())
+                .icon(IconName::Zap)
+                .trailing(Trailing::Chevron)
+                .last(true)
+                .on_click(go(Tab::Direct, cx))
+                .into_any_element(),
+        );
+        // Hermes: each saved connection, the one in use marked in words as
+        // the Hermes page does (the store knows which is in use, not whether
+        // it answers), opening its editor; then Add Connection…, then the
+        // Hermes page.
         let hermes_list = self
             .stores
             .hermes_admin
@@ -2211,35 +2273,47 @@ impl SettingsView {
             .as_ref()
             .map(|c| c.connections.clone())
             .unwrap_or_default();
-        let hermes: Vec<AnyElement> = if hermes_list.is_empty() {
-            vec![
-                CardRow::new("connections-hermes", l10n.desktop_hermes_agent())
-                    .icon(IconName::Bot)
-                    .trailing(Trailing::Chevron)
-                    .last(true)
-                    .on_click(go(Tab::Hermes, cx))
-                    .into_any_element(),
-            ]
-        } else {
-            let n = hermes_list.len();
-            hermes_list
-                .into_iter()
-                .enumerate()
-                .map(|(i, c)| {
-                    let mut row = ConnectionRow::new(
-                        SharedString::from(format!("connection-hermes-{i}")),
-                        "H",
-                        privacy::name(&c.name, cx),
-                    )
-                    .meta(privacy::host(&forms::host_of(&c.base_url), cx))
-                    .last(i + 1 == n);
-                    if c.active {
-                        row = row.note(l10n.active_status());
-                    }
-                    row.on_click(go(Tab::Hermes, cx)).into_any_element()
-                })
-                .collect()
-        };
+        let mut hermes: Vec<AnyElement> = hermes_list
+            .into_iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let mut row = ConnectionRow::new(
+                    SharedString::from(format!("connection-hermes-{i}")),
+                    "H",
+                    privacy::name(&c.name, cx),
+                )
+                .meta(hermes::connection_summary(&c, &l10n));
+                if c.active {
+                    row = row.note(l10n.hermes_active_connection());
+                }
+                let stores = self.stores.clone();
+                let id = c.id.clone();
+                row.on_click(Rc::new(move |_, window, cx| {
+                    crate::views::hermes_connection::open(&stores, Some(id.clone()), window, cx)
+                }))
+                .into_any_element()
+            })
+            .collect();
+        let add_stores = self.stores.clone();
+        hermes.push(
+            CardRow::new(
+                "connections-add-hermes",
+                l10n.desktop_add_connection_ellipsis(),
+            )
+            .icon(IconName::Plus)
+            .on_click(Rc::new(move |_, window, cx| {
+                crate::views::hermes_connection::open(&add_stores, None, window, cx)
+            }))
+            .into_any_element(),
+        );
+        hermes.push(
+            CardRow::new("connections-hermes", l10n.desktop_hermes_agent())
+                .icon(IconName::Bot)
+                .trailing(Trailing::Chevron)
+                .last(true)
+                .on_click(go(Tab::Hermes, cx))
+                .into_any_element(),
+        );
         vec![
             settings_section(
                 l10n.backend_chooser_open_web_ui_title(),
@@ -2251,7 +2325,7 @@ impl SettingsView {
             settings_section(
                 l10n.desktop_settings_direct_tab(),
                 None,
-                vec![group_card(vec![direct.into_any_element()], cx).into_any_element()],
+                vec![group_card(direct, cx).into_any_element()],
                 cx,
             )
             .into_any_element(),
@@ -2411,10 +2485,16 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<DirectPane> {
+        if let Some(pane) = &self.direct {
+            return pane.clone();
+        }
         let stores = self.stores.clone();
-        self.direct
-            .get_or_insert_with(|| cx.new(|cx| DirectPane::new(stores, window, cx)))
-            .clone()
+        let pane = cx.new(|cx| DirectPane::new(stores, window, cx));
+        // Connections lists its connections: drawn again as they come.
+        self._subscriptions
+            .push(cx.observe(&pane, |_, _, cx| cx.notify()));
+        self.direct = Some(pane.clone());
+        pane
     }
 
     /// Settings › Hermes ([`hermes`]): the switch, the connections, and
@@ -3032,7 +3112,7 @@ impl Render for SettingsView {
                 ]
             }
             Tab::Tailscale => vec![self.tailscale_pane(window, cx).into_any_element()],
-            Tab::Connections => self.connections(cx),
+            Tab::Connections => self.connections(window, cx),
         };
         // A pane replacing another fades in over 100 ms, from the frame the
         // button went down (a plain fade, so Reduce Motion keeps it); the
@@ -4100,6 +4180,55 @@ mod redesign_tests {
             vcx.update(|window, cx| window.draw(cx).clear(cx));
             vcx.run_until_parked();
         }
+    }
+
+    /// Connections shows every saved connection with what is known of it:
+    /// a row per Direct connection and per Hermes connection, each before
+    /// its group's Add Connection… and the link to its page.
+    #[gpui_kit::test]
+    fn connections_lists_each_direct_and_hermes_connection(cx: &mut TestAppContext) {
+        use conduit_protocol::{DirectConnectionList, HermesConnections, methods};
+        let daemon = FakeDaemon::new();
+        let direct: DirectConnectionList = serde_json::from_value(serde_json::json!({
+            "connections": [
+                {"id": "d1", "name": "Pebble (local)", "kind": "ollama", "baseUrl": "http://127.0.0.1:11434"},
+                {"id": "d2", "name": "Harbour Router", "kind": "openai", "baseUrl": "https://router.example.test/v1"},
+            ],
+        }))
+        .expect("a synthetic list");
+        daemon.returns::<methods::DirectReload>(direct.clone());
+        daemon.returns::<methods::DirectList>(direct);
+        let hermes: HermesConnections = serde_json::from_value(serde_json::json!({
+            "enabled": true,
+            "activeId": "h1",
+            "connections": [{"id": "h1", "name": "Harbour Hermes", "baseUrl": "https://hermes.example.test", "active": true}],
+        }))
+        .expect("a synthetic list");
+        daemon.returns::<methods::HermesConnectionsList>(hermes);
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, stores, Tab::Desktop, window, cx)
+        });
+        view.update(vcx, |v, cx| v.show_tab(Tab::Connections, cx));
+        for _ in 0..3 {
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+        }
+        for row in [
+            "connection-direct-0",
+            "connection-direct-1",
+            "connection-hermes-0",
+        ] {
+            assert!(vcx.debug_bounds(row).is_some(), "{row} is not drawn");
+        }
+        assert!(vcx.debug_bounds("connection-direct-2").is_none());
     }
 
     /// The window opens at SPEC's size, its sidebar SPEC's width.

@@ -274,6 +274,8 @@ impl Daemon for CannedDaemon {
                 json!({"webSearch": true, "imageGeneration": false, "tools": [], "mcpTools": []}),
             ),
             "accounts.list" if self.worst => Ok(worst_accounts()),
+            "direct.reload" | "direct.list" if self.worst => Ok(worst_direct()),
+            "hermes.connections.list" if self.worst => Ok(worst_hermes()),
             "accounts.list" => Ok(json!({
                 "accounts": [{
                     "id": "acct-1",
@@ -322,6 +324,36 @@ fn worst_accounts() -> Value {
         })
         .collect();
     json!({"accounts": accounts, "activeAccountId": "acct-0", "addingAccount": false})
+}
+
+/// Twelve synthetic Direct connections with very long names and addresses.
+fn worst_direct() -> Value {
+    let connections: Vec<Value> = (0..12)
+        .map(|i| {
+            json!({
+                "id": format!("direct-{i}"),
+                "name": format!("A self-hosted model router for the community garden allotments, rack {i}"),
+                "kind": if i % 2 == 0 { "openai" } else { "ollama" },
+                "baseUrl": format!("https://a-very-long-model-router-name-{i}.northwind-community-gardens.example.test/v1"),
+            })
+        })
+        .collect();
+    json!({"connections": connections, "usable": true})
+}
+
+/// Eight synthetic Hermes connections with very long names; the third in use.
+fn worst_hermes() -> Value {
+    let connections: Vec<Value> = (0..8)
+        .map(|i| {
+            json!({
+                "id": format!("hermes-{i}"),
+                "name": format!("Harbour Hermes gateway for the northwind community garden allotments {i}"),
+                "baseUrl": format!("https://hermes-gateway-{i}.northwind-community-gardens.example.test"),
+                "active": i == 2,
+            })
+        })
+        .collect();
+    json!({"enabled": true, "activeId": "hermes-2", "connections": connections})
 }
 
 /// The sidebar and palette in a frame, as the main window draws them.

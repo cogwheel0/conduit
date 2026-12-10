@@ -1179,7 +1179,7 @@ pub fn status_line(status: Status, label: impl Into<SharedString>, cx: &App) -> 
 /// a connection whose state isn't known shows none, or a plain word.
 #[derive(IntoElement)]
 pub struct ConnectionRow {
-    id: ElementId,
+    id: SharedString,
     letters: SharedString,
     name: SharedString,
     meta: SharedString,
@@ -1191,8 +1191,9 @@ pub struct ConnectionRow {
 }
 
 impl ConnectionRow {
+    /// `id` names the row's element and, in tests, its debug selector.
     pub fn new(
-        id: impl Into<ElementId>,
+        id: impl Into<SharedString>,
         letters: impl Into<SharedString>,
         name: impl Into<SharedString>,
     ) -> Self {
@@ -1250,11 +1251,12 @@ impl RenderOnce for ConnectionRow {
         .collect::<Vec<_>>()
         .join(", ");
         let (hover, pressed) = (r.hover, r.pressed);
+        let selector = self.id.to_string();
         div()
-            .id(self.id)
+            .id(ElementId::Name(self.id))
             .role(Role::Button)
             .aria_label(SharedString::from(spoken))
-            .debug_selector(|| "connection-row".into())
+            .debug_selector(move || selector)
             .w_full()
             .min_h(px(CONNECTION_ROW))
             .px(px(12.))
