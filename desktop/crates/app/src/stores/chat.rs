@@ -3097,11 +3097,15 @@ impl ChatStore {
             .iter()
             .filter(|m| m.role == "assistant" && !m.hidden)
             .map(|m| {
-                // The live answer stands in for the one it rewrites.
+                // The live answer stands in for the one it rewrites, under
+                // its own id (the row drawing it asks by that id).
                 if let Some(l) = live.filter(|l| {
                     l.message_id == m.id || l.replaces.as_deref() == Some(m.id.as_str())
                 }) {
-                    return (m.id.as_str(), l.model.as_deref().or(m.model.as_deref()));
+                    return (
+                        l.message_id.as_str(),
+                        l.model.as_deref().or(m.model.as_deref()),
+                    );
                 }
                 let shown = self
                     .versions
@@ -7961,6 +7965,41 @@ mod tests {
         // Its arrows show Granite's version: one model answers.
         store.update(cx, |s, cx| s.show_version("a1", 0, cx));
         assert_eq!(named(cx), Vec::<usize>::new());
+    }
+
+    /// A regenerate written by another model under a new id is labelled
+    /// by that id while it streams (its row asks by its own id).
+    #[gpui_kit::test]
+    fn a_regenerate_under_a_new_id_by_another_model_is_labelled_as_it_streams(
+        cx: &mut TestAppContext,
+    ) {
+        let daemon = FakeDaemon::new();
+        let by = |id: &str, model: &str| ChatMessageDto {
+            model: Some(model.into()),
+            ..message(id, "assistant", "An answer.")
+        };
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![
+                message("u0", "user", "hi"),
+                by("a0", "pebble"),
+                message("u1", "user", "more"),
+                by("a1", "pebble"),
+            ],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| {
+            s.live = Some(LiveTurn {
+                replaces: Some("a1".into()),
+                model: Some("granite".into()),
+                ..LiveTurn::new("a2")
+            });
+            s.rebuild(cx);
+        });
+        store.read_with(cx, |s, _| {
+            assert!(s.names_speaker("a2"), "the regenerate is not labelled");
+            assert!(s.names_speaker("a0"));
+        });
     }
 
     #[test]
