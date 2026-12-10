@@ -413,6 +413,40 @@ void main() {
           .isTrue();
     });
 
+    testWidgets("text typed for one account is dropped when another signs "
+        'in, though the field holds the same value for both', (tester) async {
+      final rig = await open(
+        tester,
+        home: const SettingsDetailPage(
+          detailId: core.settingsImageGenerationModelPageId,
+        ),
+      );
+      await tester.enterText(find.byType(EditableText), 'example/draft');
+      await tester.pump();
+
+      // The page is described again for the new account, with the field's
+      // same value, the moment Settings forgets it: before any frame, as a
+      // page leading to it registers it.
+      const id = core.settingsImageGenerationModelPageId;
+      final page = rig.page(id)!;
+      rig.container.listen(settingsPagesProvider, (previous, next) {
+        if (previous?.contains(id) == true && !next.contains(id)) {
+          rig.pages.register([page]);
+        }
+      });
+      rig.signIn(_user('b'));
+      await tester.pumpAndSettle();
+
+      final field = find.byType(EditableText);
+      check(tester.widget<EditableText>(field).controller.text).equals('');
+      await tester.showKeyboard(field);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      check(
+        rig.container.read(appSettingsProvider).openRouterImageGenerationModel,
+      ).isNull();
+    });
+
     testWidgets('text being typed stays when the page arrives again in '
         'another language', (tester) async {
       final rig = await open(
@@ -430,8 +464,10 @@ void main() {
       final german = lookupAppLocalizations(const Locale('de'));
       check(rig.page(core.settingsImageGenerationModelPageId)!.title)
           .equals(german.defaultImageGenerationModel);
-      String typed() =>
-          tester.widget<EditableText>(find.byType(EditableText)).controller.text;
+      String typed() => tester
+          .widget<EditableText>(find.byType(EditableText))
+          .controller
+          .text;
       check(typed()).equals('example/typed');
       check(
         rig.container.read(appSettingsProvider).openRouterImageGenerationModel,

@@ -18,9 +18,14 @@ class SettingsPagesState {
   const SettingsPagesState({
     this.pages = const {},
     this.closeRequests = const {},
+    this.generation = 0,
   });
 
   final Map<String, NativeSheetDetailConfig> pages;
+
+  /// How many times every page was forgotten. A page drawn since is drawn
+  /// afresh, without what was typed into the one before.
+  final int generation;
 
   /// How many times each page was asked to close; a page that sees its
   /// count go up goes back to the page that opened it.
@@ -46,6 +51,7 @@ class SettingsPages extends Notifier<SettingsPagesState> {
     state = SettingsPagesState(
       pages: {...state.pages, for (final detail in details) detail.id: detail},
       closeRequests: state.closeRequests,
+      generation: state.generation,
     );
   }
 
@@ -96,6 +102,7 @@ class SettingsPages extends Notifier<SettingsPagesState> {
       state = SettingsPagesState(
         pages: pages,
         closeRequests: state.closeRequests,
+        generation: state.generation,
       );
     }
     return existing != null;
@@ -110,11 +117,13 @@ class SettingsPages extends Notifier<SettingsPagesState> {
         ...state.closeRequests,
         detailId: (state.closeRequests[detailId] ?? 0) + 1,
       },
+      generation: state.generation,
     );
   }
 
   /// Forgets every page, as the native sheet does when it closes.
-  void clear() => state = const SettingsPagesState();
+  void clear() =>
+      state = SettingsPagesState(generation: state.generation + 1);
 }
 
 final settingsSurfaceProvider = Provider<SettingsSurface>(SettingsSurface.new);

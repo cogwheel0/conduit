@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/settings/pages/core_settings_pages.dart';
@@ -13,6 +15,8 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/settings_service.dart'
+    show appSettingsProvider;
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart';
@@ -70,7 +74,7 @@ User _user(String id) =>
   _Api api,
   List<PlatformNativeSheetApplyDetailPatchRequest> patches,
 })
-_rig() {
+_rig({Completer<void>? hold}) {
   final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
   NativeSheetBridge.instance.debugIsIOSOverride = true;
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -81,6 +85,8 @@ _rig() {
           (message! as List<Object?>).single!
               as PlatformNativeSheetApplyDetailPatchRequest,
         );
+        // The sheet answering late, when a test holds it.
+        await hold?.future;
         return <Object?>[true];
       });
   addTearDown(() {
@@ -502,5 +508,67 @@ void main() {
     check(rig.pages.ownsPage(settingsChatsPageId)).isTrue();
     check(rig.pages.ownsPage('model-prompt:')).isFalse();
     check(rig.pages.ownsPage('appearance')).isFalse();
+  });
+
+  test('text committed for one account is not saved for another that took '
+      'over while the page was being sent back', () async {
+    final hold = Completer<void>();
+    final rig = _rig(hold: hold);
+    const page = settingsImageGenerationModelPageId;
+    // Drawn before the sheet is held.
+    final drawn = rig.pages.hydrate(page, _l10n);
+    hold.complete();
+    await drawn;
+    await pumpEventQueue();
+
+    // Which account was signed in when the text was saved.
+    String? savedFor;
+    rig.container.listen(
+      appSettingsProvider.select((s) => s.openRouterImageGenerationModel),
+      (_, next) {
+        if (next == 'example/for-a') {
+          savedFor = rig.container.read(currentUserProvider2)?.id;
+        }
+      },
+    );
+    final late = Completer<void>();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<Object?>(_applyDetailPatchChannel, (
+          message,
+        ) async {
+          await late.future;
+          return <Object?>[true];
+        });
+    final committing = rig.pages.handleChange(page, 'example/for-a', _l10n);
+    await pumpEventQueue();
+    rig.container.read(_signedIn.notifier).use(_user('b'));
+    await pumpEventQueue();
+    late.complete();
+    await committing;
+    await pumpEventQueue();
+
+    check(savedFor).not((it) => it.equals('b'));
+  });
+
+  test("a model's prompt page reached by an id the core reads the same way "
+      'is filled in under the id it was asked for', () async {
+    final rig = _rig();
+    when(() => rig.api.getModelRecord('org:model')).thenAnswer(
+      (_) async => {
+        'write_access': true,
+        'params': {'system': 'Keep it short'},
+      },
+    );
+    const asked = 'model-prompt:org:model';
+    check(rig.pages.ownsPage(asked)).isTrue();
+
+    await rig.pages.hydrate(asked, _l10n);
+    await pumpEventQueue();
+
+    final sent = rig.patches.lastWhere(
+      (patch) => patch.whole?.title != null && patch.detailId == asked,
+      orElse: () => throw StateError('nothing sent under $asked'),
+    );
+    check(_rows(sent).single.value).equals('Keep it short');
   });
 }

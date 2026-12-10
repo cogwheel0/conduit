@@ -278,11 +278,13 @@ class CoreSettingsPages extends SettingsPageModule {
       watch = _watched[detailId] = _ref.container.listen(
         core.settingsPageProvider(_request(detailId)),
         (_, next) {
-          if (next != null) unawaited(_send(next));
+          if (next != null) unawaited(_send(next.copyWith(id: detailId)));
         },
       );
     }
-    final page = watch.read();
+    // Under the id it was opened by: the core may name the same page
+    // another way (a model's id escaped), and the renderer waits under this.
+    final page = watch.read()?.copyWith(id: detailId);
     // Sent whole on each appearance, as today's pages are.
     if (page != null) await _send(page, appeared: true);
   }
@@ -387,7 +389,9 @@ class CoreSettingsPages extends SettingsPageModule {
           .applyDetail(
             buildNativeLoadingDetail(l10n: l10n, id: id, title: page.title),
           );
-      if (_watched[id]?.read() case final now?) await _send(now);
+      if (_watched[id]?.read() case final now?) {
+        await _send(now.copyWith(id: id));
+      }
     }
   }
 
@@ -412,6 +416,11 @@ class CoreSettingsPages extends SettingsPageModule {
     final sent = kind == null
         ? settingsOrderFrom(value)
         : settingsValueFrom(kind, value);
+    // Asked of the core first, which takes the account signed in now: one
+    // taking over while the page is sent back gets nothing of this.
+    final acting = _ref
+        .read(core.settingsPagesProvider)
+        .act(act.pageId, id, sent);
     if (_drawn[act.pageId] case final page?) {
       final drawn = settingsPageAsDrawn(page, id, sent);
       if (_textKinds.contains(kind)) {
@@ -425,7 +434,7 @@ class CoreSettingsPages extends SettingsPageModule {
         _drawn[act.pageId] = drawn;
       }
     }
-    await _ref.read(core.settingsPagesProvider).act(act.pageId, id, sent);
+    await acting;
     return true;
   }
 
