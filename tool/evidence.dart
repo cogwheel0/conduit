@@ -107,14 +107,19 @@ Inputs desktopWorkflowFilter(String desktopYaml) {
 /// Each build target's inputs, from the path filters CI already keeps:
 /// the phone builds from the `mobile` filter (plus ios/, or the `android`
 /// filter), the Mac app from the Desktop workflow's and conduitd's.
+///
+/// The phone builds also read what those filters leave out: the notices
+/// pubspec.yaml bundles as an asset, and on iOS the Go sources ios/Podfile
+/// builds into ConduitTailscale.xcframework (the `android` filter has them).
 Map<String, Inputs> targetInputs({
   required String ciYaml,
   required String desktopYaml,
 }) {
   final mobile = ciFilter(ciYaml, 'mobile');
-  final android = mobile + ciFilter(ciYaml, 'android');
+  const notices = Inputs(['THIRD_PARTY_NOTICES.md']);
+  final android = mobile + ciFilter(ciYaml, 'android') + notices;
   return {
-    'ios-sim': mobile + const Inputs(['ios']),
+    'ios-sim': mobile + notices + const Inputs(['ios', 'native/tailscale']),
     'android-play': android,
     'android-foss': android,
     'mac': desktopWorkflowFilter(desktopYaml) + ciFilter(ciYaml, 'daemon'),
@@ -268,6 +273,7 @@ class Entry {
     required this.outcome,
     required this.head,
     required this.inputs,
+    this.step = '',
     this.at = '',
   });
 
@@ -278,6 +284,7 @@ class Entry {
     outcome: json['outcome']! as String,
     head: json['head']! as String,
     inputs: json['inputs']! as String,
+    step: json['step'] as String? ?? '',
     at: json['at'] as String? ?? '',
   );
 
@@ -288,6 +295,10 @@ class Entry {
   final String outcome;
   final String head;
   final String inputs;
+
+  /// A check's [stepIdentity], which tells apart two steps with one name,
+  /// such as `Test app (1 file)` over different files. Empty for a record.
+  final String step;
   final String at;
 
   Map<String, Object?> toJson() => {
@@ -298,8 +309,17 @@ class Entry {
     'outcome': outcome,
     'head': head,
     'inputs': inputs,
+    if (step.isNotEmpty) 'step': step,
   };
 }
+
+/// A hash of what a check_changed.dart step runs and where. The ledger keeps
+/// the hash rather than the command: it needs only to compare steps, and so
+/// holds no arguments at all.
+String stepIdentity(String directory, List<String> command) => sha256
+    .convert(utf8.encode(jsonEncode([directory, ...command])))
+    .toString()
+    .substring(0, 16);
 
 /// Whether [name] is a short label rather than something that could carry a
 /// command line, an address or a path.
@@ -309,39 +329,44 @@ bool isPlainLabel(String name) =>
 /// The ledger for a pull request body: what ran on [hashes] (each target's
 /// input hash now), what ran only on older sources, and what the branch's
 /// changes reach that nothing covered. [checks] are the step names
-/// tool/check_changed.dart picks for the branch, [reached] the build targets
-/// its changed files are inputs of.
+/// tool/check_changed.dart picks for the branch, with their [stepIdentity],
+/// and [reached] the build targets its changed files are inputs of. A
+/// skipped entry is not verification, whatever its sources.
 String draft({
   required List<Entry> ledger,
   required Map<String, String> hashes,
   required String head,
-  required List<String> checks,
+  required List<(String name, String step)> checks,
   required List<String> reached,
   required List<String> leftToCi,
 }) {
-  // The latest entry for each target and name.
-  final latest = <(String, String), Entry>{
-    for (final entry in ledger) (entry.target, entry.name): entry,
+  // The latest entry for each target, name and step.
+  final latest = <(String, String, String), Entry>{
+    for (final entry in ledger) (entry.target, entry.name, entry.step): entry,
   };
   String label(Entry entry) => entry.target == sourceTarget
       ? entry.name
       : '${entry.target}: ${entry.name}';
-  final current = [
+  final ran = [
     for (final entry in latest.values)
+      if (entry.outcome != 'skip') entry,
+  ];
+  final current = [
+    for (final entry in ran)
       if (hashes[entry.target] == entry.inputs) entry,
   ];
   final stale = [
-    for (final entry in latest.values)
+    for (final entry in ran)
       if (hashes[entry.target] != entry.inputs) entry,
   ];
-  bool ran(String target, [String? name]) => latest.values.any(
-    (entry) => entry.target == target && (name == null || entry.name == name),
-  );
   final uncovered = [
-    for (final check in checks)
-      if (!ran(sourceTarget, check)) 'check: $check',
+    for (final entry in latest.values)
+      if (entry.outcome == 'skip') 'skipped: ${label(entry)}',
+    for (final (name, step) in checks)
+      if (!latest.containsKey((sourceTarget, name, step))) 'check: $name',
     for (final target in reached)
-      if (!ran(target)) 'real-app pass on $target',
+      if (!ran.any((entry) => entry.target == target))
+        'real-app pass on $target',
   ];
 
   final lines = <String>[];
@@ -367,24 +392,66 @@ String draft({
   return lines.isEmpty ? 'Nothing was verified.' : lines.join('\n');
 }
 
-/// Appends [entries] to the ledger, stamped with the current sources.
-/// Never throws: a check's result does not depend on its record.
-void recordChecks(List<(String name, String outcome)> entries) {
+/// The commit and the hash of the whole checkout, taken before checks run
+/// so their results can be stamped with what they read. Null when git fails.
+(String head, String inputs)? sourcesNow() {
   try {
-    final head = _git(['rev-parse', 'HEAD']) ?? 'unknown';
-    final hash = inputHash(checkoutFiles());
-    _append([
-      for (final (name, outcome) in entries)
-        Entry(
-          kind: 'check',
-          target: sourceTarget,
-          name: name,
-          outcome: outcome,
-          head: head,
-          inputs: hash,
-          at: DateTime.now().toUtc().toIso8601String(),
-        ),
-    ]);
+    return (
+      _git(['rev-parse', 'HEAD']) ?? 'unknown',
+      inputHash(checkoutFiles()),
+    );
+  } on Object {
+    return null;
+  }
+}
+
+/// The ledger entries for check results run on [before], or null when the
+/// checkout is no longer [before] and so an earlier step may have read other
+/// sources than a later one.
+List<Entry>? checkEntries(
+  List<(String name, String step, String outcome)> results, {
+  required (String head, String inputs)? before,
+  required (String head, String inputs)? after,
+  required String at,
+}) {
+  if (before == null || after == null || before.$2 != after.$2) return null;
+  return [
+    for (final (name, step, outcome) in results)
+      Entry(
+        kind: 'check',
+        target: sourceTarget,
+        name: name,
+        outcome: outcome,
+        head: before.$1,
+        inputs: before.$2,
+        step: step,
+        at: at,
+      ),
+  ];
+}
+
+/// Appends [results] to the ledger, stamped with [before], if the sources
+/// did not change while they ran. Never throws: a check's result does not
+/// depend on its record.
+void recordChecks(
+  List<(String name, String step, String outcome)> results, {
+  required (String head, String inputs)? before,
+}) {
+  try {
+    final entries = checkEntries(
+      results,
+      before: before,
+      after: sourcesNow(),
+      at: DateTime.now().toUtc().toIso8601String(),
+    );
+    if (entries == null) {
+      stderr.writeln(
+        'Not recorded in $ledgerPath: the sources changed while the checks '
+        'ran. Run them again to record them.',
+      );
+      return;
+    }
+    _append(entries);
   } on Object catch (error) {
     stderr.writeln('Could not record the results in $ledgerPath: $error');
   }
@@ -541,7 +608,10 @@ Future<void> main(List<String> args) async {
               entry.key: inputHash(select(files, entry.value)),
           },
           head: head,
-          checks: [for (final step in plan.steps) step.name],
+          checks: [
+            for (final step in plan.steps)
+              (step.name, stepIdentity(step.directory, step.command)),
+          ],
           reached: [
             for (final entry in targets.entries)
               if (changed.any(entry.value.matches)) entry.key,

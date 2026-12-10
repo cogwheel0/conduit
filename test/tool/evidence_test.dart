@@ -34,6 +34,7 @@ Entry _entry(
   String inputs = 'now',
   String outcome = 'pass',
   String head = 'aaaaaaaaaaaa',
+  String step = '',
 }) => Entry(
   kind: target == sourceTarget ? 'check' : 'record',
   target: target,
@@ -41,6 +42,7 @@ Entry _entry(
   outcome: outcome,
   head: head,
   inputs: inputs,
+  step: step,
 );
 
 void main() {
@@ -62,6 +64,10 @@ void main() {
       check(ios.matches('.github/actions/sqlite3-library/action.yml'))
           .isFalse();
       check(ios.matches('android/app/build.gradle.kts')).isFalse();
+      // What ios/Podfile builds in and pubspec.yaml bundles.
+      check(ios.matches('native/tailscale/bridge.go')).isTrue();
+      check(ios.matches('native/tailscale/build.sh')).isTrue();
+      check(ios.matches('THIRD_PARTY_NOTICES.md')).isTrue();
       // A prefix is a directory, not the start of a name.
       check(ios.matches('library.txt')).isFalse();
 
@@ -69,6 +75,8 @@ void main() {
       check(android.matches('android/app/build.gradle.kts')).isTrue();
       check(android.matches('lib/main.dart')).isTrue();
       check(android.matches('ios/Runner/AppDelegate.swift')).isFalse();
+      check(android.matches('native/tailscale/bridge.go')).isTrue();
+      check(android.matches('THIRD_PARTY_NOTICES.md')).isTrue();
     });
 
     test('of the Mac app are its workflow push paths and conduitd', () {
@@ -218,7 +226,7 @@ void main() {
   group('draft', () {
     String draftOf(
       List<Entry> ledger, {
-      List<String> checks = const [],
+      List<(String, String)> checks = const [],
       List<String> reached = const [],
       List<String> leftToCi = const [],
     }) => draft(
@@ -240,7 +248,11 @@ void main() {
             _entry('ios-sim', 'chat smoke', outcome: 'fail'),
             _entry('mac', 'settings pass', inputs: 'old', head: 'bbbbbbbbbbbb'),
           ],
-          checks: ['Analyze app', 'Test app (2 files)', 'Platform UI seam'],
+          checks: [
+            ('Analyze app', ''),
+            ('Test app (2 files)', ''),
+            ('Platform UI seam', ''),
+          ],
           reached: ['ios-sim', 'mac', 'android-play'],
           leftToCi: ['the full Dart test suites'],
         ),
@@ -259,8 +271,96 @@ Not verified here:
 - left to CI: the full Dart test suites''');
     });
 
+    test('lists a skipped step as not verified, on any sources', () {
+      check(
+        draftOf(
+          [
+            _entry(sourceTarget, 'Protocol Rust types', outcome: 'skip'),
+            _entry('ios-sim', 'chat smoke', outcome: 'skip', inputs: 'old'),
+          ],
+          checks: [('Protocol Rust types', '')],
+          reached: ['ios-sim'],
+        ),
+      ).equals('''
+Not verified here:
+- skipped: Protocol Rust types
+- skipped: ios-sim: chat smoke
+- real-app pass on ios-sim''');
+    });
+
+    test('tells apart two steps with one name by what they run', () {
+      final one = stepIdentity('.', ['flutter', 'test', 'test/a_test.dart']);
+      final other = stepIdentity('.', ['flutter', 'test', 'test/b_test.dart']);
+      check(other).not((it) => it.equals(one));
+      check(stepIdentity('packages/x', ['flutter', 'test', 'test/a_test.dart']))
+          .not((it) => it.equals(one));
+
+      final text = draftOf(
+        [_entry(sourceTarget, 'Test app (1 file)', step: one)],
+        checks: [('Test app (1 file)', other)],
+      );
+      check(text).equals('''
+Verified on these sources (0123456789):
+- pass  Test app (1 file)
+
+Not verified here:
+- check: Test app (1 file)''');
+      check(text).not((it) => it.contains('a_test'));
+    });
+
     test('with an empty ledger says so', () {
       check(draftOf(const [])).equals('Nothing was verified.');
+    });
+  });
+
+  group('check entries', () {
+    const results = [
+      ('Analyze app', 'id1', 'pass'),
+      ('Test app (1 file)', 'id2', 'FAIL'),
+    ];
+
+    test('carry the sources the run started on', () {
+      final entries = checkEntries(
+        results,
+        before: ('head1', 'hash1'),
+        after: ('head2', 'hash1'),
+        at: 't',
+      )!;
+      check(entries.map((entry) => entry.toJson())).deepEquals([
+        {
+          'at': 't',
+          'kind': 'check',
+          'target': sourceTarget,
+          'name': 'Analyze app',
+          'outcome': 'pass',
+          'head': 'head1',
+          'inputs': 'hash1',
+          'step': 'id1',
+        },
+        {
+          'at': 't',
+          'kind': 'check',
+          'target': sourceTarget,
+          'name': 'Test app (1 file)',
+          'outcome': 'FAIL',
+          'head': 'head1',
+          'inputs': 'hash1',
+          'step': 'id2',
+        },
+      ]);
+    });
+
+    test('are none when the sources changed during the run', () {
+      check(
+        checkEntries(
+          results,
+          before: ('head1', 'hash1'),
+          after: ('head1', 'hash2'),
+          at: 't',
+        ),
+      ).isNull();
+      check(checkEntries(results, before: null, after: ('h', 'x'), at: 't'))
+          .isNull();
     });
   });
 
