@@ -1,11 +1,123 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/settings/pages/core_settings_pages.dart';
+import 'package:conduit/features/settings/settings_page_module.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/platform/conduit_platform_apis.g.dart';
+import 'package:conduit/platform/flutter_key_value_store.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/settings_pages/settings_pages.dart';
-import 'package:flutter/foundation.dart' show TargetPlatform;
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show Locale;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+final AppLocalizations _l10n = lookupAppLocalizations(const Locale('en'));
+
+final _applyDetailPatchChannel = BasicMessageChannel<Object?>(
+  'dev.flutter.pigeon.conduit.NativeSheetHostApi.applyDetailPatch',
+  NativeSheetHostApi.pigeonChannelCodec,
+);
+
+/// The API of the one server signed in to.
+final class _Api extends Mock implements ApiService {
+  _Api() {
+    when(() => serverConfig).thenReturn(
+      const ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'https://example.com',
+      ),
+    );
+  }
+}
+
+final class _Listed extends Models {
+  @override
+  Future<List<Model>> build() async => const [
+    Model(id: 'm1', name: 'Model One'),
+  ];
+}
+
+/// The signed-in user, swapped by a test.
+final class _SignedIn extends Notifier<User?> {
+  @override
+  User? build() => _user('a');
+
+  void use(User? user) => state = user;
+}
+
+final _signedIn = NotifierProvider<_SignedIn, User?>(_SignedIn.new);
+
+User _user(String id) =>
+    User(id: id, username: id, email: '$id@example.com', role: 'user');
+
+/// The module over the app's providers, with what it sends the native
+/// sheet recorded.
+({
+  ProviderContainer container,
+  CoreSettingsPages pages,
+  _Api api,
+  List<PlatformNativeSheetApplyDetailPatchRequest> patches,
+})
+_rig() {
+  final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
+  NativeSheetBridge.instance.debugIsIOSOverride = true;
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockDecodedMessageHandler<Object?>(_applyDetailPatchChannel, (
+        message,
+      ) async {
+        patches.add(
+          (message! as List<Object?>).single!
+              as PlatformNativeSheetApplyDetailPatchRequest,
+        );
+        return <Object?>[true];
+      });
+  addTearDown(() {
+    NativeSheetBridge.instance.debugIsIOSOverride = null;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<Object?>(_applyDetailPatchChannel, null);
+  });
+  final api = _Api();
+  final container = ProviderContainer(
+    retry: (_, _) => null,
+    overrides: [
+      currentUserProvider2.overrideWith((ref) => ref.watch(_signedIn)),
+      apiServiceProvider.overrideWithValue(api),
+      modelsProvider.overrideWith(_Listed.new),
+    ],
+  );
+  addTearDown(container.dispose);
+  final pages = container
+      .read(settingsPageModulesProvider)
+      .whereType<CoreSettingsPages>()
+      .single;
+  return (container: container, pages: pages, api: api, patches: patches);
+}
+
+List<PlatformNativeSheetItem> _rows(
+  PlatformNativeSheetApplyDetailPatchRequest patch,
+) => [for (final section in patch.sections) ...section.items];
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
+  });
+  tearDown(PreferencesStore.debugReset);
+
   test('the client is this platform, drawing every kind', () {
     for (final (platform, expected) in [
       (TargetPlatform.android, SettingsPlatform.android),
@@ -306,5 +418,89 @@ void main() {
     test('a tap leaves it as it was', () {
       check(settingsPageAsDrawn(page, 'a', null)).equals(page);
     });
+  });
+
+  test("a model's prompt page reads the server's record on each visit, not "
+      'each time it shows again', () async {
+    final rig = _rig();
+    var reads = 0;
+    when(() => rig.api.getModelRecord('m1')).thenAnswer((_) async {
+      reads++;
+      return {
+        'write_access': true,
+        'params': {'system': 'Answer in rhyme $reads'},
+      };
+    });
+    final page = settingsModelPromptPageId('m1');
+    String? shown() =>
+        _rows(rig.patches.lastWhere((patch) => patch.detailId == page))
+                .single
+                .value
+            as String?;
+    // Something else keeps the page, and the record, as it is.
+    rig.container.listen(
+      settingsPageProvider(
+        SettingsPageRequest(
+          pageId: page,
+          client: settingsClientFor(defaultTargetPlatform),
+        ),
+      ),
+      (_, _) {},
+    );
+    await pumpEventQueue();
+    check(reads).equals(1);
+
+    // Opened: read again, though the record was held.
+    await rig.pages.hydrate(page, _l10n);
+    await pumpEventQueue();
+    check(reads).equals(2);
+    check(shown()).equals('Answer in rhyme 2');
+
+    // Shown again on the same visit: not read, so the field, and what is
+    // typed in it, stays.
+    await rig.pages.hydrate(page, _l10n);
+    await pumpEventQueue();
+    check(reads).equals(2);
+
+    rig.pages.pageLeft(page);
+    await rig.pages.hydrate(page, _l10n);
+    await pumpEventQueue();
+    check(reads).equals(3);
+    check(shown()).equals('Answer in rhyme 3');
+  });
+
+  test(
+    "a page holding a text field is taken off the sheet when another "
+    'account takes over, so text typed for the last one is dropped',
+    () async {
+      final rig = _rig();
+      const page = settingsImageGenerationModelPageId;
+      await rig.pages.hydrate(page, _l10n);
+      await pumpEventQueue();
+      rig.patches.clear();
+
+      rig.container.read(_signedIn.notifier).use(_user('b'));
+      await pumpEventQueue();
+
+      final sent = [
+        for (final patch in rig.patches)
+          if (patch.detailId == page) patch,
+      ];
+      bool holdsField(PlatformNativeSheetApplyDetailPatchRequest patch) =>
+          _rows(patch).any((row) => row.id == page);
+      // A page without the field, then the page again.
+      check(sent.any((patch) => !holdsField(patch))).isTrue();
+      check(holdsField(sent.last)).isTrue();
+    },
+  );
+
+  test('every page the core describes as a model\'s prompt is its own, '
+      'however it was reached', () {
+    final rig = _rig();
+    check(rig.pages.ownsPage(settingsModelPromptPageId('org/model:7b')))
+        .isTrue();
+    check(rig.pages.ownsPage(settingsChatsPageId)).isTrue();
+    check(rig.pages.ownsPage('model-prompt:')).isFalse();
+    check(rig.pages.ownsPage('appearance')).isFalse();
   });
 }

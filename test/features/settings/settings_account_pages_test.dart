@@ -2,7 +2,6 @@ import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/services/native_sheet_hydration_service.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
-import 'package:conduit/features/settings/pages/core_settings_pages.dart';
 import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/features/settings/views/settings_page_view.dart';
@@ -41,8 +40,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:flutter/foundation.dart'
-    show LicenseRegistry, defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show LicenseRegistry;
 
 import '../../support/native_database.dart';
 
@@ -415,53 +413,6 @@ void main() {
           .isTrue();
     });
 
-    testWidgets("a model's prompt page reads the server's record on each "
-        'visit, not each time it shows again', (tester) async {
-      final rig = await open(tester);
-      final api = rig.container.read(apiServiceProvider)! as _Api;
-      var reads = 0;
-      when(() => api.getModelRecord('m1')).thenAnswer((_) async {
-        reads++;
-        return {
-          'write_access': true,
-          'params': {'system': 'Answer in rhyme $reads'},
-        };
-      });
-      final hydration = rig.container.read(nativeSheetHydrationServiceProvider);
-      final page = core.settingsModelPromptPageId('m1');
-      // Something else keeps the page, and the record, as it is.
-      rig.container.listen(
-        core.settingsPageProvider(
-          core.SettingsPageRequest(
-            pageId: page,
-            client: settingsClientFor(defaultTargetPlatform),
-          ),
-        ),
-        (_, _) {},
-      );
-      await hydration.hydrateDetail(core.settingsPromptOverridesPageId);
-      await tester.pumpAndSettle();
-      check(reads).equals(1);
-
-      // Opened: read again, though the record was held.
-      await hydration.hydrateDetail(page);
-      await tester.pumpAndSettle();
-      check(reads).equals(2);
-      check(rig.rows(page).single.value).equals('Answer in rhyme 2');
-
-      // Shown again on the same visit: not read, so the field, and what is
-      // typed in it, stays.
-      await hydration.hydrateDetail(page);
-      await tester.pumpAndSettle();
-      check(reads).equals(2);
-
-      rig.container.read(settingsControllerProvider).pageClosed(page);
-      await hydration.hydrateDetail(page);
-      await tester.pumpAndSettle();
-      check(reads).equals(3);
-      check(rig.rows(page).single.value).equals('Answer in rhyme 3');
-    });
-
     testWidgets('text being typed stays when the page arrives again in '
         'another language', (tester) async {
       final rig = await open(
@@ -479,12 +430,28 @@ void main() {
       final german = lookupAppLocalizations(const Locale('de'));
       check(rig.page(core.settingsImageGenerationModelPageId)!.title)
           .equals(german.defaultImageGenerationModel);
-      check(
-        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
-      ).equals('example/typed');
+      String typed() =>
+          tester.widget<EditableText>(find.byType(EditableText)).controller.text;
+      check(typed()).equals('example/typed');
       check(
         rig.container.read(appSettingsProvider).openRouterImageGenerationModel,
       ).isNull();
+
+      // Done, then more typed and not yet done: that stays too.
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      check(
+        rig.container.read(appSettingsProvider).openRouterImageGenerationModel,
+      ).equals('example/typed');
+      await tester.enterText(find.byType(EditableText), 'example/again');
+      await tester.pump();
+
+      rig.container.read(_language.notifier).use('en');
+      await tester.pumpAndSettle();
+
+      check(rig.page(core.settingsImageGenerationModelPageId)!.title)
+          .equals(_l10n.defaultImageGenerationModel);
+      check(typed()).equals('example/again');
     });
 
     testWidgets("a default model chosen goes to the core by the core's own "

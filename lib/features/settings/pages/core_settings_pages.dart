@@ -3,6 +3,10 @@ import 'dart:async';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/settings_pages/settings_pages.dart'
     as core;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
+import 'package:conduit_core/providers/app_providers.dart'
+    show apiServiceProvider;
 import 'package:conduit_core/services/settings_service.dart'
     show appSettingsProvider;
 import 'package:flutter/foundation.dart'
@@ -226,6 +230,14 @@ class CoreSettingsPages extends SettingsPageModule {
   /// The fixed pages and every page a row of one of these pages opens.
   final Set<String> _owned = {..._fixed};
 
+  /// The kinds whose value is text the renderer holds while it is typed.
+  static const _textKinds = {
+    core.SettingsRowKind.textField,
+    core.SettingsRowKind.multilineTextField,
+    core.SettingsRowKind.secureTextField,
+    core.SettingsRowKind.code,
+  };
+
   final Map<String, ProviderSubscription<core.SettingsPage?>> _watched = {};
 
   /// The page each renderer shows, by id: the last one sent, with what the
@@ -238,6 +250,8 @@ class CoreSettingsPages extends SettingsPageModule {
   final Map<String, ({String pageId, core.SettingsRowKind? kind})> _acts = {};
 
   ProviderSubscription<bool>? _advanced;
+  ProviderSubscription<String?>? _user;
+  ProviderSubscription<String?>? _server;
   AppLocalizations? _l10n;
 
   core.SettingsPageRequest _request(String pageId) => core.SettingsPageRequest(
@@ -246,12 +260,14 @@ class CoreSettingsPages extends SettingsPageModule {
   );
 
   @override
-  bool ownsPage(String detailId) => _owned.contains(detailId);
+  bool ownsPage(String detailId) =>
+      _owned.contains(detailId) || core.isSettingsModelPromptPageId(detailId);
 
   @override
   Future<void> hydrate(String detailId, AppLocalizations l10n) async {
     _l10n = l10n;
     _followAdvanced();
+    _followAccount();
     // A new visit tells the core first, so a page showing a server's record
     // reads it again. Shown again on the same visit (a back swipe let go of,
     // or a page it opened closing), it is not a new visit: a record read
@@ -337,6 +353,53 @@ class CoreSettingsPages extends SettingsPageModule {
     );
   }
 
+  /// Another account taking over while a page holding a text field is up
+  /// must not leave text typed for the last one in it: a renderer keeps
+  /// that text whenever the field's value is the same in the page it is
+  /// sent next, and Done would then save it for the new account. Such a
+  /// page goes to Loading first, which has no field, then comes back.
+  void _followAccount() {
+    void changed(String? previous, String? next) {
+      if (previous != next) scheduleMicrotask(() => unawaited(_restart()));
+    }
+
+    _user ??= _ref.container.listen(
+      currentUserProvider2.select((user) => user?.id),
+      changed,
+    );
+    _server ??= _ref.container.listen(
+      apiServiceProvider.select((api) => api?.serverConfig.id),
+      changed,
+    );
+  }
+
+  Future<void> _restart() async {
+    final l10n = _l10n;
+    if (l10n == null) return;
+    for (final MapEntry(key: id, value: page) in _drawn.entries.toList()) {
+      final typed = page.sections.any(
+        (section) => section.rows.any((row) => _textKinds.contains(row.kind)),
+      );
+      if (!typed) continue;
+      _drawn.remove(id);
+      await _ref
+          .read(settingsSurfaceProvider)
+          .applyDetail(
+            buildNativeLoadingDetail(l10n: l10n, id: id, title: page.title),
+          );
+      if (_watched[id]?.read() case final now?) await _send(now);
+    }
+  }
+
+  void _unfollow() {
+    _advanced?.close();
+    _advanced = null;
+    _user?.close();
+    _user = null;
+    _server?.close();
+    _server = null;
+  }
+
   @override
   Future<bool> handleChange(
     String id,
@@ -350,7 +413,17 @@ class CoreSettingsPages extends SettingsPageModule {
         ? settingsOrderFrom(value)
         : settingsValueFrom(kind, value);
     if (_drawn[act.pageId] case final page?) {
-      _drawn[act.pageId] = settingsPageAsDrawn(page, id, sent);
+      final drawn = settingsPageAsDrawn(page, id, sent);
+      if (_textKinds.contains(kind)) {
+        // Committed text is sent back at once: a renderer keeps text typed
+        // after it only while the page it is sent next holds the same value
+        // as the one it holds, so its page must hold what was committed.
+        await _send(drawn);
+      } else {
+        // A switch, a choice or a drag the renderer has already drawn: the
+        // core's same answer is not sent, which would redraw it mid-move.
+        _drawn[act.pageId] = drawn;
+      }
     }
     await _ref.read(core.settingsPagesProvider).act(act.pageId, id, sent);
     return true;
@@ -360,10 +433,7 @@ class CoreSettingsPages extends SettingsPageModule {
   void pageLeft(String detailId) {
     _watched.remove(detailId)?.close();
     _drawn.remove(detailId);
-    if (_watched.isEmpty) {
-      _advanced?.close();
-      _advanced = null;
-    }
+    if (_watched.isEmpty) _unfollow();
   }
 
   @override
@@ -373,7 +443,6 @@ class CoreSettingsPages extends SettingsPageModule {
     }
     _watched.clear();
     _drawn.clear();
-    _advanced?.close();
-    _advanced = null;
+    _unfollow();
   }
 }
