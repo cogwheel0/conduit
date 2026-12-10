@@ -702,6 +702,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   ChatSendPlaceholderHandle? _draftSendOwner;
 
   bool _sendingDraft = false;
+  final ChatSendFlightDraft _flightDraft = ChatSendFlightDraft();
   ProviderSubscription<ComposerDraftContext>? _draftSubscription;
   StreamSubscription<String>? _voiceStreamSubscription;
   final Object _nativePasteHandlerOwner = Object();
@@ -1271,8 +1272,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   bool get _isRecoveringRecording =>
       _transcribingRecordingOwner != null &&
       _transcribingRecordingOwner == ref.read(composerDraftContextProvider);
-
-  final ChatSendFlightDraft _flightDraft = ChatSendFlightDraft();
 
   /// The draft as it goes out: its @mentions in Open WebUI's wire format
   /// (@GPT-4 → <@M:gpt-4|GPT-4>), or, for a LibreChat model, which takes
@@ -5356,11 +5355,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         ),
       ),
     );
-    return ChatSendFlightSource(
-      controller: _controller,
-      sent: _flightDraft,
-      child: field,
-    );
+    return _flightDraft.source(_controller, field);
   }
 
   Widget _buildOverflowButton({
