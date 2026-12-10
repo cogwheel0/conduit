@@ -101,8 +101,9 @@ void main() {
     String id, {
     required List<String> before,
     bool disableAnimations = false,
+    String? sent,
   }) async {
-    _scopeKey.currentState!.launch(id);
+    _scopeKey.currentState!.launch(id, text: sent ?? controller.text);
     await tester.pumpWidget(
       _Harness(
         controller: controller,
@@ -193,6 +194,18 @@ void main() {
     expect(tester.renderObject(_bubble('b')), paints..paragraph());
   });
 
+  testWidgets('a draft typed after the send does not fly', (tester) async {
+    await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
+    final sent = controller.text;
+    controller.text = '$sent and a newer thought';
+    await send(tester, 'b', before: ['a'], sent: sent);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(_scopeKey.currentState!.isActive, isFalse);
+    expect(_copy, findsNothing);
+  });
+
   testWidgets('a page that never sent leaves cleanly', (tester) async {
     await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
     await tester.pumpWidget(const SizedBox());
@@ -201,7 +214,7 @@ void main() {
 
   testWidgets('a send whose bubble never shows is dropped', (tester) async {
     await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
-    _scopeKey.currentState!.launch('elsewhere');
+    _scopeKey.currentState!.launch('elsewhere', text: controller.text);
     for (var frame = 0; frame <= 30; frame++) {
       await tester.pump();
     }

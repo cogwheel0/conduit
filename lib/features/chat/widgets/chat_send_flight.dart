@@ -73,10 +73,11 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
   @visibleForTesting
   bool get isActive => _flight != null;
 
-  /// Starts the composer's text toward the bubble of [messageId], when it
+  /// Starts the composer's text, while it still is the sent [text], toward
+  /// the bubble of [messageId], when it
   /// shows within half a second. Never waits: it returns at once, and a
   /// flight it cannot make is skipped.
-  void launch(String messageId) {
+  void launch(String messageId, {required String text}) {
     if (!mounted) return;
     if (_flight?.messageId == messageId) return;
     _end();
@@ -85,6 +86,8 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     final source = _source;
     final box = _laidOut(source?._box);
     if (source == null || box == null) return;
+    // The field may already hold a newer draft than the one that was sent.
+    if (source.widget.controller.text.trim() != text.trim()) return;
     final from = _TextSnapshot.capture(box);
     if (from == null) return;
     final scopeBox = _laidOut(context.findRenderObject() as RenderBox?);
