@@ -586,6 +586,35 @@ pub fn settings_section_noted(
     rows: Vec<AnyElement>,
     cx: &App,
 ) -> Div {
+    section_with_inset(
+        title,
+        note,
+        footer,
+        rows,
+        crate::views::kit::SETTINGS_LABEL_INSET,
+        cx,
+    )
+}
+
+/// A Settings page's group of a form's rows (text fields with their own
+/// labels at the 12 pt inset): the page's heading, the form's rules.
+pub fn settings_form_section(
+    title: impl Into<SharedString>,
+    footer: Option<SharedString>,
+    rows: Vec<AnyElement>,
+    cx: &App,
+) -> Div {
+    section_with_inset(title, None, footer, rows, 12., cx)
+}
+
+fn section_with_inset(
+    title: impl Into<SharedString>,
+    note: Option<SharedString>,
+    footer: Option<SharedString>,
+    rows: Vec<AnyElement>,
+    inset: f32,
+    cx: &App,
+) -> Div {
     let title: SharedString = title.into();
     let t = cx.conduit();
     let r = t.roles;
@@ -600,11 +629,7 @@ pub fn settings_section_noted(
                 id, title, note, cx,
             ))
         })
-        .child(crate::views::kit::grouped_inset(
-            rows,
-            crate::views::kit::SETTINGS_LABEL_INSET,
-            cx,
-        ))
+        .child(crate::views::kit::grouped_inset(rows, inset, cx))
         .when_some(footer, |d, footer| {
             d.child(
                 div()

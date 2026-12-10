@@ -569,8 +569,10 @@ impl Render for TailscalePane {
             )
             .into_any_element(),
         ];
+        // Text fields in a form's own rows (labels at its 12 pt inset): the
+        // form's rules, not the glyph column's.
         sections.push(
-            settings_section(
+            conduit_components::views::settings::settings_form_section(
                 l10n.tailscale_auth_section_title(),
                 Some(l10n.tailscale_control_url_helper().into()),
                 node_rows,
