@@ -8252,6 +8252,69 @@ mod tests {
         }
 
         /// `chat-a` holding `messages` (JSON), as the daemon answers it.
+        /// Find reopened on a kept query reveals its match below the Find
+        /// bar, not below the header alone: the bar's inset is in place
+        /// before the match is revealed. (A unique question near the top of
+        /// a long chat; Find closed; scrolled to the end; Find reopened.)
+        #[gpui_kit::test]
+        fn find_reopened_on_a_kept_query_reveals_below_the_bar(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            vcx.simulate_resize(gpui_kit::size(gpui_kit::px(1000.), gpui_kit::px(600.)));
+            vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+            let mut messages = vec![];
+            for i in 0..40 {
+                messages.push(serde_json::json!({"id": format!("u{i}"), "role": "user",
+                    "content": format!("Question {i}?"), "timestampMs": 2 * i + 1}));
+                messages.push(
+                    serde_json::json!({"id": format!("a{i}"), "role": "assistant",
+                    "content": format!("Answer {i} of many, long enough to take a line."),
+                    "timestampMs": 2 * i + 2, "model": "k"}),
+                );
+            }
+            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::Value::Array(messages)));
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            let redraw = |vcx: &mut VisualTestContext| {
+                for _ in 0..3 {
+                    vcx.update(|window, _| window.refresh());
+                    vcx.run_until_parked();
+                }
+            };
+            redraw(vcx);
+            let transcript =
+                pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().transcript.clone());
+            let list = transcript.read_with(vcx, |t, _| t.list_state().clone());
+            pane.update_in(vcx, |p, window, cx| {
+                p.open_find(window, cx);
+                p.find_input
+                    .update(cx, |s, cx| s.set_value("Question 3?", window, cx));
+            });
+            redraw(vcx);
+            pane.update_in(vcx, |p, window, cx| p.close_find(window, cx));
+            redraw(vcx);
+            let end = transcript.read_with(vcx, |t, _| t.list_state().item_count());
+            list.scroll_to(gpui_kit::ListOffset {
+                item_ix: end,
+                offset_in_item: gpui_kit::px(0.),
+            });
+            redraw(vcx);
+            pane.update_in(vcx, |p, window, cx| p.open_find(window, cx));
+            redraw(vcx);
+            let inset = transcript.read_with(vcx, |t, _| t.top_inset());
+            // Row 6 is "Question 3?"; `bounds_for_item` leaves the list's
+            // top padding (the inset) out.
+            let top =
+                f32::from(list.bounds_for_item(6).expect("the match is in view").top()) + inset;
+            let header = conduit_components::views::shell::header::height_for(
+                &vcx.update(|_, cx| conduit_components::ActiveConduitTheme::conduit(&*cx).metrics),
+            );
+            assert!(
+                top >= header + super::super::FIND_BAR_HEIGHT - 0.5,
+                "the match's row at {top}, under the Find bar (it ends at {})",
+                header + super::super::FIND_BAR_HEIGHT
+            );
+        }
+
         fn chat_a(messages: serde_json::Value) -> conduit_protocol::ChatResult {
             serde_json::from_value(serde_json::json!({"chat": {
                 "summary": {"id": "chat-a", "title": "Seed order", "updatedAtMs": 1,

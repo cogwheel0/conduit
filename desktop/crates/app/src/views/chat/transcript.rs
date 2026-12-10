@@ -564,6 +564,11 @@ impl Transcript {
         cx.notify();
     }
 
+    /// The room above the first row (see [`Self::set_top_inset`]).
+    pub fn top_inset(&self) -> f32 {
+        self.top_inset
+    }
+
     pub fn list_state(&self) -> &ListState {
         &self.list
     }
