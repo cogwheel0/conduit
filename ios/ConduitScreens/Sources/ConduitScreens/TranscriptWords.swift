@@ -84,6 +84,11 @@ public struct TranscriptWords {
     case .noModels: strings.noModelsAvailable
     case .replyRunning: strings.chatDataControlsResponseRunning
     case .libreChatTemporary: strings.libreChatTemporaryChatOff
+    case .trayChanged: strings.nativeChatPageTrayChanged
+    case .trayNotReady: strings.queuedDraftUploading
+    case .hermesFiles(let notAHermesModel):
+      notAHermesModel ? strings.hermesFilesOnlyForHermesModels : strings.hermesFilesOnlyInHermesChats
+    case .contextNotOffered: strings.nativeChatPageContextNotOffered
     case .notReady, .composerHolds, .chatClosed: strings.nativeChatPageStepAside
     case .failed, .stopped: strings.errorMessage
     }

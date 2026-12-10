@@ -7237,6 +7237,8 @@
   "nativeChatPageRemoveAttachment": "削除",
   "nativeChatPageAttachmentWaiting": "アップロード待ち",
   "nativeChatPageAttachmentUploading": "アップロード中",
+  "nativeChatPageTrayChanged": "添付ファイルが変わりました。確認してからもう一度送信してください。",
+  "nativeChatPageContextNotOffered": "このモデルはウェブページやナレッジを受け付けません。削除してからもう一度送信してください。",
   "chatListSectionExpanded": "展開",
   "chatListSectionCollapsed": "折りたたみ",
   "archivedChatsEmpty": "アーカイブ済みのチャットはありません",

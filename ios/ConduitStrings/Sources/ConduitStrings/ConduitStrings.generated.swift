@@ -189,6 +189,11 @@ extension ConduitStrings {
         "nativeChatPageRemoveAttachment": .text("Odebrat"),
         "nativeChatPageAttachmentWaiting": .text("Čeká na nahrání"),
         "nativeChatPageAttachmentUploading": .text("Nahrávání"),
+        "nativeChatPageTrayChanged": .text("Přílohy se změnily. Zkontrolujte je a odešlete znovu."),
+        "nativeChatPageContextNotOffered": .text("Tento model nepřijímá webové stránky ani znalosti. Odeberte je a odešlete znovu."),
+        "queuedDraftUploading": .text("Čekání na dokončení nahrávání souboru"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes přijímá soubory jen ve svých vlastních chatech."),
+        "hermesFilesOnlyForHermesModels": .text("Soubory přidané pro Hermes jdou jen do Hermes. Vyberte model Hermes, nebo je odeberte."),
         "regenerate": .text("Znovu vygenerovat"),
         "noModelsAvailable": .text("Nejsou dostupné žádné modely"),
         "chatDataControlsResponseRunning": .text("Odpověď se ještě generuje. Zastavte ji a zkuste to znovu."),
@@ -394,6 +399,11 @@ extension ConduitStrings {
         "nativeChatPageRemoveAttachment": .text("Entfernen"),
         "nativeChatPageAttachmentWaiting": .text("Wartet auf Upload"),
         "nativeChatPageAttachmentUploading": .text("Wird hochgeladen"),
+        "nativeChatPageTrayChanged": .text("Die Anhänge haben sich geändert. Prüfen Sie sie und senden Sie erneut."),
+        "nativeChatPageContextNotOffered": .text("Dieses Modell nimmt keine Webseiten oder Wissen an. Entfernen Sie sie und senden Sie erneut."),
+        "queuedDraftUploading": .text("Warten, bis eine Datei hochgeladen ist"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes nimmt Dateien nur in seinen eigenen Chats an."),
+        "hermesFilesOnlyForHermesModels": .text("Für Hermes hinzugefügte Dateien gehen nur an Hermes. Wähle ein Hermes-Modell oder entferne sie."),
         "regenerate": .text("Neu generieren"),
         "noModelsAvailable": .text("Keine Modelle verfügbar"),
         "chatDataControlsResponseRunning": .text("Eine Antwort läuft noch. Stoppe sie und versuche es dann erneut."),
@@ -599,6 +609,11 @@ extension ConduitStrings {
         "nativeChatPageRemoveAttachment": .text("Quitar"),
         "nativeChatPageAttachmentWaiting": .text("Esperando para subir"),
         "nativeChatPageAttachmentUploading": .text("Subiendo"),
+        "nativeChatPageTrayChanged": .text("Los adjuntos cambiaron. Revísalos y vuelve a enviar."),
+        "nativeChatPageContextNotOffered": .text("Este modelo no admite páginas web ni conocimiento. Quítalos y vuelve a enviar."),
+        "queuedDraftUploading": .text("Esperando a que termine de subirse un archivo"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes solo admite archivos en sus propios chats."),
+        "hermesFilesOnlyForHermesModels": .text("Los archivos añadidos para Hermes solo van a Hermes. Elige un modelo de Hermes o quítalos."),
         "regenerate": .text("Regenerar"),
         "noModelsAvailable": .text("No hay modelos disponibles"),
         "chatDataControlsResponseRunning": .text("Una respuesta sigue en curso. Detenla e inténtalo de nuevo."),
@@ -804,6 +819,11 @@ extension ConduitStrings {
         "nativeChatPageRemoveAttachment": .text("Retirer"),
         "nativeChatPageAttachmentWaiting": .text("En attente d'envoi"),
         "nativeChatPageAttachmentUploading": .text("Envoi en cours"),
+        "nativeChatPageTrayChanged": .text("Les pièces jointes ont changé. Vérifiez-les et renvoyez."),
+        "nativeChatPageContextNotOffered": .text("Ce modèle n’accepte ni pages web ni connaissances. Retirez-les et renvoyez."),
+        "queuedDraftUploading": .text("En attente de la fin du téléversement d’un fichier"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes n’accepte des fichiers que dans ses propres chats."),
+        "hermesFilesOnlyForHermesModels": .text("Les fichiers ajoutés pour Hermes ne vont qu’à Hermes. Choisissez un modèle Hermes ou retirez-les."),
         "regenerate": .text("Régénérer"),
         "noModelsAvailable": .text("Aucun modèle disponible"),
         "chatDataControlsResponseRunning": .text("Une réponse est encore en cours. Arrêtez-la, puis réessayez."),
@@ -1009,6 +1029,11 @@ extension ConduitStrings {
         "nativeChatPageRemoveAttachment": .text("Rimuovi"),
         "nativeChatPageAttachmentWaiting": .text("In attesa di caricamento"),
         "nativeChatPageAttachmentUploading": .text("Caricamento in corso"),
+        "nativeChatPageTrayChanged": .text("Gli allegati sono cambiati. Controllali e invia di nuovo."),
+        "nativeChatPageContextNotOffered": .text("Questo modello non accetta pagine web né conoscenza. Rimuovili e invia di nuovo."),
+        "queuedDraftUploading": .text("In attesa che un file finisca di caricarsi"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes accetta file solo nelle proprie chat."),
+        "hermesFilesOnlyForHermesModels": .text("I file aggiunti per Hermes vanno solo a Hermes. Scegli un modello Hermes o rimuovili."),
         "regenerate": .text("Rigenera"),
         "noModelsAvailable": .text("Nessun modello disponibile"),
         "chatDataControlsResponseRunning": .text("Una risposta è ancora in corso. Interrompila, poi riprova."),
@@ -1214,6 +1239,11 @@ extension ConduitStrings {
         "nativeChatPageRemoveAttachment": .text("削除"),
         "nativeChatPageAttachmentWaiting": .text("アップロード待ち"),
         "nativeChatPageAttachmentUploading": .text("アップロード中"),
+        "nativeChatPageTrayChanged": .text("添付ファイルが変わりました。確認してからもう一度送信してください。"),
+        "nativeChatPageContextNotOffered": .text("このモデルはウェブページやナレッジを受け付けません。削除してからもう一度送信してください。"),
+        "queuedDraftUploading": .text("ファイルのアップロード完了を待っています"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes がファイルを受け付けるのは、Hermes 自身のチャットだけです。"),
+        "hermesFilesOnlyForHermesModels": .text("Hermes 用に追加したファイルは Hermes にのみ送信されます。Hermes のモデルを選ぶか、ファイルを削除してください。"),
         "regenerate": .text("再生成"),
         "noModelsAvailable": .text("利用可能なモデルがありません"),
         "chatDataControlsResponseRunning": .text("返信がまだ実行中です。停止してから、もう一度お試しください。"),
@@ -1419,6 +1449,11 @@ extension ConduitStrings {
         "nativeChatPageRemoveAttachment": .text("제거"),
         "nativeChatPageAttachmentWaiting": .text("업로드 대기 중"),
         "nativeChatPageAttachmentUploading": .text("업로드 중"),
+        "nativeChatPageTrayChanged": .text("첨부 항목이 바뀌었습니다. 확인한 뒤 다시 보내세요."),
+        "nativeChatPageContextNotOffered": .text("이 모델은 웹 페이지나 지식을 받을 수 없습니다. 제거한 뒤 다시 보내세요."),
+        "queuedDraftUploading": .text("파일 업로드가 끝나기를 기다리는 중"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes는 자체 채팅에서만 파일을 받습니다."),
+        "hermesFilesOnlyForHermesModels": .text("Hermes용으로 추가한 파일은 Hermes에만 전송됩니다. Hermes 모델을 선택하거나 파일을 제거하세요."),
         "regenerate": .text("재생성"),
         "noModelsAvailable": .text("사용 가능한 모델 없음"),
         "chatDataControlsResponseRunning": .text("답변이 아직 진행 중입니다. 중지한 후 다시 시도하세요."),
@@ -1624,6 +1659,11 @@ extension ConduitStrings {
         "nativeChatPageRemoveAttachment": .text("Verwijderen"),
         "nativeChatPageAttachmentWaiting": .text("Wacht op uploaden"),
         "nativeChatPageAttachmentUploading": .text("Bezig met uploaden"),
+        "nativeChatPageTrayChanged": .text("De bijlagen zijn gewijzigd. Controleer ze en verstuur opnieuw."),
+        "nativeChatPageContextNotOffered": .text("Dit model kan geen webpagina’s of kennis ontvangen. Verwijder ze en verstuur opnieuw."),
+        "queuedDraftUploading": .text("Wachten tot een bestand is geüpload"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes neemt alleen bestanden aan in zijn eigen chats."),
+        "hermesFilesOnlyForHermesModels": .text("Bestanden die voor Hermes zijn toegevoegd, gaan alleen naar Hermes. Kies een Hermes-model of verwijder ze."),
         "regenerate": .text("Opnieuw genereren"),
         "noModelsAvailable": .text("Geen modellen beschikbaar"),
         "chatDataControlsResponseRunning": .text("Er loopt nog een reactie. Stop die en probeer het opnieuw."),
@@ -1829,6 +1869,11 @@ extension ConduitStrings {
         "nativeChatPageRemoveAttachment": .text("Usuń"),
         "nativeChatPageAttachmentWaiting": .text("Oczekuje na przesłanie"),
         "nativeChatPageAttachmentUploading": .text("Przesyłanie"),
+        "nativeChatPageTrayChanged": .text("Załączniki się zmieniły. Sprawdź je i wyślij ponownie."),
+        "nativeChatPageContextNotOffered": .text("Ten model nie przyjmuje stron internetowych ani wiedzy. Usuń je i wyślij ponownie."),
+        "queuedDraftUploading": .text("Czekam na zakończenie przesyłania pliku"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes przyjmuje pliki tylko we własnych czatach."),
+        "hermesFilesOnlyForHermesModels": .text("Pliki dodane dla Hermes trafiają tylko do Hermes. Wybierz model Hermes albo je usuń."),
         "regenerate": .text("Wygeneruj ponownie"),
         "noModelsAvailable": .text("Brak dostępnych modeli"),
         "chatDataControlsResponseRunning": .text("Odpowiedź jest nadal generowana. Zatrzymaj ją i spróbuj ponownie."),
@@ -2034,6 +2079,11 @@ extension ConduitStrings {
         "nativeChatPageRemoveAttachment": .text("Удалить"),
         "nativeChatPageAttachmentWaiting": .text("Ожидает загрузки"),
         "nativeChatPageAttachmentUploading": .text("Загрузка"),
+        "nativeChatPageTrayChanged": .text("Вложения изменились. Проверьте их и отправьте снова."),
+        "nativeChatPageContextNotOffered": .text("Эта модель не принимает веб-страницы и знания. Удалите их и отправьте снова."),
+        "queuedDraftUploading": .text("Ожидание загрузки файла"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes принимает файлы только в своих собственных чатах."),
+        "hermesFilesOnlyForHermesModels": .text("Файлы, добавленные для Hermes, отправляются только в Hermes. Выберите модель Hermes или удалите их."),
         "regenerate": .text("Регенерировать"),
         "noModelsAvailable": .text("Нет доступных моделей"),
         "chatDataControlsResponseRunning": .text("Ответ ещё формируется. Остановите его и повторите попытку."),
@@ -2239,6 +2289,11 @@ extension ConduitStrings {
         "nativeChatPageRemoveAttachment": .text("Odstrániť"),
         "nativeChatPageAttachmentWaiting": .text("Čaká na nahratie"),
         "nativeChatPageAttachmentUploading": .text("Nahrávanie"),
+        "nativeChatPageTrayChanged": .text("Prílohy sa zmenili. Skontrolujte ich a odošlite znova."),
+        "nativeChatPageContextNotOffered": .text("Tento model neprijíma webové stránky ani znalosti. Odstráňte ich a odošlite znova."),
+        "queuedDraftUploading": .text("Čaká sa na dokončenie nahrávania súboru"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes prijíma súbory len vo svojich vlastných chatoch."),
+        "hermesFilesOnlyForHermesModels": .text("Súbory pridané pre Hermes idú len do Hermes. Vyberte model Hermes alebo ich odstráňte."),
         "regenerate": .text("Znova vygenerovať"),
         "noModelsAvailable": .text("Nie sú dostupné žiadne modely"),
         "chatDataControlsResponseRunning": .text("Odpoveď sa ešte generuje. Zastavte ju a skúste to znova."),
@@ -2444,6 +2499,11 @@ extension ConduitStrings {
         "nativeChatPageRemoveAttachment": .text("移除"),
         "nativeChatPageAttachmentWaiting": .text("等待上传"),
         "nativeChatPageAttachmentUploading": .text("正在上传"),
+        "nativeChatPageTrayChanged": .text("附件已更改。请检查后重新发送。"),
+        "nativeChatPageContextNotOffered": .text("此模型无法接收网页或知识库。请移除后重新发送。"),
+        "queuedDraftUploading": .text("正在等待文件上传完成"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes 只在它自己的聊天中接受文件。"),
+        "hermesFilesOnlyForHermesModels": .text("为 Hermes 添加的文件只会发送给 Hermes。请选择 Hermes 模型，或移除这些文件。"),
         "regenerate": .text("重新生成"),
         "noModelsAvailable": .text("无可用模型"),
         "chatDataControlsResponseRunning": .text("仍有回复正在生成。请先停止，然后重试。"),
@@ -2649,6 +2709,11 @@ extension ConduitStrings {
         "nativeChatPageRemoveAttachment": .text("移除"),
         "nativeChatPageAttachmentWaiting": .text("等待上傳"),
         "nativeChatPageAttachmentUploading": .text("正在上傳"),
+        "nativeChatPageTrayChanged": .text("附件已變更。請檢查後重新傳送。"),
+        "nativeChatPageContextNotOffered": .text("此模型無法接收網頁或知識庫。請移除後重新傳送。"),
+        "queuedDraftUploading": .text("正在等待檔案上傳完成"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes 只在它自己的聊天中接受檔案。"),
+        "hermesFilesOnlyForHermesModels": .text("為 Hermes 新增的檔案只會傳送給 Hermes。請選擇 Hermes 模型，或移除這些檔案。"),
         "regenerate": .text("重新生成"),
         "noModelsAvailable": .text("無可用模型"),
         "chatDataControlsResponseRunning": .text("仍有回覆正在產生。請先停止，然後再試一次。"),
@@ -2854,6 +2919,11 @@ extension ConduitStrings {
         "nativeChatPageRemoveAttachment": .text("Remove"),
         "nativeChatPageAttachmentWaiting": .text("Waiting to upload"),
         "nativeChatPageAttachmentUploading": .text("Uploading"),
+        "nativeChatPageTrayChanged": .text("The attachments changed. Check them and send again."),
+        "nativeChatPageContextNotOffered": .text("This model cannot take web pages or knowledge. Remove them and send again."),
+        "queuedDraftUploading": .text("Waiting for a file to finish uploading"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes takes files only in its own chats."),
+        "hermesFilesOnlyForHermesModels": .text("Files added for Hermes go only to Hermes. Choose a Hermes model, or remove them."),
         "regenerate": .text("Regenerate"),
         "noModelsAvailable": .text("No models available"),
         "chatDataControlsResponseRunning": .text("A reply is still running. Stop it, then try again."),
@@ -3051,6 +3121,11 @@ extension ConduitStrings {
     ("nativeChatPageRemoveAttachment", \.nativeChatPageRemoveAttachment),
     ("nativeChatPageAttachmentWaiting", \.nativeChatPageAttachmentWaiting),
     ("nativeChatPageAttachmentUploading", \.nativeChatPageAttachmentUploading),
+    ("nativeChatPageTrayChanged", \.nativeChatPageTrayChanged),
+    ("nativeChatPageContextNotOffered", \.nativeChatPageContextNotOffered),
+    ("queuedDraftUploading", \.queuedDraftUploading),
+    ("hermesFilesOnlyInHermesChats", \.hermesFilesOnlyInHermesChats),
+    ("hermesFilesOnlyForHermesModels", \.hermesFilesOnlyForHermesModels),
     ("regenerate", \.regenerate),
     ("noModelsAvailable", \.noModelsAvailable),
     ("chatDataControlsResponseRunning", \.chatDataControlsResponseRunning),
@@ -3975,6 +4050,31 @@ extension ConduitStrings {
   ///
   /// Spoken by VoiceOver for an attachment in the native iPhone chat page's message box while it uploads; the percentage follows.
   public var nativeChatPageAttachmentUploading: String { self.table.text("nativeChatPageAttachmentUploading") }
+
+  /// The attachments changed. Check them and send again.
+  ///
+  /// After 'Not sent ·' on the native iPhone chat page: the message was not sent because its attachments changed after the person looked at them (a file finished uploading, or one arrived from the share sheet). The page now shows them as they are.
+  public var nativeChatPageTrayChanged: String { self.table.text("nativeChatPageTrayChanged") }
+
+  /// This model cannot take web pages or knowledge. Remove them and send again.
+  ///
+  /// After 'Not sent ·' on the native iPhone chat page: the message was not sent because the chat's model (a connection on this device) cannot take attached web pages or knowledge bases.
+  public var nativeChatPageContextNotOffered: String { self.table.text("nativeChatPageContextNotOffered") }
+
+  /// Waiting for a file to finish uploading
+  ///
+  /// Shown on a queued message that has a file still uploading. The whole queue waits until it is done.
+  public var queuedDraftUploading: String { self.table.text("queuedDraftUploading") }
+
+  /// Hermes takes files only in its own chats.
+  ///
+  /// Notice when files are attached (picker, camera, photos, paste, share, or a draft sent) for a Hermes model in a chat that is not a Hermes chat of its own, such as an Open WebUI chat: that chat is stored on its server with its files, so the files are refused. 'Hermes' is a product name; keep it.
+  public var hermesFilesOnlyInHermesChats: String { self.table.text("hermesFilesOnlyInHermesChats") }
+
+  /// Files added for Hermes go only to Hermes. Choose a Hermes model, or remove them.
+  ///
+  /// Notice when files that were added for a Hermes model are sent with another model (one chosen after the files were added, or a comparison): such files go only to Hermes, so the message is refused. 'Hermes' is a product name; keep it.
+  public var hermesFilesOnlyForHermesModels: String { self.table.text("hermesFilesOnlyForHermesModels") }
 
   /// Regenerate
   ///

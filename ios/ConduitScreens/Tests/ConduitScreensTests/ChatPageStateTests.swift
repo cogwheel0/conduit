@@ -215,6 +215,23 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(NotSent(CancellationError()), .failed)
   }
 
+  func testATrayRefusalSaysWhatChanged() {
+    func reason(_ code: ErrorCode, _ args: [String: String] = [:]) -> NotSent {
+      NotSent(RpcError(code: code, args: args))
+    }
+    XCTAssertEqual(reason(.conflict, ["reason": "trayChanged"]), .trayChanged)
+    XCTAssertEqual(reason(.conflict, ["reason": "trayNotReady"]), .trayNotReady)
+    XCTAssertEqual(
+      reason(.conflict, ["reason": "hermesFiles", "refusal": "notItsOwnChat"]), .hermesFiles(notAHermesModel: false))
+    XCTAssertEqual(
+      reason(.conflict, ["reason": "hermesFiles", "refusal": "notAHermesModel"]), .hermesFiles(notAHermesModel: true))
+    XCTAssertEqual(reason(.unsupported, ["reason": "contextNotOffered"]), .contextNotOffered, "not a missing model")
+    for refused in [NotSent.trayChanged, .trayNotReady, .hermesFiles(notAHermesModel: false), .contextNotOffered] {
+      XCTAssertTrue(SendRecovery.putsTextBack(refused, sameConversation: true), "the text and the tray stay")
+      XCTAssertFalse(SendRecovery.stepsAside(refused, sameConversation: true), "the page shows the tray")
+    }
+  }
+
   func testTheFieldNeverAsksLessThanThePillAndScrollsPastFiveLines() {
     // The body text at the default size: a 20.3 pt line and 8 + 8 insets.
     let one = ComposerLayout.fieldHeight(fits: 37, lineHeight: 20.3, insets: 16, maxLines: 5)

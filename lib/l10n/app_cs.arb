@@ -7543,6 +7543,8 @@
   "nativeChatPageRemoveAttachment": "Odebrat",
   "nativeChatPageAttachmentWaiting": "Čeká na nahrání",
   "nativeChatPageAttachmentUploading": "Nahrávání",
+  "nativeChatPageTrayChanged": "Přílohy se změnily. Zkontrolujte je a odešlete znovu.",
+  "nativeChatPageContextNotOffered": "Tento model nepřijímá webové stránky ani znalosti. Odeberte je a odešlete znovu.",
   "chatListSectionExpanded": "Rozbaleno",
   "chatListSectionCollapsed": "Sbaleno",
   "archivedChatsEmpty": "Žádné archivované chaty",

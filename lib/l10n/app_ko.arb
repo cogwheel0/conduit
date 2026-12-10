@@ -5187,6 +5187,8 @@
   "nativeChatPageRemoveAttachment": "제거",
   "nativeChatPageAttachmentWaiting": "업로드 대기 중",
   "nativeChatPageAttachmentUploading": "업로드 중",
+  "nativeChatPageTrayChanged": "첨부 항목이 바뀌었습니다. 확인한 뒤 다시 보내세요.",
+  "nativeChatPageContextNotOffered": "이 모델은 웹 페이지나 지식을 받을 수 없습니다. 제거한 뒤 다시 보내세요.",
   "chatListSectionExpanded": "펼쳐짐",
   "chatListSectionCollapsed": "접힘",
   "archivedChatsEmpty": "보관된 채팅이 없습니다",

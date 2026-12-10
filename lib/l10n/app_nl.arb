@@ -5414,6 +5414,8 @@
   "nativeChatPageRemoveAttachment": "Verwijderen",
   "nativeChatPageAttachmentWaiting": "Wacht op uploaden",
   "nativeChatPageAttachmentUploading": "Bezig met uploaden",
+  "nativeChatPageTrayChanged": "De bijlagen zijn gewijzigd. Controleer ze en verstuur opnieuw.",
+  "nativeChatPageContextNotOffered": "Dit model kan geen webpagina’s of kennis ontvangen. Verwijder ze en verstuur opnieuw.",
   "chatListSectionExpanded": "Uitgevouwen",
   "chatListSectionCollapsed": "Ingevouwen",
   "archivedChatsEmpty": "Geen gearchiveerde chats",

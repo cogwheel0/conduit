@@ -5415,6 +5415,8 @@
   "nativeChatPageRemoveAttachment": "Rimuovi",
   "nativeChatPageAttachmentWaiting": "In attesa di caricamento",
   "nativeChatPageAttachmentUploading": "Caricamento in corso",
+  "nativeChatPageTrayChanged": "Gli allegati sono cambiati. Controllali e invia di nuovo.",
+  "nativeChatPageContextNotOffered": "Questo modello non accetta pagine web né conoscenza. Rimuovili e invia di nuovo.",
   "chatListSectionExpanded": "Espanso",
   "chatListSectionCollapsed": "Compresso",
   "archivedChatsEmpty": "Nessuna chat archiviata",

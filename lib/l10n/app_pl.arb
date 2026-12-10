@@ -10029,6 +10029,8 @@
   "nativeChatPageRemoveAttachment": "Usuń",
   "nativeChatPageAttachmentWaiting": "Oczekuje na przesłanie",
   "nativeChatPageAttachmentUploading": "Przesyłanie",
+  "nativeChatPageTrayChanged": "Załączniki się zmieniły. Sprawdź je i wyślij ponownie.",
+  "nativeChatPageContextNotOffered": "Ten model nie przyjmuje stron internetowych ani wiedzy. Usuń je i wyślij ponownie.",
   "chatListSectionExpanded": "Rozwinięte",
   "chatListSectionCollapsed": "Zwinięte",
   "archivedChatsEmpty": "Brak zarchiwizowanych czatów",

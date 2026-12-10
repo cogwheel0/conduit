@@ -233,6 +233,11 @@ attach
 nativeChatPageRemoveAttachment
 nativeChatPageAttachmentWaiting
 nativeChatPageAttachmentUploading
+nativeChatPageTrayChanged
+nativeChatPageContextNotOffered
+queuedDraftUploading
+hermesFilesOnlyInHermesChats
+hermesFilesOnlyForHermesModels
 regenerate
 noModelsAvailable
 chatDataControlsResponseRunning

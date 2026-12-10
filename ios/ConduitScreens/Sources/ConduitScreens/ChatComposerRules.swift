@@ -210,6 +210,15 @@ public enum NotSent: Equatable, Sendable {
   case stopped
   /// A LibreChat chat in temporary mode, which LibreChat cannot send.
   case libreChatTemporary
+  /// The tray is not what the page showed (an item gone, or one ready that
+  /// it did not name): it shows the tray as it is now.
+  case trayChanged
+  /// A file it named has not finished uploading.
+  case trayNotReady
+  /// Hermes files outside a Hermes chat, or for a model that is not one.
+  case hermesFiles(notAHermesModel: Bool)
+  /// Context for a Direct connection on the device, which takes none.
+  case contextNotOffered
   /// Anything else, a conflict that does not say a reply runs included.
   case failed
 
@@ -235,12 +244,19 @@ public enum NotSent: Equatable, Sendable {
       case "closed": self = .chatClosed
       case "generating": self = .replyRunning
       case "stopped": self = .stopped
+      case "trayChanged": self = .trayChanged
+      case "trayNotReady": self = .trayNotReady
+      case "hermesFiles": self = .hermesFiles(notAHermesModel: error.args["refusal"] == "notAHermesModel")
       // Saving, deleting, merging, a branch, or one this build does not
       // know: never a reply said to run.
       default: self = .failed
       }
     case .unsupported:
-      self = error.args["reason"] == "libreChatTemporaryChat" ? .libreChatTemporary : .noModels
+      switch error.args["reason"] {
+      case "libreChatTemporaryChat": self = .libreChatTemporary
+      case "contextNotOffered": self = .contextNotOffered
+      default: self = .noModels
+      }
     case .unauthenticated, .notFound, .sessionExpired: self = .notReady
     default: self = .failed
     }

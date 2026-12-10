@@ -5452,6 +5452,8 @@
   "nativeChatPageRemoveAttachment": "Удалить",
   "nativeChatPageAttachmentWaiting": "Ожидает загрузки",
   "nativeChatPageAttachmentUploading": "Загрузка",
+  "nativeChatPageTrayChanged": "Вложения изменились. Проверьте их и отправьте снова.",
+  "nativeChatPageContextNotOffered": "Эта модель не принимает веб-страницы и знания. Удалите их и отправьте снова.",
   "chatListSectionExpanded": "Развёрнуто",
   "chatListSectionCollapsed": "Свёрнуто",
   "archivedChatsEmpty": "Нет архивных чатов",
