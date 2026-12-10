@@ -568,13 +568,15 @@ impl Render for AreaPane {
             // The workspace's sections, the one shown chosen (a menu when
             // they do not fit).
             AreaItem::Workspace(section) => {
-                let content = f32::from(window.viewport_size().width)
-                    - covered.unwrap_or(crate::views::main_window::SidebarWidth::of(cx));
-                let room = content
-                    - inset
-                    - t.metrics.glass_button
-                    - 2. * header::TITLE_GAP
-                    - trailing_pad;
+                // The width the header lays out in (the window's insets,
+                // the sidebar and the side pane already out), as folding
+                // measures it.
+                let room = header::title_room(
+                    crate::views::main_window::PaneWidth::of(window, cx),
+                    inset,
+                    trailing_pad,
+                    &t.metrics,
+                );
                 workspace::switcher(&self.stores, *section, room, window, cx)
                     .unwrap_or_else(|| page_title(&title, &subtitle))
             }

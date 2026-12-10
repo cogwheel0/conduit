@@ -371,8 +371,21 @@ pub mod header {
         foldable: &[f32],
         more: f32,
     ) -> usize {
-        let room = pane - inset - end - (m.glass_button + TITLE_GAP) - TITLE_MIN - TITLE_GAP;
-        collapse_count(room, fixed, foldable, more)
+        collapse_count(
+            title_room(pane, inset, end, m) - TITLE_MIN,
+            fixed,
+            foldable,
+            more,
+        )
+    }
+
+    /// The room a header in a pane `pane` wide leaves its title slot and
+    /// trailing controls together: less its leading inset, the toggle and
+    /// its gap, the least drag room and `end` (the edge and the window's
+    /// controls). The Workspace switcher and folding both measure against
+    /// it, from the same pane width.
+    pub fn title_room(pane: f32, inset: f32, end: f32, m: &Metrics) -> f32 {
+        pane - inset - end - (m.glass_button + TITLE_GAP) - TITLE_GAP
     }
 
     /// The trailing reservation of a header beside the sidebar (`shown`) or

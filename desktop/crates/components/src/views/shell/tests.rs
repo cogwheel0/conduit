@@ -610,11 +610,27 @@ fn the_title_room_is_one_rule_for_folding_and_the_workspace_switcher() {
     assert_eq!(room, 444. - 14. - 152. - (32. + 8.) - 8.);
     // Folding leaves the title its least out of that same room.
     assert_eq!(
-        header::fold_count(444., 14., 152., &m, 0., &[room - header::TITLE_MIN - 7.], 0.),
+        header::fold_count(
+            444.,
+            14.,
+            152.,
+            &m,
+            0.,
+            &[room - header::TITLE_MIN - 7.],
+            0.
+        ),
         0
     );
     assert_eq!(
-        header::fold_count(444., 14., 152., &m, 0., &[room - header::TITLE_MIN + 1.], 0.),
+        header::fold_count(
+            444.,
+            14.,
+            152.,
+            &m,
+            0.,
+            &[room - header::TITLE_MIN + 1.],
+            0.
+        ),
         1
     );
 }
