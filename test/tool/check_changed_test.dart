@@ -56,6 +56,7 @@ void main() {
     );
 
     check(_names(plan)).deepEquals([
+      'File length',
       'Package boundaries',
       'Analyze daemon',
       'Analyze conduit_core',
@@ -107,6 +108,7 @@ void main() {
     ]);
 
     check(_names(plan)).deepEquals([
+      'File length',
       'Package boundaries',
       'Analyze daemon',
       'Analyze conduit_protocol',
@@ -114,14 +116,14 @@ void main() {
       'Protocol Rust types',
       'Protocol Swift types',
     ]);
-    check(plan.steps[3].command).deepEquals(['dart', 'test']);
+    check(plan.steps[4].command).deepEquals(['dart', 'test']);
     // The generator formats with rustfmt: a checkout without Rust skips it.
-    check(plan.steps[4].optional).isTrue();
-    check(plan.steps[4].needs).equals('rustfmt');
+    check(plan.steps[5].optional).isTrue();
+    check(plan.steps[5].needs).equals('rustfmt');
     // Probed where the generator runs it, under the pinned toolchain.
-    check(plan.steps[4].needsIn).equals('desktop');
+    check(plan.steps[5].needsIn).equals('desktop');
     // The Swift generator needs Dart alone.
-    check(plan.steps[5].optional).isFalse();
+    check(plan.steps[6].optional).isFalse();
     check(
       plan.leftToCi,
     ).contains('Desktop workflow (cargo tests, builds and the generated code)');
@@ -141,6 +143,7 @@ void main() {
 
     check(_names(plan)).deepEquals([
       'Platform UI seam',
+      'File length',
       'Package boundaries',
       'Analyze app',
       'Test app (3 files)',
@@ -186,7 +189,7 @@ void main() {
   });
 
   test('changes outside Dart run only their own checks', () {
-    final relay = _plan(['relay/src/main.rs']);
+    final relay = _plan(['relay/Cargo.toml']);
     check(_names(relay)).deepEquals(['Relay format', 'Relay lint']);
     check(relay.steps.every((step) => step.optional)).isTrue();
     check(relay.steps.first.directory).equals('relay');
@@ -219,9 +222,8 @@ void main() {
     ]);
     check(_names(theme)).deepEquals(['Theme Swift tokens']);
     check(theme.steps.single.optional).isFalse();
-    check(
-      theme.leftToCi,
-    ).deepEquals(['Theme Swift (swift test)', 'Screens Swift (swift test)']);
+    check(theme.leftToCi)
+        .deepEquals(['Theme Swift (swift test)', 'Screens Swift (swift test)']);
 
     final strings = _plan(['ios/ConduitStrings/keys.txt']);
     check(_names(strings)).deepEquals(['iOS strings']);
@@ -230,11 +232,11 @@ void main() {
       'Screens Swift (swift test)',
     ]);
 
-    // A screen's own code needs only its package's tests.
+    // A screen's own code needs only the length cap and its package's tests.
     final screens = _plan([
       'ios/ConduitScreens/Sources/ConduitScreens/ArchivedChatsModel.swift',
     ]);
-    check(screens.steps).isEmpty();
+    check(_names(screens)).deepEquals(['File length']);
     check(screens.leftToCi).deepEquals(['Screens Swift (swift test)']);
 
     final docs = _plan(['README.md', 'docs/BUILDING.md']);
@@ -263,6 +265,6 @@ void main() {
 
   test('host-agnostic Swift is checked against the package boundaries', () {
     check(_names(_plan(['ios/Runner/Bridges/VoiceBridge.swift'])))
-        .deepEquals(['Package boundaries']);
+        .deepEquals(['File length', 'Package boundaries']);
   });
 }

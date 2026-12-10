@@ -19,21 +19,20 @@ class ConduitMarkdownPreprocessor {
   // ============================================================
 
   static final _bulletFenceRegex = RegExp(
-    r'^(\s*(?:[*+-]|\d+\.)\s+)```([^\s`]*)\s*$',
+    r'^([ \t]*(?:[*+-]|\d+\.)[ \t]+)```([^\s`]*)[ \t]*$',
     multiLine: true,
   );
   static final _dedentOpenRegex = RegExp(
-    r'^[ \t]+```([^\n`]*)\s*$',
+    r'^[ \t]+```([^\n`]*)$',
     multiLine: true,
   );
-  static final _dedentCloseRegex = RegExp(r'^[ \t]+```\s*$', multiLine: true);
   static final _inlineClosingRegex = RegExp(r'([^\r\n`])```(?=\s*(?:\r?\n|$))');
   static final _labelThenDashRegex = RegExp(
-    r'^(\*\*[^\n*]+\*\*.*)\n(\s*-{3,}\s*$)',
+    r'^(\*\*[^\n*]+\*\*.*)\n([ \t]*-{3,}[ \t]*$)',
     multiLine: true,
   );
   static final _atxEnumRegex = RegExp(
-    r'^(\s{0,3}#{1,6}\s+\d+)\.(\s*)(\S)',
+    r'^(\s{0,3}#{1,6}[ \t]+\d+)\.([ \t]*)(\S)',
     multiLine: true,
   );
   static final _fenceAtBolRegex = RegExp(r'^\s*```', multiLine: true);
@@ -393,14 +392,11 @@ class ConduitMarkdownPreprocessor {
       (match) => '${match[1]}\n```${match[2]}',
     );
 
-    // Dedent opening fences
+    // Dedent fences; a closing fence is one with an empty info string
     output = output.replaceAllMapped(
       _dedentOpenRegex,
       (match) => '```${match[1]}',
     );
-
-    // Dedent closing fences
-    output = output.replaceAllMapped(_dedentCloseRegex, (_) => '```');
 
     // Ensure closing fences stand alone
     output = output.replaceAllMapped(

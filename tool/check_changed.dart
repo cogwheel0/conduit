@@ -5,13 +5,14 @@
 //   dart run tool/check_changed.dart --list  print the steps without running them
 //
 // Committed, uncommitted and untracked files all count. From them it picks:
-// the platform UI seam, the package boundaries and the ARB checks when their
-// inputs changed; the analyzer for each workspace member that changed and for
-// every member that depends on one; the test files beside the changed files,
-// or the whole suite of a member whose tests sit beside no source file; the
-// protocol's generated Rust and Swift, the palettes' generated Swift and the
-// iOS and core strings generated from the ARBs; and the format and build checks of the
-// relay and of the desktop app's Cargo workspace.
+// the platform UI seam, the file length cap, the package boundaries and the
+// ARB checks when their inputs changed; the analyzer for each workspace member
+// that changed and for every member that depends on one; the test files beside
+// the changed files, or the whole suite of a member whose tests sit beside no
+// source file; the protocol's generated Rust and Swift, the palettes'
+// generated Swift and the iOS and core strings generated from the ARBs; and
+// the format and build checks of the relay and of the desktop app's Cargo
+// workspace.
 //
 // CI still runs the full test suites and the jobs listed at the end of the
 // summary. Steps run one at a time: analyzers started together race to build
@@ -19,6 +20,8 @@
 //
 // Run it from the repository root, after tool/setup_worktree.dart.
 import 'dart:io';
+
+import 'file_length_check.dart' show isCapped;
 
 /// The app's directory in a [Workspace]; packages are `packages/<name>`.
 const String appMember = '.';
@@ -222,6 +225,17 @@ Plan planChecks(
       Step('Platform UI seam', [
         'dart',
         'tool/platform_ui_lint.dart',
+        '--base-ref',
+        base,
+      ]),
+    );
+  }
+
+  if (any((path) => isCapped(path) || path.startsWith('tool/file_length_'))) {
+    steps.add(
+      Step('File length', [
+        'dart',
+        'tool/file_length_check.dart',
         '--base-ref',
         base,
       ]),
