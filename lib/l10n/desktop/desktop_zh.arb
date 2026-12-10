@@ -1560,6 +1560,8 @@
   },
   "desktopSyncOffline": "离线",
   "desktopSynced": "已是最新",
+  "desktopHermesCaptionConnected": "{connection} · 已连接",
+  "desktopHermesCaptionUnreachable": "{connection} · 无法连接",
   "desktopChatChangeFailed": "未能完成更改。",
   "@desktopChatChangeFailed": {
     "placeholders": {

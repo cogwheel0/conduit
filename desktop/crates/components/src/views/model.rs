@@ -84,9 +84,21 @@ pub struct ChatGroup {
 /// Sync status shown in the sidebar footer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SyncState {
-    Synced { detail: SharedString },
-    Syncing { detail: SharedString },
-    Offline { detail: SharedString },
+    Synced {
+        detail: SharedString,
+    },
+    Syncing {
+        detail: SharedString,
+    },
+    Offline {
+        detail: SharedString,
+    },
+    /// Hermes alone: the connection in use and whether it answers (`None`
+    /// while that is not known yet). Always shown.
+    Connection {
+        detail: SharedString,
+        reachable: Option<bool>,
+    },
 }
 
 /// The signed-in account, for the sidebar footer and the Accounts page.

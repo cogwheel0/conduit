@@ -602,6 +602,30 @@ pub fn sync_state(store: &ChatListStore, l: &L10n) -> SyncState {
     }
 }
 
+/// The bottom bar's caption with Hermes alone: the connection in use, and
+/// whether it answers as its status last said.
+pub fn hermes_caption(
+    connection: &str,
+    status: Option<&crate::stores::hermes_admin::Loaded<conduit_protocol::HermesStatus>>,
+    l: &L10n,
+) -> SyncState {
+    use crate::stores::hermes_admin::Loaded;
+    let reachable = match status {
+        Some(Loaded::Ready(s)) => Some(s.reachable),
+        Some(Loaded::Failed(_)) => Some(false),
+        Some(Loaded::Loading) | None => None,
+    };
+    let detail = match reachable {
+        Some(true) => l.desktop_hermes_caption_connected(connection),
+        Some(false) => l.desktop_hermes_caption_unreachable(connection),
+        None => connection.to_string(),
+    };
+    SyncState::Connection {
+        detail: detail.into(),
+        reachable,
+    }
+}
+
 /// What the footer's row is, for its tooltip and VoiceOver's description,
 /// where it is not the account's: with Hermes alone, the connection
 /// switcher. `None`: the account's (the frame's own word).
@@ -6540,8 +6564,18 @@ impl Render for SidebarView {
         self.selected_row = self.selection(cx);
         let t = cx.conduit().clone();
         let l = cx.l10n().clone();
-        let sync = sync_state(self.stores.chat_list.read(cx), &l);
         let account = footer_account(&self.stores, cx);
+        let sync = if crate::views::account_menu::setup(&self.stores, cx)
+            == crate::views::account_menu::MenuSetup::Hermes
+        {
+            hermes_caption(
+                &account.name,
+                self.stores.hermes_admin.read(cx).status.as_ref(),
+                &l,
+            )
+        } else {
+            sync_state(self.stores.chat_list.read(cx), &l)
+        };
         let banner = self.selection_bar(&t, cx);
         let list = v_virtual_list(
             cx.entity(),
@@ -6706,6 +6740,48 @@ mod selection_tests {
     use super::*;
     use crate::stores::accounts::tests::{account, list};
     use crate::stores::rpc::fake::FakeDaemon;
+
+    /// With Hermes alone the bottom bar names the connection and says
+    /// whether it answers: connected, can't connect, or not known yet.
+    #[test]
+    fn hermes_alone_names_its_connection_and_whether_it_answers() {
+        use crate::stores::hermes_admin::Loaded;
+        let l = L10n::new("en");
+        let status = |reachable: bool| conduit_protocol::HermesStatus {
+            configured: true,
+            reachable,
+            ..Default::default()
+        };
+        let cases = [
+            (
+                Some(Loaded::Ready(status(true))),
+                "Harbour Hermes · connected",
+                Some(true),
+            ),
+            (
+                Some(Loaded::Ready(status(false))),
+                "Harbour Hermes · can't connect",
+                Some(false),
+            ),
+            (
+                Some(Loaded::Failed("down".into())),
+                "Harbour Hermes · can't connect",
+                Some(false),
+            ),
+            (Some(Loaded::Loading), "Harbour Hermes", None),
+            (None, "Harbour Hermes", None),
+        ];
+        for (status, detail, reachable) in cases {
+            assert_eq!(
+                hermes_caption("Harbour Hermes", status.as_ref(), &l),
+                SyncState::Connection {
+                    detail: detail.into(),
+                    reachable
+                },
+                "{status:?}"
+            );
+        }
+    }
 
     struct Footer {
         key: bool,
