@@ -899,7 +899,7 @@ public final class ChatListModel: ObservableObject {
       guard gone == chatsGone else { return }
       await open(chat: copy.chatId)
     } catch {
-      fail(.duplicate, since: gone)
+      fail(.duplicate(error), since: gone)
     }
   }
 

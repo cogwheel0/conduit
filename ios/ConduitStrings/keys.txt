@@ -326,3 +326,42 @@ requiredFieldHelper
 continueAction
 charCount
 attachmentOwnerChanged
+
+# The native chat page's own More menu, Share Chat sheet, Export and top
+# bar buttons (lib/features/chat/views/chat_page.dart,
+# lib/features/chat/widgets/chat_share_sheet.dart and chat_export_sheet.dart).
+saveChat
+chatSaved
+chatSaveFailed
+computerTitle
+enabled
+chatExportAction
+chatExportJson
+chatExportMarkdown
+chatExportFailed
+chatExportUnsentNote
+chatExportPreparing
+chatBranchWaitForResponse
+copyLink
+updateAndCopyLink
+chatShareAudience
+chatShareAudienceDescription
+shareChatDeleteLink
+shareChatDeleteAndCreate
+shareChatExisting
+shareChatDescription
+sharedChatCopied
+sharedLinkDeleted
+chatShareFailed
+deleteSharedLinkFailed
+chatSettingsTitle
+chatSettingsApplied
+hermesContextUsage
+libraryAccessOnlyPeopleAdded
+libraryAccessEveryoneOnServer
+libraryAccessAnyoneWithLink
+resourceSharingLoadFailed
+chatShareUnavailableOnDevice
+chatShareUnavailableTemporary
+chatShareUnavailableHermes
+chatShareUnavailableReadOnly

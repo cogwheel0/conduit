@@ -27,7 +27,18 @@
       case pickModel
       case newChat
       case openSettings
-      case moreItem(index: Int, revision: Int)
+      /// Turn the temporary chat switch on or off, as the top bar's does.
+      case setTemporary(Bool)
+      /// Open Computer: Flutter's page over the chat, which the page leaves
+      /// the screen to while it is up.
+      case openComputer
+      /// Open the chat with this id (a copy the page made), as the sidebar
+      /// does.
+      case openChat(String)
+      /// Flutter's Chat Settings sheet, and a Hermes chat's Context & Usage,
+      /// which the page leaves the screen to while they are up.
+      case chatSettings
+      case hermesContext
       case stepAside
       /// The composer now holds `text` for the chat `chatId` (nil: a new
       /// chat); `revision` counts the page's edits.
@@ -128,15 +139,16 @@
     private func handOff(_ request: HandOff) {
       switch request {
       case .draft, .readAloud, .stopReadAloud, .stopDictation, .cancelDictation, .sendStarted,
-        .sendSettled, .attachAction, .attachFiles, .removeAttachment, .composerNoticeAction:
+        .sendSettled, .attachAction, .attachFiles, .removeAttachment, .composerNoticeAction,
+        .setTemporary:
         break
       case .dictate:
         // The field takes no typing while dictation writes the draft.
         view.endEditing(true)
-      case .stepAside, .attach, .moreItem:
+      case .stepAside, .attach, .openComputer, .chatSettings, .hermesContext:
         page.cancelEdit()
         view.endEditing(true)
-      case .sidebar, .pickModel, .newChat, .openSettings:
+      case .sidebar, .pickModel, .newChat, .openSettings, .openChat:
         view.endEditing(true)
       }
       onHandOff?(request)
@@ -690,6 +702,7 @@
       showReading()
       view.setNeedsLayout()
       transcript?.show(strings: strings)
+      lastBar = (content, strings, text)
       showBar(content, strings: strings, text: text)
       dressOwnSheets()
     }
@@ -1326,31 +1339,465 @@
       sidebar.accessibilityLabel = strings.sidebarButtonLabel
       navigationItem.leftBarButtonItem = sidebar
 
-      let newChat = UIBarButtonItem(
-        title: nil, image: UIImage(systemName: "square.and.pencil"),
-        primaryAction: UIAction { [weak self] _ in self?.handOff?(.newChat) }, menu: nil)
-      newChat.accessibilityLabel = strings.newChat
-      let revision = content.moreRevision
-      let actions = content.moreItems.enumerated().map { index, item in
-        let action = UIAction(
-          title: item.label, image: item.symbol.flatMap { UIImage(systemName: $0) }
-        ) { [weak self] _ in self?.handOff?(.moreItem(index: index, revision: revision)) }
-        if item.destructive { action.attributes.insert(.destructive) }
-        if !item.enabled { action.attributes.insert(.disabled) }
-        return action
+      var trailing: [UIBarButtonItem] = []
+      if facts.showsNewChat {
+        let newChat = UIBarButtonItem(
+          title: nil, image: UIImage(systemName: "square.and.pencil"),
+          primaryAction: UIAction { [weak self] _ in self?.handOff?(.newChat) }, menu: nil)
+        newChat.accessibilityLabel = strings.newChat
+        trailing.append(newChat)
+      }
+      // Computer, then the temporary switch (or Save Chat) nearest the
+      // title, as Flutter's bar reads from the title out; folded into More
+      // when the title would run out of room.
+      let extras = barExtras(strings)
+      lastBarWidth = Double(navigationController?.navigationBar.bounds.width ?? view.bounds.width)
+      let folds =
+        !extras.isEmpty
+        && ChatBarLayout.collapses(
+          barWidth: lastBarWidth, buttons: 2 + trailing.count + extras.count,
+          accessibilityText: traitCollection.preferredContentSizeCategory.isAccessibilityCategory)
+      if !folds { trailing += extras.map(\.button) }
+      let more = UIBarButtonItem(
+        title: nil, image: UIImage(systemName: "ellipsis.circle"), primaryAction: nil,
+        menu: moreMenu(content, extras: folds ? extras.map(\.action) : []))
+      more.accessibilityLabel = strings.more
+      navigationItem.rightBarButtonItems = [more] + trailing
+    }
+
+    // MARK: Bar buttons
+
+    /// The bar's width the buttons were last laid out for.
+    private var lastBarWidth = 0.0
+    /// What the bar last showed, to show again when its room changes.
+    private var lastBar: (content: ChatPageContent, strings: ConduitStrings, text: UIColor)?
+    /// Save Chat is on its way.
+    private var saving = false
+
+    override func viewWillLayoutSubviews() {
+      super.viewWillLayoutSubviews()
+      let width = Double(navigationController?.navigationBar.bounds.width ?? view.bounds.width)
+      if width != lastBarWidth, let lastBar {
+        showBar(lastBar.content, strings: lastBar.strings, text: lastBar.text)
+      }
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory,
+        let lastBar
+      {
+        showBar(lastBar.content, strings: lastBar.strings, text: lastBar.text)
+      }
+    }
+
+    private func showBarAgain() {
+      if let lastBar { showBar(lastBar.content, strings: lastBar.strings, text: lastBar.text) }
+    }
+
+    /// Computer and the temporary switch or Save Chat, as the app's bar
+    /// offers them: each as a bar button, and as the same item in More.
+    private func barExtras(_ strings: ConduitStrings) -> [(button: UIBarButtonItem, action: UIMenuElement)] {
+      var extras: [(button: UIBarButtonItem, action: UIMenuElement)] = []
+      switch facts.temporaryAction {
+      case .none:
+        break
+      case .toggle:
+        let on = facts.temporary
+        let symbol = on ? "circle.dashed.inset.filled" : "circle.dashed"
+        let enabled = facts.temporaryActionEnabled
+        let toggle = { [weak self] in
+          guard let self, self.facts.temporaryActionEnabled else { return }
+          self.handOff?(.setTemporary(!self.facts.temporary))
+        }
+        let button = UIBarButtonItem(
+          title: nil, image: UIImage(systemName: symbol),
+          primaryAction: UIAction { _ in toggle() }, menu: nil)
+        button.isEnabled = enabled
+        button.accessibilityLabel = strings.temporaryChat
+        button.accessibilityValue = on ? strings.enabled : nil
+        button.accessibilityTraits = on ? [.button, .selected] : .button
+        let action = UIAction(title: strings.temporaryChat, image: UIImage(systemName: symbol)) { _ in toggle() }
+        action.state = on ? .on : .off
+        if !enabled { action.attributes = .disabled }
+        extras.append((button, action))
+      case .save:
+        let enabled = facts.temporaryActionEnabled && !saving
+        let button = UIBarButtonItem(
+          title: nil, image: UIImage(systemName: "arrow.down.doc"),
+          primaryAction: UIAction { [weak self] _ in self?.saveChat() }, menu: nil)
+        button.isEnabled = enabled
+        button.accessibilityLabel = strings.saveChat
+        let action = UIAction(title: strings.saveChat, image: UIImage(systemName: "arrow.down.doc")) {
+          [weak self] _ in self?.saveChat()
+        }
+        if !enabled { action.attributes = .disabled }
+        extras.append((button, action))
+      }
+      if facts.computer {
+        let button = UIBarButtonItem(
+          title: nil, image: UIImage(systemName: "display"),
+          primaryAction: UIAction { [weak self] _ in self?.handOff?(.openComputer) }, menu: nil)
+        button.accessibilityLabel = strings.computerTitle
+        let action = UIAction(title: strings.computerTitle, image: UIImage(systemName: "display")) {
+          [weak self] _ in self?.handOff?(.openComputer)
+        }
+        extras.append((button, action))
+      }
+      // From the edge inward: Computer, then the switch nearest the title.
+      return extras.reversed()
+    }
+
+    /// Save Chat: the services save the app's temporary chat as the app does
+    /// (`chats.saveTemporary`). The chat takes its server id, and the app's
+    /// bar, which this one follows, drops the button.
+    private func saveChat() {
+      guard let client, let model, let chatId = model.chatId, !saving else { return }
+      let conversation = model.conversation
+      saving = true
+      showBarAgain()
+      Task { [weak self] in
+        do {
+          _ = try await client.call(Methods.ChatsSaveTemporary.self, ChatRef(id: chatId))
+          guard let self else { return }
+          UINotificationFeedbackGenerator().notificationOccurred(.success)
+          UIAccessibility.post(notification: .announcement, argument: self.strings.chatSaved)
+        } catch {
+          PageLog.refused("save-chat", error, answering: self?.answering ?? false)
+          if let self, model.conversation == conversation, (error as? RpcError)?.code != .sessionExpired {
+            self.say(self.strings.chatSaveFailed)
+          }
+        }
+        self?.saving = false
+        self?.showBarAgain()
+      }
+    }
+
+    // MARK: More
+
+    private lazy var pageActions: ChatPageActions? = client.map { client in
+      let actions = ChatPageActions(client: client) { [weak self] in
+        (self?.model?.chatId, self?.model?.conversation ?? -1)
+      }
+      actions.onFailure = { [weak self] failure in
+        guard let self else { return }
+        self.say(ChatRowMenus.message(failure, self.strings))
+      }
+      actions.onOpenChat = { [weak self] chatId in self?.handOff?(.openChat(chatId)) }
+      actions.onShare = { [weak self] chatId in self?.share(chatId) }
+      return actions
+    }
+
+    private lazy var rowMenus: ChatRowMenus? = pageActions.map { actions in
+      let menus = ChatRowMenus(target: actions, presenter: self)
+      menus.presentOnTop = { [weak self] in self?.presentOnTop($0) }
+      return menus
+    }
+
+    /// The More menu: what the app's bar folded into it, the chat's items
+    /// (read when the menu opens, from what the core said of the chat), and
+    /// the standard chat page.
+    private func moreMenu(_ content: ChatPageContent, extras: [UIMenuElement]) -> UIMenu {
+      let items = UIDeferredMenuElement.uncached { [weak self] done in
+        guard let self else { return done([]) }
+        Task { @MainActor in done(await self.moreElements()) }
       }
       // The standard chat page, for everything this page has not got yet.
       let stepAside = UIAction(
         title: content.stepAside, image: UIImage(systemName: "arrow.up.forward.app")
       ) { [weak self] _ in self?.handOff?(.stepAside) }
-      let more = UIBarButtonItem(
-        title: nil, image: UIImage(systemName: "ellipsis.circle"), primaryAction: nil,
-        menu: UIMenu(children: [
-          UIMenu(options: .displayInline, children: actions),
-          UIMenu(options: .displayInline, children: [stepAside]),
-        ]))
-      more.accessibilityLabel = strings.more
-      navigationItem.rightBarButtonItems = [more, newChat]
+      var sections: [UIMenuElement] = []
+      if !extras.isEmpty { sections.append(UIMenu(options: .displayInline, children: extras)) }
+      sections.append(UIMenu(options: .displayInline, children: [items]))
+      sections.append(UIMenu(options: .displayInline, children: [stepAside]))
+      return UIMenu(children: sections)
+    }
+
+    /// The chat's items, in the core's order (`chatPageMoreItems`), bound to
+    /// the chat shown as the menu opens: a pick once another chat shows does
+    /// nothing.
+    private func moreElements() async -> [UIMenuElement] {
+      guard let model else { return [] }
+      let conversation = model.conversation
+      let chatId = model.chatId
+      var entry = ChatSettingsEntry.none
+      if let client {
+        let query = ChatSettingsQuery(chatId: chatId)
+        entry = (try? await client.call(Methods.ChatSettingsGet.self, query))?.entry ?? .none
+      }
+      guard model.conversation == conversation, model.chatId == chatId else { return [] }
+      let facts = model.chatFacts
+      let items = chatPageMoreItems(facts, chatSettings: entry)
+      if items.contains(.move) { await pageActions?.readFolders() }
+      guard model.conversation == conversation, model.chatId == chatId else { return [] }
+      if let chatId { pageActions?.bind(chatId) }
+      return items.compactMap { item -> UIMenuElement? in
+        if let action = item.rowAction {
+          guard let facts, let rowMenus else { return nil }
+          return rowMenus.element(action, facts.summary)
+        }
+        switch item {
+        case .chatSettings, .chatSettingsApplied:
+          return UIAction(
+            title: item == .chatSettings ? strings.chatSettingsTitle : strings.chatSettingsApplied,
+            image: UIImage(systemName: "slider.horizontal.3")
+          ) { [weak self] _ in self?.handOff?(.chatSettings) }
+        case .hermesContext:
+          return UIAction(
+            title: strings.hermesContextUsage, image: UIImage(systemName: "gauge.with.dots.needle.33percent")
+          ) { [weak self] _ in self?.handOff?(.hermesContext) }
+        case .export:
+          guard let chatId else { return nil }
+          let json = UIAction(title: strings.chatExportJson, image: UIImage(systemName: "curlybraces")) {
+            [weak self] _ in self?.export(chatId, .json, conversation: conversation)
+          }
+          // A Hermes chat exports its session's JSON only.
+          if facts?.abilities.exportJsonOnly == true {
+            json.title = strings.chatExportAction
+            json.image = UIImage(systemName: "arrow.down.doc")
+            return json
+          }
+          let markdown = UIAction(title: strings.chatExportMarkdown, image: UIImage(systemName: "doc.plaintext")) {
+            [weak self] _ in self?.export(chatId, .markdown, conversation: conversation)
+          }
+          return UIMenu(
+            title: strings.chatExportAction, image: UIImage(systemName: "arrow.down.doc"),
+            children: [json, markdown])
+        default:
+          return nil
+        }
+      }
+    }
+
+    // MARK: Export
+
+    /// Export: the core reads the chat's stored copy as a file, written here
+    /// under a fresh folder and handed to the share sheet, then removed.
+    private func export(_ chatId: String, _ format: ChatExportFormat, conversation: Int) {
+      guard let client, let model, model.conversation == conversation else { return }
+      Task { [weak self] in
+        do {
+          let file = try await client.call(
+            Methods.ChatsExport.self, ExportChat(chatId: chatId, format: format))
+          guard let self, model.conversation == conversation else { return }
+          self.deliver(file)
+        } catch {
+          PageLog.refused("export", error, answering: self?.answering ?? false)
+          guard let self, model.conversation == conversation, (error as? RpcError)?.code != .sessionExpired
+          else { return }
+          self.say(self.strings.chatExportFailed)
+        }
+      }
+    }
+
+    private func deliver(_ file: ChatExportFile) {
+      guard let name = ExportFileName.safe(file.fileName) else {
+        say(strings.chatExportFailed)
+        return
+      }
+      let folder = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chat-export-\(UUID().uuidString)", isDirectory: true)
+      let url = folder.appendingPathComponent(name)
+      do {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(file.content.utf8).write(to: url, options: .completeFileProtection)
+      } catch {
+        try? FileManager.default.removeItem(at: folder)
+        say(strings.chatExportFailed)
+        return
+      }
+      let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+      sheet.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: folder) }
+      sheet.popoverPresentationController?.sourceView = view
+      presentOnTop(sheet)
+      if file.hasUnsyncedChanges { say(strings.chatExportUnsentNote) }
+    }
+
+    // MARK: Share
+
+    /// Share Chat: what the chat's server holds for its link and whether this
+    /// account may make one (`chats.share`, read), then the sheet.
+    private func share(_ chatId: String) {
+      guard let client, let model else { return }
+      let conversation = model.conversation
+      Task { [weak self] in
+        do {
+          let share = try await client.call(
+            Methods.ChatsShare.self, ShareChat(id: chatId, publish: false))
+          guard let self, model.conversation == conversation else { return }
+          self.showShareSheet(share, conversation: conversation)
+        } catch {
+          self?.shareFailed(error, conversation: conversation, words: \.chatShareFailed)
+        }
+      }
+    }
+
+    private func shareFailed(_ error: Error, conversation: Int, words: KeyPath<ConduitStrings, String>) {
+      PageLog.refused("share", error, answering: answering)
+      guard model?.conversation == conversation, (error as? RpcError)?.code != .sessionExpired else { return }
+      say(strings[keyPath: words])
+    }
+
+    private func showShareSheet(_ share: ChatShare, conversation: Int, copied: Bool = false) {
+      if let why = share.unavailable {
+        let words: String =
+          switch why {
+          case .onDevice: strings.chatShareUnavailableOnDevice
+          case .temporary: strings.chatShareUnavailableTemporary
+          case .hermes: strings.chatShareUnavailableHermes
+          case .readOnly: strings.chatShareUnavailableReadOnly
+          case .unknown: strings.chatShareFailed
+          }
+        say(words)
+        return
+      }
+      let rows = chatShareSheetRows(share)
+      guard !rows.isEmpty else {
+        say(strings.chatShareFailed)
+        return
+      }
+      let linked = !(share.shareId ?? "").isEmpty
+      let sheet = UIAlertController(
+        title: strings.shareChat,
+        message: copied ? strings.sharedChatCopied : linked ? strings.shareChatExisting : strings.shareChatDescription,
+        preferredStyle: .actionSheet)
+      for row in rows {
+        sheet.addAction(shareAction(row, share, conversation: conversation))
+      }
+      sheet.addAction(UIAlertAction(title: strings.cancel, style: .cancel))
+      sheet.popoverPresentationController?.sourceView = view
+      presentOnTop(sheet)
+    }
+
+    private func shareAction(_ row: ChatShareSheetRow, _ share: ChatShare, conversation: Int) -> UIAlertAction {
+      let chatId = share.chatId
+      switch row {
+      case .copyLink, .updateAndCopyLink:
+        return UIAlertAction(title: row == .copyLink ? strings.copyLink : strings.updateAndCopyLink, style: .default) {
+          [weak self] _ in self?.publish(share, conversation: conversation, thenShare: false)
+        }
+      case .shareLink:
+        return UIAlertAction(title: strings.shareSystemSheet, style: .default) { [weak self] _ in
+          self?.publish(share, conversation: conversation, thenShare: true)
+        }
+      case .copyLinkAsIs:
+        return UIAlertAction(title: strings.copyLink, style: .default) { [weak self] _ in
+          guard let self, let url = share.url else { return }
+          UIPasteboard.general.string = url
+          self.copied()
+        }
+      case .shareLinkAsIs:
+        return UIAlertAction(title: strings.shareSystemSheet, style: .default) { [weak self] _ in
+          guard let self, let url = share.url else { return }
+          self.systemShare(url)
+        }
+      case .audience:
+        return UIAlertAction(title: strings.chatShareAudience, style: .default) { [weak self] _ in
+          self?.chooseAudience(share, conversation: conversation)
+        }
+      case .deleteLink:
+        return UIAlertAction(title: strings.shareChatDeleteLink, style: .destructive) { [weak self] _ in
+          guard let self, let client = self.client else { return }
+          Task { [weak self] in
+            do {
+              _ = try await client.call(Methods.ChatsUnshare.self, ChatRef(id: chatId))
+              guard let self, self.model?.conversation == conversation else { return }
+              UINotificationFeedbackGenerator().notificationOccurred(.success)
+              UIAccessibility.post(notification: .announcement, argument: self.strings.sharedLinkDeleted)
+            } catch {
+              self?.shareFailed(error, conversation: conversation, words: \.deleteSharedLinkFailed)
+            }
+          }
+        }
+      }
+    }
+
+    /// Makes or updates the link, then copies it, or hands it to the share
+    /// sheet. A first link whose audience can be chosen brings the sheet back,
+    /// as the app's does, so who may open it can be chosen at once. After a
+    /// read the server did not confirm, the link that read showed goes back
+    /// with it: the server is asked again rather than a link the person never
+    /// saw being updated.
+    private func publish(_ share: ChatShare, conversation: Int, thenShare: Bool) {
+      guard let client else { return }
+      let first = (share.shareId ?? "").isEmpty
+      let request = ShareChat(
+        id: share.chatId, publish: true,
+        unconfirmedShareId: share.confirmed ? nil : (share.shareId ?? ""))
+      Task { [weak self] in
+        do {
+          let made = try await client.call(Methods.ChatsShare.self, request)
+          guard let self, self.model?.conversation == conversation, let url = made.url else { return }
+          if thenShare {
+            self.systemShare(url)
+          } else {
+            UIPasteboard.general.string = url
+            if first, made.audienceOffered {
+              UINotificationFeedbackGenerator().notificationOccurred(.success)
+              self.showShareSheet(made, conversation: conversation, copied: true)
+            } else {
+              self.copied()
+            }
+          }
+        } catch {
+          self?.shareFailed(error, conversation: conversation, words: \.chatShareFailed)
+        }
+      }
+    }
+
+    private func copied() {
+      UINotificationFeedbackGenerator().notificationOccurred(.success)
+      UIAccessibility.post(notification: .announcement, argument: strings.sharedChatCopied)
+    }
+
+    private func systemShare(_ link: String) {
+      let item: Any = URL(string: link) ?? link
+      let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
+      sheet.popoverPresentationController?.sourceView = view
+      presentOnTop(sheet)
+    }
+
+    /// Who may open the link: the audience alone, as the Mac offers it.
+    /// People and groups given access are kept.
+    private func chooseAudience(_ share: ChatShare, conversation: Int) {
+      let current = share.audience.map(audienceLabel) ?? strings.resourceSharingLoadFailed
+      let sheet = UIAlertController(
+        title: strings.chatShareAudience, message: current, preferredStyle: .actionSheet)
+      for audience in [ShareAudience.private, .public, .open] {
+        sheet.addAction(
+          UIAlertAction(title: audienceLabel(audience), style: .default) { [weak self] _ in
+            self?.setAudience(audience, of: share, conversation: conversation)
+          })
+      }
+      sheet.addAction(UIAlertAction(title: strings.cancel, style: .cancel))
+      sheet.popoverPresentationController?.sourceView = view
+      presentOnTop(sheet)
+    }
+
+    private func setAudience(_ audience: ShareAudience, of share: ChatShare, conversation: Int) {
+      guard let client, share.audience != audience else { return }
+      Task { [weak self] in
+        do {
+          let now = try await client.call(
+            Methods.ChatsShare.self, ShareChat(id: share.chatId, publish: false, audience: audience))
+          guard let self, self.model?.conversation == conversation else { return }
+          UIAccessibility.post(
+            notification: .announcement, argument: now.audience.map(self.audienceLabel) ?? "")
+        } catch {
+          self?.shareFailed(error, conversation: conversation, words: \.chatShareFailed)
+        }
+      }
+    }
+
+    /// The audience as the access sheet names it; never "only people added"
+    /// for one that could not be read.
+    private func audienceLabel(_ audience: ShareAudience) -> String {
+      switch audience {
+      case .private: strings.libraryAccessOnlyPeopleAdded
+      case .public: strings.libraryAccessEveryoneOnServer
+      case .open: strings.libraryAccessAnyoneWithLink
+      case .unknown: strings.resourceSharingLoadFailed
+      }
     }
   }
 #endif

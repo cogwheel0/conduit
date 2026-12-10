@@ -325,7 +325,7 @@ public final class ArchivedChatsModel: ObservableObject {
       let copy = try await client.call(Methods.ChatsClone.self, ChatRef(id: id))
       onExit?(.openChat(copy.chatId))
     } catch {
-      failure = .duplicate
+      failure = .duplicate(error)
     }
   }
 
