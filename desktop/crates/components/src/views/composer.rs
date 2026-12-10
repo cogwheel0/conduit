@@ -6,7 +6,7 @@ use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, BoxShadow, Context, ElementId, Entity, Focusable as _, FontWeight, Role,
-    SharedString, Window, div, point, px,
+    SharedString, Window, div, px,
 };
 
 use crate::assets::{IconName, icon};
@@ -17,8 +17,8 @@ use crate::views::model::Attachment;
 use crate::views::shell::ModelPickerButton;
 
 /// How the composer's capsule is drawn: its fill, resting outline, corner
-/// radius and shadow. A card docked on the composer (an approval) is drawn
-/// the same way, so the two read as one stack.
+/// radius and shadow. A call's strip, drawn where the composer is, takes
+/// the same frame.
 pub struct ComposerFrame {
     pub fill: gpui_kit::Hsla,
     pub border: gpui_kit::Hsla,
@@ -26,21 +26,64 @@ pub struct ComposerFrame {
     pub shadow: Vec<BoxShadow>,
 }
 
-/// The composer's frame for `t` (see [`ComposerFrame`]).
+/// The composer's frame for `t`: SPEC's Composer, one floating glass
+/// capsule (R1's glass recipe, opaque off the Mac), radius 22 (27 at
+/// Comfortable) on one line. Its outline is a hairline.
 pub fn composer_frame(t: &crate::ConduitTheme) -> ComposerFrame {
-    let r = t.roles;
+    let g = t.glass();
     ComposerFrame {
-        fill: crate::views::kit::raised_fill(t),
-        border: r.border,
-        radius: 22.,
-        shadow: vec![BoxShadow {
-            color: with_alpha(gpui_kit::black(), if t.dark { 0.3 } else { 0.06 }),
-            offset: point(px(0.), px(2.)),
-            blur_radius: px(10.),
-            spread_radius: px(0.),
-            inset: false,
-        }],
+        fill: g.fill,
+        border: g.border,
+        radius: t.radii().composer,
+        shadow: g.shadow,
     }
+}
+
+/// The capsule's radius once it holds more than one line, or a tray (SPEC:
+/// 20 in both densities).
+pub const COMPOSER_GROWN_RADIUS: f32 = 20.;
+
+/// What replaces the composer where nothing can be sent (SPEC's Read-only
+/// Notice): a glass capsule as tall as the composer on one line, a lock
+/// and the reason in the secondary tone, and an optional action (a
+/// primary button with radius 14) at its trailing end.
+pub fn composer_notice(
+    id: impl Into<ElementId>,
+    glyph: IconName,
+    text: impl Into<SharedString>,
+    action: Option<AnyElement>,
+    t: &crate::ConduitTheme,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let frame = composer_frame(t);
+    let text: SharedString = text.into();
+    crate::views::primitives::hairline(
+        div()
+            .id(id)
+            .role(Role::Status)
+            .aria_label(text.clone())
+            .w_full()
+            .min_h(px(t.metrics.composer_height))
+            .pl(px(16.))
+            .pr(px(6.))
+            .py(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .rounded(px(frame.radius))
+            .bg(frame.fill)
+            .shadow(frame.shadow),
+        frame.border,
+    )
+    .child(icon(glyph, 14., t.roles.text_subtle))
+    .child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .text_size(px(t.metrics.control))
+            .text_color(t.roles.text_subtle)
+            .child(text),
+    )
+    .children(action)
 }
 
 /// A feature toggle chip in the composer footer ("Web search").
@@ -192,25 +235,22 @@ impl Render for Composer {
         let empty = self.input.read(cx).value().trim().is_empty() && self.attachments.is_empty();
         let frame = composer_frame(&t);
         let (bg, shadows) = (frame.fill, frame.shadow);
-        let send: AnyElement = if self.streaming {
-            IconButton::new("stop", IconName::Square, "Stop Generating")
-                .size(32., 13.)
-                .filled(r.primary, r.primary_foreground)
-                .into_any_element()
+        use crate::views::primitives::{DiscState, SendDisc};
+        let disc = if self.streaming {
+            SendDisc::new("stop", DiscState::Streaming, "Stop Generating")
         } else if empty {
-            IconButton::new("send", IconName::ArrowUp, "Send")
-                .size(32., 17.)
-                .filled(
-                    with_alpha(r.text, if t.dark { 0.16 } else { 0.10 }),
-                    r.text_faint,
-                )
-                .into_any_element()
+            SendDisc::new("send", DiscState::Empty, "Send")
         } else {
-            IconButton::new("send", IconName::ArrowUp, "Send")
-                .size(32., 17.)
-                .filled(r.primary, r.primary_foreground)
-                .into_any_element()
+            SendDisc::new("send", DiscState::Ready, "Send")
         };
+        let send = div()
+            .size(px(32.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(disc)
+            .into_any_element();
         let show_model = t.prefs.toolbar == ToolbarLayout::Title;
         // The phone's composer: a capsule with + at the leading edge, the
         // field and the round send button; switches that are on show as
@@ -226,20 +266,20 @@ impl Render for Composer {
                     .role(Role::Switch)
                     .aria_label(tg.label.clone())
                     .aria_toggled(gpui_kit::Toggled::True)
-                    .h(px(28.))
-                    .px(px(9.))
+                    .h(px(26.))
+                    .pl(px(8.))
+                    .pr(px(10.))
                     .flex()
                     .items_center()
                     .gap(px(5.))
                     .rounded_full()
-                    .border_1()
-                    .border_color(r.border_strong)
+                    .map(|d| crate::views::primitives::hairline(d, r.border_strong))
                     .bg(r.selected)
                     .cursor_pointer()
                     .text_size(px(m.small))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(r.text)
-                    .child(icon(tg.icon, 13., r.selected_icon))
+                    .child(icon(tg.icon, 12., r.selected_icon))
                     .child(tg.label.clone())
                     .on_click(|_, _, _| {})
                     .into_any_element()
@@ -252,17 +292,27 @@ impl Render for Composer {
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(4.))
-            .rounded(px(frame.radius))
-            .border_1()
-            .border_color(if focused {
-                r.border_strong
-            } else {
-                frame.border
+            .gap(px(6.))
+            .rounded(px(
+                if self.attachments.is_empty() && self.toggles.iter().all(|t| !t.on) {
+                    frame.radius
+                } else {
+                    COMPOSER_GROWN_RADIUS
+                },
+            ))
+            .map(|d| {
+                crate::views::primitives::hairline(
+                    d,
+                    if focused {
+                        r.border_strong
+                    } else {
+                        frame.border
+                    },
+                )
             })
             .bg(bg)
             .shadow(shadows)
-            .p(px(5.))
+            .p(px(m.composer_padding - crate::theme::HAIRLINE))
             .when(!self.attachments.is_empty(), |d| {
                 d.child(
                     div()
@@ -293,12 +343,13 @@ impl Render for Composer {
             .child(
                 div()
                     .flex()
-                    .items_center()
+                    .items_end()
                     .gap(px(4.))
                     .child(
                         IconButton::new("attach", IconName::Plus, st.attach_files.clone())
-                            .size(30., 17.)
-                            .color(r.text_subtle),
+                            .size(32., 18.)
+                            .round()
+                            .color(r.text),
                     )
                     .child(
                         div()
@@ -306,19 +357,22 @@ impl Render for Composer {
                             .min_w_0()
                             .min_h(px(32.))
                             .px(px(4.))
-                            .py(px(6.))
+                            .py(px(4.))
                             .flex()
                             .flex_col()
                             .justify_center()
                             .text_size(px(m.body))
                             .text_color(r.text)
                             .child(
-                                Textarea::new(&self.input)
-                                    .appearance(false)
-                                    .bordered(false)
-                                    .text_size(px(m.body))
-                                    .aria_label(st.message_field.clone())
-                                    .accessibility_id("composer-input"),
+                                gpui_kit::component::Sizable::with_size(
+                                    Textarea::new(&self.input),
+                                    gpui_kit::component::Size::Small,
+                                )
+                                .appearance(false)
+                                .bordered(false)
+                                .text_size(px(m.body))
+                                .aria_label(st.message_field.clone())
+                                .accessibility_id("composer-input"),
                             ),
                     )
                     .when(show_model, |d| {
@@ -328,7 +382,8 @@ impl Render for Composer {
                     .when(!self.streaming, |d| {
                         d.child(
                             IconButton::new("dictate", IconName::Mic, "Start Dictation")
-                                .size(30., 16.)
+                                .size(32., 16.)
+                                .round()
                                 .color(r.text_subtle),
                         )
                     })

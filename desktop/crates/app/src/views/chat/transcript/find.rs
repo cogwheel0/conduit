@@ -503,6 +503,17 @@ mod tests {
         Entity<Transcript>,
         &mut VisualTestContext,
     ) {
+        let (store, transcript) = transcript_for(messages, cx);
+        let cx = cx.add_empty_window();
+        draw(&transcript, cx);
+        (store, transcript, cx)
+    }
+
+    /// The store and transcript for `messages`, in no window yet.
+    fn transcript_for(
+        messages: Vec<ChatMessageDto>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<ChatStore>, Entity<Transcript>) {
         cx.update(|cx| {
             gpui_kit::init(cx);
             install(
@@ -555,9 +566,71 @@ mod tests {
             composer: None,
         };
         let transcript = cx.new(|cx| Transcript::new(store.clone(), host, cx));
-        let cx = cx.add_empty_window();
-        draw(&transcript, cx);
-        (store, transcript, cx)
+        (store, transcript)
+    }
+
+    /// A window whose root holds the transcript 400 pt tall: its own frames
+    /// build the accessibility tree.
+    struct Pane(Entity<Transcript>);
+
+    impl gpui_kit::Render for Pane {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            div()
+                .w(px(800.))
+                .h(px(400.))
+                .flex()
+                .flex_col()
+                .child(self.0.clone())
+        }
+    }
+
+    /// Typing a search that finds a match partway down a long answer, with
+    /// an assistive client on, reveals the match (the list lays its rows out
+    /// again, scrolled) without pushing the answer's accessibility nodes
+    /// twice: a debug build panicked ("Duplicate a11y node id"), a release
+    /// build dropped them (gpui-pre patch 8).
+    #[gpui_kit::test]
+    fn a_match_partway_down_a_long_answer_is_revealed_with_accessibility_on(
+        cx: &mut TestAppContext,
+    ) {
+        let text = (1..=60)
+            .map(|i| {
+                if i == 30 {
+                    format!("Paragraph {i} hides the needle in the middle.")
+                } else {
+                    format!("Paragraph {i}: plain words about tides and harbours.")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let (_, transcript) = transcript_for(
+            vec![
+                message("u1", "user", "Tell me about tides."),
+                message("a1", "assistant", &text),
+            ],
+            cx,
+        );
+        let pane = Pane(transcript.clone());
+        let (_, cx) = cx.add_window_view(move |_, _| pane);
+        cx.update(|window, _| window.simulate_a11y_activation());
+        let frames = |cx: &mut VisualTestContext| {
+            for _ in 0..3 {
+                cx.run_until_parked();
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+            }
+        };
+        frames(cx);
+        transcript.update(cx, |t, cx| t.set_find(Some("needle".into()), cx));
+        frames(cx);
+        assert_eq!(
+            transcript.read_with(cx, |t, _| t.find_status()),
+            Some((Some(1), 1)),
+            "the match is found and current"
+        );
     }
 
     /// Lays the transcript out 400 pt tall, then again once the text parsed

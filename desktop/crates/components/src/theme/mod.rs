@@ -943,34 +943,64 @@ pub fn install(theme: ConduitTheme, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// Rich text as Kit draws it, but with tables in hairlines: a quiet header
-/// fill and a rule between rows, no box around the table and no column
-/// lines, as Notes and Pages draw a simple table. (Kit installs its own
+/// Between an answer's paragraphs, lists and other blocks (SPEC: 10).
+pub const PARAGRAPH_GAP: f32 = 10.;
+
+/// Rich text as SPEC's Answer text styles draw it (Kit installs its own
 /// defaults on every theme change; this replaces only their style, keeping
-/// its code highlighter and text-colour inheritance.)
+/// its code highlighter and text-colour inheritance):
+/// - headings semibold at Kit's sizes for their level (Notes' editor
+///   draws its headings with this style too, so one fixed size would flatten
+///   its levels);
+/// - inline code as a chip: mono at body − 1.5 on the `chip` wash, padded
+///   1 × 5, radius 5;
+/// - a quote behind a 2 pt rule in the strong border tone, 12 in, in the
+///   secondary tone;
+/// - tables in a 0.5 frame with radius 10, cells 7 × 12 at 13, the header
+///   row on the card tone in semibold, no column lines.
 fn install_text_defaults(theme: &ConduitTheme, cx: &mut App) {
     use gpui_kit::{HighlightStyle, StyleRefinement, Styled as _};
     let kit = Theme::global(cx).clone();
-    let radius = theme.card_radius();
-    let mut corners = StyleRefinement::default();
-    corners.corner_radii.top_left = Some(radius.into());
-    corners.corner_radii.top_right = Some(radius.into());
-    corners.corner_radii.bottom_left = Some(radius.into());
-    corners.corner_radii.bottom_right = Some(radius.into());
-    let code_block = corners.clone();
-    let mut table = corners;
-    table.border_widths.top = Some(px(0.).into());
-    table.border_widths.right = Some(px(0.).into());
-    table.border_widths.bottom = Some(px(0.).into());
-    table.border_widths.left = Some(px(0.).into());
+    let r = theme.roles;
+    let m = theme.metrics;
+    let rounded = |radius: f32| {
+        let mut corners = StyleRefinement::default();
+        corners.corner_radii.top_left = Some(px(radius).into());
+        corners.corner_radii.top_right = Some(px(radius).into());
+        corners.corner_radii.bottom_left = Some(px(radius).into());
+        corners.corner_radii.bottom_right = Some(px(radius).into());
+        corners
+    };
+    let code_block = rounded(f32::from(theme.card_radius()));
+    let mut table = rounded(theme.radii().code);
+    let hairline = px(HAIRLINE);
+    table.border_widths.top = Some(hairline.into());
+    table.border_widths.right = Some(hairline.into());
+    table.border_widths.bottom = Some(hairline.into());
+    table.border_widths.left = Some(hairline.into());
+    table.border_color = Some(r.border);
     let cell = StyleRefinement {
         border_color: Some(with_alpha(kit.border, 0.)),
         ..Default::default()
-    };
+    }
+    .px(px(12.))
+    .py(px(7.))
+    .text_size(px(m.control));
     let head = StyleRefinement::default()
-        .bg(kit.table_head)
-        .text_color(kit.table_head_foreground)
+        .bg(theme.colors.card)
+        .text_color(r.text)
         .font_weight(gpui_kit::FontWeight::SEMIBOLD);
+    let chip = StyleRefinement::default()
+        .font_family(mono_font())
+        .text_size(px(m.body - 1.5))
+        .bg(with_alpha(r.text, if theme.dark { 0.14 } else { 0.07 }))
+        .px(px(5.))
+        .py(px(1.))
+        .rounded(px(5.));
+    let quote = StyleRefinement::default()
+        .border_color(r.border_strong)
+        .pl(px(12.))
+        .text_color(r.text_subtle);
     let style = gpui_kit::base::TextViewStyle::default()
         .with_foreground(kit.foreground)
         .with_muted_foreground(kit.muted_foreground)
@@ -978,14 +1008,20 @@ fn install_text_defaults(theme: &ConduitTheme, cx: &mut App) {
         .with_selection(kit.selection)
         .with_code_background(kit.muted)
         .with_border(kit.border)
+        // SPEC: 10 between blocks (Kit's gap is in rems of the window's
+        // 16 pt rem).
+        .with_paragraph_gap(gpui_kit::rems(PARAGRAPH_GAP / 16.))
+        .with_heading(|_| StyleRefinement::default().font_weight(gpui_kit::FontWeight::SEMIBOLD))
         .with_code_block(code_block)
         .with_table(table)
         .with_table_head(head)
         .with_table_cell(cell)
         .with_inline_code(HighlightStyle {
-            background_color: Some(kit.accent),
+            background_color: Some(with_alpha(r.text, if theme.dark { 0.14 } else { 0.07 })),
             ..Default::default()
         })
+        .with_inline_code_style(chip)
+        .with_blockquote_style(quote)
         .with_dark(theme.dark);
     gpui_kit::base::TextViewDefaults::global(cx)
         .with_style(style)

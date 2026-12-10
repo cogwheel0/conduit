@@ -154,6 +154,9 @@ pub mod specs {
     /// A finished answer's actions and its suggestions, arriving together,
     /// and the suggestions leaving at a send.
     pub const REVEAL: Spec = Spec::new(150, Curve::Decelerate);
+    /// The transcript's scroll-to-bottom button showing and going: opacity,
+    /// and a scale from 0.9 (MOTION.md: out, 150 ms).
+    pub const SCROLL_BUTTON: Spec = Spec::new(150, Curve::EaseOut);
     pub const REVEAL_OUT: Spec = Spec::new(150, Curve::EaseOut);
     /// An answer being regenerated dims while the new one is on its way.
     pub const STALE: Spec = Spec::new(200, Curve::EaseOut);
