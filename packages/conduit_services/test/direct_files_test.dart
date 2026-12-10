@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -9,7 +10,7 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show selectedModelProvider;
+    show openWebUiAuthSessionEpochProvider, selectedModelProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:checks/checks.dart';
@@ -27,6 +28,7 @@ void main() {
   late ScriptedOpenAi provider;
   late ScriptedOpenAi other;
   late TurnsService turns;
+  final events = EventBus();
   late DirectFilesService files;
   late Directory held;
   late String model;
@@ -67,7 +69,7 @@ void main() {
       resolveModel: (id) => turns.modelForTurn(id),
       root: held,
     );
-    turns = TurnsService(runtime.container, EventBus(), directFiles: files);
+    turns = TurnsService(runtime.container, events, directFiles: files);
   });
 
   tearDownAll(() async {
@@ -340,15 +342,47 @@ void main() {
     check(onDisk()).isEmpty();
   });
 
+  test('a hold whose account changed before its file was kept is refused, '
+      'and nothing is on disk', () async {
+    final asked = files.accountNow();
+    final writing = files.hold(
+      name: 'heron-notes.txt',
+      bytes: bytes('Herons at dawn. ${'x' * (1024 * 1024)}'),
+      model: await turns.modelForTurn(model),
+      chatId: null,
+      chat: null,
+      account: asked,
+    );
+    // The session in charge ends while the file is being written.
+    await Future<void>.delayed(Duration.zero);
+    runtime.container.invalidate(openWebUiAuthSessionEpochProvider);
+    runtime.container.read(openWebUiAuthSessionEpochProvider);
+    await refused(writing, ConduitErrorCodes.sessionExpired, reason: 'account');
+    check(onDisk()).isEmpty();
+  });
+
   test('a chat deleted with a file held lets it go', () async {
-    final asked = provider.asked('Start a heron chat');
+    // The answer has ended once its turn says so.
+    final finished = <String>{};
+    String? chatId;
+    final ended = Completer<void>();
+    void endedYet() {
+      if (finished.contains(chatId) && !ended.isCompleted) ended.complete();
+    }
+
+    addTearDown(
+      events.tap((event, _, payload) {
+        if (event != ConduitEvents.turnFinished) return;
+        finished.add(payload['chatId'] as String);
+        endedYet();
+      }),
+    );
     final started = await turns.send(
       SendTurn(model: model, text: 'Start a heron chat'),
     );
-    await asked;
-    while (turns.activeChatIds.isNotEmpty) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
+    chatId = started.chatId;
+    endedYet();
+    await ended.future;
     final note = await files.hold(
       name: 'heron-notes.txt',
       bytes: bytes('Herons at dawn.'),
