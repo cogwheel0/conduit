@@ -654,7 +654,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   String? _lastMarkdownPrewarmSignature;
   bool _hasPrewarmedAttachedViewport = false;
   Set<String> _lastVisibleMessageIds = const <String>{};
-  double? _lastBottomInset;
   String? _activeScrollProfileTaskKey;
   // Pin-to-top: scroll user message to top of viewport when sending
   _PinToTopState _pinToTopState = const _PinToTopState.inactive();
@@ -1131,7 +1130,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _handleBottomInsetChange(MediaQuery.viewInsetsOf(context).bottom);
     // A page pushed over this one, or another sidebar section, mutes its
     // tickers. A dialog or sheet over it doesn't: the chat still shows.
     final visible = TickerMode.valuesOf(context).enabled;
@@ -2736,32 +2734,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     } catch (_) {}
   }
 
-  void _handleBottomInsetChange(double nextBottomInset) {
-    final previousBottomInset = _lastBottomInset;
-    _lastBottomInset = nextBottomInset;
-    if (previousBottomInset == null) {
-      return;
-    }
-    if (!_shouldKeepConversationBottomAnchoredOnInsetChange(
-      previousBottomInset: previousBottomInset,
-      nextBottomInset: nextBottomInset,
-      isAnchoredToBottom: _isAnchoredToBottom,
-      isUserInteractingWithScroll: _isUserInteractingWithScroll,
-      wantsPinToTop: _wantsPinToTop,
-    )) {
-      return;
-    }
-    _timelineViewportController.requestLayoutMaintenance();
-  }
-
   void _handleComposerHeightChange(double nextInputHeight) {
     if ((nextInputHeight - _inputHeight).abs() < _scrollCorrectionEpsilon) {
       return;
     }
+    // The viewport moves the transcript with its new bottom padding in the
+    // layout that applies it.
     setState(() {
       _inputHeight = nextInputHeight;
     });
-    _timelineViewportController.requestLayoutMaintenance();
   }
 
   void _scheduleScrollToBottomVisibilitySync({bool prewarm = false}) {
@@ -3133,7 +3114,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       }
       unawaited(
         _timelineViewportController
-            .animateToLatest(duration: duration, curve: Curves.easeOutCubic)
+            .animateToLatest(duration: duration)
             .whenComplete(() {
               if (!mounted) return;
               if (navigationGeneration != null &&
@@ -3511,11 +3492,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       }
       unawaited(
         _timelineViewportController
-            .animateMessageToTop(
-              targetId,
-              duration: _pinTransitionDuration,
-              curve: Curves.easeOutCubic,
-            )
+            .animateMessageToTop(targetId, duration: _pinTransitionDuration)
             .then(
               (moved) {
                 if (moved) {
@@ -5251,6 +5228,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       clipTop:
           MediaQuery.paddingOf(context).top +
           conduitAdaptiveToolbarHeightOf(context),
+      currentMessageId: _currentMessageId,
       child: page,
     );
     if (overlayStyle != null) {
@@ -7086,22 +7064,6 @@ double resolveChatAnchoredEndSpaceExtent({
   return math.max(0, availableExtent - contentExtentFromAnchor);
 }
 
-bool _shouldKeepConversationBottomAnchoredOnInsetChange({
-  required double previousBottomInset,
-  required double nextBottomInset,
-  required bool isAnchoredToBottom,
-  required bool isUserInteractingWithScroll,
-  required bool wantsPinToTop,
-}) {
-  const insetChangeEpsilon = 1.0;
-  final insetChanged =
-      (nextBottomInset - previousBottomInset).abs() > insetChangeEpsilon;
-  return insetChanged &&
-      isAnchoredToBottom &&
-      !isUserInteractingWithScroll &&
-      !wantsPinToTop;
-}
-
 @visibleForTesting
 String debugBuildChatListStableLayoutSignatureForTesting(
   List<ChatMessage> messages,
@@ -7185,23 +7147,6 @@ debugPinStateAfterManualNavigationForTesting() {
     anchorActive: manual.isActive,
     autoFollowing: manual.isAutoFollowing,
     userMessageId: manual.userMessageId,
-  );
-}
-
-@visibleForTesting
-bool debugShouldKeepConversationBottomAnchoredOnInsetChangeForTesting({
-  required double previousBottomInset,
-  required double nextBottomInset,
-  required bool isAnchoredToBottom,
-  required bool isUserInteractingWithScroll,
-  required bool wantsPinToTop,
-}) {
-  return _shouldKeepConversationBottomAnchoredOnInsetChange(
-    previousBottomInset: previousBottomInset,
-    nextBottomInset: nextBottomInset,
-    isAnchoredToBottom: isAnchoredToBottom,
-    isUserInteractingWithScroll: isUserInteractingWithScroll,
-    wantsPinToTop: wantsPinToTop,
   );
 }
 

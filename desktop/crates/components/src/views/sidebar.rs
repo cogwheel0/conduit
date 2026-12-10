@@ -866,6 +866,9 @@ pub enum AccountBadge {
     Plate(SharedString),
     /// No account (Direct alone, Demo Mode, nothing set up): the app's mark.
     App,
+    /// Hermes alone, its connection's name holding no letter (an
+    /// address): Hermes's glyph on the plate.
+    Glyph,
 }
 
 /// The sidebar's frame around a body (SPEC "Sidebar"): the top row (the
@@ -1070,6 +1073,19 @@ pub fn account_badge(badge: &AccountBadge, size: f32, t: &ConduitTheme) -> Div {
             .items_center()
             .justify_center()
             .child(crate::assets::brand_mark(size * 0.8, t.roles.sidebar_text)),
+        AccountBadge::Glyph => div()
+            .flex_none()
+            .size(px(size))
+            .rounded_full()
+            .bg(if t.dark {
+                with_alpha(t.roles.text, 0.12)
+            } else {
+                with_alpha(gpui_kit::black(), 0.12)
+            })
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icon(IconName::Bot, size * 0.5, t.roles.sidebar_text)),
     }
 }
 
@@ -1214,12 +1230,14 @@ impl RenderOnce for SidebarFrame {
                 self.on_compose
                     .unwrap_or_else(|| std::rc::Rc::new(|_, _, _| {})),
             );
-        // The sync caption: while syncing, or when the last sync failed.
+        // The sync caption: while syncing, or when the last sync failed;
+        // with Hermes alone, the connection's, always.
         let caption = (!matches!(self.sync, SyncState::Synced { .. })).then(|| {
             let label = match &self.sync {
                 SyncState::Synced { detail }
                 | SyncState::Syncing { detail }
-                | SyncState::Offline { detail } => detail.clone(),
+                | SyncState::Offline { detail }
+                | SyncState::Connection { detail, .. } => detail.clone(),
             };
             sync_caption(&self.sync, cx)
                 .id("sync-progress")
@@ -1613,7 +1631,9 @@ fn gallery_folder_row(folder: &FolderRow, t: &ConduitTheme) -> Stateful<Div> {
 }
 
 /// The one-line sync caption (SPEC "Sync Caption"): a glyph 11 and its
-/// text 11 in the tertiary tone; a paused or failed sync in `danger`.
+/// text 11 in the tertiary tone; a paused or failed sync in `danger`. With
+/// Hermes alone (SPEC "Hermes-only sidebar"), the connection's: glyph and
+/// text 12, the text in the secondary tone, circle-check in `success`.
 pub fn sync_caption(sync: &SyncState, cx: &App) -> Div {
     let t = cx.conduit();
     let r = t.roles;
@@ -1621,20 +1641,45 @@ pub fn sync_caption(sync: &SyncState, cx: &App) -> Div {
         SyncState::Synced { detail } => (IconName::CircleCheck, r.text_faint, detail),
         SyncState::Syncing { detail } => (IconName::RefreshCw, r.text_faint, detail),
         SyncState::Offline { detail } => (IconName::CloudOff, r.danger, detail),
+        SyncState::Connection { detail, reachable } => match reachable {
+            Some(true) => (IconName::CircleCheck, r.success, detail),
+            Some(false) => (IconName::CloudOff, r.danger, detail),
+            None => (IconName::RefreshCw, r.text_faint, detail),
+        },
     };
-    let glyph = if matches!(sync, SyncState::Syncing { .. }) {
-        crate::views::primitives::spinner("sync-caption-spinner", 11., color, cx)
+    let connection = matches!(sync, SyncState::Connection { .. });
+    let size = if connection { 12. } else { 11. };
+    let waiting = matches!(
+        sync,
+        SyncState::Syncing { .. }
+            | SyncState::Connection {
+                reachable: None,
+                ..
+            }
+    );
+    let glyph = if waiting {
+        crate::views::primitives::spinner("sync-caption-spinner", size, color, cx)
     } else {
-        icon(ic, 11., color).flex_none().into_any_element()
+        icon(ic, size, color).flex_none().into_any_element()
     };
+    let failed = matches!(
+        sync,
+        SyncState::Offline { .. }
+            | SyncState::Connection {
+                reachable: Some(false),
+                ..
+            }
+    );
     div()
-        .px(px(8.))
+        .px(px(if connection { 4. } else { 8. }))
         .flex()
         .items_center()
         .gap(px(5.))
-        .text_size(px(11.))
-        .text_color(if matches!(sync, SyncState::Offline { .. }) {
+        .text_size(px(size))
+        .text_color(if failed {
             r.danger
+        } else if connection {
+            r.sidebar_text_subtle
         } else {
             r.text_faint
         })

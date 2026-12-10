@@ -803,9 +803,6 @@ impl SettingsView {
         self.about_info = None;
         self.about_failed = false;
         self.about_round += 1;
-        self.stores
-            .app_settings
-            .update(cx, |s, cx| s.forget_health(cx));
     }
 
     /// Gives focus back to the window itself (nothing ringed), as it opens.
@@ -3524,9 +3521,7 @@ fn search_terms(tab: Tab, l: &L10n) -> Vec<String> {
             l.hermes_connections_section_title(),
             l.hermes_server_status_title(),
             l.hermes_capabilities_title(),
-            l.hermes_mcp_servers(),
-            l.hermes_capability_skills(),
-            l.hermes_capability_toolsets(),
+            l.desktop_hermes_capabilities_link(),
             l.hermes_conversations_title(),
             l.hermes_scheduled_agents_title(),
             l.hermes_show_scheduled_runs(),
@@ -4694,42 +4689,55 @@ mod redesign_tests {
         );
     }
 
-    /// Another account in charge forgets the last one's connection health
-    /// (the new server's row shows none until its own arrives).
+    /// Another account in charge forgets the last one's connection health,
+    /// whether or not Settings is open: Settings opened after the change
+    /// shows none until the new server's own answer arrives.
     #[gpui_kit::test]
     fn another_account_forgets_the_last_ones_health(cx: &mut TestAppContext) {
-        use conduit_protocol::{AccountList, ConnectionHealth};
-        let (view, vcx) = open_seeded(cx);
-        let stores = view.read_with(vcx, |v, _| v.stores.clone());
-        let health: ConnectionHealth =
-            serde_json::from_value(serde_json::json!({"available": true, "connected": true}))
-                .expect("health");
-        vcx.update(|_, cx| {
+        use crate::stores::connection::ConnectionEvent;
+        use conduit_protocol::{AccountsChanged, ConnectionHealth, Event, methods};
+        let health = |connected: bool| -> ConnectionHealth {
+            serde_json::from_value(serde_json::json!({"available": true, "connected": connected}))
+                .expect("health")
+        };
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let last = health(true);
+        cx.update(|cx| stores.app_settings.update(cx, |s, _| s.health = Some(last)));
+        // Settings is closed when another account takes charge.
+        daemon.returns::<methods::DataConnection>(health(false));
+        let held = daemon.hold::<methods::DataConnection>();
+        let changed = ConnectionEvent::Daemon(Box::new(Event::AccountsChanged(AccountsChanged {
+            active_account_id: Some("acct-2".into()),
+        })));
+        cx.update(|cx| {
             stores
                 .app_settings
-                .update(cx, |s, _| s.health = Some(health))
+                .update(cx, |s, cx| s.on_connection(&changed, cx))
         });
-        let other: AccountList = serde_json::from_value(serde_json::json!({
-            "accounts": [{
-                "id": "acct-2",
-                "serverId": "srv-2",
-                "connection": {"id": "srv-2", "name": "Harbour", "url": "https://harbour.example.test", "isActive": true},
-                "user": {"name": "Riley Example", "email": "riley@example.test"},
-                "isActive": true,
-                "hasSession": true,
-            }],
-            "activeAccountId": "acct-2",
-        }))
-        .expect("an account");
-        vcx.update(|_, cx| {
-            stores.accounts.update(cx, |a, cx| {
-                a.adopt(other, cx);
-            });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let shown = stores.clone();
+        let (_view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, shown, Tab::Connections, window, cx)
         });
         draw_settled(vcx);
-        assert!(
-            vcx.update(|_, cx| stores.app_settings.read(cx).health.is_none()),
-            "the last server's health stayed"
+        assert_eq!(
+            vcx.update(|_, cx| stores.app_settings.read(cx).health.clone()),
+            None,
+            "the last server's health outlived its account"
+        );
+        held.release();
+        draw_settled(vcx);
+        assert_eq!(
+            vcx.update(|_, cx| stores.app_settings.read(cx).health.clone()),
+            Some(health(false)),
+            "the new server's own answer"
         );
     }
 
@@ -4829,6 +4837,91 @@ mod redesign_tests {
             view.read_with(vcx, |v, _| v.tab),
             Tab::Direct,
             "the rebound Stop"
+        );
+    }
+
+    /// Skills, toolsets and MCP servers live on the main window's
+    /// Capabilities page now: Settings › Hermes points there instead of
+    /// listing them.
+    #[gpui_kit::test]
+    fn hermes_settings_point_to_capabilities(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesConnectionsList>(
+            serde_json::from_value(serde_json::json!({
+                "enabled": true,
+                "activeId": "h1",
+                "connections": [{"id": "h1", "name": "Harbour Hermes", "mode": "desktop",
+                                 "baseUrl": "http://127.0.0.1:20401", "active": true}],
+            }))
+            .expect("a synthetic list"),
+        );
+        daemon.returns::<methods::HermesCatalog>(
+            serde_json::from_value(serde_json::json!({
+                "skills": [{"name": "tide-tables"}],
+                "toolsets": [{"name": "web", "label": "Web Search", "enabled": true, "tools": ["search"]}],
+                "commands": [],
+            }))
+            .expect("a synthetic catalog"),
+        );
+        daemon.returns::<methods::HermesMcpList>(
+            serde_json::from_value(serde_json::json!({
+                "available": true,
+                "servers": [{"name": "harbour-notes", "description": "https://notes.example.test/mcp", "enabled": true}],
+            }))
+            .expect("synthetic servers"),
+        );
+        let (view, vcx) = open_on(&daemon, Tab::Hermes, cx);
+        draw_settled(vcx);
+        draw_settled(vcx);
+        // Not shown here, so not read for here.
+        assert!(
+            daemon.calls::<methods::HermesCatalog>().is_empty(),
+            "Settings still reads the skills and toolsets"
+        );
+        assert!(
+            daemon.calls::<methods::HermesMcpList>().is_empty(),
+            "Settings still reads the MCP servers"
+        );
+        let link = vcx
+            .debug_bounds("hermes-capabilities-link")
+            .expect("the row that opens Capabilities");
+        vcx.simulate_click(link.center(), gpui_kit::Modifiers::none());
+        vcx.run_until_parked();
+        let stores = view.read_with(vcx, |v, _| v.stores.clone());
+        assert_eq!(
+            vcx.update(|_, cx| stores.navigation.read(cx).selection().clone()),
+            crate::stores::navigation::Selection::Area(
+                crate::stores::navigation::AreaItem::HermesCapabilities
+            )
+        );
+    }
+
+    /// A Hermes connection list that can't be read is asked again on
+    /// Retry, never on every redraw of Settings › Hermes.
+    #[gpui_kit::test]
+    fn a_failed_hermes_list_is_not_asked_on_every_redraw(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::HermesConnectionsList>(|_| Err(failure()));
+        let (_view, vcx) = open_on(&daemon, Tab::Hermes, cx);
+        draw_settled(vcx);
+        let asked = daemon.calls::<methods::HermesConnectionsList>().len();
+        draw_settled(vcx);
+        draw_settled(vcx);
+        assert_eq!(
+            daemon.calls::<methods::HermesConnectionsList>().len(),
+            asked,
+            "asked again on a redraw"
+        );
+        let retry = vcx
+            .debug_bounds("hermes-connections-retry")
+            .expect("the failure says so, with Retry");
+        vcx.simulate_click(retry.center(), gpui_kit::Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::HermesConnectionsList>().len(),
+            asked + 1
         );
     }
 

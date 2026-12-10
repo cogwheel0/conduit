@@ -123,6 +123,8 @@ pub struct HermesAdminStore {
     /// actions, whose failures answer none of them.
     reads_out: ReadsOut,
     pub status: Option<Loaded<HermesStatus>>,
+    /// The status reads answered so far.
+    pub status_answers: u64,
     pub catalog: Option<Loaded<HermesCatalog>>,
     pub mcp: Option<Loaded<HermesMcpServers>>,
     pub jobs: Option<Loaded<HermesJobs>>,
@@ -1246,6 +1248,7 @@ impl HermesAdminStore {
                     Ok(status) => Loaded::Ready(status),
                     Err(e) => Loaded::Failed(e.to_string()),
                 });
+                s.status_answers += 1;
                 s.changed(cx);
             });
         })
