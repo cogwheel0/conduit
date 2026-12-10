@@ -105,11 +105,20 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     let owui_notes = files.join("egret-notes.txt");
     let wait_marker = format!("ZQX-S3-WAIT-{}", std::process::id());
     let wait_notes = files.join("wren-notes.txt");
+    let limit_marker = format!("ZQX-S3-LIMIT-{}", std::process::id());
+    let limit_notes = files.join("tern-notes.txt");
+    let fours: Vec<PathBuf> = (1..=4)
+        .map(|i| files.join(format!("count-{i}.txt")))
+        .collect();
     let tile = files.join("teal-tile.png");
     let seeds = files.join("seed-list.zip");
     let written = std::fs::write(&notes, format!("Heron count at dawn. {marker}\n")).is_ok()
         && std::fs::write(&owui_notes, format!("Egret count at dusk. {owui_marker}\n")).is_ok()
         && std::fs::write(&wait_notes, format!("Wren count at noon. {wait_marker}\n")).is_ok()
+        && std::fs::write(&limit_notes, format!("Tern count at sea. {limit_marker}\n")).is_ok()
+        && fours
+            .iter()
+            .all(|f| std::fs::write(f, "A count.\n").is_ok())
         && std::fs::write(&tile, PNG).is_ok()
         && std::fs::write(&seeds, b"PK not a document").is_ok();
     pass &= ok("the synthetic files are written", written);
@@ -231,6 +240,59 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     pass &= ok("left out once an Open WebUI model is picked", left_out);
     pass &= ok(
         "and never uploaded there",
+        server_files(&rpc).await.unwrap_or_default() == before,
+    );
+    clear_attachments(cx);
+
+    // Review (4875467540): a fifth document refused for the Direct model's
+    // limit, an Open WebUI model picked, another file removed: the refused
+    // one is not sent to Open WebUI on its own (the driver checks its marker
+    // is in no upload).
+    pass &= ok(
+        "New Chat is on the Direct model (for the limit)",
+        new_chat_on(&direct.id, cx).await,
+    );
+    let five: Vec<PathBuf> = fours.iter().cloned().chain([limit_notes.clone()]).collect();
+    in_pane(cx, move |p, _, cx| {
+        p.composer_store.update(cx, |c, cx| c.add_paths(&five, cx))
+    });
+    let over = wait_until(cx, Duration::from_secs(30), |cx| {
+        attachments(cx).is_some_and(|a| {
+            a.len() == 5
+                && a.iter().filter(|a| a.on_device()).count() == 4
+                && a.iter().any(|a| a.name == "tern-notes.txt" && a.failed())
+        })
+    })
+    .await;
+    pass &= ok("the fifth document is refused for the limit", over);
+    let picked = owui_model.clone();
+    in_pane(cx, move |p, _, cx| {
+        p.composer_store
+            .update(cx, |c, cx| c.select_model(&picked, cx))
+    });
+    wait_until(cx, Duration::from_secs(30), |cx| {
+        composer(cx).is_some_and(|c| c.read(cx).models_settled())
+    })
+    .await;
+    in_pane(cx, |p, _, cx| {
+        p.composer_store.update(cx, |c, cx| {
+            if let Some(first) = c.attachments.first().map(|a| a.local_id) {
+                c.remove_attachment(first, cx);
+            }
+        })
+    });
+    let stays = wait_until(cx, Duration::from_secs(30), |cx| {
+        attachments(cx).is_some_and(|a| {
+            a.len() == 4 && a.iter().any(|a| a.name == "tern-notes.txt" && a.failed())
+        })
+    })
+    .await;
+    pass &= ok(
+        "the refused document stays left out once another goes",
+        stays,
+    );
+    pass &= ok(
+        "and nothing reached Open WebUI",
         server_files(&rpc).await.unwrap_or_default() == before,
     );
     clear_attachments(cx);
