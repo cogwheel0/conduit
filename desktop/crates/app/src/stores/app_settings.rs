@@ -19,6 +19,7 @@ use super::rpc::Rpc;
 pub const EVENTS: &[&str] = &[
     conduit_protocol::events::SETTINGS_CHANGED,
     conduit_protocol::events::SOCKET_HEALTH,
+    conduit_protocol::events::ACCOUNTS_CHANGED,
 ];
 
 pub struct AppSettingsStore {
@@ -28,6 +29,8 @@ pub struct AppSettingsStore {
     /// The daemon has answered at least once since connecting.
     pub loaded: bool,
     pub health: Option<ConnectionHealth>,
+    /// The active account `accounts.changed` last named.
+    health_account: Option<String>,
     /// Live Updates › Retry is trying to reconnect.
     pub reconnecting: bool,
     /// The last Retry ended still disconnected (until the next one, or the
@@ -87,6 +90,7 @@ impl AppSettingsStore {
             settings: desktop_defaults(),
             loaded: false,
             health: None,
+            health_account: None,
             reconnecting: false,
             reconnect_failed: false,
             error: None,
@@ -250,24 +254,42 @@ pub fn wire(stores: &Stores, cx: &mut App) {
         .update(cx, |c, _| c.subscribe("app-settings", EVENTS, vec![]));
     let s = stores.app_settings.clone();
     cx.subscribe(&stores.connection, move |_, event, cx| {
+        s.update(cx, |s, cx| s.on_connection(event, cx));
+    })
+    .detach();
+}
+
+impl AppSettingsStore {
+    pub fn on_connection(
+        &mut self,
+        event: &super::connection::ConnectionEvent,
+        cx: &mut Context<Self>,
+    ) {
         use super::connection::ConnectionEvent;
         match event {
+            // Events may have been lost (an account change among them): the
+            // health read before is not shown until it is read again.
             ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => {
-                s.update(cx, |s, cx| s.refresh(cx));
+                self.health = None;
+                self.refresh(cx);
             }
             ConnectionEvent::Daemon(event) => match event.as_ref() {
-                conduit_protocol::Event::SettingsChanged => {
-                    s.update(cx, |s, cx| s.refresh(cx));
-                }
-                conduit_protocol::Event::SocketHealth => {
-                    s.update(cx, |s, cx| s.refresh_health(cx));
+                conduit_protocol::Event::SettingsChanged => self.refresh(cx),
+                conduit_protocol::Event::SocketHealth => self.refresh_health(cx),
+                // Health is the active account's server's: another account
+                // active makes it the last one's.
+                conduit_protocol::Event::AccountsChanged(changed) => {
+                    let active = changed.active_account_id.clone();
+                    if active != self.health_account {
+                        self.health_account = active;
+                        self.forget_health(cx);
+                    }
                 }
                 _ => {}
             },
             ConnectionEvent::LocalDataReset { .. } | ConnectionEvent::Reachable => {}
         }
-    })
-    .detach();
+    }
 }
 
 #[cfg(test)]
@@ -283,6 +305,29 @@ mod tests {
             default_inline_message_actions: vec!["copy".into(), "tts".into()],
             ..desktop_defaults()
         }
+    }
+
+    /// After events were lost (a gap, a new daemon session) another
+    /// account may be in charge: the health read before is not shown.
+    #[gpui_kit::test]
+    fn a_gap_forgets_the_health_read_before(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::SettingsGet>(sample());
+        let held = daemon.hold::<methods::DataConnection>();
+        let store = cx.new(|_| AppSettingsStore::new(daemon.rpc()));
+        store.update(cx, |s, _| {
+            s.health = Some(ConnectionHealth {
+                available: true,
+                connected: true,
+                ..Default::default()
+            })
+        });
+        store.update(cx, |s, cx| {
+            s.on_connection(&super::super::connection::ConnectionEvent::Gap, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(store.read_with(cx, |s, _| s.health.clone()), None);
+        held.release();
     }
 
     #[gpui_kit::test]

@@ -741,7 +741,7 @@ int? _closingInlineDollar(String block, int openIndex) {
       final prev = block.codeUnitAt(i - 1);
       if (_isWhitespace(prev)) return null;
       if (i + 1 < block.length &&
-          !MathTokenizer.closingDollarFollower.hasMatch(block[i + 1])) {
+          !MathTokenizer.closesInlineMath(block[nextIndex], block[i + 1])) {
         return null;
       }
       return i;

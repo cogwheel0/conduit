@@ -4388,6 +4388,28 @@
   "@desktopSynced": {
     "description": "The desktop sidebar's sync status when every conversation is synced."
   },
+  "desktopHermesCaptionConnected": "{connection} · connected",
+  "@desktopHermesCaptionConnected": {
+    "description": "The desktop sidebar's caption at the bottom of the sidebar when Hermes is the only backend and its connection answers. {connection} is the Hermes connection's name.",
+    "placeholders": { "connection": { "type": "String" } }
+  },
+  "desktopHermesCaptionUnreachable": "{connection} · can't connect",
+  "@desktopHermesCaptionUnreachable": {
+    "description": "The desktop sidebar's caption at the bottom of the sidebar when Hermes is the only backend and its connection does not answer. {connection} is the Hermes connection's name.",
+    "placeholders": { "connection": { "type": "String" } }
+  },
+  "desktopHermesMcpToolsOnTitle": "Tools On",
+  "@desktopHermesMcpToolsOnTitle": {
+    "description": "On the desktop's Hermes Capabilities page, the switch on an MCP server's detail that offers its tools to the agent in new sessions."
+  },
+  "desktopHermesCapabilitiesLink": "Skills, Toolsets and MCP Servers",
+  "@desktopHermesCapabilitiesLink": {
+    "description": "A row in the desktop's Settings › Hermes that opens the Capabilities page in the main window, where the agent's skills, toolsets and MCP servers are."
+  },
+  "desktopHermesCapabilitiesSearch": "Search capabilities",
+  "@desktopHermesCapabilitiesSearch": {
+    "description": "The placeholder of the search field on the desktop's Hermes Capabilities page, which finds skills, toolsets and MCP servers by name or description."
+  },
   "desktopChatChangeFailed": "That change didn't go through.",
   "@desktopChatChangeFailed": {
     "description": "A toast when renaming, pinning, archiving, moving or deleting a conversation failed (the reason goes to the log). One sentence: when the failure is retryable the toast carries its own Try Again button, so the text never asks again."

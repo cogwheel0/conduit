@@ -448,6 +448,7 @@ pub fn area_label(area: Area, l: &L10n) -> String {
 /// A top row's name, as Go names it too.
 pub fn top_label(row: TopRow, l: &L10n) -> String {
     match (row, row.area()) {
+        (TopRow::HermesCapabilities, _) => l.hermes_capabilities_title(),
         (TopRow::HermesJobs, _) => l.hermes_scheduled_agents_title(),
         (TopRow::HermesHidden, _) => l.hermes_hidden_chats_title(),
         (_, Some(area)) => area_label(area, l),
@@ -464,6 +465,7 @@ pub fn top_icon(row: TopRow) -> IconName {
         TopRow::ScheduledTasks => IconName::CalendarClock,
         TopRow::Terminal => IconName::SquareTerminal,
         TopRow::Channels => IconName::Hash,
+        TopRow::HermesCapabilities => item_icon(&AreaItem::HermesCapabilities),
         TopRow::HermesJobs => item_icon(&AreaItem::HermesJobs),
         TopRow::HermesHidden => item_icon(&AreaItem::HermesHidden),
     }
@@ -491,6 +493,7 @@ pub fn item_icon(item: &AreaItem) -> IconName {
         AreaItem::HermesBot(_) => IconName::Bot,
         AreaItem::HermesRoom(_) => IconName::Users,
         AreaItem::HermesJobs => IconName::CalendarClock,
+        AreaItem::HermesCapabilities => IconName::Blocks,
         AreaItem::WorkspaceSections => IconName::LayoutGrid,
         AreaItem::Workspace(WorkspaceSection::Models) => IconName::Network,
         AreaItem::Workspace(WorkspaceSection::Knowledge) => IconName::LibraryBig,
@@ -516,6 +519,7 @@ pub fn item_title(item: &AreaItem, listed: Option<&str>, l: &L10n) -> String {
         AreaItem::HermesHidden => l.hermes_hidden_chats_title(),
         AreaItem::AllNotes => l.desktop_all_notes(),
         AreaItem::HermesJobs => l.hermes_scheduled_agents_title(),
+        AreaItem::HermesCapabilities => l.hermes_capabilities_title(),
         AreaItem::HermesSession(_) => named
             .map(String::from)
             .unwrap_or_else(|| l.hermes_session_untitled()),
@@ -598,6 +602,20 @@ pub fn sync_state(store: &ChatListStore, l: &L10n) -> SyncState {
     }
 }
 
+/// The bottom bar's caption with Hermes alone: the connection in use, and
+/// whether it answers as its status last said.
+pub fn hermes_caption(connection: &str, reachable: Option<bool>, l: &L10n) -> SyncState {
+    let detail = match reachable {
+        Some(true) => l.desktop_hermes_caption_connected(connection),
+        Some(false) => l.desktop_hermes_caption_unreachable(connection),
+        None => connection.to_string(),
+    };
+    SyncState::Connection {
+        detail: detail.into(),
+        reachable,
+    }
+}
+
 /// What the footer's row is, for its tooltip and VoiceOver's description,
 /// where it is not the account's: with Hermes alone, the connection
 /// switcher. `None`: the account's (the frame's own word).
@@ -630,9 +648,11 @@ pub fn badge_for(setup: crate::views::account_menu::MenuSetup, account: &Account
                 AccountBadge::Initials(initials.into())
             }
         }
-        MenuSetup::Hermes => match account.name.chars().find(|c| c.is_alphanumeric()) {
+        // The connection's first letter (never an address's digit), else
+        // Hermes's glyph.
+        MenuSetup::Hermes => match account.name.chars().find(|c| c.is_alphabetic()) {
             Some(c) => AccountBadge::Plate(c.to_uppercase().collect::<String>().into()),
-            None => AccountBadge::App,
+            None => AccountBadge::Glyph,
         },
         MenuSetup::Direct | MenuSetup::Other => AccountBadge::App,
     }
@@ -799,6 +819,9 @@ pub struct SidebarView {
     /// The history just shown kept no keyboard row: one is chosen once its
     /// rows are built, while the list has the keyboard.
     place_cursor: bool,
+    /// Whether the Hermes connection answers, as its latest finished read
+    /// said (status or conversations), and the reads seen so far.
+    hermes_reach: (Option<bool>, u64, u64),
     /// The list had focus when it was last drawn (its selection is drawn
     /// darker, and is the cursor's row).
     list_focused: bool,
@@ -858,16 +881,23 @@ impl SidebarView {
             cx.observe(&stores.navigation, |_, _, cx| cx.notify()),
             cx.observe(&stores.areas, |this, _, cx| {
                 this.resume_note_reveal(cx);
+                this.follow_hermes_reads(cx);
                 cx.notify()
             }),
             cx.observe(&stores.hermes_rooms, |_, _, cx| cx.notify()),
             // A paused LibreChat reply's row is marked while its card waits.
             cx.observe(&stores.ui_requests, |_, _, cx| cx.notify()),
-            cx.observe(&stores.hermes_admin, |_, _, cx| cx.notify()),
+            cx.observe(&stores.hermes_admin, |this, _, cx| {
+                this.ask_hermes_status(cx);
+                this.follow_hermes_reads(cx);
+                cx.notify()
+            }),
             cx.observe(&stores.sections, |_, _, cx| cx.notify()),
             // Each account keeps its own sections.
             cx.observe(&stores.session, |this, _, cx| {
                 this.sync_scope(cx);
+                // Hermes alone may come after its connections were read.
+                this.ask_hermes_status(cx);
                 cx.notify()
             }),
             cx.observe(&stores.accounts, |this, accounts, cx| {
@@ -1024,6 +1054,7 @@ impl SidebarView {
             history_places: vec![],
             pending_offset: None,
             place_cursor: false,
+            hermes_reach: (None, 0, 0),
             list_focused: false,
             selected_row: None,
             drop_target: None,
@@ -1129,6 +1160,7 @@ impl SidebarView {
         top_rows(
             &self.areas(cx),
             hermes_jobs_shown(self.stores.hermes_admin.read(cx)),
+            self.shown_history(cx) == Some(History::Hermes),
         )
     }
 
@@ -1151,6 +1183,7 @@ impl SidebarView {
                 TerminalRow::Opens(id) => AreaItem::Terminal(id),
                 _ => AreaItem::TerminalServers,
             }),
+            TopRow::HermesCapabilities => Some(AreaItem::HermesCapabilities),
             TopRow::HermesJobs => Some(AreaItem::HermesJobs),
             TopRow::HermesHidden => Some(AreaItem::HermesHidden),
         }
@@ -1178,12 +1211,12 @@ impl SidebarView {
     /// row.
     pub fn go_to_top(&mut self, row: TopRow, window: &mut Window, cx: &mut Context<Self>) {
         self.end_search(window, cx);
-        // Go › Channels: its list open under it, on the account's side
-        // (Hermes's has no Channels row).
+        // Each side leads with its own rows: the row's side shows first.
+        if self.shown_history(cx).is_some() {
+            self.show_history(row.history(), cx);
+        }
+        // Go › Channels: its list open under it.
         if row == TopRow::Channels {
-            if self.shown_history(cx).is_some() {
-                self.show_history(History::Chats, cx);
-            }
             self.stores
                 .sections
                 .update(cx, |s, cx| s.set_collapsed(Area::Channels.id(), false, cx));
@@ -1456,7 +1489,6 @@ impl SidebarView {
                 channels: lists.channels.as_deref(),
                 hermes: lists.hermes.as_ref(),
                 hermes_connection: connection.as_deref().map(|name| (name, connections)),
-                hermes_jobs: hermes_jobs_shown(admin),
                 failed: &failed,
                 bots: hermes_rooms.bot_list(),
                 rooms: hermes_rooms.rooms.as_ref(),
@@ -1896,6 +1928,49 @@ impl SidebarView {
         self.hovered = None;
         self.end_selection(cx);
         cx.notify();
+    }
+
+    /// With Hermes alone, the bottom bar's caption says whether the
+    /// connection answers: its status, read once a connection is in use
+    /// (again only after a switch forgets it).
+    fn ask_hermes_status(&self, cx: &mut Context<Self>) {
+        if crate::views::account_menu::setup(&self.stores, cx)
+            != crate::views::account_menu::MenuSetup::Hermes
+        {
+            return;
+        }
+        let admin = self.stores.hermes_admin.read(cx);
+        if admin.status.is_none() && admin.active().is_some() {
+            self.stores
+                .hermes_admin
+                .update(cx, |a, cx| a.refresh_status(cx));
+        }
+    }
+
+    /// Whether the Hermes connection answers, as the footer says it.
+    pub fn hermes_reach(&self, _cx: &App) -> Option<bool> {
+        self.hermes_reach.0
+    }
+
+    /// Takes what the latest finished read says: a status answer, or the
+    /// conversations read (or not). A read under way says nothing.
+    fn follow_hermes_reads(&mut self, cx: &App) {
+        use crate::stores::hermes_admin::Loaded;
+        let admin = self.stores.hermes_admin.read(cx);
+        let (status_seen, list_seen) = (self.hermes_reach.1, self.hermes_reach.2);
+        if admin.status_answers != status_seen {
+            self.hermes_reach.1 = admin.status_answers;
+            self.hermes_reach.0 = match &admin.status {
+                Some(Loaded::Ready(s)) => Some(s.reachable),
+                Some(Loaded::Failed(_)) => Some(false),
+                _ => self.hermes_reach.0,
+            };
+        }
+        let (answers, ok) = self.stores.areas.read(cx).hermes_answers;
+        if answers != list_seen {
+            self.hermes_reach.2 = answers;
+            self.hermes_reach.0 = Some(ok);
+        }
     }
 
     /// The other history's list (the switcher, ⇧⌘]).
@@ -6379,6 +6454,7 @@ pub fn area_item_id(item: &AreaItem) -> String {
         AreaItem::HermesBot(name) => format!("bot-{name}"),
         AreaItem::HermesRoom(id) => format!("room-{id}"),
         AreaItem::HermesJobs => "hermes-jobs".into(),
+        AreaItem::HermesCapabilities => "hermes-capabilities".into(),
         AreaItem::Workspace(section) => format!("workspace-{}", section.id()),
         AreaItem::WorkspaceSections => "workspace".into(),
         AreaItem::Terminal(id) => format!("terminal-{id}"),
@@ -6534,8 +6610,15 @@ impl Render for SidebarView {
         self.selected_row = self.selection(cx);
         let t = cx.conduit().clone();
         let l = cx.l10n().clone();
-        let sync = sync_state(self.stores.chat_list.read(cx), &l);
         let account = footer_account(&self.stores, cx);
+        self.follow_hermes_reads(cx);
+        let sync = if crate::views::account_menu::setup(&self.stores, cx)
+            == crate::views::account_menu::MenuSetup::Hermes
+        {
+            hermes_caption(&account.name, self.hermes_reach(cx), &l)
+        } else {
+            sync_state(self.stores.chat_list.read(cx), &l)
+        };
         let banner = self.selection_bar(&t, cx);
         let list = v_virtual_list(
             cx.entity(),
@@ -6700,6 +6783,26 @@ mod selection_tests {
     use super::*;
     use crate::stores::accounts::tests::{account, list};
     use crate::stores::rpc::fake::FakeDaemon;
+
+    /// With Hermes alone the bottom bar names the connection and says
+    /// whether it answers: connected, can't connect, or not known yet.
+    #[test]
+    fn hermes_alone_names_its_connection_and_whether_it_answers() {
+        let l = L10n::new("en");
+        for (reach, detail) in [
+            (Some(true), "Harbour Hermes · connected"),
+            (Some(false), "Harbour Hermes · can't connect"),
+            (None, "Harbour Hermes"),
+        ] {
+            assert_eq!(
+                hermes_caption("Harbour Hermes", reach, &l),
+                SyncState::Connection {
+                    detail: detail.into(),
+                    reachable: reach
+                },
+            );
+        }
+    }
 
     struct Footer {
         key: bool,
@@ -8247,8 +8350,8 @@ mod selection_tests {
     }
 
     /// A switch with the keyboard in the list leaves it on a row of the
-    /// side shown (the row focus would start on: Hermes's first, Hidden
-    /// Chats, beside the account), so VoiceOver hears one;
+    /// side shown (the row focus would start on: the first of Hermes's list
+    /// under its top rows, as on the account's side), so VoiceOver hears one;
     /// without the keyboard in the list, no row is chosen (rule B). A side
     /// comes back on its kept row while that row is still listed, and on
     /// another once it is gone.
@@ -8273,7 +8376,7 @@ mod selection_tests {
         view.read_with(vcx, |s, _| {
             assert_eq!(
                 s.cursor(),
-                Some(&KeyRow::Item(AreaItem::HermesHidden)),
+                Some(&KeyRow::HermesGroup(HermesGroup::Conversations)),
                 "{:?}",
                 s.rows
             )
@@ -9083,6 +9186,138 @@ mod selection_tests {
         assert!(sessions_drawn(&view, vcx).contains(&"a1".to_string()));
     }
 
+    /// The caption's status is read however Hermes alone comes about: its
+    /// connections may be read before the session says Hermes is alone
+    /// (setup's first connection).
+    #[gpui_kit::test]
+    fn hermes_alone_after_its_connections_reads_the_status(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let (stores, _view, vcx) = bench_on(daemon.clone(), cx);
+        stores
+            .accounts
+            .update(vcx, |a, cx| a.adopt(list(vec![]), cx));
+        stores.hermes_admin.update(vcx, |a, cx| {
+            a.connections = Some(
+                serde_json::from_value(serde_json::json!({
+                    "enabled": true, "activeId": "shed",
+                    "connections": [{"id": "shed", "name": "Shed gateway", "active": true}],
+                }))
+                .unwrap(),
+            );
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        stores.session.update(vcx, |s, cx| {
+            s.hermes = Some(
+                serde_json::from_value(serde_json::json!({
+                    "enabled": true, "baseUrl": "http://shed.example.org:8470", "usable": true,
+                }))
+                .unwrap(),
+            );
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                hermes: true,
+                hermes_only: true,
+                ..Default::default()
+            });
+            s.preview_route(Some(crate::stores::session::Route::Main), cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon
+                .calls::<conduit_protocol::methods::HermesStatus>()
+                .len(),
+            1,
+            "the caption's status"
+        );
+    }
+
+    /// After an outage the caption follows the reads that come back: the
+    /// conversations read again bring a fresh status, and "can't connect"
+    /// gives way to "connected".
+    #[gpui_kit::test]
+    fn hermes_alone_recovers_its_caption(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = bench_on(daemon.clone(), cx);
+        stores
+            .accounts
+            .update(vcx, |a, cx| a.adopt(list(vec![]), cx));
+        stores.session.update(vcx, |s, cx| {
+            s.hermes = Some(
+                serde_json::from_value(serde_json::json!({
+                    "enabled": true, "baseUrl": "http://shed.example.org:8470", "usable": true,
+                }))
+                .unwrap(),
+            );
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                hermes: true,
+                hermes_only: true,
+                ..Default::default()
+            });
+            s.preview_route(Some(crate::stores::session::Route::Main), cx)
+        });
+        // The gateway is down: the status and the conversations fail.
+        let down = || conduit_daemon::protocol::error("hermes.unreachable", "gateway down");
+        daemon.once::<methods::HermesStatus>(Err(down()));
+        daemon.once::<methods::HermesSessions>(Err(down()));
+        stores.hermes_admin.update(vcx, |a, cx| {
+            a.connections = Some(
+                serde_json::from_value(serde_json::json!({
+                    "enabled": true, "activeId": "shed",
+                    "connections": [{"id": "shed", "name": "Shed gateway", "active": true}],
+                }))
+                .unwrap(),
+            );
+            cx.notify();
+        });
+        stores.areas.update(vcx, |a, cx| {
+            a.set_wanted(&[Area::Hermes], cx);
+            a.refresh(Area::Hermes, cx);
+        });
+        vcx.run_until_parked();
+        let reach = |vcx: &mut VisualTestContext| {
+            view.update(vcx, |_, cx| cx.notify());
+            vcx.run_until_parked();
+            view.read_with(vcx, |s, cx| s.hermes_reach(cx))
+        };
+        assert_eq!(reach(vcx), Some(false), "down");
+        // It is back: the conversations read again come in, so it answers,
+        // whatever the last status said.
+        daemon.returns::<methods::HermesSessions>(
+            serde_json::from_value(serde_json::json!({"sessions": []})).unwrap(),
+        );
+        stores
+            .areas
+            .update(vcx, |a, cx| a.refresh(Area::Hermes, cx));
+        vcx.run_until_parked();
+        assert_eq!(reach(vcx), Some(true), "the conversations came back");
+        // Down again; a retry under way says nothing yet.
+        daemon.once::<methods::HermesSessions>(Err(down()));
+        stores
+            .areas
+            .update(vcx, |a, cx| a.refresh(Area::Hermes, cx));
+        vcx.run_until_parked();
+        assert_eq!(reach(vcx), Some(false), "down again");
+        let held = daemon.hold::<methods::HermesSessions>();
+        stores
+            .areas
+            .update(vcx, |a, cx| a.refresh(Area::Hermes, cx));
+        vcx.run_until_parked();
+        assert_eq!(reach(vcx), Some(false), "a retry under way is no recovery");
+        // A later status read that reaches it: the latest answer wins.
+        daemon.returns::<methods::HermesStatus>(
+            serde_json::from_value(serde_json::json!({"configured": true, "reachable": true}))
+                .unwrap(),
+        );
+        stores
+            .hermes_admin
+            .update(vcx, |a, cx| a.refresh_status(cx));
+        vcx.run_until_parked();
+        assert_eq!(reach(vcx), Some(true), "the newer status");
+        held.release();
+        vcx.run_until_parked();
+    }
+
     /// With Hermes alone the footer's row is the connection switcher: it
     /// names the connection in use over its host and follows a switch; its
     /// menu leads with the saved connections (the one in use ticked) and
@@ -9091,7 +9326,8 @@ mod selection_tests {
     #[gpui_kit::test]
     fn with_hermes_alone_the_footers_row_is_the_connection_switcher(cx: &mut TestAppContext) {
         use crate::views::account_menu::{self, HermesChoice};
-        let (stores, view, vcx) = bench(cx);
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = bench_on(daemon.clone(), cx);
         // Beside an account the row is the account's, and says so.
         assert_eq!(vcx.update(|_, cx| footer_role(&stores, cx)), None);
         // No account: Hermes alone.
@@ -9138,6 +9374,17 @@ mod selection_tests {
             cx.notify();
         });
         vcx.run_until_parked();
+        // The bottom bar's caption says whether it answers: its status is
+        // read once, not on every redraw.
+        view.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon
+                .calls::<conduit_protocol::methods::HermesStatus>()
+                .len(),
+            1,
+            "the caption's status"
+        );
         let footer = vcx.update(|_, cx| footer_account(&stores, cx));
         assert_eq!(footer.name.as_ref(), "Shed gateway");
         // Its tooltip and VoiceOver's description say what it is now, not
@@ -9232,9 +9479,10 @@ mod selection_tests {
         });
     }
 
-    /// Go › a destination from Hermes's side lands on its row: Channels,
-    /// the account's, shows the account's side first (its row is not on
-    /// Hermes's); a shared destination leaves the side as it is.
+    /// Go › a destination lands on its row: an account's destination from
+    /// Hermes's side shows the account's side first, and a Hermes row from
+    /// the account's side shows Hermes's (each side leads with its own
+    /// rows).
     #[gpui_kit::test]
     fn go_to_a_destination_from_hermes_side_lands_on_its_row(cx: &mut TestAppContext) {
         let (stores, view, vcx) = two_histories(cx);
@@ -9248,12 +9496,13 @@ mod selection_tests {
             });
             cx.notify()
         });
-        for (row, side) in [
-            (TopRow::Notes, History::Hermes),
-            (TopRow::Calendar, History::Hermes),
-            (TopRow::Channels, History::Chats),
+        for (from, row, side) in [
+            (History::Hermes, TopRow::Notes, History::Chats),
+            (History::Hermes, TopRow::Calendar, History::Chats),
+            (History::Hermes, TopRow::Channels, History::Chats),
+            (History::Chats, TopRow::HermesCapabilities, History::Hermes),
         ] {
-            view.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
+            view.update(vcx, |s, cx| s.show_history(from, cx));
             view.update_in(vcx, |s, window, cx| s.go_to_top(row, window, cx));
             vcx.run_until_parked();
             view.update(vcx, |s, cx| s.rebuild_if_needed(cx));
@@ -10504,6 +10753,16 @@ mod tests {
         assert_eq!(
             badge_for(MenuSetup::Hermes, &named("harbour box")),
             AccountBadge::Plate("H".into())
+        );
+        // A connection named by its address: its first letter, never a
+        // digit; none at all, Hermes's glyph.
+        assert_eq!(
+            badge_for(MenuSetup::Hermes, &named("10.0.0.7 lab")),
+            AccountBadge::Plate("L".into())
+        );
+        assert_eq!(
+            badge_for(MenuSetup::Hermes, &named("127.0.0.1")),
+            AccountBadge::Glyph
         );
         for setup in [MenuSetup::Direct, MenuSetup::Other] {
             assert_eq!(
