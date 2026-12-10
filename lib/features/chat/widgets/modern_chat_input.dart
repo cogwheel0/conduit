@@ -1272,12 +1272,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _transcribingRecordingOwner != null &&
       _transcribingRecordingOwner == ref.read(composerDraftContextProvider);
 
+  final ChatSendFlightDraft _flightDraft = ChatSendFlightDraft();
+
   /// The draft as it goes out: its @mentions in Open WebUI's wire format
   /// (@GPT-4 → <@M:gpt-4|GPT-4>), or, for a LibreChat model, which takes
   /// none, the text as shown -- a mention made before switching to it would
   /// reach LibreChat as markup.
-  final ChatSendFlightDraft _flightDraft = ChatSendFlightDraft();
-
   String _outgoingText() {
     final model = ref.read(selectedModelProvider);
     return (model != null && isLibreChatModel(model)
@@ -1900,6 +1900,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       if (!handedOver) unawaited(media.releaseSentAttachments(files));
       _sendingDraft = false;
       _draftSendOwner = null;
+      _flightDraft.settle();
     }
   }
 

@@ -118,6 +118,13 @@ void main() {
         completeStreamingMarkdown(r'Prices $5/kg for **apples and 10$/kg'),
         r'Prices $5/kg for **apples and 10$/kg**',
       );
+      // A quote start closes only before a space or punctuation, as the
+      // renderer reads it: this is prose, so its bold is open.
+      expect(
+        completeStreamingMarkdown(r"Run $'a **b$-x"),
+        r"Run $'a **b$-x**",
+      );
+      expect(completeStreamingMarkdown(r'Run $a **b$-x'), r'Run $a **b$-x');
       expect(
         completeStreamingMarkdown('\$\$\n~~~\n\$\$\n\n**tail'),
         '\$\$\n~~~\n\$\$\n\n**tail**',
