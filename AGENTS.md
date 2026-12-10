@@ -209,6 +209,9 @@ and say which entries applied:
   not what the wire schema gives. It ends by naming the CI jobs it left out.
 - While you iterate, run `flutter test <file>` for the app, or `dart test
   <file>` from a package's own directory.
+- When a test fails and you did not expect it, run `dart run
+  tool/known_failures.dart <results.json | test>` before debugging: it says
+  whether main fails it too, and how often.
 - **Do not run the whole suite** (`dart run tool/run_test_shards.dart`, or a
   bare `flutter test`) unless the maintainer asks, or the change is broad: a
   dependency bump, shared test setup, or `test/flutter_test_config.dart`. CI
