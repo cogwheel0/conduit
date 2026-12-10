@@ -682,6 +682,9 @@ enum HermesRoomActivity {
   /// The time: it was today.
   time,
 
+  /// Yesterday, as a chat's row says it.
+  yesterday,
+
   /// The weekday: within the six days before today.
   weekday,
 
@@ -696,16 +699,25 @@ HermesRoomActivity hermesRoomActivity(DateTime at, {required DateTime now}) {
   final current = now.toLocal();
   final today = DateTime(current.year, current.month, current.day);
   if (!local.isBefore(today)) return HermesRoomActivity.time;
+  final yesterday = DateTime(current.year, current.month, current.day - 1);
+  if (!local.isBefore(yesterday)) return HermesRoomActivity.yesterday;
   if (today.difference(local).inDays < 6) return HermesRoomActivity.weekday;
   return HermesRoomActivity.date;
 }
 
 /// When a room was last active, in [locale] (the system's when null): the
-/// time today, the weekday this week, else the date.
-String formatHermesRoomActivity(DateTime at, {String? locale, DateTime? now}) {
+/// time today, [yesterday] (the app's word for it) yesterday, the weekday
+/// this week, else the date.
+String formatHermesRoomActivity(
+  DateTime at, {
+  required String yesterday,
+  String? locale,
+  DateTime? now,
+}) {
   final local = at.toLocal();
   return switch (hermesRoomActivity(at, now: now ?? DateTime.now())) {
     HermesRoomActivity.time => DateFormat.jm(locale).format(local),
+    HermesRoomActivity.yesterday => yesterday,
     HermesRoomActivity.weekday => DateFormat.E(locale).format(local),
     HermesRoomActivity.date => DateFormat.MMMd(locale).format(local),
   };
