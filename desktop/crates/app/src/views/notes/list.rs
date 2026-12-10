@@ -20,8 +20,10 @@ use chrono::Local;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::announce::{Priority, live_text};
 use conduit_components::assets::{IconName, icon};
+use conduit_components::strings::ActiveStrings as _;
 use conduit_components::theme::ConduitTheme;
-use conduit_components::views::kit::{Button, ClickHandler, IconButton, bare_input, field_frame};
+use conduit_components::views::kit::{Button, ClickHandler, IconButton, bare_input};
+use conduit_components::views::sidebar::search_pill;
 use conduit_protocol::{NoteQuery, NoteSection, NoteSummary, methods};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -727,29 +729,28 @@ impl Render for NotesList {
             .pb(px(10.))
             .child(
                 div().flex_1().min_w_0().child(
-                    field_frame(focused, t.metrics.control_height, cx)
-                        .child(icon(IconName::Search, 14., r.text_subtle))
-                        .child(
-                            div().flex_1().min_w_0().child(
-                                bare_input(
-                                    &self.search,
-                                    l.desktop_search_notes(),
-                                    t.metrics.control,
-                                )
-                                .accessibility_id("notes-search-field"),
-                            ),
-                        )
-                        .when_some(clear, |d, clear| {
-                            d.child(
-                                IconButton::new(
-                                    "notes-search-clear",
-                                    IconName::CircleX,
-                                    l.desktop_clear_search(),
-                                )
-                                .size(20., 13.)
-                                .on_click(clear),
+                    search_pill(
+                        Some(
+                            bare_input(&self.search, l.desktop_search_notes(), t.metrics.control)
+                                .accessibility_id("notes-search-field")
+                                .into_any_element(),
+                        ),
+                        focused,
+                        &t,
+                        cx.strings(),
+                        None,
+                    )
+                    .when_some(clear, |d, clear| {
+                        d.child(
+                            IconButton::new(
+                                "notes-search-clear",
+                                IconName::CircleX,
+                                l.desktop_clear_search(),
                             )
-                        }),
+                            .size(20., 13.)
+                            .on_click(clear),
+                        )
+                    }),
                 ),
             )
             .child(
