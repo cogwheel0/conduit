@@ -312,7 +312,7 @@ void main() {
               kind: core.SettingsRowKind.searchablePicker,
               title: 'Row',
               subtitle: 'About the row',
-              symbol: 'star',
+              symbol: core.SettingsSymbol.sparkles,
               value: core.SettingsValue.text('one'),
               placeholder: 'Pick',
               options: [
@@ -320,7 +320,7 @@ void main() {
                   id: 'one',
                   label: 'One',
                   subtitle: 'The first',
-                  symbol: 'circle',
+                  symbol: core.SettingsSymbol.circle,
                   enabled: false,
                   destructive: true,
                   filterGroup: 'Numbers',
@@ -369,7 +369,7 @@ void main() {
               'kind': 'searchablePicker',
               'title': 'Row',
               'subtitle': 'About the row',
-              'symbol': 'star',
+              'symbol': 'sparkles',
               'value': {'text': 'one'},
               'placeholder': 'Pick',
               'options': [
