@@ -1,5 +1,9 @@
 import 'package:conduit_protocol/conduit_protocol.dart';
 
+/// An example, not `kConduitProtocolVersion`: that one changes with every
+/// DTO, and the handshake's goldens should change only with the handshake.
+const String _protocolVersion = 'wire-0123456789ab';
+
 /// The canonical sample of every DTO that crosses the wire.
 ///
 /// One map, consumed by three things: the golden encode/decode test, the
@@ -9,7 +13,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 /// exhaustive in the golden test.
 final Map<String, Object> protocolFixtures = <String, Object>{
   'handshakeRequest': const HandshakeRequest(
-    protocolVersion: kConduitProtocolVersion,
+    protocolVersion: _protocolVersion,
     clientName: 'conduit-desktop-ui',
     clientVersion: '0.1.0',
     windowKind: WindowKind.main,
@@ -17,7 +21,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     timeZone: 'America/Argentina/Buenos_Aires',
   ),
   'handshakeRequestFeatures': const HandshakeRequest(
-    protocolVersion: kConduitProtocolVersion,
+    protocolVersion: _protocolVersion,
     clientName: 'protocol-probe',
     clientVersion: '1',
     windowKind: WindowKind.main,
@@ -25,7 +29,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     features: <String>[ConduitFeatures.turnDeltaAppend, 'some.future.feature'],
   ),
   'handshakeResponseFeatures': const HandshakeResponse(
-    protocolVersion: kConduitProtocolVersion,
+    protocolVersion: _protocolVersion,
     daemonVersion: '0.0.0',
     sessionId: 'phone-1',
     capabilities: Capabilities(),
@@ -40,7 +44,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     features: <String>[ConduitFeatures.turnDeltaAppend],
   ),
   'handshakeResponse': const HandshakeResponse(
-    protocolVersion: kConduitProtocolVersion,
+    protocolVersion: _protocolVersion,
     daemonVersion: '0.1.0',
     sessionId: '0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071',
     capabilities: Capabilities(
@@ -502,6 +506,12 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'sendTurnInOpenChat': const SendTurn(
     text: 'What changed since yesterday?',
     openChat: true,
+  ),
+  'sendTurnShownTray': const SendTurn(
+    chatId: 'chat-1',
+    text: 'Compare these two',
+    openChat: true,
+    shownTray: <String>['file:/staging/7f3a/harbor.png', 'context:5b1e0c2a'],
   ),
   'steerTurn': const SteerTurn(
     chatId: 'local:hermes_7c1f',
@@ -6428,6 +6438,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'selectModel': SelectModel.fromJson,
       'sendTurn': SendTurn.fromJson,
       'sendTurnInOpenChat': SendTurn.fromJson,
+      'sendTurnShownTray': SendTurn.fromJson,
       'sendTurnCompare': SendTurn.fromJson,
       'steerTurn': SteerTurn.fromJson,
       'steerTurnRedirect': SteerTurn.fromJson,

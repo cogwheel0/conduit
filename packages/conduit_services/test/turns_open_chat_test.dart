@@ -14,7 +14,10 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         continueOpenWebUiAnswer,
         durableCompareSend,
         durableSend,
+        pendingOpenWebUiChatSettingsProvider,
         webSearchEnabledProvider;
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart'
     show contextAttachmentsProvider;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
@@ -22,6 +25,8 @@ import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelDiscoveryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
+    show markHermesFile;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show kHermesSessionConversationIdPrefix, markNativeHermesConversation;
 import 'package:conduit_core/models/chat_message.dart';
@@ -37,14 +42,17 @@ import 'package:conduit_core/providers/app_providers.dart'
         loadConversationProvider,
         modelsProvider,
         optimizedStorageServiceProvider,
+        pendingFolderIdProvider,
         selectedModelProvider,
         temporaryChatEnabledProvider;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedToolIdsProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
+import 'package:checks/checks.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
+import 'package:riverpod/riverpod.dart' show Ref;
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
@@ -67,6 +75,31 @@ void main() {
   late List<EventEnvelope> heard;
   late List<(bool Function(EventEnvelope), Completer<EventEnvelope>)> waiting;
 
+  /// What each send did with the app composer's tray through the core's
+  /// port, by file name: as the app's upload controller stands behind it.
+  late List<String> trayLog;
+
+  /// Runs before every outbox drain while set: a test makes the drain after
+  /// a message is stored fail.
+  Future<void> Function()? drainGate;
+
+  ComposerTraySend Function() traySend(Ref ref) => () {
+    final files = <FileUploadState>[
+      for (final file in ref.read(attachedFilesProvider))
+        if (isSendableTrayFile(file)) file,
+    ];
+    final names = files.map((f) => f.fileName).join(',');
+    trayLog.add('take $names'.trim());
+    return (
+      files: files,
+      retire: () async {
+        trayLog.add('retire $names'.trim());
+        ref.read(attachedFilesProvider.notifier).releaseIdentical(files);
+      },
+      release: () async => trayLog.add('release $names'.trim()),
+    );
+  };
+
   /// The model the app's composer sends with, picked by hand.
   Future<void> pickInApp() async {
     final discovered = await readSettled(
@@ -85,7 +118,13 @@ void main() {
     waiting = <(bool Function(EventEnvelope), Completer<EventEnvelope>)>[];
     temporary = Directory.systemTemp.createTempSync('turns-open-chat');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    trayLog = <String>[];
+    drainGate = null;
+    runtime = await startTestCore(
+      temporary,
+      outboxDrainGate: () async => drainGate?.call(),
+      overrides: [composerTraySendProvider.overrideWith(traySend)],
+    );
     addTearDown(runtime.dispose);
     provider = await ScriptedOpenAi.start();
     addTearDown(provider.close);
@@ -156,6 +195,50 @@ void main() {
 
   void show(List<String> chats) =>
       subscribeWindow(events, turns, 'window', chats);
+
+  /// A picture attached in the app's composer, its upload finished (a
+  /// Direct image, as the app prepares one) unless [uploaded] is false.
+  FileUploadState attach(
+    String name, {
+    bool uploaded = true,
+    bool forHermes = false,
+  }) {
+    final file = File('${temporary.path}/$name')
+      ..writeAsBytesSync(utf8.encode(name));
+    final tray = runtime.container.read(attachedFilesProvider.notifier)
+      ..addFiles([LocalAttachment(file: file, displayName: name)]);
+    if (!uploaded) return runtime.container.read(attachedFilesProvider).last;
+    final dataUrl = 'data:image/png;base64,${base64Encode(utf8.encode(name))}';
+    var done = FileUploadState(
+      file: file,
+      fileName: name,
+      fileSize: name.length,
+      progress: 1,
+      status: FileUploadStatus.completed,
+      fileId: dataUrl,
+      isImage: true,
+      base64DataUrl: dataUrl,
+    );
+    if (forHermes) done = markHermesFile(done);
+    tray.updateFileState(file.path, done);
+    return done;
+  }
+
+  List<String> trayNames() => <String>[
+    for (final file in runtime.container.read(attachedFilesProvider))
+      file.fileName,
+  ];
+
+  /// Checks that [sending] is refused with [code] and [reason].
+  Future<void> refused(
+    Future<Object?> sending,
+    String code, [
+    String? reason,
+  ]) => check(sending).throws<RpcError>(
+    (it) => it
+      ..has((e) => e.code, 'code').equals(code)
+      ..has((e) => e.args['reason'], 'reason').equals(reason),
+  );
 
   List<String> heardFor(String messageId) => <String>[
     for (final e in heard)
@@ -624,6 +707,246 @@ void main() {
         <String>['Reef notes'],
       );
       expect(runtime.container.read(chatMessagesProvider).length, before);
+    });
+
+    test('a send in the app\'s open chat that names the tray its page showed '
+        'sending takes exactly those files, retires them once admitted, and '
+        'leaves a file still uploading', () async {
+      final chatId = await chatOpenInApp('first');
+      final harbor = attach('harbor.png');
+      attach('kiln.png', uploaded: false);
+      show(<String>[chatId]);
+
+      final accepted = await turns.send(
+        SendTurn(
+          chatId: chatId,
+          text: 'Which is older?',
+          openChat: true,
+          shownTray: <String>[composerTrayFileKey(harbor)],
+        ),
+      );
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+      await turns.settled(chatId);
+
+      final question = provider.requests.last.lastWhere(
+        (m) => m['role'] == 'user',
+      );
+      check(jsonEncode(question['content'])).contains(harbor.fileId!);
+      check(trayNames()).deepEquals(<String>['kiln.png']);
+      check(trayLog).deepEquals(<String>[
+        'take harbor.png',
+        'retire harbor.png',
+        'release harbor.png',
+      ]);
+    });
+
+    test('a send naming the tray its page showed is refused, taking nothing, '
+        'while the tray differs from what was shown', () async {
+      final chatId = await chatOpenInApp('first');
+      final before = runtime.container.read(chatMessagesProvider).length;
+      final harbor = attach('harbor.png');
+      final kiln = attach('kiln.png', uploaded: false);
+      final gone = composerTrayFileKey(attach('reef.png'));
+      runtime.container
+          .read(attachedFilesProvider.notifier)
+          .removeFile('${temporary.path}/reef.png');
+      Future<SendTurnAccepted> send(List<String> shown) => turns.send(
+        SendTurn(
+          chatId: chatId,
+          text: 'Which is older?',
+          openChat: true,
+          shownTray: shown,
+        ),
+      );
+
+      // A file the page showed has left the tray.
+      await refused(
+        send(<String>[composerTrayFileKey(harbor), gone]),
+        ConduitErrorCodes.conflict,
+        'trayChanged',
+      );
+      // A file ready to send that the page did not show.
+      await refused(
+        send(const <String>[]),
+        ConduitErrorCodes.conflict,
+        'trayChanged',
+      );
+      // A file the page showed has not finished uploading.
+      await refused(
+        send(<String>[composerTrayFileKey(harbor), composerTrayFileKey(kiln)]),
+        ConduitErrorCodes.conflict,
+        'trayNotReady',
+      );
+
+      check(trayNames()).deepEquals(<String>['harbor.png', 'kiln.png']);
+      check(trayLog).isEmpty();
+      check(runtime.container.read(chatMessagesProvider)).length.equals(before);
+    });
+
+    test('a send naming the tray its page showed lets its files go untaken '
+        'when it is refused once it holds them', () async {
+      final chatId = await chatOpenInApp('first');
+      final before = runtime.container.read(chatMessagesProvider).length;
+      final context = runtime.container.read(
+        contextAttachmentsProvider.notifier,
+      )..addNote(noteId: 'note-reef', displayName: 'Reef notes');
+
+      final note = composerTrayContextKey(
+        runtime.container.read(contextAttachmentsProvider).single,
+      );
+      // Context alone is no message.
+      await refused(
+        turns.send(
+          SendTurn(
+            chatId: chatId,
+            text: ' ',
+            openChat: true,
+            shownTray: <String>[note],
+          ),
+        ),
+        ConduitErrorCodes.invalidParams,
+      );
+      // A Direct connection on the device takes no context, as the app's
+      // own send refuses it: said before anything is written.
+      await refused(
+        turns.send(
+          SendTurn(
+            chatId: chatId,
+            text: 'Summarise this',
+            openChat: true,
+            shownTray: <String>[note],
+          ),
+        ),
+        ConduitErrorCodes.unsupported,
+        'contextNotOffered',
+      );
+      check(trayLog).deepEquals(<String>['take', 'release', 'take', 'release']);
+      check(runtime.container.read(contextAttachmentsProvider)).length
+          .equals(1);
+      check(runtime.container.read(chatMessagesProvider)).length.equals(before);
+      context.clear();
+      trayLog.clear();
+
+      // Read for a Hermes agent: it goes to Hermes or nowhere.
+      final agentFile = attach('log.png', forHermes: true);
+      await refused(
+        turns.send(
+          SendTurn(
+            chatId: chatId,
+            text: 'Summarise this',
+            openChat: true,
+            shownTray: <String>[composerTrayFileKey(agentFile)],
+          ),
+        ),
+        ConduitErrorCodes.conflict,
+        'hermesFiles',
+      );
+
+      check(trayNames()).deepEquals(<String>['log.png']);
+      check(trayLog).deepEquals(<String>['take log.png', 'release log.png']);
+      check(runtime.container.read(chatMessagesProvider)).length.equals(before);
+    });
+
+    test('a send whose page showed no context is refused before anything is '
+        'written when context is attached before the send takes it', () async {
+      final chatId = await chatOpenInApp('first');
+      final app = runtime.container;
+      final before = app.read(chatMessagesProvider).length;
+      final asked = provider.requests.length;
+      // Attached between the tray's check and the core taking the context:
+      // as the model the request names is picked.
+      app.read(isManualModelSelectionProvider.notifier).set(false);
+      var attached = false;
+      final picked = app.listen<bool>(isManualModelSelectionProvider, (_, _) {
+        if (attached) return;
+        attached = true;
+        app
+            .read(contextAttachmentsProvider.notifier)
+            .addNote(noteId: 'note-reef', displayName: 'Reef notes');
+      });
+      addTearDown(picked.close);
+
+      await check(
+        turns.send(
+          SendTurn(
+            chatId: chatId,
+            model: model,
+            text: 'Summarise this',
+            openChat: true,
+            shownTray: const <String>[],
+          ),
+        ),
+      ).throws<RpcError>(
+        (it) => it
+          ..has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported)
+          ..has((e) => e.args['reason'], 'reason').equals('contextNotOffered'),
+      );
+
+      check(attached).isTrue();
+      check(app.read(chatMessagesProvider)).length.equals(before);
+      check(provider.requests).length.equals(asked);
+      check(app.read(contextAttachmentsProvider).map((c) => c.displayName))
+          .deepEquals(<String>['Reef notes']);
+      check(trayLog).deepEquals(<String>['take', 'release']);
+    });
+
+    test('a send naming the tray its page showed that is refused once it '
+        'holds the tray leaves what the new chat was to be made with as it '
+        'was', () async {
+      final app = runtime.container;
+      final folderBefore = app.read(pendingFolderIdProvider);
+      final settingsBefore = app.read(pendingOpenWebUiChatSettingsProvider);
+      // Read for a Hermes agent: the core refuses it for this model.
+      final agentFile = attach('log.png', forHermes: true);
+
+      await check(
+        turns.send(
+          SendTurn(
+            text: 'Summarise this',
+            openChat: true,
+            folderId: 'folder-kiln',
+            chatParams: const <String, dynamic>{'system': 'Answer briefly'},
+            shownTray: <String>[composerTrayFileKey(agentFile)],
+          ),
+        ),
+      ).throws<RpcError>(
+        (it) => it.has((e) => e.args['reason'], 'reason').equals('hermesFiles'),
+      );
+
+      check(app.read(pendingFolderIdProvider)).equals(folderBefore);
+      check(app.read(pendingOpenWebUiChatSettingsProvider))
+          .deepEquals(settingsBefore);
+    });
+
+    test('only a send in the app\'s open chat names the tray its page '
+        'showed, and only as the message\'s files and context', () async {
+      final chatId = await chatOpenInApp('first');
+      final harbor = attach('harbor.png');
+      final shown = <String>[composerTrayFileKey(harbor)];
+
+      await refused(
+        turns.send(SendTurn(chatId: chatId, text: 'Hi', shownTray: shown)),
+        ConduitErrorCodes.invalidParams,
+      );
+      await refused(
+        turns.send(
+          SendTurn(
+            chatId: chatId,
+            text: 'Hi',
+            openChat: true,
+            fileIds: const <String>['file-1'],
+            shownTray: shown,
+          ),
+        ),
+        ConduitErrorCodes.invalidParams,
+      );
+
+      check(trayNames()).deepEquals(<String>['harbor.png']);
+      check(trayLog).isEmpty();
     });
 
     test('chats.get marks the messages the transcript draws no row for, as '
@@ -1178,6 +1501,177 @@ void main() {
       expect(app.read(selectedToolIdsProvider), <String>['tool-kiln']);
       expect(app.read(isManualModelSelectionProvider), isFalse);
       expect(app.read(selectedModelProvider)?.id, 'harbor-model');
+    });
+
+    /// A file attached in the app's composer and uploaded to the server as
+    /// [fileId].
+    FileUploadState attachUploaded(String name, String fileId) {
+      final file = File('${temporary.path}/$name')
+        ..writeAsBytesSync(utf8.encode(name));
+      final uploaded = FileUploadState(
+        file: file,
+        fileName: name,
+        fileSize: name.length,
+        progress: 1,
+        status: FileUploadStatus.completed,
+        fileId: fileId,
+        isImage: false,
+      );
+      runtime.container.read(attachedFilesProvider.notifier)
+        ..addFiles([LocalAttachment(file: file, displayName: name)])
+        ..updateFileState(file.path, uploaded);
+      return uploaded;
+    }
+
+    // Between the tray's check and the core taking the context (here, as the
+    // model the request names is picked) the person changes the context.
+    for (final (label, change) in <(String, void Function(String shownId))>[
+      (
+        'one shown taken away',
+        (shownId) => runtime.container
+            .read(contextAttachmentsProvider.notifier)
+            .remove(shownId),
+      ),
+      (
+        'one attached',
+        (_) => runtime.container
+            .read(contextAttachmentsProvider.notifier)
+            .addWeb(
+              displayName: 'Kiln chart',
+              content: 'Cone 6 at the top shelf',
+              url: 'https://example.com/kiln',
+            ),
+      ),
+    ]) {
+      test('a send naming the context its page showed is refused, writing '
+          'nothing, when the context changes before the send takes it '
+          '($label)', () async {
+        final chatId = await glazeChatOpenInApp();
+        final app = runtime.container;
+        app
+            .read(contextAttachmentsProvider.notifier)
+            .addNote(noteId: 'note-glaze', displayName: 'Glaze notes');
+        final shown = app.read(contextAttachmentsProvider).single;
+        final before = app.read(chatMessagesProvider).length;
+        final asked = owui.chats.completions.length;
+        List<ChatContextAttachment>? changed;
+        final picked = app.listen<Model?>(selectedModelProvider, (_, _) {
+          if (changed != null) return;
+          change(shown.id);
+          changed = app.read(contextAttachmentsProvider);
+        });
+        addTearDown(picked.close);
+
+        await check(
+          turns.send(
+            SendTurn(
+              chatId: chatId,
+              model: 'kiln-model',
+              text: 'And then?',
+              openChat: true,
+              shownTray: <String>[composerTrayContextKey(shown)],
+            ),
+          ),
+        ).throws<RpcError>(
+          (it) => it
+            ..has((e) => e.code, 'code').equals(ConduitErrorCodes.conflict)
+            ..has((e) => e.args['reason'], 'reason').equals('trayChanged'),
+        );
+
+        check(changed).isNotNull();
+        check(app.read(contextAttachmentsProvider)).deepEquals(changed!);
+        check(app.read(chatMessagesProvider)).length.equals(before);
+        check(owui.chats.completions).length.equals(asked);
+        check(trayLog).deepEquals(<String>['take', 'release']);
+      });
+    }
+
+    test('a send naming the tray its page showed retires its files once the '
+        'message is stored, though sending it on then fails, and is answered '
+        'as a send without files is', () async {
+      final chatId = await glazeChatOpenInApp();
+      // The drain after each message is stored fails.
+      drainGate = () async => throw StateError('the outbox drain failed');
+      // What the page is told: accepted and how the turn ends, or refused.
+      Future<String> outcome(SendTurn request) async {
+        final SendTurnAccepted accepted;
+        try {
+          accepted = await turns.send(request);
+        } on RpcError catch (error) {
+          return 'refused ${error.code}';
+        }
+        await hears(
+          (e) =>
+              e.event == ConduitEvents.turnFinished &&
+              e.payload['messageId'] == accepted.assistantMessageId,
+        );
+        final told = heardFor(accepted.assistantMessageId);
+        return 'accepted, then ${told[told.length - 2]}';
+      }
+
+      final textOnly = await outcome(
+        SendTurn(chatId: chatId, text: 'And then?', openChat: true),
+      );
+      final uploaded = attachUploaded('kiln-log.pdf', 'file-kiln-log');
+      final withTray = await outcome(
+        SendTurn(
+          chatId: chatId,
+          text: 'And after that?',
+          openChat: true,
+          shownTray: <String>[composerTrayFileKey(uploaded)],
+        ),
+      );
+      drainGate = null;
+
+      check(withTray).equals(textOnly);
+      // Stored with the message: never sent again with the next one.
+      check(trayNames()).isEmpty();
+      check(trayLog).deepEquals(<String>[
+        'take kiln-log.pdf',
+        'retire kiln-log.pdf',
+        'release kiln-log.pdf',
+      ]);
+    });
+
+    test('a send in the app\'s open chat that names the tray its page showed '
+        'sends its uploaded file and its context, and they leave the tray '
+        'once the message is admitted', () async {
+      final chatId = await glazeChatOpenInApp();
+      final app = runtime.container;
+      final uploaded = attachUploaded('kiln-log.pdf', 'file-kiln-log');
+      app
+          .read(contextAttachmentsProvider.notifier)
+          .addNote(noteId: 'note-glaze', displayName: 'Glaze notes');
+      final note = app.read(contextAttachmentsProvider).single;
+
+      final accepted = await turns.send(
+        SendTurn(
+          chatId: chatId,
+          text: 'And then?',
+          openChat: true,
+          shownTray: <String>[
+            composerTrayFileKey(uploaded),
+            composerTrayContextKey(note),
+          ],
+        ),
+      );
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+      await appIdle(chatId);
+
+      final sent = jsonEncode(owui.chats.completions.last);
+      check(sent).contains('file-kiln-log');
+      check(sent).contains('note-glaze');
+      check(trayNames()).isEmpty();
+      check(app.read(contextAttachmentsProvider)).isEmpty();
+      check(trayLog).deepEquals(<String>[
+        'take kiln-log.pdf',
+        'retire kiln-log.pdf',
+        'release kiln-log.pdf',
+      ]);
     });
 
     test('a send from a native page through the RPC handler runs on the '

@@ -167,6 +167,7 @@ void main() {
           'route': chatSendRoute(facts).name,
           'turnStart': chatSendSignalsTurnStart(facts),
           'queueOffline': chatSendMayQueueOffline(facts),
+          'takesContext': chatSendTakesContext(facts),
         }).deepEquals(testCase['expected'] as Map<String, dynamic>);
       });
     }

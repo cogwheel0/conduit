@@ -80,7 +80,7 @@ mod tests {
 
     #[test]
     fn constants_come_from_the_generated_crate() {
-        assert_eq!(PROTOCOL_VERSION.split('.').count(), 3, "{PROTOCOL_VERSION}");
+        assert!(PROTOCOL_VERSION.starts_with("wire-"), "{PROTOCOL_VERSION}");
         assert_eq!(SUBPROTOCOL, "conduit.v1");
         assert_eq!(APP_ORIGIN, "app://conduit");
     }

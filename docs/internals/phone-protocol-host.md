@@ -239,9 +239,35 @@ screen and nothing else; the screen fetches what it shows over the host.
 window full screen with a navigation controller whose root is a still
 picture of the window, and pushes the screen onto it. That gives the
 system's push, back button and interruptible back swipe without moving
-Flutter's view, which the window keeps as its root. Showing the picture
-again takes the cover away, and only then does `present` complete, so
-Flutter acts on a screen already gone.
+Flutter's view. Showing the picture again takes the cover away, and only
+then does `present` complete, so Flutter acts on a screen already gone.
+
+**The window's root.** In a build with native screens the window's root is
+`WindowRootViewController`
+([`ConduitSceneDelegate.swift`](../../ios/Runner/ConduitSceneDelegate.swift)),
+a Swift view controller whose one child is Flutter's, always attached and
+filling it. A build without them keeps Flutter's controller as the root.
+Nothing a person does should tell the two apart, and UIKit does not make that
+free:
+
+- UIKit presents from the root whichever controller is asked. So whatever is
+  presented over the window has the Swift root as its
+  `presentingViewController`, and the view it finds there is the root's, with
+  Flutter's inside: that is the view the drawer moves. The bridges still get
+  Flutter's own controller, and work in Flutter's own view
+  (`ConduitBridgeHost.presentingViewController`).
+- What falls out of a full-screen presentation (a key press, a touch,
+  VoiceOver's escape) goes to its presenter. The Swift root hands it to
+  Flutter, and Flutter's own responder chain passes the root by on its way
+  out, so Flutter still hears each once.
+- The engine answers `SystemNavigator.pop` by dismissing from Flutter's
+  controller unless that is the key window's root. As the root it did
+  nothing on iOS; under the Swift root it takes away whatever is presented
+  over the window. The framework sends one when VoiceOver's escape finds no
+  route to pop.
+- A plugin that replaces the window's root and later puts Flutter's
+  controller back would leave Flutter outside the Swift root.
+  `cupertino_native_better`'s tab bar as root does; the app does not use it.
 
 A screen hands work back to Flutter as the answer to `present`, not through
 a second router: "open this chat" or "share this chat" goes back, and
@@ -334,9 +360,9 @@ iOS turns into a signpost of the lag) and the drawer settles on release; its
 own pan, a tap on the page beside it and the escape gesture close it.
 It moves as the sliding sidebar does, in either of Flutter's layouts: the page
 is pushed aside, rounded, veiled and edged on Flutter's spring and thresholds,
-with the settle tap. UIKit moves both the panel and the page (Flutter's view,
-by its layer, with the veil and edge drawn over it in the drawer) in one
-animation, so the two cannot drift apart as they would with Flutter's layout
+with the settle tap. UIKit moves both the panel and the page (the window's
+root view, which holds Flutter's, by its layer, with the veil and edge drawn
+over it in the drawer) in one animation, so the two cannot drift apart as they would with Flutter's layout
 pushing the page and UIKit following it a channel hop later; Flutter's
 layout leaves its page where it is while the drawer is external, and sends
 the corner radius and colours it would have used.

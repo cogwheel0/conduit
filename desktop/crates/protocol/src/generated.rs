@@ -7,16 +7,20 @@ use std::collections::BTreeMap;
 
 use crate::{EventSpec, MethodSpec};
 
-/// The wire contract version shared by `conduitd` and the desktop UI.
+/// The wire contract's fingerprint, shared by a host and its client.
 ///
-/// The handshake requires *strict equality*: the daemon and the UI are built
-/// and shipped from the same commit, so a mismatch means a stale binary is
-/// running and the only safe move is to refuse the connection rather than
-/// guess which side is older.
+/// The handshake requires *strict equality*: the two are built and shipped
+/// from the same commit, so a mismatch means a stale binary is running and
+/// the only safe move is to refuse the connection. It has no order: two
+/// values are the same contract or they are not.
 ///
-/// Bump this whenever a method, event, or DTO changes shape in a way that an
-/// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.136.0";
+/// Never edited by hand. The package's tools (`tool/dump_goldens.dart`,
+/// `tool/generate_rust.dart`, `tool/generate_swift.dart`) each write it from
+/// the wire schema: every DTO's keys, types and defaults, the enums' values,
+/// the method and event tables, and the names and routes. A test compares it
+/// with the source, so neither side of a merge conflict on it is right: take
+/// either and run them again.
+pub const PROTOCOL_VERSION: &str = "wire-a87ca02b0b03";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -17385,6 +17389,24 @@ pub struct SendTurn {
     /// is open.
     #[serde(default)]
     pub open_chat: bool,
+    /// With `openChat`: what the message takes from the app composer's tray,
+    /// as the page showed it: the key of each finished file and each context
+    /// attachment (the core's `composerTrayFileKey` and
+    /// `composerTrayContextKey`). They leave the tray once the message is
+    /// admitted; a file still uploading is not named, and stays. Refused
+    /// (`conflict`), writing nothing, when the tray no longer matches, as
+    /// checked again when the send takes it: `trayChanged` (a named item is
+    /// gone, or one ready to send is not named), `trayNotReady` (a named file
+    /// has not finished uploading), `hermesFiles` (Hermes files outside a
+    /// Hermes chat); `rpc.unsupported` with `contextNotOffered` when context
+    /// goes to a model that takes none: a Hermes agent, a LibreChat model or
+    /// a Direct connection on the device. Null keeps the rule without it: a
+    /// send in the open chat is refused (`composerHolds`) while the tray
+    /// holds anything.
+    /// Not with `fileIds`, `context`, `knowledge` or `compareModels`, nor
+    /// without `openChat` (`invalidParams`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_tray: Option<Vec<String>>,
 }
 
 /// Reply to `turns.send`.

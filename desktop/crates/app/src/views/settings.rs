@@ -2696,8 +2696,8 @@ impl SettingsView {
                         cx,
                     )
                     .into_any_element(),
-                    // "Background Service Version  1.4.2 (1.56.0)": the protocol in
-                    // parentheses, as About This Mac shows a build.
+                    // "Background Service Version  1.4.2 (wire-0123456789ab)": the
+                    // protocol in parentheses, as About This Mac shows a build.
                     settings_row(
                         Some(IconName::Layers),
                         l10n.desktop_about_daemon(),
@@ -2840,7 +2840,8 @@ fn record_message(m: &RecordMessage, l10n: &L10n) -> String {
 }
 
 /// The helper's version with the protocol it speaks as its build:
-/// "1.4.2 (1.56.0)", or "— (1.56.0)" before the helper has answered.
+/// "1.4.2 (wire-0123456789ab)", or "— (wire-0123456789ab)" before the helper
+/// has answered.
 pub fn helper_version(daemon: Option<&str>, protocol: &str) -> String {
     let daemon = daemon
         .filter(|v| !v.trim().is_empty())
@@ -3414,9 +3415,19 @@ mod tests {
 
     #[test]
     fn the_helper_shows_its_protocol_as_a_build() {
-        assert_eq!(helper_version(Some("1.4.2"), "1.56.0"), "1.4.2 (1.56.0)");
-        assert_eq!(helper_version(None, "1.56.0"), "\u{2014} (1.56.0)");
-        assert_eq!(helper_version(Some(" "), "1.56.0"), "\u{2014} (1.56.0)");
+        let protocol = "wire-0123456789ab";
+        assert_eq!(
+            helper_version(Some("1.4.2"), protocol),
+            "1.4.2 (wire-0123456789ab)"
+        );
+        assert_eq!(
+            helper_version(None, protocol),
+            "\u{2014} (wire-0123456789ab)"
+        );
+        assert_eq!(
+            helper_version(Some(" "), protocol),
+            "\u{2014} (wire-0123456789ab)"
+        );
     }
 
     #[test]

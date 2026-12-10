@@ -269,7 +269,7 @@ CONDUIT_USER_DATA=/tmp/p-1 CONDUIT_LOGS=/tmp/l-1 \
 | Sidebar and navigation | `sidebar`, `sections`, `integration` |
 | Chat | `chat`, `chat-smoke`, `chat-read-only`, `composer`, `chat-settings`, `actions`, `rendering`, `rendering-media` |
 | Voice | `dictation` and `dictation-recovered` (`e2e-dictation.sh`), `read-aloud`, `voice-call` |
-| Direct, Apple and LibreChat | `direct`, `direct-advanced`, `chat-direct`, `apple`, `apple-only`, `librechat` |
+| Direct, Apple and LibreChat | `direct`, `direct-advanced`, `chat-direct`, `apple`, `apple-only`, `librechat`, `attachments-direct` |
 | Hermes | `hermes`, `hermes-sessions`, `hermes-rooms`, `hermes-cards`, `hermes-admin`, `hermes-extras`, `voice-call-hermes` |
 | Apps | `notes`, `channels`, `workspace`, `calendar`, `tasks`, `terminal`, `apps-leftovers` |
 | Settings | `settings`, `notifications`, `integrations` |

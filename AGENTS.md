@@ -41,6 +41,21 @@ Long chats scroll and stream without dropped frames. People notice a hitch, a
 spinner that lies, and a stale label. Weigh frame time and memory for anything
 that touches the transcript, streaming, markdown, or lists.
 
+## Where the UIs are going
+
+Conduit keeps one core and is moving to three native UIs over it: Swift on
+the iPhone and then the iPad, Jetpack Compose on Android, and the Rust app on
+the desktop. Each reaches the core only through `conduit_protocol`. Flutter's
+UI ships on a platform until its replacement there is whole, and until then
+it gets every feature the other UIs get. Then it is deleted there, and the
+Flutter engine stays only to run the core.
+
+So new work on a phone goes toward that: behavior in the core, answers on the
+protocol, and a UI that only draws. Do not add a second way into the core, and
+do not grow the plumbing that shows a native screen over Flutter's when the
+screen could own its place instead. `docs/parity/` says what each UI still
+owes.
+
 ## How to work
 
 Understand the real constraint, then make the smallest change that makes the
@@ -97,7 +112,10 @@ else's task.
    protocol's goldens, the Mac app's Rust types and the Swift types in
    `ios/ConduitProtocol`: when a DTO in `packages/conduit_protocol` changes,
    run its `tool/dump_goldens.dart`, `tool/generate_rust.dart` and
-   `tool/generate_swift.dart` and commit what they write. When a palette in
+   `tool/generate_swift.dart` and commit what they write. They write
+   `kConduitProtocolVersion` too, from the wire schema: never edit it by
+   hand, and after a merge conflict on it take either side and run them
+   again. When a palette in
    `packages/conduit_theme` changes, run its `bin/export_theme_json.dart` and
    `bin/export_theme_swift.dart` and commit the Mac app's `palettes.json` and
    `ios/ConduitTheme`'s `Generated.swift` with it. The phone's computed
@@ -110,7 +128,9 @@ missing everywhere else. Before calling user-visible work done, walk this list
 and say which entries applied:
 
 - **Platforms.** iOS and Android, phone and tablet, and the Mac app, which
-  runs the same core through `conduitd`. Android has two builds: `play` and
+  runs the same core through `conduitd`. An iPhone screen may exist twice:
+  Flutter's, and a native one in `ios/ConduitScreens` for builds that carry
+  native screens. Android has two builds: `play` and
   `foss`. The `foss` build must compile without Firebase, Google Play
   services, or ML Kit; CI fails if it pulls them in.
 - **Backends.** Open WebUI, LibreChat, Direct connections (OpenAI-compatible,
@@ -123,6 +143,12 @@ and say which entries applied:
 - **Core first.** Logic goes in `packages/conduit_core`; the app's widgets stay
   thin. `tool/check_package_boundaries.dart` lists the directories that are
   already free of Flutter, and that list only grows.
+- **One answer for every UI.** When the UIs must agree on a rule, such as
+  which section a chat is in or which actions a message offers, the core
+  decides and `conduit_protocol` carries the answer. Copy a rule into a UI
+  only when it cannot wait for a round trip, as while typing or dragging.
+  Then keep its cases in a JSON file under the core's `test/fixtures`, and
+  run them in every UI that has the rule.
 - **The seam.** No new `material_ui` or `cupertino_ui` import, and no raw
   platform control, outside `lib/shared/widgets/platform_ui`.
   `tool/platform_ui_allowlist.yaml` only shrinks.
@@ -169,7 +195,8 @@ and say which entries applied:
   `packages/conduit_protocol/` or `desktop/crates/protocol/src/generated.rs`
   changed (a protocol change needs that check to `pass`: a `skip` means the
   pinned Rust toolchain's `rustfmt` is missing; install it and run again).
-  It ends by naming the CI jobs it left out.
+  That check and the package's tests fail when `kConduitProtocolVersion` is
+  not what the wire schema gives. It ends by naming the CI jobs it left out.
 - While you iterate, run `flutter test <file>` for the app, or `dart test
   <file>` from a package's own directory.
 - **Do not run the whole suite** (`dart run tool/run_test_shards.dart`, or a
@@ -207,8 +234,13 @@ and say which entries applied:
   checked it and what you could not check.
 - UI changes need before and after images. Motion or timing needs a short
   recording. Upload them to the pull request. Never commit them.
-- One request is one pull request. Split it only when the maintainer asks.
-  Outside contributions follow [CONTRIBUTING.md](CONTRIBUTING.md).
+- One request is one pull request, with one exception: a feature that needs
+  the core and more than one UI. Its core and protocol part lands first, under
+  test and with no UI. That pull request adds a row to the file in
+  `docs/parity/` of every UI that owes the feature. Then each UI gets its own
+  pull request, which removes its row. The feature is done when no row is
+  left. Split anything else only when the maintainer asks. Outside
+  contributions follow [CONTRIBUTING.md](CONTRIBUTING.md).
 - Check every bot finding against the source. Fix the real ones and answer the
   false ones with the reason.
 
@@ -246,7 +278,9 @@ Most code changes need no documentation change. Agents can read the code.
 - Do not commit implementation plans, research notes, review reports, or
   scratch files. Keep them outside the worktree.
 - A merged pull request is the record of the work. Do not keep a second
-  checklist in the repository.
+  checklist in the repository. `docs/parity/` is the one exception: a row
+  there is something a UI still owes, and it is removed by the pull request
+  that lands it. It holds no plans and no history.
 
 ## Where code lives
 
@@ -275,6 +309,12 @@ Most code changes need no documentation change. Agents can read the code.
 - `ios/` and `android/` hold the native code: bridges, widgets, the share and
   notification extensions, and CarPlay. Swift in `ios/Runner` reaches its host
   only through `ConduitBridgeHost`, unless it is marked Flutter-host-only.
+- `ios/ConduitScreens` holds the native iPhone screens and their models, over
+  the Swift client and generated types in `ios/ConduitProtocol`.
+  `ios/ConduitTheme` and `ios/ConduitStrings` are generated from the palettes
+  and the ARB files.
+  [docs/internals/phone-protocol-host.md](docs/internals/phone-protocol-host.md)
+  says how they reach the core and how they are shown.
 - `relay/` is the push relay (Rust). `server-plugins/` holds the Open WebUI
   function and the Hermes plugin that send pushes (Python). The relay, the
   plugins, and the Swift tests all check against `push/test-vectors`.
