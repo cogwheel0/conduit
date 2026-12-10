@@ -2275,8 +2275,8 @@ impl SettingsView {
                 div()
                     .debug_selector(|| "connections-direct-failed".into())
                     .child(
+                        // A message, not a setting: no glyph.
                         CardRow::new("connections-direct-failed", l10n.desktop_action_failed())
-                            .icon(IconName::CircleAlert)
                             .trailing(Trailing::Control(
                                 Button::new("connections-direct-retry", l10n.retry())
                                     .on_click(Rc::new(move |_, _, cx| {
@@ -3353,6 +3353,9 @@ fn search_terms(tab: Tab, l: &L10n) -> Vec<String> {
             l.desktop_add_account_ellipsis(),
             l.desktop_settings_direct_tab(),
             l.desktop_hermes_agent(),
+            l.desktop_add_connection_ellipsis(),
+            l.connection_health(),
+            l.personal_connections_title(),
         ],
         Tab::Profile => vec![
             l.profile_title(),
@@ -3367,6 +3370,11 @@ fn search_terms(tab: Tab, l: &L10n) -> Vec<String> {
             l.notifications_enabled_title(),
             l.notification_system_settings_title(),
             l.notification_targets_title(),
+            l.notification_channel_title(),
+            l.notification_chat_title(),
+            l.notification_in_app_banner_title(),
+            l.notification_sound_title(),
+            l.notification_system_title(),
         ],
         Tab::Personalization => vec![
             l.personalization(),
@@ -3402,6 +3410,14 @@ fn search_terms(tab: Tab, l: &L10n) -> Vec<String> {
             l.desktop_auto_generation_section(),
             l.desktop_scrolling_section(),
             l.desktop_default_parameters(),
+            l.advanced_features(),
+            l.message_actions_automatic(),
+            l.computer_title(),
+            l.show_composer_notes_button(),
+            l.send_on_enter(),
+            l.citation_show_titles(),
+            l.show_model_name_in_composer(),
+            l.temporary_chat_by_default(),
         ],
         Tab::Audio => vec![
             l.audio_settings_title(),
@@ -3413,24 +3429,43 @@ fn search_terms(tab: Tab, l: &L10n) -> Vec<String> {
             l.tts_voice(),
             l.tts_playback_speed(),
             l.voice_provider_title(),
+            l.voice_barge_in(),
+            l.voice_provider_connection(),
+            l.desktop_silence_duration(),
+            l.desktop_speech_engine(),
         ],
-        Tab::Keyboard => vec![
-            l.desktop_quick_ask_title(),
-            l.desktop_terminal_option_as_meta(),
-            l.desktop_shortcut_reset_all(),
-        ],
+        // Every command the page lists, from the key map itself, so a new
+        // shortcut is found as soon as it is drawn.
+        Tab::Keyboard => keymap::keyboard_groups()
+            .into_iter()
+            .flat_map(|(_, rows)| rows)
+            .map(|row| match row {
+                KeyRow::Rebindable(action) => shortcut_label(action, l),
+                KeyRow::Fixed(command) => fixed_label(command, l),
+                KeyRow::Area(key) => area_key_label(key, l),
+                KeyRow::QuickAsk => l.desktop_quick_ask_title(),
+            })
+            .chain([
+                l.desktop_terminal_option_as_meta(),
+                l.desktop_shortcut_reset_all(),
+            ])
+            .collect(),
         Tab::Direct => vec![
             l.direct_mcp_servers_title(),
             l.web_search(),
             l.sync_direct_history(),
             l.desktop_images_per_request(),
             l.direct_context_compaction_title(),
+            l.web_search_safe_search_label(),
+            l.desktop_web_search_region(),
+            l.web_search_engine_label(),
         ],
         Tab::Hermes => vec![l.sidebar_hermes_tab()],
         Tab::Tailscale => vec![
             l.tailscale_enable_label(),
             l.tailscale_devices_section_title(),
             l.tailscale_auth_section_title(),
+            l.account_status(),
         ],
         Tab::PersonalConnections => vec![l.tool_servers(), l.personal_connections_title()],
         Tab::DataControls => vec![
@@ -3443,6 +3478,9 @@ fn search_terms(tab: Tab, l: &L10n) -> Vec<String> {
             l.desktop_diagnostics(),
             l.desktop_diagnostic_report(),
             l.desktop_about_logs(),
+            l.desktop_about_daemon(),
+            l.desktop_about_user_data(),
+            l.chat_data_controls_title(),
         ],
         Tab::About => vec![
             l.desktop_software_update(),
@@ -3451,6 +3489,9 @@ fn search_terms(tab: Tab, l: &L10n) -> Vec<String> {
             l.open_source_licenses(),
             l.support_conduit(),
             l.server_information(),
+            l.buy_me_a_coffee_title(),
+            l.github_repository(),
+            l.github_sponsors_title(),
         ],
     }
 }
@@ -4138,9 +4179,13 @@ mod redesign_tests {
         assert_eq!(listed_tabs(&visible, "  KEYBOARD ", &l), [Tab::Keyboard]);
         assert_eq!(
             listed_tabs(&visible, "connection health", &l),
-            [Tab::Connection]
+            // Its row on Connections, and its own page.
+            [Tab::Connections, Tab::Connection]
         );
         assert!(listed_tabs(&visible, "web search", &l).contains(&Tab::Direct));
+        // The Direct page's rows, which a canned window doesn't draw.
+        assert!(listed_tabs(&visible, "safe search", &l).contains(&Tab::Direct));
+        assert!(listed_tabs(&visible, "send with enter", &l).contains(&Tab::Chats));
         assert!(listed_tabs(&visible, "zzqx", &l).is_empty());
         // A page that isn't shown isn't found.
         let hermes_only = Tab::visible_for(false, true, false);
