@@ -174,6 +174,34 @@ void main() {
     });
   });
 
+  // The sound plays first when it always plays: where the notification
+  // shows is decided once it has, as the app then stands.
+  group('the app moving while the sound plays', () {
+    test('to the background, it shows as a system notification', () async {
+      final playing = Completer<void>();
+      when(() => sound.play()).thenAnswer((_) => playing.future);
+      var foreground = true;
+      final router = build(isForeground: () => foreground);
+      final routing = router.route(_chat());
+      foreground = false;
+      playing.complete();
+      check(await routing).equals(NotificationSurface.system);
+      check(banners).isEmpty();
+    });
+
+    test('to the front, it shows as the banner', () async {
+      final playing = Completer<void>();
+      when(() => sound.play()).thenAnswer((_) => playing.future);
+      var foreground = false;
+      final router = build(isForeground: () => foreground);
+      final routing = router.route(_chat());
+      foreground = true;
+      playing.complete();
+      check(await routing).equals(NotificationSurface.banner);
+      verifyNeverShown();
+    });
+  });
+
   group('gating', () {
     test('master toggle off suppresses everything', () async {
       final router = build(

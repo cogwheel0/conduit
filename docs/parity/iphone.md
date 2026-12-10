@@ -11,7 +11,7 @@ row.
 | --- | --- |
 | App Store builds | Carry no native screens. |
 | iPad | Not offered native screens. |
-| The window | A Swift root holds Flutter's view, always attached, and Archived chats is pushed over it. The chat page and the drawer are still presented over it, and are to become its children. |
+| The window | A Swift root holds Flutter's view, always attached, with the native chat page, a pushed screen (Archived chats) and the drawer as its children. Flutter's view is still in the window under them all. |
 
 ## Screens
 

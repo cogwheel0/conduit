@@ -9,7 +9,15 @@ import 'package:conduit_core/database/models/chat_transcript_window.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart'
-    show Color, RouteInformation, SizedBox, WidgetsApp;
+    show
+        Color,
+        GlobalKey,
+        NavigatorObserver,
+        NavigatorState,
+        RouteInformation,
+        SizedBox,
+        WidgetsApp,
+        showGeneralDialog;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -364,6 +372,60 @@ void main() {
       router.go('/notes');
       await tester.pump();
       verify(() => api.dismiss(false)).called(1);
+    });
+
+    // A sheet or a dialog Flutter shows over its chat page by itself (one a
+    // native sheet's row hands off) does not move the router: the page
+    // would hide it.
+    testWidgets('a sheet or dialog Flutter shows over the chat takes the '
+        'page away, and it comes back once the last has slid out', (
+      tester,
+    ) async {
+      final navigator = GlobalKey<NavigatorState>();
+      final router = _router(
+        navigatorKey: navigator,
+        observers: [page.watchNavigator('root')],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        WidgetsApp.router(routerConfig: router, color: const Color(0xFF000000)),
+      );
+      page.followRouter(router);
+      shownOn(page);
+      await tester.pump();
+      verify(() => api.show(any())).called(1);
+
+      void showDialog() => unawaited(
+        showGeneralDialog<void>(
+          context: navigator.currentContext!,
+          transitionDuration: const Duration(milliseconds: 200),
+          pageBuilder: (_, _, _) => const SizedBox(),
+        ),
+      );
+      showDialog();
+      await tester.pump();
+      verify(() => api.dismiss(false)).called(1);
+      page.gone();
+      await tester.pumpAndSettle();
+
+      // Not over a dialog still sliding out. Its exit starts on the next
+      // frame.
+      navigator.currentState!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      verifyNever(() => api.show(any()));
+      // Another one up meanwhile keeps the page away.
+      showDialog();
+      await tester.pumpAndSettle();
+      verifyNever(() => api.show(any()));
+
+      // Back once the last has slid out.
+      navigator.currentState!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      verifyNever(() => api.show(any()));
+      await tester.pumpAndSettle();
+      verify(() => api.show(any())).called(1);
     });
 
     testWidgets('a step aside lasts through a pop and a refresh, and ends at '
@@ -1164,7 +1226,12 @@ void main() {
   });
 }
 
-GoRouter _router() => GoRouter(
+GoRouter _router({
+  GlobalKey<NavigatorState>? navigatorKey,
+  List<NavigatorObserver>? observers,
+}) => GoRouter(
+  navigatorKey: navigatorKey,
+  observers: observers,
   initialLocation: '/chat',
   routes: [
     for (final path in ['/chat', '/notes', '/settings'])

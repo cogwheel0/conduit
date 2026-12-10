@@ -151,23 +151,11 @@ public struct DrawerSettle: Equatable, Sendable {
   }
 }
 
-/// The drawer's presentation as UIKit runs it, in the order things happen:
-/// Flutter may close the drawer before UIKit has finished presenting it, and
-/// a drawer is dismissed only once it has been presented.
+/// The drawer's life as a child of the window's root: a close asked for
+/// stands, and Flutter hears once that it has gone.
 public struct DrawerPresentation: Equatable, Sendable {
-  /// What to do once UIKit has presented the drawer.
-  public enum Step: Equatable, Sendable {
-    /// Slide in, for the button.
-    case open
-    /// Nothing: a drag moves it, or a close asked for is under way.
-    case stay
-    /// It came to rest closed before it was presented: dismiss it now.
-    case dismiss
-  }
-
-  private var presented = false
   private var closeAsked = false
-  private var closedEarly = false
+  private var left = false
 
   public init() {}
 
@@ -184,19 +172,12 @@ public struct DrawerPresentation: Equatable, Sendable {
     closeAsked && settle.open ? DrawerSettle(open: false, springVelocity: 0) : settle
   }
 
-  /// UIKit presented it; `opening` when the button asked for it.
-  public mutating func didPresent(opening: Bool) -> Step {
-    presented = true
-    if closedEarly { return .dismiss }
-    return opening && !closeAsked ? .open : .stay
-  }
-
-  /// It came to rest closed. Whether to dismiss it now; if not, `didPresent`
-  /// says so once it has been presented.
-  public mutating func didClose() -> Bool {
-    if presented { return true }
-    closedEarly = true
-    return false
+  /// It came to rest closed, or went with its window: whether it leaves
+  /// now. True once.
+  public mutating func leave() -> Bool {
+    guard !left else { return false }
+    left = true
+    return true
   }
 }
 
