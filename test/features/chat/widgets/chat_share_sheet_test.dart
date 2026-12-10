@@ -257,9 +257,8 @@ void main() {
       expect(find.byKey(const Key('chat-share-delete')), findsOneWidget);
     });
 
-    testWidgets('a link it may not update can still be deleted', (
-      tester,
-    ) async {
+    testWidgets('a link it may not update is copied as it is, and can '
+        'still be deleted', (tester) async {
       await pumpSheet(
         tester,
         (_, _) async => 'web',
@@ -267,8 +266,8 @@ void main() {
         chat: conversation.copyWith(shareId: 'web'),
       );
       await tester.pump();
-      expect(find.byKey(const Key('chat-share-copy')), findsNothing);
-      expect(find.byKey(const Key('chat-share-system')), findsNothing);
+      check(copyButton(tester).text).equals(l10n.copyLink);
+      expect(find.byKey(const Key('chat-share-system')), findsOneWidget);
       expect(find.byKey(const Key('chat-share-delete')), findsOneWidget);
     });
 
@@ -588,6 +587,8 @@ void main() {
         overrides: [
           isAuthenticatedProvider2.overrideWithValue(true),
           apiServiceProvider.overrideWithValue(api),
+          currentUserProvider2.overrideWithValue(_testUser),
+          userPermissionsProvider.overrideWith((ref) async => const {}),
           conversationsProvider.overrideWith(_TestConversations.new),
         ],
         child: MaterialApp(
@@ -628,6 +629,8 @@ void main() {
         overrides: [
           isAuthenticatedProvider2.overrideWithValue(true),
           apiServiceProvider.overrideWithValue(api),
+          currentUserProvider2.overrideWithValue(_testUser),
+          userPermissionsProvider.overrideWith((ref) async => const {}),
           conversationsProvider.overrideWith(_TestConversations.new),
         ],
         child: MaterialApp(
@@ -683,6 +686,8 @@ void main() {
         overrides: [
           isAuthenticatedProvider2.overrideWithValue(true),
           apiServiceProvider.overrideWithValue(api),
+          currentUserProvider2.overrideWithValue(_testUser),
+          userPermissionsProvider.overrideWith((ref) async => const {}),
           conversationsProvider.overrideWith(_TestConversations.new),
         ],
         child: MaterialApp(
@@ -740,6 +745,8 @@ void main() {
         overrides: [
           isAuthenticatedProvider2.overrideWithValue(true),
           apiServiceProvider.overrideWithValue(api),
+          currentUserProvider2.overrideWithValue(_testUser),
+          userPermissionsProvider.overrideWith((ref) async => const {}),
           conversationsProvider.overrideWith(_TestConversations.new),
         ],
         child: MaterialApp(
