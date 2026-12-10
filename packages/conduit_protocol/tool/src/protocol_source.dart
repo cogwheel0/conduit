@@ -191,6 +191,11 @@ final class ProtocolSource {
   final Map<String, List<NamedConst>> namedConsts =
       <String, List<NamedConst>>{};
 
+  /// What every static function with a one-expression `String` body
+  /// returns, by `Class.function`, with its arguments as `{0}`, `{1}`: the
+  /// HTTP routes that take an id.
+  final Map<String, String> stringBuilders = <String, String>{};
+
   final List<MethodSpecDef> methods = <MethodSpecDef>[];
   final List<EventSpecDef> events = <EventSpecDef>[];
 
@@ -311,6 +316,7 @@ final class ProtocolSource {
       _ => const <ClassMember>[],
     };
     for (final member in members) {
+      if (member is MethodDeclaration) _readStringBuilder(name, member);
       if (member is! FieldDeclaration || !member.isStatic) continue;
       if (!member.fields.isConst) continue;
       for (final variable in member.fields.variables) {
@@ -410,6 +416,26 @@ final class ProtocolSource {
     );
     dtos.add(dto);
     declarations.add(dto);
+  }
+
+  void _readStringBuilder(String owner, MethodDeclaration node) {
+    final body = node.body;
+    final returns = node.returnType;
+    if (!node.isStatic ||
+        body is! ExpressionFunctionBody ||
+        returns is! NamedType ||
+        returns.name.lexeme != 'String') {
+      return;
+    }
+    var template = body.expression.toSource();
+    final parameters = node.parameters?.parameters ?? <FormalParameter>[];
+    for (final (index, parameter) in parameters.indexed) {
+      template = template.replaceAll(
+        RegExp('\\b${parameter.name!.lexeme}\\b'),
+        '{$index}',
+      );
+    }
+    stringBuilders['$owner.${node.name.lexeme}'] = template;
   }
 
   void _readSpecs() {

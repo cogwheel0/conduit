@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.136.0",
+  "protocolVersion": "wire-0123456789ab",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeRequestFeatures': r'''
 {
-  "protocolVersion": "1.136.0",
+  "protocolVersion": "wire-0123456789ab",
   "clientName": "protocol-probe",
   "clientVersion": "1",
   "windowKind": "main",
@@ -30,7 +30,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponseFeatures': r'''
 {
-  "protocolVersion": "1.136.0",
+  "protocolVersion": "wire-0123456789ab",
   "daemonVersion": "0.0.0",
   "sessionId": "phone-1",
   "capabilities": {
@@ -87,7 +87,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.136.0",
+  "protocolVersion": "wire-0123456789ab",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
