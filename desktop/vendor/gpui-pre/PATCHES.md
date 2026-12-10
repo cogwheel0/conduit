@@ -79,6 +79,18 @@ copied. It is excluded from the workspace, so fmt, clippy and tests skip it.
    composer counted as on screen and stayed hidden. Patch 6 does the same
    for the top padding.
 
+8. `src/window.rs`, `Window::transact`, and `src/window/a11y.rs`,
+   `A11yNodeBuilder::checkpoint` / `rewind`: a prepaint that is discarded
+   and run again (a list's autoscroll retry) also discards the
+   accessibility nodes it pushed, as it already did its hitboxes and
+   dispatch nodes.
+
+   With the accessibility tree active (VoiceOver, or any AX client), the
+   retry pushed every row's node a second time: a debug build panicked
+   ("Duplicate a11y node id"), a release build silently dropped them. Patch
+   7 made the retry happen whenever Tab reached a control under the chat's
+   floating composer; patch 6 reaches it at the top the same way.
+
 To update: copy the new release's `src/`, `build.rs`, `resources/`,
 README and licence over this one, re-apply the changes above, and keep the
 manifest edits. Drop a patch once upstream carries it.

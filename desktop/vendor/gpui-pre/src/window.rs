@@ -4473,8 +4473,12 @@ impl Window {
     pub fn transact<T, U>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, U>) -> Result<T, U> {
         self.invalidator.debug_assert_prepaint();
         let index = self.prepaint_index();
+        // Conduit patch 8: the accessibility nodes a discarded prepaint
+        // pushed go with it, or the retry pushes duplicates.
+        let a11y_at = self.a11y.nodes.checkpoint();
         let result = f(self);
         if result.is_err() {
+            self.a11y.nodes.rewind(a11y_at);
             self.next_frame.hitboxes.truncate(index.hitboxes_index);
             self.next_frame
                 .tooltip_requests
