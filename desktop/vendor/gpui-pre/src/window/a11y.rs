@@ -209,6 +209,14 @@ impl A11y {
     ///
     /// See the docs for [`Self::active_flag`] and [`Self::active_this_frame`]
     /// for more commentary.
+    /// Turns accessibility on, as an assistive client's activation does
+    /// (Conduit patch 9: the test platform has no adapter to do it).
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn activate_for_test(&mut self) {
+        self.active_flag.store(true, Ordering::SeqCst);
+        self.sync_active_flag();
+    }
+
     pub(crate) fn sync_active_flag(&mut self) {
         self.active_this_frame = self.is_enabled() && self.active_flag.load(Ordering::SeqCst);
     }
@@ -394,6 +402,8 @@ pub(crate) struct A11yCheckpoint {
     nodes: usize,
     parent_children: Option<usize>,
     depth: usize,
+    focus: Option<NodeId>,
+    active_descendant: Option<NodeId>,
 }
 
 impl A11yNodeBuilder {
@@ -403,14 +413,19 @@ impl A11yNodeBuilder {
             nodes: self.all_nodes.len(),
             parent_children: self.nodes_stack.last().map(|n| n.children().len()),
             depth: self.ids_stack.len(),
+            focus: self.focus,
+            active_descendant: self.active_descendant,
         }
     }
 
-    /// Forgets every node pushed since `at` (a prepaint that is discarded
-    /// and run again, as a list's autoscroll does), so the retry can push
-    /// them again instead of duplicating them.
+    /// Forgets everything pushed since `at` (a prepaint that is discarded
+    /// and run again, as a list's autoscroll does): the nodes, and the focus
+    /// and active descendant they claimed, so the retry pushes and claims
+    /// them once.
     pub(crate) fn rewind(&mut self, at: A11yCheckpoint) {
         debug_assert_eq!(self.ids_stack.len(), at.depth, "rewind across a node");
+        self.focus = at.focus;
+        self.active_descendant = at.active_descendant;
         for (id, _) in self.all_nodes.drain(at.nodes.min(self.all_nodes.len())..) {
             self.seen_ids.remove(&id);
             #[cfg(debug_assertions)]

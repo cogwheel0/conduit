@@ -2951,6 +2951,14 @@ impl Window {
         self.on_next_frame(move |_, cx| cx.notify(entity));
     }
 
+    /// Turns accessibility on for this window, as an assistive client's
+    /// activation does (Conduit patch 9: the test platform has no adapter).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn simulate_a11y_activation(&mut self) {
+        self.a11y.activate_for_test();
+        self.refresh();
+    }
+
     /// Runs all callbacks scheduled via [`Self::on_next_frame`], returning how many ran.
     ///
     /// Tests have no platform frame loop, so this simulates the delivery of the

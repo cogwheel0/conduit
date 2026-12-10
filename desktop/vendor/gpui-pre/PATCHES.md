@@ -81,15 +81,24 @@ copied. It is excluded from the workspace, so fmt, clippy and tests skip it.
 
 8. `src/window.rs`, `Window::transact`, and `src/window/a11y.rs`,
    `A11yNodeBuilder::checkpoint` / `rewind`: a prepaint that is discarded
-   and run again (a list's autoscroll retry) also discards the
-   accessibility nodes it pushed, as it already did its hitboxes and
-   dispatch nodes.
+   and run again (a list's autoscroll retry, the only caller) also
+   discards what it gave the accessibility tree: the nodes it pushed, the
+   parent's child entries, and the focus and active descendant it claimed.
+   Action listeners come in paint, and the focusable and bounds maps are
+   keyed, so nothing else doubles.
 
-   With the accessibility tree active (VoiceOver, or any AX client), the
-   retry pushed every row's node a second time: a debug build panicked
-   ("Duplicate a11y node id"), a release build silently dropped them. Patch
-   7 made the retry happen whenever Tab reached a control under the chat's
-   floating composer; patch 6 reaches it at the top the same way.
+   With an accessibility client active (VoiceOver), the retry pushed every
+   row's node a second time and claimed focus twice: a debug build panicked
+   ("Duplicate a11y node id", then "set_focus called more than once"); a
+   release build dropped the retry's nodes, so the tree kept the first
+   pass's rows at their pre-scroll bounds, and logged a warning for the
+   focus. Patch 7 made the retry happen whenever Tab reached a control
+   under the chat's floating composer; patch 6 reaches it at the top.
+
+9. `src/window.rs`, `Window::simulate_a11y_activation` (test-support only):
+   turns a window's accessibility on, as a client's activation does, so a
+   test can draw with the tree built (the test platform has no adapter).
+   `crates/components/tests/focus_reveal_bottom.rs` uses it for patch 8.
 
 To update: copy the new release's `src/`, `build.rs`, `resources/`,
 README and licence over this one, re-apply the changes above, and keep the
