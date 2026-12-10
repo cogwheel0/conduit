@@ -1432,6 +1432,10 @@ impl SidebarView {
         // Search lists chats alone; otherwise the destination rows, then
         // every section, each under its heading when there is more than one.
         let top = key.top.clone();
+        // Whether the sections sit under headings: the composed sections'
+        // own first row, before the destinations and Channels' channels go
+        // above them.
+        let mut areas_shown = false;
         let rows = if store.is_searching() {
             chats
         } else {
@@ -1481,23 +1485,20 @@ impl SidebarView {
                     ));
                 }
             }
-            rows.extend(compose(
+            let composed = compose(
                 &areas,
                 parts,
                 |area| area_rows(area, &area_lists, sections.shows_all(area.id()), &now),
                 |key| sections.is_collapsed(key),
-            ));
+            );
+            areas_shown = matches!(
+                composed.first(),
+                Some(SidebarItem::AreaHeader { .. } | SidebarItem::GroupHeader { .. })
+            );
+            rows.extend(composed);
             rows
         };
-        self.areas_shown = rows
-            .iter()
-            .find(|r| !matches!(r, SidebarItem::Top { .. }))
-            .is_some_and(|r| {
-                matches!(
-                    r,
-                    SidebarItem::AreaHeader { .. } | SidebarItem::GroupHeader { .. }
-                )
-            });
+        self.areas_shown = areas_shown;
         let mut places = super::sidebar_model::tree_places(&rows);
         // The channels under the Channels row hang off it as a folder's
         // chats hang off the folder.
