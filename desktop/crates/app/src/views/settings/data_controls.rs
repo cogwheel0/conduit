@@ -201,7 +201,10 @@ impl DataControlsPane {
             return;
         }
         let id = chat_id.to_string();
-        let task = self.stores.chat_list.update(cx, |c, cx| c.unshare(&id, cx));
+        let task = self
+            .stores
+            .chat_list
+            .update(cx, |c, cx| c.unshare(&id, true, cx));
         cx.notify();
         let toasts = self.stores.toasts.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx| {

@@ -37,7 +37,7 @@ use crate::stores::session::Route;
 use crate::views::channels::{ChannelCommand, ChannelMenu, ChannelPane};
 
 /// The peer helper: Riley, acting on the local server.
-fn peer(args: &[&str]) -> Option<serde_json::Value> {
+pub(super) fn peer(args: &[&str]) -> Option<serde_json::Value> {
     let script =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tool/local_owui/owui.sh");
     let out = Command::new(script).arg("peer").args(args).output().ok()?;

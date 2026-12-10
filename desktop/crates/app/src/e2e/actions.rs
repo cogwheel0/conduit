@@ -796,6 +796,36 @@ async fn share(
     pass &= ok("Delete This Link removed it", deleted);
     cx.update(crate::views::chat::sheets::close);
     settle(cx, 500).await;
+    // Another user's chat, in a folder they shared: it has no link here,
+    // and the sheet says why in place of its controls.
+    if let Some(shared) = inputs.get("OWUI_SHARED_CHAT") {
+        let sheet = in_main(cx, move |_, window, cx| {
+            crate::views::chat::share_sheet::open(shared, window, cx)
+        })
+        .flatten();
+        let Some(sheet) = sheet else {
+            return ok("Share Chat opens on a shared folder's chat", false);
+        };
+        let read_only = wait_until(cx, Duration::from_secs(20), |cx| {
+            let s = sheet.read(cx);
+            !s.busy
+                && s.share.as_ref().and_then(|s| s.unavailable)
+                    == Some(conduit_protocol::ChatShareUnavailable::ReadOnly)
+        })
+        .await;
+        pass &= ok("another user's chat has no link to share here", read_only);
+        settle(cx, 400).await;
+        if let Some(handle) = cx.update(|cx| crate::views::chat::sheets::handle(cx)) {
+            shoot_both_modes(handle, dir, "actions-share-read-only", cx).await;
+            let controls = ax(handle, "actions-share-read-only", dir, cx).await;
+            pass &= ok(
+                "it offers no Copy Link",
+                !has(&controls, "Button", "Copy Link") && has(&controls, "Button", "Done"),
+            );
+        }
+        cx.update(crate::views::chat::sheets::close);
+        settle(cx, 500).await;
+    }
     pass
 }
 
