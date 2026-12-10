@@ -1783,6 +1783,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   void _openToolSettings() {
     if (!mounted || _isDeactivated) return;
+    // Under the native page: its own sheet, for the same targets.
+    if (widget.nativePage case final page? when page.covered) {
+      if (ref.read(personalValvesCommandAvailableProvider)) {
+        page.presentToolSettings(ref.read(personalValvesTargetsProvider));
+      }
+      return;
+    }
     unawaited(showPersonalToolSettings(context, ref));
     _dismissFallbackAttachmentPanel();
   }
@@ -1976,6 +1983,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   Future<void> _openDirectMcpContent() async {
     if (!widget.enabled) return;
+    // Under the native page: its own sheet, which inserts at its caret.
+    if (widget.nativePage?.presentMcpContent() ?? false) return;
     final selection = _controller.selection;
     _dismissFallbackAttachmentPanel();
     await _hideNativeKeyboardAttachmentPanel();

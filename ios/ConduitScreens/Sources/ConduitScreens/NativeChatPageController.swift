@@ -112,7 +112,7 @@
         TranscriptModel(
           client: $0, namesModels: true, unnamedTool: strings.markdownDetailsGroupUnnamedTool)
       }
-      page = ChatPageContentController(model: model, strings: strings)
+      page = ChatPageContentController(model: model, client: client, strings: strings)
       super.init(nibName: nil, bundle: nil)
       viewControllers = [page]
       modalPresentationStyle = .overFullScreen
@@ -161,6 +161,26 @@
     public func askWebPage(token: Int) {
       guard isViewLoaded, presentedViewController == nil else { return }
       page.askWebPage(token: token)
+    }
+
+    /// Shows the personal settings of `targets` (the composer's tools,
+    /// filters and pipe that have them), in the page's own sheet.
+    public func presentToolSettings(_ targets: [ToolSettingsTarget]) {
+      guard isViewLoaded, presentedViewController == nil, !targets.isEmpty else { return }
+      page.presentToolSettings(targets)
+    }
+
+    /// Shows the person's MCP servers' prompts and resources, in the
+    /// page's own sheet; Insert puts one at the composer's caret.
+    public func presentMcpContent() {
+      guard isViewLoaded, presentedViewController == nil else { return }
+      page.presentMcpContent()
+    }
+
+    /// Closes what the page itself opened over it (Tool settings, MCP
+    /// Content), at once: the page is going, and they go with it.
+    public func dismissOwnSheets() {
+      page.dismissOwnSheets()
     }
 
     /// Where the person is reading, for the standard page to open there.
@@ -414,6 +434,11 @@
     private let picks = NativePicks()
 
     private let model: TranscriptModel?
+    /// The app's client of the in-app host, for the page's own sheets.
+    private let client: ScreenHostClient?
+    /// The sheets the page opened over itself, which close with it.
+    private weak var toolSettings: ToolSettingsSheet?
+    private weak var mcpContent: McpContentSheet?
     private let transcript: ChatTranscriptController?
     private let notice = UILabel()
     private let noticeBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
@@ -461,8 +486,9 @@
     /// The notices to say here, each once it can be seen.
     private var notices = PageNotices()
 
-    init(model: TranscriptModel?, strings: ConduitStrings) {
+    init(model: TranscriptModel?, client: ScreenHostClient?, strings: ConduitStrings) {
       self.model = model
+      self.client = client
       self.strings = strings
       transcript = model.map { ChatTranscriptController(model: $0, strings: strings) }
       super.init(nibName: nil, bundle: nil)
@@ -765,6 +791,80 @@
           }
         })
       topmost.present(alert, animated: true)
+    }
+
+    func presentToolSettings(_ targets: [ToolSettingsTarget]) {
+      composer.endEditing()
+      guard let client else {
+        say(strings.errorMessage)
+        return
+      }
+      let sheet = ToolSettingsSheet(
+        model: ToolSettingsModel(client: client, targets: targets), strings: strings)
+      sheet.onClosed = { [weak self] words in
+        if let words { self?.say(words) }
+      }
+      dress(sheet)
+      toolSettings = sheet
+      present(sheet, animated: true)
+    }
+
+    func presentMcpContent() {
+      guard let client else {
+        say(strings.errorMessage)
+        return
+      }
+      // Where the content goes: the caret as the person left it, in the
+      // chat whose draft shows.
+      let selection = composer.selection
+      let place = McpInsertion.Place(
+        chatId: draft.chatId, start: selection.location, end: selection.location + selection.length)
+      composer.endEditing()
+      let sheet = McpContentSheet(
+        model: McpContentModel(client: client, strings: strings), strings: strings
+      ) { [weak self] content in
+        self?.insert(content, at: place)
+      }
+      dress(sheet)
+      mcpContent = sheet
+      present(sheet, animated: true)
+    }
+
+    /// Insert from the MCP Content sheet: at `place` on the field's text
+    /// now, sent to the app's composer as the page's next draft edit, as
+    /// typing is. Nil once the sheet may close, else why not.
+    private func insert(_ content: String, at place: McpInsertion.Place) -> String? {
+      let outcome = McpInsertion.outcome(
+        content, at: place, chatId: draft.chatId, text: composer.text,
+        takesTyping: composer.takesTyping && editingQuestion == nil)
+      if outcome == .tooLarge { return strings.directMcpContentComposerTooLarge }
+      mcpContent?.dismiss(animated: true)
+      switch outcome {
+      case .insert(let text, let caret):
+        composer.text = text
+        edited(text)
+        composer.focus(at: caret)
+      case .otherChat: say(strings.attachmentOwnerChanged)
+      case .notTyping: say(strings.errorMessage)
+      case .tooLarge: break
+      }
+      return nil
+    }
+
+    /// A sheet of the page's own looks as the page does: its light or
+    /// dark, and its direction.
+    private func dress(_ sheet: UINavigationController) {
+      sheet.overrideUserInterfaceStyle = traitCollection.userInterfaceStyle
+      let direction: UISemanticContentAttribute = facts.rightToLeft ? .forceRightToLeft : .forceLeftToRight
+      sheet.view.semanticContentAttribute = direction
+      sheet.navigationBar.semanticContentAttribute = direction
+    }
+
+    func dismissOwnSheets() {
+      for sheet in [toolSettings, mcpContent] as [UIViewController?] {
+        guard let sheet, sheet.presentingViewController != nil else { continue }
+        sheet.presentingViewController?.dismiss(animated: false)
+      }
     }
 
     /// What is presented over the page now, or the page.

@@ -273,3 +273,53 @@ usageTotalDuration
 usageSecondsFormat
 usageQueueTime
 usageLoadDuration
+
+# Tool settings over the native chat page
+# (lib/features/chat/widgets/personal_valves_sheet.dart and
+# lib/features/workspace/widgets/workspace_valve_form.dart).
+personalToolSettings
+personalToolSettingsUnavailable
+personalToolSettingsOwnerChanged
+personalToolSettingsInvalid
+personalToolSettingsSaved
+personalToolSettingsLoadFailed
+personalToolSettingsSaveFailed
+workspaceToolValvesEmpty
+workspaceValveRequired
+workspaceValveDefault
+workspaceValveCustom
+workspaceValveNone
+workspaceValveEnabled
+workspaceValveDisabled
+workspaceEditorDiscardTitle
+workspaceEditorDiscardMessage
+workspaceEditorDiscardConfirm
+workspaceEditorKeepEditing
+
+# MCP Content over the native chat page
+# (lib/features/direct_connections/views/direct_mcp_content_sheet.dart).
+directMcpContentTitle
+directMcpContentServer
+directMcpContentSearch
+directMcpContentPrompts
+directMcpContentResources
+directMcpContentEmpty
+directMcpContentNoMatches
+directMcpContentLoadFailed
+directMcpContentRefresh
+directMcpContentInsert
+directMcpContentPromptHeading
+directMcpContentResourceHeading
+directMcpContentRoleUser
+directMcpContentRoleAssistant
+directMcpContentRoleSystem
+directMcpContentRequestFailed
+directMcpContentUnsupported
+directMcpContentChanged
+directMcpContentTooLarge
+directMcpContentComposerTooLarge
+directMcpContentLoading
+requiredFieldHelper
+continueAction
+charCount
+attachmentOwnerChanged

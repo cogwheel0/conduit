@@ -3625,6 +3625,7 @@
   ,"@directMcpContentResourceHeading": {"placeholders":{"serverName":{"type":"String"},"resourceUri":{"type":"String"}}}
   ,"directMcpContentRoleUser": "Пользователь"
   ,"directMcpContentRoleAssistant": "Ассистент"
+  ,"directMcpContentRoleSystem": "Системный"
   ,"directMcpContentRequestFailed": "Не удалось загрузить этот контент MCP. Повторите попытку."
   ,"directMcpContentUnsupported": "Этот элемент двоичный или не поддерживается. Выберите текстовый промпт или текстовый ресурс."
   ,"directMcpContentChanged": "Этот элемент изменился на сервере. Обновите список и выберите его снова."

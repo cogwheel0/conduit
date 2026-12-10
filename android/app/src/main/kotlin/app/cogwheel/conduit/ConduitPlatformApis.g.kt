@@ -4948,6 +4948,58 @@ data class PlatformNativeChatPageHandOff (
 }
 
 /**
+ * A tool, filter or pipe whose personal settings the composer's Tool
+ * settings offers, for the native chat page's own sheet. Never a value:
+ * the sheet reads and saves them over the app's protocol host.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformNativeChatValveTarget (
+  /** A function (a filter, or the pipe behind the model); else a tool. */
+  val function: Boolean,
+  val id: String,
+  val label: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeChatValveTarget {
+      val function = pigeonVar_list[0] as Boolean
+      val id = pigeonVar_list[1] as String
+      val label = pigeonVar_list[2] as String
+      return PlatformNativeChatValveTarget(function, id, label)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      function,
+      id,
+      label,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeChatValveTarget
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.function, other.function) && ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id) && ConduitPlatformApisPigeonUtils.deepEquals(this.label, other.label)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.function)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.id)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.label)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeChatValveTarget(function=$function, id=$id, label=$label)"
+  }
+}
+
+/**
  * Why a web page was not read into the chat, in the app's words, and
  * whether asking again with another address can work: not once the chat,
  * account or model it was asked for has changed.
@@ -5872,40 +5924,45 @@ private open class ConduitPlatformApisPigeonCodec : StandardMessageCodec() {
       }
       221.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeChatWebPageRefusal.fromList(it)
+          PlatformNativeChatValveTarget.fromList(it)
         }
       }
       222.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushSubscription.fromList(it)
+          PlatformNativeChatWebPageRefusal.fromList(it)
         }
       }
       223.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushToken.fromList(it)
+          PlatformPushSubscription.fromList(it)
         }
       }
       224.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushConfig.fromList(it)
+          PlatformPushToken.fromList(it)
         }
       }
       225.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushMessage.fromList(it)
+          PlatformPushConfig.fromList(it)
         }
       }
       226.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushTap.fromList(it)
+          PlatformPushMessage.fromList(it)
         }
       }
       227.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBrowserAuthRequest.fromList(it)
+          PlatformPushTap.fromList(it)
         }
       }
       228.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformBrowserAuthRequest.fromList(it)
+        }
+      }
+      229.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformBrowserAuthResult.fromList(it)
         }
@@ -6283,36 +6340,40 @@ private open class ConduitPlatformApisPigeonCodec : StandardMessageCodec() {
         stream.write(220)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeChatWebPageRefusal -> {
+      is PlatformNativeChatValveTarget -> {
         stream.write(221)
         writeValue(stream, value.toList())
       }
-      is PlatformPushSubscription -> {
+      is PlatformNativeChatWebPageRefusal -> {
         stream.write(222)
         writeValue(stream, value.toList())
       }
-      is PlatformPushToken -> {
+      is PlatformPushSubscription -> {
         stream.write(223)
         writeValue(stream, value.toList())
       }
-      is PlatformPushConfig -> {
+      is PlatformPushToken -> {
         stream.write(224)
         writeValue(stream, value.toList())
       }
-      is PlatformPushMessage -> {
+      is PlatformPushConfig -> {
         stream.write(225)
         writeValue(stream, value.toList())
       }
-      is PlatformPushTap -> {
+      is PlatformPushMessage -> {
         stream.write(226)
         writeValue(stream, value.toList())
       }
-      is PlatformBrowserAuthRequest -> {
+      is PlatformPushTap -> {
         stream.write(227)
         writeValue(stream, value.toList())
       }
-      is PlatformBrowserAuthResult -> {
+      is PlatformBrowserAuthRequest -> {
         stream.write(228)
+        writeValue(stream, value.toList())
+      }
+      is PlatformBrowserAuthResult -> {
+        stream.write(229)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -7480,6 +7541,17 @@ interface NativeChatPageHostApi {
    * [fileExtensions] limits the Files picker; null: any file.
    */
   fun presentPicker(picker: PlatformNativeChatPicker, fileExtensions: List<String>?, token: Long)
+  /**
+   * Shows Tool settings for [targets] (what the composer lists for the
+   * chat's model, tools and filters) in the page's own sheet, over it.
+   */
+  fun presentToolSettings(targets: List<PlatformNativeChatValveTarget>)
+  /**
+   * Shows MCP Content (a Direct connection's MCP servers' prompts and
+   * resources) in the page's own sheet; what is inserted reaches the
+   * composer as the page's own draft edit.
+   */
+  fun presentMcpContent()
 
   companion object {
     /** The codec used by NativeChatPageHostApi. */
@@ -7571,6 +7643,40 @@ interface NativeChatPageHostApi {
             val tokenArg = args[2] as Long
             val wrapped: List<Any?> = try {
               api.presentPicker(pickerArg, fileExtensionsArg, tokenArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeChatPageHostApi.presentToolSettings$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val targetsArg = args[0] as List<PlatformNativeChatValveTarget>
+            val wrapped: List<Any?> = try {
+              api.presentToolSettings(targetsArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeChatPageHostApi.presentMcpContent$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.presentMcpContent()
               listOf(null)
             } catch (exception: Throwable) {
               ConduitPlatformApisPigeonUtils.wrapError(exception)

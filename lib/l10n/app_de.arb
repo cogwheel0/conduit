@@ -3585,6 +3585,7 @@
   ,"@directMcpContentResourceHeading": {"placeholders":{"serverName":{"type":"String"},"resourceUri":{"type":"String"}}}
   ,"directMcpContentRoleUser": "Benutzer"
   ,"directMcpContentRoleAssistant": "Assistent"
+  ,"directMcpContentRoleSystem": "System"
   ,"directMcpContentRequestFailed": "Dieser MCP-Inhalt konnte nicht geladen werden. Versuche es erneut."
   ,"directMcpContentUnsupported": "Dieses Element ist binär oder wird nicht unterstützt. Wähle einen Text-Prompt oder eine Textressource."
   ,"directMcpContentChanged": "Dieses Element wurde auf dem Server geändert. Aktualisiere und wähle es erneut aus."

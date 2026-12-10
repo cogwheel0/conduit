@@ -4878,6 +4878,56 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
   }
 }
 
+/// A tool, filter or pipe whose personal settings the composer's Tool
+/// settings offers, for the native chat page's own sheet. Never a value:
+/// the sheet reads and saves them over the app's protocol host.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeChatValveTarget: Hashable, CustomStringConvertible {
+  /// A function (a filter, or the pipe behind the model); else a tool.
+  var function: Bool
+  var id: String
+  var label: String
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeChatValveTarget? {
+    let function = pigeonVar_list[0] as! Bool
+    let id = pigeonVar_list[1] as! String
+    let label = pigeonVar_list[2] as! String
+
+    return PlatformNativeChatValveTarget(
+      function: function,
+      id: id,
+      label: label
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      function,
+      id,
+      label,
+    ]
+  }
+  static func == (lhs: PlatformNativeChatValveTarget, rhs: PlatformNativeChatValveTarget) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.function, rhs.function) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.id, rhs.id) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.label, rhs.label)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeChatValveTarget")
+    ConduitPlatformApisPigeonInternal.deepHash(value: function, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: id, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: label, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeChatValveTarget(function: \(String(describing: function)), id: \(String(describing: id)), label: \(String(describing: label)))"
+  }
+}
+
 /// Why a web page was not read into the chat, in the app's words, and
 /// whether asking again with another address can work: not once the chat,
 /// account or model it was asked for has changed.
@@ -5607,20 +5657,22 @@ private class ConduitPlatformApisPigeonCodecReader: FlutterStandardReader {
     case 220:
       return PlatformNativeChatPageHandOff.fromList(self.readValue() as! [Any?])
     case 221:
-      return PlatformNativeChatWebPageRefusal.fromList(self.readValue() as! [Any?])
+      return PlatformNativeChatValveTarget.fromList(self.readValue() as! [Any?])
     case 222:
-      return PlatformPushSubscription.fromList(self.readValue() as! [Any?])
+      return PlatformNativeChatWebPageRefusal.fromList(self.readValue() as! [Any?])
     case 223:
-      return PlatformPushToken.fromList(self.readValue() as! [Any?])
+      return PlatformPushSubscription.fromList(self.readValue() as! [Any?])
     case 224:
-      return PlatformPushConfig.fromList(self.readValue() as! [Any?])
+      return PlatformPushToken.fromList(self.readValue() as! [Any?])
     case 225:
-      return PlatformPushMessage.fromList(self.readValue() as! [Any?])
+      return PlatformPushConfig.fromList(self.readValue() as! [Any?])
     case 226:
-      return PlatformPushTap.fromList(self.readValue() as! [Any?])
+      return PlatformPushMessage.fromList(self.readValue() as! [Any?])
     case 227:
-      return PlatformBrowserAuthRequest.fromList(self.readValue() as! [Any?])
+      return PlatformPushTap.fromList(self.readValue() as! [Any?])
     case 228:
+      return PlatformBrowserAuthRequest.fromList(self.readValue() as! [Any?])
+    case 229:
       return PlatformBrowserAuthResult.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -5906,29 +5958,32 @@ private class ConduitPlatformApisPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? PlatformNativeChatPageHandOff {
       super.writeByte(220)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeChatWebPageRefusal {
+    } else if let value = value as? PlatformNativeChatValveTarget {
       super.writeByte(221)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPushSubscription {
+    } else if let value = value as? PlatformNativeChatWebPageRefusal {
       super.writeByte(222)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPushToken {
+    } else if let value = value as? PlatformPushSubscription {
       super.writeByte(223)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPushConfig {
+    } else if let value = value as? PlatformPushToken {
       super.writeByte(224)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPushMessage {
+    } else if let value = value as? PlatformPushConfig {
       super.writeByte(225)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPushTap {
+    } else if let value = value as? PlatformPushMessage {
       super.writeByte(226)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformBrowserAuthRequest {
+    } else if let value = value as? PlatformPushTap {
       super.writeByte(227)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformBrowserAuthResult {
+    } else if let value = value as? PlatformBrowserAuthRequest {
       super.writeByte(228)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformBrowserAuthResult {
+      super.writeByte(229)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -7082,6 +7137,13 @@ protocol NativeChatPageHostApi {
   /// only while the chat, account and model it was asked for still show.
   /// [fileExtensions] limits the Files picker; null: any file.
   func presentPicker(picker: PlatformNativeChatPicker, fileExtensions: [String]?, token: Int64) throws
+  /// Shows Tool settings for [targets] (what the composer lists for the
+  /// chat's model, tools and filters) in the page's own sheet, over it.
+  func presentToolSettings(targets: [PlatformNativeChatValveTarget]) throws
+  /// Shows MCP Content (a Direct connection's MCP servers' prompts and
+  /// resources) in the page's own sheet; what is inserted reaches the
+  /// composer as the page's own draft edit.
+  func presentMcpContent() throws
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -7180,6 +7242,39 @@ class NativeChatPageHostApiSetup {
       }
     } else {
       presentPickerChannel.setMessageHandler(nil)
+    }
+    /// Shows Tool settings for [targets] (what the composer lists for the
+    /// chat's model, tools and filters) in the page's own sheet, over it.
+    let presentToolSettingsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeChatPageHostApi.presentToolSettings\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      presentToolSettingsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let targetsArg = args[0] as! [PlatformNativeChatValveTarget]
+        do {
+          try api.presentToolSettings(targets: targetsArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      presentToolSettingsChannel.setMessageHandler(nil)
+    }
+    /// Shows MCP Content (a Direct connection's MCP servers' prompts and
+    /// resources) in the page's own sheet; what is inserted reaches the
+    /// composer as the page's own draft edit.
+    let presentMcpContentChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeChatPageHostApi.presentMcpContent\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      presentMcpContentChannel.setMessageHandler { _, reply in
+        do {
+          try api.presentMcpContent()
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      presentMcpContentChannel.setMessageHandler(nil)
     }
   }
 }

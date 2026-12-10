@@ -1955,6 +1955,22 @@ class PlatformNativeChatPageHandOff {
   bool? images;
 }
 
+/// A tool, filter or pipe whose personal settings the composer's Tool
+/// settings offers, for the native chat page's own sheet. Never a value:
+/// the sheet reads and saves them over the app's protocol host.
+class PlatformNativeChatValveTarget {
+  PlatformNativeChatValveTarget({
+    required this.function,
+    required this.id,
+    required this.label,
+  });
+
+  /// A function (a filter, or the pipe behind the model); else a tool.
+  bool function;
+  String id;
+  String label;
+}
+
 /// The native chat page, iOS only: a page that owns the screen over the live
 /// Flutter view and shows the app's open chat. Flutter keeps its view in the
 /// window and keeps drawing (a plain page while this one is up). Builds
@@ -1990,6 +2006,15 @@ abstract class NativeChatPageHostApi {
     List<String>? fileExtensions,
     int token,
   );
+
+  /// Shows Tool settings for [targets] (what the composer lists for the
+  /// chat's model, tools and filters) in the page's own sheet, over it.
+  void presentToolSettings(List<PlatformNativeChatValveTarget> targets);
+
+  /// Shows MCP Content (a Direct connection's MCP servers' prompts and
+  /// resources) in the page's own sheet; what is inserted reaches the
+  /// composer as the page's own draft edit.
+  void presentMcpContent();
 }
 
 /// Why a web page was not read into the chat, in the app's words, and

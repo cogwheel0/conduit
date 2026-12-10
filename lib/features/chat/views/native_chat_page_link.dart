@@ -1,4 +1,5 @@
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
+import 'package:conduit_core/features/chat/models/personal_valves.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
@@ -95,6 +96,29 @@ class NativeChatPageLink {
     int token,
   ) {
     if (covered) _page.presentPicker(picker, extensions, token);
+  }
+
+  /// Has the page show Tool settings for [targets] in its own sheet; false
+  /// when the page does not cover the composer (it opens its own).
+  bool presentToolSettings(List<PersonalValvesTarget> targets) {
+    if (!covered) return false;
+    _page.presentToolSettings([
+      for (final target in targets)
+        PlatformNativeChatValveTarget(
+          function: target.kind == PersonalValvesTargetKind.function,
+          id: target.id,
+          label: target.label,
+        ),
+    ]);
+    return true;
+  }
+
+  /// Has the page show MCP Content in its own sheet; false when the page
+  /// does not cover the composer (it opens its own).
+  bool presentMcpContent() {
+    if (!covered) return false;
+    _page.presentMcpContent();
+    return true;
   }
 
   /// What the composer's plus and tray hold, as the cover over Flutter's

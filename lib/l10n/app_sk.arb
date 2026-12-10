@@ -5713,6 +5713,7 @@
   ,"@directMcpContentResourceHeading": {"placeholders":{"serverName":{"type":"String"},"resourceUri":{"type":"String"}}}
   ,"directMcpContentRoleUser": "Používateľ"
   ,"directMcpContentRoleAssistant": "Asistent"
+  ,"directMcpContentRoleSystem": "Systém"
   ,"directMcpContentRequestFailed": "Tento obsah MCP sa nepodarilo načítať. Skúste to znova."
   ,"directMcpContentUnsupported": "Táto položka je binárna alebo nepodporovaná. Vyberte textový prompt alebo textový zdroj."
   ,"directMcpContentChanged": "Táto položka sa na serveri zmenila. Obnovte obsah a vyberte ju znova."

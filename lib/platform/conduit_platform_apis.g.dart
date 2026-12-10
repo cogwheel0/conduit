@@ -5792,6 +5792,65 @@ class PlatformNativeChatPageHandOff {
   }
 }
 
+/// A tool, filter or pipe whose personal settings the composer's Tool
+/// settings offers, for the native chat page's own sheet. Never a value:
+/// the sheet reads and saves them over the app's protocol host.
+class PlatformNativeChatValveTarget {
+  PlatformNativeChatValveTarget({
+    required this.function,
+    required this.id,
+    required this.label,
+  });
+
+  /// A function (a filter, or the pipe behind the model); else a tool.
+  bool function;
+
+  String id;
+
+  String label;
+
+  List<Object?> _toList() {
+    return <Object?>[function, id, label];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformNativeChatValveTarget decode(Object result) {
+    result as List<Object?>;
+    return PlatformNativeChatValveTarget(
+      function: result[0]! as bool,
+      id: result[1]! as String,
+      label: result[2]! as String,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformNativeChatValveTarget ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(function, other.function) &&
+        _deepEquals(id, other.id) &&
+        _deepEquals(label, other.label);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformNativeChatValveTarget(function: $function, id: $id, label: $label)';
+  }
+}
+
 /// Why a web page was not read into the chat, in the app's words, and
 /// whether asking again with another address can work: not once the chat,
 /// account or model it was asked for has changed.
@@ -6613,29 +6672,32 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PlatformNativeChatPageHandOff) {
       buffer.putUint8(220);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeChatWebPageRefusal) {
+    } else if (value is PlatformNativeChatValveTarget) {
       buffer.putUint8(221);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushSubscription) {
+    } else if (value is PlatformNativeChatWebPageRefusal) {
       buffer.putUint8(222);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushToken) {
+    } else if (value is PlatformPushSubscription) {
       buffer.putUint8(223);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushConfig) {
+    } else if (value is PlatformPushToken) {
       buffer.putUint8(224);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushMessage) {
+    } else if (value is PlatformPushConfig) {
       buffer.putUint8(225);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushTap) {
+    } else if (value is PlatformPushMessage) {
       buffer.putUint8(226);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBrowserAuthRequest) {
+    } else if (value is PlatformPushTap) {
       buffer.putUint8(227);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBrowserAuthResult) {
+    } else if (value is PlatformBrowserAuthRequest) {
       buffer.putUint8(228);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformBrowserAuthResult) {
+      buffer.putUint8(229);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -6888,20 +6950,22 @@ class _PigeonCodec extends StandardMessageCodec {
       case 220:
         return PlatformNativeChatPageHandOff.decode(readValue(buffer)!);
       case 221:
-        return PlatformNativeChatWebPageRefusal.decode(readValue(buffer)!);
+        return PlatformNativeChatValveTarget.decode(readValue(buffer)!);
       case 222:
-        return PlatformPushSubscription.decode(readValue(buffer)!);
+        return PlatformNativeChatWebPageRefusal.decode(readValue(buffer)!);
       case 223:
-        return PlatformPushToken.decode(readValue(buffer)!);
+        return PlatformPushSubscription.decode(readValue(buffer)!);
       case 224:
-        return PlatformPushConfig.decode(readValue(buffer)!);
+        return PlatformPushToken.decode(readValue(buffer)!);
       case 225:
-        return PlatformPushMessage.decode(readValue(buffer)!);
+        return PlatformPushConfig.decode(readValue(buffer)!);
       case 226:
-        return PlatformPushTap.decode(readValue(buffer)!);
+        return PlatformPushMessage.decode(readValue(buffer)!);
       case 227:
-        return PlatformBrowserAuthRequest.decode(readValue(buffer)!);
+        return PlatformPushTap.decode(readValue(buffer)!);
       case 228:
+        return PlatformBrowserAuthRequest.decode(readValue(buffer)!);
+      case 229:
         return PlatformBrowserAuthResult.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -8449,6 +8513,51 @@ class NativeChatPageHostApi {
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
       <Object?>[picker, fileExtensions, token],
     );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  /// Shows Tool settings for [targets] (what the composer lists for the
+  /// chat's model, tools and filters) in the page's own sheet, over it.
+  Future<void> presentToolSettings(
+    List<PlatformNativeChatValveTarget> targets,
+  ) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeChatPageHostApi.presentToolSettings$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[targets],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  /// Shows MCP Content (a Direct connection's MCP servers' prompts and
+  /// resources) in the page's own sheet; what is inserted reaches the
+  /// composer as the page's own draft edit.
+  Future<void> presentMcpContent() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeChatPageHostApi.presentMcpContent$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(

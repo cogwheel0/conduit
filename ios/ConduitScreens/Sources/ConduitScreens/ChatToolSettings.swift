@@ -1,0 +1,703 @@
+import ConduitProtocol
+import ConduitStrings
+import Foundation
+import os
+
+/// The page's sheets' log: fixed words only, never a value, a field or a
+/// tool's name, a server's address or what an MCP server sent.
+let sheetLog = Logger(subsystem: "app.cogwheel.conduit", category: "native-chat-page")
+
+/// A tool, filter or pipe whose personal settings ("valves") the person may
+/// set, as the app's composer listed them for the chat.
+public struct ToolSettingsTarget: Equatable, Sendable {
+  public var kind: ValveTargetKind
+  public var id: String
+  public var label: String
+
+  public init(kind: ValveTargetKind, id: String, label: String) {
+    self.kind = kind
+    self.id = id
+    self.label = label
+  }
+}
+
+/// One valve set's form as the person edits it: each field at its server
+/// default or with a value of its own, as `valves.get` described it. The
+/// typing of what is sent is the core's (`valves.save`); only what the
+/// person changed is sent, so a value they left alone is never written.
+public struct ValveForm: Equatable, Sendable {
+  public let fields: [ValveField]
+  public private(set) var values: [ValveEdit]
+  private let loaded: [ValveEdit]
+
+  public init(_ fields: [ValveField]) {
+    self.fields = fields
+    // A field at its default holds what it starts at when made custom.
+    loaded = fields.map {
+      ValveEdit(key: $0.key, isDefault: $0.isDefault, text: $0.isDefault ? $0.seed : $0.text)
+    }
+    values = loaded
+  }
+
+  public func value(_ key: String) -> ValveEdit? { values.first { $0.key == key } }
+
+  /// What the field's Default/Custom choice says.
+  public enum Mode: Equatable, Sendable {
+    /// At the server's default.
+    case serverDefault
+    /// At its default, and the schema declares none.
+    case none
+    case custom
+  }
+
+  public func mode(_ field: ValveField) -> Mode {
+    guard value(field.key)?.isDefault ?? field.isDefault else { return .custom }
+    return field.hasDefault ? .serverDefault : .none
+  }
+
+  public mutating func useDefault(_ key: String, _ useDefault: Bool) {
+    guard let index = values.firstIndex(where: { $0.key == key }) else { return }
+    values[index].isDefault = useDefault
+  }
+
+  /// The person typed, picked or switched: the field has a value of its own.
+  public mutating func set(_ key: String, text: String) {
+    guard let index = values.firstIndex(where: { $0.key == key }) else { return }
+    values[index].isDefault = false
+    values[index].text = text
+  }
+
+  private static func differs(_ a: ValveEdit, _ b: ValveEdit) -> Bool {
+    // A field at its default whose unused text moved is no change.
+    a.isDefault != b.isDefault || (!a.isDefault && a.text != b.text)
+  }
+
+  public var edited: Bool { zip(values, loaded).contains { Self.differs($0, $1) } }
+
+  /// What Save sends: the fields the person changed, in the form's order.
+  public var changes: [ValveEdit] {
+    zip(values, loaded).filter { Self.differs($0, $1) }.map(\.0)
+  }
+}
+
+/// Why a save did not go, by the service's reason.
+public enum ValveSaveFailure: Equatable, Sendable {
+  /// The server did not take the values; its own words when it gave any.
+  case invalid(String?)
+  case unavailable
+  case ownerChanged
+  case failed
+
+  public init(_ error: Error) {
+    guard let error = error as? RpcError else {
+      self = .failed
+      return
+    }
+    switch error.args["reason"] {
+    case "invalid": self = .invalid(error.args["detail"])
+    case "unavailable", "denied": self = .unavailable
+    case "ownerChanged": self = .ownerChanged
+    default: self = .failed
+    }
+  }
+
+  public func words(_ strings: ConduitStrings) -> String {
+    switch self {
+    case .invalid(let detail?): return detail
+    case .invalid(nil): return strings.personalToolSettingsInvalid
+    case .unavailable: return strings.personalToolSettingsUnavailable
+    case .ownerChanged: return strings.personalToolSettingsOwnerChanged
+    case .failed: return strings.personalToolSettingsSaveFailed
+    }
+  }
+}
+
+/// The native page's Tool settings: the targets the composer listed, one
+/// target's valves loaded, edited and saved over the app's host, for the
+/// account in use when it opened.
+@MainActor
+public final class ToolSettingsModel {
+  public enum Phase: Equatable, Sendable {
+    case loading
+    case ready
+    case unavailable
+    case loadFailed
+    case ownerChanged
+  }
+
+  public let targets: [ToolSettingsTarget]
+  public private(set) var target: ToolSettingsTarget?
+  public private(set) var phase: Phase = .loading
+  public var form = ValveForm([]) {
+    didSet { onChange?() }
+  }
+  public private(set) var saving = false
+  public private(set) var failure: ValveSaveFailure?
+
+  /// Something it shows changed.
+  public var onChange: (() -> Void)?
+  /// Another account became the one in use: nothing of this one's may be
+  /// shown or saved any more.
+  public var onAccountChanged: (() -> Void)?
+
+  private let client: ScreenHostClient
+  private var watching: AnyObject?
+  private var account: String?
+  private var loads = 0
+
+  public init(client: ScreenHostClient, targets: [ToolSettingsTarget]) {
+    self.client = client
+    self.targets = targets
+    target = targets.count == 1 ? targets.first : nil
+  }
+
+  /// Notes the account in use and follows it; loads a lone target.
+  public func start() async {
+    watching = client.watch { [weak self] event in
+      guard case .event(_, .success(.accountsChanged(let accounts))) = event else { return }
+      self?.accountsChanged(accounts.activeAccountId)
+    }
+    account = try? await client.call(Methods.AccountsList.self).activeAccountId
+    if let target { await load(target) }
+  }
+
+  private func accountsChanged(_ active: String?) {
+    guard let account, active != account else { return }
+    self.account = nil
+    phase = .ownerChanged
+    onAccountChanged?()
+    onChange?()
+  }
+
+  /// Opens `target`'s form and loads it.
+  public func open(_ target: ToolSettingsTarget) async {
+    self.target = target
+    await load(target)
+  }
+
+  /// Back to the list of targets.
+  public func close() {
+    loads += 1
+    target = nil
+    phase = .loading
+    saving = false
+    failure = nil
+    form = ValveForm([])
+  }
+
+  public func retry() async {
+    guard let target else { return }
+    await load(target)
+  }
+
+  private func load(_ target: ToolSettingsTarget) async {
+    loads += 1
+    let load = loads
+    phase = .loading
+    failure = nil
+    onChange?()
+    let document: ValvesDocument?
+    do {
+      document = try await client.call(
+        Methods.ValvesGet.self, ValvesRef(kind: target.kind, id: target.id, label: target.label))
+    } catch {
+      sheetLog.error("tool-settings-load-failed")
+      document = nil
+    }
+    // Another target, or back to the list, meanwhile.
+    guard load == loads, phase != .ownerChanged else { return }
+    switch document?.phase {
+    case .ready?:
+      form = ValveForm(document?.fields ?? [])
+      phase = .ready
+    case .unavailable?: phase = .unavailable
+    case .ownerChanged?: phase = .ownerChanged
+    default: phase = .loadFailed
+    }
+    onChange?()
+  }
+
+  /// Saves what the person changed; true once it is stored.
+  public func save() async -> Bool {
+    guard let target, phase == .ready, form.edited, !saving else { return false }
+    saving = true
+    failure = nil
+    onChange?()
+    let load = loads
+    let sent = form.changes
+    defer {
+      if load == loads {
+        saving = false
+        onChange?()
+      }
+    }
+    do {
+      let document = try await client.call(
+        Methods.ValvesSave.self,
+        ValvesSave(kind: target.kind, id: target.id, label: target.label, values: sent))
+      guard load == loads, phase == .ready else { return false }
+      switch document.phase {
+      case .ready: return true
+      case .ownerChanged: failure = .ownerChanged
+      case .unavailable: failure = .unavailable
+      default: failure = .failed
+      }
+    } catch {
+      sheetLog.error(
+        "tool-settings-save-failed \((error as? RpcError)?.code.description ?? "other", privacy: .public)")
+      guard load == loads else { return false }
+      failure = ValveSaveFailure(error)
+    }
+    return false
+  }
+}
+
+#if os(iOS)
+  import UIKit
+
+  /// The page's Tool settings sheet: the targets, then one target's form,
+  /// drawn natively over the page and presented from it.
+  final class ToolSettingsSheet: UINavigationController, UIAdaptivePresentationControllerDelegate {
+    private let model: ToolSettingsModel
+    private let strings: ConduitStrings
+    /// Says what the page should say once the sheet is gone (the account
+    /// changed under it).
+    var onClosed: ((String?) -> Void)?
+
+    init(model: ToolSettingsModel, strings: ConduitStrings) {
+      self.model = model
+      self.strings = strings
+      let root: UIViewController =
+        model.targets.count == 1
+        ? ValveFormController(model: model, strings: strings, back: false)
+        : ValveTargetsController(model: model, strings: strings)
+      super.init(rootViewController: root)
+      modalPresentationStyle = .pageSheet
+      if let sheet = sheetPresentationController {
+        sheet.detents = [.large()]
+        sheet.prefersGrabberVisible = true
+      }
+      model.onAccountChanged = { [weak self] in
+        guard let self else { return }
+        let words = self.strings.personalToolSettingsOwnerChanged
+        self.close(saying: words)
+      }
+      model.onChange = { [weak self] in self?.changed() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+      super.viewDidLoad()
+      presentationController?.delegate = self
+      Task { await model.start() }
+    }
+
+    private func changed() {
+      isModalInPresentation = model.form.edited || model.saving
+      for case let form as ValveFormController in viewControllers { form.show() }
+    }
+
+    func close(saying words: String? = nil) {
+      let onClosed = self.onClosed
+      self.onClosed = nil
+      presentingViewController?.dismiss(animated: true) { onClosed?(words) }
+    }
+
+    /// Asks before edits are dropped; `then` runs when they may be.
+    func confirmDiscard(_ then: @escaping () -> Void) {
+      guard model.form.edited, !model.saving else {
+        if !model.saving { then() }
+        return
+      }
+      let alert = UIAlertController(
+        title: strings.workspaceEditorDiscardTitle, message: strings.workspaceEditorDiscardMessage,
+        preferredStyle: .alert)
+      alert.addAction(UIAlertAction(title: strings.workspaceEditorKeepEditing, style: .cancel))
+      alert.addAction(
+        UIAlertAction(title: strings.workspaceEditorDiscardConfirm, style: .destructive) { _ in then() })
+      (topViewController ?? self).present(alert, animated: true)
+    }
+
+    func presentationControllerDidAttemptToDismiss(_ presentationController: UIPresentationController) {
+      confirmDiscard { [weak self] in self?.close() }
+    }
+  }
+
+  /// The tools, filters and pipe the chat uses that have settings.
+  private final class ValveTargetsController: UITableViewController {
+    private let model: ToolSettingsModel
+    private let strings: ConduitStrings
+
+    init(model: ToolSettingsModel, strings: ConduitStrings) {
+      self.model = model
+      self.strings = strings
+      super.init(style: .insetGrouped)
+      title = strings.personalToolSettings
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+      super.viewDidLoad()
+      navigationItem.leftBarButtonItem = UIBarButtonItem(
+        systemItem: .close,
+        primaryAction: UIAction { [weak self] _ in (self?.navigationController as? ToolSettingsSheet)?.close() })
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+      model.targets.count
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+      let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+      var content = cell.defaultContentConfiguration()
+      content.text = model.targets[indexPath.row].label
+      content.image = UIImage(systemName: "slider.horizontal.3")
+      cell.contentConfiguration = content
+      cell.accessoryType = .disclosureIndicator
+      return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+      tableView.deselectRow(at: indexPath, animated: true)
+      let target = model.targets[indexPath.row]
+      navigationController?.pushViewController(
+        ValveFormController(model: model, strings: strings, back: true), animated: true)
+      Task { await model.open(target) }
+    }
+  }
+
+  /// One target's valves: each a section with its Default/Custom choice and,
+  /// when custom, its control; Save in the bar.
+  private final class ValveFormController: UITableViewController, UITextFieldDelegate {
+    private let model: ToolSettingsModel
+    private let strings: ConduitStrings
+    private let back: Bool
+    private let failureLabel = UILabel()
+    private var shownPhase: ToolSettingsModel.Phase?
+    private var shownModes: [ValveForm.Mode] = []
+
+    init(model: ToolSettingsModel, strings: ConduitStrings, back: Bool) {
+      self.model = model
+      self.strings = strings
+      self.back = back
+      super.init(style: .insetGrouped)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    private var sheet: ToolSettingsSheet? { navigationController as? ToolSettingsSheet }
+
+    override func viewDidLoad() {
+      super.viewDidLoad()
+      tableView.keyboardDismissMode = .interactive
+      failureLabel.numberOfLines = 0
+      failureLabel.font = .preferredFont(forTextStyle: .footnote)
+      failureLabel.adjustsFontForContentSizeCategory = true
+      failureLabel.textColor = .systemRed
+      if back {
+        // Back asks before edits go.
+        navigationItem.hidesBackButton = true
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+          title: strings.back, image: UIImage(systemName: "chevron.backward"),
+          primaryAction: UIAction { [weak self] _ in
+            self?.sheet?.confirmDiscard {
+              self?.model.close()
+              self?.navigationController?.popViewController(animated: true)
+            }
+          })
+      } else {
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+          systemItem: .cancel,
+          primaryAction: UIAction { [weak self] _ in self?.sheet?.confirmDiscard { self?.sheet?.close() } })
+      }
+      show()
+    }
+
+    func show() {
+      guard isViewLoaded else { return }
+      title = model.target?.label ?? strings.personalToolSettings
+      showBar()
+      showFailure()
+      if model.phase != shownPhase || shownModes != model.form.fields.map(model.form.mode) {
+        shownPhase = model.phase
+        shownModes = model.form.fields.map(model.form.mode)
+        tableView.backgroundView = backdrop()
+        tableView.reloadData()
+      }
+      // While saving the form takes no edits.
+      tableView.isUserInteractionEnabled = !model.saving
+    }
+
+    private lazy var saveItem = UIBarButtonItem(
+      title: strings.save, style: .done, target: self, action: #selector(saveTapped))
+    private lazy var savingItem: UIBarButtonItem = {
+      let spinner = UIActivityIndicatorView(style: .medium)
+      spinner.startAnimating()
+      return UIBarButtonItem(customView: spinner)
+    }()
+
+    private func showBar() {
+      let item = model.saving ? savingItem : saveItem
+      if navigationItem.rightBarButtonItem !== item { navigationItem.rightBarButtonItem = item }
+      saveItem.isEnabled = model.phase == .ready && model.form.edited
+    }
+
+    private func showFailure() {
+      let words = model.failure?.words(strings)
+      guard failureLabel.text != words else { return }
+      failureLabel.text = words
+      if let words {
+        let size = failureLabel.systemLayoutSizeFitting(
+          CGSize(width: tableView.bounds.width - 40, height: 0),
+          withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        let header = UIView(frame: CGRect(x: 0, y: 0, width: tableView.bounds.width, height: size.height + 16))
+        failureLabel.frame = header.bounds.insetBy(dx: 20, dy: 8)
+        failureLabel.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        header.addSubview(failureLabel)
+        tableView.tableHeaderView = header
+        UIAccessibility.post(notification: .announcement, argument: words)
+      } else {
+        tableView.tableHeaderView = nil
+      }
+    }
+
+    /// Loading, or why there is no form.
+    private func backdrop() -> UIView? {
+      let message: String
+      var retry = false
+      switch model.phase {
+      case .ready:
+        guard model.form.fields.isEmpty else { return nil }
+        message = strings.workspaceToolValvesEmpty
+      case .loading:
+        let spinner = UIActivityIndicatorView(style: .large)
+        spinner.startAnimating()
+        return spinner
+      case .unavailable: message = strings.personalToolSettingsUnavailable
+      case .ownerChanged: message = strings.personalToolSettingsOwnerChanged
+      case .loadFailed:
+        message = strings.personalToolSettingsLoadFailed
+        retry = true
+      }
+      return SheetMessageView(
+        message: message, action: retry ? strings.retry : nil
+      ) { [weak self] in
+        guard let self else { return }
+        Task { await self.model.retry() }
+      }
+    }
+
+    @objc private func saveTapped() {
+      view.endEditing(true)
+      Task {
+        guard await model.save() else { return }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        UIAccessibility.post(notification: .announcement, argument: strings.personalToolSettingsSaved)
+        sheet?.close()
+      }
+    }
+
+    // MARK: Rows
+
+    private var fields: [ValveField] { model.phase == .ready ? model.form.fields : [] }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { fields.count }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+      model.form.mode(fields[section]) == .custom ? 2 : 1
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+      let description = fields[section].description?.trimmingCharacters(in: .whitespacesAndNewlines)
+      return description?.isEmpty == false ? description : nil
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+      let field = fields[indexPath.section]
+      return indexPath.row == 0 ? modeCell(field) : controlCell(field)
+    }
+
+    override func tableView(_ tableView: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
+      false
+    }
+
+    private func label(_ field: ValveField) -> String {
+      field.isRequired ? "\(field.title), \(strings.workspaceValveRequired)" : field.title
+    }
+
+    private func modeWords(_ mode: ValveForm.Mode) -> String {
+      switch mode {
+      case .serverDefault: return strings.workspaceValveDefault
+      case .none: return strings.workspaceValveNone
+      case .custom: return strings.workspaceValveCustom
+      }
+    }
+
+    /// The field's name and its Default/Custom choice.
+    private func modeCell(_ field: ValveField) -> UITableViewCell {
+      let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+      var content = cell.defaultContentConfiguration()
+      content.text = field.title
+      content.secondaryText = field.isRequired ? strings.workspaceValveRequired : nil
+      content.secondaryTextProperties.color = .secondaryLabel
+      cell.contentConfiguration = content
+      let mode = model.form.mode(field)
+      let atDefault: ValveForm.Mode = field.hasDefault ? .serverDefault : .none
+      let key = field.key
+      let button = UIButton(configuration: .plain())
+      button.configuration?.title = modeWords(mode)
+      button.configuration?.image = UIImage(systemName: "chevron.up.chevron.down")
+      button.configuration?.imagePlacement = .trailing
+      button.configuration?.imagePadding = 4
+      button.configuration?.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
+        textStyle: .caption1)
+      button.showsMenuAsPrimaryAction = true
+      button.menu = UIMenu(children: [
+        UIAction(title: modeWords(atDefault), state: mode == .custom ? .off : .on) { [weak self] _ in
+          self?.model.form.useDefault(key, true)
+        },
+        UIAction(title: strings.workspaceValveCustom, state: mode == .custom ? .on : .off) { [weak self] _ in
+          self?.model.form.useDefault(key, false)
+        },
+      ])
+      button.accessibilityLabel = label(field)
+      button.accessibilityValue = modeWords(mode)
+      button.sizeToFit()
+      cell.accessoryView = button
+      cell.isAccessibilityElement = false
+      return cell
+    }
+
+    /// The custom value's control, by the field's type.
+    private func controlCell(_ field: ValveField) -> UITableViewCell {
+      let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+      let text = model.form.value(field.key)?.text ?? ""
+      let key = field.key
+      switch field.type {
+      case .boolean:
+        var content = cell.defaultContentConfiguration()
+        let on = text == "true"
+        content.text = on ? strings.workspaceValveEnabled : strings.workspaceValveDisabled
+        content.textProperties.color = .secondaryLabel
+        cell.contentConfiguration = content
+        let toggle = UISwitch()
+        toggle.isOn = on
+        toggle.accessibilityLabel = label(field)
+        toggle.addAction(
+          UIAction { [weak self, weak toggle] _ in
+            self?.model.form.set(key, text: (toggle?.isOn ?? false) ? "true" : "false")
+            self?.tableView.reloadRows(at: [IndexPath(row: 1, section: self?.section(key) ?? 0)], with: .none)
+          }, for: .valueChanged)
+        cell.accessoryView = toggle
+      case .choice:
+        var content = cell.defaultContentConfiguration()
+        content.text = text.isEmpty ? field.title : text
+        cell.contentConfiguration = content
+        let button = UIButton(configuration: .plain())
+        button.configuration?.image = UIImage(systemName: "chevron.up.chevron.down")
+        button.showsMenuAsPrimaryAction = true
+        button.menu = UIMenu(
+          children: field.options.map { option in
+            UIAction(title: option, state: option == text ? .on : .off) { [weak self] _ in
+              self?.model.form.set(key, text: option)
+              self?.tableView.reloadRows(
+                at: [IndexPath(row: 1, section: self?.section(key) ?? 0)], with: .none)
+            }
+          })
+        button.accessibilityLabel = label(field)
+        button.accessibilityValue = text
+        button.sizeToFit()
+        cell.accessoryView = button
+        cell.isAccessibilityElement = false
+      default:
+        let input = UITextField()
+        input.text = text
+        input.placeholder = field.title
+        input.font = .preferredFont(forTextStyle: .body)
+        input.adjustsFontForContentSizeCategory = true
+        input.clearButtonMode = .whileEditing
+        input.autocorrectionType = .no
+        input.spellCheckingType = .no
+        input.autocapitalizationType = .none
+        input.isSecureTextEntry = field.password
+        // A tool's key is not the account's password: nothing offers to
+        // save it.
+        input.textContentType = field.password ? .oneTimeCode : nil
+        input.keyboardType =
+          switch field.type {
+          case .integer: .numberPad
+          case .number: .decimalPad
+          default: .default
+          }
+        input.returnKeyType = .done
+        input.delegate = self
+        input.accessibilityLabel = label(field)
+        input.addAction(
+          UIAction { [weak self, weak input] _ in
+            guard let self else { return }
+            self.model.form.set(key, text: input?.text ?? "")
+          }, for: .editingChanged)
+        input.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(input)
+        let margins = cell.contentView.layoutMarginsGuide
+        NSLayoutConstraint.activate([
+          input.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
+          input.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
+          input.topAnchor.constraint(equalTo: margins.topAnchor),
+          input.bottomAnchor.constraint(equalTo: margins.bottomAnchor),
+          input.heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
+        ])
+      }
+      return cell
+    }
+
+    private func section(_ key: String) -> Int {
+      fields.firstIndex { $0.key == key } ?? 0
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+      textField.resignFirstResponder()
+      return true
+    }
+  }
+
+  /// A sheet's centred message, with a button under it when there is
+  /// something to do.
+  final class SheetMessageView: UIView {
+    init(message: String, action: String? = nil, run: (() -> Void)? = nil) {
+      super.init(frame: .zero)
+      let label = UILabel()
+      label.text = message
+      label.numberOfLines = 0
+      label.textAlignment = .center
+      label.font = .preferredFont(forTextStyle: .body)
+      label.adjustsFontForContentSizeCategory = true
+      label.textColor = .secondaryLabel
+      let stack = UIStackView(arrangedSubviews: [label])
+      stack.axis = .vertical
+      stack.alignment = .center
+      stack.spacing = 12
+      if let action, let run {
+        let button = UIButton(configuration: .gray())
+        button.configuration?.title = action
+        button.addAction(UIAction { _ in run() }, for: .primaryActionTriggered)
+        stack.addArrangedSubview(button)
+      }
+      stack.translatesAutoresizingMaskIntoConstraints = false
+      addSubview(stack)
+      NSLayoutConstraint.activate([
+        stack.centerYAnchor.constraint(equalTo: safeAreaLayoutGuide.centerYAnchor),
+        stack.leadingAnchor.constraint(equalTo: layoutMarginsGuide.leadingAnchor, constant: 16),
+        stack.trailingAnchor.constraint(equalTo: layoutMarginsGuide.trailingAnchor, constant: -16),
+      ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+  }
+#endif

@@ -1,0 +1,91 @@
+{
+  "about": "The Direct MCP content rules every UI that copies them runs: the insertion text (formatDirectMcpPromptInsertion, formatDirectMcpResourceInsertion), where it lands (insertContentAtSelection, UTF-16 offsets), the byte limits (UTF-8) and the search filter. A text written {\"repeat\": s, \"count\": n} is s repeated n times.",
+  "limits": {"insertionBytes": 262144, "argumentBytes": 16384},
+  "roles": {"user": "User", "assistant": "Assistant", "system": "System"},
+  "insertion": [
+    {
+      "name": "a prompt: the heading, then each message under its role, blank lines between",
+      "heading": "MCP prompt from Tide Server: Summarise",
+      "prompt": true,
+      "messages": [
+        {"role": "system", "text": "You summarise tide tables."},
+        {"role": "user", "text": "Summarise the table for Harbour Point."},
+        {"role": "assistant", "text": "High water at 06:10."}
+      ],
+      "expect": "MCP prompt from Tide Server: Summarise\n\nSystem:\nYou summarise tide tables.\n\nUser:\nSummarise the table for Harbour Point.\n\nAssistant:\nHigh water at 06:10."
+    },
+    {
+      "name": "a role it does not know is the user's",
+      "heading": "H",
+      "prompt": true,
+      "messages": [{"role": "tool", "text": "x"}, {"role": "", "text": "y"}],
+      "expect": "H\n\nUser:\nx\n\nUser:\ny"
+    },
+    {
+      "name": "a prompt with no messages is its heading",
+      "heading": "H",
+      "prompt": true,
+      "messages": [],
+      "expect": "H"
+    },
+    {
+      "name": "a resource: the heading, a blank line, its text",
+      "heading": "MCP resource from Tide Server: tides://harbour-point",
+      "prompt": false,
+      "messages": [{"role": "", "text": "06:10 4.2 m\n18:32 4.0 m"}],
+      "expect": "MCP resource from Tide Server: tides://harbour-point\n\n06:10 4.2 m\n18:32 4.0 m"
+    }
+  ],
+  "atSelection": [
+    {"name": "a caret", "text": "Hello world", "start": 5, "end": 5, "content": ",", "expect": {"text": "Hello, world", "caret": 6}},
+    {"name": "a range is replaced", "text": "Hello world", "start": 6, "end": 11, "content": "MCP", "expect": {"text": "Hello MCP", "caret": 9}},
+    {"name": "no selection appends", "text": "abc", "start": null, "end": null, "content": "X", "expect": {"text": "abcX", "caret": 4}},
+    {"name": "a half selection appends", "text": "abc", "start": 1, "end": null, "content": "X", "expect": {"text": "abcX", "caret": 4}},
+    {"name": "a negative offset appends", "text": "abc", "start": -1, "end": 1, "content": "X", "expect": {"text": "abcX", "caret": 4}},
+    {"name": "offsets past the end are clamped", "text": "abc", "start": 9, "end": 12, "content": "X", "expect": {"text": "abcX", "caret": 4}},
+    {"name": "an end before the start keeps the text after the start", "text": "abcdef", "start": 4, "end": 2, "content": "X", "expect": {"text": "abcdXef", "caret": 5}},
+    {"name": "offsets count UTF-16 units: after an emoji", "text": "🌊ab", "start": 2, "end": 2, "content": "X", "expect": {"text": "🌊Xab", "caret": 3}},
+    {"name": "the content's own length moves the caret in UTF-16 units", "text": "ab", "start": 1, "end": 1, "content": "🌊", "expect": {"text": "a🌊b", "caret": 3}}
+  ],
+  "fits": [
+    {"name": "exactly the limit fits", "text": {"repeat": "a", "count": 262143}, "start": null, "end": null, "content": "b", "expect": true},
+    {"name": "one byte over does not", "text": {"repeat": "a", "count": 262144}, "start": null, "end": null, "content": "b", "expect": false},
+    {"name": "a replaced range frees its bytes", "text": {"repeat": "a", "count": 262144}, "start": 0, "end": 10, "content": "b", "expect": true},
+    {"name": "bytes are UTF-8: a three-byte character counts three", "text": {"repeat": "€", "count": 87381}, "start": null, "end": null, "content": "a", "expect": true},
+    {"name": "and one more is over", "text": {"repeat": "€", "count": 87381}, "start": null, "end": null, "content": "ab", "expect": false}
+  ],
+  "insertionTooLarge": [
+    {"name": "at the limit", "text": {"repeat": "a", "count": 262144}, "expect": false},
+    {"name": "over it", "text": {"repeat": "a", "count": 262145}, "expect": true}
+  ],
+  "argumentTooLarge": [
+    {"name": "at the limit", "text": {"repeat": "a", "count": 16384}, "expect": false},
+    {"name": "over it", "text": {"repeat": "é", "count": 8193}, "expect": true}
+  ],
+  "filter": [
+    {
+      "name": "name, display name or description contains the query, case and surrounding space ignored",
+      "query": "  TIDE ",
+      "prompts": [
+        {"name": "tide_summary", "displayName": "Summary", "description": ""},
+        {"name": "x", "displayName": "Tide report", "description": ""},
+        {"name": "y", "displayName": "Weather", "description": "Uses the tide table"},
+        {"name": "z", "displayName": "Weather", "description": "Wind"}
+      ],
+      "resources": [
+        {"uri": "tides://harbour", "displayName": "Harbour", "description": ""},
+        {"uri": "file:///w", "displayName": "Wind", "description": ""}
+      ],
+      "expectPrompts": [0, 1, 2],
+      "expectResources": [0]
+    },
+    {
+      "name": "an empty query keeps everything",
+      "query": "   ",
+      "prompts": [{"name": "a", "displayName": "A", "description": ""}],
+      "resources": [{"uri": "u", "displayName": "U", "description": ""}],
+      "expectPrompts": [0],
+      "expectResources": [0]
+    }
+  ]
+}

@@ -406,6 +406,27 @@ extension NativeScreenBridge: NativeChatPageHostApi {
     #endif
   }
 
+  nonisolated func presentToolSettings(targets: [PlatformNativeChatValveTarget]) throws {
+    #if CONDUIT_NATIVE_SCREENS
+      MainActor.assumeIsolated {
+        guard !chatPageLeaving, let chatPage else { return }
+        chatPage.presentToolSettings(
+          targets.map {
+            ToolSettingsTarget(kind: $0.function ? .function : .tool, id: $0.id, label: $0.label)
+          })
+      }
+    #endif
+  }
+
+  nonisolated func presentMcpContent() throws {
+    #if CONDUIT_NATIVE_SCREENS
+      MainActor.assumeIsolated {
+        guard !chatPageLeaving, let chatPage else { return }
+        chatPage.presentMcpContent()
+      }
+    #endif
+  }
+
   nonisolated func dictationLevel(level: Int64) throws {
     #if CONDUIT_NATIVE_SCREENS
       MainActor.assumeIsolated {
@@ -520,6 +541,8 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         finishChatPage(page)
         return
       }
+      // What the page opened over itself goes with it.
+      page.dismissOwnSheets()
       if page.presentedViewController != nil {
         page.view.isHidden = true
         if let drawer, drawer.presentingViewController === page { drawer.close() }

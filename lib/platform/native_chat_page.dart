@@ -341,6 +341,30 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     );
   }
 
+  /// Has the page show Tool settings for [targets] in its own sheet, while
+  /// it is up.
+  void presentToolSettings(List<PlatformNativeChatValveTarget> targets) {
+    if (_phase != _Phase.showing || targets.isEmpty) return;
+    unawaited(
+      api.presentToolSettings(targets).catchError((
+        Object error,
+        StackTrace stack,
+      ) {
+        _logFailure('present-tool-settings', error, stack);
+      }),
+    );
+  }
+
+  /// Has the page show MCP Content in its own sheet, while it is up.
+  void presentMcpContent() {
+    if (_phase != _Phase.showing) return;
+    unawaited(
+      api.presentMcpContent().catchError((Object error, StackTrace stack) {
+        _logFailure('present-mcp-content', error, stack);
+      }),
+    );
+  }
+
   /// A passing notice the composer would show, said on the page instead,
   /// with what it offers to do about it ([action] labels the button that
   /// runs [onAction]).

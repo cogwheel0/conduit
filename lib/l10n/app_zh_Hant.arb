@@ -3585,6 +3585,7 @@
   ,"@directMcpContentResourceHeading": {"placeholders":{"serverName":{"type":"String"},"resourceUri":{"type":"String"}}}
   ,"directMcpContentRoleUser": "使用者"
   ,"directMcpContentRoleAssistant": "助理"
+  ,"directMcpContentRoleSystem": "系統"
   ,"directMcpContentRequestFailed": "無法載入此 MCP 內容。請再試一次。"
   ,"directMcpContentUnsupported": "此項目為二進位內容或不受支援。請選擇文字提示詞或文字資源。"
   ,"directMcpContentChanged": "此項目已在伺服器上變更。請重新整理後再選擇一次。"

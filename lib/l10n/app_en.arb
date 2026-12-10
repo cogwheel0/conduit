@@ -7627,6 +7627,10 @@
   "@directMcpContentRoleUser": {"description":"Role label for a user message returned by an MCP prompt."},
   "directMcpContentRoleAssistant": "Assistant",
   "@directMcpContentRoleAssistant": {"description":"Role label for an assistant message returned by an MCP prompt."},
+  "directMcpContentRoleSystem": "System",
+  "@directMcpContentRoleSystem": {
+    "description": "Label before a system message in the text an MCP prompt inserts into the composer (Direct connections), as 'System:'."
+  },
   "directMcpContentRequestFailed": "Could not load this MCP content. Try again.",
   "@directMcpContentRequestFailed": {"description":"Sanitized failure while loading an MCP prompt or resource preview."},
   "directMcpContentUnsupported": "This item is binary or unsupported. Choose a text prompt or text resource.",

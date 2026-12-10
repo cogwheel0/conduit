@@ -23,6 +23,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(_state());
     registerFallbackValue(PlatformNativeChatPicker.files);
+    registerFallbackValue(<PlatformNativeChatValveTarget>[]);
   });
 
   late _MockPageApi api;
@@ -820,6 +821,35 @@ void main() {
         verify(
           () => api.presentPicker(PlatformNativeChatPicker.files, ['txt'], 2),
         ).called(1);
+      });
+    });
+
+    test('Tool settings and MCP Content are asked of the page only while it '
+        'is up, Tool settings only with something to set', () {
+      fakeAsync((async) {
+        when(() => api.presentToolSettings(any())).thenAnswer((_) async {});
+        when(() => api.presentMcpContent()).thenAnswer((_) async {});
+        final targets = [
+          PlatformNativeChatValveTarget(
+            function: false,
+            id: 'tide-tables',
+            label: 'Tide Tables',
+          ),
+        ];
+        page
+          ..presentToolSettings(targets)
+          ..presentMcpContent();
+        verifyNever(() => api.presentToolSettings(any()));
+        verifyNever(() => api.presentMcpContent());
+
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        page
+          ..presentToolSettings(const [])
+          ..presentToolSettings(targets)
+          ..presentMcpContent();
+        verify(() => api.presentToolSettings(targets)).called(1);
+        verify(() => api.presentMcpContent()).called(1);
       });
     });
 

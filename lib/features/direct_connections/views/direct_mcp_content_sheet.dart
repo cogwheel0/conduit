@@ -80,7 +80,7 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet> {
         ),
         preview: preview,
         roleLabel: (role) => switch (role) {
-          'system' => l10n.system,
+          'system' => l10n.directMcpContentRoleSystem,
           'assistant' => l10n.directMcpContentRoleAssistant,
           _ => l10n.directMcpContentRoleUser,
         },
