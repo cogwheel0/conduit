@@ -7365,6 +7365,7 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
         cellForRowAt indexPath: IndexPath
     ) -> UITableViewCell {
         let cell = makeCell(tableView, at: indexPath)
+        NativeSheetSettingsStyle.applyCellMargins(cell)
         let item = item(at: indexPath)
         // A row waiting on another row's action, or on the page's Done,
         // takes no taps; one disabled outright is dimmed as well. Read-only
