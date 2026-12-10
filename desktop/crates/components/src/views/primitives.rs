@@ -974,8 +974,10 @@ impl CardRow {
 /// state a status row shows (Connection Health, Connected), which is
 /// drawn as text beside it and is no sublabel.
 pub fn card_row_spoken(label: &SharedString, trailing: &Trailing) -> SharedString {
-    let _ = trailing;
-    label.clone()
+    match trailing {
+        Trailing::Status(_, state) if !state.is_empty() => format!("{label}, {state}").into(),
+        _ => label.clone(),
+    }
 }
 
 impl RenderOnce for CardRow {
