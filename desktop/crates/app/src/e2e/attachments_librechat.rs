@@ -28,7 +28,7 @@ use super::attachments::{
     attachments, clear_attachments, direct_model, folder, lines, new_chat_on, requests,
     save_direct, server_files, shown_model,
 };
-use super::chat::{in_pane, pane, send, sign_in, wait_models};
+use super::chat::{chat_store, in_pane, pane, send, sign_in, wait_models};
 use super::librechat::fake_state;
 use super::*;
 use crate::stores::composer::UploadState;
@@ -136,6 +136,10 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     shoot_main(dir, "s4-librechat-uploaded", cx).await;
     send("What does the harbour note say?", cx).await;
+    pass &= ok(
+        "the sent LibreChat message shows its file",
+        shows_sent_file("harbour-notes.txt", cx).await,
+    );
     let named = wait_for_turn_naming(&lc_url, &file_id, cx).await;
     pass &= ok("the turn names the file LibreChat holds", named);
     shoot_main(dir, "s4-librechat-sent", cx).await;
@@ -167,6 +171,11 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     shoot_main(dir, "s4-librechat-at-direct-held", cx).await;
     send("What does the heron note say?", cx).await;
+    pass &= ok(
+        "the sent `@` Direct message shows its file",
+        shows_sent_file("heron-notes-s4.txt", cx).await,
+    );
+    shoot_main(dir, "s4-direct-sent", cx).await;
     let carried = wait_until(cx, Duration::from_secs(30), {
         let log = log.clone();
         let marker = direct_marker.clone();
@@ -227,8 +236,31 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         !held.iter().any(|(name, _)| name.starts_with("egret-notes")),
     );
     shoot_main(dir, "s4-openwebui-uploaded", cx).await;
+    send("What does the egret note say?", cx).await;
+    pass &= ok(
+        "the sent Open WebUI message shows its file",
+        shows_sent_file("egret-notes-s4.txt", cx).await,
+    );
+    shoot_main(dir, "s4-openwebui-sent", cx).await;
     pass &= ok("the fake LibreChat holds one file in all", held.len() == 1);
     pass
+}
+
+/// Waits until the open chat's newest sent message shows a file `name`.
+async fn shows_sent_file(name: &str, cx: &mut AsyncApp) -> bool {
+    let name = name.to_string();
+    wait_until(cx, Duration::from_secs(20), move |cx| {
+        chat_store(cx).is_some_and(|store| {
+            store
+                .read(cx)
+                .messages()
+                .iter()
+                .rev()
+                .find(|m| m.role == "user")
+                .is_some_and(|m| m.files.iter().any(|f| f.name == name))
+        })
+    })
+    .await
 }
 
 fn librechat_model(cx: &mut App) -> Option<ModelSummary> {
