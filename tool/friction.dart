@@ -162,7 +162,7 @@ String _git(List<String> args) {
 
 void main(List<String> args) {
   final file = frictionFile(Platform.environment, windows: Platform.isWindows);
-  final command = args.isEmpty || args.first.startsWith('--')
+  final command = args.isEmpty || args.first == '--days'
       ? 'summary'
       : args.first;
 
@@ -210,7 +210,7 @@ void main(List<String> args) {
       stdout.writeln(
         summarize(readNotes(file), now: DateTime.now(), days: days),
       );
-    case 'help' || '-h':
+    case 'help' || '-h' || '--help':
       stdout.writeln(usage);
     default:
       stderr.writeln(usage);
