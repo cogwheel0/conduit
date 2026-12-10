@@ -125,14 +125,18 @@ SettingsPage buildTailscalePage(
     );
   }
 
-  SettingsRow info(String id, String title, String? text, String symbol) =>
-      SettingsRow(
-        id: id,
-        title: title,
-        subtitle: text,
-        symbol: symbol,
-        kind: SettingsRowKind.info,
-      );
+  SettingsRow info(
+    String id,
+    String title,
+    String? text,
+    SettingsSymbol symbol,
+  ) => SettingsRow(
+    id: id,
+    title: title,
+    subtitle: text,
+    symbol: symbol,
+    kind: SettingsRowKind.info,
+  );
 
   return SettingsPage(
     id: settingsTailscalePageId,
@@ -152,7 +156,7 @@ SettingsPage buildTailscalePage(
             id: _enabledId,
             title: strings.tailscaleEnableLabel,
             subtitle: _statusLabel(strings, status.state),
-            symbol: 'network',
+            symbol: SettingsSymbol.network,
             kind: SettingsRowKind.toggle,
             value: SettingsValue.flag(config.enabled),
             disabled: !status.nativeAvailable,
@@ -163,16 +167,21 @@ SettingsPage buildTailscalePage(
               'tailscale.info.tailnet',
               strings.tailscaleTailnetLabel,
               name,
-              'globe',
+              SettingsSymbol.globe,
             ),
           if (status.selfIp case final ip? when ip.isNotEmpty)
-            info('tailscale.info.ip', strings.tailscaleIpLabel, ip, 'number'),
+            info(
+              'tailscale.info.ip',
+              strings.tailscaleIpLabel,
+              ip,
+              SettingsSymbol.number,
+            ),
           if (status.selfDnsName case final dns? when dns.isNotEmpty)
             info(
               'tailscale.info.dns',
               strings.tailscaleHostnameLabel,
               dns,
-              'display',
+              SettingsSymbol.display,
             ),
           if (status.isConnected ||
               status.state == TailscaleConnectionState.needsLogin ||
@@ -180,7 +189,7 @@ SettingsPage buildTailscalePage(
             SettingsRow(
               id: _refreshId,
               title: strings.retry,
-              symbol: 'arrow.clockwise',
+              symbol: SettingsSymbol.arrowClockwise,
               showsDisclosure: false,
             ),
         ],
@@ -193,14 +202,14 @@ SettingsPage buildTailscalePage(
             SettingsRow(
               id: _signInId,
               title: strings.tailscaleSignInButton,
-              symbol: 'globe',
+              symbol: SettingsSymbol.globe,
               accent: true,
               showsDisclosure: false,
             ),
             SettingsRow(
               id: _copyAuthUrlId,
               title: strings.tailscaleCopySignInUrl,
-              symbol: 'doc.on.doc',
+              symbol: SettingsSymbol.docOnDoc,
               showsDisclosure: false,
             ),
           ],
@@ -221,7 +230,7 @@ SettingsPage buildTailscalePage(
           SettingsRow(
             id: _hostnameId,
             title: strings.tailscaleHostnameLabel,
-            symbol: 'iphone',
+            symbol: SettingsSymbol.iphone,
             kind: SettingsRowKind.textField,
             value: SettingsValue.text(draft[_hostnameId] ?? config.hostname),
             placeholder: strings.tailscaleHostnameHint,
@@ -230,7 +239,7 @@ SettingsPage buildTailscalePage(
           SettingsRow(
             id: _controlUrlId,
             title: strings.tailscaleControlUrlLabel,
-            symbol: 'link',
+            symbol: SettingsSymbol.link,
             kind: SettingsRowKind.textField,
             value: SettingsValue.text(
               draft[_controlUrlId] ?? config.controlUrl,
@@ -242,7 +251,7 @@ SettingsPage buildTailscalePage(
           SettingsRow(
             id: _authKeyId,
             title: strings.tailscaleAuthKeyLabel,
-            symbol: 'key',
+            symbol: SettingsSymbol.key,
             kind: SettingsRowKind.secureTextField,
             value: const SettingsValue.text(''),
             placeholder: keyHeld ? _maskedKey : strings.tailscaleAuthKeyHint,
@@ -251,7 +260,7 @@ SettingsPage buildTailscalePage(
           SettingsRow(
             id: _saveId,
             title: strings.tailscaleSaveSettings,
-            symbol: 'checkmark.circle',
+            symbol: SettingsSymbol.checkmarkCircle,
             accent: true,
             showsDisclosure: false,
             disabled: saving,
@@ -261,7 +270,7 @@ SettingsPage buildTailscalePage(
             SettingsRow(
               id: _clearAuthKeyId,
               title: strings.tailscaleClearAuthKey,
-              symbol: 'trash',
+              symbol: SettingsSymbol.trash,
               destructive: true,
               showsDisclosure: false,
               disabled: saving,
@@ -282,7 +291,7 @@ SettingsPage buildTailscalePage(
                     'tailscale.peers.empty',
                     strings.tailscaleDevicesEmpty,
                     null,
-                    'display',
+                    SettingsSymbol.display,
                   ),
                 ]
               : [
@@ -298,7 +307,9 @@ SettingsPage buildTailscalePage(
                             ? strings.tailscaleDeviceOnline
                             : strings.tailscaleDeviceOffline,
                       ].join(' · '),
-                      symbol: peer.online ? 'circle.fill' : 'circle',
+                      symbol: peer.online
+                          ? SettingsSymbol.circleFill
+                          : SettingsSymbol.circle,
                       symbolTint: peer.online
                           ? SettingsSymbolTint.positive
                           : null,
@@ -314,7 +325,7 @@ SettingsPage buildTailscalePage(
             SettingsRow(
               id: _signOutId,
               title: strings.tailscaleSignOutButton,
-              symbol: 'rectangle.portrait.and.arrow.right',
+              symbol: SettingsSymbol.rectanglePortraitAndArrowRight,
               destructive: true,
               showsDisclosure: false,
               confirmMessage: strings.tailscaleSignOutConfirmMessage,
