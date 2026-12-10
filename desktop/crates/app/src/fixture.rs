@@ -1050,7 +1050,7 @@ fn hermes_setup(stores: &Stores, capabilities: &Capabilities, cx: &mut App) {
         s.system_capabilities = Some(capabilities.clone());
         s.preview_route(Some(crate::stores::session::Route::Main), cx);
     });
-    let shown = crate::stores::areas::visible_areas(&capabilities);
+    let shown = crate::stores::areas::visible_areas(capabilities);
     stores.areas.update(cx, |a, cx| {
         a.set_wanted(&shown, cx);
         a.refresh(Area::Hermes, cx);
