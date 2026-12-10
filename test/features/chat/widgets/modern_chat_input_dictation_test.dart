@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:drift/native.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
+import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
 import 'package:conduit/features/chat/providers/composer_draft_provider.dart';
 import '../../../support/native_database.dart';
 
@@ -325,6 +326,75 @@ void main() {
     },
   );
 
+  testWidgets(
+    "a Cancel while the next dictation starts keeps the last one's recording",
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final store = _HeldRecordingStore(db);
+      final ComposerDraftContext owner = (
+        owner: (
+          backend: 'example',
+          account: 'paper',
+          principal: 'reader',
+          session: null,
+        ),
+        scope: 'new:',
+        chatId: '',
+        store: store,
+        temporary: false,
+      );
+      final link = NativeChatPageLink(
+        page: NativeChatPage(api: _PageApi()),
+        onCoveredChanged: () {},
+        handOffs: (_) => _noHandOffs,
+      );
+      addTearDown(link.dispose);
+      try {
+        await pump(tester, draftOwner: owner, nativePage: link);
+        link.composer!.startDictation();
+        await pumpDatabaseOperation(tester, () => voice.recordingReady.future);
+        voice.recording!.add(Uint8List.fromList([1, 2]));
+        link.composer!.stopDictation();
+        await pumpDatabaseOperation(tester, () => voice.stopped.future);
+        final kept = await pumpDatabaseOperation(
+          tester,
+          () => store.recordings
+              .watch('new:', '')
+              .firstWhere((rows) => rows.any((row) => row.byteCount > 0)),
+        );
+
+        await tester.pumpAndSettle();
+        expect(voice.initializeCalls, 1);
+
+        // The next dictation is cancelled before its recording has begun.
+        store.held.gate = Completer<void>();
+        link.composer!.startDictation();
+        await tester.pump();
+        expect(voice.initializeCalls, 2, reason: 'the second run is starting');
+        await pumpDatabaseOperation(
+          tester,
+          () => link.composer!.cancelDictation(),
+        );
+        store.held.gate!.complete();
+        await tester.pumpAndSettle();
+
+        final left = await pumpDatabaseOperation(
+          tester,
+          () => store.recordings.watch('new:', '').first,
+        );
+        expect(
+          left.map((row) => row.id),
+          contains(kept.single.id),
+          reason: 'only the cancelled run\'s recording may go',
+        );
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        container.dispose();
+        await pumpDatabaseOperation(tester, db.close);
+      }
+    },
+  );
+
   testWidgets('stopping with nothing said sends nothing', (tester) async {
     await pump(tester);
     await startDictation(tester);
@@ -372,8 +442,13 @@ class _DictatingVoiceInput extends VoiceInputService {
   @override
   bool get recordingRecoverySupported => true;
 
+  int initializeCalls = 0;
+
   @override
-  Future<bool> initialize({bool forceLocalStt = false}) async => true;
+  Future<bool> initialize({bool forceLocalStt = false}) async {
+    initializeCalls++;
+    return true;
+  }
 
   @override
   Future<Stream<String>> beginListening({
@@ -520,3 +595,36 @@ final _noHandOffs = NativeChatPageHandOffs(
   stopReadAloud: () {},
   keepReadingPosition: (_) {},
 );
+
+/// Holds a recording's start open while its gate is pending.
+final class _HeldRecordingStore extends ComposerDraftStore {
+  _HeldRecordingStore(this._database) : super(_database);
+
+  final AppDatabase _database;
+  late final held = _HeldRecordings(_database);
+
+  @override
+  ComposerRecordingStore get recordings => held;
+}
+
+final class _HeldRecordings extends ComposerRecordingStore {
+  _HeldRecordings(super.database);
+
+  Completer<void>? gate;
+
+  @override
+  Future<ComposerRecordingWriter> begin({
+    required String id,
+    required String scope,
+    required String chatId,
+    required void Function() onFailure,
+  }) async {
+    await gate?.future;
+    return super.begin(
+      id: id,
+      scope: scope,
+      chatId: chatId,
+      onFailure: onFailure,
+    );
+  }
+}

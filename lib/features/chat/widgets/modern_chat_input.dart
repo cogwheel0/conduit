@@ -723,6 +723,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   Future<void>? _dictationWrite;
   int? _dictationCancelled;
 
+  /// The run [_recordingSession] records for: until the next run's
+  /// recording has begun, it is the last run's.
+  int? _recordingSessionRun;
+
   /// The draft's saved recordings at each native page send.
   final _nativeSendRecordings = NativeSendRecordings();
   Timer? _contextSuggestionDebounce;
@@ -6333,6 +6337,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         onSaveFailure: () => _showRecordingSaveFailure(recording),
       );
       _recordingSession = recording;
+      _recordingSessionRun = run;
       if (!mounted || generation != _voiceStartGeneration) {
         await recording.close();
         return;
@@ -6460,9 +6465,14 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// recording is discarded.
   Future<void> _cancelVoice() async {
     if (!_isRecording && !_startingVoice) return;
-    _dictationCancelled = _dictationDraft?.run;
+    final cancelled = _dictationDraft?.run;
+    _dictationCancelled = cancelled;
     ++_voiceStartGeneration;
-    final session = _recordingSession;
+    // Only this run's recording: one still beginning closes, empty, by
+    // itself, and the last run's stays.
+    final session = _recordingSessionRun == cancelled
+        ? _recordingSession
+        : null;
     await _textSub?.cancel();
     _textSub = null;
     // A write already under way changes the field before its save is done:
