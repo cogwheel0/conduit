@@ -3350,6 +3350,9 @@ impl ComposerStore {
                 };
                 log::warn!("attachment {}: {}", a.name, e.message);
                 let name = a.name.clone();
+                // Not a failure: the model does not take it (the chip says
+                // so, the notice says what to do).
+                a.refused = Some(Refusal::NotYetForModel);
                 a.state = UploadState::Failed {
                     error: e.message,
                     retry: bytes.is_some(),
@@ -9813,6 +9816,7 @@ mod tests {
         )));
         store.read_with(cx, |s, _| {
             assert!(s.attachments[0].can_retry());
+            assert_eq!(s.attachments[0].refusal(), Some(Refusal::NotYetForModel));
             assert!(s.send_blocked());
         });
     }
