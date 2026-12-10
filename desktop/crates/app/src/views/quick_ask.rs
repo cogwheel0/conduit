@@ -242,6 +242,10 @@ impl QuickAskView {
                     ComposerEvent::HermesFilesOnlyInHermesChats => {
                         l10n.desktop_hermes_files_only_in_hermes_chats()
                     }
+                    ComposerEvent::DirectFilesRefused => l10n.desktop_direct_files_unavailable(),
+                    ComposerEvent::LibreChatFilesRefused => {
+                        l10n.desktop_libre_chat_files_unavailable()
+                    }
                     ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
                     ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
                     // Quick Ask keeps no drafts.
@@ -438,6 +442,12 @@ impl QuickAskView {
         }
         // Files still uploading would be left behind here.
         if self.composer_store.read(cx).uploading() {
+            return;
+        }
+        // So would a file shown failed: it says why instead.
+        if self.composer_store.read(cx).send_blocked() {
+            self.notice = Some(cx.l10n().desktop_send_blocked_by_failed_attachment());
+            cx.notify();
             return;
         }
         let text = self.composer.read(cx).text(cx);
@@ -653,9 +663,18 @@ impl QuickAskView {
             .read(cx)
             .one_shot()
             .with_mentions(mentions.clone());
-        let options = self
+        let Some(options) = self
             .composer_store
-            .update(cx, |c, cx| c.take_turn(mentions, cx));
+            .update(cx, |c, cx| c.take_turn(mentions.clone(), cx))
+        else {
+            // A file shown failed would be left behind: the text waits in
+            // the field, and the notice says why.
+            self.notice = Some(cx.l10n().desktop_send_blocked_by_failed_attachment());
+            self.composer
+                .update(cx, |c, cx| c.restore_with(&text, &mentions, window, cx));
+            cx.notify();
+            return;
+        };
         let pending = PendingMessage {
             files,
             ..PendingMessage::new(text.clone())
@@ -1202,6 +1221,47 @@ mod tests {
         assert!(!opened.get(), "the draft left without its file");
         assert!(daemon.calls::<methods::TurnsSend>().is_empty());
         view.read_with(vcx, |v, cx| {
+            assert_eq!(v.composer_store.read(cx).attachments.len(), 1);
+            assert_eq!(v.composer.read(cx).text(cx), "Follow up");
+        });
+    }
+
+    /// A file shown failed is never left behind either: a follow-up waits
+    /// in the field and Open in Conduit stays, each saying why.
+    #[gpui_kit::test]
+    fn a_failed_file_is_never_left_behind(cx: &mut TestAppContext) {
+        let (daemon, _stores, view, vcx, _temp) = bench(cx);
+        let mut failed = uploaded("tide-table.txt");
+        failed.state = UploadState::Failed {
+            error: "refused".into(),
+            retry: false,
+        };
+        let opened = Rc::new(std::cell::Cell::new(false));
+        let seen = opened.clone();
+        let _sub = vcx.update(|_, cx| {
+            cx.subscribe(&view, move |_, e: &QuickAskEvent, _| {
+                if matches!(e, QuickAskEvent::OpenDraft { .. }) {
+                    seen.set(true);
+                }
+            })
+        });
+        let why = "Remove the files that couldn't be attached, or try them again.";
+        view.update_in(vcx, |v, window, cx| {
+            v.composer_store
+                .update(cx, |c, cx| c.adopt_attachments(vec![failed], cx));
+            v.composer
+                .update(cx, |c, cx| c.set_text("Read this", window, cx));
+            v.open_in_conduit(window, cx);
+            assert_eq!(v.notice.as_deref(), Some(why));
+            v.notice = None;
+            v.composer.update(cx, |c, cx| c.set_text("", window, cx));
+            v.send_text("Follow up".into(), vec![], window, cx);
+        });
+        vcx.run_until_parked();
+        assert!(!opened.get(), "the draft left without its file");
+        assert!(daemon.calls::<methods::TurnsSend>().is_empty());
+        view.read_with(vcx, |v, cx| {
+            assert_eq!(v.notice.as_deref(), Some(why));
             assert_eq!(v.composer_store.read(cx).attachments.len(), 1);
             assert_eq!(v.composer.read(cx).text(cx), "Follow up");
         });
