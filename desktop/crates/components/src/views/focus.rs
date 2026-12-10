@@ -214,9 +214,20 @@ pub fn key_selection_ring(radius: f32, t: &ConduitTheme) -> Div {
 /// so no row shows the wash alone while its list is key.
 pub trait SelectionExt: Styled + ParentElement + Sized {
     fn selection(self, selected: bool, key: bool, t: &ConduitTheme) -> Self {
+        self.selection_in(selected, key, t.roles.selected, t)
+    }
+
+    /// [`SelectionExt::selection`] on the sidebar's material: its own
+    /// wash (SPEC `sel-material`, 10% / 14%), the same ring.
+    fn sidebar_selection(self, selected: bool, key: bool, t: &ConduitTheme) -> Self {
+        self.selection_in(selected, key, t.roles.selected_material, t)
+    }
+
+    /// The selection in `wash`.
+    fn selection_in(self, selected: bool, key: bool, wash: Hsla, t: &ConduitTheme) -> Self {
         let mut el = self;
         if selected {
-            el = el.bg(t.roles.selected);
+            el = el.bg(wash);
         }
         if selected && key {
             el = el

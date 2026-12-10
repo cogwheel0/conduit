@@ -308,7 +308,6 @@ pub fn bind_keys(keymap: &Keymap, cx: &mut App) {
             Some(crate::views::chat_pane::CHAT_PANE_CONTEXT),
         ),
     ]);
-    cx.bind_keys(crate::views::sidebar::top_rows_bindings());
     let table = keymap.table();
     let mut bindings = vec![];
     for shortcut in &table {

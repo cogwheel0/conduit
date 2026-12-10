@@ -211,6 +211,9 @@ pub struct HermesSwitchConnection {
 // Settings › Hermes, from the Hermes switcher's menu.
 actions!(conduit, [OpenHermesSettings]);
 
+// Sync Now, from the account menu: every list read again.
+actions!(conduit, [SyncNow]);
+
 /// A Settings pop-up button's menu item: `value` picked in the pop-up
 /// named `menu` (Settings routes it to the pane that drew the pop-up).
 #[derive(Clone, Debug, PartialEq, Action)]

@@ -1323,16 +1323,16 @@
   },
   "desktopSyncing": "Syncing…",
   "@desktopSyncing": {
-    "description": "Shown in the desktop sidebar footer while conversations are syncing and the progress is unknown."
+    "description": "The desktop sidebar's sync caption, at the bottom of the sidebar, while conversations are syncing and the progress is unknown."
   },
   "desktopSyncingPercent": "Syncing… {percent}%",
   "@desktopSyncingPercent": {
-    "description": "Shown in the desktop sidebar footer while conversations are syncing. {percent} is 0 to 100.",
+    "description": "The desktop sidebar's sync caption, at the bottom of the sidebar, while conversations are syncing. {percent} is 0 to 100.",
     "placeholders": { "percent": { "type": "int" } }
   },
   "desktopSyncFailed": "Sync Failed",
   "@desktopSyncFailed": {
-    "description": "Shown in the desktop sidebar footer when the last sync failed. The error is in its tooltip."
+    "description": "The desktop sidebar's sync caption, at the bottom of the sidebar, when the last sync failed."
   },
   "desktopTemporaryHint": "Not saved. It disappears when you close the app.",
   "@desktopTemporaryHint": {
@@ -3255,10 +3255,6 @@
   "desktopAllNotes": "All Notes",
   "@desktopAllNotes": {
     "description": "The title of the notes list pane, which the sidebar's Notes row opens: every note, searchable, in time groups. Title Case."
-  },
-  "desktopSidebarQuickAccess": "Quick Access",
-  "@desktopSidebarQuickAccess": {
-    "description": "Accessible name (VoiceOver, Orca, Narrator) for the group of fixed rows at the top of the desktop sidebar: New Chat, Notes, Workspace, Calendar, Scheduled Tasks, Terminal. Never drawn. As Windows Explorer names its pinned places."
   },
   "desktopMenuSettings": "Settings…",
   "@desktopMenuSettings": {
@@ -5207,7 +5203,7 @@
   },
   "desktopSyncNow": "Sync Now",
   "@desktopSyncNow": {
-    "description": "The sidebar's sync button: its name and tooltip (the sync status follows in the tooltip)."
+    "description": "An item of the desktop account menu (the account monogram at the top of the sidebar) that reads every list from the server again. Title Case, as a menu item."
   },
   "desktopPaletteClay": "Clay",
   "@desktopPaletteClay": {
