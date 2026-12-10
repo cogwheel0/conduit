@@ -1061,6 +1061,19 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(model.rows[0].parts, [.plain("Low tide?")])
   }
 
+  func testAStoredQuestionOfFilesAloneDrawsItsFilesAndNoBubble() async {
+    var files = Self.question("q1", "")
+    files.files = [ChatFileDto(name: "shore.png", image: true)]
+    var both = Self.question("q2", "Low tide?")
+    both.files = [ChatFileDto(name: "tides.pdf")]
+    let model = await started("chat-tide", [files, Self.answer("a1", "Noon."), both])
+    XCTAssertEqual(model.rows[0].parts, [], "no empty bubble under its files")
+    XCTAssertEqual(model.rows[0].files, files.files)
+    XCTAssertEqual(model.rows[2].parts, [.plain("Low tide?")])
+    XCTAssertEqual(
+      TranscriptItems.items(model.rows).filter { $0.row == "q1" }.map(\.id), ["q1/files"])
+  }
+
   func testASendTheStandardPageTakesOrAnotherChatTookLeavesNoRow() async {
     let model = await started("chat-tide", [])
     for reason in ["composerHolds", "closed"] {

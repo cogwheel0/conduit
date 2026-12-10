@@ -9,9 +9,9 @@ public struct TranscriptWords {
 
   public init(_ strings: ConduitStrings) { self.strings = strings }
 
-  /// The item that opens each message's words: a question's own item; an
-  /// answer's first chunk or Thinking row, or its header when it has
-  /// neither.
+  /// The item that opens each message's words: a question's own item, or
+  /// its files when it has no words; an answer's first chunk or Thinking
+  /// row, or its header when it has neither.
   public static func leads(_ items: [TranscriptItem]) -> Set<String> {
     var lead: [String: String] = [:]
     var header: [String: String] = [:]
@@ -19,7 +19,7 @@ public struct TranscriptWords {
       switch item.content {
       case .question, .chunk, .thinking:
         if lead[item.row] == nil { lead[item.row] = item.id }
-      case .header:
+      case .header, .questionFiles:
         if header[item.row] == nil { header[item.row] = item.id }
       default:
         break
@@ -56,6 +56,11 @@ public struct TranscriptWords {
       return named(strings.thinking)
     case .header(let name):
       return leads ? name : nil
+    case .questionFiles:
+      // Said before the first file's own name: the files stay controls.
+      guard leads else { return nil }
+      return [strings.you, held ? strings.chatHeldMessageWaiting : "", notSent.map(self.notSent) ?? ""]
+        .filter { !$0.isEmpty }.joined(separator: ", ")
     default:
       return nil
     }

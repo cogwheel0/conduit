@@ -1110,9 +1110,13 @@ public final class TranscriptModel {
         continue
       }
       if message.role == "user" {
+        // A message of files alone has no bubble, only its files.
+        let filesAlone =
+          message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+          && !(message.files ?? []).isEmpty
         var row = TranscriptRow(
-          id: message.id, kind: .question, parts: [.plain(message.content)], header: nil,
-          ownsBar: false, live: false)
+          id: message.id, kind: .question, parts: filesAlone ? [] : [.plain(message.content)],
+          header: nil, ownsBar: false, live: false)
         row.files = message.files
         row.held = message.held
         row.text = message.content

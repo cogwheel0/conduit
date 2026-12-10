@@ -1,3 +1,4 @@
+import ConduitProtocol
 import ConduitStrings
 import XCTest
 
@@ -47,5 +48,23 @@ final class TranscriptWordsTests: XCTestCase {
     XCTAssertEqual(
       words.spoken(body, header: "Harbour host", leads: false, held: false, style: .standard),
       "First the moon.")
+  }
+
+  func testAQuestionOfFilesAloneIsHeardByItsFiles() {
+    let words = TranscriptWords(ConduitStrings(languageTag: "en"))
+    let files = [ChatFileDto(name: "shore.png", image: true), ChatFileDto(name: "tides.pdf")]
+    let items = [
+      TranscriptItem(id: "q1/files", row: "q1", content: .questionFiles(files)),
+      TranscriptItem(id: "q2/files", row: "q2", content: .questionFiles(files)),
+      TranscriptItem(id: "q2/p0", row: "q2", content: .question("Low tide?")),
+    ]
+    let leads = TranscriptWords.leads(items)
+    XCTAssertEqual(leads, ["q1/files", "q2/p0"], "files lead only a question without words")
+    XCTAssertEqual(
+      words.spoken(items[0], header: nil, leads: true, held: false, style: .standard),
+      "You", "said before the first file's name; each file stays a control")
+    XCTAssertNil(
+      words.spoken(items[1], header: nil, leads: false, held: false, style: .standard),
+      "the question's own words say it")
   }
 }

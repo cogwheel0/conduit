@@ -189,6 +189,13 @@
       self.actions = actions
       accessibilityTraits = header ? .header : .staticText
       hideWords()
+      // A question of files alone: its files are controls, so the first one
+      // says whose message it is and carries the message's actions.
+      if let strip = body as? FileStrip {
+        isAccessibilityElement = false
+        strip.speak(words(), actions: actions())
+        return
+      }
       // With a box inside, the cell is a container: the message's words
       // and actions go on its first text, and the boxes follow.
       isAccessibilityElement = !((body as? ChunkView)?.hasBoxes ?? false)
@@ -347,6 +354,7 @@
   /// page, which loads it.
   private final class FileStrip: UIView {
     private let scroll = UIScrollView()
+    private var names: [String] = []
     private let stack = UIStackView()
     private var trailing: NSLayoutConstraint!
     private var leading: NSLayoutConstraint!
@@ -380,6 +388,7 @@
 
     func show(_ files: [ChatFileDto], trailing alignTrailing: Bool, actions: PageItemCell.Actions, strings: ConduitStrings) {
       stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+      names = files.map { $0.name.isEmpty ? strings.file : $0.name }
       // A question's files sit over its bubble, on the trailing side.
       if alignTrailing { stack.insertArrangedSubview(UIView(), at: 0) }
       trailing.isActive = alignTrailing
@@ -409,6 +418,15 @@
           stack.addArrangedSubview(button)
         }
       }
+    }
+
+    /// The message's `words` said before the first file's name, with the
+    /// message's actions on it.
+    func speak(_ words: String, actions: [UIAccessibilityCustomAction]) {
+      guard let first = stack.arrangedSubviews.first(where: { $0 is UIButton }), let name = names.first
+      else { return }
+      first.accessibilityLabel = words.isEmpty ? name : "\(words), \(name)"
+      first.accessibilityCustomActions = actions
     }
   }
 
