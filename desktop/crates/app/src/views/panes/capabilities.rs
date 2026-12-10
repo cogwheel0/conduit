@@ -700,16 +700,20 @@ pub fn mcp_action(
 
 /// The pushed detail's back control's name: back to the tab's list.
 pub fn back_label(tab: CapTab, l: &L10n) -> String {
-    format!("{} {}", l.back(), tab_label(tab, l))
+    l.desktop_back_to(&tab_label(tab, l))
 }
 
 /// The label for where a server is: its address, or what Hermes runs.
 pub fn address_label(description: &str, l: &L10n) -> String {
+    // Hermes says an address, else a command, else only the transport,
+    // and not which: a word with no path or argument claims nothing.
     let d = description.trim();
     if d.starts_with("http://") || d.starts_with("https://") {
         l.server_url()
-    } else {
+    } else if d.contains(char::is_whitespace) || d.contains('/') {
         l.desktop_hermes_mcp_by_command()
+    } else {
+        l.desktop_details()
     }
 }
 
