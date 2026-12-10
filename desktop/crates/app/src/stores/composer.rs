@@ -402,6 +402,24 @@ pub struct Attachment {
     held_round: u64,
     hold_key: String,
     hold_try: u32,
+    /// Why it is left out of the next message, when it is
+    /// ([`Self::refusal`]).
+    refused: Option<Refusal>,
+    /// An Open WebUI file left out of a message to another backend
+    /// ([`Refusal::OpenWebUiOnly`]): attached again as it was once the next
+    /// message goes to Open WebUI again.
+    kept_file_id: Option<String>,
+}
+
+/// Why an attachment is left out of the next message ([`Attachment::refusal`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The next message goes to a Direct, Apple or LibreChat model, whose
+    /// files this app cannot send yet ([`Files::Direct`], [`Files::LibreChat`]).
+    NotYetForModel,
+    /// Uploaded to Open WebUI for an Open WebUI model; the next message goes
+    /// elsewhere, and its file never rides along.
+    OpenWebUiOnly,
 }
 
 impl std::fmt::Debug for Attachment {
@@ -434,6 +452,8 @@ impl Attachment {
             held_round: 0,
             hold_key: String::new(),
             hold_try: 0,
+            refused: None,
+            kept_file_id: None,
         }
     }
 
@@ -476,6 +496,12 @@ impl Attachment {
     pub fn can_retry(&self) -> bool {
         matches!(self.state, UploadState::Failed { retry: true, .. })
     }
+
+    /// Why it is left out of the next message, when that is the reason it
+    /// failed.
+    pub fn refusal(&self) -> Option<Refusal> {
+        self.refused.filter(|_| self.failed())
+    }
 }
 
 /// Where the next message's files go. Open WebUI (`/upload`) must never
@@ -495,6 +521,14 @@ pub enum Files {
     /// connection takes files, have not answered (opening, a switch, a
     /// reconnect, or a failed read). Files are read and held.
     Unknown,
+    /// The message goes to a Direct connection's model (Apple's on-device
+    /// one included, `direct:`): its files stay on this computer, which
+    /// this app cannot send yet. Refused, and never uploaded to Open WebUI.
+    Direct,
+    /// The message goes to a LibreChat account's model (`librechat:`): its
+    /// files go to LibreChat, which this app cannot do yet. Refused, and
+    /// never uploaded to Open WebUI.
+    LibreChat,
 }
 
 /// A key no other attachment of this app run has ([`UploadRequest::hold`]).
@@ -524,6 +558,19 @@ fn is_hermes_agent(model: &ModelSummary) -> bool {
     model.id.starts_with("hermes:agent:")
 }
 
+/// Where a model that is not Open WebUI's takes its files, by the prefix the
+/// core reserves for it (`kDirectModelIdPrefix`, `kLibreChatModelIdPrefix`),
+/// which a server's model may not claim; None for an Open WebUI model.
+fn files_elsewhere(model: &ModelSummary) -> Option<Files> {
+    if model.id.starts_with("direct:") {
+        Some(Files::Direct)
+    } else if model.id.starts_with("librechat:") {
+        Some(Files::LibreChat)
+    } else {
+        None
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComposerEvent {
     /// A file could not be added or uploaded.
@@ -534,6 +581,12 @@ pub enum ComposerEvent {
     /// Files were offered for a Hermes agent in a chat that is not a Hermes
     /// chat of its own: stored on its server, with its files.
     HermesFilesOnlyInHermesChats,
+    /// Files were offered for a Direct (or Apple) model, whose files this
+    /// app cannot send yet ([`Files::Direct`]).
+    DirectFilesRefused,
+    /// Files were offered for a LibreChat model, whose files this app cannot
+    /// send yet ([`Files::LibreChat`]).
+    LibreChatFilesRefused,
     /// `models.setControl` was refused: the pick was put back.
     ControlNotSaved(String),
     /// `models.select` was refused.
@@ -2255,6 +2308,17 @@ impl ComposerStore {
             return Files::Take;
         }
         if !self.goes_to_hermes() {
+            // Open WebUI never sees a Direct, Apple or LibreChat model's
+            // files: an `@` one is known at once, the chat's own once its
+            // models answer.
+            let next = match &self.mention {
+                Some(m) => Some(m),
+                None if self.models_settled() => self.next_model(),
+                None => None,
+            };
+            if let Some(files) = next.and_then(files_elsewhere) {
+                return files;
+            }
             // A pick or a folder's model still out may change the model.
             return if self.models_settled() {
                 Files::Take
@@ -2422,11 +2486,31 @@ impl ComposerStore {
     /// message goes to Hermes. Files whose destination is not known yet
     /// are taken and held ([`Self::upload`]).
     fn admit_files(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.files() != Files::Hermes {
-            return true;
+        match self.refusal_for(self.files()) {
+            None => true,
+            Some(refusal) => {
+                cx.emit(refusal);
+                false
+            }
         }
-        cx.emit(self.hermes_refusal());
-        false
+    }
+
+    /// Whether files are taken for the next message (uploaded, held for
+    /// the gateway, or held until where it goes is known); the + menu
+    /// offers them only then.
+    pub fn takes_files(&self) -> bool {
+        self.refusal_for(self.files()).is_none()
+    }
+
+    /// The notice for files refused where the next message goes, or None
+    /// where they are taken.
+    fn refusal_for(&self, files: Files) -> Option<ComposerEvent> {
+        match files {
+            Files::Take | Files::Gateway | Files::Unknown => None,
+            Files::Hermes => Some(self.hermes_refusal()),
+            Files::Direct => Some(ComposerEvent::DirectFilesRefused),
+            Files::LibreChat => Some(ComposerEvent::LibreChatFilesRefused),
+        }
     }
 
     /// Why a Hermes agent's files are refused here ([`Files::Hermes`]).
@@ -2488,6 +2572,29 @@ impl ComposerStore {
             }
             for name in left {
                 cx.emit(ComposerEvent::AttachmentFailed { name });
+            }
+        }
+        // Files on Open WebUI go with a message to Open WebUI only: one to
+        // another backend leaves them out, shown as such (Send waits for
+        // their removal), and they are attached again as they were once the
+        // message goes to Open WebUI again. Nothing more is uploaded.
+        for a in &mut self.attachments {
+            if files == Files::Take {
+                if a.refused == Some(Refusal::OpenWebUiOnly)
+                    && let Some(file_id) = a.kept_file_id.take()
+                {
+                    a.refused = None;
+                    a.state = UploadState::Done { file_id };
+                }
+            } else if a.to == Some(UploadTo::OpenWebUi)
+                && let UploadState::Done { file_id } = &a.state
+            {
+                a.kept_file_id = Some(file_id.clone());
+                a.refused = Some(Refusal::OpenWebUiOnly);
+                a.state = UploadState::Failed {
+                    error: "on Open WebUI: goes only to an Open WebUI model".into(),
+                    retry: false,
+                };
             }
         }
         let held: Vec<_> = self
@@ -2660,6 +2767,16 @@ impl ComposerStore {
 
     /// A file already on the server: attached as it is.
     pub fn add_server_file(&mut self, file: &ServerFile, cx: &mut Context<Self>) {
+        // An Open WebUI file goes with a message to Open WebUI only.
+        if !self.admit_files(cx) {
+            return;
+        }
+        if self.files() == Files::Gateway {
+            cx.emit(ComposerEvent::AttachmentFailed {
+                name: file.name.clone(),
+            });
+            return;
+        }
         let already = self
             .attachments
             .iter()
@@ -2695,7 +2812,7 @@ impl ComposerStore {
             Files::Gateway => Some(UploadTo::HermesGateway),
             Files::Take => Some(UploadTo::OpenWebUi),
             Files::Unknown if self.goes_to_hermes() => Some(UploadTo::HermesGateway),
-            Files::Hermes | Files::Unknown => None,
+            Files::Hermes | Files::Unknown | Files::Direct | Files::LibreChat => None,
         };
         self.next_id += 1;
         let id = self.next_id;
@@ -2713,6 +2830,8 @@ impl ComposerStore {
             held_round: 0,
             hold_key: next_hold_key(),
             hold_try: 0,
+            refused: None,
+            kept_file_id: None,
         });
         id
     }
@@ -2748,6 +2867,7 @@ impl ComposerStore {
         let files = if shown { self.files() } else { Files::Unknown };
         let accepted = self.get(id).and_then(|a| a.to);
         let refusal = self.hermes_refusal();
+        let elsewhere = self.refusal_for(files);
         // Bytes go where they were accepted for, or nowhere.
         let to = match (files, accepted) {
             (Files::Gateway, None | Some(UploadTo::HermesGateway)) => Some(UploadTo::HermesGateway),
@@ -2769,6 +2889,18 @@ impl ComposerStore {
                         retry: true,
                     };
                     cx.emit(refusal);
+                }
+                // A Direct, Apple or LibreChat model's files: never to Open
+                // WebUI. Kept for Try Again once the message goes elsewhere.
+                Files::Direct | Files::LibreChat => {
+                    a.state = UploadState::Failed {
+                        error: "this model's files cannot be sent yet".into(),
+                        retry: true,
+                    };
+                    a.refused = Some(Refusal::NotYetForModel);
+                    if let Some(refusal) = elsewhere {
+                        cx.emit(refusal);
+                    }
                 }
                 // Accepted for another destination: kept for Try Again.
                 _ => {
@@ -2798,6 +2930,7 @@ impl ComposerStore {
         };
         let total = bytes.len() as u64;
         a.size = total;
+        a.refused = None;
         a.state = UploadState::Uploading { sent: 0, total };
         if a.image.is_none()
             && let Some(format) = a.content_type.as_deref().and_then(format_for_mime)
@@ -2884,7 +3017,7 @@ impl ComposerStore {
             Files::Unknown => true,
             Files::Gateway => to == UploadTo::HermesGateway,
             Files::Take => to == UploadTo::OpenWebUi,
-            Files::Hermes => false,
+            Files::Hermes | Files::Direct | Files::LibreChat => false,
         };
         let Some(a) = self.get(id) else {
             return;
@@ -2902,6 +3035,17 @@ impl ComposerStore {
                 a.bytes = None;
             }
             a.state = UploadState::Done { file_id };
+        } else if to == UploadTo::OpenWebUi {
+            // On Open WebUI now, while the message goes elsewhere: left out,
+            // and attached again once it goes to Open WebUI
+            // ([`Self::release_held`]). Nothing more is uploaded.
+            a.bytes = None;
+            a.kept_file_id = Some(file_id);
+            a.refused = Some(Refusal::OpenWebUiOnly);
+            a.state = UploadState::Failed {
+                error: "on Open WebUI: goes only to an Open WebUI model".into(),
+                retry: false,
+            };
         } else {
             a.state = UploadState::Failed {
                 error: "accepted for another destination".into(),
@@ -3000,6 +3144,13 @@ impl ComposerStore {
                 && a.to == Some(UploadTo::HermesGateway)
                 && matches!(a.state, UploadState::Done { .. }))
         })
+    }
+
+    /// A file shown failed (refused, left out, or not uploaded): Send and
+    /// Queue wait until it is removed or tried again, so no message goes
+    /// without a file the person still sees attached.
+    pub fn send_blocked(&self) -> bool {
+        self.attachments.iter().any(Attachment::failed)
     }
 
     /// Something to send besides text.
@@ -8962,5 +9113,278 @@ mod tests {
         cx.run_until_parked();
         assert!(asked.lock().unwrap().is_empty());
         store.read_with(cx, |s, _| assert!(s.attachments.is_empty()));
+    }
+
+    // ── Files go only to the backend their message goes to ──────────────
+
+    /// A store whose `models.list` answers `chat` with `ids` (the first
+    /// selected), the Hermes connection taking files or not, and every
+    /// upload logged with where it would go: `UploadTo::OpenWebUi` is the
+    /// daemon's `/upload`, `UploadTo::HermesGateway` its `/hermes-files`.
+    fn routed_store(
+        lists: &'static [(&'static str, &'static [&'static str])],
+        hermes_takes: bool,
+        cx: &mut TestAppContext,
+    ) -> (
+        FakeDaemon,
+        Entity<ComposerStore>,
+        Arc<Mutex<Vec<(String, UploadTo)>>>,
+    ) {
+        let daemon = FakeDaemon::new();
+        hermes_files_options(&daemon, hermes_takes);
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        models_by_chat(&daemon, lists);
+        let asked: Arc<Mutex<Vec<(String, UploadTo)>>> = Arc::default();
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| {
+            ComposerStore::new(rpc, Some(routed_uploader(asked.clone()))).with_converter(None)
+        });
+        (daemon, store, asked)
+    }
+
+    fn open_chat(store: &Entity<ComposerStore>, chat: &str, cx: &mut TestAppContext) {
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(Some(chat))), "", cx);
+            s.refresh_models(cx);
+        });
+        cx.run_until_parked();
+    }
+
+    const DIRECT: &str = "direct:p1:gpt-test";
+    const APPLE: &str = "direct:apple-on-device:system-language-model";
+    const LIBRECHAT: &str = "librechat:lc-river:gpt-test";
+
+    /// Where the next message's files go, by the model it goes to: Open
+    /// WebUI's own models upload there; a Hermes agent's go to its gateway
+    /// or are refused; a Direct, Apple or LibreChat model's are refused for
+    /// now (never uploaded to Open WebUI); unknown until the chat's own
+    /// models answer. The rule reads the model alone, so it is the same with
+    /// an Open WebUI account signed in or not.
+    #[gpui_kit::test]
+    fn files_go_where_the_next_message_goes(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[
+            ("c-owui", &["kestrel", DIRECT, LIBRECHAT]),
+            ("c-named-like-direct", &["directory-bot"]),
+            ("c-direct", &[DIRECT]),
+            ("c-apple", &[APPLE]),
+            ("c-librechat", &[LIBRECHAT]),
+            ("c-agent", &["hermes:agent:default"]),
+            ("local:hermes_tides", &["hermes:agent:default"]),
+        ];
+        for (takes, chat, want) in [
+            (true, "c-owui", Files::Take),
+            (true, "c-named-like-direct", Files::Take),
+            (true, "c-direct", Files::Direct),
+            (true, "c-apple", Files::Direct),
+            (true, "c-librechat", Files::LibreChat),
+            (true, "c-agent", Files::Hermes),
+            (true, "local:hermes_tides", Files::Gateway),
+            (false, "local:hermes_tides", Files::Hermes),
+        ] {
+            let (_daemon, store, _) = routed_store(LISTS, takes, cx);
+            open_chat(&store, chat, cx);
+            store.read_with(cx, |s, _| assert_eq!(s.files(), want, "{chat}"));
+        }
+        // Not known while the chat's own models are out; an `@` model for
+        // the message is known at once.
+        let (daemon, store, _) = routed_store(LISTS, true, cx);
+        let held = daemon.hold::<methods::ModelsList>();
+        open_chat(&store, "c-owui", cx);
+        store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Unknown));
+        for (named, want) in [(DIRECT, Files::Direct), (LIBRECHAT, Files::LibreChat)] {
+            store.update(cx, |s, cx| s.set_mention(Some(model(named, named)), cx));
+            store.read_with(cx, |s, _| assert_eq!(s.files(), want, "@{named}"));
+        }
+        drop(held);
+        store.update(cx, |s, cx| s.set_mention(None, cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Take));
+    }
+
+    /// Every way a file reaches the composer (the + panel and a drop, Open
+    /// With, a pasted image, a long paste, a file from the server) is
+    /// refused for a Direct, Apple or LibreChat model, once per gesture, with
+    /// nothing left in the composer and nothing sent to the daemon's
+    /// `/upload` (or anywhere).
+    #[gpui_kit::test]
+    fn a_direct_apple_or_librechat_models_files_never_go_up(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[
+            ("c-direct", &[DIRECT]),
+            ("c-apple", &[APPLE]),
+            ("c-librechat", &[LIBRECHAT]),
+        ];
+        let on = conduit_protocol::InterfaceSettingsDto {
+            available: true,
+            large_text_as_file: true,
+            ..Default::default()
+        };
+        let long = "a".repeat(1500);
+        for (chat, notice) in [
+            ("c-direct", ComposerEvent::DirectFilesRefused),
+            ("c-apple", ComposerEvent::DirectFilesRefused),
+            ("c-librechat", ComposerEvent::LibreChatFilesRefused),
+        ] {
+            let (_daemon, store, asked) = routed_store(LISTS, true, cx);
+            let seen = events(&store, cx);
+            open_chat(&store, chat, cx);
+            let notes = a_file("Tide table.txt");
+            let png = Image::from_bytes(ImageFormat::Png, b"\x89PNG\r\n\x1a\nxxxx".to_vec());
+            let pasted = store.update(cx, |s, cx| {
+                s.add_paths(std::slice::from_ref(&notes), cx);
+                s.add_checked_files(&[(notes.clone(), 17)], cx);
+                s.add_image(&png, cx);
+                s.add_server_file(
+                    &ServerFile {
+                        id: "f9".into(),
+                        name: "budget.csv".into(),
+                        size: Some(2048),
+                        content_type: None,
+                        updated_at_ms: None,
+                    },
+                    cx,
+                );
+                s.paste_text(&long, &on, "Pasted text.txt".into(), cx)
+            });
+            cx.run_until_parked();
+            assert!(!pasted, "{chat}: a long paste became a file");
+            assert_eq!(*asked.lock().unwrap(), vec![], "{chat}: uploaded");
+            store.read_with(cx, |s, _| {
+                assert!(s.attachments.is_empty(), "{chat}");
+                assert!(!s.takes_files(), "{chat}: the + menu offers files");
+            });
+            let refused = seen.lock().unwrap().iter().filter(|e| **e == notice).count();
+            assert_eq!(refused, 4, "{chat}: one notice for each gesture");
+        }
+    }
+
+    /// A file added before the chat's own models answer is held; once they
+    /// name a Direct model it is refused (shown, Send waits), never
+    /// uploaded. Only Try Again, with the message going to an Open WebUI
+    /// model by then, sends it there.
+    #[gpui_kit::test]
+    fn a_file_held_while_models_load_is_refused_for_a_direct_model(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT, "kestrel"])];
+        let (daemon, store, asked) = routed_store(LISTS, true, cx);
+        let seen = events(&store, cx);
+        let held = daemon.hold::<methods::ModelsList>();
+        open_chat(&store, "c-direct", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.attachments.len(), 1);
+            assert!(s.uploading(), "Send waits while it is held");
+        });
+        drop(held);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), vec![]);
+        store.read_with(cx, |s, _| {
+            let a = &s.attachments[0];
+            assert_eq!(a.refusal(), Some(Refusal::NotYetForModel));
+            assert!(a.can_retry());
+            assert!(s.send_blocked());
+            assert!(s.file_ids().is_empty());
+        });
+        assert_eq!(
+            seen.lock()
+                .unwrap()
+                .iter()
+                .filter(|e| **e == ComposerEvent::DirectFilesRefused)
+                .count(),
+            1
+        );
+        // Try Again while it still goes to the Direct model: refused again.
+        let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+        store.update(cx, |s, cx| s.retry_attachment(id, cx));
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), vec![]);
+        // `@` an Open WebUI model, then Try Again: it goes up to Open WebUI.
+        store.update(cx, |s, cx| s.set_mention(Some(model("kestrel", "Kestrel")), cx));
+        store.update(cx, |s, cx| s.retry_attachment(id, cx));
+        cx.run_until_parked();
+        assert_eq!(
+            *asked.lock().unwrap(),
+            vec![("Tide table.txt".to_string(), UploadTo::OpenWebUi)]
+        );
+        store.read_with(cx, |s, _| {
+            assert!(!s.send_blocked());
+            assert_eq!(s.file_ids(), vec!["owui-Tide table.txt".to_string()]);
+        });
+    }
+
+    /// A file uploaded to Open WebUI for an Open WebUI model never rides
+    /// along to a Direct, LibreChat or Hermes model chosen after: it is left
+    /// out, shown as such (Send waits until it is removed), nothing more is
+    /// uploaded, and it is attached again as it was once the message goes
+    /// to Open WebUI again. (It stays on the Open WebUI server it went to.)
+    #[gpui_kit::test]
+    fn an_open_webui_file_never_rides_along_to_another_backend(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", DIRECT])];
+        let (_daemon, store, asked) = routed_store(LISTS, true, cx);
+        open_chat(&store, "c-owui", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        let on_server = vec!["owui-Tide table.txt".to_string()];
+        store.read_with(cx, |s, _| assert_eq!(s.file_ids(), on_server));
+        for named in [DIRECT, APPLE, LIBRECHAT, "hermes:agent:default"] {
+            store.update(cx, |s, cx| s.set_mention(Some(model(named, named)), cx));
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| {
+                assert!(s.file_ids().is_empty(), "{named}: the file rode along");
+                assert!(s.send_blocked(), "{named}: Send went without it");
+                let a = &s.attachments[0];
+                assert_eq!(a.refusal(), Some(Refusal::OpenWebUiOnly), "{named}");
+                assert!(!a.can_retry(), "{named}: Try Again would upload it again");
+            });
+            store.update(cx, |s, cx| s.set_mention(None, cx));
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| {
+                assert_eq!(s.file_ids(), on_server, "{named}: not attached again");
+                assert!(!s.send_blocked());
+            });
+        }
+        assert_eq!(asked.lock().unwrap().len(), 1, "uploaded more than once");
+    }
+
+    /// An Open WebUI upload that answers after the message turned to a
+    /// Direct model is left out too, and attached again as it was once the
+    /// message goes to Open WebUI again.
+    #[gpui_kit::test]
+    fn an_open_webui_upload_answering_after_a_switch_is_left_out(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        models_by_chat(&daemon, &[("c-owui", &["kestrel", DIRECT])]);
+        let answer: Arc<Mutex<Option<futures::channel::oneshot::Receiver<()>>>> =
+            Arc::default();
+        let (go, wait) = futures::channel::oneshot::channel::<()>();
+        *answer.lock().unwrap() = Some(wait);
+        let uploader: Uploader = {
+            let answer = answer.clone();
+            Arc::new(move |_req: UploadRequest| {
+                let wait = answer.lock().unwrap().take().unwrap();
+                Box::pin(async move {
+                    let _ = wait.await;
+                    uploaded("owui-late")
+                })
+            })
+        };
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)).with_converter(None));
+        open_chat(&store, "c-owui", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(s.uploading()));
+        store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
+        go.send(()).unwrap();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.attachments[0].refusal(), Some(Refusal::OpenWebUiOnly));
+            assert!(s.send_blocked());
+        });
+        store.update(cx, |s, cx| s.set_mention(None, cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert_eq!(s.file_ids(), vec!["owui-late".to_string()]));
     }
 }

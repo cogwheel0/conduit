@@ -603,6 +603,10 @@ impl ChatPane {
                     ComposerEvent::HermesFilesOnlyInHermesChats => {
                         l10n.desktop_hermes_files_only_in_hermes_chats()
                     }
+                    ComposerEvent::DirectFilesRefused => l10n.desktop_direct_files_unavailable(),
+                    ComposerEvent::LibreChatFilesRefused => {
+                        l10n.desktop_libre_chat_files_unavailable()
+                    }
                     ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
                     ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
                     // The composer shows its drafts itself.
