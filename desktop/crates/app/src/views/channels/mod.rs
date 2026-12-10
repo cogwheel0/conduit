@@ -524,6 +524,19 @@ impl ChannelPane {
         } else {
             self.composer_store.clone()
         };
+        // A file shown failed would be left behind: the post waits, as a
+        // chat's send does ([`ComposerStore::take_turn`]).
+        if composer_store.read(cx).send_blocked() {
+            let why = cx.l10n().desktop_send_blocked_by_failed_attachment();
+            self.toast(NoticeLevel::Warning, why, cx);
+            let composer = if thread {
+                self.thread_composer.clone()
+            } else {
+                self.composer.clone()
+            };
+            composer.update(cx, |c, cx| c.restore_with(text, mentions, window, cx));
+            return;
+        }
         let files: Vec<ChannelFileDto> = composer_store
             .read(cx)
             .pending_files()

@@ -1596,6 +1596,9 @@ impl ComposerStore {
         let session = self.session;
         let seq = self.next_list_seq();
         self.selecting = Some((seq, self.list_query()));
+        // Files go where the pick goes from now, not from its answer: one on
+        // Open WebUI is left out at once for another backend's model.
+        self.release_held(cx);
         self._select = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
@@ -2313,7 +2316,9 @@ impl ComposerStore {
             // models answer.
             let next = match &self.mention {
                 Some(m) => Some(m),
-                None if self.models_settled() => self.next_model(),
+                // A pick still on its way is shown at once: its files go
+                // where it goes, before the daemon's answer.
+                None if self.models_settled() || self.picking() => self.next_model(),
                 None => None,
             };
             if let Some(files) = next.and_then(files_elsewhere) {
@@ -2337,8 +2342,14 @@ impl ComposerStore {
     /// Whether the open chat's own models have answered, with no pick or
     /// folder model still out: until then the models shown may be the last
     /// chat's.
-    fn models_settled(&self) -> bool {
+    pub(crate) fn models_settled(&self) -> bool {
         self.list_answered() && self.selecting.is_none() && !self.draft_model_out
+    }
+
+    /// A pick in the open chat's own list is on its way
+    /// ([`Self::select_model`]): the model shown is the one picked.
+    fn picking(&self) -> bool {
+        self.list_answered() && self.selecting.is_some() && !self.draft_model_out
     }
 
     /// Whether the next message is known to go to Hermes: a Hermes session's
@@ -2795,6 +2806,9 @@ impl ComposerStore {
         );
         if let Some(a) = self.get(id) {
             a.server_file = true;
+            // On Open WebUI already, wherever the next message turns out to
+            // go: left out of one to another backend ([`Self::release_held`]).
+            a.to = Some(UploadTo::OpenWebUi);
             a.state = UploadState::Done {
                 file_id: file.id.clone(),
             };
@@ -3416,15 +3430,20 @@ impl ComposerStore {
     }
 
     /// The options for the next turn, with `mentions` from the text. Clears
-    /// what applies to one message.
+    /// what applies to one message. None, taking nothing, while a file is
+    /// shown failed ([`Self::send_blocked`]): every send goes through here,
+    /// so none goes without a file the person still sees attached.
     pub fn take_turn(
         &mut self,
         mentions: Vec<ComposerMentionDto>,
         cx: &mut Context<Self>,
-    ) -> TurnOptions {
+    ) -> Option<TurnOptions> {
+        if self.send_blocked() {
+            return None;
+        }
         let options = self.turn_options(mentions);
         self.clear_message(cx);
-        options
+        Some(options)
     }
 
     /// A chat's `local:` id became the server's: its draft follows, with
@@ -5103,7 +5122,7 @@ mod tests {
             // The failed one is removed by the user; the turn takes the rest.
             let failed = s.attachments[1].local_id;
             s.remove_attachment(failed, cx);
-            let turn = s.take_turn(vec![], cx);
+            let turn = s.take_turn(vec![], cx).unwrap();
             assert_eq!(turn.file_ids, vec!["f1".to_string()]);
             assert!(s.attachments.is_empty());
         });
@@ -6662,7 +6681,7 @@ mod tests {
         // None is sent beside an agent, whatever is prepared.
         store.update(cx, |s, cx| {
             s.toggle_compare_with(model("b", "B"), cx);
-            assert!(s.take_turn(vec![], cx).compare_models.is_empty());
+            assert!(s.take_turn(vec![], cx).unwrap().compare_models.is_empty());
         });
     }
 
@@ -6892,7 +6911,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.toggle_compare_with(model("b", "B"), cx);
             let used = s.one_shot();
-            let turn = s.take_turn(vec![], cx);
+            let turn = s.take_turn(vec![], cx).unwrap();
             assert_eq!(turn.compare_models, ["a", "b"]);
             // A temporary chat sends one model.
             assert!(
@@ -6942,7 +6961,10 @@ mod tests {
             s.toggle_compare_with(model("b", "B"), cx);
             s.toggle_compare_with(model("d", "D"), cx);
             s.toggle_compare_with(model("d", "D"), cx);
-            assert_eq!(s.take_turn(vec![], cx).compare_models, ["a", "c", "b"]);
+            assert_eq!(
+                s.take_turn(vec![], cx).unwrap().compare_models,
+                ["a", "c", "b"]
+            );
         });
     }
 
@@ -6962,11 +6984,11 @@ mod tests {
         cx.run_until_parked();
         store.update(cx, |s, cx| {
             s.toggle_compare_with(model("a", "A"), cx);
-            assert!(s.take_turn(vec![], cx).compare_models.is_empty());
+            assert!(s.take_turn(vec![], cx).unwrap().compare_models.is_empty());
             s.toggle_compare_with(model("a", "A"), cx);
             s.toggle_compare_with(model("b", "B"), cx);
             s.remove_compare_with("b", cx);
-            assert!(s.take_turn(vec![], cx).compare_models.is_empty());
+            assert!(s.take_turn(vec![], cx).unwrap().compare_models.is_empty());
         });
     }
 
@@ -7060,14 +7082,14 @@ mod tests {
                 cx,
             );
             assert_eq!(s.next_model().map(|m| m.id.as_str()), Some("b"));
-            let turn = s.take_turn(vec![], cx);
+            let turn = s.take_turn(vec![], cx).unwrap();
             assert_eq!(turn.model.as_deref(), Some("b"));
             assert!(turn.web_search && !turn.image_generation);
             assert_eq!(turn.tool_ids, vec!["calc".to_string()]);
             assert_eq!(turn.knowledge.len(), 1);
             // The `@` model and `#` knowledge were for that message only:
             // the next turn names the model shown.
-            let again = s.take_turn(vec![], cx);
+            let again = s.take_turn(vec![], cx).unwrap();
             assert_eq!(again.model.as_deref(), Some("a"));
             assert!(again.knowledge.is_empty() && again.web_search);
             s.select_model("b", cx);
@@ -7241,7 +7263,10 @@ mod tests {
             );
             // Picked ones stay while offered; the rest go.
             assert_eq!(s.filter_ids.iter().collect::<Vec<_>>(), ["tidy"]);
-            assert_eq!(s.take_turn(vec![], cx).filter_ids, vec!["tidy".to_string()]);
+            assert_eq!(
+                s.take_turn(vec![], cx).unwrap().filter_ids,
+                vec!["tidy".to_string()]
+            );
             // The interpreter: on only where offered, off always.
             s.toggle_code_interpreter(cx);
             assert!(!s.code_interpreter);
@@ -7481,7 +7506,7 @@ mod tests {
             assert_eq!(s.attachments.len(), 2);
             assert!(s.attachments[1].server_file);
             assert_eq!(
-                s.take_turn(vec![], cx).file_ids,
+                s.take_turn(vec![], cx).unwrap().file_ids,
                 vec!["img".to_string(), "f9".to_string()]
             );
         });
@@ -7962,7 +7987,7 @@ mod tests {
         store.update(cx, |s, cx| {
             let paste = s.attachments.iter().find(|a| a.name == "Pasted text.txt");
             assert_eq!(paste.map(|a| a.size), Some(long.len() as u64));
-            let turn = s.take_turn(vec![], cx);
+            let turn = s.take_turn(vec![], cx).unwrap();
             assert_eq!(turn.file_ids.len(), 5);
             assert!(
                 turn.file_ids
@@ -9395,5 +9420,81 @@ mod tests {
         store.read_with(cx, |s, _| {
             assert_eq!(s.file_ids(), vec!["owui-late".to_string()])
         });
+    }
+
+    /// The pick's answer (`models.select`): the chat's list with the picked
+    /// model selected.
+    fn selects_from(daemon: &FakeDaemon, ids: &'static [&'static str]) {
+        daemon.on::<methods::ModelsSelect>(move |params| {
+            let models: Vec<_> = ids.iter().map(|id| json!({"id": id, "name": id})).collect();
+            Ok(json!({"models": models, "selectedId": params.get("id")}))
+        });
+    }
+
+    /// Review round 1 (4868353807): a file on Open WebUI is left out the
+    /// moment a Direct, Apple or LibreChat model is picked, before the
+    /// daemon answers the pick: no send in between carries it there.
+    #[gpui_kit::test]
+    fn an_open_webui_file_is_left_out_as_soon_as_another_model_is_picked(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", DIRECT, APPLE, LIBRECHAT])];
+        for picked in [DIRECT, APPLE, LIBRECHAT] {
+            let (daemon, store, asked) = routed_store(LISTS, true, cx);
+            selects_from(&daemon, LISTS[0].1);
+            open_chat(&store, "c-owui", cx);
+            let notes = a_file("Tide table.txt");
+            store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+            cx.run_until_parked();
+            let answer = daemon.hold::<methods::ModelsSelect>();
+            store.update(cx, |s, cx| s.select_model(picked, cx));
+            cx.run_until_parked();
+            store.update(cx, |s, cx| {
+                assert_eq!(
+                    s.attachments[0].refusal(),
+                    Some(Refusal::OpenWebUiOnly),
+                    "{picked}: rode along while the pick was out"
+                );
+                assert!(s.take_turn(vec![], cx).is_none(), "{picked}: sent");
+                assert_eq!(s.attachments.len(), 1, "{picked}: dropped");
+            });
+            drop(answer);
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| {
+                assert_eq!(s.attachments[0].refusal(), Some(Refusal::OpenWebUiOnly));
+            });
+            assert_eq!(asked.lock().unwrap().len(), 1, "{picked}");
+        }
+    }
+
+    /// Review round 1 (4868353817): a file from the server, picked while
+    /// the chat's models load, is the server's: left out once they name
+    /// another backend's model, never sent there.
+    #[gpui_kit::test]
+    fn a_server_file_picked_while_models_load_is_left_out_for_another_backend(
+        cx: &mut TestAppContext,
+    ) {
+        const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT, "kestrel"])];
+        let (daemon, store, asked) = routed_store(LISTS, true, cx);
+        let loading = daemon.hold::<methods::ModelsList>();
+        open_chat(&store, "c-direct", cx);
+        store.update(cx, |s, cx| {
+            s.add_server_file(
+                &ServerFile {
+                    id: "f9".into(),
+                    name: "budget.csv".into(),
+                    size: Some(2048),
+                    content_type: None,
+                    updated_at_ms: None,
+                },
+                cx,
+            )
+        });
+        drop(loading);
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            assert_eq!(s.attachments[0].refusal(), Some(Refusal::OpenWebUiOnly));
+            assert!(s.file_ids().is_empty());
+            assert!(s.take_turn(vec![], cx).is_none());
+        });
+        assert!(asked.lock().unwrap().is_empty());
     }
 }

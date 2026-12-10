@@ -227,6 +227,32 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         })
     });
     pass &= ok("attached again for the Open WebUI model", back);
+    // The Direct model picked for the chat: the file is left out at once,
+    // before the pick's answer lands (read in the same turn as the pick).
+    let picked = direct.id.clone();
+    let at_once = in_pane(cx, move |p, _, cx| {
+        p.composer_store.update(cx, |c, cx| {
+            c.select_model(&picked, cx);
+            !c.models_settled()
+                && c.attachments
+                    .iter()
+                    .any(|a| a.refusal() == Some(Refusal::OpenWebUiOnly))
+        })
+    })
+    .unwrap_or(false);
+    pass &= ok(
+        "left out as soon as the Direct model is picked, before its answer",
+        at_once,
+    );
+    settle(cx, 1000).await;
+    pass &= ok(
+        "a pick reaches neither the server nor the Direct endpoint",
+        server_files(&rpc).await.unwrap_or_default() == with_one
+            && log
+                .as_deref()
+                .zip(requests_before)
+                .is_none_or(|(log, n)| lines(log) == n),
+    );
     pass
 }
 
@@ -263,8 +289,10 @@ async fn new_chat_on(model: &str, cx: &mut AsyncApp) -> bool {
         p.composer_store
             .update(cx, |c, cx| c.select_model(&chosen, cx))
     });
+    // Shown at once, settled when the pick's answer lands: both.
     wait_until(cx, Duration::from_secs(20), move |cx| {
         shown_model(cx).as_deref() == Some(want.as_str())
+            && composer(cx).is_some_and(|c| c.read(cx).models_settled())
     })
     .await
 }

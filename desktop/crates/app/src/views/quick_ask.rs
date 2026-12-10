@@ -637,15 +637,6 @@ impl QuickAskView {
         if text.trim().is_empty() && !self.composer_store.read(cx).has_attachments() {
             return;
         }
-        // A file shown failed would be left behind: the text waits in the
-        // field, and the notice says why.
-        if self.composer_store.read(cx).send_blocked() {
-            self.notice = Some(cx.l10n().desktop_send_blocked_by_failed_attachment());
-            self.composer
-                .update(cx, |c, cx| c.restore_with(&text, &mentions, window, cx));
-            cx.notify();
-            return;
-        }
         // A follow-up from the transcript while a file still uploads would
         // go without it, and one before the chat's own list answers would
         // name another chat's model: it waits in the field instead.
@@ -672,9 +663,18 @@ impl QuickAskView {
             .read(cx)
             .one_shot()
             .with_mentions(mentions.clone());
-        let options = self
+        let Some(options) = self
             .composer_store
-            .update(cx, |c, cx| c.take_turn(mentions, cx));
+            .update(cx, |c, cx| c.take_turn(mentions.clone(), cx))
+        else {
+            // A file shown failed would be left behind: the text waits in
+            // the field, and the notice says why.
+            self.notice = Some(cx.l10n().desktop_send_blocked_by_failed_attachment());
+            self.composer
+                .update(cx, |c, cx| c.restore_with(&text, &mentions, window, cx));
+            cx.notify();
+            return;
+        };
         let pending = PendingMessage {
             files,
             ..PendingMessage::new(text.clone())
