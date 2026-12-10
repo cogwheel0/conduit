@@ -8,11 +8,13 @@
 //! question was asked under; Cancel changes nothing. What the row shows
 //! and when it can change is [`crate::stores::hermes_default_model`]'s.
 
+use conduit_components::assets::IconName;
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::views::focus::{ControlExt as _, Ring};
-use conduit_components::views::kit::{Button, setting_row};
+use conduit_components::views::kit::Button;
 use conduit_protocol::{HermesGatewayModelChoiceDto, HermesGatewayModelOptionDto};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -76,13 +78,20 @@ pub fn default_model_row(
     let title = l.default_model();
     let row = match model.section {
         Some(Section::Unavailable) => return None,
-        None | Some(Section::Loading) => setting_row(title, None, value(l.loading_short(), cx), cx),
+        None | Some(Section::Loading) => settings_row(
+            Some(IconName::Cpu),
+            title,
+            None,
+            value(l.loading_short(), cx),
+            cx,
+        ),
         Some(Section::Failed) => {
             let store = stores.hermes_admin.clone();
             let again = Button::new("hermes-model-again", l.desktop_try_again()).on_click(Rc::new(
                 move |_, _, cx| store.update(cx, |a, cx| a.refresh_agent_settings(cx)),
             ));
-            setting_row(
+            settings_row(
+                Some(IconName::Cpu),
                 title,
                 Some(l.desktop_hermes_settings_read_failed().into()),
                 again,
@@ -98,7 +107,13 @@ pub fn default_model_row(
                 .on_click(Rc::new(move |_, window, cx| {
                     open_picker(&stores, &drawn_, window, cx);
                 }));
-            setting_row(title.clone(), subtitle(&model, &title, l), pick, cx)
+            settings_row(
+                Some(IconName::Cpu),
+                title.clone(),
+                subtitle(&model, &title, l),
+                pick,
+                cx,
+            )
         }
     };
     Some(row.into_any_element())

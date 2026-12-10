@@ -13,22 +13,23 @@ use crate::assets::{IconName, icon};
 use crate::strings::{ActiveStrings as _, Strings, fill};
 use crate::theme::{ActiveConduitTheme, ui_font, with_alpha};
 use crate::views::focus::{ControlExt as _, RadioGroupExt as _, radio_option_id};
-use crate::views::kit::{Button, IconButton, SelectHandler, avatar, badge, grouped, heading};
+use crate::views::kit::{Button, IconButton, SelectHandler, avatar, grouped, heading};
 use crate::views::model::{Account, Backend};
-use crate::window::{TOOLBAR_HEIGHT, TRAFFIC_LIGHTS_WIDTH, drag_region};
+use crate::window::{TRAFFIC_LIGHTS_WIDTH, drag_region};
+use gpui_kit::relative;
 
-/// A Settings tab.
+/// A Settings category in the window's sidebar.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SettingsTab {
     pub id: SharedString,
     pub label: SharedString,
     pub icon: IconName,
-    /// Starts a new group in the list, as the phone's root list groups its
-    /// rows.
+    /// Starts a new group in the list (SPEC: 10 between the four groups).
     pub group_start: bool,
 }
 
-/// The Settings window's tabs, in order.
+/// The Settings window's categories, in the redesign's four groups (the
+/// gallery's and the tests' list; the app builds its own from what shows).
 pub fn default_tabs() -> Vec<SettingsTab> {
     let t = |id: &str, label: &str, icon: IconName, group_start: bool| SettingsTab {
         id: id.into(),
@@ -36,22 +37,43 @@ pub fn default_tabs() -> Vec<SettingsTab> {
         icon,
         group_start,
     };
-    // The phone's root order and groups.
     vec![
         t("accounts", "Accounts", IconName::Users, false),
-        t("direct", "Direct connections", IconName::Zap, true),
-        t("hermes", "Hermes", IconName::Bot, false),
+        t("connections", "Connections", IconName::Plug, false),
+        t("tailscale", "Tailscale", IconName::Network, false),
+        t("desktop", "General", IconName::Settings, true),
+        t("notifications", "Notifications", IconName::Bell, false),
+        t("personalization", "AI and Memory", IconName::Brain, false),
         t("appearance", "Appearance", IconName::Palette, true),
-        t("language", "App Language", IconName::Globe, false),
+        t("language", "Language", IconName::Globe, false),
+        t("chat", "Chats", IconName::MessageSquare, false),
+        t("audio", "Voice", IconName::AudioLines, false),
         t("keyboard", "Keyboard", IconName::Keyboard, false),
-        t("desktop", "Desktop", IconName::Monitor, false),
         t("data", "Data", IconName::Database, true),
         t("about", "About", IconName::Info, false),
     ]
 }
 
-/// The window scaffold: tabs on the left, the selected tab's sections on
-/// the right.
+/// The Settings window's size as SPEC draws it (900 × 640).
+pub const SETTINGS_WINDOW_SIZE: (f32, f32) = (900., 640.);
+/// The category sidebar's width (SPEC: 220).
+pub const SETTINGS_SIDEBAR_WIDTH: f32 = 220.;
+/// A category item's height (SPEC "Category Item").
+pub const CATEGORY_HEIGHT: f32 = 28.;
+/// The account item's height (SPEC "Account Item").
+pub const ACCOUNT_ITEM_HEIGHT: f32 = 48.;
+/// Room between the sidebar's groups.
+pub const CATEGORY_GROUP_GAP: f32 = 10.;
+/// The page header's height, and the sidebar's top row (SPEC: 52).
+pub const PAGE_HEADER_HEIGHT: f32 = 52.;
+/// The page's content inset `[top, sides, bottom]` (SPEC `[4,28,28,28]`).
+pub const PAGE_INSET: (f32, f32, f32) = (4., 28., 28.);
+/// Between cards and headings on a page (SPEC: 10).
+pub const PAGE_GAP: f32 = 10.;
+
+/// The window scaffold: the category sidebar (search, the account, the
+/// categories) on the left, the chosen page's title and groups on the
+/// right.
 #[derive(IntoElement)]
 pub struct SettingsWindow {
     tabs: Vec<SettingsTab>,
@@ -59,9 +81,21 @@ pub struct SettingsWindow {
     sidebar_width: f32,
     sections: Vec<AnyElement>,
     title: Option<SharedString>,
+    page_title: Option<SharedString>,
     on_select: Option<SelectHandler>,
-    /// Drawn above the tabs (the account's profile card).
-    header: Option<AnyElement>,
+    /// What ↑/↓ choose with (keyboard: the page snaps); else `on_select`.
+    on_key_select: Option<SelectHandler>,
+    /// The search field, over the account.
+    search: Option<AnyElement>,
+    /// The account item (monogram, name, email), over the categories.
+    account: Option<AnyElement>,
+    /// What the list says when a search leaves no category.
+    empty: Option<SharedString>,
+    /// A pushed page's back control: its label and what it does.
+    back: Option<(SharedString, crate::views::kit::ClickHandler)>,
+    /// The window's name in the sidebar's top row, where the OS draws no
+    /// traffic lights there (Windows, GNOME).
+    window_title: Option<SharedString>,
 }
 
 impl SettingsWindow {
@@ -76,27 +110,68 @@ impl SettingsWindow {
             sidebar_width,
             sections: vec![],
             title: None,
+            page_title: None,
             on_select: None,
-            header: None,
+            on_key_select: None,
+            search: None,
+            account: None,
+            empty: None,
+            back: None,
+            window_title: None,
         }
     }
-    /// A card above the tabs, as the phone's Settings opens on the profile.
-    pub fn header(mut self, header: impl IntoElement) -> Self {
-        self.header = Some(header.into_any_element());
+    /// The account item over the categories (System Settings' account).
+    pub fn account(mut self, account: impl IntoElement) -> Self {
+        self.account = Some(account.into_any_element());
+        self
+    }
+    /// The search field at the top of the sidebar.
+    pub fn search(mut self, field: impl IntoElement) -> Self {
+        self.search = Some(field.into_any_element());
+        self
+    }
+    /// What the category list says when it is empty (no search match).
+    pub fn empty(mut self, text: impl Into<SharedString>) -> Self {
+        self.empty = Some(text.into());
         self
     }
     pub fn section(mut self, section: impl IntoElement) -> Self {
         self.sections.push(section.into_any_element());
         self
     }
-    /// The tab list's accessible name (default "Settings").
+    /// The category list's accessible name (default "Settings").
     pub fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = Some(title.into());
         self
     }
-    /// Called with the index of the tab the user picked.
+    /// The page's title in its header (default: the selected category's).
+    pub fn page_title(mut self, title: impl Into<SharedString>) -> Self {
+        self.page_title = Some(title.into());
+        self
+    }
+    /// A pushed page: a back control before the title.
+    pub fn back(
+        mut self,
+        label: impl Into<SharedString>,
+        on_back: crate::views::kit::ClickHandler,
+    ) -> Self {
+        self.back = Some((label.into(), on_back));
+        self
+    }
+    /// The window's name in the sidebar's top row (off the Mac).
+    pub fn window_title(mut self, title: Option<SharedString>) -> Self {
+        self.window_title = title;
+        self
+    }
+    /// Called with the index of the category the user picked.
     pub fn on_select(mut self, handler: SelectHandler) -> Self {
         self.on_select = Some(handler);
+        self
+    }
+    /// Called instead of `on_select` when the arrows pick (nothing
+    /// keyboard-driven animates).
+    pub fn on_key_select(mut self, handler: SelectHandler) -> Self {
+        self.on_key_select = Some(handler);
         self
     }
 }
@@ -109,15 +184,75 @@ pub struct PaneScrollRequest(pub Option<f32>);
 
 impl gpui_kit::Global for PaneScrollRequest {}
 
+/// The account item at the head of the categories (SPEC "Account Item"):
+/// a 32 monogram, the name at 13/600 over the email at 11; the selection
+/// wash while its page shows. Long names and addresses end in an ellipsis.
+pub fn settings_account_item(
+    initials: &str,
+    name: SharedString,
+    subtitle: SharedString,
+    selected: bool,
+    t: &crate::ConduitTheme,
+) -> Stateful<Div> {
+    let r = t.roles;
+    let pressed = crate::views::focus::pressed_fill(r.hover, t);
+    div()
+        .id("settings-account")
+        .role(Role::Button)
+        .aria_label(name.clone())
+        .when(!subtitle.is_empty(), |d| {
+            d.aria_description(subtitle.clone())
+        })
+        .when(selected, |d| d.aria_selected(true))
+        .w_full()
+        .h(px(ACCOUNT_ITEM_HEIGHT))
+        .flex_none()
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .rounded(px(9.))
+        .cursor_pointer()
+        .when(selected, |d| d.bg(r.selected_material))
+        .when(!selected, |d| {
+            d.hover(|s| s.bg(r.hover)).active(|s| s.bg(pressed))
+        })
+        .child(crate::views::sidebar::monogram(initials, 32., t))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(r.sidebar_text)
+                        .child(name),
+                )
+                // Its line is kept while the email is still on its way,
+                // so the name doesn't drop when it arrives.
+                .child(
+                    div()
+                        .h(px(14.))
+                        .truncate()
+                        .text_size(px(11.))
+                        .text_color(r.sidebar_text_subtle)
+                        .child(subtitle),
+                ),
+        )
+}
+
 impl RenderOnce for SettingsWindow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.conduit().clone();
         let st = cx.strings().clone();
         let r = t.roles;
-        let m = t.metrics;
-        // The tab list is one keyboard stop, as a source list: Tab reaches
-        // it, ↑/↓ change the section, and while it has focus its selection
-        // is drawn darker (a click focuses it too, as AppKit's lists).
+        // The category list is one keyboard stop, as a source list: Tab
+        // reaches it, ↑/↓ change the category (instantly: keyboard), and
+        // while it has focus its selection is ringed.
         let list_focus = crate::views::focus::control_focus_handle(
             &ElementId::Name("settings-tabs".into()),
             window,
@@ -125,13 +260,12 @@ impl RenderOnce for SettingsWindow {
         )
         .tab_stop(true);
         let list_focused = list_focus.is_focused(window);
-        let selected_index = self
-            .tabs
-            .iter()
-            .position(|tab| tab.id == self.selected)
-            .unwrap_or(0);
+        // The ring marks keyboard focus: a click focuses the list (for the
+        // arrows after it) but leaves no ring until a key is pressed.
+        let key_focused = list_focused && window.last_input_was_keyboard();
+        let selected_index = self.tabs.iter().position(|tab| tab.id == self.selected);
         let pressed = crate::views::focus::pressed_fill(r.hover, &t);
-        let key_select = self.on_select.clone();
+        let key_select = self.on_key_select.clone().or(self.on_select.clone());
         let page = crate::views::kit::grouped_tones(&t).0;
         let scroll = window
             .use_keyed_state("settings-scroll-handle", cx, |_, _| {
@@ -149,13 +283,172 @@ impl RenderOnce for SettingsWindow {
             f32::from(scroll.offset().y),
             f32::from(scroll.max_offset().y),
         );
-        let title = self
-            .tabs
-            .iter()
-            .find(|tab| tab.id == self.selected)
-            .map(|tab| tab.label.clone())
-            .unwrap_or_default();
+        let title = self.page_title.clone().unwrap_or_else(|| {
+            self.tabs
+                .iter()
+                .find(|tab| tab.id == self.selected)
+                .map(|tab| tab.label.clone())
+                .unwrap_or_default()
+        });
         let count = self.tabs.len();
+        let empty = self.tabs.is_empty().then_some(self.empty).flatten();
+        let sidebar_fill = if t.mac && t.prefs.sidebar == crate::theme::SidebarStyle::Material {
+            gpui_kit::transparent_black()
+        } else {
+            r.sidebar
+        };
+        let top_row = drag_region("settings-sidebar-titlebar")
+            .h(px(PAGE_HEADER_HEIGHT))
+            .flex_none()
+            .flex()
+            .items_center()
+            .map(|d| match self.window_title.clone() {
+                // Off the Mac: the window's name where the traffic lights
+                // would be, as Windows Settings and libadwaita draw it.
+                Some(name) => d.px(px(10.)).child(
+                    div()
+                        .text_size(px(15.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(r.sidebar_text)
+                        .child(name),
+                ),
+                None => d.pl(px(TRAFFIC_LIGHTS_WIDTH)),
+            });
+        let categories = div()
+            .id("settings-tabs")
+            .role(Role::TabList)
+            .aria_label(self.title.clone().unwrap_or(st.settings.clone()))
+            .track_focus(&list_focus)
+            .on_key_down(move |ev: &gpui_kit::KeyDownEvent, window, cx| {
+                let k = &ev.keystroke;
+                if k.modifiers.modified() || count == 0 {
+                    return;
+                }
+                let next = match (k.key.as_str(), selected_index) {
+                    ("up", Some(i)) => i.checked_sub(1),
+                    ("down", Some(i)) => Some(i + 1).filter(|i| *i < count),
+                    ("up" | "down", None) => Some(0),
+                    ("home", _) => Some(0),
+                    ("end", _) => count.checked_sub(1),
+                    _ => return,
+                };
+                if let (Some(i), Some(h)) = (next, &key_select) {
+                    h(i, window, cx);
+                }
+                cx.stop_propagation();
+            })
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .when_some(empty, |d, text| {
+                d.child(
+                    div()
+                        .id("settings-search-empty")
+                        .role(Role::Status)
+                        .px(px(8.))
+                        .py(px(6.))
+                        .text_size(px(13.))
+                        .text_color(r.text_faint)
+                        .child(text),
+                )
+            })
+            .children(self.tabs.iter().enumerate().map(|(i, tab)| {
+                let on = tab.id == self.selected;
+                div()
+                    .id(ElementId::Name(format!("settings-tab-{}", tab.id).into()))
+                    .role(Role::Tab)
+                    .aria_label(tab.label.clone())
+                    .aria_selected(on)
+                    .aria_position_in_set(i + 1)
+                    .aria_size_of_set(count)
+                    // VoiceOver follows the selection as the arrows move it.
+                    .when(on && list_focused, |d| d.aria_active_descendant())
+                    .when(tab.group_start && i > 0, |d| d.mt(px(CATEGORY_GROUP_GAP)))
+                    .h(px(CATEGORY_HEIGHT))
+                    .flex_none()
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(px(7.))
+                    // The selection is the sidebar's wash; the list's
+                    // focus rings it (DECISIONS.md).
+                    .when(on, |d| {
+                        d.debug_selector(|| "settings-selection".into())
+                            .bg(r.selected_material)
+                    })
+                    .when(on && key_focused, |d| {
+                        d.relative()
+                            .child(crate::views::focus::key_selection_ring(7., &t))
+                    })
+                    .when(!on, |d| {
+                        d.hover(|s| s.bg(r.hover)).active(|s| s.bg(pressed))
+                    })
+                    .cursor_pointer()
+                    .child(icon(
+                        tab.icon,
+                        15.,
+                        if on {
+                            r.sidebar_text
+                        } else {
+                            r.sidebar_text_subtle
+                        },
+                    ))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(13.))
+                            .when(on, |d| d.font_weight(FontWeight::MEDIUM))
+                            .text_color(r.sidebar_text)
+                            .child(tab.label.clone()),
+                    )
+                    // The page changes as the button goes down, as in
+                    // System Settings (the click stays for VoiceOver's
+                    // press).
+                    .on_mouse_down(MouseButton::Left, {
+                        let handler = self.on_select.clone();
+                        move |_, window, cx| {
+                            if !on && let Some(h) = &handler {
+                                h(i, window, cx)
+                            }
+                        }
+                    })
+                    .on_click({
+                        let handler = self.on_select.clone();
+                        move |_, window, cx| {
+                            if !on && let Some(h) = &handler {
+                                h(i, window, cx)
+                            }
+                        }
+                    })
+            }));
+        let header = drag_region("settings-toolbar")
+            .h(px(PAGE_HEADER_HEIGHT))
+            .flex_none()
+            .px(px(20.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .when_some(self.back, |d, (label, on_back)| {
+                d.child(
+                    IconButton::new("settings-back", IconName::ChevronLeft, label)
+                        .size(28., 15.)
+                        .on_click(on_back),
+                )
+            })
+            .child(
+                heading(
+                    "settings-title",
+                    title.clone(),
+                    1,
+                    15.,
+                    FontWeight::SEMIBOLD,
+                    r.text,
+                )
+                .min_w_0()
+                .truncate(),
+            );
         div()
             .size_full()
             .flex()
@@ -171,152 +464,42 @@ impl RenderOnce for SettingsWindow {
                     .flex_none()
                     .flex()
                     .flex_col()
-                    .bg(r.sidebar)
-                    .child(
-                        drag_region("settings-sidebar-titlebar")
-                            .h(px(TOOLBAR_HEIGHT))
-                            .flex_none()
-                            .pl(px(TRAFFIC_LIGHTS_WIDTH)),
-                    )
-                    .when_some(self.header, |d, header| {
-                        d.child(div().px(px(10.)).pb(px(10.)).child(header))
-                    })
+                    .bg(sidebar_fill)
+                    .child(top_row)
                     .child(
                         div()
-                            .id("settings-tabs")
-                            .role(Role::TabList)
-                            .aria_label(self.title.clone().unwrap_or(st.settings.clone()))
-                            .track_focus(&list_focus)
-                            .on_key_down(move |ev: &gpui_kit::KeyDownEvent, window, cx| {
-                                let k = &ev.keystroke;
-                                if k.modifiers.modified() {
-                                    return;
-                                }
-                                let next = match k.key.as_str() {
-                                    "up" => selected_index.checked_sub(1),
-                                    "down" => Some(selected_index + 1).filter(|i| *i < count),
-                                    "home" => Some(0),
-                                    "end" => count.checked_sub(1),
-                                    _ => return,
-                                };
-                                if let (Some(i), Some(h)) = (next, &key_select) {
-                                    h(i, window, cx);
-                                }
-                                cx.stop_propagation();
-                            })
+                            .id("settings-sidebar-list")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
                             .px(px(10.))
+                            .pb(px(10.))
                             .flex()
                             .flex_col()
-                            .gap(px(1.))
-                            .children(self.tabs.iter().enumerate().map(|(i, tab)| {
-                                let on = tab.id == self.selected;
-                                div()
-                                    .id(ElementId::Name(format!("settings-tab-{}", tab.id).into()))
-                                    .role(Role::Tab)
-                                    .aria_label(tab.label.clone())
-                                    .aria_selected(on)
-                                    .aria_position_in_set(i + 1)
-                                    .aria_size_of_set(count)
-                                    // VoiceOver follows the selection as
-                                    // the arrows move it.
-                                    .when(on && list_focused, |d| d.aria_active_descendant())
-                                    .when(tab.group_start && i > 0, |d| d.mt(px(12.)))
-                                    .h(px(m.row_height + 2.))
-                                    .px(px(8.))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(9.))
-                                    .rounded(t.row_radius())
-                                    // The selection is a wash; the list's
-                                    // focus rings it (DECISIONS.md).
-                                    .when(on, |d| {
-                                        d.debug_selector(|| "settings-selection".into()).bg(
-                                            crate::views::focus::selection_fill(&t, list_focused),
-                                        )
-                                    })
-                                    .when(on && list_focused, |d| {
-                                        d.relative().child(crate::views::focus::key_selection_ring(
-                                            f32::from(t.row_radius()),
-                                            &t,
-                                        ))
-                                    })
-                                    .when(!on, |d| {
-                                        d.hover(|s| s.bg(r.hover)).active(|s| s.bg(pressed))
-                                    })
-                                    .cursor_pointer()
-                                    .child(icon(
-                                        tab.icon,
-                                        15.,
-                                        if on && list_focused {
-                                            crate::views::focus::selection_ink(&t)
-                                        } else if on {
-                                            r.selected_icon
-                                        } else {
-                                            r.sidebar_text_subtle
-                                        },
-                                    ))
-                                    .child(
-                                        div()
-                                            .text_size(px(m.control))
-                                            .text_color(crate::views::focus::on_selection(
-                                                r.sidebar_text,
-                                                &t,
-                                                on && list_focused,
-                                            ))
-                                            .child(tab.label.clone()),
-                                    )
-                                    // The pane changes as the button goes
-                                    // down, as in System Settings (the click
-                                    // stays for VoiceOver's press).
-                                    .on_mouse_down(MouseButton::Left, {
-                                        let handler = self.on_select.clone();
-                                        move |_, window, cx| {
-                                            if !on && let Some(h) = &handler {
-                                                h(i, window, cx)
-                                            }
-                                        }
-                                    })
-                                    .on_click({
-                                        let handler = self.on_select.clone();
-                                        move |_, window, cx| {
-                                            if !on && let Some(h) = &handler {
-                                                h(i, window, cx)
-                                            }
-                                        }
-                                    })
-                            })),
+                            .when_some(self.search, |d, search| {
+                                d.child(div().flex_none().pb(px(8.)).child(search))
+                            })
+                            .when_some(self.account, |d, account| {
+                                d.child(div().flex_none().pb(px(CATEGORY_GROUP_GAP)).child(account))
+                            })
+                            .child(categories),
                     ),
             )
             .child(
                 div()
                     .id("settings-content")
                     .role(Role::TabPanel)
-                    .aria_label(title.clone())
+                    .aria_label(title)
                     .flex_1()
                     .min_w_0()
                     .h_full()
                     .flex()
                     .flex_col()
-                    // The phone's grouped page, so groups read as lifted.
+                    // The grouped page, so cards read as lifted.
                     .bg(page)
-                    .border_l_1()
+                    .border_l(px(crate::theme::HAIRLINE))
                     .border_color(r.divider)
-                    .child(
-                        drag_region("settings-toolbar")
-                            .h(px(TOOLBAR_HEIGHT))
-                            .flex_none()
-                            .px(px(24.))
-                            .flex()
-                            .items_center()
-                            .child(heading(
-                                "settings-title",
-                                title,
-                                1,
-                                m.control + 2.,
-                                FontWeight::SEMIBOLD,
-                                r.text,
-                            )),
-                    )
+                    .child(header)
                     .child(
                         div()
                             .relative()
@@ -328,19 +511,18 @@ impl RenderOnce for SettingsWindow {
                                     .size_full()
                                     .overflow_y_scroll()
                                     .track_scroll(&scroll)
-                                    .px(px(24.))
+                                    .pt(px(PAGE_INSET.0))
+                                    .px(px(PAGE_INSET.1))
                                     .flex()
                                     .flex_col()
-                                    .gap(px(22.))
+                                    .gap(px(PAGE_GAP))
                                     .children(self.sections)
                                     // The list ends clear of the window's
                                     // edge, not flush with it.
                                     .child(div().flex_none().h(px(PANE_BOTTOM_INSET))),
                             )
                             // More below: the last rows fade into the page,
-                            // as far as is left to scroll (up to 24 pt), so
-                            // a list that runs past the edge never looks as
-                            // if it ended there.
+                            // as far as is left to scroll (up to 36 pt).
                             .when(fade > 0.5, |d| {
                                 d.child(
                                     div()
@@ -361,11 +543,12 @@ impl RenderOnce for SettingsWindow {
     }
 }
 
-/// The room under a Settings pane's last group, when scrolled to its end.
+/// The room under a Settings pane's last group, when scrolled to its end
+/// (SPEC's bottom inset, 28).
 pub const PANE_BOTTOM_INSET: f32 = 28.;
 
-/// The tallest the fade at a Settings pane's bottom edge gets.
-pub const PANE_EDGE_FADE: f32 = 24.;
+/// The tallest the fade at a Settings pane's bottom edge gets (SPEC: 36).
+pub const PANE_EDGE_FADE: f32 = 36.;
 
 /// How tall the bottom edge fade is: as much as is left to scroll, up to
 /// [`PANE_EDGE_FADE`] (none at the end or when everything fits).
@@ -373,9 +556,21 @@ pub fn pane_edge_fade(offset_y: f32, max_y: f32) -> f32 {
     (max_y - (-offset_y).max(0.)).clamp(0., PANE_EDGE_FADE)
 }
 
-/// A titled group of settings rows, as the phone's inset-grouped sections:
-/// a quiet title over the group and an optional footer under it.
+/// A titled group of settings rows (SPEC "Settings Heading", "Group
+/// Card", "Footnote"): the heading at 13/600 (a heading for VoiceOver's
+/// rotor), the card, and an optional footnote at 11 under it, 10 apart.
 pub fn settings_section(
+    title: impl Into<SharedString>,
+    footer: Option<SharedString>,
+    rows: Vec<AnyElement>,
+    cx: &App,
+) -> Div {
+    settings_section_noted(title, None, footer, rows, cx)
+}
+
+/// A sheet's titled group (Add Account, an editor): today's form, its
+/// rules at the 12 pt inset of rows with no icon column.
+pub fn form_section(
     title: impl Into<SharedString>,
     footer: Option<SharedString>,
     rows: Vec<AnyElement>,
@@ -383,6 +578,71 @@ pub fn settings_section(
 ) -> Div {
     let title: SharedString = title.into();
     crate::views::kit::grouped_section((!title.is_empty()).then_some(title), rows, footer, cx)
+}
+
+/// [`settings_section`] with an explanation under its heading (SPEC
+/// "Settings Heading" note), never a paragraph floating between cards.
+pub fn settings_section_noted(
+    title: impl Into<SharedString>,
+    note: Option<SharedString>,
+    footer: Option<SharedString>,
+    rows: Vec<AnyElement>,
+    cx: &App,
+) -> Div {
+    section_with_inset(
+        title,
+        note,
+        footer,
+        rows,
+        crate::views::kit::SETTINGS_LABEL_INSET,
+        cx,
+    )
+}
+
+/// A Settings page's group of a form's rows (text fields with their own
+/// labels at the 12 pt inset): the page's heading, the form's rules.
+pub fn settings_form_section(
+    title: impl Into<SharedString>,
+    footer: Option<SharedString>,
+    rows: Vec<AnyElement>,
+    cx: &App,
+) -> Div {
+    section_with_inset(title, None, footer, rows, 12., cx)
+}
+
+fn section_with_inset(
+    title: impl Into<SharedString>,
+    note: Option<SharedString>,
+    footer: Option<SharedString>,
+    rows: Vec<AnyElement>,
+    inset: f32,
+    cx: &App,
+) -> Div {
+    let title: SharedString = title.into();
+    let t = cx.conduit();
+    let r = t.roles;
+    let id = ElementId::Name(format!("settings-heading-{title}").into());
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(PAGE_GAP))
+        .when(!title.is_empty(), |d| {
+            d.child(crate::views::primitives::settings_heading(
+                id, title, note, cx,
+            ))
+        })
+        .child(crate::views::kit::grouped_inset(rows, inset, cx))
+        .when_some(footer, |d, footer| {
+            d.child(
+                div()
+                    .px(px(12.))
+                    .text_size(px(11.))
+                    .line_height(relative(1.35))
+                    .text_color(r.text_subtle)
+                    .child(footer),
+            )
+        })
 }
 
 /// One colour scheme in [`scheme_tiles`].
@@ -684,6 +944,9 @@ pub fn palette_picker_with(
         }))
 }
 
+/// A pop-up button's height (SPEC "Mac Popup").
+pub const POPUP_HEIGHT: f32 = 22.;
+
 /// A macOS pop-up button ("System (English) ⌄").
 pub fn popup_button(
     id: &'static str,
@@ -698,27 +961,23 @@ pub fn popup_button(
         .id(id)
         .role(Role::Button)
         .aria_label(format!("{label}: {value}"))
-        .h(px(t.metrics.control_height - 2.))
-        .pl(px(10.))
+        .h(px(POPUP_HEIGHT))
+        .pl(px(9.))
         .pr(px(6.))
         .flex()
         .items_center()
         .gap(px(6.))
-        .rounded(t.control_radius())
-        .border_1()
+        .rounded(px(6.))
+        .border(px(crate::theme::HAIRLINE))
         .border_color(r.border_strong)
-        .bg(if t.dark {
-            crate::theme::mix(t.surfaces.panel, r.text, 0.12)
-        } else {
-            t.surfaces.panel
-        })
+        .bg(crate::views::kit::field_fill(t))
         .shadow(crate::views::kit::control_shadow(t))
         .cursor_pointer()
         .keyboard_shadow(cx)
-        .text_size(px(t.metrics.control))
+        .text_size(px(13.))
         .text_color(r.text)
         .child(value)
-        .child(icon(IconName::ChevronsUpDown, 13., r.text_subtle))
+        .child(icon(IconName::ChevronsUpDown, 11., r.text_subtle))
         .on_click(|_, _, _| {})
 }
 
@@ -842,6 +1101,10 @@ pub struct AccountActions {
     pub on_more: Option<AccountHandler>,
     /// The account whose change is running: its button shows as busy.
     pub busy: Option<SharedString>,
+    /// The account signing in (its first sign-in, or a switch running):
+    /// a spinner, and neither "Session expired" nor Sign In Again… while it
+    /// does. A removal is busy without signing in.
+    pub signing_in: Option<SharedString>,
 }
 
 fn account_click(handler: &Option<AccountHandler>, id: &str) -> crate::views::kit::ClickHandler {
@@ -877,12 +1140,13 @@ pub fn accounts_list_with(
     let t = cx.conduit().clone();
     let st = cx.strings().clone();
     let r = t.roles;
-    let m = t.metrics;
     let rows: Vec<AnyElement> = accounts
         .iter()
         .map(|a| {
             let id = a.id.to_string();
-            let status = if a.active {
+            let status = if actions.signing_in.as_deref() == Some(id.as_str()) {
+                st.signing_in.clone()
+            } else if a.active {
                 st.active.clone()
             } else if a.needs_sign_in {
                 st.session_expired.clone()
@@ -890,22 +1154,62 @@ pub fn accounts_list_with(
                 SharedString::default()
             };
             let busy = actions.busy.as_deref() == Some(id.as_str());
-            let trailing: AnyElement = if a.active {
-                badge(
-                    st.active.clone(),
-                    with_alpha(r.success, if t.dark { 0.22 } else { 0.14 }),
-                    crate::theme::legible_text(r.success, r.text, t.surfaces.panel, 4.5),
+            let signing_in = actions.signing_in.as_deref() == Some(id.as_str());
+            // Expired only while no sign-in is under way.
+            let expired_now = a.needs_sign_in && !signing_in;
+            // SPEC "Connection Row": the state as a dot or spinner and its
+            // word. Red is a session gone (connection state); the account
+            // in use says so in words, never in green (it may be offline).
+            // A sign-in running: the spinner and its word at the trailing
+            // edge (short).
+            let state: Option<AnyElement> = signing_in.then(|| {
+                crate::views::primitives::status_line(
+                    crate::views::primitives::Status::Working,
+                    st.signing_in.clone(),
                     cx,
                 )
                 .into_any_element()
+            });
+            // A session gone: the red dot and its sentence under the name,
+            // ending in an ellipsis before it crowds the name or the button.
+            let expired = expired_now.then(|| {
+                div()
+                    .debug_selector(|| "account-expired".into())
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .child(crate::views::primitives::status_dot(false, &t))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(11.))
+                            .text_color(r.danger)
+                            .child(st.session_expired.clone()),
+                    )
+            });
+            let trailing: AnyElement = if a.active && !a.needs_sign_in {
+                div()
+                    .flex_none()
+                    .text_size(px(12.))
+                    .text_color(r.text_subtle)
+                    .child(st.active.clone())
+                    .into_any_element()
+            } else if signing_in {
+                div().into_any_element()
             } else if a.needs_sign_in {
-                Button::new(
-                    ElementId::Name(format!("reauth-{id}").into()),
-                    st.sign_in_again.clone(),
-                )
-                .disabled(busy)
-                .on_click(account_click(&actions.on_sign_in, &id))
-                .into_any_element()
+                div()
+                    .debug_selector(|| "account-reauth".into())
+                    .child(
+                        Button::new(
+                            ElementId::Name(format!("reauth-{id}").into()),
+                            st.sign_in_again.clone(),
+                        )
+                        .disabled(busy)
+                        .on_click(account_click(&actions.on_sign_in, &id)),
+                    )
+                    .into_any_element()
             } else {
                 Button::new(
                     ElementId::Name(format!("switch-{id}").into()),
@@ -927,17 +1231,18 @@ pub fn accounts_list_with(
                         .join(", "),
                 )
                 .w_full()
+                .min_h(px(crate::views::primitives::CONNECTION_ROW))
                 .px(px(12.))
-                .py(px(10.))
+                .py(px(7.))
                 .flex()
                 .items_center()
-                .gap(px(12.))
+                .gap(px(10.))
                 .child(
                     div()
                         .relative()
                         .child(avatar(
                             &a.initials(),
-                            34.,
+                            28.,
                             with_alpha(r.text, if t.dark { 0.16 } else { 0.08 }),
                             r.text,
                         ))
@@ -965,25 +1270,19 @@ pub fn accounts_list_with(
                         .flex_col()
                         .gap(px(1.))
                         .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(6.))
-                                .child(
-                                    div()
-                                        .text_size(px(m.control))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(r.text)
-                                        .child(a.name.clone()),
-                                )
-                                .when(a.needs_sign_in, |d| {
-                                    d.child(icon(IconName::CircleAlert, 13., r.warning))
-                                }),
+                            div().flex().items_center().gap(px(6.)).min_w_0().child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(13.))
+                                    .text_color(r.text)
+                                    .child(a.name.clone()),
+                            ),
                         )
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(m.small))
+                                .text_size(px(11.))
                                 .text_color(r.text_subtle)
                                 .child(SharedString::from(
                                     [a.email.as_ref(), a.server.as_ref(), backend.as_ref()]
@@ -993,20 +1292,9 @@ pub fn accounts_list_with(
                                         .join(" \u{b7} "),
                                 )),
                         )
-                        .when(a.needs_sign_in, |d| {
-                            d.child(
-                                div()
-                                    .text_size(px(m.small))
-                                    .text_color(crate::theme::legible_text(
-                                        r.warning,
-                                        r.text,
-                                        t.surfaces.panel,
-                                        4.5,
-                                    ))
-                                    .child(st.session_expired.clone()),
-                            )
-                        }),
+                        .children(expired),
                 )
+                .children(state)
                 .child(trailing)
                 .child(
                     IconButton::new(

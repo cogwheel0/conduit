@@ -8,12 +8,14 @@
 //! A saved password signs the account out, as on the phone: sign-in with
 //! the new one follows in the setup window.
 
+use conduit_components::assets::IconName;
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use base64::Engine as _;
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::views::kit::{Button, setting_row};
+use conduit_components::views::kit::Button;
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     NoParams, PasswordChange, PasswordChangeResult, ProfileDto, ProfileEdit, ProfileImageEdit,
@@ -900,15 +902,30 @@ impl ProfilePane {
             l10n.account_details(),
             None,
             vec![
-                setting_row(
+                settings_row(
+                    Some(IconName::Mail),
                     l10n.email_label(),
                     None,
                     value(crate::views::privacy::email(&p.email, cx), cx),
                     cx,
                 )
                 .into_any_element(),
-                setting_row(l10n.role_label(), None, value(role, cx), cx).into_any_element(),
-                setting_row(l10n.account_status(), None, value(status, cx), cx).into_any_element(),
+                settings_row(
+                    Some(IconName::User),
+                    l10n.role_label(),
+                    None,
+                    value(role, cx),
+                    cx,
+                )
+                .into_any_element(),
+                settings_row(
+                    Some(IconName::CircleCheck),
+                    l10n.account_status(),
+                    None,
+                    value(status, cx),
+                    cx,
+                )
+                .into_any_element(),
             ],
             cx,
         )

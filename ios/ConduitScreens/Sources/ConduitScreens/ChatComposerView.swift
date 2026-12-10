@@ -237,6 +237,17 @@
       field.selectedRange = NSRange(location: (field.text ?? "").utf16.count, length: 0)
     }
 
+    /// Where the field's caret or selection is, in UTF-16 units; kept
+    /// while the field is not editing.
+    var selection: NSRange { field.selectedRange }
+
+    /// Puts the caret in the field at `offset`, in UTF-16 units.
+    func focus(at offset: Int) {
+      field.becomeFirstResponder()
+      field.selectedRange = NSRange(location: min(max(offset, 0), (field.text ?? "").utf16.count), length: 0)
+      field.scrollRangeToVisible(field.selectedRange)
+    }
+
     /// The field, for VoiceOver to land on.
     var textField: UIView { field }
 

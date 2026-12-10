@@ -57,6 +57,9 @@
       case readAloud(messageIds: [String], version: Int?)
       /// Stop reading aloud; the page stays.
       case stopReadAloud
+      /// The person pressed the action the composer's notice `revision`
+      /// offered (Retry).
+      case composerNoticeAction(Int)
     }
 
     /// The page's own drag toward the drawer, in points toward open.
@@ -77,9 +80,10 @@
     }
 
     /// Reads a web page into the composer's context, for the picker token
-    /// it was asked with: the answer is nil when it did, else why not, in
-    /// the app's words.
-    public var onAttachWebPage: ((String, Int, @escaping (Result<String?, Error>) -> Void) -> Void)? {
+    /// it was asked with: the answer is nil when it did, else why not.
+    public var onAttachWebPage:
+      ((String, Int, @escaping (Result<WebPageRefusal?, Error>) -> Void) -> Void)?
+    {
       didSet { page.onAttachWebPage = onAttachWebPage }
     }
     public var onPan: ((Pan) -> Void)?
@@ -108,7 +112,7 @@
         TranscriptModel(
           client: $0, namesModels: true, unnamedTool: strings.markdownDetailsGroupUnnamedTool)
       }
-      page = ChatPageContentController(model: model, strings: strings)
+      page = ChatPageContentController(model: model, client: client, strings: strings)
       super.init(nibName: nil, bundle: nil)
       viewControllers = [page]
       modalPresentationStyle = .overFullScreen
@@ -124,7 +128,7 @@
     private func handOff(_ request: HandOff) {
       switch request {
       case .draft, .readAloud, .stopReadAloud, .stopDictation, .cancelDictation, .sendStarted,
-        .sendSettled, .attachAction, .attachFiles, .removeAttachment:
+        .sendSettled, .attachAction, .attachFiles, .removeAttachment, .composerNoticeAction:
         break
       case .dictate:
         // The field takes no typing while dictation writes the draft.
@@ -157,6 +161,26 @@
     public func askWebPage(token: Int) {
       guard isViewLoaded, presentedViewController == nil else { return }
       page.askWebPage(token: token)
+    }
+
+    /// Shows the personal settings of `targets` (the composer's tools,
+    /// filters and pipe that have them), in the page's own sheet.
+    public func presentToolSettings(_ targets: [ToolSettingsTarget]) {
+      guard isViewLoaded, presentedViewController == nil, !targets.isEmpty else { return }
+      page.presentToolSettings(targets)
+    }
+
+    /// Shows the person's MCP servers' prompts and resources, in the
+    /// page's own sheet; Insert puts one at the composer's caret.
+    public func presentMcpContent() {
+      guard isViewLoaded, presentedViewController == nil else { return }
+      page.presentMcpContent()
+    }
+
+    /// Closes what the page itself opened over it (Tool settings, MCP
+    /// Content), at once: the page is going, and they go with it.
+    public func dismissOwnSheets() {
+      page.dismissOwnSheets()
     }
 
     /// Where the person is reading, for the standard page to open there.
@@ -406,10 +430,15 @@
     /// The app's own hand-off, past the page: a send's answer reaches the
     /// app even when the page has gone meanwhile.
     var appHandOff: ((NativeChatPageController.HandOff) -> Void)?
-    var onAttachWebPage: ((String, Int, @escaping (Result<String?, Error>) -> Void) -> Void)?
+    var onAttachWebPage: ((String, Int, @escaping (Result<WebPageRefusal?, Error>) -> Void) -> Void)?
     private let picks = NativePicks()
 
     private let model: TranscriptModel?
+    /// The app's client of the in-app host, for the page's own sheets.
+    private let client: ScreenHostClient?
+    /// The sheets the page opened over itself, which close with it.
+    private weak var toolSettings: ToolSettingsSheet?
+    private weak var mcpContent: McpContentSheet?
     private let transcript: ChatTranscriptController?
     private let notice = UILabel()
     private let noticeBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
@@ -454,11 +483,12 @@
     private var recordingClock: Timer?
     /// The dictation's state VoiceOver last heard of.
     private var announced: DictationFace.Status?
-    /// The last of the composer's notices said here.
-    private var saidNotice = 0
+    /// The notices to say here, each once it can be seen.
+    private var notices = PageNotices()
 
-    init(model: TranscriptModel?, strings: ConduitStrings) {
+    init(model: TranscriptModel?, client: ScreenHostClient?, strings: ConduitStrings) {
       self.model = model
+      self.client = client
       self.strings = strings
       transcript = model.map { ChatTranscriptController(model: $0, strings: strings) }
       super.init(nibName: nil, bundle: nil)
@@ -513,6 +543,12 @@
       composer.onShowAttachmentError = { [weak self] words in self?.say(words) }
       picks.onPicked = { [weak self] paths, names, images, token in
         self?.handOff?(.attachFiles(paths: paths, names: names, images: images, token: token))
+      }
+      picks.onNotCopied = { [weak self] count in
+        guard let self else { return }
+        PageLog.log.notice("pick-not-copied")
+        self.notices.page(self.strings.nativeChatPagePicksNotCopied(count: count))
+        self.sayWaiting()
       }
 
       stopReading.configuration?.image = UIImage(systemName: "speaker.wave.2")
@@ -617,6 +653,7 @@
 
     func show(_ facts: ChatPageFacts, content: ChatPageContent, page: UIColor, text: UIColor) {
       loadViewIfNeeded()
+      pageStyle = content.dark ? .dark : .light
       // `showDraft` takes the facts: it compares them with the last ones.
       strings = Self.strings(facts)
       view.backgroundColor = page
@@ -641,6 +678,7 @@
       view.setNeedsLayout()
       transcript?.show(strings: strings)
       showBar(content, strings: strings, text: text)
+      dressOwnSheets()
     }
 
     /// What Flutter's composer holds, once it has every edit made here.
@@ -746,14 +784,102 @@
           let typed = alert?.textFields?.first?.text ?? ""
           onAttachWebPage(typed, token) { [weak self] result in
             guard let self else { return }
-            switch result {
-            case .success(nil): break
-            case .success(let words?): self.askWebPage(token: token, url: typed, message: words)
-            case .failure: self.askWebPage(token: token, url: typed, message: self.strings.errorMessage)
+            switch WebPageRefusal.next(result, failed: self.strings.errorMessage) {
+            case .done, .close(nil): break
+            case .askAgain(let words): self.askWebPage(token: token, url: typed, message: words)
+            // Its chat, account or model changed: that token never attaches.
+            case .close(let words?): self.say(words)
             }
           }
         })
       topmost.present(alert, animated: true)
+    }
+
+    func presentToolSettings(_ targets: [ToolSettingsTarget]) {
+      composer.endEditing()
+      guard let client else {
+        say(strings.errorMessage)
+        return
+      }
+      let sheet = ToolSettingsSheet(
+        model: ToolSettingsModel(client: client, targets: targets), strings: strings)
+      sheet.onClosed = { [weak self] words in
+        if let words { self?.say(words) }
+      }
+      dress(sheet)
+      toolSettings = sheet
+      present(sheet, animated: true)
+    }
+
+    func presentMcpContent() {
+      guard let client else {
+        say(strings.errorMessage)
+        return
+      }
+      // Where the content goes: the caret as the person left it, in the
+      // chat whose draft shows.
+      let selection = composer.selection
+      let place = McpInsertion.Place(
+        chatId: draft.chatId, start: selection.location, end: selection.location + selection.length)
+      composer.endEditing()
+      let sheet = McpContentSheet(
+        model: McpContentModel(client: client, strings: strings), strings: strings
+      ) { [weak self] content in
+        self?.insert(content, at: place)
+      }
+      dress(sheet)
+      mcpContent = sheet
+      present(sheet, animated: true)
+    }
+
+    /// Insert from the MCP Content sheet: at `place` on the field's text
+    /// now, sent to the app's composer as the page's next draft edit, as
+    /// typing is. Nil once the sheet may close, else why not.
+    private func insert(_ content: String, at place: McpInsertion.Place) -> String? {
+      let outcome = McpInsertion.outcome(
+        content, at: place, chatId: draft.chatId, text: composer.text,
+        takesTyping: composer.takesTyping && editingQuestion == nil)
+      if outcome == .tooLarge { return strings.directMcpContentComposerTooLarge }
+      mcpContent?.dismiss(animated: true)
+      switch outcome {
+      case .insert(let text, let caret):
+        composer.text = text
+        edited(text)
+        composer.focus(at: caret)
+      case .otherChat: say(strings.attachmentOwnerChanged)
+      case .notTyping: say(strings.errorMessage)
+      case .tooLarge: break
+      }
+      return nil
+    }
+
+    /// Light or dark as the app's theme has the page, which may not be the
+    /// system's.
+    private var pageStyle: UIUserInterfaceStyle = .unspecified
+
+    /// A sheet of the page's own looks as the page does, its light or dark
+    /// and its direction, for as long as it is up: the page's own style is
+    /// an override, which a presented sheet does not take from it.
+    private func dress(_ sheet: UINavigationController) {
+      sheet.overrideUserInterfaceStyle = pageStyle
+      let direction: UISemanticContentAttribute = facts.rightToLeft ? .forceRightToLeft : .forceLeftToRight
+      for view in [sheet.view, sheet.navigationBar] as [UIView?] {
+        if view?.semanticContentAttribute != direction { view?.semanticContentAttribute = direction }
+      }
+    }
+
+    /// The page's look changed (the app's theme, the system's appearance
+    /// it follows, the direction): its own sheets follow.
+    private func dressOwnSheets() {
+      if let toolSettings { dress(toolSettings) }
+      if let mcpContent { dress(mcpContent) }
+    }
+
+    func dismissOwnSheets() {
+      for sheet in [toolSettings, mcpContent] as [UIViewController?] {
+        guard let sheet, sheet.presentingViewController != nil else { continue }
+        sheet.presentingViewController?.dismiss(animated: false)
+      }
     }
 
     /// What is presented over the page now, or the page.
@@ -763,12 +889,52 @@
       return top
     }
 
-    /// Says `message` in an alert with OK.
+    /// Says `message` in an alert with OK, once it can be seen.
     private func say(_ message: String) {
-      let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-      alert.addAction(UIAlertAction(title: strings.ok, style: .cancel))
+      notices.page(message)
+      sayWaiting()
+    }
+
+    /// Whether a notice can be shown now: nothing over the page is coming
+    /// or going (UIKit presents nothing over a controller that is), and no
+    /// alert is up (one at a time).
+    private var settled: Bool {
+      var top: UIViewController = self
+      while let presented = top.presentedViewController {
+        if presented.isBeingPresented || presented.isBeingDismissed || presented is UIAlertController {
+          return false
+        }
+        top = presented
+      }
+      return true
+    }
+
+    /// Says the notices waiting, one at a time, each once nothing over the
+    /// page moves: one that came while a picker or an alert went waits.
+    private func sayWaiting() {
+      guard !notices.isEmpty, isViewLoaded else { return }
+      guard settled, let notice = notices.next(canPresent: true) else {
+        guard !waitingToSay else { return }
+        waitingToSay = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+          self?.waitingToSay = false
+          self?.sayWaiting()
+        }
+        return
+      }
+      let alert = UIAlertController(title: nil, message: notice.text, preferredStyle: .alert)
+      alert.addAction(
+        UIAlertAction(title: strings.ok, style: .cancel) { [weak self] _ in self?.sayWaiting() })
+      if let action = notice.action, let revision = notice.revision {
+        alert.addAction(
+          UIAlertAction(title: action, style: .default) { [weak self] _ in
+            self?.handOff?(.composerNoticeAction(revision))
+            self?.sayWaiting()
+          })
+      }
       topmost.present(alert, animated: true)
     }
+    private var waitingToSay = false
 
     // MARK: Dictation
 
@@ -823,11 +989,12 @@
 
     /// A passing notice from the app's composer, said once.
     private func sayNotice() {
-      guard facts.composerNoticeRevision > saidNotice else { return }
-      saidNotice = facts.composerNoticeRevision
-      guard let message = facts.composerNotice else { return }
+      let before = notices
+      notices.composer(
+        facts.composerNotice, action: facts.composerNoticeAction, revision: facts.composerNoticeRevision)
+      guard notices != before else { return }
       PageLog.log.notice("composer-notice")
-      say(message)
+      sayWaiting()
     }
 
     /// What the app says about acting on the messages, for the model's

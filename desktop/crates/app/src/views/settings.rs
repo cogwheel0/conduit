@@ -55,11 +55,13 @@ pub mod tailscale;
 pub mod user_variables;
 pub mod webhook_editor;
 
+use conduit_components::views::kit::{settings_row, settings_warning_row};
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::IconName;
 use conduit_components::motion::specs;
+use conduit_components::strings::ActiveStrings as _;
 use conduit_components::theme;
 #[cfg(target_os = "macos")]
 use conduit_components::theme::SidebarStyle;
@@ -67,19 +69,19 @@ use conduit_components::views::focus::{
     ControlExt as _, RadioGroupExt as _, Ring, radio_option_id,
 };
 use conduit_components::views::kit::{
-    Button, IconButton, Segment, Segmented, SelectHandler, Switch, grouped, setting_row,
-    warning_row,
+    Button, IconButton, Segment, Segmented, SelectHandler, Switch,
 };
 use conduit_components::views::settings::{
     PaletteChoice, SchemeTile, SettingsTab, SettingsWindow, palette_picker_with, scheme_tiles,
     settings_section, stepper_with,
 };
 use conduit_components::views::shortcut_field::ShortcutField;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, Role, SharedString,
-    Subscription, Window, div, px,
+    AnyElement, App, Context, Entity, FocusHandle, Focusable, Role, SharedString, Subscription,
+    Window, div, px,
 };
 
 use crate::actions::{RemoveAccount, SetLocale, SettingsChoice};
@@ -103,10 +105,10 @@ use crate::views::privacy;
 use crate::views::server_form::{ServerForm, ServerFormEvent};
 use crate::views::status::diagnostics_state;
 
-/// Width of the Settings window's tab sidebar.
-pub const SETTINGS_SIDEBAR: f32 = 210.;
-/// The Settings window's size.
-pub const SETTINGS_SIZE: (f32, f32) = (860., 760.);
+/// Width of the Settings window's category sidebar (SPEC: 220).
+pub const SETTINGS_SIDEBAR: f32 = conduit_components::views::settings::SETTINGS_SIDEBAR_WIDTH;
+/// The Settings window's size (SPEC: 900 × 640).
+pub const SETTINGS_SIZE: (f32, f32) = conduit_components::views::settings::SETTINGS_WINDOW_SIZE;
 
 /// The `SettingsChoice` menu an account row's Server Settings… sends (the
 /// server's id).
@@ -132,57 +134,88 @@ pub enum Tab {
     Notifications,
     PersonalConnections,
     Tailscale,
+    /// The connections at a glance: Open WebUI's servers, Direct, Hermes,
+    /// each opening its own page.
+    Connections,
 }
 
 impl Tab {
-    /// General first, as every Mac app's Settings (Mail: General, then
-    /// Accounts); then the phone's groups in the phone's order: the
-    /// account's pages (Profile, Personalization, Connection), the app's
-    /// (Appearance, Chat, Audio, then the Mac's Language and Keyboard), the
-    /// connections (Direct, Hermes), Advanced (Personal Connections, Data
-    /// Controls), and last what is about this Mac and the app (Data,
-    /// About). Notifications follows Profile, as on the phone, and shows for
-    /// every backend (answers notify for all of them).
-    pub const ALL: [Self; 18] = [
-        Self::Desktop,
+    /// The redesign's four groups (INSPIRATION.md, as the phone's cards):
+    /// the account and its connections (Accounts, Connections, Tailscale),
+    /// the app (General, Notifications, AI and Memory), how it looks and
+    /// reads (Appearance, Language, Chats, Voice, Keyboard), and Data and
+    /// About. Then the pages no category lists: Profile (the account item
+    /// opens it) and the deep pages each category's rows push.
+    pub const ALL: [Self; 19] = [
         Self::Accounts,
-        Self::Profile,
+        Self::Connections,
+        Self::Tailscale,
+        Self::Desktop,
         Self::Notifications,
         Self::Personalization,
-        Self::Connection,
         Self::Appearance,
+        Self::Language,
         Self::Chats,
         Self::Audio,
-        Self::Language,
         Self::Keyboard,
-        Self::Direct,
-        Self::Hermes,
-        Self::Tailscale,
-        Self::PersonalConnections,
-        Self::DataControls,
         Self::Data,
         Self::About,
+        Self::Profile,
+        Self::Connection,
+        Self::Direct,
+        Self::Hermes,
+        Self::PersonalConnections,
+        Self::DataControls,
     ];
 
-    /// The pane Settings opens on when nothing asks for another: General.
-    pub const FIRST: Self = Self::ALL[0];
+    /// The page Settings opens on when nothing asks for another: General.
+    pub const FIRST: Self = Self::Desktop;
 
-    /// The group the tab sits in (the list puts room between groups).
+    /// The group the category sits in (the list puts room between groups).
     fn group(self) -> u8 {
         match self {
-            Self::Desktop | Self::Accounts => 0,
-            Self::Profile | Self::Notifications | Self::Personalization | Self::Connection => 1,
-            Self::Appearance | Self::Chats | Self::Audio | Self::Language | Self::Keyboard => 2,
-            Self::Direct | Self::Hermes | Self::Tailscale => 3,
-            Self::PersonalConnections | Self::DataControls => 4,
-            Self::Data | Self::About => 5,
+            Self::Accounts | Self::Connections | Self::Tailscale => 0,
+            Self::Desktop | Self::Notifications | Self::Personalization => 1,
+            Self::Appearance | Self::Language | Self::Chats | Self::Audio | Self::Keyboard => 2,
+            Self::Data | Self::About => 3,
+            // Not listed: the account item, or a parent's row, opens them.
+            Self::Profile
+            | Self::Connection
+            | Self::Direct
+            | Self::Hermes
+            | Self::PersonalConnections
+            | Self::DataControls => 4,
         }
     }
 
-    /// The tabs shown now, as the phone gates its pages: the account's own
-    /// pages need an Open WebUI account, Personalization an Open WebUI
+    /// The page a deep page was pushed from (its back control and ⌘[ go
+    /// there); `None` for a category's own page and for Profile.
+    pub fn parent(self) -> Option<Self> {
+        match self {
+            Self::Connection | Self::Direct | Self::Hermes | Self::PersonalConnections => {
+                Some(Self::Connections)
+            }
+            Self::DataControls => Some(Self::Data),
+            _ => None,
+        }
+    }
+
+    /// Whether the sidebar lists it as a category (Profile is the account
+    /// item; deep pages are reached from their parent's rows).
+    pub fn is_category(self) -> bool {
+        self.group() < 4
+    }
+
+    /// The sidebar item that shows selected while this page shows: its
+    /// own, its parent's, or (Profile) none of the categories.
+    pub fn category(self) -> Self {
+        self.parent().unwrap_or(self)
+    }
+
+    /// The pages shown now, as the phone gates its pages: the account's own
+    /// pages need an Open WebUI account, AI and Memory an Open WebUI
     /// account or a Direct connection (not Hermes alone), and Data Controls
-    /// Advanced too.
+    /// and Personal Connections Advanced too.
     pub fn visible(stores: &Stores, cx: &App) -> Vec<Self> {
         let open_webui = stores.accounts.read(cx).active().is_some();
         let hermes_only = stores.session.read(cx).hermes_only(cx);
@@ -191,6 +224,11 @@ impl Tab {
             .read(cx)
             .settings()
             .advanced_features_enabled;
+        Self::visible_for(open_webui, hermes_only, advanced)
+    }
+
+    /// [`Self::visible`] for what is signed in and turned on.
+    pub fn visible_for(open_webui: bool, hermes_only: bool, advanced: bool) -> Vec<Self> {
         Self::ALL
             .into_iter()
             .filter(|tab| match tab {
@@ -231,6 +269,7 @@ impl Tab {
             Self::Notifications => "notifications",
             Self::PersonalConnections => "personal-connections",
             Self::Tailscale => "tailscale",
+            Self::Connections => "connections",
         }
     }
 
@@ -247,18 +286,19 @@ impl Tab {
             Self::Data => IconName::Database,
             Self::About => IconName::Info,
             Self::Profile => IconName::CircleUser,
-            Self::Personalization => IconName::Sparkles,
+            Self::Personalization => IconName::Brain,
             Self::Connection => IconName::Wifi,
             Self::Chats => IconName::MessageSquare,
             Self::Audio => IconName::AudioLines,
             Self::DataControls => IconName::DatabaseBackup,
             Self::Notifications => IconName::Bell,
             Self::PersonalConnections => IconName::Network,
-            Self::Tailscale => IconName::Globe,
+            Self::Tailscale => IconName::Network,
+            Self::Connections => IconName::Plug,
         }
     }
 
-    fn label(self, l10n: &L10n) -> String {
+    pub fn label(self, l10n: &L10n) -> String {
         match self {
             Self::Appearance => l10n.desktop_settings_appearance_tab(),
             Self::Language => l10n.app_language(),
@@ -270,14 +310,16 @@ impl Tab {
             Self::Data => l10n.desktop_settings_data_tab(),
             Self::About => l10n.about_app(),
             Self::Profile => l10n.profile_title(),
-            Self::Personalization => l10n.personalization(),
+            // The phone's name for the page (its prompt, memories, model).
+            Self::Personalization => l10n.ai_and_memory_title(),
             Self::Connection => l10n.settings_data_and_connection(),
             Self::Chats => l10n.chat_settings(),
-            Self::Audio => l10n.audio_settings_title(),
+            Self::Audio => l10n.voice(),
             Self::DataControls => l10n.chat_data_controls_title(),
             Self::Notifications => l10n.notifications_title(),
             Self::PersonalConnections => l10n.personal_connections_title(),
             Self::Tailscale => l10n.tailscale_title(),
+            Self::Connections => l10n.desktop_settings_connections_tab(),
         }
     }
 }
@@ -306,6 +348,95 @@ pub fn shortcut_label(action: ShortcutAction, l10n: &L10n) -> String {
         A::VoiceCall => l10n.voice_call_title(),
         A::ToggleSidePane => l10n.desktop_shortcut_toggle_side_pane(),
     }
+}
+
+/// A shortcut's glyph in Settings › Keyboard (one per meaning: the same
+/// glyph as the Settings row or menu item for the same thing).
+pub fn shortcut_icon(action: ShortcutAction) -> Option<IconName> {
+    use ShortcutAction as A;
+    Some(match action {
+        A::NewChat => IconName::SquarePen,
+        A::OpenPalette => IconName::Command,
+        A::FocusComposer => IconName::TextCursorInput,
+        A::FocusModelPicker => IconName::Cpu,
+        A::StopGenerating => IconName::Square,
+        A::OpenSettings => IconName::Settings,
+        A::ShowShortcuts => IconName::Keyboard,
+        A::CopyLastResponse => IconName::Copy,
+        A::CopyLastCodeBlock => IconName::SquareCode,
+        A::AllowRequest => IconName::Check,
+        A::DenyRequest => IconName::X,
+        A::Dictate => IconName::Mic,
+        A::ToggleSidebar => IconName::PanelLeft,
+        A::ReadAloud => IconName::Play,
+        A::VoiceCall => IconName::AudioWaveform,
+        A::ToggleSidePane => IconName::PanelRight,
+    })
+}
+
+/// A fixed command's glyph in Settings › Keyboard; none where no glyph
+/// says it (Quit, Actual Size, Select All).
+pub fn fixed_icon(command: FixedCommand) -> Option<IconName> {
+    use FixedCommand as F;
+    Some(match command {
+        F::NewTemporaryChat => IconName::ClockFading,
+        F::SearchChats | F::FindInChat => IconName::Search,
+        F::DeleteChat => IconName::Trash,
+        F::NextChat | F::FindNext => IconName::ArrowDown,
+        F::PreviousChat | F::FindPrevious => IconName::ArrowUp,
+        F::Regenerate => IconName::RotateCcw,
+        F::StopSpeaking => IconName::Square,
+        F::ExpandEditor | F::FullScreen => IconName::Maximize2,
+        F::AskConduit => IconName::Sparkles,
+        F::ChatSettings => IconName::SlidersHorizontal,
+        F::ZoomIn => IconName::ZoomIn,
+        F::ZoomOut => IconName::ZoomOut,
+        F::Settings => IconName::Settings,
+        F::Hide | F::HideOthers => IconName::EyeOff,
+        F::CloseWindow => IconName::X,
+        F::Minimize => IconName::Minimize2,
+        F::Back => IconName::ArrowLeft,
+        F::Forward => IconName::ArrowRight,
+        F::GoToSection(_) => IconName::Hash,
+        F::NextArea | F::PreviousArea => IconName::Columns2,
+        F::ActualSize | F::Quit => return None,
+    })
+}
+
+/// An area key's glyph in Settings › Keyboard (the Format menu's own).
+pub fn area_icon(key: keymap::AreaKey) -> Option<IconName> {
+    use keymap::AreaKey as K;
+    Some(match key {
+        K::NewNote => IconName::NotebookPen,
+        K::Title => IconName::Heading1,
+        K::Heading => IconName::Heading2,
+        K::Subheading => IconName::Heading3,
+        K::Body => IconName::Pilcrow,
+        K::Bold => IconName::Bold,
+        K::Italic => IconName::Italic,
+        K::Strikethrough => IconName::Strikethrough,
+        K::Code => IconName::Code,
+        K::Link => IconName::Link,
+        K::BulletedList => IconName::List,
+        K::NumberedList => IconName::ListOrdered,
+        K::Checklist => IconName::ListChecks,
+        K::MarkChecked => IconName::Check,
+        K::Quote => IconName::TextQuote,
+        K::CodeBlock => IconName::SquareCode,
+        K::SaveWorkspaceItem | K::SaveCalendarEvent | K::SaveScheduledTask | K::SaveHermesJob => {
+            IconName::Save
+        }
+        K::CalendarEarlier => IconName::ArrowLeft,
+        K::CalendarLater => IconName::ArrowRight,
+        K::CalendarToday => IconName::Calendar,
+        K::DeleteCalendarItem | K::DeleteScheduledTask => IconName::Trash,
+        K::TerminalFind => IconName::Search,
+        K::TerminalCopy => IconName::Copy,
+        K::TerminalClearScrollback => IconName::Trash,
+        K::SavePdf => IconName::FileDown,
+        K::SendInRoom => IconName::ArrowUp,
+        K::TerminalPaste | K::TerminalSelectAll | K::SwitchHistory => return None,
+    })
 }
 
 /// Two sentences as one footer: a space between them, none after a
@@ -517,7 +648,16 @@ pub struct SettingsView {
     /// When the pane last changed by a click or key in the window (the new
     /// one fades in); `None` while it shows the pane it opened with.
     switched: Option<std::time::Instant>,
+    /// How the page came: 1 pushed (a deep page, from the right), -1 back
+    /// (from the left), 0 a category beside the last (a cross-fade).
+    transition: i8,
     focus: FocusHandle,
+    /// The sidebar's search field: what it holds filters the categories.
+    pub search: Entity<InputState>,
+    /// The key being dispatched is Esc itself (set before its bindings
+    /// run): only then is Stop Generating, which the app binds Esc to, the
+    /// window's Esc; from the Chat menu or a rebound shortcut it isn't.
+    esc_key: Rc<std::cell::Cell<bool>>,
     /// About's developer details (core, protocol, folders) are shown.
     /// Add Account's sheet, while it is down.
     pub add_sheet: Option<AddSheet>,
@@ -574,11 +714,43 @@ impl SettingsView {
         if tab == Tab::Hermes {
             hermes_agent::tab_shown(&stores, cx);
         }
+        // As showing Connections later does.
+        if tab == Tab::Connections {
+            stores
+                .hermes_admin
+                .update(cx, |a, cx| a.refresh_connections(cx));
+        }
         let account = stores.accounts.read(cx).scope_key();
         // The system's answers may have changed since (System Settings).
         crate::desktop::refresh_statuses(cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(cx.l10n().desktop_search()));
+        // As the sidebar's search does: an interceptor runs before every
+        // binding, so it can tell Esc from Stop Generating's other ways in.
+        let esc_key = Rc::new(std::cell::Cell::new(false));
+        subscriptions.push(cx.intercept_keystrokes({
+            let esc_key = esc_key.clone();
+            move |ev, _, cx| {
+                if ev.keystroke.key == "escape" && !ev.keystroke.modifiers.modified() {
+                    esc_key.set(true);
+                    // Until this key's dispatch is over.
+                    let esc_key = esc_key.clone();
+                    cx.defer(move |_| esc_key.set(false));
+                }
+            }
+        }));
+        subscriptions.push(cx.subscribe_in(
+            &search,
+            window,
+            |this: &mut Self, _, e: &InputEvent, _, cx| match e {
+                InputEvent::Change => cx.notify(),
+                // Return opens the first match.
+                InputEvent::PressEnter { .. } => this.open_first_hit(cx),
+                _ => {}
+            },
+        ));
         Self {
             settings,
             connection,
@@ -599,7 +771,10 @@ impl SettingsView {
             about_round: 0,
             tab,
             switched: None,
+            transition: 0,
             focus,
+            search,
+            esc_key,
             add_sheet: None,
             _add_sheet: None,
             #[cfg(target_os = "macos")]
@@ -628,11 +803,85 @@ impl SettingsView {
         self.about_info = None;
         self.about_failed = false;
         self.about_round += 1;
+        self.stores
+            .app_settings
+            .update(cx, |s, cx| s.forget_health(cx));
     }
 
     /// Gives focus back to the window itself (nothing ringed), as it opens.
     pub fn rest_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// What the sidebar lists: the categories shown now, or while the
+    /// search field holds text, every page shown now (categories, Profile
+    /// and the deep pages) whose name or settings match it.
+    pub fn listed(&self, cx: &App) -> Vec<Tab> {
+        let visible = Tab::visible(&self.stores, cx);
+        let query = self.search.read(cx).value().to_string();
+        listed_tabs(&visible, &query, cx.l10n())
+    }
+
+    /// A Connections row opening its page: slid in for the pointer, simply
+    /// there for the keyboard (keyboard navigation never animates).
+    pub fn open_from_row(&mut self, tab: Tab, keyboard: bool, cx: &mut Context<Self>) {
+        if keyboard {
+            self.show_tab_now(tab, cx);
+        } else {
+            self.show_tab(tab, cx);
+        }
+    }
+
+    /// Return in the search field: the first hit opens, as the keyboard
+    /// opens anything (no slide).
+    pub fn open_first_hit(&mut self, cx: &mut Context<Self>) {
+        if let Some(tab) = self.listed(cx).first().copied() {
+            self.show_tab_now(tab, cx);
+        }
+    }
+
+    /// [`Self::show_tab`] from the keyboard (↑/↓, ⌘[, Esc): the page is
+    /// simply there, as nothing keyboard-driven animates.
+    pub fn show_tab_now(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.show_tab(tab, cx);
+        self.switched = None;
+    }
+
+    /// Back from a deep page to the page it was pushed from (its back
+    /// control, ⌘[ and Esc); false on a page with nothing behind it.
+    pub fn go_back(&mut self, cx: &mut Context<Self>) -> bool {
+        match self.tab.parent() {
+            Some(parent) => {
+                self.show_tab(parent, cx);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Esc in the window: empties the search field while it has the
+    /// keyboard and holds text, else leaves a deep page (instantly). False
+    /// when it did neither, so the key goes on.
+    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let in_search =
+            gpui_kit::Focusable::focus_handle(self.search.read(cx), cx).is_focused(window);
+        if in_search && !self.search.read(cx).value().is_empty() {
+            self.clear_search(window, cx);
+            true
+        } else if self.go_back(cx) {
+            self.switched = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Esc in the search field: empties it (and the list shows every
+    /// category again).
+    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search
+            .update(cx, |s, cx| s.set_value(String::new(), window, cx));
         cx.notify();
     }
 
@@ -655,6 +904,13 @@ impl SettingsView {
             if tab == Tab::About && std::mem::take(&mut self.about_failed) {
                 self.about_info = None;
             }
+            self.transition = if tab.parent() == Some(self.tab) {
+                1
+            } else if self.tab.parent() == Some(tab) {
+                -1
+            } else {
+                0
+            };
             self.tab = tab;
             self.switched = Some(cx.background_executor().now());
             // The account's Interface settings, as the web or the phone
@@ -672,6 +928,18 @@ impl SettingsView {
             }
             if tab == Tab::Hermes {
                 hermes_agent::tab_shown(&self.stores, cx);
+            }
+            // Connections lists each Hermes connection: read again as it
+            // shows (Direct's are read by their pane as it is made).
+            if tab == Tab::Connections {
+                self.stores
+                    .hermes_admin
+                    .update(cx, |a, cx| a.refresh_connections(cx));
+                // And each Direct connection, read again as the Direct page
+                // reads them (a failed read is tried again here).
+                if let Some(p) = &self.direct {
+                    p.update(cx, |p, cx| p.refresh_quietly(cx));
+                }
             }
             cx.notify();
             // Personal Connections reads them again each time it is shown,
@@ -1073,13 +1341,33 @@ impl SettingsView {
                 // (`DesignPrefs::for_os`): it is always solid, so no choice.
                 cfg!(target_os = "macos")
                     .then(|| {
-                        setting_row(l10n.desktop_sidebar(), None, sidebar, cx).into_any_element()
+                        settings_row(
+                            Some(IconName::PanelLeft),
+                            l10n.desktop_sidebar(),
+                            None,
+                            sidebar,
+                            cx,
+                        )
+                        .into_any_element()
                     })
                     .into_iter()
                     .chain([
-                        setting_row(l10n.desktop_density(), None, density, cx).into_any_element(),
-                        setting_row(l10n.desktop_ui_font_size(), None, text_size, cx)
-                            .into_any_element(),
+                        settings_row(
+                            Some(IconName::List),
+                            l10n.desktop_density(),
+                            None,
+                            density,
+                            cx,
+                        )
+                        .into_any_element(),
+                        settings_row(
+                            Some(IconName::TextCursorInput),
+                            l10n.desktop_ui_font_size(),
+                            None,
+                            text_size,
+                            cx,
+                        )
+                        .into_any_element(),
                     ])
                     .collect(),
                 cx,
@@ -1184,7 +1472,13 @@ impl SettingsView {
                 .role(Role::RadioGroup)
                 .aria_label(SharedString::from(l10n.app_language()))
                 .radio_group(selected, count, Some(choose), cx)
-                .child(settings_section(SharedString::default(), None, rows, cx))
+                // A radio list with no glyphs: the form's 12 pt rules.
+                .child(conduit_components::views::settings::form_section(
+                    SharedString::default(),
+                    None,
+                    rows,
+                    cx,
+                ))
                 .into_any_element(),
         ]
     }
@@ -1204,18 +1498,15 @@ impl SettingsView {
         let recording_quick_ask = store.recording_quick_ask;
         let quick_ask_message = store.quick_ask_message.clone();
         let mac = cfg!(target_os = "macos");
-        let mut sections = vec![
-            // What the keycaps do, once, above the groups (as System
-            // Settings › Keyboard Shortcuts says it): how to change one, and
-            // why the dimmed ones can't be.
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(forms::group_footer(l10n.desktop_shortcut_record_help(), cx))
-                .child(forms::group_footer(l10n.desktop_shortcut_fixed_note(), cx))
-                .into_any_element(),
-        ];
+        let mut sections = vec![];
+        // What the keycaps do, once, under the first group's heading (as
+        // System Settings › Keyboard Shortcuts says it): how to change one,
+        // and why the dimmed ones can't be. Never a paragraph floating
+        // between cards.
+        let mut help = Some(SharedString::from(join_sentences(
+            &l10n.desktop_shortcut_record_help(),
+            &l10n.desktop_shortcut_fixed_note(),
+        )));
         for (group, rows_of) in keymap::keyboard_groups() {
             let mut rows = vec![];
             // The note under the group whose row is recording.
@@ -1249,8 +1540,14 @@ impl SettingsView {
                             _ => describe(&keymap::fixed_stroke(command), mac),
                         };
                         rows.push(
-                            setting_row(label.clone(), None, fixed_keys(command, keys, label), cx)
-                                .into_any_element(),
+                            settings_row(
+                                fixed_icon(command),
+                                label.clone(),
+                                None,
+                                fixed_keys(command, keys, label),
+                                cx,
+                            )
+                            .into_any_element(),
                         );
                     }
                     KeyRow::Area(key) => {
@@ -1263,7 +1560,9 @@ impl SettingsView {
                             SharedString::default(),
                         )
                         .fixed(true);
-                        rows.push(setting_row(label, None, field, cx).into_any_element());
+                        rows.push(
+                            settings_row(area_icon(key), label, None, field, cx).into_any_element(),
+                        );
                     }
                     KeyRow::QuickAsk => {
                         if recording_quick_ask && let Some(m) = &quick_ask_message {
@@ -1273,8 +1572,14 @@ impl SettingsView {
                         }
                         let control = self.quick_ask_shortcut(&desktop, recording_quick_ask, cx);
                         rows.push(
-                            setting_row(l10n.desktop_quick_ask_title(), None, control, cx)
-                                .into_any_element(),
+                            settings_row(
+                                Some(IconName::Zap),
+                                l10n.desktop_quick_ask_title(),
+                                None,
+                                control,
+                                cx,
+                            )
+                            .into_any_element(),
                         );
                     }
                 }
@@ -1314,7 +1619,16 @@ impl SettingsView {
                 KeyGroup::HermesJobs => Some(l10n.desktop_keyboard_hermes_jobs_footer().into()),
                 _ => None,
             });
-            sections.push(settings_section(title, footer, rows, cx).into_any_element());
+            sections.push(
+                conduit_components::views::settings::settings_section_noted(
+                    title,
+                    help.take(),
+                    footer,
+                    rows,
+                    cx,
+                )
+                .into_any_element(),
+            );
         }
         // The terminal's Option key: Meta, or the character it types.
         let meta = desktop.terminal_option_as_meta;
@@ -1334,7 +1648,8 @@ impl SettingsView {
                 l10n.terminal(),
                 Some(l10n.desktop_terminal_option_as_meta_footer().into()),
                 vec![
-                    setting_row(
+                    settings_row(
+                        Some(IconName::Terminal),
                         l10n.desktop_terminal_option_as_meta(),
                         None,
                         meta_switch,
@@ -1412,7 +1727,7 @@ impl SettingsView {
                 })
             })),
         );
-        setting_row(label, None, trailing, cx).into_any_element()
+        settings_row(shortcut_icon(action), label, None, trailing, cx).into_any_element()
     }
 
     /// Quick Ask's chord: a recorder (off while Quick Ask is), and a reset
@@ -1483,7 +1798,7 @@ impl SettingsView {
             )
             .into_any_element(),
         ];
-        out.extend(self.about_sections(cx));
+        out.extend(self.about_sections(window, cx));
         out.push(self.updates_section(cx));
         out
     }
@@ -1520,7 +1835,7 @@ impl SettingsView {
     }
 
     /// About's server rows, What's New and the links, and Support Conduit.
-    fn about_sections(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn about_sections(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let l10n = cx.l10n().clone();
         let info = self.about_info.clone().unwrap_or_default();
         let mut out = vec![];
@@ -1528,14 +1843,16 @@ impl SettingsView {
             let value =
                 |v: Option<String>| controls::value(v.unwrap_or_else(|| "\u{2014}".into()), cx);
             let mut rows = vec![
-                setting_row(
+                settings_row(
+                    Some(IconName::Server),
                     l10n.server_name_label(),
                     None,
                     value(info.server_name.clone().map(|n| privacy::host(&n, cx))),
                     cx,
                 )
                 .into_any_element(),
-                setting_row(
+                settings_row(
+                    Some(IconName::Info),
                     l10n.server_version_label(),
                     None,
                     value(info.server_version.clone()),
@@ -1545,7 +1862,8 @@ impl SettingsView {
             ];
             if info.latest_version.is_some() {
                 rows.push(
-                    setting_row(
+                    settings_row(
+                        Some(IconName::Info),
                         l10n.latest_version_label(),
                         None,
                         value(info.latest_version.clone()),
@@ -1565,16 +1883,21 @@ impl SettingsView {
                 .into_any_element(),
             );
         }
-        let link = |id: &'static str,
-                    icon: IconName,
-                    title: String,
-                    subtitle: Option<String>,
-                    url: String| {
+        fn link(
+            id: &'static str,
+            icon: IconName,
+            title: String,
+            subtitle: Option<String>,
+            url: String,
+            window: &mut Window,
+            cx: &mut App,
+        ) -> AnyElement {
             conduit_components::views::kit::nav_row(
                 id,
                 icon,
                 title.into(),
                 subtitle.map(SharedString::from),
+                window,
                 cx,
             )
             .on_click(move |_, _, cx| {
@@ -1583,12 +1906,13 @@ impl SettingsView {
                 }
             })
             .into_any_element()
-        };
+        }
         let whats_new = conduit_components::views::kit::nav_row(
             "about-whats-new",
             IconName::Megaphone,
             l10n.release_notes_title().into(),
             None,
+            window,
             cx,
         )
         .on_click(|_, window, cx| crate::views::release_notes::show_latest(window, cx))
@@ -1599,25 +1923,43 @@ impl SettingsView {
             IconName::ScrollText,
             l10n.open_source_licenses().into(),
             None,
+            window,
             cx,
         )
         .on_click(move |_, _, cx| open_licenses(&repository, cx))
         .into_any_element();
+        let repo = link(
+            "about-repository",
+            IconName::Github,
+            l10n.github_repository(),
+            Some("github.com/cogwheel0/conduit".into()),
+            info.repository_url.clone(),
+            window,
+            cx,
+        );
+        let coffee = link(
+            "about-coffee",
+            IconName::Coffee,
+            l10n.buy_me_a_coffee_title(),
+            Some(l10n.buy_me_a_coffee_subtitle()),
+            info.buy_me_a_coffee_url.clone(),
+            window,
+            cx,
+        );
+        let sponsors = link(
+            "about-sponsors",
+            IconName::Heart,
+            l10n.github_sponsors_title(),
+            Some(l10n.github_sponsors_subtitle()),
+            info.github_sponsors_url.clone(),
+            window,
+            cx,
+        );
         out.push(
             settings_section(
                 SharedString::default(),
                 None,
-                vec![
-                    whats_new,
-                    link(
-                        "about-repository",
-                        IconName::Github,
-                        l10n.github_repository(),
-                        Some("github.com/cogwheel0/conduit".into()),
-                        info.repository_url.clone(),
-                    ),
-                    licenses,
-                ],
+                vec![whats_new, repo, licenses],
                 cx,
             )
             .into_any_element(),
@@ -1626,22 +1968,7 @@ impl SettingsView {
             settings_section(
                 l10n.support_conduit(),
                 Some(l10n.support_conduit_subtitle().into()),
-                vec![
-                    link(
-                        "about-coffee",
-                        IconName::Coffee,
-                        l10n.buy_me_a_coffee_title(),
-                        Some(l10n.buy_me_a_coffee_subtitle()),
-                        info.buy_me_a_coffee_url.clone(),
-                    ),
-                    link(
-                        "about-sponsors",
-                        IconName::Heart,
-                        l10n.github_sponsors_title(),
-                        Some(l10n.github_sponsors_subtitle()),
-                        info.github_sponsors_url.clone(),
-                    ),
-                ],
+                vec![coffee, sponsors],
                 cx,
             )
             .into_any_element(),
@@ -1668,7 +1995,8 @@ impl SettingsView {
                 .on_click(Rc::new(|_, _, cx| crate::updates::check_for_updates(cx))),
         };
         rows.push(
-            setting_row(
+            settings_row(
+                Some(IconName::Download),
                 l10n.desktop_software_update(),
                 subtitle.map(Into::into),
                 check,
@@ -1689,8 +2017,14 @@ impl SettingsView {
                 view.update(cx, |_, cx| cx.notify()).ok();
             }));
             rows.push(
-                setting_row(l10n.desktop_automatic_update_checks(), None, auto, cx)
-                    .into_any_element(),
+                settings_row(
+                    Some(IconName::RefreshCw),
+                    l10n.desktop_automatic_update_checks(),
+                    None,
+                    auto,
+                    cx,
+                )
+                .into_any_element(),
             );
         }
         settings_section(l10n.desktop_updates_section(), None, rows, cx).into_any_element()
@@ -1774,121 +2108,331 @@ impl SettingsView {
             settings_section(SharedString::default(), footer, vec![list], cx).into_any_element(),
         ];
         out.extend(sections);
-        out.extend(self.servers_section(cx));
+        // The servers are on Connections now (the redesign lists every
+        // connection there); signing out stays here, once.
         out.extend(self.sign_out_section(cx));
         out
     }
 
-    /// Accounts › Servers: each saved Open WebUI server, opening its sheet
-    /// (as the phone's Accounts page heads each server's accounts with a
-    /// row to its page).
-    fn servers_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// Settings › Connections: every connection at a glance, each row
+    /// opening its own page or sheet. Open WebUI's servers carry their
+    /// state (the only colour here: green connected, red failed); Direct
+    /// and Hermes open their pages, where their connections are managed.
+    fn connections(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        use conduit_components::views::primitives::{
+            CardRow, ConnectionRow, Status, Trailing, group_card,
+        };
         let l10n = cx.l10n().clone();
-        let t = cx.conduit().clone();
-        let r = t.roles;
+        let visible = Tab::visible(&self.stores, cx);
         let store = self.stores.accounts.read(cx);
-        // One row per server, in the order its first account is listed;
-        // its address in use is the active account's (else the first's).
-        let mut servers: Vec<(String, String, String)> = vec![];
+        let busy = crate::views::accounts::signing_in_id(store.busy.as_ref()).map(str::to_string);
+        let adding = store.adding();
+        let health = self.stores.app_settings.read(cx).health.clone();
+        // One row per server, in the order its first account is listed.
+        let mut servers: Vec<ServerLine> = vec![];
         for a in store.accounts() {
-            match servers.iter_mut().find(|(id, _, _)| *id == a.server_id) {
-                Some(row) if a.is_active => row.2 = a.connection.url.clone(),
-                Some(_) => {}
-                None => servers.push((
-                    a.server_id.clone(),
-                    a.connection.name.clone(),
-                    a.connection.url.clone(),
-                )),
+            let email = a
+                .user
+                .as_ref()
+                .and_then(|u| u.email.clone())
+                .unwrap_or_default();
+            let row = match servers.iter_mut().find(|s| s.id == a.server_id) {
+                Some(row) => row,
+                None => {
+                    servers.push(ServerLine {
+                        id: a.server_id.clone(),
+                        name: a.connection.name.clone(),
+                        url: a.connection.url.clone(),
+                        email: email.clone(),
+                        ..Default::default()
+                    });
+                    servers.last_mut().expect("just pushed")
+                }
+            };
+            if a.is_active {
+                row.url = a.connection.url.clone();
+                row.email = email;
+                row.active = true;
+                row.active_session = a.has_session;
             }
+            row.any_session |= a.has_session;
+            row.busy |= crate::views::accounts::signing_in(
+                &a.id,
+                a.is_active,
+                a.has_session,
+                busy.as_deref(),
+                adding,
+            );
         }
-        if servers.is_empty() {
-            return None;
-        }
-        let hover = r.hover;
-        let pressed = conduit_components::views::focus::pressed_fill(r.hover, &t);
-        let rows: Vec<AnyElement> = servers
+        let connected = health.as_ref().filter(|h| h.available).map(|h| h.connected);
+        let mut owui: Vec<AnyElement> = servers
             .into_iter()
-            .enumerate()
-            .map(|(i, (id, name, url))| {
+            .map(|line| {
+                let name = privacy::name(&line.name, cx);
+                let host = privacy::host(&forms::host_of(&line.url), cx);
+                let email = privacy::email(&line.email, cx);
+                let meta = [host.clone(), email]
+                    .into_iter()
+                    .filter(|p| !p.trim().is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" \u{b7} ");
+                let shown = if name.trim().is_empty() { host } else { name };
+                let mut row = ConnectionRow::new(
+                    SharedString::from(format!("connection-server-{}", line.id)),
+                    "OI",
+                    shown,
+                )
+                .meta(meta);
+                match server_status(&line, connected) {
+                    Some(ServerState::SigningIn) => {
+                        row = row.status(Status::Working, l10n.desktop_signing_in())
+                    }
+                    Some(ServerState::Connected) => {
+                        row = row.status(Status::Connected, l10n.socket_connected())
+                    }
+                    Some(ServerState::Disconnected) => {
+                        row = row.status(Status::Failed, l10n.socket_disconnected())
+                    }
+                    // A word, not the sentence: it must leave the name room.
+                    Some(ServerState::SignedOut) => {
+                        row = row.status(Status::Failed, l10n.desktop_sign_in_again())
+                    }
+                    None => {}
+                }
                 let view = cx.entity().downgrade();
-                let name = privacy::name(&name, cx);
-                let host = privacy::host(&forms::host_of(&url), cx);
-                div()
-                    .id(SharedString::from(format!("server-row-{i}")))
-                    .role(Role::Button)
-                    // With the host the row shows: two servers of one
-                    // name are told apart.
-                    .aria_label(SharedString::from(
-                        [
-                            name.clone(),
-                            host.clone(),
-                            l10n.desktop_server_settings_ellipsis(),
-                        ]
-                        .into_iter()
-                        .filter(|part| !part.trim().is_empty())
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    ))
-                    .w_full()
-                    .px(px(12.))
-                    .py(px(9.))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
-                    .when(i > 0, |d| d.border_t_1().border_color(r.divider))
-                    .keyboard_shadow(cx)
-                    .tip(l10n.desktop_server_settings_ellipsis(), None)
-                    .on_click(move |_, window, cx| {
-                        let _ = view.update(cx, |v, cx| v.open_server(&id, window, cx));
-                    })
-                    .child(conduit_components::assets::icon(
-                        IconName::Server,
-                        15.,
-                        r.text_subtle,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(1.))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(t.metrics.control))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(r.text)
-                                    .child(name),
-                            )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(t.metrics.small))
-                                    .text_color(r.text_subtle)
-                                    .child(host),
-                            ),
-                    )
-                    .child(conduit_components::assets::icon(
-                        IconName::ChevronRight,
-                        13.,
-                        r.text_faint,
-                    ))
-                    .into_any_element()
+                let id = line.id.clone();
+                row.on_click(Rc::new(move |_, window, cx| {
+                    let _ = view.update(cx, |v, cx| v.open_server(&id, window, cx));
+                }))
+                .into_any_element()
             })
             .collect();
-        Some(
+        let has_health = visible.contains(&Tab::Connection);
+        let has_personal = visible.contains(&Tab::PersonalConnections);
+        let add_view = cx.entity().downgrade();
+        owui.push(
+            CardRow::new(
+                "connections-add-account",
+                l10n.desktop_add_account_ellipsis(),
+            )
+            .icon(IconName::Plus)
+            .last(!has_health && !has_personal)
+            .on_click(Rc::new(move |_, window, cx| {
+                let _ = add_view.update(cx, |v, cx| v.open_add_sheet(window, cx));
+            }))
+            .into_any_element(),
+        );
+        let go =
+            |tab: Tab, cx: &mut Context<Self>| -> conduit_components::views::kit::ClickHandler {
+                let view = cx.entity().downgrade();
+                Rc::new(move |ev, _, cx| {
+                    let keyboard = ev.is_keyboard();
+                    let _ = view.update(cx, |v, cx| v.open_from_row(tab, keyboard, cx));
+                })
+            };
+        if has_health {
+            let health_row = CardRow::new("connections-health", l10n.connection_health())
+                .icon(IconName::Wifi)
+                .last(!has_personal)
+                .trailing(match connected {
+                    Some(true) => {
+                        Trailing::Status(Status::Connected, l10n.socket_connected().into())
+                    }
+                    Some(false) => {
+                        Trailing::Status(Status::Failed, l10n.socket_disconnected().into())
+                    }
+                    None => Trailing::Chevron,
+                })
+                .on_click(go(Tab::Connection, cx));
+            owui.push(health_row.into_any_element());
+        }
+        if has_personal {
+            owui.push(
+                CardRow::new("connections-personal", l10n.personal_connections_title())
+                    .icon(IconName::Network)
+                    .last(true)
+                    .trailing(Trailing::Chevron)
+                    .on_click(go(Tab::PersonalConnections, cx))
+                    .into_any_element(),
+            );
+        }
+        // Direct: each saved connection, opening its editor, then Add
+        // Connection…, then the page with the rest (MCP servers, web
+        // search, history). The app knows no live state for these, so they
+        // carry none.
+        let pane = self.direct_pane(window, cx);
+        let saved = pane
+            .read(cx)
+            .list
+            .as_ref()
+            .map(|l| l.connections.clone())
+            .unwrap_or_default();
+        let mut direct: Vec<AnyElement> = saved
+            .into_iter()
+            .map(|c| {
+                let meta = format!(
+                    "{} \u{b7} {}",
+                    l10n.accounts_kind_direct(),
+                    privacy::host(&forms::host_of(&c.base_url), cx)
+                );
+                let pane = pane.clone();
+                let open_web_ui = c.open_web_ui;
+                ConnectionRow::new(
+                    SharedString::from(format!("connection-direct-{}", c.id)),
+                    "D",
+                    privacy::name(&c.name, cx),
+                )
+                .meta(meta)
+                .on_click(Rc::new(move |_, window, cx| {
+                    let summary = c.clone();
+                    pane.update(cx, |p, cx| {
+                        p.open_editor(Some(summary), open_web_ui, window, cx)
+                    });
+                }))
+                .into_any_element()
+            })
+            .collect();
+        // A list that couldn't be read says so, with Retry, rather than
+        // looking like none saved -- or, beside one read before, like that
+        // one is current.
+        if pane.read(cx).list_failed {
+            let retry_pane = pane.clone();
+            direct.push(
+                div()
+                    .debug_selector(|| "connections-direct-failed".into())
+                    .child(
+                        // A message, not a setting: no glyph.
+                        CardRow::new("connections-direct-failed", l10n.desktop_action_failed())
+                            .trailing(Trailing::Control(
+                                Button::new("connections-direct-retry", l10n.retry())
+                                    .on_click(Rc::new(move |_, _, cx| {
+                                        retry_pane.update(cx, |p, cx| p.refresh_quietly(cx))
+                                    }))
+                                    .into_any_element(),
+                            )),
+                    )
+                    .into_any_element(),
+            );
+        }
+        let add_pane = pane.clone();
+        direct.push(
+            CardRow::new(
+                "connections-add-direct",
+                l10n.desktop_add_connection_ellipsis(),
+            )
+            .icon(IconName::Plus)
+            .on_click(Rc::new(move |_, window, cx| {
+                add_pane.update(cx, |p, cx| p.open_editor(None, false, window, cx));
+            }))
+            .into_any_element(),
+        );
+        direct.push(
+            CardRow::new("connections-direct", l10n.desktop_settings_direct_tab())
+                .icon(IconName::Zap)
+                .trailing(Trailing::Chevron)
+                .last(true)
+                .on_click(go(Tab::Direct, cx))
+                .into_any_element(),
+        );
+        // Hermes: each saved connection, the one in use marked in words as
+        // the Hermes page does (the store knows which is in use, not whether
+        // it answers), opening its editor; then Add Connection…, then the
+        // Hermes page.
+        let hermes_list = self
+            .stores
+            .hermes_admin
+            .read(cx)
+            .connections
+            .as_ref()
+            .map(|c| c.connections.clone())
+            .unwrap_or_default();
+        let mut hermes: Vec<AnyElement> = hermes_list
+            .into_iter()
+            .map(|c| {
+                let mut row = ConnectionRow::new(
+                    SharedString::from(format!("connection-hermes-{}", c.id)),
+                    "H",
+                    privacy::name(&c.name, cx),
+                )
+                .meta(hermes::connection_summary_shown(&c, &l10n, cx));
+                if c.active {
+                    row = row.note(l10n.hermes_active_connection());
+                }
+                let stores = self.stores.clone();
+                let id = c.id.clone();
+                row.on_click(Rc::new(move |_, window, cx| {
+                    crate::views::hermes_connection::open(&stores, Some(id.clone()), window, cx)
+                }))
+                .into_any_element()
+            })
+            .collect();
+        // As Direct's: a read that failed is not an empty list.
+        if self.stores.hermes_admin.read(cx).connections_failed() {
+            let retry = self.stores.hermes_admin.clone();
+            hermes.push(
+                div()
+                    .debug_selector(|| "connections-hermes-failed".into())
+                    .child(
+                        CardRow::new("connections-hermes-failed", l10n.desktop_action_failed())
+                            .trailing(Trailing::Control(
+                                Button::new("connections-hermes-retry", l10n.retry())
+                                    .on_click(Rc::new(move |_, _, cx| {
+                                        retry.update(cx, |a, cx| a.refresh_connections(cx))
+                                    }))
+                                    .into_any_element(),
+                            )),
+                    )
+                    .into_any_element(),
+            );
+        }
+        let add_stores = self.stores.clone();
+        // As the Hermes page's button: not once no more can be saved.
+        let can_add = hermes_add_offered(self.stores.hermes_admin.read(cx).connections.as_ref());
+        hermes.push(
+            CardRow::new(
+                "connections-add-hermes",
+                l10n.desktop_add_connection_ellipsis(),
+            )
+            .icon(IconName::Plus)
+            .when(!can_add, |row| {
+                row.demo(conduit_components::views::primitives::Demo::Disabled)
+            })
+            .on_click(Rc::new(move |_, window, cx| {
+                crate::views::hermes_connection::open(&add_stores, None, window, cx)
+            }))
+            .into_any_element(),
+        );
+        hermes.push(
+            CardRow::new("connections-hermes", l10n.desktop_hermes_agent())
+                .icon(IconName::Bot)
+                .trailing(Trailing::Chevron)
+                .last(true)
+                .on_click(go(Tab::Hermes, cx))
+                .into_any_element(),
+        );
+        vec![
             settings_section(
-                l10n.desktop_servers_section(),
+                l10n.backend_chooser_open_web_ui_title(),
                 None,
-                vec![grouped(rows, cx).into_any_element()],
+                vec![group_card(owui, cx).into_any_element()],
                 cx,
             )
             .into_any_element(),
-        )
+            settings_section(
+                l10n.desktop_settings_direct_tab(),
+                None,
+                vec![group_card(direct, cx).into_any_element()],
+                cx,
+            )
+            .into_any_element(),
+            settings_section(
+                l10n.desktop_hermes_agent(),
+                None,
+                vec![group_card(hermes, cx).into_any_element()],
+                cx,
+            )
+            .into_any_element(),
+        ]
     }
 
     /// Accounts › Sign Out, as the phone's Settings ends: the account in
@@ -1899,11 +2443,16 @@ impl SettingsView {
         let active = accounts.active()?.clone();
         let several = accounts.accounts().len() > 1;
         let name = privacy::name(&crate::stores::accounts::display_name(&active), cx);
-        let mut buttons = vec![];
+        use conduit_components::views::primitives::{CardRow, group_card};
+        // Red rows at the end of their card, each asking with its native
+        // sheet (INSPIRATION.md: destructive actions as plain red rows).
+        let mut rows = vec![];
         if several {
             let view = cx.entity().downgrade();
-            buttons.push(
-                Button::new("sign-out-all", l10n.desktop_sign_out_all_ellipsis())
+            rows.push(
+                CardRow::new("sign-out-all", l10n.desktop_sign_out_all_ellipsis())
+                    .icon(IconName::LogOut)
+                    .destructive()
                     .on_click(Rc::new(move |_, window, cx| {
                         let _ = view.update(cx, |v, cx| v.sign_out_all(window, cx));
                     }))
@@ -1911,8 +2460,8 @@ impl SettingsView {
             );
         }
         let id = active.id.clone();
-        buttons.push(
-            Button::new(
+        rows.push(
+            CardRow::new(
                 "sign-out-active",
                 if several {
                     l10n.desktop_sign_out_of(&name)
@@ -1920,7 +2469,9 @@ impl SettingsView {
                     l10n.desktop_sign_out_ellipsis()
                 },
             )
-            .danger()
+            .icon(IconName::LogOut)
+            .destructive()
+            .last(true)
             .on_click(Rc::new(move |_, window, cx| {
                 window.dispatch_action(
                     Box::new(RemoveAccount {
@@ -1932,11 +2483,9 @@ impl SettingsView {
             .into_any_element(),
         );
         Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .child(forms::group_footer(
+            settings_section(
+                SharedString::default(),
+                Some(
                     if several {
                         l10n.accounts_sign_out_confirm_message()
                     } else {
@@ -1944,11 +2493,13 @@ impl SettingsView {
                             l10n.desktop_sign_out_last_footer(),
                             l10n.desktop_sign_out_last_footer_pc(),
                         )
-                    },
-                    cx,
-                ))
-                .child(div().flex().justify_end().gap(px(8.)).children(buttons))
-                .into_any_element(),
+                    }
+                    .into(),
+                ),
+                vec![group_card(rows, cx).into_any_element()],
+                cx,
+            )
+            .into_any_element(),
         )
     }
 
@@ -2030,10 +2581,16 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<DirectPane> {
+        if let Some(pane) = &self.direct {
+            return pane.clone();
+        }
         let stores = self.stores.clone();
-        self.direct
-            .get_or_insert_with(|| cx.new(|cx| DirectPane::new(stores, window, cx)))
-            .clone()
+        let pane = cx.new(|cx| DirectPane::new(stores, window, cx));
+        // Connections lists its connections: drawn again as they come.
+        self._subscriptions
+            .push(cx.observe(&pane, |_, _, cx| cx.notify()));
+        self.direct = Some(pane.clone());
+        pane
     }
 
     /// Settings › Hermes ([`hermes`]): the switch, the connections, and
@@ -2076,7 +2633,8 @@ impl SettingsView {
             l10n.desktop_close_to_menu_bar(),
             prefs.close_to_menu_bar,
             |d, on| d.close_to_menu_bar = on,
-        );
+        )
+        .description(l10n.desktop_close_to_menu_bar_description());
         let login_on = login.is_on();
         // macOS can't register this copy (it isn't in Applications), or the
         // last change failed: the switch can't work, so it says why
@@ -2094,6 +2652,7 @@ impl SettingsView {
             (LoginState::NotFound, _) => l10n.desktop_login_item_not_found().into(),
             _ => l10n.desktop_launch_at_login_hint().into(),
         };
+        let login_switch = login_switch.description(login_hint.clone());
         let login_control = div()
             .flex()
             .items_center()
@@ -2138,7 +2697,8 @@ impl SettingsView {
                 // Windows and Linux have no menu-bar item to close to.
                 cfg!(target_os = "macos")
                     .then(|| {
-                        setting_row(
+                        settings_row(
+                            Some(IconName::AppWindow),
                             l10n.desktop_close_to_menu_bar(),
                             Some(l10n.desktop_close_to_menu_bar_description().into()),
                             close,
@@ -2148,7 +2708,8 @@ impl SettingsView {
                     })
                     .into_iter()
                     .chain([if login_unavailable {
-                        warning_row(
+                        settings_warning_row(
+                            Some(IconName::Monitor),
                             l10n.desktop_launch_at_login(),
                             login_hint,
                             login_control,
@@ -2156,7 +2717,8 @@ impl SettingsView {
                         )
                         .into_any_element()
                     } else {
-                        setting_row(
+                        settings_row(
+                            Some(IconName::Monitor),
                             l10n.desktop_launch_at_login(),
                             Some(login_hint),
                             login_control,
@@ -2172,9 +2734,16 @@ impl SettingsView {
                 l10n.desktop_quick_ask_title(),
                 shortcut_note,
                 vec![
-                    setting_row(l10n.desktop_quick_ask_enabled(), None, quick, cx)
-                        .into_any_element(),
-                    setting_row(
+                    settings_row(
+                        Some(IconName::Zap),
+                        l10n.desktop_quick_ask_enabled(),
+                        None,
+                        quick,
+                        cx,
+                    )
+                    .into_any_element(),
+                    settings_row(
+                        Some(IconName::Keyboard),
                         l10n.desktop_quick_ask_shortcut(),
                         None,
                         shortcut_control,
@@ -2190,7 +2759,7 @@ impl SettingsView {
 
     /// Data: what the app keeps on this Mac (clear it) and the report a bug
     /// needs (export it). Signing out lives in Accounts, once.
-    fn data(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn data(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let l10n = cx.l10n().clone();
         let t = cx.conduit().clone();
         let conn = self.connection.read(cx);
@@ -2246,13 +2815,33 @@ impl SettingsView {
                 },
             )
         };
+        // The account's chat data (Advanced): a deep page of its own.
+        let controls = Tab::visible(&self.stores, cx)
+            .contains(&Tab::DataControls)
+            .then(|| {
+                let view = cx.entity().downgrade();
+                conduit_components::views::kit::nav_row(
+                    "data-controls-row",
+                    IconName::DatabaseBackup,
+                    l10n.chat_data_controls_title().into(),
+                    None,
+                    window,
+                    cx,
+                )
+                .on_click(move |_, _, cx| {
+                    let _ = view.update(cx, |v, cx| v.show_tab(Tab::DataControls, cx));
+                })
+                .into_any_element()
+            });
         // Each row names its subject, its button the verb.
         vec![
             settings_section(
                 SharedString::default(),
                 None,
-                vec![
-                    setting_row(
+                controls
+                    .into_iter()
+                    .chain([settings_row(
+                        Some(IconName::Database),
                         l10n.desktop_local_data(),
                         Some(clear_local_data_hint(&l10n).into()),
                         Button::new("clear-local-data", l10n.desktop_clear_ellipsis())
@@ -2261,8 +2850,8 @@ impl SettingsView {
                             .on_click(clear),
                         cx,
                     )
-                    .into_any_element(),
-                ],
+                    .into_any_element()])
+                    .collect(),
                 cx,
             )
             .into_any_element(),
@@ -2273,7 +2862,8 @@ impl SettingsView {
                 None,
                 vec![
                     // The row names what is made; the button, what it does.
-                    setting_row(
+                    settings_row(
+                        Some(IconName::FileText),
                         l10n.desktop_diagnostic_report(),
                         Some(state.unwrap_or_else(|| export_diagnostics_hint(&l10n).into())),
                         Button::new("export-diagnostics", l10n.desktop_export_ellipsis())
@@ -2285,7 +2875,8 @@ impl SettingsView {
                     .into_any_element(),
                     // "Background Service Version  1.4.2 (wire-0123456789ab)": the
                     // protocol in parentheses, as About This Mac shows a build.
-                    setting_row(
+                    settings_row(
+                        Some(IconName::Layers),
                         l10n.desktop_about_daemon(),
                         None,
                         value(helper_version(
@@ -2295,15 +2886,22 @@ impl SettingsView {
                         cx,
                     )
                     .into_any_element(),
-                    setting_row(
+                    settings_row(
+                        Some(IconName::Folder),
                         l10n.desktop_about_user_data(),
                         None,
                         path(&paths.user_data),
                         cx,
                     )
                     .into_any_element(),
-                    setting_row(l10n.desktop_about_logs(), None, path(&paths.logs), cx)
-                        .into_any_element(),
+                    settings_row(
+                        Some(IconName::ScrollText),
+                        l10n.desktop_about_logs(),
+                        None,
+                        path(&paths.logs),
+                        cx,
+                    )
+                    .into_any_element(),
                 ],
                 cx,
             )
@@ -2402,67 +3000,6 @@ fn about_header(
         )
 }
 
-/// Why a recorded chord was not taken.
-/// The account's card atop the Settings list, as the phone's Settings
-/// opens: its monogram, name and email (or server).
-fn profile_card(
-    account: &conduit_components::views::model::Account,
-    t: &conduit_components::theme::ConduitTheme,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let r = t.roles;
-    let m = t.metrics;
-    let subtitle = if account.email.is_empty() {
-        account.server.clone()
-    } else {
-        account.email.clone()
-    };
-    div()
-        .id("settings-profile")
-        .role(gpui_kit::Role::Button)
-        .aria_label(account.name.clone())
-        .when(!subtitle.is_empty(), |d| {
-            d.aria_description(subtitle.clone())
-        })
-        .w_full()
-        .p(px(8.))
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .rounded(px(10.))
-        .cursor_pointer()
-        .hover(|s| s.bg(r.hover))
-        .active(|s| s.bg(conduit_components::views::focus::pressed_fill(r.hover, t)))
-        .child(conduit_components::views::sidebar::monogram(
-            &account.initials(),
-            36.,
-            t,
-        ))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(m.control))
-                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                        .text_color(r.sidebar_text)
-                        .child(account.name.clone()),
-                )
-                .when(!subtitle.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .truncate()
-                            .text_size(px(m.small))
-                            .text_color(r.sidebar_text_subtle)
-                            .child(subtitle),
-                    )
-                }),
-        )
-}
-
 fn record_message(m: &RecordMessage, l10n: &L10n) -> String {
     let mac = cfg!(target_os = "macos");
     match m {
@@ -2539,38 +3076,111 @@ impl Render for SettingsView {
         if !visible.contains(&self.tab) {
             self.tab = Tab::FIRST;
         }
-        let tabs: Vec<SettingsTab> = visible
+        let query = self.search.read(cx).value().to_string();
+        let searching = !query.trim().is_empty();
+        let listed = listed_tabs(&visible, &query, &l10n);
+        // The category the page belongs to shows selected; while searching,
+        // the hit that is the page itself.
+        let selected = if searching {
+            self.tab
+        } else {
+            self.tab.category()
+        };
+        let tabs: Vec<SettingsTab> = listed
             .iter()
             .enumerate()
             .map(|(i, tab)| SettingsTab {
                 id: tab.id().into(),
                 label: tab.label(&l10n).into(),
                 icon: tab.icon(),
-                group_start: i > 0 && visible[i - 1].group() != tab.group(),
+                group_start: !searching && i > 0 && listed[i - 1].group() != tab.group(),
             })
             .collect();
         let view = cx.entity().downgrade();
-        // The phone's Settings open on the account's card; here it opens
-        // Accounts.
+        // The account item leads the categories, as System Settings'
+        // account: it opens the account's Profile (the phone's account
+        // card), or Accounts when no Open WebUI account is signed in.
         let account = crate::views::sidebar::footer_account(&self.stores, cx);
+        let subtitle = if account.email.is_empty() {
+            account.server.clone()
+        } else {
+            account.email.clone()
+        };
+        let account_page = account_item_page(account.backend, visible.contains(&Tab::Profile));
         let card_view = cx.entity().downgrade();
-        let card = profile_card(&account, &t)
-            .keyboard_control(
-                conduit_components::views::focus::Ring::Outset(10.),
-                window,
-                cx,
-            )
-            .on_click(move |_, _, cx| {
-                let _ = card_view.update(cx, |v, cx| v.show_tab(Tab::Accounts, cx));
-            });
-        let mut frame = SettingsWindow::new(tabs, self.tab.id(), SETTINGS_SIDEBAR)
+        let card = conduit_components::views::settings::settings_account_item(
+            &account.initials(),
+            account.name.clone(),
+            subtitle,
+            // Selected only while it shows its own page: when it opens
+            // Accounts, that category shows the selection instead.
+            account_page == Tab::Profile && self.tab == Tab::Profile,
+            &t,
+        )
+        .keyboard_control(
+            conduit_components::views::focus::Ring::Inset(0.),
+            window,
+            cx,
+        )
+        .on_click(move |_, _, cx| {
+            let _ = card_view.update(cx, |v, cx| v.show_tab(account_page, cx));
+        });
+        // The search field (R3's pill), and its ⓧ while it holds text.
+        let search_focused =
+            gpui_kit::Focusable::focus_handle(self.search.read(cx), cx).is_focused(window);
+        let clear: Option<conduit_components::views::kit::ClickHandler> = searching.then(|| {
+            let view = cx.entity().downgrade();
+            Rc::new(
+                move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
+                    let _ = view.update(cx, |v, cx| v.clear_search(window, cx));
+                },
+            ) as conduit_components::views::kit::ClickHandler
+        });
+        let field =
+            conduit_components::views::kit::bare_input(&self.search, l10n.desktop_search(), 13.)
+                .accessibility_id("settings-search-field");
+        let search = conduit_components::views::sidebar::search_pill(
+            Some(field.into_any_element()),
+            search_focused,
+            &t,
+            &cx.strings().clone(),
+            clear,
+        );
+        let mut frame = SettingsWindow::new(tabs, selected.id(), SETTINGS_SIDEBAR)
             .title(l10n.desktop_settings_title())
-            .header(card)
-            .on_select(Rc::new(move |i, _, cx| {
-                if let Some(tab) = visible.get(i).copied() {
-                    let _ = view.update(cx, |v, cx| v.show_tab(tab, cx));
-                }
-            }));
+            .page_title(self.tab.label(&l10n))
+            .search(search)
+            .account(card)
+            .empty(l10n.no_results())
+            .window_title(
+                (!cfg!(target_os = "macos"))
+                    .then(|| SharedString::from(l10n.desktop_settings_title())),
+            )
+            .on_select({
+                let listed = listed.clone();
+                Rc::new(move |i, _, cx| {
+                    if let Some(tab) = listed.get(i).copied() {
+                        let _ = view.update(cx, |v, cx| v.show_tab(tab, cx));
+                    }
+                })
+            })
+            .on_key_select({
+                let view = cx.entity().downgrade();
+                Rc::new(move |i, _, cx| {
+                    if let Some(tab) = listed.get(i).copied() {
+                        let _ = view.update(cx, |v, cx| v.show_tab_now(tab, cx));
+                    }
+                })
+            });
+        if let Some(parent) = self.tab.parent() {
+            let back_view = cx.entity().downgrade();
+            frame = frame.back(
+                format!("{} {}", l10n.back(), parent.label(&l10n)),
+                Rc::new(move |_, _, cx| {
+                    let _ = back_view.update(cx, |v, cx| v.go_back(cx));
+                }),
+            );
+        }
         let sections = match self.tab {
             Tab::Appearance => self.appearance(window, cx),
             Tab::Language => self.language(window, cx),
@@ -2579,7 +3189,7 @@ impl Render for SettingsView {
             Tab::Hermes => self.hermes(window, cx),
             Tab::Keyboard => self.keyboard(cx),
             Tab::Desktop => self.desktop(cx),
-            Tab::Data => self.data(cx),
+            Tab::Data => self.data(window, cx),
             Tab::About => self.about(window, cx),
             Tab::Profile => vec![self.profile_pane(window, cx).into_any_element()],
             Tab::Personalization => {
@@ -2597,16 +3207,32 @@ impl Render for SettingsView {
                 ]
             }
             Tab::Tailscale => vec![self.tailscale_pane(window, cx).into_any_element()],
+            Tab::Connections => self.connections(window, cx),
         };
         // A pane replacing another fades in over 100 ms, from the frame the
         // button went down (a plain fade, so Reduce Motion keeps it); the
         // pane the window opens with is simply there.
-        let fade = pane_fade(self.switched, cx.background_executor().now());
+        let (fade, offset) = pane_motion(
+            self.switched,
+            self.transition,
+            cx.background_executor().now(),
+            cx.reduce_motion(),
+        );
         if fade < 1. {
             window.request_animation_frame();
         }
-        for s in sections {
-            frame = frame.section(div().w_full().opacity(fade).child(s));
+        // Each section under an id of its own, so two groups of one title
+        // (Keyboard's two "Terminal") give their headings distinct nodes.
+        for (i, s) in sections.into_iter().enumerate() {
+            frame = frame.section(
+                div()
+                    .id(("settings-section", i))
+                    .w_full()
+                    .relative()
+                    .left(px(offset))
+                    .opacity(fade)
+                    .child(s),
+            );
         }
         let stores = self.stores.clone();
         // A click on no control focuses the window itself: named, so
@@ -2623,10 +3249,320 @@ impl Render for SettingsView {
             .on_action(cx.listener(|this, a: &SettingsChoice, window, cx| {
                 this.choose(&a.menu, &a.value, window, cx);
             }))
+            // ⌘[ (Go › Back) and Esc leave a deep page for its parent; Esc
+            // in the search field empties it first.
+            .on_action(cx.listener(|this, _: &crate::actions::GoBack, _, cx| {
+                if this.go_back(cx) {
+                    this.switched = None;
+                }
+            }))
+            // Esc: the app binds it to Stop Generating, which takes the key
+            // before any key-down listener (and before a field's own
+            // Escape), so it is taken here as that action. In the search
+            // field it empties it; on a deep page it goes back; otherwise it
+            // goes on as before.
+            .capture_action(
+                cx.listener(|this, _: &crate::actions::StopGenerating, window, cx| {
+                    if this.esc_key.get() && this.escape(window, cx) {
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+            .capture_action(cx.listener(
+                |this, _: &gpui_kit::component::input::Escape, window, cx| {
+                    if this.escape(window, cx) {
+                        cx.stop_propagation();
+                    }
+                },
+            ))
+            // Esc bound to nothing (Stop Generating rebound elsewhere)
+            // reaches the window as a plain key.
+            .on_key_down(
+                cx.listener(|this, ev: &gpui_kit::KeyDownEvent, window, cx| {
+                    if ev.keystroke.key == "escape"
+                        && !ev.keystroke.modifiers.modified()
+                        && this.escape(window, cx)
+                    {
+                        cx.stop_propagation();
+                    }
+                }),
+            )
             .map(|d| crate::menus::app_commands(d, &self.settings, &self.stores.speech, cx))
             .relative()
             .size_full()
             .child(frame)
+    }
+}
+
+/// An Open WebUI server's line on Settings › Connections.
+#[derive(Clone, Debug, Default)]
+struct ServerLine {
+    id: String,
+    name: String,
+    url: String,
+    email: String,
+    /// The account in charge is on this server.
+    active: bool,
+    /// …and its session is there.
+    active_session: bool,
+    /// Some account on it still has a session.
+    any_session: bool,
+    /// An account change on it is running.
+    busy: bool,
+}
+
+/// What a server's row says about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ServerState {
+    SigningIn,
+    Connected,
+    Disconnected,
+    /// Every account on it needs signing in again.
+    SignedOut,
+}
+
+/// A server's state for its row: an account change running on it; the
+/// server in use connected or not (`connected`, from `socket.health`,
+/// `None` while unknown); or every session on it gone. A server that is
+/// neither in use nor signed out says nothing (its state isn't known).
+fn server_status(line: &ServerLine, connected: Option<bool>) -> Option<ServerState> {
+    if line.busy {
+        return Some(ServerState::SigningIn);
+    }
+    if line.active && !line.active_session {
+        return Some(ServerState::SignedOut);
+    }
+    if line.active {
+        return connected.map(|c| {
+            if c {
+                ServerState::Connected
+            } else {
+                ServerState::Disconnected
+            }
+        });
+    }
+    (!line.any_session).then_some(ServerState::SignedOut)
+}
+
+/// The page the account item opens, for the account it shows: Profile
+/// only when that is an Open WebUI account (the one Profile reads and
+/// edits); Accounts for a LibreChat account in charge of the chats (an Open
+/// WebUI account may be parked behind it), Hermes alone or Direct alone.
+pub fn account_item_page(
+    shown: conduit_components::views::model::Backend,
+    profile_shown: bool,
+) -> Tab {
+    if profile_shown && shown == conduit_components::views::model::Backend::OpenWebUi {
+        Tab::Profile
+    } else {
+        Tab::Accounts
+    }
+}
+
+/// Whether Connections offers Add Connection… for Hermes: as the Hermes
+/// page does, not once the list says no more can be saved.
+pub fn hermes_add_offered(list: Option<&conduit_protocol::HermesConnections>) -> bool {
+    list.is_none_or(|l| l.can_add)
+}
+
+/// What the sidebar lists for `query`: with none, the categories among
+/// `visible` in their order; else every page among `visible` whose name,
+/// or the name of a setting on it, holds the query (case-insensitive), in
+/// the same order.
+pub fn listed_tabs(visible: &[Tab], query: &str, l10n: &L10n) -> Vec<Tab> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return visible
+            .iter()
+            .copied()
+            .filter(|t| t.is_category())
+            .collect();
+    }
+    visible
+        .iter()
+        .copied()
+        .filter(|tab| {
+            std::iter::once(tab.label(l10n))
+                .chain(search_terms(*tab, l10n))
+                .any(|term| term.to_lowercase().contains(&query))
+        })
+        .collect()
+}
+
+/// The names of the settings on `tab`'s page that Settings' search finds
+/// it by (the labels its rows and headings show).
+fn search_terms(tab: Tab, l: &L10n) -> Vec<String> {
+    match tab {
+        Tab::Desktop => vec![
+            l.desktop_menu_bar_section(),
+            l.desktop_close_to_menu_bar(),
+            l.desktop_launch_at_login(),
+            l.desktop_quick_ask_title(),
+            l.desktop_quick_ask_enabled(),
+            l.desktop_quick_ask_shortcut(),
+        ],
+        Tab::Accounts => vec![
+            l.desktop_add_account_ellipsis(),
+            l.desktop_sign_out_ellipsis(),
+            l.desktop_sign_out_all_ellipsis(),
+        ],
+        Tab::Connections => vec![
+            l.desktop_servers_section(),
+            l.desktop_add_account_ellipsis(),
+            l.desktop_settings_direct_tab(),
+            l.desktop_hermes_agent(),
+            l.desktop_add_connection_ellipsis(),
+            l.connection_health(),
+            l.personal_connections_title(),
+        ],
+        Tab::Profile => vec![
+            l.profile_title(),
+            l.account_details(),
+            l.email_label(),
+            l.change_password_title(),
+            l.desktop_two_step_title(),
+            l.api_key(),
+            l.desktop_set_status(),
+        ],
+        Tab::Notifications => vec![
+            l.notifications_enabled_title(),
+            l.notification_system_settings_title(),
+            l.notification_targets_title(),
+            l.notification_channel_title(),
+            l.notification_chat_title(),
+            l.notification_in_app_banner_title(),
+            l.notification_sound_title(),
+            l.notification_system_title(),
+        ],
+        Tab::Personalization => vec![
+            l.personalization(),
+            l.default_model(),
+            l.your_system_prompt(),
+            l.memory_title(),
+            l.manage_memories(),
+            l.desktop_user_variables(),
+        ],
+        Tab::Connection => vec![
+            l.transport_mode(),
+            l.connection_health(),
+            l.socket_latency_label(),
+            l.socket_reconnects_label(),
+        ],
+        Tab::Appearance => vec![
+            l.desktop_appearance_theme(),
+            l.theme_light(),
+            l.theme_dark(),
+            l.desktop_palette(),
+            l.desktop_sidebar(),
+            l.desktop_density(),
+            l.desktop_ui_font_size(),
+            l.desktop_text_direction(),
+        ],
+        Tab::Language => vec![l.app_language()],
+        Tab::Chats => vec![
+            l.chat_settings(),
+            l.quick_actions_description(),
+            l.message_actions_title(),
+            l.prompt_overrides_title(),
+            l.desktop_remote_content(),
+            l.desktop_auto_generation_section(),
+            l.desktop_scrolling_section(),
+            l.desktop_default_parameters(),
+            l.advanced_features(),
+            l.message_actions_automatic(),
+            l.computer_title(),
+            l.show_composer_notes_button(),
+            l.send_on_enter(),
+            l.citation_show_titles(),
+            l.show_model_name_in_composer(),
+            l.temporary_chat_by_default(),
+        ],
+        Tab::Audio => vec![
+            l.audio_settings_title(),
+            l.voice_call_mode_title(),
+            l.desktop_speech_recognition(),
+            l.stt_transcription_language(),
+            l.stt_settings(),
+            l.tts_settings(),
+            l.tts_voice(),
+            l.tts_playback_speed(),
+            l.voice_provider_title(),
+            l.voice_barge_in(),
+            l.voice_provider_connection(),
+            l.desktop_silence_duration(),
+            l.desktop_speech_engine(),
+        ],
+        // Every command the page lists, from the key map itself, so a new
+        // shortcut is found as soon as it is drawn.
+        Tab::Keyboard => keymap::keyboard_groups()
+            .into_iter()
+            .flat_map(|(_, rows)| rows)
+            .map(|row| match row {
+                KeyRow::Rebindable(action) => shortcut_label(action, l),
+                KeyRow::Fixed(command) => fixed_label(command, l),
+                KeyRow::Area(key) => area_key_label(key, l),
+                KeyRow::QuickAsk => l.desktop_quick_ask_title(),
+            })
+            .chain([
+                l.desktop_terminal_option_as_meta(),
+                l.desktop_shortcut_reset_all(),
+            ])
+            .collect(),
+        Tab::Direct => vec![
+            l.direct_mcp_servers_title(),
+            l.web_search(),
+            l.sync_direct_history(),
+            l.desktop_images_per_request(),
+            l.direct_context_compaction_title(),
+            l.web_search_safe_search_label(),
+            l.desktop_web_search_region(),
+            l.web_search_engine_label(),
+        ],
+        Tab::Hermes => vec![
+            l.sidebar_hermes_tab(),
+            l.hermes_enable_title(),
+            l.hermes_connections_section_title(),
+            l.hermes_server_status_title(),
+            l.hermes_capabilities_title(),
+            l.hermes_mcp_servers(),
+            l.hermes_capability_skills(),
+            l.hermes_capability_toolsets(),
+            l.hermes_conversations_title(),
+            l.hermes_scheduled_agents_title(),
+            l.hermes_show_scheduled_runs(),
+        ],
+        Tab::Tailscale => vec![
+            l.tailscale_enable_label(),
+            l.tailscale_devices_section_title(),
+            l.tailscale_auth_section_title(),
+            l.account_status(),
+        ],
+        Tab::PersonalConnections => vec![l.tool_servers(), l.personal_connections_title()],
+        Tab::DataControls => vec![
+            l.desktop_shared_chats_section(),
+            l.chat_data_controls_backup_section(),
+            l.chat_data_controls_manage_section(),
+        ],
+        Tab::Data => vec![
+            l.desktop_local_data(),
+            l.desktop_diagnostics(),
+            l.desktop_diagnostic_report(),
+            l.desktop_about_logs(),
+            l.desktop_about_daemon(),
+            l.desktop_about_user_data(),
+            l.chat_data_controls_title(),
+        ],
+        Tab::About => vec![
+            l.desktop_software_update(),
+            l.desktop_automatic_update_checks(),
+            l.release_notes_title(),
+            l.open_source_licenses(),
+            l.support_conduit(),
+            l.server_information(),
+            l.buy_me_a_coffee_title(),
+            l.github_repository(),
+            l.github_sponsors_title(),
+        ],
     }
 }
 
@@ -2640,6 +3576,47 @@ fn pane_fade(switched: Option<std::time::Instant>, now: std::time::Instant) -> f
         now.saturating_duration_since(at).as_secs_f32() / specs::CROSSFADE.duration.as_secs_f32();
     specs::CROSSFADE.curve.sample(t)
 }
+
+/// How far a newly shown page has come at `now`: its opacity, and its
+/// sideways offset. A deep page enters 24 pt from the right with the drawer
+/// curve (240 ms) and back slides the other way (220 ms); a category beside
+/// the last cross-fades in place. Under Reduce Motion only the fade is left.
+fn pane_motion(
+    switched: Option<std::time::Instant>,
+    transition: i8,
+    now: std::time::Instant,
+    reduce_motion: bool,
+) -> (f32, f32) {
+    if transition == 0 {
+        return (pane_fade(switched, now), 0.);
+    }
+    let Some(at) = switched else {
+        return (1., 0.);
+    };
+    let spec = if transition > 0 {
+        specs::SETTINGS_PUSH
+    } else {
+        specs::SETTINGS_BACK
+    };
+    let p = spec
+        .curve
+        .sample(now.saturating_duration_since(at).as_secs_f32() / spec.duration.as_secs_f32());
+    let offset = if reduce_motion {
+        0.
+    } else {
+        f32::from(transition) * PUSH_TRAVEL * (1. - p)
+    };
+    // The fade is the cross-fade's, so the opacity lands with the move.
+    let fade = if reduce_motion {
+        pane_fade(switched, now)
+    } else {
+        p
+    };
+    (fade, offset)
+}
+
+/// How far a pushed page travels as it comes (MOTION.md: 24 pt).
+const PUSH_TRAVEL: f32 = 24.;
 
 /// About › Software Update for what the updater says: the row's subtitle,
 /// and the page of a newer release when its button downloads it.
@@ -3193,5 +4170,672 @@ mod language_tests {
             !appkit_enables(vcx, &StopSpeaking),
             "Stop Speaking is on after the reading ended elsewhere"
         );
+    }
+}
+
+#[cfg(test)]
+mod redesign_tests {
+    use super::*;
+    use crate::stores::rpc::fake::FakeDaemon;
+    use gpui_kit::TestAppContext;
+
+    fn l10n() -> L10n {
+        L10n::new("en")
+    }
+
+    /// The categories, as the redesign groups them (INSPIRATION.md):
+    /// Accounts, Connections, Tailscale; General, Notifications, AI and
+    /// Memory; Appearance, Language, Chats, Voice, Keyboard; Data, About.
+    #[test]
+    fn the_sidebar_lists_the_four_groups_and_no_deep_page() {
+        let visible = Tab::visible_for(true, false, true);
+        let listed = listed_tabs(&visible, "", &l10n());
+        assert_eq!(
+            listed,
+            [
+                Tab::Accounts,
+                Tab::Connections,
+                Tab::Tailscale,
+                Tab::Desktop,
+                Tab::Notifications,
+                Tab::Personalization,
+                Tab::Appearance,
+                Tab::Language,
+                Tab::Chats,
+                Tab::Audio,
+                Tab::Keyboard,
+                Tab::Data,
+                Tab::About,
+            ]
+        );
+        let groups: Vec<u8> = listed.iter().map(|t| t.group()).collect();
+        assert_eq!(groups, [0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3]);
+    }
+
+    /// Direct, Hermes, Personal Connections and Connection Health are
+    /// pushed from Connections; Data Controls from Data. Every one of
+    /// today's pages is still reachable, and its link still opens it.
+    #[test]
+    fn every_page_is_reachable_and_deep_pages_go_back_to_their_parent() {
+        for tab in [
+            Tab::Direct,
+            Tab::Hermes,
+            Tab::PersonalConnections,
+            Tab::Connection,
+        ] {
+            assert_eq!(tab.parent(), Some(Tab::Connections), "{tab:?}");
+            assert_eq!(tab.category(), Tab::Connections);
+        }
+        assert_eq!(Tab::DataControls.parent(), Some(Tab::Data));
+        assert_eq!(Tab::Profile.parent(), None);
+        assert!(!Tab::Profile.is_category(), "the account item opens it");
+        for tab in Tab::ALL {
+            assert_eq!(Tab::from_id(tab.id()), Some(tab), "{tab:?}'s link");
+            assert!(
+                tab.is_category() || tab.parent().is_some() || tab == Tab::Profile,
+                "{tab:?} can't be reached"
+            );
+        }
+        assert_eq!(Tab::from_id("general"), Some(Tab::Desktop));
+    }
+
+    /// Search finds a page by its own name or by a setting on it,
+    /// whichever case it is typed in; deep pages are found too.
+    #[test]
+    fn search_finds_pages_by_the_settings_on_them() {
+        let visible = Tab::visible_for(true, false, true);
+        let l = l10n();
+        assert_eq!(listed_tabs(&visible, "density", &l), [Tab::Appearance]);
+        assert_eq!(listed_tabs(&visible, "  KEYBOARD ", &l), [Tab::Keyboard]);
+        assert_eq!(
+            listed_tabs(&visible, "connection health", &l),
+            // Its row on Connections, and its own page.
+            [Tab::Connections, Tab::Connection]
+        );
+        assert!(listed_tabs(&visible, "web search", &l).contains(&Tab::Direct));
+        // The Direct page's rows, which a canned window doesn't draw.
+        assert!(listed_tabs(&visible, "safe search", &l).contains(&Tab::Direct));
+        assert!(listed_tabs(&visible, "send with enter", &l).contains(&Tab::Chats));
+        assert!(listed_tabs(&visible, "zzqx", &l).is_empty());
+        // A page that isn't shown isn't found.
+        let hermes_only = Tab::visible_for(false, true, false);
+        assert!(!listed_tabs(&hermes_only, "default model", &l).contains(&Tab::Personalization));
+    }
+
+    /// A server's row says only what is known: a sign-in running, the
+    /// server in use connected or not, every session on it gone.
+    #[test]
+    fn a_servers_row_says_only_what_is_known() {
+        let line = |active: bool, active_session: bool, any_session: bool, busy: bool| ServerLine {
+            active,
+            active_session,
+            any_session,
+            busy,
+            ..Default::default()
+        };
+        assert_eq!(
+            server_status(&line(true, true, true, true), Some(true)),
+            Some(ServerState::SigningIn)
+        );
+        assert_eq!(
+            server_status(&line(true, true, true, false), Some(true)),
+            Some(ServerState::Connected)
+        );
+        assert_eq!(
+            server_status(&line(true, true, true, false), Some(false)),
+            Some(ServerState::Disconnected)
+        );
+        assert_eq!(server_status(&line(true, true, true, false), None), None);
+        assert_eq!(
+            server_status(&line(true, false, false, false), Some(true)),
+            Some(ServerState::SignedOut)
+        );
+        assert_eq!(
+            server_status(&line(false, false, true, false), Some(true)),
+            None
+        );
+        assert_eq!(
+            server_status(&line(false, false, false, false), Some(true)),
+            Some(ServerState::SignedOut)
+        );
+    }
+
+    fn open(
+        tab: Tab,
+        cx: &mut TestAppContext,
+    ) -> (Entity<SettingsView>, &mut gpui_kit::VisualTestContext) {
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, stores, tab, window, cx)
+        });
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.run_until_parked();
+        (view, vcx)
+    }
+
+    /// ⌘[ (Go › Back) and Esc leave a deep page for the page it was pushed
+    /// from; on a category's own page they do nothing.
+    #[gpui_kit::test]
+    fn back_and_escape_leave_a_deep_page_for_its_parent(cx: &mut TestAppContext) {
+        bind_as_the_app_does(cx);
+        let (view, vcx) = open(Tab::Direct, cx);
+        vcx.dispatch_action(crate::actions::GoBack);
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, _| v.tab), Tab::Connections, "⌘[");
+        view.update(vcx, |v, cx| v.show_tab(Tab::Hermes, cx));
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, _| v.tab), Tab::Connections, "Esc");
+        vcx.dispatch_action(crate::actions::GoBack);
+        vcx.run_until_parked();
+        assert_eq!(
+            view.read_with(vcx, |v, _| v.tab),
+            Tab::Connections,
+            "nothing behind it"
+        );
+    }
+
+    /// Every page draws with the accessibility tree on: no two nodes share
+    /// an id (a debug build panics on a duplicate). Keyboard has two groups
+    /// titled Terminal, whose headings once did.
+    #[gpui_kit::test]
+    fn every_page_draws_with_voiceover_on(cx: &mut TestAppContext) {
+        let (view, vcx) = open_seeded(cx);
+        vcx.update(|window, _| window.simulate_a11y_activation());
+        for tab in Tab::ALL {
+            view.update(vcx, |v, cx| v.show_tab_now(tab, cx));
+            draw_settled(vcx);
+            assert_eq!(
+                view.read_with(vcx, |v, _| v.tab),
+                tab,
+                "{tab:?} wasn't drawn"
+            );
+        }
+    }
+
+    /// Draws a few times, letting the canned answers land between.
+    fn draw_settled(vcx: &mut gpui_kit::VisualTestContext) {
+        for _ in 0..3 {
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+        }
+    }
+
+    /// A Settings window over a canned Open WebUI account with Advanced
+    /// on, so every gated page (Profile, Connection Health, Data Controls,
+    /// Personal Connections) shows.
+    fn open_seeded(
+        cx: &mut TestAppContext,
+    ) -> (Entity<SettingsView>, &mut gpui_kit::VisualTestContext) {
+        use conduit_protocol::{AccountList, AppSettingsDto, methods};
+        let daemon = FakeDaemon::new();
+        let accounts: AccountList = serde_json::from_value(serde_json::json!({
+            "accounts": [{
+                "id": "acct-1",
+                "serverId": "srv-1",
+                "connection": {"id": "srv-1", "name": "Garden", "url": "https://garden.example.test", "isActive": true},
+                "user": {"name": "Avery Example", "email": "avery@example.test"},
+                "isActive": true,
+                "hasSession": true,
+            }],
+            "activeAccountId": "acct-1",
+        }))
+        .expect("a synthetic account");
+        daemon.returns::<methods::AccountsList>(accounts);
+        let app: AppSettingsDto =
+            serde_json::from_value(serde_json::json!({"advancedFeaturesEnabled": true}))
+                .expect("synthetic app settings");
+        daemon.returns::<methods::SettingsGet>(app);
+        // A Hermes connection, so the Hermes page draws its settings.
+        let hermes: conduit_protocol::HermesConnections = serde_json::from_value(serde_json::json!({
+            "enabled": true,
+            "activeId": "h1",
+            "connections": [{"id": "h1", "name": "Harbour Hermes", "baseUrl": "https://hermes.example.test", "active": true}],
+        }))
+        .expect("a synthetic list");
+        daemon.returns::<methods::HermesConnectionsList>(hermes);
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        cx.update(|cx| {
+            stores.accounts.update(cx, |a, cx| a.refresh(cx));
+            stores.app_settings.update(cx, |a, cx| a.refresh(cx));
+        });
+        cx.run_until_parked();
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, stores, Tab::Desktop, window, cx)
+        });
+        draw_settled(vcx);
+        (view, vcx)
+    }
+
+    /// Search finds every setting drawn: each row with a glyph on every
+    /// page (the labels the user reads) finds its page. A new row whose
+    /// label is missing from `search_terms` fails here.
+    #[gpui_kit::test]
+    fn search_finds_every_setting_drawn(cx: &mut TestAppContext) {
+        let (view, vcx) = open_seeded(cx);
+        let l = L10n::new("en");
+        let visible = view.read_with(vcx, |v, cx| Tab::visible(&v.stores, cx));
+        assert!(visible.contains(&Tab::Profile) && visible.contains(&Tab::DataControls));
+        let mut missing = vec![];
+        for tab in visible.iter().copied() {
+            conduit_components::views::kit::record_row_labels(true);
+            view.update(vcx, |v, cx| v.show_tab_now(tab, cx));
+            draw_settled(vcx);
+            let labels = conduit_components::views::kit::take_row_labels();
+            conduit_components::views::kit::record_row_labels(false);
+            for label in labels {
+                if !listed_tabs(&visible, &label, &l).contains(&tab) {
+                    missing.push(format!("{tab:?}: {label}"));
+                }
+            }
+        }
+        missing.sort();
+        missing.dedup();
+        assert!(missing.is_empty(), "not found by search: {missing:#?}");
+    }
+
+    /// Connections shows every saved connection with what is known of it:
+    /// a row per Direct connection and per Hermes connection, each before
+    /// its group's Add Connection… and the link to its page.
+    #[gpui_kit::test]
+    fn connections_lists_each_direct_and_hermes_connection(cx: &mut TestAppContext) {
+        use conduit_protocol::{DirectConnectionList, HermesConnections, methods};
+        let daemon = FakeDaemon::new();
+        let direct: DirectConnectionList = serde_json::from_value(serde_json::json!({
+            "connections": [
+                {"id": "d1", "name": "Pebble (local)", "kind": "ollama", "baseUrl": "http://127.0.0.1:11434"},
+                {"id": "d2", "name": "Harbour Router", "kind": "openai", "baseUrl": "https://router.example.test/v1"},
+            ],
+        }))
+        .expect("a synthetic list");
+        daemon.returns::<methods::DirectReload>(direct.clone());
+        daemon.returns::<methods::DirectList>(direct);
+        let hermes: HermesConnections = serde_json::from_value(serde_json::json!({
+            "enabled": true,
+            "activeId": "h1",
+            "connections": [{"id": "h1", "name": "Harbour Hermes", "baseUrl": "https://hermes.example.test", "active": true}],
+        }))
+        .expect("a synthetic list");
+        daemon.returns::<methods::HermesConnectionsList>(hermes);
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, stores, Tab::Desktop, window, cx)
+        });
+        view.update(vcx, |v, cx| v.show_tab(Tab::Connections, cx));
+        for _ in 0..3 {
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+        }
+        // Keyed by the connection, not its place: focus stays on the same
+        // connection when one before it goes.
+        for row in [
+            "connection-direct-d1",
+            "connection-direct-d2",
+            "connection-hermes-h1",
+        ] {
+            assert!(vcx.debug_bounds(row).is_some(), "{row} is not drawn");
+        }
+        assert!(vcx.debug_bounds("connection-direct-0").is_none());
+    }
+
+    /// The account item opens the page of the account it shows: Profile
+    /// for an Open WebUI account; Accounts for a LibreChat account in charge
+    /// (even with an Open WebUI account parked, whose Profile it isn't),
+    /// Hermes alone or Direct alone.
+    #[test]
+    fn the_account_item_opens_the_page_of_the_account_it_shows() {
+        use conduit_components::views::model::Backend;
+        assert_eq!(account_item_page(Backend::OpenWebUi, true), Tab::Profile);
+        assert_eq!(account_item_page(Backend::LibreChat, true), Tab::Accounts);
+        assert_eq!(account_item_page(Backend::LibreChat, false), Tab::Accounts);
+        assert_eq!(account_item_page(Backend::Hermes, false), Tab::Accounts);
+        assert_eq!(account_item_page(Backend::Direct, false), Tab::Accounts);
+        assert_eq!(account_item_page(Backend::OpenWebUi, false), Tab::Accounts);
+    }
+
+    /// The keys as the app binds them: Esc is Stop Generating app-wide
+    /// (no context), here also rebound to ⌘..
+    fn bind_as_the_app_does(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.bind_keys([
+                gpui_kit::KeyBinding::new("escape", crate::actions::StopGenerating, None),
+                gpui_kit::KeyBinding::new("cmd-.", crate::actions::StopGenerating, None),
+            ]);
+            cx.on_action(|_: &crate::actions::StopGenerating, _| {});
+        });
+    }
+
+    /// Stop Generating from the Chat menu or a rebound shortcut is not Esc:
+    /// it leaves a deep page where it is.
+    #[gpui_kit::test]
+    fn stop_generating_that_is_not_esc_does_not_go_back(cx: &mut TestAppContext) {
+        bind_as_the_app_does(cx);
+        let (view, vcx) = open(Tab::Direct, cx);
+        vcx.dispatch_action(crate::actions::StopGenerating);
+        vcx.run_until_parked();
+        assert_eq!(
+            view.read_with(vcx, |v, _| v.tab),
+            Tab::Direct,
+            "the menu's Stop"
+        );
+        vcx.simulate_keystrokes("cmd-.");
+        vcx.run_until_parked();
+        assert_eq!(
+            view.read_with(vcx, |v, _| v.tab),
+            Tab::Direct,
+            "a rebound Stop"
+        );
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, _| v.tab), Tab::Connections, "Esc");
+    }
+
+    /// A search hit opened with Return is simply there: no slide, even for
+    /// a deep page (keyboard navigation never animates).
+    #[gpui_kit::test]
+    fn a_search_hit_opened_with_return_does_not_slide(cx: &mut TestAppContext) {
+        let (view, vcx) = open(Tab::Connections, cx);
+        view.update_in(vcx, |v, window, cx| {
+            v.search.update(cx, |s, cx| {
+                s.set_value("web search".to_string(), window, cx)
+            });
+            v.open_first_hit(cx);
+        });
+        let (tab, switched) = view.read_with(vcx, |v, _| (v.tab, v.switched));
+        assert_eq!(tab, Tab::Direct);
+        assert!(switched.is_none(), "it slid in");
+    }
+
+    /// Add Connection… for Hermes follows the list's `can_add`, as the
+    /// Hermes page's button does.
+    #[test]
+    fn hermes_add_follows_whether_another_can_be_saved() {
+        let list = |can_add: bool| -> conduit_protocol::HermesConnections {
+            serde_json::from_value(serde_json::json!({"canAdd": can_add})).expect("a list")
+        };
+        assert!(!hermes_add_offered(Some(&list(false))));
+        assert!(hermes_add_offered(Some(&list(true))));
+        assert!(
+            hermes_add_offered(None),
+            "not read yet: the editor says if it can't"
+        );
+    }
+
+    /// A Direct list that couldn't be read says so on Connections, with a
+    /// way to try again, and is read again when Connections shows again.
+    #[gpui_kit::test]
+    fn a_failed_direct_read_says_so_and_is_tried_again(cx: &mut TestAppContext) {
+        use conduit_protocol::{DirectConnectionList, methods};
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, stores, Tab::Connections, window, cx)
+        });
+        for _ in 0..3 {
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+        }
+        assert!(
+            vcx.debug_bounds("connections-direct-failed").is_some(),
+            "the failed read says nothing"
+        );
+        let list: DirectConnectionList = serde_json::from_value(serde_json::json!({
+            "connections": [{"id": "d1", "name": "Pebble (local)", "kind": "ollama", "baseUrl": "http://127.0.0.1:11434"}],
+        }))
+        .expect("a synthetic list");
+        daemon.returns::<methods::DirectList>(list.clone());
+        daemon.returns::<methods::DirectReload>(list);
+        view.update(vcx, |v, cx| v.show_tab(Tab::Desktop, cx));
+        view.update(vcx, |v, cx| v.show_tab(Tab::Connections, cx));
+        for _ in 0..3 {
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+        }
+        assert!(
+            vcx.debug_bounds("connection-direct-d1").is_some(),
+            "not read again"
+        );
+        assert!(vcx.debug_bounds("connections-direct-failed").is_none());
+    }
+
+    /// A Settings window over `daemon`, opened on `tab`.
+    fn open_on<'a>(
+        daemon: &FakeDaemon,
+        tab: Tab,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<SettingsView>, &'a mut gpui_kit::VisualTestContext) {
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let rpc = daemon.rpc();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(rpc, &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, stores, tab, window, cx)
+        });
+        draw_settled(vcx);
+        (view, vcx)
+    }
+
+    fn direct_list(ids: &[&str]) -> conduit_protocol::DirectConnectionList {
+        let connections: Vec<serde_json::Value> = ids
+            .iter()
+            .map(|id| serde_json::json!({"id": id, "name": format!("Router {id}"), "kind": "openai", "baseUrl": "https://router.example.test/v1"}))
+            .collect();
+        serde_json::from_value(serde_json::json!({"connections": connections})).expect("a list")
+    }
+
+    fn failure() -> conduit_daemon::protocol::RpcError {
+        conduit_daemon::protocol::error("internal", "synthetic failure")
+    }
+
+    /// Re-reading the Direct list shows it as soon as it arrives, not once
+    /// the slower MCP servers' read is in too.
+    #[gpui_kit::test]
+    fn a_direct_list_read_again_shows_without_waiting_for_mcp(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        let (view, vcx) = open_on(&daemon, Tab::Connections, cx);
+        daemon.returns::<methods::DirectList>(direct_list(&["d1"]));
+        let _held = daemon.hold::<methods::McpList>();
+        view.update(vcx, |v, cx| v.show_tab(Tab::Desktop, cx));
+        view.update(vcx, |v, cx| v.show_tab(Tab::Connections, cx));
+        draw_settled(vcx);
+        assert!(
+            vcx.debug_bounds("connection-direct-d1").is_some(),
+            "held behind MCP"
+        );
+    }
+
+    /// Settings opened straight on Connections (a `conduit://` link) reads
+    /// the Hermes connections, as choosing Connections does.
+    #[gpui_kit::test]
+    fn opening_on_connections_reads_the_hermes_connections(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        let before = daemon.calls::<methods::HermesConnectionsList>().len();
+        let (_view, _vcx) = open_on(&daemon, Tab::Connections, cx);
+        assert!(
+            daemon.calls::<methods::HermesConnectionsList>().len() > before,
+            "not read on opening"
+        );
+    }
+
+    /// Another account in charge forgets the last one's connection health
+    /// (the new server's row shows none until its own arrives).
+    #[gpui_kit::test]
+    fn another_account_forgets_the_last_ones_health(cx: &mut TestAppContext) {
+        use conduit_protocol::{AccountList, ConnectionHealth};
+        let (view, vcx) = open_seeded(cx);
+        let stores = view.read_with(vcx, |v, _| v.stores.clone());
+        let health: ConnectionHealth =
+            serde_json::from_value(serde_json::json!({"available": true, "connected": true}))
+                .expect("health");
+        vcx.update(|_, cx| {
+            stores
+                .app_settings
+                .update(cx, |s, _| s.health = Some(health))
+        });
+        let other: AccountList = serde_json::from_value(serde_json::json!({
+            "accounts": [{
+                "id": "acct-2",
+                "serverId": "srv-2",
+                "connection": {"id": "srv-2", "name": "Harbour", "url": "https://harbour.example.test", "isActive": true},
+                "user": {"name": "Riley Example", "email": "riley@example.test"},
+                "isActive": true,
+                "hasSession": true,
+            }],
+            "activeAccountId": "acct-2",
+        }))
+        .expect("an account");
+        vcx.update(|_, cx| {
+            stores.accounts.update(cx, |a, cx| {
+                a.adopt(other, cx);
+            });
+        });
+        draw_settled(vcx);
+        assert!(
+            vcx.update(|_, cx| stores.app_settings.read(cx).health.is_none()),
+            "the last server's health stayed"
+        );
+    }
+
+    /// A Connections row opened from the keyboard is simply there; from the
+    /// pointer it slides.
+    #[gpui_kit::test]
+    fn a_row_opened_from_the_keyboard_does_not_slide(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let (view, vcx) = open_on(&daemon, Tab::Connections, cx);
+        view.update(vcx, |v, cx| v.open_from_row(Tab::Direct, true, cx));
+        assert!(
+            view.read_with(vcx, |v, _| v.switched.is_none()),
+            "it slid in"
+        );
+        view.update(vcx, |v, cx| v.show_tab_now(Tab::Connections, cx));
+        view.update(vcx, |v, cx| v.open_from_row(Tab::Direct, false, cx));
+        assert!(
+            view.read_with(vcx, |v, _| v.switched.is_some()),
+            "the pointer's slide"
+        );
+    }
+
+    /// Direct's web search settings are read when Direct is shown, even if
+    /// the read Connections started failed.
+    #[gpui_kit::test]
+    fn direct_reads_web_search_when_shown_after_a_failed_read(cx: &mut TestAppContext) {
+        use conduit_protocol::{WebSearchSettings, methods};
+        let daemon = FakeDaemon::new();
+        let (view, vcx) = open_on(&daemon, Tab::Connections, cx);
+        daemon.returns::<methods::WebSearchGet>(WebSearchSettings::default());
+        view.update(vcx, |v, cx| v.show_tab(Tab::Direct, cx));
+        draw_settled(vcx);
+        let pane = view
+            .read_with(vcx, |v, _| v.direct.clone())
+            .expect("the pane");
+        assert!(
+            pane.read_with(vcx, |p, _| p.search.is_some()),
+            "web search not read"
+        );
+    }
+
+    /// A failed re-read says so even with a list shown from before, which
+    /// stays.
+    #[gpui_kit::test]
+    fn a_failed_reread_says_so_beside_the_list_shown(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DirectReload>(direct_list(&["d1"]));
+        let (view, vcx) = open_on(&daemon, Tab::Connections, cx);
+        assert!(vcx.debug_bounds("connection-direct-d1").is_some());
+        daemon.once::<methods::DirectList>(Err(failure()));
+        view.update(vcx, |v, cx| v.show_tab(Tab::Desktop, cx));
+        view.update(vcx, |v, cx| v.show_tab(Tab::Connections, cx));
+        draw_settled(vcx);
+        assert!(
+            vcx.debug_bounds("connection-direct-d1").is_some(),
+            "the list went"
+        );
+        assert!(
+            vcx.debug_bounds("connections-direct-failed").is_some(),
+            "the failure says nothing"
+        );
+    }
+
+    /// A Hermes list that couldn't be read says so with Retry, rather than
+    /// looking like none saved.
+    #[gpui_kit::test]
+    fn a_failed_hermes_read_is_not_an_empty_list(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let (_view, vcx) = open_on(&daemon, Tab::Connections, cx);
+        assert!(
+            vcx.debug_bounds("connections-hermes-failed").is_some(),
+            "a failed read looks like none saved"
+        );
+    }
+
+    /// Esc goes back from a deep page whatever Stop Generating is bound
+    /// to (here ⌘. alone, Esc bound to nothing).
+    #[gpui_kit::test]
+    fn esc_goes_back_when_stop_is_rebound(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.bind_keys([gpui_kit::KeyBinding::new(
+                "cmd-.",
+                crate::actions::StopGenerating,
+                None,
+            )]);
+            cx.on_action(|_: &crate::actions::StopGenerating, _| {});
+        });
+        let (view, vcx) = open(Tab::Direct, cx);
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, _| v.tab), Tab::Connections, "Esc");
+        view.update(vcx, |v, cx| v.show_tab_now(Tab::Direct, cx));
+        vcx.simulate_keystrokes("cmd-.");
+        vcx.run_until_parked();
+        assert_eq!(
+            view.read_with(vcx, |v, _| v.tab),
+            Tab::Direct,
+            "the rebound Stop"
+        );
+    }
+
+    /// The window opens at SPEC's size, its sidebar SPEC's width.
+    #[test]
+    fn the_window_is_specs_size() {
+        assert_eq!(SETTINGS_SIZE, (900., 640.));
+        assert_eq!(SETTINGS_SIDEBAR, 220.);
     }
 }

@@ -25,3 +25,30 @@ final class AttachGenerations {
   /// Whether a result asked for in [generation] may be taken now.
   bool holds(int generation) => generation == _generation;
 }
+
+/// What each picker a native page opened was asked for, by the token it
+/// was opened with, until its result arrives. A picker's pick may finish
+/// loading after another picker has opened, so each keeps its own owner;
+/// whether that owner still shows is the caller's check
+/// ([AttachGenerations]).
+final class PickerOwners<T> {
+  /// How many pickers closed without a result (cancelled) are remembered.
+  static const kept = 8;
+
+  int _tokens = 0;
+  final Map<int, T> _open = <int, T>{};
+
+  /// Opens a picker for [owner]; its result comes back with the token.
+  int open(T owner) {
+    final token = ++_tokens;
+    _open[token] = owner;
+    _open.removeWhere((open, _) => open <= token - kept);
+    return token;
+  }
+
+  /// What the picker [token] was opened for; null when it is not known.
+  T? owner(int token) => _open[token];
+
+  /// The picker [token]'s result has arrived: it is not known any more.
+  void settle(int token) => _open.remove(token);
+}
