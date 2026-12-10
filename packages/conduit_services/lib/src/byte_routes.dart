@@ -400,6 +400,9 @@ final class ProtocolByteRoutes {
         args: const <String, String>{'reason': 'tooManyHeld'},
       );
     }
+    // Counted from before its chat is read, through the body's read: a
+    // chat deleted meanwhile keeps the mark that refuses this upload.
+    store.uploadStarted(chatId);
     try {
       // Judged as the request arrived: the account, the model and the chat.
       final account = store.accountNow();
@@ -445,6 +448,7 @@ final class ProtocolByteRoutes {
       );
     } finally {
       store.endRead(reading);
+      store.uploadEnded(chatId);
     }
   }
 

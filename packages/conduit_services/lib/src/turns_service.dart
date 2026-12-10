@@ -6844,10 +6844,17 @@ final class TurnsService implements ChatTurns, AddressReplies {
     Iterable<String> ids,
   ) async {
     final api = scope.read(apiServiceProvider);
+    const unread = RpcError(
+      code: ConduitErrorCodes.serverError,
+      args: <String, String>{'reason': 'fileUnread'},
+      debugMessage: 'a server file could not be read',
+    );
+    // No server to ask: what the file is cannot be known.
+    if (api == null) throw unread;
     for (final id in ids) {
       String type;
       try {
-        type = openWebUiFileContentType(await api?.getFileInfo(id));
+        type = openWebUiFileContentType(await api.getFileInfo(id));
       } on Object {
         // The server did not say what it is: nothing is sent, and the
         // caller is told it could not be read, not that it is a document.
@@ -6857,6 +6864,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'a server file could not be read',
         );
       }
+      // The server gave no type: not known, rather than not a picture.
+      if (type.isEmpty) throw unread;
       if (!type.startsWith('image/')) {
         throw const RpcError(
           code: ConduitErrorCodes.invalidParams,

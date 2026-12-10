@@ -325,6 +325,25 @@ void main() {
     await turns.releaseHeld(HeldFileIds(ids: <String>[note.id]));
   });
 
+  test(
+    'a server file named with no server to ask is refused as unread',
+    () async {
+      final before = provider.requests.length;
+      await refused(
+        turns.send(
+          SendTurn(
+            model: model,
+            text: 'Read the upload',
+            fileIds: const <String>['owui-tide-table'],
+          ),
+        ),
+        ConduitErrorCodes.serverError,
+        reason: 'fileUnread',
+      );
+      check(provider.requests.length).equals(before);
+    },
+  );
+
   test('files.releaseHeld lets a held file go at once', () async {
     final note = await hold('heron-notes.txt', 'Herons at dawn.');
     final result = await turns.releaseHeld(

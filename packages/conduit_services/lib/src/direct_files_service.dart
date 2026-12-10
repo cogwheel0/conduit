@@ -129,6 +129,9 @@ final class DirectFilesService {
   Future<int>? _swept;
   final Set<Future<void>> _writing = <Future<void>>{};
   bool _disposed = false;
+  /// Completes when the service stops: waits begun for it end.
+  final Completer<void> _stopped = Completer<void>();
+
   /// Held files whose account is being checked after a change.
   final Set<String> _accountChecks = <String>{};
 
@@ -149,7 +152,9 @@ final class DirectFilesService {
         if (!_accountChecks.add(entry.key)) continue;
         unawaited(() async {
           try {
-            final same = await entry.value.account.sameAccountOnceKnown();
+            final same = await entry.value.account.sameAccountOnceKnown(
+              stop: _stopped.future,
+            );
             if (!same && !_disposed) await _letGo(entry.key);
           } finally {
             _accountChecks.remove(entry.key);
@@ -734,6 +739,22 @@ final class DirectFilesService {
     for (final path in _undeleted.keys.toList()) _delete(File(path)),
   ]);
 
+  /// An upload for [chatId] is on its way, from before its chat is read
+  /// until [uploadEnded]: a deletion meanwhile keeps its mark for it.
+  void uploadStarted(String? chatId) {
+    if (chatId != null) _chatUploads[chatId] = (_chatUploads[chatId] ?? 0) + 1;
+  }
+
+  void uploadEnded(String? chatId) {
+    if (chatId == null) return;
+    final left = (_chatUploads[chatId] ?? 1) - 1;
+    if (left > 0) {
+      _chatUploads[chatId] = left;
+    } else {
+      _chatUploads.remove(chatId);
+    }
+  }
+
   /// Lets go of every file held for [chatId], and refuses any still on its
   /// way to it: the chat is gone.
   Future<void> releaseChat(String chatId) {
@@ -766,6 +787,7 @@ final class DirectFilesService {
   /// then removes the folder with everything in it.
   Future<void> dispose() async {
     _disposed = true;
+    if (!_stopped.isCompleted) _stopped.complete();
     for (final watch in _accountWatches) {
       watch.close();
     }

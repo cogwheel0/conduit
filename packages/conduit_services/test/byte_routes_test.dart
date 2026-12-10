@@ -278,6 +278,42 @@ void main() {
     expect(reads, 0, reason: 'the body was read');
   });
 
+  test('an upload to /direct-files whose chat is deleted while its body is '
+      'read is refused, however many chats are deleted after', () async {
+    build();
+    final model = await directModel();
+    final started = await services.turns.send(
+      SendTurn(model: model, text: 'Start a chat to delete'),
+    );
+    final chatId = started.chatId;
+    Stream<List<int>> body() async* {
+      yield utf8.encode('Herons at dawn. ');
+      // Deleted between the chat's read and the body's end, then many more.
+      await services.directFiles.releaseChat(chatId);
+      for (var i = 0; i < 1100; i++) {
+        await services.directFiles.releaseChat('gone-$i');
+      }
+      yield utf8.encode('Egrets at dusk.');
+    }
+
+    final answer = await routes.handle(
+      ByteRequest(
+        method: 'POST',
+        url: Uri.parse(ConduitHttpRoutes.directFiles.substring(1)),
+        headers: <String, String>{
+          'x-conduit-filename': 'heron-notes.txt',
+          'x-conduit-model': model,
+          'x-conduit-chat': chatId,
+        },
+        read: body,
+      ),
+    )!;
+    expect(answer.status, 409);
+    expect(jsonDecode(answer.body! as String)['args'], {
+      'reason': 'chatDeleted',
+    });
+  });
+
   test('an upload to /direct-files is held for the account in charge as it '
       'arrived: one that changes before the body ends holds nothing', () async {
     build();
