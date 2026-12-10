@@ -139,6 +139,9 @@ struct CannedDaemon {
     list: ChatList,
     /// How many items each other area lists (the perf pass's sections).
     areas: usize,
+    /// `settings --worst`: twenty accounts with very long names, addresses
+    /// and servers, one of them signed out.
+    worst: bool,
 }
 
 /// Every area on, every workspace section managed: the perf pass's
@@ -270,6 +273,7 @@ impl Daemon for CannedDaemon {
             "composer.options" => Ok(
                 json!({"webSearch": true, "imageGeneration": false, "tools": [], "mcpTools": []}),
             ),
+            "accounts.list" if self.worst => Ok(worst_accounts()),
             "accounts.list" => Ok(json!({
                 "accounts": [{
                     "id": "acct-1",
@@ -289,6 +293,35 @@ impl Daemon for CannedDaemon {
         };
         Box::pin(async move { answer })
     }
+}
+
+/// Twenty synthetic accounts on twenty servers, with the longest names,
+/// addresses and server names Settings must hold; the third has lost its
+/// session.
+fn worst_accounts() -> Value {
+    let accounts: Vec<Value> = (0..20)
+        .map(|i| {
+            let id = format!("acct-{i}");
+            let server = format!("srv-{i}");
+            json!({
+                "id": id,
+                "serverId": server,
+                "connection": {
+                    "id": server,
+                    "name": format!("A very long self-hosted server name for the community garden allotments number {i}"),
+                    "url": format!("https://a-very-long-self-hosted-server-name-{i}.northwind-community-gardens.example.test"),
+                    "isActive": i == 0,
+                },
+                "user": {
+                    "name": format!("Jadwiga Wiśniewska-Kowalczyk-Brzęczyszczykiewicz {i}"),
+                    "email": format!("j.wisniewska-kowalczyk.allotments{i}@northwind-community-gardens.example.test"),
+                },
+                "isActive": i == 0,
+                "hasSession": i != 2,
+            })
+        })
+        .collect();
+    json!({"accounts": accounts, "activeAccountId": "acct-0", "addingAccount": false})
 }
 
 /// The sidebar and palette in a frame, as the main window draws them.
@@ -379,6 +412,12 @@ pub enum Mode {
     Shell {
         shots: Option<PathBuf>,
     },
+    /// Every Settings page shot light and dark, both densities; `--worst`
+    /// the long-text account list at the window's narrowest.
+    Settings {
+        shots: PathBuf,
+        worst: bool,
+    },
 }
 
 impl Mode {
@@ -392,6 +431,10 @@ impl Mode {
             }),
             Some("shell") => Some(Self::Shell {
                 shots: crate::scripted::value(args, "--shots").map(PathBuf::from),
+            }),
+            Some("settings") => Some(Self::Settings {
+                shots: PathBuf::from(crate::scripted::value(args, "--shots")?),
+                worst: args.iter().any(|a| a == "--worst"),
             }),
             _ => None,
         }
@@ -534,6 +577,7 @@ pub fn run(mode: Mode) {
         let rpc = Rpc::new(CannedDaemon {
             list: synthetic(n),
             areas,
+            worst: matches!(mode, Mode::Settings { worst: true, .. }),
         });
         let stores = stores(rpc, &scratch, cx);
         if areas > 0 {
@@ -555,6 +599,10 @@ pub fn run(mode: Mode) {
         }
         if let Mode::Shell { shots } = mode.clone() {
             shell(stores, settings, scratch.clone(), shots, cx);
+            return;
+        }
+        if let Mode::Settings { shots, worst } = mode.clone() {
+            settings_pages(stores, settings, shots, worst, cx);
             return;
         }
         stores.accounts.update(cx, |a, cx| a.refresh(cx));
@@ -599,7 +647,7 @@ pub fn run(mode: Mode) {
                         && crate::e2e::unlabelled_seen() == 0
                 }
                 Mode::Perf { .. } | Mode::NotesPerf => perf(&view, cx).await,
-                Mode::Shell { .. } => false,
+                Mode::Shell { .. } | Mode::Settings { .. } => false,
             };
             println!("FIXTURE {}", if passed { "passed" } else { "FAILED" });
             cx.update(|cx| cx.quit());
@@ -839,6 +887,118 @@ fn shell(
         let passed =
             !desktop.is_empty() && !quick_controls.is_empty() && crate::e2e::unlabelled_seen() == 0;
         println!("FIXTURE {}", if passed { "passed" } else { "FAILED" });
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
+}
+
+/// `--fixture settings`: the Settings window's pages, shot one after the
+/// other as `settings-<page>-<light|dark>[-comfortable].png` (the worst
+/// case as `settings-worst-<page>-light.png`, at the narrowest window).
+fn settings_pages(
+    stores: Stores,
+    settings: Entity<SettingsStore>,
+    shots: PathBuf,
+    worst: bool,
+    cx: &mut App,
+) {
+    use crate::views::settings::{SETTINGS_SIZE, SettingsView, Tab};
+    crate::desktop::install_without_services(cx);
+    stores.accounts.update(cx, |a, cx| a.refresh(cx));
+    let bounds = Bounds::centered(None, size(px(SETTINGS_SIZE.0), px(SETTINGS_SIZE.1)), cx);
+    let options = cw::window_options("Settings", bounds, true, true);
+    let opened = {
+        let (settings, stores) = (settings.clone(), stores.clone());
+        cw::open_window_clear_root(options, cx, |window, cx| {
+            cx.new(|cx| SettingsView::new(settings, stores, Tab::Desktop, window, cx))
+        })
+    };
+    let Ok((handle, view)) = opened else {
+        println!("FIXTURE FAILED no Settings window");
+        cx.quit();
+        return;
+    };
+    cx.activate(true);
+    std::fs::create_dir_all(&shots).ok();
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let set = |dark: bool, comfortable: bool, cx: &mut AsyncApp| {
+            settings.update(cx, |s, cx| {
+                s.set_appearance(
+                    |a| {
+                        a.mode = if dark {
+                            crate::prefs::ThemeMode::Dark
+                        } else {
+                            crate::prefs::ThemeMode::Light
+                        };
+                        a.density = if comfortable {
+                            DensityChoice::Comfortable
+                        } else {
+                            DensityChoice::Standard
+                        };
+                    },
+                    cx,
+                );
+                s.apply(cx);
+            })
+        };
+        settle(cx, 1200).await;
+        let pages: &[(Tab, &str)] = if worst {
+            &[
+                (Tab::Desktop, "general"),
+                (Tab::Accounts, "accounts"),
+                (Tab::Connections, "connections"),
+            ]
+        } else {
+            &[
+                (Tab::Desktop, "general"),
+                (Tab::Appearance, "appearance"),
+                (Tab::Connections, "connections"),
+                (Tab::Accounts, "accounts"),
+                (Tab::Audio, "voice"),
+                (Tab::Keyboard, "keyboard"),
+                (Tab::About, "about"),
+                (Tab::Data, "data"),
+                (Tab::Direct, "direct"),
+            ]
+        };
+        if worst {
+            let _ = handle.update(cx, |_, window, _| {
+                window.resize(size(px(cw::MAIN_WINDOW_MIN.0), px(cw::MAIN_WINDOW_MIN.1)))
+            });
+        }
+        let looks: &[(bool, bool, &str)] = if worst {
+            &[(false, false, "light")]
+        } else {
+            &[
+                (false, false, "light"),
+                (true, false, "dark"),
+                (false, true, "light-comfortable"),
+            ]
+        };
+        for (dark, comfortable, look) in looks {
+            set(*dark, *comfortable, cx);
+            for (tab, name) in pages {
+                let tab = *tab;
+                view.update(cx, |v, cx| v.show_tab_now(tab, cx));
+                settle(cx, 700).await;
+                let prefix = if worst { "settings-worst" } else { "settings" };
+                let path = shots.join(format!("{prefix}-{name}-{look}.png"));
+                crate::smoke::shoot(handle, path, cx).await;
+            }
+        }
+        // Search: a query that finds a page by a setting on it.
+        if !worst {
+            set(false, false, cx);
+            let _ = handle.update(cx, |_, window, cx| {
+                view.update(cx, |v, cx| {
+                    v.search
+                        .update(cx, |s, cx| s.set_value("density".to_string(), window, cx))
+                })
+            });
+            settle(cx, 600).await;
+            crate::smoke::shoot(handle, shots.join("settings-search-light.png"), cx).await;
+        }
+        println!("FIXTURE passed");
         cx.update(|cx| cx.quit());
     })
     .detach();

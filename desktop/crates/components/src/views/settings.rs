@@ -14,9 +14,9 @@ use crate::strings::{ActiveStrings as _, Strings, fill};
 use crate::theme::{ActiveConduitTheme, ui_font, with_alpha};
 use crate::views::focus::{ControlExt as _, RadioGroupExt as _, radio_option_id};
 use crate::views::kit::{Button, IconButton, SelectHandler, avatar, grouped, heading};
-use gpui_kit::relative;
 use crate::views::model::{Account, Backend};
 use crate::window::{TRAFFIC_LIGHTS_WIDTH, drag_region};
+use gpui_kit::relative;
 
 /// A Settings category in the window's sidebar.
 #[derive(Clone, Debug, PartialEq)]
@@ -83,6 +83,8 @@ pub struct SettingsWindow {
     title: Option<SharedString>,
     page_title: Option<SharedString>,
     on_select: Option<SelectHandler>,
+    /// What ↑/↓ choose with (keyboard: the page snaps); else `on_select`.
+    on_key_select: Option<SelectHandler>,
     /// The search field, over the account.
     search: Option<AnyElement>,
     /// The account item (monogram, name, email), over the categories.
@@ -110,6 +112,7 @@ impl SettingsWindow {
             title: None,
             page_title: None,
             on_select: None,
+            on_key_select: None,
             search: None,
             account: None,
             empty: None,
@@ -163,6 +166,12 @@ impl SettingsWindow {
     /// Called with the index of the category the user picked.
     pub fn on_select(mut self, handler: SelectHandler) -> Self {
         self.on_select = Some(handler);
+        self
+    }
+    /// Called instead of `on_select` when the arrows pick (nothing
+    /// keyboard-driven animates).
+    pub fn on_key_select(mut self, handler: SelectHandler) -> Self {
+        self.on_key_select = Some(handler);
         self
     }
 }
@@ -253,7 +262,7 @@ impl RenderOnce for SettingsWindow {
         let list_focused = list_focus.is_focused(window);
         let selected_index = self.tabs.iter().position(|tab| tab.id == self.selected);
         let pressed = crate::views::focus::pressed_fill(r.hover, &t);
-        let key_select = self.on_select.clone();
+        let key_select = self.on_key_select.clone().or(self.on_select.clone());
         let page = crate::views::kit::grouped_tones(&t).0;
         let scroll = window
             .use_keyed_state("settings-scroll-handle", cx, |_, _| {
@@ -351,9 +360,7 @@ impl RenderOnce for SettingsWindow {
                     .aria_size_of_set(count)
                     // VoiceOver follows the selection as the arrows move it.
                     .when(on && list_focused, |d| d.aria_active_descendant())
-                    .when(tab.group_start && i > 0, |d| {
-                        d.mt(px(CATEGORY_GROUP_GAP))
-                    })
+                    .when(tab.group_start && i > 0, |d| d.mt(px(CATEGORY_GROUP_GAP)))
                     .h(px(CATEGORY_HEIGHT))
                     .flex_none()
                     .px(px(8.))
@@ -1196,19 +1203,14 @@ pub fn accounts_list_with(
                         .flex_col()
                         .gap(px(1.))
                         .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(6.))
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_size(px(13.))
-                                        .text_color(r.text)
-                                        .child(a.name.clone()),
-                                ),
+                            div().flex().items_center().gap(px(6.)).min_w_0().child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(13.))
+                                    .text_color(r.text)
+                                    .child(a.name.clone()),
+                            ),
                         )
                         .child(
                             div()
@@ -1222,8 +1224,7 @@ pub fn accounts_list_with(
                                         .collect::<Vec<_>>()
                                         .join(" \u{b7} "),
                                 )),
-                        )
-                        ,
+                        ),
                 )
                 .children(state)
                 .child(trailing)

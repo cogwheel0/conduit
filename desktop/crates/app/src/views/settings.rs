@@ -58,9 +58,9 @@ pub mod webhook_editor;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::strings::ActiveStrings as _;
 use conduit_components::assets::IconName;
 use conduit_components::motion::specs;
+use conduit_components::strings::ActiveStrings as _;
 use conduit_components::theme;
 #[cfg(target_os = "macos")]
 use conduit_components::theme::SidebarStyle;
@@ -68,8 +68,7 @@ use conduit_components::views::focus::{
     ControlExt as _, RadioGroupExt as _, Ring, radio_option_id,
 };
 use conduit_components::views::kit::{
-    Button, IconButton, Segment, Segmented, SelectHandler, Switch, setting_row,
-    warning_row,
+    Button, IconButton, Segment, Segmented, SelectHandler, Switch, setting_row, warning_row,
 };
 use conduit_components::views::settings::{
     PaletteChoice, SchemeTile, SettingsTab, SettingsWindow, palette_picker_with, scheme_tiles,
@@ -80,8 +79,8 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, FocusHandle, Focusable, Role, SharedString,
-    Subscription, Window, div, px,
+    AnyElement, App, Context, Entity, FocusHandle, Focusable, Role, SharedString, Subscription,
+    Window, div, px,
 };
 
 use crate::actions::{RemoveAccount, SetLocale, SettingsChoice};
@@ -559,6 +558,9 @@ pub struct SettingsView {
     /// When the pane last changed by a click or key in the window (the new
     /// one fades in); `None` while it shows the pane it opened with.
     switched: Option<std::time::Instant>,
+    /// How the page came: 1 pushed (a deep page, from the right), -1 back
+    /// (from the left), 0 a category beside the last (a cross-fade).
+    transition: i8,
     focus: FocusHandle,
     /// The sidebar's search field: what it holds filters the categories.
     pub search: Entity<InputState>,
@@ -623,7 +625,8 @@ impl SettingsView {
         crate::desktop::refresh_statuses(cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(cx.l10n().desktop_search()));
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(cx.l10n().desktop_search()));
         subscriptions.push(cx.subscribe_in(
             &search,
             window,
@@ -658,6 +661,7 @@ impl SettingsView {
             about_round: 0,
             tab,
             switched: None,
+            transition: 0,
             focus,
             search,
             add_sheet: None,
@@ -705,6 +709,13 @@ impl SettingsView {
         listed_tabs(&visible, &query, cx.l10n())
     }
 
+    /// [`Self::show_tab`] from the keyboard (↑/↓, ⌘[, Esc): the page is
+    /// simply there, as nothing keyboard-driven animates.
+    pub fn show_tab_now(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.show_tab(tab, cx);
+        self.switched = None;
+    }
+
     /// Back from a deep page to the page it was pushed from (its back
     /// control, ⌘[ and Esc); false on a page with nothing behind it.
     pub fn go_back(&mut self, cx: &mut Context<Self>) -> bool {
@@ -744,6 +755,13 @@ impl SettingsView {
             if tab == Tab::About && std::mem::take(&mut self.about_failed) {
                 self.about_info = None;
             }
+            self.transition = if tab.parent() == Some(self.tab) {
+                1
+            } else if self.tab.parent() == Some(tab) {
+                -1
+            } else {
+                0
+            };
             self.tab = tab;
             self.switched = Some(cx.background_executor().now());
             // The account's Interface settings, as the web or the phone
@@ -1969,26 +1987,32 @@ impl SettingsView {
         let has_personal = visible.contains(&Tab::PersonalConnections);
         let add_view = cx.entity().downgrade();
         owui.push(
-            CardRow::new("connections-add-account", l10n.desktop_add_account_ellipsis())
-                .icon(IconName::Plus)
-                .last(!has_health && !has_personal)
-                .on_click(Rc::new(move |_, window, cx| {
-                    let _ = add_view.update(cx, |v, cx| v.open_add_sheet(window, cx));
-                }))
-                .into_any_element(),
+            CardRow::new(
+                "connections-add-account",
+                l10n.desktop_add_account_ellipsis(),
+            )
+            .icon(IconName::Plus)
+            .last(!has_health && !has_personal)
+            .on_click(Rc::new(move |_, window, cx| {
+                let _ = add_view.update(cx, |v, cx| v.open_add_sheet(window, cx));
+            }))
+            .into_any_element(),
         );
-        let go = |tab: Tab, cx: &mut Context<Self>| -> conduit_components::views::kit::ClickHandler {
-            let view = cx.entity().downgrade();
-            Rc::new(move |_, _, cx| {
-                let _ = view.update(cx, |v, cx| v.show_tab(tab, cx));
-            })
-        };
+        let go =
+            |tab: Tab, cx: &mut Context<Self>| -> conduit_components::views::kit::ClickHandler {
+                let view = cx.entity().downgrade();
+                Rc::new(move |_, _, cx| {
+                    let _ = view.update(cx, |v, cx| v.show_tab(tab, cx));
+                })
+            };
         if has_health {
             let health_row = CardRow::new("connections-health", l10n.connection_health())
                 .icon(IconName::Activity)
                 .last(!has_personal)
                 .trailing(match connected {
-                    Some(true) => Trailing::Status(Status::Connected, l10n.socket_connected().into()),
+                    Some(true) => {
+                        Trailing::Status(Status::Connected, l10n.socket_connected().into())
+                    }
                     Some(false) => {
                         Trailing::Status(Status::Failed, l10n.socket_disconnected().into())
                     }
@@ -2268,7 +2292,8 @@ impl SettingsView {
             l10n.desktop_close_to_menu_bar(),
             prefs.close_to_menu_bar,
             |d, on| d.close_to_menu_bar = on,
-        );
+        )
+        .description(l10n.desktop_close_to_menu_bar_description());
         let login_on = login.is_on();
         // macOS can't register this copy (it isn't in Applications), or the
         // last change failed: the switch can't work, so it says why
@@ -2286,6 +2311,7 @@ impl SettingsView {
             (LoginState::NotFound, _) => l10n.desktop_login_item_not_found().into(),
             _ => l10n.desktop_launch_at_login_hint().into(),
         };
+        let login_switch = login_switch.description(login_hint.clone());
         let login_control = div()
             .flex()
             .items_center()
@@ -2460,8 +2486,9 @@ impl SettingsView {
             settings_section(
                 SharedString::default(),
                 None,
-                controls.into_iter().chain([
-                    setting_row(
+                controls
+                    .into_iter()
+                    .chain([setting_row(
                         l10n.desktop_local_data(),
                         Some(clear_local_data_hint(&l10n).into()),
                         Button::new("clear-local-data", l10n.desktop_clear_ellipsis())
@@ -2470,8 +2497,8 @@ impl SettingsView {
                             .on_click(clear),
                         cx,
                     )
-                    .into_any_element(),
-                ]).collect(),
+                    .into_any_element()])
+                    .collect(),
                 cx,
             )
             .into_any_element(),
@@ -2729,7 +2756,11 @@ impl Render for SettingsView {
             self.tab == Tab::Profile,
             &t,
         )
-        .keyboard_control(conduit_components::views::focus::Ring::Inset(0.), window, cx)
+        .keyboard_control(
+            conduit_components::views::focus::Ring::Inset(0.),
+            window,
+            cx,
+        )
         .on_click(move |_, _, cx| {
             let _ = card_view.update(cx, |v, cx| v.show_tab(account_page, cx));
         });
@@ -2738,12 +2769,15 @@ impl Render for SettingsView {
             gpui_kit::Focusable::focus_handle(self.search.read(cx), cx).is_focused(window);
         let clear: Option<conduit_components::views::kit::ClickHandler> = searching.then(|| {
             let view = cx.entity().downgrade();
-            Rc::new(move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
-                let _ = view.update(cx, |v, cx| v.clear_search(window, cx));
-            }) as conduit_components::views::kit::ClickHandler
+            Rc::new(
+                move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
+                    let _ = view.update(cx, |v, cx| v.clear_search(window, cx));
+                },
+            ) as conduit_components::views::kit::ClickHandler
         });
-        let field = conduit_components::views::kit::bare_input(&self.search, l10n.desktop_search(), 13.)
-            .accessibility_id("settings-search-field");
+        let field =
+            conduit_components::views::kit::bare_input(&self.search, l10n.desktop_search(), 13.)
+                .accessibility_id("settings-search-field");
         let search = conduit_components::views::sidebar::search_pill(
             Some(field.into_any_element()),
             search_focused,
@@ -2758,13 +2792,25 @@ impl Render for SettingsView {
             .account(card)
             .empty(l10n.no_results())
             .window_title(
-                (!cfg!(target_os = "macos")).then(|| SharedString::from(l10n.desktop_settings_title())),
+                (!cfg!(target_os = "macos"))
+                    .then(|| SharedString::from(l10n.desktop_settings_title())),
             )
-            .on_select(Rc::new(move |i, _, cx| {
-                if let Some(tab) = listed.get(i).copied() {
-                    let _ = view.update(cx, |v, cx| v.show_tab(tab, cx));
-                }
-            }));
+            .on_select({
+                let listed = listed.clone();
+                Rc::new(move |i, _, cx| {
+                    if let Some(tab) = listed.get(i).copied() {
+                        let _ = view.update(cx, |v, cx| v.show_tab(tab, cx));
+                    }
+                })
+            })
+            .on_key_select({
+                let view = cx.entity().downgrade();
+                Rc::new(move |i, _, cx| {
+                    if let Some(tab) = listed.get(i).copied() {
+                        let _ = view.update(cx, |v, cx| v.show_tab_now(tab, cx));
+                    }
+                })
+            });
         if let Some(parent) = self.tab.parent() {
             let back_view = cx.entity().downgrade();
             frame = frame.back(
@@ -2805,12 +2851,24 @@ impl Render for SettingsView {
         // A pane replacing another fades in over 100 ms, from the frame the
         // button went down (a plain fade, so Reduce Motion keeps it); the
         // pane the window opens with is simply there.
-        let fade = pane_fade(self.switched, cx.background_executor().now());
+        let (fade, offset) = pane_motion(
+            self.switched,
+            self.transition,
+            cx.background_executor().now(),
+            cx.reduce_motion(),
+        );
         if fade < 1. {
             window.request_animation_frame();
         }
         for s in sections {
-            frame = frame.section(div().w_full().opacity(fade).child(s));
+            frame = frame.section(
+                div()
+                    .w_full()
+                    .relative()
+                    .left(px(offset))
+                    .opacity(fade)
+                    .child(s),
+            );
         }
         let stores = self.stores.clone();
         // A click on no control focuses the window itself: named, so
@@ -2830,22 +2888,27 @@ impl Render for SettingsView {
             // ⌘[ (Go › Back) and Esc leave a deep page for its parent; Esc
             // in the search field empties it first.
             .on_action(cx.listener(|this, _: &crate::actions::GoBack, _, cx| {
-                this.go_back(cx);
-            }))
-            .on_key_down(cx.listener(|this, ev: &gpui_kit::KeyDownEvent, window, cx| {
-                let k = &ev.keystroke;
-                if k.key != "escape" || k.modifiers.modified() {
-                    return;
-                }
-                let in_search = gpui_kit::Focusable::focus_handle(this.search.read(cx), cx)
-                    .is_focused(window);
-                if in_search && !this.search.read(cx).value().is_empty() {
-                    this.clear_search(window, cx);
-                    cx.stop_propagation();
-                } else if this.go_back(cx) {
-                    cx.stop_propagation();
+                if this.go_back(cx) {
+                    this.switched = None;
                 }
             }))
+            .on_key_down(
+                cx.listener(|this, ev: &gpui_kit::KeyDownEvent, window, cx| {
+                    let k = &ev.keystroke;
+                    if k.key != "escape" || k.modifiers.modified() {
+                        return;
+                    }
+                    let in_search = gpui_kit::Focusable::focus_handle(this.search.read(cx), cx)
+                        .is_focused(window);
+                    if in_search && !this.search.read(cx).value().is_empty() {
+                        this.clear_search(window, cx);
+                        cx.stop_propagation();
+                    } else if this.go_back(cx) {
+                        this.switched = None;
+                        cx.stop_propagation();
+                    }
+                }),
+            )
             .map(|d| crate::menus::app_commands(d, &self.settings, &self.stores.speech, cx))
             .relative()
             .size_full()
@@ -2910,7 +2973,11 @@ fn server_status(line: &ServerLine, connected: Option<bool>) -> Option<ServerSta
 pub fn listed_tabs(visible: &[Tab], query: &str, l10n: &L10n) -> Vec<Tab> {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
-        return visible.iter().copied().filter(|t| t.is_category()).collect();
+        return visible
+            .iter()
+            .copied()
+            .filter(|t| t.is_category())
+            .collect();
     }
     visible
         .iter()
@@ -3057,6 +3124,47 @@ fn pane_fade(switched: Option<std::time::Instant>, now: std::time::Instant) -> f
         now.saturating_duration_since(at).as_secs_f32() / specs::CROSSFADE.duration.as_secs_f32();
     specs::CROSSFADE.curve.sample(t)
 }
+
+/// How far a newly shown page has come at `now`: its opacity, and its
+/// sideways offset. A deep page enters 24 pt from the right with the drawer
+/// curve (240 ms) and back slides the other way (220 ms); a category beside
+/// the last cross-fades in place. Under Reduce Motion only the fade is left.
+fn pane_motion(
+    switched: Option<std::time::Instant>,
+    transition: i8,
+    now: std::time::Instant,
+    reduce_motion: bool,
+) -> (f32, f32) {
+    if transition == 0 {
+        return (pane_fade(switched, now), 0.);
+    }
+    let Some(at) = switched else {
+        return (1., 0.);
+    };
+    let spec = if transition > 0 {
+        specs::SETTINGS_PUSH
+    } else {
+        specs::SETTINGS_BACK
+    };
+    let p = spec
+        .curve
+        .sample(now.saturating_duration_since(at).as_secs_f32() / spec.duration.as_secs_f32());
+    let offset = if reduce_motion {
+        0.
+    } else {
+        f32::from(transition) * PUSH_TRAVEL * (1. - p)
+    };
+    // The fade is the cross-fade's, so the opacity lands with the move.
+    let fade = if reduce_motion {
+        pane_fade(switched, now)
+    } else {
+        p
+    };
+    (fade, offset)
+}
+
+/// How far a pushed page travels as it comes (MOTION.md: 24 pt).
+const PUSH_TRAVEL: f32 = 24.;
 
 /// About › Software Update for what the updater says: the row's subtitle,
 /// and the page of a newer release when its button downloads it.
@@ -3600,5 +3708,179 @@ mod language_tests {
             !appkit_enables(vcx, &StopSpeaking),
             "Stop Speaking is on after the reading ended elsewhere"
         );
+    }
+}
+
+#[cfg(test)]
+mod redesign_tests {
+    use super::*;
+    use crate::stores::rpc::fake::FakeDaemon;
+    use gpui_kit::TestAppContext;
+
+    fn l10n() -> L10n {
+        L10n::new("en")
+    }
+
+    /// The categories, as the redesign groups them (INSPIRATION.md):
+    /// Accounts, Connections, Tailscale; General, Notifications, AI and
+    /// Memory; Appearance, Language, Chats, Voice, Keyboard; Data, About.
+    #[test]
+    fn the_sidebar_lists_the_four_groups_and_no_deep_page() {
+        let visible = Tab::visible_for(true, false, true);
+        let listed = listed_tabs(&visible, "", &l10n());
+        assert_eq!(
+            listed,
+            [
+                Tab::Accounts,
+                Tab::Connections,
+                Tab::Tailscale,
+                Tab::Desktop,
+                Tab::Notifications,
+                Tab::Personalization,
+                Tab::Appearance,
+                Tab::Language,
+                Tab::Chats,
+                Tab::Audio,
+                Tab::Keyboard,
+                Tab::Data,
+                Tab::About,
+            ]
+        );
+        let groups: Vec<u8> = listed.iter().map(|t| t.group()).collect();
+        assert_eq!(groups, [0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3]);
+    }
+
+    /// Direct, Hermes, Personal Connections and Connection Health are
+    /// pushed from Connections; Data Controls from Data. Every one of
+    /// today's pages is still reachable, and its link still opens it.
+    #[test]
+    fn every_page_is_reachable_and_deep_pages_go_back_to_their_parent() {
+        for tab in [
+            Tab::Direct,
+            Tab::Hermes,
+            Tab::PersonalConnections,
+            Tab::Connection,
+        ] {
+            assert_eq!(tab.parent(), Some(Tab::Connections), "{tab:?}");
+            assert_eq!(tab.category(), Tab::Connections);
+        }
+        assert_eq!(Tab::DataControls.parent(), Some(Tab::Data));
+        assert_eq!(Tab::Profile.parent(), None);
+        assert!(!Tab::Profile.is_category(), "the account item opens it");
+        for tab in Tab::ALL {
+            assert_eq!(Tab::from_id(tab.id()), Some(tab), "{tab:?}'s link");
+            assert!(
+                tab.is_category() || tab.parent().is_some() || tab == Tab::Profile,
+                "{tab:?} can't be reached"
+            );
+        }
+        assert_eq!(Tab::from_id("general"), Some(Tab::Desktop));
+    }
+
+    /// Search finds a page by its own name or by a setting on it,
+    /// whichever case it is typed in; deep pages are found too.
+    #[test]
+    fn search_finds_pages_by_the_settings_on_them() {
+        let visible = Tab::visible_for(true, false, true);
+        let l = l10n();
+        assert_eq!(listed_tabs(&visible, "density", &l), [Tab::Appearance]);
+        assert_eq!(listed_tabs(&visible, "  KEYBOARD ", &l), [Tab::Keyboard]);
+        assert_eq!(
+            listed_tabs(&visible, "connection health", &l),
+            [Tab::Connection]
+        );
+        assert!(listed_tabs(&visible, "web search", &l).contains(&Tab::Direct));
+        assert!(listed_tabs(&visible, "zzqx", &l).is_empty());
+        // A page that isn't shown isn't found.
+        let hermes_only = Tab::visible_for(false, true, false);
+        assert!(!listed_tabs(&hermes_only, "default model", &l).contains(&Tab::Personalization));
+    }
+
+    /// A server's row says only what is known: a sign-in running, the
+    /// server in use connected or not, every session on it gone.
+    #[test]
+    fn a_servers_row_says_only_what_is_known() {
+        let line = |active: bool, active_session: bool, any_session: bool, busy: bool| ServerLine {
+            active,
+            active_session,
+            any_session,
+            busy,
+            ..Default::default()
+        };
+        assert_eq!(
+            server_status(&line(true, true, true, true), Some(true)),
+            Some(ServerState::SigningIn)
+        );
+        assert_eq!(
+            server_status(&line(true, true, true, false), Some(true)),
+            Some(ServerState::Connected)
+        );
+        assert_eq!(
+            server_status(&line(true, true, true, false), Some(false)),
+            Some(ServerState::Disconnected)
+        );
+        assert_eq!(server_status(&line(true, true, true, false), None), None);
+        assert_eq!(
+            server_status(&line(true, false, false, false), Some(true)),
+            Some(ServerState::SignedOut)
+        );
+        assert_eq!(
+            server_status(&line(false, false, true, false), Some(true)),
+            None
+        );
+        assert_eq!(
+            server_status(&line(false, false, false, false), Some(true)),
+            Some(ServerState::SignedOut)
+        );
+    }
+
+    fn open(
+        tab: Tab,
+        cx: &mut TestAppContext,
+    ) -> (Entity<SettingsView>, &mut gpui_kit::VisualTestContext) {
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, stores, tab, window, cx)
+        });
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.run_until_parked();
+        (view, vcx)
+    }
+
+    /// ⌘[ (Go › Back) and Esc leave a deep page for the page it was pushed
+    /// from; on a category's own page they do nothing.
+    #[gpui_kit::test]
+    fn back_and_escape_leave_a_deep_page_for_its_parent(cx: &mut TestAppContext) {
+        let (view, vcx) = open(Tab::Direct, cx);
+        vcx.dispatch_action(crate::actions::GoBack);
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, _| v.tab), Tab::Connections, "⌘[");
+        view.update(vcx, |v, cx| v.show_tab(Tab::Hermes, cx));
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, _| v.tab), Tab::Connections, "Esc");
+        vcx.dispatch_action(crate::actions::GoBack);
+        vcx.run_until_parked();
+        assert_eq!(
+            view.read_with(vcx, |v, _| v.tab),
+            Tab::Connections,
+            "nothing behind it"
+        );
+    }
+
+    /// The window opens at SPEC's size, its sidebar SPEC's width.
+    #[test]
+    fn the_window_is_specs_size() {
+        assert_eq!(SETTINGS_SIZE, (900., 640.));
+        assert_eq!(SETTINGS_SIDEBAR, 220.);
     }
 }

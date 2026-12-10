@@ -8,8 +8,7 @@ use crate::screens::main_window::MainScreen;
 use crate::screens::other::{FirstRunScreen, MenuBarScene, QuickAskScreen, SettingsScreen};
 
 /// Width of the Settings window's sidebar.
-pub const SETTINGS_SIDEBAR: f32 =
-    conduit_components::views::settings::SETTINGS_SIDEBAR_WIDTH;
+pub const SETTINGS_SIDEBAR: f32 = conduit_components::views::settings::SETTINGS_SIDEBAR_WIDTH;
 
 pub fn build(screen: Screen, window: &mut Window, cx: &mut App) -> gpui_kit::Entity<Root> {
     let view: AnyView = match screen {

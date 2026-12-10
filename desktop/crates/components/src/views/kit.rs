@@ -524,6 +524,8 @@ impl RenderOnce for IconButton {
 pub struct Switch {
     id: ElementId,
     label: SharedString,
+    /// The row's explanation, read after the label and state.
+    description: Option<SharedString>,
     on: bool,
     disabled: bool,
     on_click: Option<ClickHandler>,
@@ -534,6 +536,7 @@ impl Switch {
         Self {
             id: id.into(),
             label: label.into(),
+            description: None,
             on,
             disabled: false,
             on_click: None,
@@ -541,6 +544,12 @@ impl Switch {
     }
     pub fn on_click(mut self, handler: ClickHandler) -> Self {
         self.on_click = Some(handler);
+        self
+    }
+    /// The row's explanation (its sub-label), so a screen reader reads the
+    /// label, the state and the explanation together.
+    pub fn description(mut self, text: impl Into<SharedString>) -> Self {
+        self.description = Some(text.into());
         self
     }
     /// Shown dimmed and not switchable (what it controls is unavailable).
@@ -565,6 +574,7 @@ impl RenderOnce for Switch {
             .id(self.id)
             .role(Role::Switch)
             .aria_label(self.label)
+            .when_some(self.description, |d, text| d.aria_description(text))
             .aria_toggled(if self.on {
                 Toggled::True
             } else {
@@ -1314,7 +1324,12 @@ pub fn setting_row_notes(
                         .child(note)
                 })),
         )
-        .child(div().flex_none().max_w(px(SETTINGS_TRAILING_MAX)).child(control))
+        .child(
+            div()
+                .flex_none()
+                .max_w(px(SETTINGS_TRAILING_MAX))
+                .child(control),
+        )
 }
 
 /// A Settings row's least height (SPEC "Settings Row": 40).

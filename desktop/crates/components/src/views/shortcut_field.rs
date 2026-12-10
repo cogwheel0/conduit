@@ -198,7 +198,9 @@ impl RenderOnce for ShortcutField {
                     .text_color(r.text_subtle)
                     .child(self.placeholder)
             })
-            .when(!self.recording, |d| d.px(px(3.)).child(caps(&self.keys, &t)))
+            .when(!self.recording, |d| {
+                d.px(px(3.)).child(caps(&self.keys, &t))
+            })
             .when(self.disabled, |d| d.opacity(0.45));
         if self.disabled {
             return el;
@@ -217,8 +219,14 @@ mod tests {
 
     #[test]
     fn a_chord_is_one_cap_per_key() {
-        assert_eq!(chord_caps("\u{21E7}\u{2318}O"), ["\u{21E7}", "\u{2318}", "O"]);
-        assert_eq!(chord_caps("\u{2303}\u{2318}Space"), ["\u{2303}", "\u{2318}", "Space"]);
+        assert_eq!(
+            chord_caps("\u{21E7}\u{2318}O"),
+            ["\u{21E7}", "\u{2318}", "O"]
+        );
+        assert_eq!(
+            chord_caps("\u{2303}\u{2318}Space"),
+            ["\u{2303}", "\u{2318}", "Space"]
+        );
         assert_eq!(chord_caps("Ctrl+Shift+O"), ["Ctrl", "Shift", "O"]);
         assert_eq!(chord_caps("Ctrl++"), ["Ctrl", "+"]);
         assert_eq!(chord_caps("\u{2318},"), ["\u{2318}", ","]);
