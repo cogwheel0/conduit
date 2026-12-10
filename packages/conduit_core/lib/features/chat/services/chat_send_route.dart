@@ -108,9 +108,11 @@ enum ChatSendRefusal {
   /// on (`LibreChatTemporaryChatException`).
   libreChatTemporaryChat,
 
-  /// A Direct (or Apple) model whose connection is no longer known: its
-  /// identity is reserved, but nothing routes it (`isSendBlocked`).
-  directModelUnavailable,
+  /// A model whose id is reserved to Direct (or Apple), LibreChat or Hermes,
+  /// with nothing behind it now (a removed connection, a signed-out
+  /// account): nothing routes it (`isSendBlocked` for a Direct one), and it
+  /// is never taken for an Open WebUI server's model.
+  modelUnavailable,
 
   /// A chat kept on the device by a Direct connection, continued with a
   /// model that is not one (`isModelCompatibleWithConversation`).
@@ -120,8 +122,9 @@ enum ChatSendRefusal {
 /// Why the send will refuse the next message, or null when it will try it,
 /// checked in the send's order. [newChat]: no chat is open yet.
 /// [directLocalChat]: the open chat is kept on the device by a Direct
-/// connection. [directModelUnbound]: the chosen model has a Direct identity
-/// with no connection behind it ([facts]' `directBinding` is null then too).
+/// connection. [reservedModelUnbound]: the chosen model's id is reserved to
+/// Direct, LibreChat or Hermes, and nothing routes it now ([facts] then name
+/// none of those backends).
 ///
 /// What the facts do not carry is not decided here: an answer still running
 /// (the message waits or is queued), no server session (nothing reaches the
@@ -132,7 +135,7 @@ ChatSendRefusal? chatSendRefusal(
   ChatSendRouteFacts facts, {
   required bool newChat,
   bool directLocalChat = false,
-  bool directModelUnbound = false,
+  bool reservedModelUnbound = false,
 }) {
   if (facts.libreChatModel) {
     if (!newChat && !facts.libreChatChat) {
@@ -145,7 +148,7 @@ ChatSendRefusal? chatSendRefusal(
   }
   if (facts.libreChatChat) return ChatSendRefusal.libreChatChatOtherModel;
   if (!facts.modelSelected) return ChatSendRefusal.noModel;
-  if (directModelUnbound) return ChatSendRefusal.directModelUnavailable;
+  if (reservedModelUnbound) return ChatSendRefusal.modelUnavailable;
   if (directLocalChat && facts.directBinding != DirectModelSource.device) {
     return ChatSendRefusal.directChatOtherModel;
   }

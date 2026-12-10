@@ -84,7 +84,7 @@ final class AttachmentRoute {
 /// to) in [chatId] (null: a new chat).
 ///
 /// Decided after the send's own verdict ([chatSendRefusal], with
-/// [directLocalChat] and [directModelUnbound] as `chatSendRefusalFor` reads
+/// [directLocalChat] and [reservedModelUnbound] as `chatSendRefusalFor` reads
 /// them): a file is never sent anywhere for a message the send will refuse.
 /// With no model yet it waits; any other refusal refuses it.
 ///
@@ -101,7 +101,7 @@ AttachmentRoute attachmentRouteFor(
   ChatSendRouteFacts facts, {
   required String? chatId,
   bool directLocalChat = false,
-  bool directModelUnbound = false,
+  bool reservedModelUnbound = false,
   bool channel = false,
   bool? hermesTakesFiles,
 }) {
@@ -110,7 +110,7 @@ AttachmentRoute attachmentRouteFor(
     facts,
     newChat: chatId == null,
     directLocalChat: directLocalChat,
-    directModelUnbound: directModelUnbound,
+    reservedModelUnbound: reservedModelUnbound,
   );
   if (sendRefusal != null) {
     return AttachmentRoute(
@@ -142,7 +142,18 @@ AttachmentRoute attachmentRouteFor(
   if (facts.directBinding == DirectModelSource.device) {
     return const AttachmentRoute(AttachmentDestination.device);
   }
-  return const AttachmentRoute(AttachmentDestination.openWebUi);
+  // Open WebUI only on a positive answer: a Direct connection the server
+  // sends through, or a model of the server's own (chosen, routed by no other
+  // backend, its id reserved by none: [reservedModelUnbound] was refused).
+  if (facts.directBinding == DirectModelSource.openWebUi ||
+      (facts.modelSelected &&
+          !facts.hermesModel &&
+          !facts.libreChatModel &&
+          !facts.libreChatChat &&
+          facts.directBinding == null)) {
+    return const AttachmentRoute(AttachmentDestination.openWebUi);
+  }
+  return const AttachmentRoute(AttachmentDestination.pending);
 }
 
 /// What one message to a Direct (or Apple) model may carry.

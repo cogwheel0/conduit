@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
@@ -37,7 +39,7 @@ void main() {
         facts,
         chatId: c['chatId'] as String?,
         directLocalChat: c['directLocalChat'] as bool? ?? false,
-        directModelUnbound: c['directModelUnbound'] as bool? ?? false,
+        reservedModelUnbound: c['reservedModelUnbound'] as bool? ?? false,
         channel: c['channel'] as bool? ?? false,
         hermesTakesFiles: c['hermesTakesFiles'] as bool?,
       );
@@ -69,27 +71,30 @@ void main() {
       });
       for (final chatId in <String?>[null, 'c1']) {
         for (final directLocalChat in [false, true]) {
-          for (final directModelUnbound in [false, true]) {
-            if (directModelUnbound &&
-                (!facts.modelSelected || facts.directBinding != null)) {
+          for (final reservedModelUnbound in [false, true]) {
+            if (reservedModelUnbound &&
+                (!facts.modelSelected ||
+                    facts.hermesModel ||
+                    facts.libreChatModel ||
+                    facts.directBinding != null)) {
               continue;
             }
             final refusal = chatSendRefusal(
               facts,
               newChat: chatId == null,
               directLocalChat: directLocalChat,
-              directModelUnbound: directModelUnbound,
+              reservedModelUnbound: reservedModelUnbound,
             );
             final route = attachmentRouteFor(
               facts,
               chatId: chatId,
               directLocalChat: directLocalChat,
-              directModelUnbound: directModelUnbound,
+              reservedModelUnbound: reservedModelUnbound,
               hermesTakesFiles: true,
             );
             final because =
                 '${c['name']} (chat $chatId, on the device $directLocalChat, '
-                'unbound $directModelUnbound)';
+                'unbound $reservedModelUnbound)';
             if (refusal == null) {
               check(because: because, route.sendRefusal).isNull();
               continue;
@@ -226,6 +231,35 @@ void main() {
       ).throws<LibreChatApiException>();
       check(uploads).isEmpty();
     });
+
+    test(
+      'cancelled while the server\'s limit is asked, it ends unsent',
+      () async {
+        final asked = Completer<void>();
+        final answer = Completer<FakeLibreChatResponse>();
+        fake.on('GET', '/api/files/config', (request, match) {
+          asked.complete();
+          return answer.future;
+        });
+        final cancel = CancelToken();
+        final upload = uploadLibreChatAttachment(
+          api: api,
+          target: target,
+          bytes: Uint8List.fromList(utf8.encode('Heron count at dawn.')),
+          name: 'notes.txt',
+          cancelToken: cancel,
+        );
+        await asked.future;
+        cancel.cancel('removed');
+        await check(upload).throws<LibreChatApiException>();
+        answer.complete(
+          FakeLibreChatResponse.json(<String, dynamic>{
+            'serverFileSizeLimit': 1,
+          }),
+        );
+        check(uploads).isEmpty();
+      },
+    );
 
     test('a server that cannot say keeps LibreChat\'s 512 MB', () async {
       serverLimitMegabytes(null);

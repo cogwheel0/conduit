@@ -295,10 +295,16 @@ ChatSendRefusal? chatSendRefusalFor(dynamic ref, {required Conversation? chat}) 
     facts,
     newChat: chat == null,
     directLocalChat: isDirectLocalConversation(chat),
-    directModelUnbound:
+    // The id says which backend; what resolves says whether it still can.
+    reservedModelUnbound:
         model != null &&
-        hasReservedDirectIdentity(model) &&
-        facts.directBinding == null,
+        !facts.hermesModel &&
+        !facts.libreChatModel &&
+        facts.directBinding == null &&
+        (hasReservedDirectIdentity(model) ||
+            model.id.startsWith(kDirectModelIdPrefix) ||
+            hasReservedLibreChatIdentity(model) ||
+            hasReservedHermesIdentity(model)),
   );
 }
 

@@ -1662,6 +1662,27 @@ void main() {
     await send;
   });
 
+  test('a model whose id is reserved to another backend, with nothing behind '
+      'it, is never a server\'s', () {
+    for (final id in [
+      'direct:gone-profile:bXlzdGVyeQ',
+      '${kLibreChatModelIdPrefix}model:openAI/sample-model',
+      'hermes:agent:default',
+    ]) {
+      container
+          .read(selectedModelProvider.notifier)
+          .set(Model(id: id, name: id));
+      check(
+        because: id,
+        chatSendRefusalFor(container, chat: null),
+      ).equals(ChatSendRefusal.modelUnavailable);
+    }
+    container
+        .read(selectedModelProvider.notifier)
+        .set(const Model(id: 'kestrel', name: 'Kestrel'));
+    check(chatSendRefusalFor(container, chat: null)).isNull();
+  });
+
   test('a LibreChat model does not regenerate in another backend\'s chat',
       () async {
     final now = DateTime(2026, 10, 18);
