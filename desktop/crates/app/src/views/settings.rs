@@ -897,6 +897,11 @@ impl SettingsView {
                 self.stores
                     .hermes_admin
                     .update(cx, |a, cx| a.refresh_connections(cx));
+                // And each Direct connection, read again as the Direct page
+                // reads them (a failed read is tried again here).
+                if let Some(p) = &self.direct {
+                    p.update(cx, |p, cx| p.refresh_quietly(cx));
+                }
             }
             cx.notify();
             // Personal Connections reads them again each time it is shown,
@@ -2239,6 +2244,31 @@ impl SettingsView {
                 .into_any_element()
             })
             .collect();
+        // A list that couldn't be read says so, with Retry, rather than
+        // looking like none saved.
+        let failed = {
+            let p = pane.read(cx);
+            p.list.is_none() && p.list_failed
+        };
+        if failed {
+            let retry_pane = pane.clone();
+            direct.push(
+                div()
+                    .debug_selector(|| "connections-direct-failed".into())
+                    .child(
+                        CardRow::new("connections-direct-failed", l10n.desktop_action_failed())
+                            .icon(IconName::CircleAlert)
+                            .trailing(Trailing::Control(
+                                Button::new("connections-direct-retry", l10n.retry())
+                                    .on_click(Rc::new(move |_, _, cx| {
+                                        retry_pane.update(cx, |p, cx| p.refresh_quietly(cx))
+                                    }))
+                                    .into_any_element(),
+                            )),
+                    )
+                    .into_any_element(),
+            );
+        }
         let add_pane = pane.clone();
         direct.push(
             CardRow::new(

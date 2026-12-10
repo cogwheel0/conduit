@@ -66,6 +66,8 @@ const REGION_AUTO: &str = "auto";
 pub struct DirectPane {
     stores: Stores,
     pub list: Option<DirectConnectionList>,
+    /// The last read of the list failed (and none is shown yet).
+    pub list_failed: bool,
     pub mcp: Option<McpServerList>,
     pub mcp_failed: bool,
     pub options: Option<DirectOptions>,
@@ -90,6 +92,7 @@ impl DirectPane {
         let mut this = Self {
             stores,
             list: None,
+            list_failed: false,
             mcp: None,
             mcp_failed: false,
             options: None,
@@ -126,7 +129,10 @@ impl DirectPane {
             s.reloading = false;
             match list {
                 Ok(l) => s.adopt_list(l),
-                Err(e) => log::warn!("direct.reload: {e}"),
+                Err(e) => {
+                    log::warn!("direct.reload: {e}");
+                    s.list_failed = true;
+                }
             }
         });
         if let Some(apple) = apple {
@@ -254,6 +260,7 @@ impl DirectPane {
             list.local_history = shown;
         }
         self.list = Some(list);
+        self.list_failed = false;
     }
 
     pub fn refresh_quietly(&mut self, cx: &mut Context<Self>) {
@@ -265,8 +272,9 @@ impl DirectPane {
             async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
                 let (list, mcp) = (list.await, mcp.await);
                 let _ = this.update(cx, |s, cx| {
-                    if let Ok(l) = list {
-                        s.adopt_list(l);
+                    match list {
+                        Ok(l) => s.adopt_list(l),
+                        Err(_) => s.list_failed = true,
                     }
                     if let Ok(m) = mcp {
                         s.mcp = Some(m);
