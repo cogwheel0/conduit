@@ -532,27 +532,18 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     pass &= ok("the first connection is in use and Hermes on", saved);
     let a_listed = wait_until(cx, Duration::from_secs(60), |cx| listed(A_CHAT, cx)).await;
     pass &= ok("gateway A's sessions are listed in the sidebar", a_listed);
+    // Settings reads the status; the skills and MCP servers are the
+    // Capabilities page's, read once it opens (below).
     let ready = wait_until(cx, Duration::from_secs(40), |cx| {
-        let a = admin(cx);
-        let a = a.read(cx);
-        a.status
+        admin(cx)
+            .read(cx)
+            .status
             .as_ref()
             .and_then(Loaded::ready)
             .is_some_and(|s| s.reachable)
-            && a.catalog
-                .as_ref()
-                .and_then(Loaded::ready)
-                .is_some_and(|c| c.skills.iter().any(|s| s.name == "packing-list"))
-            && a.mcp
-                .as_ref()
-                .and_then(Loaded::ready)
-                .is_some_and(|m| m.available)
     })
     .await;
-    pass &= ok(
-        "the gateway's status, skills (packing-list among them) and MCP servers are read",
-        ready,
-    );
+    pass &= ok("the gateway's status is read", ready);
     let pane_ax = shoot_settings(dir, "hermes-admin-settings", cx).await;
     pass &= ok(
         "the pane lists the connection with Edit…, the status, and the way to Capabilities",
@@ -661,6 +652,22 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     pass &= ok("switched back: the first's sessions return", back);
 
     // ── MCP servers: add (a command), test, an API key, remove ───────
+    // On the main window's Capabilities page, which reads them as it
+    // opens. Each wait is bounded and fails by name.
+    open_item(AreaItem::HermesCapabilities, cx);
+    let catalog_ready = wait_until(cx, Duration::from_secs(40), |cx| {
+        admin(cx)
+            .read(cx)
+            .catalog
+            .as_ref()
+            .and_then(Loaded::ready)
+            .is_some_and(|c| c.skills.iter().any(|s| s.name == "packing-list"))
+    })
+    .await;
+    pass &= ok(
+        "Capabilities reads the skills (packing-list among them)",
+        catalog_ready,
+    );
     let mcp_ready = wait_until(cx, Duration::from_secs(30), |cx| {
         admin(cx)
             .read(cx)
@@ -671,7 +678,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     })
     .await;
     pass &= ok(
-        "the MCP servers of the connection in use are read",
+        "Capabilities reads the MCP servers of the connection in use",
         mcp_ready,
     );
     in_settings(cx, |window, cx| {
