@@ -3021,9 +3021,12 @@ impl Render for SettingsView {
         if fade < 1. {
             window.request_animation_frame();
         }
-        for s in sections {
+        // Each section under an id of its own, so two groups of one title
+        // (Keyboard's two "Terminal") give their headings distinct nodes.
+        for (i, s) in sections.into_iter().enumerate() {
             frame = frame.section(
                 div()
+                    .id(("settings-section", i))
                     .w_full()
                     .relative()
                     .left(px(offset))
@@ -4036,6 +4039,20 @@ mod redesign_tests {
             Tab::Connections,
             "nothing behind it"
         );
+    }
+
+    /// Every page draws with the accessibility tree on: no two nodes share
+    /// an id (a debug build panics on a duplicate). Keyboard has two groups
+    /// titled Terminal, whose headings once did.
+    #[gpui_kit::test]
+    fn every_page_draws_with_voiceover_on(cx: &mut TestAppContext) {
+        let (view, vcx) = open(Tab::Desktop, cx);
+        vcx.update(|window, _| window.simulate_a11y_activation());
+        for tab in Tab::ALL {
+            view.update(vcx, |v, cx| v.show_tab_now(tab, cx));
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+        }
     }
 
     /// The window opens at SPEC's size, its sidebar SPEC's width.
