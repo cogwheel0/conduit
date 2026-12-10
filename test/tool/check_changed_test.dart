@@ -240,10 +240,14 @@ void main() {
     check(plugins.leftToCi)
         .deepEquals(['Push server plugins (pytest and the --check scripts)']);
 
-    // Nothing maps a fixture to the tests that read it.
+    // Nothing maps a fixture to the tests that read it. The core's shared
+    // case files are also read by the desktop app's tests.
     final fixture = _plan(['packages/conduit_core/test/fixtures/chat.json']);
     check(fixture.steps).isEmpty();
-    check(fixture.leftToCi).deepEquals(['the full Dart test suites']);
+    check(fixture.leftToCi).deepEquals([
+      'the full Dart test suites',
+      'Desktop workflow (cargo tests, builds and the generated code)',
+    ]);
 
     // The core's code is built into conduitd, which the bundle carries.
     check(
