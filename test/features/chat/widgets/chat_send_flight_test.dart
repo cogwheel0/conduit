@@ -12,16 +12,23 @@ Finder _bubble(String id) => find.byKey(ValueKey<String>('bubble-$id'));
 
 final _sent = ChatSendFlightDraft();
 
+/// Message ids a server gave in place of the ones minted on the device.
+final _renamed = <String, String>{};
+
 class _Harness extends StatefulWidget {
   const _Harness({
     required this.controller,
     required this.messages,
     this.disableAnimations = false,
+    this.keyedById = true,
   });
 
   final TextEditingController controller;
   final List<String> messages;
   final bool disableAnimations;
+
+  /// Whether a bubble is built anew when its message's id changes.
+  final bool keyedById;
 
   @override
   State<_Harness> createState() => _HarnessState();
@@ -52,15 +59,18 @@ class _HarnessState extends State<_Harness> {
               builder: (context) => ChatSendFlightScope(
                 key: _scopeKey,
                 clipTop: 40,
+                currentMessageId: (id) => _renamed[id] ?? id,
                 child: Column(
                   children: [
                     Expanded(
                       child: ListView(
                         physics: const AlwaysScrollableScrollPhysics(),
                         children: [
-                          for (final id in widget.messages)
+                          for (final (index, id) in widget.messages.indexed)
                             ChatSendFlightTarget(
-                              key: ValueKey<String>('bubble-$id'),
+                              key: widget.keyedById
+                                  ? ValueKey<String>('bubble-$id')
+                                  : ValueKey<int>(index),
                               messageId: id,
                               child: Text('text of $id', style: style),
                             ),
@@ -97,6 +107,7 @@ void main() {
   setUp(() {
     controller = TextEditingController(text: 'hello there');
     _sent.text = null;
+    _renamed.clear();
   });
   tearDown(() => controller.dispose());
 
@@ -225,6 +236,52 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await expectFieldShows(tester, true);
   });
+
+  for (final keyedById in [true, false]) {
+    testWidgets('a flight carries on when the server renames its message '
+        '(keyed by id: $keyedById)', (tester) async {
+      await tester.pumpWidget(
+        _Harness(controller: controller, messages: ['a'], keyedById: keyedById),
+      );
+      _sent.text = controller.text;
+      _scopeKey.currentState!.launch('b');
+      await tester.pumpWidget(
+        _Harness(
+          controller: controller,
+          messages: ['a', 'b'],
+          keyedById: keyedById,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_copy, findsOneWidget);
+
+      _renamed['b'] = 'server-b';
+      await tester.pumpWidget(
+        _Harness(
+          controller: controller,
+          messages: ['a', 'server-b'],
+          keyedById: keyedById,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+
+      final scope = _scopeKey.currentState!;
+      expect(scope.isActive, isTrue);
+      expect(_copy, findsOneWidget);
+      expect(
+        tester.renderObject(find.byType(ChatSendFlightTarget).last),
+        paintsNothing,
+      );
+
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(scope.isActive, isFalse);
+      expect(
+        tester.renderObject(find.byType(ChatSendFlightTarget).last),
+        paints..paragraph(),
+      );
+    });
+  }
 
   testWidgets('reduced motion starts no flight', (tester) async {
     await tester.pumpWidget(

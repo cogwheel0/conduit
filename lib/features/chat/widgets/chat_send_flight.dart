@@ -16,8 +16,13 @@ class ChatSendFlightScope extends StatefulWidget {
   const ChatSendFlightScope({
     super.key,
     required this.clipTop,
+    this.currentMessageId,
     required this.child,
   });
+
+  /// The id a message has now, for a server that replaces the ids minted
+  /// for its messages while their turn runs.
+  final String? Function(String id)? currentMessageId;
 
   /// How far below the scope's top edge the bars over the transcript end: the
   /// flying text never draws above it.
@@ -123,14 +128,24 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
       ..ensureVisualUpdate();
   }
 
+  /// Whether [messageId] names the message [flight] goes to, by the id it
+  /// was sent with or the one its server gave it since.
+  bool _goesTo(_Flight flight, String messageId) =>
+      flight.messageId == messageId ||
+      widget.currentMessageId?.call(flight.messageId) == messageId;
+
   void _attachTarget(_ChatSendFlightTargetState target) {
-    (_targets[target.widget.messageId] ??= []).add(target);
+    final id = target.widget.messageId;
+    (_targets[id] ??= []).add(target);
     final flight = _flight;
-    if (flight != null &&
-        flight.target == null &&
-        flight.messageId == target.widget.messageId) {
-      _land(flight, target);
-    }
+    if (flight == null || !_goesTo(flight, id)) return;
+    final current = flight.target;
+    if (current == null) return _land(flight, target);
+    // A renamed message's new bubble is built before its old one goes.
+    if (current.widget.messageId == id) return;
+    current._setHidden(false);
+    flight.target = target;
+    target._setHidden(true);
   }
 
   void _detachTarget(_ChatSendFlightTargetState target, String messageId) {
@@ -139,6 +154,12 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     if (list != null && list.isEmpty) _targets.remove(messageId);
     final flight = _flight;
     if (flight == null || !identical(flight.target, target)) return;
+    // The same bubble, now under its message's new id.
+    if (target.widget.messageId != messageId &&
+        _goesTo(flight, target.widget.messageId)) {
+      return;
+    }
+    target._setHidden(false);
     final next = list?.lastOrNull;
     if (next == null) return _end();
     flight.target = next;
@@ -482,7 +503,6 @@ class _ChatSendFlightTargetState extends State<ChatSendFlightTarget> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.messageId == widget.messageId) return;
     _scope?._detachTarget(this, oldWidget.messageId);
-    _setHidden(false);
     _scope?._attachTarget(this);
   }
 
