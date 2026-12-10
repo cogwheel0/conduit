@@ -617,7 +617,12 @@ enum class PlatformNativeChatPageHandOffKind(val raw: Int) {
    */
   READ_ALOUD(17),
   /** Stop reading aloud; the page stays. */
-  STOP_READ_ALOUD(18);
+  STOP_READ_ALOUD(18),
+  /**
+   * The person pressed the action the composer's notice `revision`
+   * offered ([PlatformNativeChatPageState.composerNoticeAction]).
+   */
+  COMPOSER_NOTICE_ACTION(19);
 
   companion object {
     fun ofRaw(raw: Int): PlatformNativeChatPageHandOffKind? {
@@ -4676,6 +4681,13 @@ data class PlatformNativeChatPageState (
   val composerNotice: String? = null,
   val composerNoticeRevision: Long,
   /**
+   * What the composer's notice offers to do about it, as its button's
+   * label (Retry, for a draft that could not be read or saved): pressed,
+   * it comes back as a `composerNoticeAction` hand-off with the notice's
+   * revision. Null: the notice only says.
+   */
+  val composerNoticeAction: String? = null,
+  /**
    * The composer's attach panel, as the standard page's plus lists it for
    * the chat's backend and model; empty: plus is hidden; null: not listed
    * yet (plus shows, with the last list the page had).
@@ -4715,9 +4727,10 @@ data class PlatformNativeChatPageState (
       val dictation = pigeonVar_list[25] as PlatformNativeChatDictation
       val composerNotice = pigeonVar_list[26] as String?
       val composerNoticeRevision = pigeonVar_list[27] as Long
-      val attachActions = pigeonVar_list[28] as List<PlatformKeyboardAttachmentActionConfig>?
-      val tray = pigeonVar_list[29] as List<PlatformNativeChatTrayItem>
-      return PlatformNativeChatPageState(chatId, title, model, showsModel, readOnly, temporary, hermes, answering, moreItems, moreRevision, rightToLeft, languageTag, pageColor, pageTextColor, draft, draftChatId, draftRead, draftRevision, sendOnEnter, regenerates, deletes, inlineActions, readAloudMessageId, readAloud, readAloudUsable, dictation, composerNotice, composerNoticeRevision, attachActions, tray)
+      val composerNoticeAction = pigeonVar_list[28] as String?
+      val attachActions = pigeonVar_list[29] as List<PlatformKeyboardAttachmentActionConfig>?
+      val tray = pigeonVar_list[30] as List<PlatformNativeChatTrayItem>
+      return PlatformNativeChatPageState(chatId, title, model, showsModel, readOnly, temporary, hermes, answering, moreItems, moreRevision, rightToLeft, languageTag, pageColor, pageTextColor, draft, draftChatId, draftRead, draftRevision, sendOnEnter, regenerates, deletes, inlineActions, readAloudMessageId, readAloud, readAloudUsable, dictation, composerNotice, composerNoticeRevision, composerNoticeAction, attachActions, tray)
     }
   }
   fun toList(): List<Any?> {
@@ -4750,6 +4763,7 @@ data class PlatformNativeChatPageState (
       dictation,
       composerNotice,
       composerNoticeRevision,
+      composerNoticeAction,
       attachActions,
       tray,
     )
@@ -4762,7 +4776,7 @@ data class PlatformNativeChatPageState (
       return true
     }
     val other = other as PlatformNativeChatPageState
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.model, other.model) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsModel, other.showsModel) && ConduitPlatformApisPigeonUtils.deepEquals(this.readOnly, other.readOnly) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporary, other.temporary) && ConduitPlatformApisPigeonUtils.deepEquals(this.hermes, other.hermes) && ConduitPlatformApisPigeonUtils.deepEquals(this.answering, other.answering) && ConduitPlatformApisPigeonUtils.deepEquals(this.moreItems, other.moreItems) && ConduitPlatformApisPigeonUtils.deepEquals(this.moreRevision, other.moreRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.rightToLeft, other.rightToLeft) && ConduitPlatformApisPigeonUtils.deepEquals(this.languageTag, other.languageTag) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.draft, other.draft) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftChatId, other.draftChatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRead, other.draftRead) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRevision, other.draftRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.sendOnEnter, other.sendOnEnter) && ConduitPlatformApisPigeonUtils.deepEquals(this.regenerates, other.regenerates) && ConduitPlatformApisPigeonUtils.deepEquals(this.deletes, other.deletes) && ConduitPlatformApisPigeonUtils.deepEquals(this.inlineActions, other.inlineActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudMessageId, other.readAloudMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloud, other.readAloud) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudUsable, other.readAloudUsable) && ConduitPlatformApisPigeonUtils.deepEquals(this.dictation, other.dictation) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNotice, other.composerNotice) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNoticeRevision, other.composerNoticeRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.attachActions, other.attachActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.tray, other.tray)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.model, other.model) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsModel, other.showsModel) && ConduitPlatformApisPigeonUtils.deepEquals(this.readOnly, other.readOnly) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporary, other.temporary) && ConduitPlatformApisPigeonUtils.deepEquals(this.hermes, other.hermes) && ConduitPlatformApisPigeonUtils.deepEquals(this.answering, other.answering) && ConduitPlatformApisPigeonUtils.deepEquals(this.moreItems, other.moreItems) && ConduitPlatformApisPigeonUtils.deepEquals(this.moreRevision, other.moreRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.rightToLeft, other.rightToLeft) && ConduitPlatformApisPigeonUtils.deepEquals(this.languageTag, other.languageTag) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.draft, other.draft) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftChatId, other.draftChatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRead, other.draftRead) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRevision, other.draftRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.sendOnEnter, other.sendOnEnter) && ConduitPlatformApisPigeonUtils.deepEquals(this.regenerates, other.regenerates) && ConduitPlatformApisPigeonUtils.deepEquals(this.deletes, other.deletes) && ConduitPlatformApisPigeonUtils.deepEquals(this.inlineActions, other.inlineActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudMessageId, other.readAloudMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloud, other.readAloud) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudUsable, other.readAloudUsable) && ConduitPlatformApisPigeonUtils.deepEquals(this.dictation, other.dictation) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNotice, other.composerNotice) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNoticeRevision, other.composerNoticeRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNoticeAction, other.composerNoticeAction) && ConduitPlatformApisPigeonUtils.deepEquals(this.attachActions, other.attachActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.tray, other.tray)
   }
 
   override fun hashCode(): Int {
@@ -4795,12 +4809,13 @@ data class PlatformNativeChatPageState (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.dictation)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.composerNotice)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.composerNoticeRevision)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.composerNoticeAction)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.attachActions)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.tray)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeChatPageState(chatId=$chatId, title=$title, model=$model, showsModel=$showsModel, readOnly=$readOnly, temporary=$temporary, hermes=$hermes, answering=$answering, moreItems=$moreItems, moreRevision=$moreRevision, rightToLeft=$rightToLeft, languageTag=$languageTag, pageColor=$pageColor, pageTextColor=$pageTextColor, draft=$draft, draftChatId=$draftChatId, draftRead=$draftRead, draftRevision=$draftRevision, sendOnEnter=$sendOnEnter, regenerates=$regenerates, deletes=$deletes, inlineActions=$inlineActions, readAloudMessageId=$readAloudMessageId, readAloud=$readAloud, readAloudUsable=$readAloudUsable, dictation=$dictation, composerNotice=$composerNotice, composerNoticeRevision=$composerNoticeRevision, attachActions=$attachActions, tray=$tray)"
+    return "PlatformNativeChatPageState(chatId=$chatId, title=$title, model=$model, showsModel=$showsModel, readOnly=$readOnly, temporary=$temporary, hermes=$hermes, answering=$answering, moreItems=$moreItems, moreRevision=$moreRevision, rightToLeft=$rightToLeft, languageTag=$languageTag, pageColor=$pageColor, pageTextColor=$pageTextColor, draft=$draft, draftChatId=$draftChatId, draftRead=$draftRead, draftRevision=$draftRevision, sendOnEnter=$sendOnEnter, regenerates=$regenerates, deletes=$deletes, inlineActions=$inlineActions, readAloudMessageId=$readAloudMessageId, readAloud=$readAloud, readAloudUsable=$readAloudUsable, dictation=$dictation, composerNotice=$composerNotice, composerNoticeRevision=$composerNoticeRevision, composerNoticeAction=$composerNoticeAction, attachActions=$attachActions, tray=$tray)"
   }
 }
 
@@ -4916,6 +4931,106 @@ data class PlatformNativeChatPageHandOff (
   }
   override fun toString(): String {
     return "PlatformNativeChatPageHandOff(kind=$kind, index=$index, revision=$revision, text=$text, chatId=$chatId, anchorMessageId=$anchorMessageId, anchorOffset=$anchorOffset, anchorFraction=$anchorFraction, anchorAtEnd=$anchorAtEnd, messageIds=$messageIds, version=$version, accepted=$accepted, paths=$paths, names=$names, images=$images)"
+  }
+}
+
+/**
+ * A tool, filter or pipe whose personal settings the composer's Tool
+ * settings offers, for the native chat page's own sheet. Never a value:
+ * the sheet reads and saves them over the app's protocol host.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformNativeChatValveTarget (
+  /** A function (a filter, or the pipe behind the model); else a tool. */
+  val function: Boolean,
+  val id: String,
+  val label: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeChatValveTarget {
+      val function = pigeonVar_list[0] as Boolean
+      val id = pigeonVar_list[1] as String
+      val label = pigeonVar_list[2] as String
+      return PlatformNativeChatValveTarget(function, id, label)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      function,
+      id,
+      label,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeChatValveTarget
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.function, other.function) && ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id) && ConduitPlatformApisPigeonUtils.deepEquals(this.label, other.label)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.function)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.id)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.label)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeChatValveTarget(function=$function, id=$id, label=$label)"
+  }
+}
+
+/**
+ * Why a web page was not read into the chat, in the app's words, and
+ * whether asking again with another address can work: not once the chat,
+ * account or model it was asked for has changed.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformNativeChatWebPageRefusal (
+  /** Empty: nothing to say (the chat page has gone). */
+  val words: String,
+  val retry: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeChatWebPageRefusal {
+      val words = pigeonVar_list[0] as String
+      val retry = pigeonVar_list[1] as Boolean
+      return PlatformNativeChatWebPageRefusal(words, retry)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      words,
+      retry,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeChatWebPageRefusal
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.words, other.words) && ConduitPlatformApisPigeonUtils.deepEquals(this.retry, other.retry)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.words)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.retry)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeChatWebPageRefusal(words=$words, retry=$retry)"
   }
 }
 
@@ -5791,35 +5906,45 @@ private open class ConduitPlatformApisPigeonCodec : StandardMessageCodec() {
       }
       220.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushSubscription.fromList(it)
+          PlatformNativeChatValveTarget.fromList(it)
         }
       }
       221.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushToken.fromList(it)
+          PlatformNativeChatWebPageRefusal.fromList(it)
         }
       }
       222.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushConfig.fromList(it)
+          PlatformPushSubscription.fromList(it)
         }
       }
       223.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushMessage.fromList(it)
+          PlatformPushToken.fromList(it)
         }
       }
       224.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushTap.fromList(it)
+          PlatformPushConfig.fromList(it)
         }
       }
       225.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBrowserAuthRequest.fromList(it)
+          PlatformPushMessage.fromList(it)
         }
       }
       226.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPushTap.fromList(it)
+        }
+      }
+      227.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformBrowserAuthRequest.fromList(it)
+        }
+      }
+      228.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformBrowserAuthResult.fromList(it)
         }
@@ -6193,32 +6318,40 @@ private open class ConduitPlatformApisPigeonCodec : StandardMessageCodec() {
         stream.write(219)
         writeValue(stream, value.toList())
       }
-      is PlatformPushSubscription -> {
+      is PlatformNativeChatValveTarget -> {
         stream.write(220)
         writeValue(stream, value.toList())
       }
-      is PlatformPushToken -> {
+      is PlatformNativeChatWebPageRefusal -> {
         stream.write(221)
         writeValue(stream, value.toList())
       }
-      is PlatformPushConfig -> {
+      is PlatformPushSubscription -> {
         stream.write(222)
         writeValue(stream, value.toList())
       }
-      is PlatformPushMessage -> {
+      is PlatformPushToken -> {
         stream.write(223)
         writeValue(stream, value.toList())
       }
-      is PlatformPushTap -> {
+      is PlatformPushConfig -> {
         stream.write(224)
         writeValue(stream, value.toList())
       }
-      is PlatformBrowserAuthRequest -> {
+      is PlatformPushMessage -> {
         stream.write(225)
         writeValue(stream, value.toList())
       }
-      is PlatformBrowserAuthResult -> {
+      is PlatformPushTap -> {
         stream.write(226)
+        writeValue(stream, value.toList())
+      }
+      is PlatformBrowserAuthRequest -> {
+        stream.write(227)
+        writeValue(stream, value.toList())
+      }
+      is PlatformBrowserAuthResult -> {
+        stream.write(228)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -7353,6 +7486,17 @@ interface NativeChatPageHostApi {
    * [fileExtensions] limits the Files picker; null: any file.
    */
   fun presentPicker(picker: PlatformNativeChatPicker, fileExtensions: List<String>?, token: Long)
+  /**
+   * Shows Tool settings for [targets] (what the composer lists for the
+   * chat's model, tools and filters) in the page's own sheet, over it.
+   */
+  fun presentToolSettings(targets: List<PlatformNativeChatValveTarget>)
+  /**
+   * Shows MCP Content (a Direct connection's MCP servers' prompts and
+   * resources) in the page's own sheet; what is inserted reaches the
+   * composer as the page's own draft edit.
+   */
+  fun presentMcpContent()
 
   companion object {
     /** The codec used by NativeChatPageHostApi. */
@@ -7454,6 +7598,40 @@ interface NativeChatPageHostApi {
           channel.setMessageHandler(null)
         }
       }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeChatPageHostApi.presentToolSettings$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val targetsArg = args[0] as List<PlatformNativeChatValveTarget>
+            val wrapped: List<Any?> = try {
+              api.presentToolSettings(targetsArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeChatPageHostApi.presentMcpContent$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.presentMcpContent()
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
     }
   }
 }
@@ -7507,9 +7685,9 @@ class NativeChatPageFlutterApi(private val binaryMessenger: BinaryMessenger, pri
   /**
    * Reads the web page at [url] into the composer's context, as the
    * standard page's Web Page does, for the address asked for with [token];
-   * null when it did, else why not, in the app's words.
+   * null when it did, else why not.
    */
-  fun attachWebPage(urlArg: String, tokenArg: Long, callback: (Result<String?>) -> Unit)
+  fun attachWebPage(urlArg: String, tokenArg: Long, callback: (Result<PlatformNativeChatWebPageRefusal?>) -> Unit)
 {
     val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
     val channelName = "dev.flutter.pigeon.conduit.NativeChatPageFlutterApi.attachWebPage$separatedMessageChannelSuffix"
@@ -7519,7 +7697,7 @@ class NativeChatPageFlutterApi(private val binaryMessenger: BinaryMessenger, pri
         if (it.size > 1) {
           callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
         } else {
-          val output = it[0] as String?
+          val output = it[0] as PlatformNativeChatWebPageRefusal?
           callback(Result.success(output))
         }
       } else {

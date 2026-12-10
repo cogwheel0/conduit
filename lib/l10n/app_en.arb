@@ -7627,6 +7627,10 @@
   "@directMcpContentRoleUser": {"description":"Role label for a user message returned by an MCP prompt."},
   "directMcpContentRoleAssistant": "Assistant",
   "@directMcpContentRoleAssistant": {"description":"Role label for an assistant message returned by an MCP prompt."},
+  "directMcpContentRoleSystem": "System",
+  "@directMcpContentRoleSystem": {
+    "description": "Label before a system message in the text an MCP prompt inserts into the composer (Direct connections), as 'System:'."
+  },
   "directMcpContentRequestFailed": "Could not load this MCP content. Try again.",
   "@directMcpContentRequestFailed": {"description":"Sanitized failure while loading an MCP prompt or resource preview."},
   "directMcpContentUnsupported": "This item is binary or unsupported. Choose a text prompt or text resource.",
@@ -12298,6 +12302,15 @@
   "nativeChatPageTrayChanged": "The attachments changed. Check them and send again.",
   "@nativeChatPageTrayChanged": {
     "description": "After 'Not sent ·' on the native iPhone chat page: the message was not sent because its attachments changed after the person looked at them (a file finished uploading, or one arrived from the share sheet). The page now shows them as they are."
+  },
+  "nativeChatPagePicksNotCopied": "{count, plural, one{A file you picked couldn't be attached.} other{{count} files you picked couldn't be attached.}}",
+  "@nativeChatPagePicksNotCopied": {
+    "description": "Alert on the native iPhone chat page after a pick: some of the files or photos the person picked could not be copied for the app, so they were left out; the others were attached. {count} is how many were left out.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "nativeChatPageContextNotOffered": "This model cannot take web pages or knowledge. Remove them and send again.",
   "@nativeChatPageContextNotOffered": {

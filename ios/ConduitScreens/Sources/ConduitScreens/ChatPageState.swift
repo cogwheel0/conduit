@@ -86,6 +86,8 @@ public struct ChatPageFacts: Equatable, Sendable {
   /// once per `composerNoticeRevision`.
   public var composerNotice: String?
   public var composerNoticeRevision: Int
+  /// What the notice offers to do about it (Retry), as its button's label.
+  public var composerNoticeAction: String?
   /// The composer's plus offers something (its panel lists anything); nil
   /// until the app has said.
   public var attachOffered: Bool?
@@ -156,7 +158,7 @@ public struct ChatPageFacts: Equatable, Sendable {
     inlineActions: [String]? = nil, readAloudMessageId: String? = nil,
     readAloud: MessageFacts.ReadAloud = .idle, readAloudUsable: Bool = true,
     dictation: Dictation = .idle, composerNotice: String? = nil, composerNoticeRevision: Int = 0,
-    attachOffered: Bool? = nil, tray: [TrayItem] = [], activeSwitches: [ActiveSwitch] = []
+    composerNoticeAction: String? = nil, attachOffered: Bool? = nil, tray: [TrayItem] = [], activeSwitches: [ActiveSwitch] = []
   ) {
     self.chatId = chatId
     self.title = title
@@ -186,6 +188,7 @@ public struct ChatPageFacts: Equatable, Sendable {
     self.dictation = dictation
     self.composerNotice = composerNotice
     self.composerNoticeRevision = composerNoticeRevision
+    self.composerNoticeAction = composerNoticeAction
     self.attachOffered = attachOffered
     self.tray = tray
     self.activeSwitches = activeSwitches
@@ -204,6 +207,7 @@ extension ChatPageFacts {
     facts.dictation = .idle
     facts.composerNotice = nil
     facts.composerNoticeRevision = 0
+    facts.composerNoticeAction = nil
     facts.attachOffered = nil
     facts.tray = []
     facts.activeSwitches = []

@@ -112,7 +112,10 @@ import '../../../shared/widgets/markdown/markdown_compile_service.dart';
 
 import '../../../platform/android_assistant_handler.dart';
 import '../../../platform/conduit_platform_apis.g.dart'
-    show PlatformNativeChatPicker, PlatformNativeChatReadAloud;
+    show
+        PlatformNativeChatPicker,
+        PlatformNativeChatReadAloud,
+        PlatformNativeChatWebPageRefusal;
 import '../../../platform/native_chat_page.dart';
 import '../../../platform/native_drawer.dart' show NativeDrawer;
 import '../../../platform/native_screens.dart' show nativeScreenPushedProvider;
@@ -2212,9 +2215,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     model: ref.read(selectedModelProvider)?.id,
   );
 
-  /// The native page's picker that is open, and what it was opened for.
-  ({int token, _AttachOwner owner})? _nativePick;
-  int _nativePickTokens = 0;
+  /// What each of the native page's pickers was opened for, until its
+  /// result arrives.
+  final _nativePicks = PickerOwners<_AttachOwner>();
 
   /// What a picker or a page read is asked for: the account and its
   /// session, the chat, and the model, whose backend decides where a pick
@@ -2252,17 +2255,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     PlatformNativeChatPicker picker,
     List<String>? extensions,
   ) {
-    final token = ++_nativePickTokens;
-    _nativePick = (token: token, owner: _captureAttachOwner());
+    final token = _nativePicks.open(_captureAttachOwner());
     _nativePage!.presentPicker(picker, extensions, token);
   }
 
-  /// What the native picker [token] was opened for; null when another has
-  /// been opened since.
-  _AttachOwner? _nativePickOwner(int token) {
-    final pick = _nativePick;
-    return pick != null && pick.token == token ? pick.owner : null;
-  }
+  /// What the native picker [token] was opened for; null once its result
+  /// has been taken, or long after it closed.
+  _AttachOwner? _nativePickOwner(int token) => _nativePicks.owner(token);
 
   /// Takes what a picker picked, as every way into the composer's tray
   /// from a picker does ([acceptPickedAttachments]), while [owner] still
@@ -2305,6 +2304,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
 
     final owner = _nativePickOwner(token);
+    // A picker reports once.
+    _nativePicks.settle(token);
     if (owner == null ||
         !_attachOwnerIsCurrent(owner) ||
         paths.isEmpty ||
@@ -2547,31 +2548,45 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// native chat page's own, both read through here. The page lands only
   /// in the chat, account and model it was asked for ([owner]; the ones
   /// shown now when null).
-  Future<String?> _attachWebPage(String url, {_AttachOwner? owner}) async {
+  ///
+  /// Refused, it says why, and whether asking again with another address
+  /// can work: not once [owner] no longer shows.
+  Future<PlatformNativeChatWebPageRefusal?> _attachWebPage(
+    String url, {
+    _AttachOwner? owner,
+  }) async {
     final asked = owner ?? _captureAttachOwner();
     final api = ref.read(apiServiceProvider);
     final l10n = AppLocalizations.of(context)!;
-    if (!_attachOwnerIsCurrent(asked)) return l10n.attachmentOwnerChanged;
-    if (api == null) return l10n.failedToAttachContent;
-    final trimmedUrl = url.trim();
-    final parsed = Uri.tryParse(trimmedUrl);
-    if (parsed == null ||
-        !(parsed.isScheme('http') || parsed.isScheme('https'))) {
-      return l10n.invalidHttpUrl;
-    }
-    try {
-      final page = await readUrlContext(api, trimmedUrl);
-      if (page.content.isEmpty) {
-        return page.youtube
-            ? l10n.youtubeTranscriptFetchFailed
-            : l10n.webpageNoReadableContent;
-      }
-      if (!_attachOwnerIsCurrent(asked)) return l10n.attachmentOwnerChanged;
-      ref.read(contextAttachmentsProvider.notifier).addUrlContext(page);
-      return null;
-    } catch (_) {
-      return l10n.failedToAttachContent;
-    }
+    final refusal = await attachUrlContext(
+      url,
+      ownerIsCurrent: () => _attachOwnerIsCurrent(asked),
+      read: api == null ? null : (url) => readUrlContext(api, url),
+      attach: ref.read(contextAttachmentsProvider.notifier).addUrlContext,
+    );
+    return switch (refusal) {
+      null => null,
+      UrlContextRefusal.ownerChanged => PlatformNativeChatWebPageRefusal(
+        words: l10n.attachmentOwnerChanged,
+        retry: false,
+      ),
+      UrlContextRefusal.invalidUrl => PlatformNativeChatWebPageRefusal(
+        words: l10n.invalidHttpUrl,
+        retry: true,
+      ),
+      UrlContextRefusal.noTranscript => PlatformNativeChatWebPageRefusal(
+        words: l10n.youtubeTranscriptFetchFailed,
+        retry: true,
+      ),
+      UrlContextRefusal.noReadableContent => PlatformNativeChatWebPageRefusal(
+        words: l10n.webpageNoReadableContent,
+        retry: true,
+      ),
+      UrlContextRefusal.failed => PlatformNativeChatWebPageRefusal(
+        words: l10n.failedToAttachContent,
+        retry: true,
+      ),
+    };
   }
 
   Future<void> _promptAttachWebpage() async {
@@ -2657,7 +2672,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                           try {
                             final failure = await _attachWebPage(url);
                             if (failure != null) {
-                              setError(failure);
+                              setError(failure.words);
                               return;
                             }
                             if (!mounted || !dialogContext.mounted) {
@@ -5364,12 +5379,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if (mounted) _removeTrayItem(key);
         },
         attachWebPage: (url, token) async {
-          if (!mounted) return null;
           final owner = _nativePickOwner(token);
-          if (owner == null) {
-            return AppLocalizations.of(context)!.attachmentOwnerChanged;
+          if (!mounted || owner == null) {
+            _nativePicks.settle(token);
+            // Gone with its page: closed with nothing to say.
+            return PlatformNativeChatWebPageRefusal(
+              words: mounted
+                  ? AppLocalizations.of(context)!.attachmentOwnerChanged
+                  : '',
+              retry: false,
+            );
           }
-          return _attachWebPage(url, owner: owner);
+          final refusal = await _attachWebPage(url, owner: owner);
+          // Attached, or never again: the address is asked for no more.
+          if (refusal == null || !refusal.retry) _nativePicks.settle(token);
+          return refusal;
         },
         readAloud: (messageIds, version) {
           if (!mounted) return false;

@@ -738,3 +738,104 @@ public enum ChipSize {
     images.map { size(image: $0, caption: caption).height }.max() ?? side
   }
 }
+
+/// The notices the page says in alerts, each once and only once it can be
+/// seen: one that arrives while a picker or an alert is still going away
+/// waits for it, so none is lost.
+public struct PageNotices: Equatable, Sendable {
+  public struct Notice: Equatable, Sendable {
+    public var text: String
+    /// A button that does something about it (Retry), and the composer's
+    /// notice it comes back with.
+    public var action: String?
+    public var revision: Int?
+
+    public init(text: String, action: String? = nil, revision: Int? = nil) {
+      self.text = text
+      self.action = action
+      self.revision = revision
+    }
+  }
+
+  /// The last of the composer's notices taken to be said.
+  private var said = 0
+  private var waiting: [Notice] = []
+
+  public init() {}
+
+  public var isEmpty: Bool { waiting.isEmpty }
+
+  /// The composer's notice `revision`, said once.
+  public mutating func composer(_ text: String?, action: String?, revision: Int) {
+    guard revision > said else { return }
+    said = revision
+    guard let text else { return }
+    waiting.append(Notice(text: text, action: action, revision: revision))
+  }
+
+  /// One of the page's own.
+  public mutating func page(_ text: String) {
+    waiting.append(Notice(text: text))
+  }
+
+  /// The next to say, once nothing is coming or going over the page.
+  public mutating func next(canPresent: Bool) -> Notice? {
+    guard canPresent, !waiting.isEmpty else { return nil }
+    return waiting.removeFirst()
+  }
+}
+
+/// A web page the app could not read into the chat: its words, and whether
+/// another address can still work.
+public struct WebPageRefusal: Equatable, Sendable {
+  public var words: String
+  public var retry: Bool
+
+  public init(words: String, retry: Bool) {
+    self.words = words
+    self.retry = retry
+  }
+
+  /// What the address alert does after the app's answer.
+  public enum Next: Equatable, Sendable {
+    case done
+    /// Asked again with the address kept and these words.
+    case askAgain(String)
+    /// Closed, with words to say (none: nothing to say).
+    case close(String?)
+  }
+
+  /// `failed` is said when the app could not be asked.
+  public static func next(_ answer: Result<WebPageRefusal?, Error>, failed: String) -> Next {
+    switch answer {
+    case .success(nil): return .done
+    case .success(let refusal?):
+      if refusal.retry { return .askAgain(refusal.words) }
+      return .close(refusal.words.isEmpty ? nil : refusal.words)
+    case .failure: return .askAgain(failed)
+    }
+  }
+}
+
+/// The copies the page's pickers made for the app, in the app's staging
+/// folder for picks.
+public enum StagedPicks {
+  /// In the app's temporary folder; the app owns and cleans it
+  /// (`nativePickStagingDirectoryName` in the core).
+  public static let directoryName = "conduit-native-picks"
+
+  public static var directory: URL {
+    FileManager.default.temporaryDirectory.appendingPathComponent(directoryName, isDirectory: true)
+  }
+
+  /// Removes `paths` the app did not take: only copies in the staging
+  /// folder, whatever else a path names.
+  public static func discard(_ paths: [String], in folder: URL = directory) {
+    let root = folder.standardizedFileURL.resolvingSymlinksInPath().path + "/"
+    for path in paths {
+      let file = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+      guard file.path.hasPrefix(root) else { continue }
+      try? FileManager.default.removeItem(at: file)
+    }
+  }
+}

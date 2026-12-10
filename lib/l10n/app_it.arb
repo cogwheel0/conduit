@@ -3585,6 +3585,7 @@
   ,"@directMcpContentResourceHeading": {"placeholders":{"serverName":{"type":"String"},"resourceUri":{"type":"String"}}}
   ,"directMcpContentRoleUser": "Utente"
   ,"directMcpContentRoleAssistant": "Assistente"
+  ,"directMcpContentRoleSystem": "Sistema"
   ,"directMcpContentRequestFailed": "Impossibile caricare questo contenuto MCP. Riprova."
   ,"directMcpContentUnsupported": "Questo elemento è binario o non è supportato. Scegli un prompt o una risorsa di testo."
   ,"directMcpContentChanged": "Questo elemento è cambiato sul server. Aggiorna e sceglilo di nuovo."
@@ -5416,6 +5417,7 @@
   "nativeChatPageAttachmentWaiting": "In attesa di caricamento",
   "nativeChatPageAttachmentUploading": "Caricamento in corso",
   "nativeChatPageTrayChanged": "Gli allegati sono cambiati. Controllali e invia di nuovo.",
+  "nativeChatPagePicksNotCopied": "{count, plural, one{Non è stato possibile allegare un file scelto.} other{Non è stato possibile allegare {count} file scelti.}}",
   "nativeChatPageContextNotOffered": "Questo modello non accetta pagine web né conoscenza. Rimuovili e invia di nuovo.",
   "attachmentOwnerChanged": "La chat, l’account o il modello è cambiato mentre sceglievi. Non è stato allegato nulla.",
   "chatListSectionExpanded": "Espanso",
