@@ -54,7 +54,7 @@ fn hermes_alone_recovers_its_caption(cx: &mut TestAppContext) {
     stores.hermes_admin.update(vcx, |a, cx| {
         a.connections = Some(
             serde_json::from_value(serde_json::json!({
-                "enabled": true, "activeId": "shed",
+                "enabled": true, "activeId": "shed", "connection": "c:shed",
                 "connections": [{"id": "shed", "name": "Shed gateway", "active": true}],
             }))
             .unwrap(),
@@ -82,6 +82,19 @@ fn hermes_alone_recovers_its_caption(cx: &mut TestAppContext) {
         .update(vcx, |a, cx| a.refresh(Area::Hermes, cx));
     vcx.run_until_parked();
     assert_eq!(reach(vcx), Some(true), "the conversations came back");
+    // The main window reopened: the failed status is older than the
+    // conversations read, so a new sidebar says what the newer one said.
+    let reopened =
+        vcx.update(|window, cx| cx.new(|cx| SidebarView::new(stores.clone(), window, cx)));
+    vcx.run_until_parked();
+    assert_eq!(
+        reopened.update(vcx, |s, cx| {
+            s.follow_hermes_reads(cx);
+            s.hermes_reach(cx)
+        }),
+        Some(true),
+        "a new sidebar took the older status over the newer conversations read"
+    );
     // Down again; a retry under way says nothing yet.
     daemon.once::<methods::HermesSessions>(Err(down()));
     stores
@@ -213,6 +226,15 @@ fn another_connection_forgets_the_last_ones_reach(cx: &mut TestAppContext) {
         Some(true),
         "a new sidebar forgot what the stores know"
     );
+    // The first connection's conversations answer too.
+    daemon.returns::<methods::HermesSessions>(
+        serde_json::from_value(serde_json::json!({"sessions": []})).unwrap(),
+    );
+    stores.areas.update(vcx, |a, cx| {
+        a.set_wanted(&[Area::Hermes], cx);
+        a.refresh(Area::Hermes, cx);
+    });
+    vcx.run_until_parked();
     // Another connection, its checks still under way.
     let held = daemon.hold::<methods::HermesStatus>();
     let held_list = daemon.hold::<methods::HermesSessions>();
@@ -221,6 +243,18 @@ fn another_connection_forgets_the_last_ones_reach(cx: &mut TestAppContext) {
         .update(vcx, |a, cx| a.adopt_connections(on("lab"), cx));
     vcx.run_until_parked();
     assert_eq!(reach(vcx), None, "the last connection's answer stayed");
+    // Nor does a sidebar made now take the last connection's reads.
+    let made_now =
+        vcx.update(|window, cx| cx.new(|cx| SidebarView::new(stores.clone(), window, cx)));
+    vcx.run_until_parked();
+    assert_eq!(
+        made_now.update(vcx, |s, cx| {
+            s.follow_hermes_reads(cx);
+            s.hermes_reach(cx)
+        }),
+        None,
+        "a new sidebar took the last connection's conversations read"
+    );
     held.release();
     held_list.release();
     vcx.run_until_parked();

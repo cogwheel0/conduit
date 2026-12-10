@@ -13,7 +13,6 @@ use std::sync::Arc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
-use conduit_components::theme::with_alpha;
 use conduit_components::views::kit::{Button, grouped_section};
 use conduit_protocol::{
     NoticeLevel, ServerFile, WorkspaceDetail, WorkspaceDirectory, WorkspaceDirectoryAction,
@@ -1271,7 +1270,7 @@ impl KnowledgeEditor {
             })))
             .into_any_element(),
         );
-        let hover = with_alpha(r.focus, 0.12);
+        let hover = r.hover;
         let table = div()
             .id("knowledge-files")
             .role(Role::Table)
