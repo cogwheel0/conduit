@@ -27,7 +27,8 @@ enum SettingsRowKind {
   /// Read only: a title, and a subtitle under it.
   info,
 
-  /// Read only text that may run long.
+  /// Read only text that may run long: the value, or with none the
+  /// subtitle.
   readOnlyText,
 
   /// A choice among a few looks, each previewed by its option's swatches.

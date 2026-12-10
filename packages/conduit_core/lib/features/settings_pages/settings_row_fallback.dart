@@ -42,8 +42,10 @@ SettingsRow settingsRowFor(
   var kind = row.kind == SettingsRowKind.code && row.disabled
       ? SettingsRowKind.readOnlyText
       : _simpler[row.kind];
+  var simpler = row;
   while (kind != null && tried.add(kind)) {
-    if (draws(kind)) return row.copyWith(kind: kind);
+    simpler = _as(simpler, kind);
+    if (draws(kind)) return simpler;
     kind = _simpler[kind];
   }
   return SettingsRow(
@@ -53,6 +55,26 @@ SettingsRow settingsRowFor(
     subtitle: strings.settingsRowNotAvailable,
     symbol: row.symbol,
   );
+}
+
+/// [row] under the simpler [kind], with its words where that kind shows
+/// them.
+SettingsRow _as(SettingsRow row, SettingsRowKind kind) {
+  // A comparison's value says which side its line is on, and is no text
+  // to show.
+  if (row.kind == SettingsRowKind.diffLine) {
+    return row.copyWith(kind: kind, value: null);
+  }
+  // Text that only reads is the row's value; the floor's row shows a
+  // subtitle.
+  if (kind == SettingsRowKind.info) {
+    final text = switch (row.value) {
+      SettingsText(:final text) when text.isNotEmpty => text,
+      _ => row.subtitle,
+    };
+    return row.copyWith(kind: kind, subtitle: text, value: null);
+  }
+  return row.copyWith(kind: kind);
 }
 
 /// [page] with every row as [client] can draw it.
