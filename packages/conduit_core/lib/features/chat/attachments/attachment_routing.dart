@@ -84,8 +84,8 @@ final class AttachmentRoute {
 /// to) in [chatId] (null: a new chat).
 ///
 /// Decided after the send's own verdict ([chatSendRefusal], with
-/// [directLocalChat] and [reservedModelUnbound] as `chatSendRefusalFor` reads
-/// them): a file is never sent anywhere for a message the send will refuse.
+/// [directLocalChat] and [directModelUnbound] as `attachmentRouteForChat`
+/// reads them): a file is never sent anywhere for a message the send will refuse.
 /// With no model yet it waits; any other refusal refuses it.
 ///
 /// [channel]: a channel's message, which goes to its Open WebUI server.
@@ -100,8 +100,8 @@ final class AttachmentRoute {
 AttachmentRoute attachmentRouteFor(
   ChatSendRouteFacts facts, {
   required String? chatId,
-  bool directLocalChat = false,
-  bool reservedModelUnbound = false,
+  required bool directLocalChat,
+  required bool directModelUnbound,
   bool channel = false,
   bool? hermesTakesFiles,
 }) {
@@ -110,7 +110,7 @@ AttachmentRoute attachmentRouteFor(
     facts,
     newChat: chatId == null,
     directLocalChat: directLocalChat,
-    reservedModelUnbound: reservedModelUnbound,
+    directModelUnbound: directModelUnbound,
   );
   if (sendRefusal != null) {
     return AttachmentRoute(
@@ -144,7 +144,8 @@ AttachmentRoute attachmentRouteFor(
   }
   // Open WebUI only on a positive answer: a Direct connection the server
   // sends through, or a model of the server's own (chosen, routed by no other
-  // backend, its id reserved by none: [reservedModelUnbound] was refused).
+  // backend, not a minted Direct one without its connection: that was
+  // refused above).
   if (facts.directBinding == DirectModelSource.openWebUi ||
       (facts.modelSelected &&
           !facts.hermesModel &&

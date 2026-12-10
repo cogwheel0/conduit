@@ -286,25 +286,55 @@ ChatSendRouteFacts chatSendRouteFactsFor(
   );
 }
 
+/// What the send reads beyond [ChatSendRouteFacts] to refuse a message in
+/// [chat]: the chat kept on the device by a Direct connection, and a model
+/// minted as a Direct one whose connection is gone (`isSendBlocked`: its
+/// trusted origin, never its id).
+({bool directLocalChat, bool directModelUnbound}) _chatSendRefusalInputs(
+  dynamic ref,
+  Conversation? chat,
+  ChatSendRouteFacts facts,
+) {
+  final model = ref.read(selectedModelProvider) as Model?;
+  return (
+    directLocalChat: isDirectLocalConversation(chat),
+    directModelUnbound:
+        model != null &&
+        hasReservedDirectIdentity(model) &&
+        facts.directBinding == null,
+  );
+}
+
 /// Why the send would refuse the next message in [chat] ([chatSendRefusal]),
 /// read from [ref] as the send reads it; null when it would try it.
 ChatSendRefusal? chatSendRefusalFor(dynamic ref, {required Conversation? chat}) {
-  final model = ref.read(selectedModelProvider) as Model?;
   final facts = chatSendRouteFactsFor(ref, chat: chat);
+  final inputs = _chatSendRefusalInputs(ref, chat, facts);
   return chatSendRefusal(
     facts,
     newChat: chat == null,
-    directLocalChat: isDirectLocalConversation(chat),
-    // The id says which backend; what resolves says whether it still can.
-    reservedModelUnbound:
-        model != null &&
-        !facts.hermesModel &&
-        !facts.libreChatModel &&
-        facts.directBinding == null &&
-        (hasReservedDirectIdentity(model) ||
-            model.id.startsWith(kDirectModelIdPrefix) ||
-            hasReservedLibreChatIdentity(model) ||
-            hasReservedHermesIdentity(model)),
+    directLocalChat: inputs.directLocalChat,
+    directModelUnbound: inputs.directModelUnbound,
+  );
+}
+
+/// Where files attached now go for the next message in [chat]
+/// ([attachmentRouteFor]), read from [ref] as the send reads it.
+AttachmentRoute attachmentRouteForChat(
+  dynamic ref, {
+  required Conversation? chat,
+  bool channel = false,
+  bool? hermesTakesFiles,
+}) {
+  final facts = chatSendRouteFactsFor(ref, chat: chat);
+  final inputs = _chatSendRefusalInputs(ref, chat, facts);
+  return attachmentRouteFor(
+    facts,
+    chatId: chat?.id,
+    directLocalChat: inputs.directLocalChat,
+    directModelUnbound: inputs.directModelUnbound,
+    channel: channel,
+    hermesTakesFiles: hermesTakesFiles,
   );
 }
 

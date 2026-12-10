@@ -7,8 +7,6 @@ import 'package:checks/checks.dart';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
-import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
-    show DirectModelSource;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
@@ -19,6 +17,15 @@ import 'package:conduit_core/features/librechat/services/librechat_http_client.d
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 Map<String, dynamic> _vectors() => jsonDecode(
@@ -39,7 +46,7 @@ void main() {
         facts,
         chatId: c['chatId'] as String?,
         directLocalChat: c['directLocalChat'] as bool? ?? false,
-        reservedModelUnbound: c['reservedModelUnbound'] as bool? ?? false,
+        directModelUnbound: c['directModelUnbound'] as bool? ?? false,
         channel: c['channel'] as bool? ?? false,
         hermesTakesFiles: c['hermesTakesFiles'] as bool?,
       );
@@ -71,8 +78,8 @@ void main() {
       });
       for (final chatId in <String?>[null, 'c1']) {
         for (final directLocalChat in [false, true]) {
-          for (final reservedModelUnbound in [false, true]) {
-            if (reservedModelUnbound &&
+          for (final directModelUnbound in [false, true]) {
+            if (directModelUnbound &&
                 (!facts.modelSelected ||
                     facts.hermesModel ||
                     facts.libreChatModel ||
@@ -83,18 +90,18 @@ void main() {
               facts,
               newChat: chatId == null,
               directLocalChat: directLocalChat,
-              reservedModelUnbound: reservedModelUnbound,
+              directModelUnbound: directModelUnbound,
             );
             final route = attachmentRouteFor(
               facts,
               chatId: chatId,
               directLocalChat: directLocalChat,
-              reservedModelUnbound: reservedModelUnbound,
+              directModelUnbound: directModelUnbound,
               hermesTakesFiles: true,
             );
             final because =
                 '${c['name']} (chat $chatId, on the device $directLocalChat, '
-                'unbound $reservedModelUnbound)';
+                'unbound $directModelUnbound)';
             if (refusal == null) {
               check(because: because, route.sendRefusal).isNull();
               continue;
@@ -142,6 +149,80 @@ void main() {
         verdict.toJson(),
       ).deepEquals(c['verdict'] as Map<String, dynamic>);
     }
+  });
+
+  group('read from the app\'s state, as the send reads it', () {
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'routing',
+        name: 'Routing',
+        url: 'https://owui.example.test',
+      ),
+      workerManager: WorkerManager(),
+    );
+
+    ProviderContainer stateWith(Model model, DirectModelRegistry registry) {
+      final container = ProviderContainer(
+        overrides: [
+          activeConversationProvider.overrideWith(() => _NoChat()),
+          apiServiceProvider.overrideWithValue(api),
+          selectedModelProvider.overrideWithValue(model),
+          directModelRegistryProvider.overrideWithValue(registry),
+          reviewerModeProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    // A server's own model whose id merely looks like a Direct one: the send
+    // gate lets it through to the server, so its files go there too.
+    test('a server\'s model with a direct-looking id is the server\'s', () {
+      const model = Model(id: 'direct:server:value', name: 'Direct-like id');
+      final container = stateWith(model, DirectModelRegistry());
+      check(
+        isSendBlocked(
+          reviewerMode: false,
+          api: api,
+          selectedModel: model,
+          hasTrustedDirectBinding: false,
+        ),
+      ).isFalse();
+      check(chatSendRefusalFor(container, chat: null)).isNull();
+      check(attachmentRouteForChat(container, chat: null).toJson())
+          .deepEquals({'destination': 'openWebUi'});
+    });
+
+    // A Direct model the app minted whose profile is then removed: the real
+    // send refuses it before anything is written or sent, and its files are
+    // refused for the same reason. Derived from the registry, not a flag.
+    test('a Direct model whose profile was removed is refused by the send and '
+        'its files go nowhere', () async {
+      final registry = DirectModelRegistry();
+      final model = registry.replaceProfileModels(
+        DirectConnectionProfile(
+          id: 'gone-profile',
+          name: 'Gone provider',
+          adapterKey: kOllamaAdapterKey,
+          baseUrl: 'http://localhost:11434',
+        ),
+        [DirectRemoteModel(id: 'local-model')],
+      ).single;
+      registry.retainProfiles(const <String>[]);
+      final container = stateWith(model, registry);
+      check(attachmentRouteForChat(container, chat: null).toJson()).deepEquals({
+        'destination': 'refused',
+        'sendRefusal': 'directModelUnavailable',
+      });
+      await check(
+        sendMessageWithContainer(container, 'Heron count at dawn?', null),
+      ).throws<Exception>(
+        (it) => it
+            .has((error) => error.toString(), 'message')
+            .contains('No API service or model selected'),
+      );
+      check(container.read(chatMessagesProvider)).isEmpty();
+    });
   });
 
   group('a LibreChat attachment', () {
@@ -284,4 +365,9 @@ ChatSendRouteFacts _facts(Map<String, dynamic> f) {
         ? null
         : DirectModelSource.values.byName(binding),
   );
+}
+
+final class _NoChat extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => null;
 }

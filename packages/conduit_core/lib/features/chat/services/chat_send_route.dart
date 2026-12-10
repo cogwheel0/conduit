@@ -108,11 +108,11 @@ enum ChatSendRefusal {
   /// on (`LibreChatTemporaryChatException`).
   libreChatTemporaryChat,
 
-  /// A model whose id is reserved to Direct (or Apple), LibreChat or Hermes,
-  /// with nothing behind it now (a removed connection, a signed-out
-  /// account): nothing routes it (`isSendBlocked` for a Direct one), and it
-  /// is never taken for an Open WebUI server's model.
-  modelUnavailable,
+  /// A Direct (or Apple) model the app minted whose connection is gone (a
+  /// removed profile): `isSendBlocked` refuses it before anything is sent.
+  /// Its trusted origin decides, not its id: a server's own model whose id
+  /// merely starts with `direct:` is the server's.
+  directModelUnavailable,
 
   /// A chat kept on the device by a Direct connection, continued with a
   /// model that is not one (`isModelCompatibleWithConversation`).
@@ -122,9 +122,10 @@ enum ChatSendRefusal {
 /// Why the send will refuse the next message, or null when it will try it,
 /// checked in the send's order. [newChat]: no chat is open yet.
 /// [directLocalChat]: the open chat is kept on the device by a Direct
-/// connection. [reservedModelUnbound]: the chosen model's id is reserved to
-/// Direct, LibreChat or Hermes, and nothing routes it now ([facts] then name
-/// none of those backends).
+/// connection. [directModelUnbound]: the chosen model was minted as a Direct
+/// one and its connection is gone ([facts]' `directBinding` is null then),
+/// as `isSendBlocked` reads it. Both are required: `chatSendRefusalFor`
+/// reads them with the facts.
 ///
 /// What the facts do not carry is not decided here: an answer still running
 /// (the message waits or is queued), no server session (nothing reaches the
@@ -134,8 +135,8 @@ enum ChatSendRefusal {
 ChatSendRefusal? chatSendRefusal(
   ChatSendRouteFacts facts, {
   required bool newChat,
-  bool directLocalChat = false,
-  bool reservedModelUnbound = false,
+  required bool directLocalChat,
+  required bool directModelUnbound,
 }) {
   if (facts.libreChatModel) {
     if (!newChat && !facts.libreChatChat) {
@@ -148,7 +149,7 @@ ChatSendRefusal? chatSendRefusal(
   }
   if (facts.libreChatChat) return ChatSendRefusal.libreChatChatOtherModel;
   if (!facts.modelSelected) return ChatSendRefusal.noModel;
-  if (reservedModelUnbound) return ChatSendRefusal.modelUnavailable;
+  if (directModelUnbound) return ChatSendRefusal.directModelUnavailable;
   if (directLocalChat && facts.directBinding != DirectModelSource.device) {
     return ChatSendRefusal.directChatOtherModel;
   }
