@@ -566,6 +566,19 @@ impl Render for NotificationsPane {
     }
 }
 
+/// A notification switch's glyph by its id; the options under a parent
+/// switch (always play the sound, mentions only) take none of their own.
+fn notification_icon(id: &str) -> Option<IconName> {
+    Some(match id {
+        "notification-banner" => IconName::Bell,
+        "notification-system" => IconName::Monitor,
+        "notification-sound" => IconName::AudioLines,
+        "notification-chat" => IconName::MessageSquare,
+        "notification-channel" => IconName::Hash,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use conduit_protocol::{WebhookList, methods};
@@ -628,17 +641,4 @@ mod tests {
         let owner = pane.read_with(vcx, |p, _| p.webhooks.as_ref().map(|l| l.owner.clone()));
         assert_eq!(owner.as_deref(), Some("w2"));
     }
-}
-
-/// A notification switch's glyph by its id; the options under a parent
-/// switch (always play the sound, mentions only) take none of their own.
-fn notification_icon(id: &str) -> Option<IconName> {
-    Some(match id {
-        "notification-banner" => IconName::Bell,
-        "notification-system" => IconName::Monitor,
-        "notification-sound" => IconName::AudioLines,
-        "notification-chat" => IconName::MessageSquare,
-        "notification-channel" => IconName::Hash,
-        _ => return None,
-    })
 }

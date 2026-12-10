@@ -727,6 +727,31 @@ fn voice_switches(store: &Entity<InterfaceStore>, l10n: &L10n, cx: &App) -> Opti
     )
 }
 
+/// An Interface switch's glyph by its id (one per meaning; the options
+/// under a parent switch take none of their own).
+fn interface_icon(id: &str) -> Option<IconName> {
+    Some(match id {
+        "title-auto-generation" => IconName::Heading1,
+        "follow-up-auto-generation" => IconName::CornerDownLeft,
+        "tags-auto-generation" => IconName::Hash,
+        "response-auto-scroll" => IconName::ArrowDown,
+        "scroll-on-version-change" => IconName::GitBranch,
+        "markdown-in-your-messages" => IconName::FileText,
+        "collapse-code-blocks" => IconName::SquareCode,
+        "expand-details" => IconName::ChevronDown,
+        "auto-copy-response" => IconName::Copy,
+        "paste-large-text-as-file" => IconName::Paperclip,
+        "image-compression" => IconName::Image,
+        "chat-bubbles" => IconName::MessageSquare,
+        "widescreen-mode" => IconName::Maximize2,
+        "show-your-name" => IconName::User,
+        "multi-model-tabs" => IconName::Columns2,
+        "auto-playback-response" => IconName::Play,
+        "speech-auto-send" => IconName::Mic,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -870,29 +895,4 @@ mod tests {
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0]["imageCompressionWidth"], 1300);
     }
-}
-
-/// An Interface switch's glyph by its id (one per meaning; the options
-/// under a parent switch take none of their own).
-fn interface_icon(id: &str) -> Option<IconName> {
-    Some(match id {
-        "title-auto-generation" => IconName::Heading1,
-        "follow-up-auto-generation" => IconName::CornerDownLeft,
-        "tags-auto-generation" => IconName::Hash,
-        "response-auto-scroll" => IconName::ArrowDown,
-        "scroll-on-version-change" => IconName::GitBranch,
-        "markdown-in-your-messages" => IconName::FileText,
-        "collapse-code-blocks" => IconName::SquareCode,
-        "expand-details" => IconName::ChevronDown,
-        "auto-copy-response" => IconName::Copy,
-        "paste-large-text-as-file" => IconName::Paperclip,
-        "image-compression" => IconName::Image,
-        "chat-bubbles" => IconName::MessageSquare,
-        "widescreen-mode" => IconName::Maximize2,
-        "show-your-name" => IconName::User,
-        "multi-model-tabs" => IconName::Columns2,
-        "auto-playback-response" => IconName::Play,
-        "speech-auto-send" => IconName::Mic,
-        _ => return None,
-    })
 }

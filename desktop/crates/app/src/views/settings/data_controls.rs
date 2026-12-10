@@ -882,6 +882,20 @@ impl Render for DataControlsPane {
     }
 }
 
+/// An account-wide action's glyph by its id; the destructive one keeps its
+/// own (drawn as the row's red button says).
+fn data_icon(id: &str) -> Option<IconName> {
+    Some(match id {
+        "data-export" => IconName::FileDown,
+        "data-import" => IconName::Upload,
+        "data-archive-all" => IconName::Archive,
+        "data-unarchive-all" => IconName::FolderOpen,
+        "data-unshare-all" => IconName::Unlink,
+        "data-delete-all" => IconName::Trash,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use gpui_kit::TestAppContext;
@@ -1164,18 +1178,4 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(daemon.calls::<methods::DataDeleteAll>().len(), 1);
     }
-}
-
-/// An account-wide action's glyph by its id; the destructive one keeps its
-/// own (drawn as the row's red button says).
-fn data_icon(id: &str) -> Option<IconName> {
-    Some(match id {
-        "data-export" => IconName::FileDown,
-        "data-import" => IconName::Upload,
-        "data-archive-all" => IconName::Archive,
-        "data-unarchive-all" => IconName::FolderOpen,
-        "data-unshare-all" => IconName::Unlink,
-        "data-delete-all" => IconName::Trash,
-        _ => return None,
-    })
 }

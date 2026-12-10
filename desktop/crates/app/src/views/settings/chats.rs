@@ -863,6 +863,21 @@ fn moved_action(inline: &[String], id: &str, by: isize, share_menu: bool) -> Opt
     Some(moved)
 }
 
+/// A Chat switch's glyph by its id; the option under Show Citation Page
+/// Titles takes none of its own.
+fn chat_icon(id: &str) -> Option<IconName> {
+    Some(match id {
+        "send-on-enter" => IconName::CornerDownLeft,
+        "composer-notes-button" => IconName::NotebookPen,
+        "model-name-in-composer" => IconName::Cpu,
+        "temporary-by-default" => IconName::ClockFading,
+        "citation-titles" => IconName::Link,
+        "computer-enabled" => IconName::Monitor,
+        "advanced-features" => IconName::FlaskConical,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     /// Off the Mac Share… is not listed, and a move goes past it to the next
@@ -930,19 +945,4 @@ mod tests {
             assert_eq!(p.prompt_input.read(cx).value(), "Prompt of beta");
         });
     }
-}
-
-/// A Chat switch's glyph by its id; the option under Show Citation Page
-/// Titles takes none of its own.
-fn chat_icon(id: &str) -> Option<IconName> {
-    Some(match id {
-        "send-on-enter" => IconName::CornerDownLeft,
-        "composer-notes-button" => IconName::NotebookPen,
-        "model-name-in-composer" => IconName::Cpu,
-        "temporary-by-default" => IconName::ClockFading,
-        "citation-titles" => IconName::Link,
-        "computer-enabled" => IconName::Monitor,
-        "advanced-features" => IconName::FlaskConical,
-        _ => return None,
-    })
 }
