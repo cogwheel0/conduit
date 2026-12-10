@@ -205,6 +205,7 @@ async fn scenario(
             id: chat_id.clone(),
             publish: true,
             audience: None,
+            unconfirmed_share_id: None,
         })
         .await;
     let Some(link) = share.ok().and_then(|s| s.url) else {

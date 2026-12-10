@@ -436,6 +436,10 @@ mod tests {
             share_id: Some("s1".into()),
             url: Some("https://chat.example.org/s/s1".into()),
             audience: Some(ShareAudience::Private),
+            unavailable: None,
+            confirmed: true,
+            can_publish: true,
+            audience_offered: true,
         });
         let (_, vcx) =
             cx.add_window_view(move |window, cx| ShareSheet::new(stores, "c1".into(), window, cx));

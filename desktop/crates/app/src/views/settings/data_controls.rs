@@ -940,6 +940,10 @@ mod tests {
             share_id: None,
             url: None,
             audience: None,
+            unavailable: None,
+            confirmed: true,
+            can_publish: true,
+            audience_offered: true,
         });
         let temp = crate::temp_dir_for_test();
         let scratch = temp.path().to_path_buf();
@@ -1066,6 +1070,10 @@ mod tests {
             share_id: None,
             url: None,
             audience: None,
+            unavailable: None,
+            confirmed: true,
+            can_publish: true,
+            audience_offered: true,
         });
         let temp = crate::temp_dir_for_test();
         let scratch = temp.path().to_path_buf();

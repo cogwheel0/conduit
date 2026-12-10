@@ -316,7 +316,9 @@ abstract final class ConduitMethods {
   static const String chatsSetArchivedVisible = 'chats.setArchivedVisible';
 
   /// Creates or updates a public share link, or reads it (and sets who
-  /// may open it); `chats.unshare` deletes it.
+  /// may open it); `chats.unshare` deletes it. Each answer is what the
+  /// chat's server holds, asked for then, and whether this account may make
+  /// a link; a chat that cannot have one says why without asking a server.
   static const String chatsShare = 'chats.share';
   static const String chatsUnshare = 'chats.unshare';
 
