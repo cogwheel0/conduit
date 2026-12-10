@@ -28,26 +28,26 @@ void main() {
           validateFields: true,
           openWebUiFallbackName: 'Connection',
         );
-        expect(result.errors.hasAny, isFalse);
+        check(result.errors.hasAny).isFalse();
         final profile = result.profile!;
-        expect(profile.adapterKey, kOpenAiCompatibleAdapterKey);
-        expect(profile.openAiApiMode, DirectOpenAiApiMode.chatCompletions);
-        expect(
-          profile.baseUrl,
+        check(profile.adapterKey).equals(kOpenAiCompatibleAdapterKey);
+        check(profile.openAiApiMode)
+            .equals(DirectOpenAiApiMode.chatCompletions);
+        check(profile.baseUrl).equals(
           preset == kMiniMaxProviderPreset
               ? kMiniMaxApiBaseUrl
               : kMiniMaxCnApiBaseUrl,
         );
-        expect(profile.manualModelIds, kMiniMaxModelIds);
+        check(profile.manualModelIds).deepEquals(kMiniMaxModelIds);
         editor.form.hydrate(profile);
-        expect(editor.form.providerPreset, preset);
+        check(editor.form.providerPreset).equals(preset);
       }
       editor.form.selectProviderPreset(
         kOpenAiCompatibleAdapterKey,
         ollamaDefaultName: 'Ollama Cloud',
         openRouterDefaultName: 'OpenRouter',
       );
-      expect(editor.form.models.text, isEmpty);
+      check(editor.form.models.text).isEmpty();
     },
   );
 
@@ -63,7 +63,7 @@ void main() {
         manualModelIds: ['MiniMax-M2.7', 'my-custom-model'],
       ),
     );
-    expect(editor.form.providerPreset, kMiniMaxProviderPreset);
+    check(editor.form.providerPreset).equals(kMiniMaxProviderPreset);
     for (final preset in [
       kMiniMaxCnProviderPreset,
       kMiniMaxProviderPreset,
@@ -74,7 +74,7 @@ void main() {
         ollamaDefaultName: 'Ollama Cloud',
         openRouterDefaultName: 'OpenRouter',
       );
-      expect(editor.form.models.text, 'MiniMax-M2.7\nmy-custom-model');
+      check(editor.form.models.text).equals('MiniMax-M2.7\nmy-custom-model');
     }
   });
 

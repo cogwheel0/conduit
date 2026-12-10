@@ -15,14 +15,14 @@ void main() {
       models: [legacy, current],
       pinnedModelIds: const [],
     );
-    expect(ordinary.featured.map((model) => model.id), ['flash']);
-    expect(ordinary.more, isEmpty);
+    check(ordinary.featured.map((model) => model.id)).deepEquals(['flash']);
+    check(ordinary.more).isEmpty();
     final pinnedCurrent = buildModelSelectorLayout(
       models: [legacy, current],
       pinnedModelIds: const ['flash'],
       defaultModelId: 'legacy',
     );
-    expect(pinnedCurrent.more.map((model) => model.id), ['legacy']);
+    check(pinnedCurrent.more.map((model) => model.id)).deepEquals(['legacy']);
     for (final layout in [
       buildModelSelectorLayout(
         models: [legacy, current],
@@ -39,7 +39,7 @@ void main() {
         selectedModelId: 'legacy',
       ),
     ]) {
-      expect(layout.featured.map((model) => model.id), contains('legacy'));
+      check(layout.featured.map((model) => model.id)).contains('legacy');
     }
   });
   final models = List<Model>.generate(

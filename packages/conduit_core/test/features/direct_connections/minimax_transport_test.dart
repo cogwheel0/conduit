@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/services/openai_compatible_adapter.dart';
@@ -15,13 +16,14 @@ void main() {
         final transport = _Transport([]);
         final adapter = _adapter(transport);
         final models = await adapter.listModels(_profile(baseUrl));
-        expect(models.map((model) => model.id), kMiniMaxModelIds);
+        check(models.map((model) => model.id)).deepEquals(kMiniMaxModelIds);
         final saved = await adapter.listModels(
           _profile(baseUrl)
               .copyWith(manualModelIds: ['MiniMax-M2.7', 'custom']),
         );
-        expect(saved.map((model) => model.id), ['MiniMax-M2.7', 'custom']);
-        expect(transport.requests, isEmpty);
+        check(saved.map((model) => model.id))
+            .deepEquals(['MiniMax-M2.7', 'custom']);
+        check(transport.requests).isEmpty();
       },
     );
 
@@ -32,10 +34,10 @@ void main() {
         _profile(baseUrl),
         model: 'MiniMax-M4',
       );
-      expect(events.whereType<DirectStreamError>(), isEmpty);
+      check(events.whereType<DirectStreamError>()).isEmpty();
       final request = transport.requests.single;
-      expect(request.uri.toString(), '$baseUrl/chat/completions');
-      expect(_body(request)['model'], 'MiniMax-M4');
+      check(request.uri.toString()).equals('$baseUrl/chat/completions');
+      check(_body(request)['model']).equals('MiniMax-M4');
     });
   }
 
@@ -46,14 +48,14 @@ void main() {
       _profile(kMiniMaxApiBaseUrl),
       parameters: const {'reasoning_effort': 'max'},
     );
-    expect(events.whereType<DirectStreamError>(), isEmpty);
+    check(events.whereType<DirectStreamError>()).isEmpty();
     final body = _body(transport.requests.single);
-    expect(body['model'], 'MiniMax-M3.1-Flash');
-    expect(body['reasoning_effort'], 'max');
-    expect(body.containsKey('service_tier'), isFalse);
+    check(body['model']).equals('MiniMax-M3.1-Flash');
+    check(body['reasoning_effort']).equals('max');
+    check(body.containsKey('service_tier')).isFalse();
     final messages = body['messages'] as List;
-    expect(messages[0]['reasoning_content'], 'Keep this reasoning');
-    expect(messages[1]['content'][1]['image_url']['url'], _image);
+    check(messages[0]['reasoning_content']).equals('Keep this reasoning');
+    check(messages[1]['content'][1]['image_url']['url']).equals(_image);
   });
 
   for (final effort in ['low', 'medium', 'high', 'xhigh', 'max']) {
@@ -67,8 +69,9 @@ void main() {
           'thinking': {'type': 'adaptive'},
         },
       );
-      expect(events.whereType<DirectStreamError>(), isEmpty);
-      expect(_body(transport.requests.single)['reasoning_effort'], effort);
+      check(events.whereType<DirectStreamError>()).isEmpty();
+      check(_body(transport.requests.single)['reasoning_effort'])
+          .equals(effort);
     });
   }
 
@@ -102,8 +105,8 @@ void main() {
           model: model,
           parameters: parameters,
         );
-        expect(events.whereType<DirectStreamError>().isNotEmpty, isTrue);
-        expect(transport.requests, isEmpty);
+        check(events.whereType<DirectStreamError>()).isNotEmpty();
+        check(transport.requests).isEmpty();
       },
     );
   }
@@ -139,22 +142,23 @@ void main() {
           'conversation': 'old-conversation',
         },
       );
-      expect(events.whereType<DirectStreamError>(), isEmpty);
+      check(events.whereType<DirectStreamError>()).isEmpty();
       final request = transport.requests.single;
-      expect(request.uri.toString(), '$kMiniMaxApiBaseUrl/responses');
+      check(request.uri.toString()).equals('$kMiniMaxApiBaseUrl/responses');
       final body = _body(request);
-      expect(body['reasoning'], {'effort': 'high'});
-      expect(body['store'], isFalse);
-      expect(body.containsKey('previous_response_id'), isFalse);
-      expect(body.containsKey('conversation'), isFalse);
+      check(body['reasoning'])
+          .isA<Map<String, dynamic>>()
+          .deepEquals({'effort': 'high'});
+      check(body['store']).isA<bool>().isFalse();
+      check(body.containsKey('previous_response_id')).isFalse();
+      check(body.containsKey('conversation')).isFalse();
       final input = body['input'] as List;
-      expect(
-        input.singleWhere((item) => item['type'] == 'reasoning')['summary'],
-        [
-          {'type': 'summary_text', 'text': 'Keep this reasoning'},
-        ],
-      );
-      expect(jsonEncode(input), contains(_image));
+      check(input.singleWhere((item) => item['type'] == 'reasoning')['summary'])
+          .isA<List<Object?>>()
+          .deepEquals([
+            {'type': 'summary_text', 'text': 'Keep this reasoning'},
+          ]);
+      check(jsonEncode(input)).contains(_image);
     },
   );
 
@@ -244,46 +248,43 @@ void main() {
         );
         final events = await run.events.toList();
         await run.done;
-        expect(events.whereType<DirectStreamError>(), isEmpty);
-        expect(transport.requests, hasLength(2));
+        check(events.whereType<DirectStreamError>()).isEmpty();
+        check(transport.requests).length.equals(2);
         final first = _body(transport.requests.first);
         final second = _body(transport.requests.last);
-        expect(first['tools'], isNotEmpty);
-        expect(jsonEncode(second), contains(_image));
+        check(first['tools']).isA<List<Object?>>().isNotEmpty();
+        check(jsonEncode(second)).contains(_image);
         if (responses) {
           final input = second['input'] as List;
-          expect(
+          check(
             input.singleWhere(
               (item) => item['type'] == 'reasoning' && item['id'] == 'reason-1',
             )['summary'],
-            [
-              {'type': 'summary_text', 'text': 'Need lookup'},
-            ],
-          );
-          expect(
+          ).isA<List<Object?>>().deepEquals([
+            {'type': 'summary_text', 'text': 'Need lookup'},
+          ]);
+          check(
             input.any(
               (dynamic item) =>
                   item['type'] == 'function_call' &&
                   item['call_id'] == 'call-1',
             ),
-            isTrue,
-          );
-          expect(
+          ).isTrue();
+          check(
             input.any(
               (dynamic item) =>
                   item['type'] == 'function_call_output' &&
                   item['call_id'] == 'call-1' &&
                   item['output'] == 'lookup result',
             ),
-            isTrue,
-          );
-          expect(second.containsKey('previous_response_id'), isFalse);
+          ).isTrue();
+          check(second.containsKey('previous_response_id')).isFalse();
         } else {
           final messages = second['messages'] as List;
-          expect(messages[1]['reasoning_content'], 'Need lookup');
-          expect(messages[1]['tool_calls'][0]['id'], 'call-1');
-          expect(messages[2]['tool_call_id'], 'call-1');
-          expect(messages[2]['content'], 'lookup result');
+          check(messages[1]['reasoning_content']).equals('Need lookup');
+          check(messages[1]['tool_calls'][0]['id']).equals('call-1');
+          check(messages[2]['tool_call_id']).equals('call-1');
+          check(messages[2]['content']).equals('lookup result');
         }
       },
     );
@@ -337,14 +338,16 @@ void main() {
     );
     final events = await run.events.toList();
     await run.done;
-    expect(events.whereType<DirectStreamError>(), isEmpty);
-    expect(transport.requests, hasLength(4));
-    expect(_body(transport.requests.first)['tools'], isNotEmpty);
+    check(events.whereType<DirectStreamError>()).isEmpty();
+    check(transport.requests).length.equals(4);
+    check(_body(transport.requests.first)['tools'])
+        .isA<List<Object?>>()
+        .isNotEmpty();
     final last = _body(transport.requests.last);
-    expect(last.containsKey('tools'), isFalse);
-    expect(last.containsKey('tool_choice'), isFalse);
-    expect(last.containsKey('parallel_tool_calls'), isFalse);
-    expect(jsonEncode(last['input']), contains('call-2'));
+    check(last.containsKey('tools')).isFalse();
+    check(last.containsKey('tool_choice')).isFalse();
+    check(last.containsKey('parallel_tool_calls')).isFalse();
+    check(jsonEncode(last['input'])).contains('call-2');
   });
 
   test('Responses rejects none effort before HTTP', () async {
@@ -356,8 +359,8 @@ void main() {
         'reasoning': {'effort': 'none'},
       },
     );
-    expect(events.whereType<DirectStreamError>().isNotEmpty, isTrue);
-    expect(transport.requests, isEmpty);
+    check(events.whereType<DirectStreamError>()).isNotEmpty();
+    check(transport.requests).isEmpty();
   });
 
   test(
@@ -374,12 +377,13 @@ void main() {
             'service_tier': 'priority',
           },
         );
-        expect(events.whereType<DirectStreamError>(), isEmpty);
-        expect(_body(transport.requests.single)['model'], model);
-        expect(_body(transport.requests.single)['thinking'], {
-          'type': 'disabled',
-        });
-        expect(_body(transport.requests.single)['service_tier'], 'priority');
+        check(events.whereType<DirectStreamError>()).isEmpty();
+        check(_body(transport.requests.single)['model']).equals(model);
+        check(_body(transport.requests.single)['thinking'])
+            .isA<Map<String, dynamic>>()
+            .deepEquals({'type': 'disabled'});
+        check(_body(transport.requests.single)['service_tier'])
+            .equals('priority');
       }
     },
   );
@@ -406,7 +410,7 @@ void main() {
       ]);
       final models = await _adapter(transport)
           .listModels(_profile(kOpenRouterApiBaseUrl));
-      expect(models.map((model) => model.id), [
+      check(models.map((model) => model.id)).deepEquals([
         'other/provider',
         'minimax/minimax-m3.1-flash:free',
         'minimax/minimax-m3',
@@ -414,14 +418,12 @@ void main() {
         'minimax/image-model',
         'minimax/minimax-m4',
       ]);
-      expect(models[1].capabilities['context_length'], 262144);
-      expect(models[3].capabilities['ordinary_model_choice'], false);
-      expect(
-        models[4].capabilities.containsKey('ordinary_model_choice'),
-        false,
-      );
-      expect(models[2].capabilities['context_length'], 524288);
-      expect(models[5].capabilities['context_length'], 1048576);
+      check(models[1].capabilities['context_length']).equals(262144);
+      check(models[3].capabilities['ordinary_model_choice']).equals(false);
+      check(models[4].capabilities.containsKey('ordinary_model_choice'))
+          .isFalse();
+      check(models[2].capabilities['context_length']).equals(524288);
+      check(models[5].capabilities['context_length']).equals(1048576);
     },
   );
 
@@ -435,15 +437,15 @@ void main() {
         model: 'minimax/minimax-m3.1-flash:free',
         parameters: const {'reasoning_effort': 'high'},
       );
-      expect(events.whereType<DirectStreamError>(), isEmpty);
+      check(events.whereType<DirectStreamError>()).isEmpty();
       final body = _body(transport.requests.single);
-      expect(body['model'], 'minimax/minimax-m3.1-flash:free');
-      expect(body['reasoning'], {'effort': 'high'});
-      expect(body.containsKey('reasoning_effort'), isFalse);
-      expect(
-        (body['messages'] as List).first['reasoning_content'],
-        'Keep this reasoning',
-      );
+      check(body['model']).equals('minimax/minimax-m3.1-flash:free');
+      check(body['reasoning'])
+          .isA<Map<String, dynamic>>()
+          .deepEquals({'effort': 'high'});
+      check(body.containsKey('reasoning_effort')).isFalse();
+      check((body['messages'] as List).first['reasoning_content'])
+          .equals('Keep this reasoning');
     },
   );
 
@@ -467,14 +469,13 @@ void main() {
             'service_tier': 'priority',
           },
         );
-        expect(events.whereType<DirectStreamError>(), isEmpty);
+        check(events.whereType<DirectStreamError>()).isEmpty();
         final body = _body(transport.requests.single);
-        expect(body['reasoning_effort'], 'none');
-        expect(body['service_tier'], 'priority');
-        expect(
-          (body['messages'] as List).first.containsKey('reasoning_content'),
-          isFalse,
-        );
+        check(body['reasoning_effort']).equals('none');
+        check(body['service_tier']).equals('priority');
+        check((body['messages'] as List).first.containsKey('reasoning_content'))
+            .isA<bool>()
+            .isFalse();
       }
     },
   );
