@@ -122,6 +122,7 @@ import '../controllers/composer_recording_session.dart';
 import '../providers/composer_draft_provider.dart';
 import 'composer_recordings.dart';
 import 'chat_draft_queue_sheet.dart';
+import 'chat_send_flight.dart';
 import 'chat_input_intents.dart';
 import 'expanded_text_editor.dart';
 import 'chat_comparison_widgets.dart';
@@ -1275,6 +1276,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// (@GPT-4 → <@M:gpt-4|GPT-4>), or, for a LibreChat model, which takes
   /// none, the text as shown -- a mention made before switching to it would
   /// reach LibreChat as markup.
+  final ChatSendFlightDraft _flightDraft = ChatSendFlightDraft();
+
   String _outgoingText() {
     final model = ref.read(selectedModelProvider);
     return (model != null && isLibreChatModel(model)
@@ -1927,6 +1930,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
     // Edits made after this point belong to a newer draft.
     final draftGeneration = _editGeneration;
+    _flightDraft.text = _controller.text;
     // The draft is the user's until the turn is durably admitted: a refusal
     // leaves its text, mentions and attachments exactly where they are.
     final originDraft = ref.read(composerDraftContextProvider);
@@ -5117,7 +5121,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     required EdgeInsetsGeometry contentPadding,
     required bool isActive,
   }) {
-    return GestureDetector(
+    final field = GestureDetector(
       key: _textFieldKey,
       behavior: HitTestBehavior.opaque,
       // Exclude from semantics so screen readers interact directly with the
@@ -5350,6 +5354,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
           ),
         ),
       ),
+    );
+    return ChatSendFlightSource(
+      controller: _controller,
+      sent: _flightDraft,
+      child: field,
     );
   }
 
