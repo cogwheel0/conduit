@@ -20,7 +20,7 @@ gpui_kit::assets::icon_assets!(
     pub ConduitIcons,
     [
         AppWindow, Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, AtSign,
-        AudioLines, AudioWaveform, Bell, BellOff, Bold, BookOpen, Bot, Brain, Calendar,
+        AudioLines, AudioWaveform, Bell, BellOff, Blocks, Bold, BookOpen, Bot, Brain, Calendar,
         CalendarClock, Captions, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown,
         ChevronUp, Circle, CircleAlert, CircleCheck, CircleQuestionMark, CircleSlash, CircleStop, CircleUser, CircleX,
         Clock, ClockFading, Cloud, CloudOff, Code, Coffee, Columns2, Command, Copy, CornerDownLeft, CornerDownRight,

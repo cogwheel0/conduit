@@ -448,6 +448,7 @@ pub fn area_label(area: Area, l: &L10n) -> String {
 /// A top row's name, as Go names it too.
 pub fn top_label(row: TopRow, l: &L10n) -> String {
     match (row, row.area()) {
+        (TopRow::HermesCapabilities, _) => l.hermes_capabilities_title(),
         (TopRow::HermesJobs, _) => l.hermes_scheduled_agents_title(),
         (TopRow::HermesHidden, _) => l.hermes_hidden_chats_title(),
         (_, Some(area)) => area_label(area, l),
@@ -464,6 +465,7 @@ pub fn top_icon(row: TopRow) -> IconName {
         TopRow::ScheduledTasks => IconName::CalendarClock,
         TopRow::Terminal => IconName::SquareTerminal,
         TopRow::Channels => IconName::Hash,
+        TopRow::HermesCapabilities => item_icon(&AreaItem::HermesCapabilities),
         TopRow::HermesJobs => item_icon(&AreaItem::HermesJobs),
         TopRow::HermesHidden => item_icon(&AreaItem::HermesHidden),
     }
@@ -491,6 +493,7 @@ pub fn item_icon(item: &AreaItem) -> IconName {
         AreaItem::HermesBot(_) => IconName::Bot,
         AreaItem::HermesRoom(_) => IconName::Users,
         AreaItem::HermesJobs => IconName::CalendarClock,
+        AreaItem::HermesCapabilities => IconName::Blocks,
         AreaItem::WorkspaceSections => IconName::LayoutGrid,
         AreaItem::Workspace(WorkspaceSection::Models) => IconName::Network,
         AreaItem::Workspace(WorkspaceSection::Knowledge) => IconName::LibraryBig,
@@ -516,6 +519,7 @@ pub fn item_title(item: &AreaItem, listed: Option<&str>, l: &L10n) -> String {
         AreaItem::HermesHidden => l.hermes_hidden_chats_title(),
         AreaItem::AllNotes => l.desktop_all_notes(),
         AreaItem::HermesJobs => l.hermes_scheduled_agents_title(),
+        AreaItem::HermesCapabilities => l.hermes_capabilities_title(),
         AreaItem::HermesSession(_) => named
             .map(String::from)
             .unwrap_or_else(|| l.hermes_session_untitled()),
@@ -1129,6 +1133,7 @@ impl SidebarView {
         top_rows(
             &self.areas(cx),
             hermes_jobs_shown(self.stores.hermes_admin.read(cx)),
+            self.shown_history(cx) == Some(History::Hermes),
         )
     }
 
@@ -1151,6 +1156,7 @@ impl SidebarView {
                 TerminalRow::Opens(id) => AreaItem::Terminal(id),
                 _ => AreaItem::TerminalServers,
             }),
+            TopRow::HermesCapabilities => Some(AreaItem::HermesCapabilities),
             TopRow::HermesJobs => Some(AreaItem::HermesJobs),
             TopRow::HermesHidden => Some(AreaItem::HermesHidden),
         }
@@ -1178,12 +1184,12 @@ impl SidebarView {
     /// row.
     pub fn go_to_top(&mut self, row: TopRow, window: &mut Window, cx: &mut Context<Self>) {
         self.end_search(window, cx);
-        // Go › Channels: its list open under it, on the account's side
-        // (Hermes's has no Channels row).
+        // Each side leads with its own rows: the row's side shows first.
+        if self.shown_history(cx).is_some() {
+            self.show_history(row.history(), cx);
+        }
+        // Go › Channels: its list open under it.
         if row == TopRow::Channels {
-            if self.shown_history(cx).is_some() {
-                self.show_history(History::Chats, cx);
-            }
             self.stores
                 .sections
                 .update(cx, |s, cx| s.set_collapsed(Area::Channels.id(), false, cx));
@@ -1456,7 +1462,6 @@ impl SidebarView {
                 channels: lists.channels.as_deref(),
                 hermes: lists.hermes.as_ref(),
                 hermes_connection: connection.as_deref().map(|name| (name, connections)),
-                hermes_jobs: hermes_jobs_shown(admin),
                 failed: &failed,
                 bots: hermes_rooms.bot_list(),
                 rooms: hermes_rooms.rooms.as_ref(),
@@ -6379,6 +6384,7 @@ pub fn area_item_id(item: &AreaItem) -> String {
         AreaItem::HermesBot(name) => format!("bot-{name}"),
         AreaItem::HermesRoom(id) => format!("room-{id}"),
         AreaItem::HermesJobs => "hermes-jobs".into(),
+        AreaItem::HermesCapabilities => "hermes-capabilities".into(),
         AreaItem::Workspace(section) => format!("workspace-{}", section.id()),
         AreaItem::WorkspaceSections => "workspace".into(),
         AreaItem::Terminal(id) => format!("terminal-{id}"),
@@ -8247,8 +8253,8 @@ mod selection_tests {
     }
 
     /// A switch with the keyboard in the list leaves it on a row of the
-    /// side shown (the row focus would start on: Hermes's first, Hidden
-    /// Chats, beside the account), so VoiceOver hears one;
+    /// side shown (the row focus would start on: the first of Hermes's list
+    /// under its top rows, as on the account's side), so VoiceOver hears one;
     /// without the keyboard in the list, no row is chosen (rule B). A side
     /// comes back on its kept row while that row is still listed, and on
     /// another once it is gone.
@@ -8273,7 +8279,7 @@ mod selection_tests {
         view.read_with(vcx, |s, _| {
             assert_eq!(
                 s.cursor(),
-                Some(&KeyRow::Item(AreaItem::HermesHidden)),
+                Some(&KeyRow::HermesGroup(HermesGroup::Conversations)),
                 "{:?}",
                 s.rows
             )
@@ -9232,9 +9238,10 @@ mod selection_tests {
         });
     }
 
-    /// Go › a destination from Hermes's side lands on its row: Channels,
-    /// the account's, shows the account's side first (its row is not on
-    /// Hermes's); a shared destination leaves the side as it is.
+    /// Go › a destination lands on its row: an account's destination from
+    /// Hermes's side shows the account's side first, and a Hermes row from
+    /// the account's side shows Hermes's (each side leads with its own
+    /// rows).
     #[gpui_kit::test]
     fn go_to_a_destination_from_hermes_side_lands_on_its_row(cx: &mut TestAppContext) {
         let (stores, view, vcx) = two_histories(cx);
@@ -9248,12 +9255,13 @@ mod selection_tests {
             });
             cx.notify()
         });
-        for (row, side) in [
-            (TopRow::Notes, History::Hermes),
-            (TopRow::Calendar, History::Hermes),
-            (TopRow::Channels, History::Chats),
+        for (from, row, side) in [
+            (History::Hermes, TopRow::Notes, History::Chats),
+            (History::Hermes, TopRow::Calendar, History::Chats),
+            (History::Hermes, TopRow::Channels, History::Chats),
+            (History::Chats, TopRow::HermesCapabilities, History::Hermes),
         ] {
-            view.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
+            view.update(vcx, |s, cx| s.show_history(from, cx));
             view.update_in(vcx, |s, window, cx| s.go_to_top(row, window, cx));
             vcx.run_until_parked();
             view.update(vcx, |s, cx| s.rebuild_if_needed(cx));

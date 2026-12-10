@@ -410,6 +410,7 @@ pub enum TopRow {
     Channels,
     /// Hermes's Scheduled Agents and Hidden Chats, with Hermes alone (beside
     /// an account they lead Hermes's side of the list instead).
+    HermesCapabilities,
     HermesJobs,
     HermesHidden,
 }
@@ -434,7 +435,7 @@ impl TopRow {
             Self::ScheduledTasks => Some(Area::Automations),
             Self::Terminal => Some(Area::Terminal),
             Self::Channels => Some(Area::Channels),
-            Self::HermesJobs | Self::HermesHidden => None,
+            Self::HermesCapabilities | Self::HermesJobs | Self::HermesHidden => None,
         }
     }
 
@@ -454,9 +455,18 @@ impl TopRow {
             AreaItem::Calendar => Some(Self::Calendar),
             AreaItem::Automations => Some(Self::ScheduledTasks),
             AreaItem::Terminal(_) | AreaItem::TerminalServers => Some(Self::Terminal),
+            AreaItem::HermesCapabilities => Some(Self::HermesCapabilities),
             AreaItem::HermesJobs => Some(Self::HermesJobs),
             AreaItem::HermesHidden => Some(Self::HermesHidden),
             _ => None,
+        }
+    }
+
+    /// The side of the list that leads with it.
+    pub fn history(self) -> History {
+        match self {
+            Self::HermesCapabilities | Self::HermesJobs | Self::HermesHidden => History::Hermes,
+            _ => History::Chats,
         }
     }
 
@@ -469,30 +479,33 @@ impl TopRow {
             Self::ScheduledTasks => "scheduled-tasks",
             Self::Terminal => "terminal",
             Self::Channels => "channels",
+            Self::HermesCapabilities => "capabilities",
             Self::HermesJobs => "scheduled-agents",
             Self::HermesHidden => "hidden-chats",
         }
     }
 }
 
-/// The destination rows for the areas the account may use: with Hermes
-/// alone, its Scheduled Agents (when the connection runs them) and Hidden
-/// Chats, as Hermes Desktop's fixed rows; then each destination whose area
-/// shows, Channels last.
-pub fn top_rows(areas: &[Area], hermes_jobs: bool) -> Vec<TopRow> {
+/// The destination rows the list leads with. On Hermes's side (Hermes
+/// alone, or its history shown beside an account) Hermes's own, as Hermes
+/// Desktop leads with them: Capabilities, Scheduled Agents (when the
+/// connection runs them) and Hidden Chats. Otherwise each destination whose
+/// area shows, Channels last.
+pub fn top_rows(areas: &[Area], hermes_jobs: bool, hermes_shown: bool) -> Vec<TopRow> {
     let hermes_only = areas.contains(&Area::Hermes) && !areas.contains(&Area::Chats);
-    let hermes = [
-        (hermes_only && hermes_jobs).then_some(TopRow::HermesJobs),
-        hermes_only.then_some(TopRow::HermesHidden),
-    ];
-    hermes
+    if hermes_only || (hermes_shown && areas.contains(&Area::Hermes)) {
+        return [
+            Some(TopRow::HermesCapabilities),
+            hermes_jobs.then_some(TopRow::HermesJobs),
+            Some(TopRow::HermesHidden),
+        ]
         .into_iter()
         .flatten()
-        .chain(
-            TopRow::DESTINATIONS
-                .into_iter()
-                .filter(|row| row.area().is_some_and(|a| areas.contains(&a))),
-        )
+        .collect();
+    }
+    TopRow::DESTINATIONS
+        .into_iter()
+        .filter(|row| row.area().is_some_and(|a| areas.contains(&a)))
         .collect()
 }
 
@@ -545,6 +558,7 @@ impl History {
                 | AreaItem::HermesBot(_)
                 | AreaItem::HermesRoom(_)
                 | AreaItem::HermesJobs
+                | AreaItem::HermesCapabilities
                 | AreaItem::HermesHidden => Some(Self::Hermes),
                 AreaItem::AllNotes
                 | AreaItem::Workspace(_)
@@ -771,8 +785,6 @@ pub struct AreaLists<'a> {
     /// The Hermes connection in use, by name, and how many are saved: the
     /// section's switcher row.
     pub hermes_connection: Option<(&'a str, usize)>,
-    /// The connection runs scheduled agents: their row.
-    pub hermes_jobs: bool,
     /// The areas whose list could not be read.
     pub failed: &'a [Area],
     /// Hermes's Bot Mode bots (none: no Bots group).
@@ -1104,13 +1116,11 @@ pub fn area_rows<Tz: TimeZone>(
     }
 }
 
-/// Hermes's list, shaped as Hermes Desktop's sidebar: beside an account,
-/// the connection in use (its switcher), Scheduled Agents and Hidden Chats
-/// (with Hermes alone the footer's row is the switcher and the two are top
-/// rows);
-/// Pinned; Conversations (the filter menu on its heading),
-/// every session under the dates the chats use; Archived, while Show
-/// Archived is ticked; then Bots and Rooms. Each heading closes, its rows
+/// Hermes's list, under its top rows ([`top_rows`]): beside an account,
+/// the connection in use (its switcher; with Hermes alone the footer's row
+/// is); Bots and Rooms, as on the phone; Pinned; Conversations (the filter
+/// menu on its heading), every session under the dates the chats use;
+/// Archived, while Show Archived is ticked. Each heading closes, its rows
 /// left out. A session pinned shows once, under Pinned. `missing` is the
 /// conversations' hint while their list is not held.
 fn hermes_rows<Tz: TimeZone>(
@@ -1130,14 +1140,8 @@ fn hermes_rows<Tz: TimeZone>(
         })
         .into_iter()
         .collect();
-    if lists.hermes_links {
-        if lists.hermes_jobs {
-            out.push(SidebarItem::AreaRow(AreaRow::of(AreaItem::HermesJobs)));
-        }
-        // The only way to the sessions hidden from every list, as Photos
-        // keeps its Hidden album in the sidebar.
-        out.push(SidebarItem::AreaRow(AreaRow::of(AreaItem::HermesHidden)));
-    }
+    // Bots and Rooms first, as on the phone.
+    out.extend(hermes_groups(lists));
     let pinned: Vec<&HermesSessionDto> = lists
         .hermes
         .map(|h| h.sessions.iter().filter(|s| s.pinned).collect())
@@ -1211,7 +1215,6 @@ fn hermes_rows<Tz: TimeZone>(
             }
         }
     }
-    out.extend(hermes_groups(lists));
     out
 }
 
@@ -2670,7 +2673,6 @@ mod tests {
         let base = AreaLists {
             hermes: Some(&full),
             hermes_connection: Some(("Shed", 2)),
-            hermes_jobs: true,
             ..Default::default()
         };
         let dated = [
@@ -2699,24 +2701,12 @@ mod tests {
                 with(&["<Pinned>", "pin"], &[]),
             ),
             (
-                "beside an account: the links lead the list",
+                "beside an account: the switcher leads the list (the links are top rows)",
                 AreaLists {
                     hermes_links: true,
                     ..base
                 },
-                with(
-                    &["switcher", "HermesJobs", "HermesHidden", "<Pinned>", "pin"],
-                    &[],
-                ),
-            ),
-            (
-                "no scheduled agents: Hidden Chats alone",
-                AreaLists {
-                    hermes_links: true,
-                    hermes_jobs: false,
-                    ..base
-                },
-                with(&["switcher", "HermesHidden", "<Pinned>", "pin"], &[]),
+                with(&["switcher", "<Pinned>", "pin"], &[]),
             ),
             (
                 "nothing pinned: no Pinned",
@@ -2735,20 +2725,22 @@ mod tests {
                 with(&["<Pinned>", "pin"], &["[Archived]", "old"]),
             ),
             (
-                "bots and rooms after the conversations",
+                "bots and rooms above the conversations",
                 AreaLists {
                     bots: &bots,
                     rooms: Some(&rooms),
                     ..base
                 },
                 with(
-                    &["<Pinned>", "pin"],
                     &[
                         "[Bots]",
                         "HermesBot(\"fern\")",
                         "[Rooms]",
                         "HermesRoom(\"r1\")",
+                        "<Pinned>",
+                        "pin",
                     ],
+                    &[],
                 ),
             ),
         ];
@@ -3518,7 +3510,7 @@ mod tests {
             (
                 "hermes only",
                 &hermes_only,
-                vec![HermesJobs, HermesHidden],
+                vec![HermesCapabilities, HermesJobs, HermesHidden],
                 vec![Area::Hermes],
                 vec![Area::Hermes],
             ),
@@ -3532,7 +3524,7 @@ mod tests {
         ];
         for (setup, caps, top, list, go) in table {
             let areas = visible_areas(caps);
-            assert_eq!(top_rows(&areas, true), top, "{setup}: top rows");
+            assert_eq!(top_rows(&areas, true, false), top, "{setup}: top rows");
             assert_eq!(list_areas(&areas, Some(&unpinned)), list, "{setup}: list");
             assert_eq!(areas, go, "{setup}: Go");
             assert!(go.len() <= crate::actions::GO_SECTIONS, "{setup}: ⌘9");
@@ -3540,8 +3532,14 @@ mod tests {
         // Hermes alone on a connection with no scheduled agents: Hidden
         // Chats only.
         assert_eq!(
-            top_rows(&visible_areas(&hermes_only), false),
-            [HermesHidden]
+            top_rows(&visible_areas(&hermes_only), false, false),
+            [HermesCapabilities, HermesHidden]
+        );
+        // Beside an account, the Hermes side shows Hermes's own rows, not
+        // the account's destinations.
+        assert_eq!(
+            top_rows(&visible_areas(&both), true, true),
+            [HermesCapabilities, HermesJobs, HermesHidden]
         );
         // The Notes section shows while a note is pinned, after Chats.
         // Channels is never a section of its own: its channels list under

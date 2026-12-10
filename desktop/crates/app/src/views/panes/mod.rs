@@ -335,7 +335,7 @@ pub fn title_of(item: &AreaItem, stores: &Stores, cx: &App) -> String {
             .channel(id)
             .map(|c| crate::views::channels::display_title(c, cx.l10n())),
         AreaItem::HermesSession(id) => areas.hermes_session(id).map(|s| s.title.clone()),
-        AreaItem::HermesHidden | AreaItem::HermesJobs => None,
+        AreaItem::HermesHidden | AreaItem::HermesJobs | AreaItem::HermesCapabilities => None,
         AreaItem::HermesBot(name) => stores
             .hermes_rooms
             .read(cx)
@@ -471,6 +471,7 @@ impl Render for AreaPane {
             // A bot opens its Bot Chat in the chat pane.
             AreaItem::HermesBot(_) => placeholder(&item, &title, &t, &l),
             AreaItem::HermesJobs => hermes_jobs::pane(&self.stores, cx),
+            AreaItem::HermesCapabilities => placeholder(&item, &title, &t, &l),
             AreaItem::Workspace(section) => {
                 workspace::pane(&mut self.workspace, &self.stores, *section, window, cx)
                     .into_any_element()
