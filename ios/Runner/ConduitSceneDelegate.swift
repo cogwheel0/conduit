@@ -1,6 +1,10 @@
 import Flutter
 import UIKit
 
+#if CONDUIT_NATIVE_SCREENS
+  import ConduitScreens
+#endif
+
 // FLUTTER HOST ONLY. Hosts the shared Flutter engine in the app's window
 // scene. Other hosts have their own scene delegate and do not copy
 // this file.
@@ -109,11 +113,14 @@ import UIKit
 
 #if CONDUIT_NATIVE_SCREENS
   /// The window's root in a build with native screens. Flutter's view
-  /// controller is its one child, always attached and filling it, and UIKit
-  /// finds Flutter through it as it did when Flutter was the root
-  /// (docs/internals/phone-protocol-host.md).
-  final class WindowRootViewController: UIViewController {
+  /// controller is its child, always attached, its view filling
+  /// `contentView`, and UIKit finds Flutter through it as it did when
+  /// Flutter was the root (docs/internals/phone-protocol-host.md). A pushed
+  /// native screen's stack lies over `contentView`.
+  final class WindowRootViewController: UIViewController, NativeScreenRoot {
     let flutterViewController: FlutterViewController
+    let contentView = UIView()
+    private var stack: UIViewController?
 
     init(flutterViewController: FlutterViewController) {
       self.flutterViewController = flutterViewController
@@ -135,19 +142,50 @@ import UIKit
       // Loaded before it has a parent: Flutter takes its launch picture off a
       // view that loads while its controller is moving to one.
       flutterViewController.loadViewIfNeeded()
+      contentView.frame = view.bounds
+      contentView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      view.addSubview(contentView)
       addChild(flutterViewController)
-      flutterViewController.view.frame = view.bounds
+      flutterViewController.view.frame = contentView.bounds
       flutterViewController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-      view.addSubview(flutterViewController.view)
+      contentView.addSubview(flutterViewController.view)
       flutterViewController.didMove(toParent: self)
     }
 
-    override var childForStatusBarStyle: UIViewController? { flutterViewController }
-    override var childForStatusBarHidden: UIViewController? { flutterViewController }
-    override var childForHomeIndicatorAutoHidden: UIViewController? { flutterViewController }
-    override var childForScreenEdgesDeferringSystemGestures: UIViewController? {
-      flutterViewController
+    func addStack(_ stack: UIViewController) {
+      guard self.stack == nil else { return }
+      addChild(stack)
+      stack.view.frame = view.bounds
+      stack.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      view.insertSubview(stack.view, aboveSubview: contentView)
+      stack.didMove(toParent: self)
+      self.stack = stack
+      contentView.accessibilityElementsHidden = true
+      topChanged()
     }
+
+    func removeStack(_ stack: UIViewController) {
+      guard self.stack === stack else { return }
+      stack.willMove(toParent: nil)
+      stack.view.removeFromSuperview()
+      stack.removeFromParent()
+      self.stack = nil
+      contentView.accessibilityElementsHidden = false
+      topChanged()
+    }
+
+    private var onTop: UIViewController { stack ?? flutterViewController }
+
+    private func topChanged() {
+      setNeedsStatusBarAppearanceUpdate()
+      setNeedsUpdateOfHomeIndicatorAutoHidden()
+      setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+    }
+
+    override var childForStatusBarStyle: UIViewController? { onTop }
+    override var childForStatusBarHidden: UIViewController? { onTop }
+    override var childForHomeIndicatorAutoHidden: UIViewController? { onTop }
+    override var childForScreenEdgesDeferringSystemGestures: UIViewController? { onTop }
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
       flutterViewController.supportedInterfaceOrientations
@@ -156,12 +194,12 @@ import UIKit
     /// UIKit presents from the root whichever controller is asked, so what
     /// falls out of a full-screen presentation (a key press, a touch,
     /// VoiceOver's escape) comes here and goes on to Flutter, as it did when
-    /// Flutter was the presenter. Flutter's own chain leaves through
-    /// `WindowRootView`, past this controller, so nothing reaches Flutter
-    /// twice.
+    /// Flutter was the presenter. Flutter's own chain, and a pushed screen's,
+    /// leave through `WindowRootView`, past this controller, so nothing
+    /// reaches Flutter twice, and nothing a pushed screen leaves reaches it.
     override var next: UIResponder? {
-      guard let view = viewIfLoaded,
-        flutterViewController.viewIfLoaded?.superview === view
+      guard viewIfLoaded != nil,
+        flutterViewController.viewIfLoaded?.superview === contentView
       else { return super.next }
       return flutterViewController
     }

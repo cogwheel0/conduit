@@ -377,21 +377,13 @@ void main() {
       });
 
       // One WidgetsBindingObserver for the whole app; every engine that
-      // cares about foreground/background now shares it. Flutter's follows
-      // its view, which a native screen on iOS covers while the app stays in
-      // front: the app's lifecycle is kept in front under one.
-      final viewLifecycle = FlutterAppLifecycle();
-      final AppLifecyclePort appLifecycle;
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-        final coverable = CoverableAppLifecycle(viewLifecycle);
-        NativeScreens.instance.attach(coverable);
-        if (kNativeScreensBuilt) {
-          NativeDrawer.instance.attach();
-          NativeChatPage.instance.attach();
-        }
-        appLifecycle = coverable;
-      } else {
-        appLifecycle = viewLifecycle;
+      // cares about foreground/background now shares it.
+      final appLifecycle = FlutterAppLifecycle();
+      if (kNativeScreensBuilt &&
+          !kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.iOS) {
+        NativeDrawer.instance.attach();
+        NativeChatPage.instance.attach();
       }
 
       final providerContainer = ProviderContainer(
@@ -405,7 +397,6 @@ void main() {
           nativeScreensOfferedProvider.overrideWith(
             (ref) => NativeScreens.instance.offered(),
           ),
-          viewLifecycleProvider.overrideWithValue(viewLifecycle),
           workerPortProvider.overrideWithValue(const FlutterWorkerPort()),
           connectivityPortProvider.overrideWithValue(FlutterConnectivityPort()),
           cookieJarProvider.overrideWithValue(const FlutterCookieJar()),

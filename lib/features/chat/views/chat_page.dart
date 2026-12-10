@@ -7,7 +7,8 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/platform_scroll_physics.dart';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, listEquals, visibleForTesting;
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
@@ -35,7 +36,7 @@ import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart'
-    show viewLifecycleProvider;
+    show appLifecycleProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart';
 
 import 'package:conduit_core/services/interaction_activity.dart';
@@ -114,6 +115,7 @@ import '../../../platform/conduit_platform_apis.g.dart'
     show PlatformNativeChatReadAloud;
 import '../../../platform/native_chat_page.dart';
 import '../../../platform/native_drawer.dart' show NativeDrawer;
+import '../../../platform/native_screens.dart' show nativeScreenPushedProvider;
 import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
 import 'native_chat_page_link.dart';
 import '../widgets/chat_backend_not_ready_notice.dart';
@@ -688,6 +690,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   StreamSubscription<AppLifecyclePhase>? _appLifecycleSub;
   bool _appResumed = true;
   bool _pageVisible = false;
+  // A native screen pushed over this page hides the chat, although the app
+  // stays in front and the page keeps drawing.
+  late final ValueListenable<bool> _nativeScreenPushed;
 
   /// The native chat page over this one, in a build with native screens.
   NativeChatPageLink? _nativePage;
@@ -996,14 +1001,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
     }
     _providers = ProviderScope.containerOf(context, listen: false);
-    // The view's: a native screen over this page hides the chat, although
-    // the app stays in front.
-    final viewLifecycle = ref.read(viewLifecycleProvider);
-    _appResumed = _isResumed(viewLifecycle.current);
-    _appLifecycleSub = viewLifecycle.changes.listen((phase) {
+    final appLifecycle = ref.read(appLifecycleProvider);
+    _appResumed = _isResumed(appLifecycle.current);
+    _appLifecycleSub = appLifecycle.changes.listen((phase) {
       _appResumed = _isResumed(phase);
       _reportShownChat();
     });
+    _nativeScreenPushed = ref.read(nativeScreenPushedProvider)
+      ..addListener(_reportShownChat);
 
     _screenContextSub = ref.listenManual(screenContextProvider, (_, next) {
       if (next == null || next.isEmpty) {
@@ -1128,7 +1133,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       (phase ?? AppLifecyclePhase.resumed) == AppLifecyclePhase.resumed;
 
   /// Whether the page is on screen with the app in the foreground.
-  bool get _onScreen => _pageVisible && _appResumed;
+  bool get _onScreen =>
+      _pageVisible && _appResumed && !_nativeScreenPushed.value;
 
   /// Tells the core which chat this page shows, so it keeps that chat read
   /// while it does: the open chat while the page is on screen and the app in
@@ -1154,6 +1160,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       scheduleMicrotask(() => markConversationRead(_providers, left));
     }
     _appLifecycleSub?.cancel();
+    _nativeScreenPushed.removeListener(_reportShownChat);
     scheduleMicrotask(() => _shownChats.show(_shownChatView, null));
     _livePromptNotifier.cancel();
     _screenContextSub?.close();
