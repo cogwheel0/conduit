@@ -42,6 +42,10 @@
     {"name": "no selection appends", "text": "abc", "start": null, "end": null, "content": "X", "expect": {"text": "abcX", "caret": 4}},
     {"name": "a half selection appends", "text": "abc", "start": 1, "end": null, "content": "X", "expect": {"text": "abcX", "caret": 4}},
     {"name": "a negative offset appends", "text": "abc", "start": -1, "end": 1, "content": "X", "expect": {"text": "abcX", "caret": 4}},
+    {"name": "two negative offsets append", "text": "abc", "start": -1, "end": -1, "content": "X", "expect": {"text": "abcX", "caret": 4}},
+    {"name": "an end with no start appends", "text": "abc", "start": null, "end": 1, "content": "X", "expect": {"text": "abcX", "caret": 4}},
+    {"name": "a negative end appends", "text": "abc", "start": 1, "end": -1, "content": "X", "expect": {"text": "abcX", "caret": 4}},
+    {"name": "an empty field", "text": "", "start": 0, "end": 0, "content": "hi", "expect": {"text": "hi", "caret": 2}},
     {"name": "offsets past the end are clamped", "text": "abc", "start": 9, "end": 12, "content": "X", "expect": {"text": "abcX", "caret": 4}},
     {"name": "an end before the start keeps the text after the start", "text": "abcdef", "start": 4, "end": 2, "content": "X", "expect": {"text": "abcdXef", "caret": 5}},
     {"name": "offsets count UTF-16 units: after an emoji", "text": "🌊ab", "start": 2, "end": 2, "content": "X", "expect": {"text": "🌊Xab", "caret": 3}},
@@ -50,7 +54,7 @@
   "fits": [
     {"name": "exactly the limit fits", "text": {"repeat": "a", "count": 262143}, "start": null, "end": null, "content": "b", "expect": true},
     {"name": "one byte over does not", "text": {"repeat": "a", "count": 262144}, "start": null, "end": null, "content": "b", "expect": false},
-    {"name": "a replaced range frees its bytes", "text": {"repeat": "a", "count": 262144}, "start": 0, "end": 10, "content": "b", "expect": true},
+    {"name": "a replaced range frees its bytes", "text": {"repeat": "a", "count": 262144}, "start": 0, "end": 10, "content": {"repeat": "b", "count": 10}, "expect": true},
     {"name": "bytes are UTF-8: a three-byte character counts three", "text": {"repeat": "€", "count": 87381}, "start": null, "end": null, "content": "a", "expect": true},
     {"name": "and one more is over", "text": {"repeat": "€", "count": 87381}, "start": null, "end": null, "content": "ab", "expect": false}
   ],
