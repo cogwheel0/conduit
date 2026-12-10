@@ -2293,12 +2293,9 @@ impl SettingsView {
             })
             .collect();
         // A list that couldn't be read says so, with Retry, rather than
-        // looking like none saved.
-        let failed = {
-            let p = pane.read(cx);
-            p.list.is_none() && p.list_failed
-        };
-        if failed {
+        // looking like none saved -- or, beside one read before, like that
+        // one is current.
+        if pane.read(cx).list_failed {
             let retry_pane = pane.clone();
             direct.push(
                 div()
