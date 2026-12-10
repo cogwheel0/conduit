@@ -143,6 +143,7 @@
           unseen
           || (clip.map { $0.isEmpty || $0.intersection(frame).isNull } ?? false)
         if invisible { node["hidden"] = true }
+        if let picture = v as? UIImageView, picture.image != nil { node["paints"] = true }
         // A system bar places and hit-tests its own items.
         // So are its own controls, at the size it gives them.
         if v is UINavigationBar || v is UITabBar || v is UIToolbar || v is UISwitch

@@ -44,6 +44,7 @@
 //       "fill": "#F2F2F7FF", "backdrop": "#FFFFFFFF", "edge": false,
 //                             // a box's own fill, what lies behind it, and
 //                             // whether a border or shadow outlines it
+//       "paints": true,       // draws a picture over its whole frame
 //       "hit": {"w": 44, "h": 44},   // the area a tap or click lands in
 //       "a11y": {"label": "Invented", "role": "button", "exposed": true}
 //     }]
@@ -315,12 +316,12 @@ List<Finding> judgeScreen(Map dump) {
         fill[3] > 0 &&
         (screen == null || frame.w < screen.w - 1) &&
         nodes.any((c) => c.parent == n.id) &&
-        // A child laid over the whole box (a picture in its frame) is what
-        // shows, not the fill.
+        // A picture laid over the whole box is what shows, not the fill.
         !nodes.any(
           (c) =>
               c.parent == n.id &&
-              c.kind != 'text' &&
+              c.json['paints'] == true &&
+              !c.hidden &&
               c.frame != null &&
               (c.frame!.w - frame.w).abs() < 1 &&
               (c.frame!.h - frame.h).abs() < 1,

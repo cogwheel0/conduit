@@ -206,9 +206,29 @@ void main() {
               'parent': 'frame',
               'kind': 'container',
               'frame': rect(32, 161, 56, 56),
+              'paints': true,
             },
           ]),
           rules: [],
+        ),
+        (
+          name: 'a clear wrapper over the whole box covers nothing',
+          dump: screen([
+            {
+              'id': 'frame',
+              'kind': 'container',
+              'frame': rect(32, 161, 56, 56),
+              'fill': '#FFFFFFFF',
+              'backdrop': '#FFFFFFFF',
+            },
+            {
+              'id': 'picture',
+              'parent': 'frame',
+              'kind': 'container',
+              'frame': rect(32, 161, 56, 56),
+            },
+          ]),
+          rules: ['card-invisible'],
         ),
         (
           name: 'a page as wide as the screen, filled as its window',
