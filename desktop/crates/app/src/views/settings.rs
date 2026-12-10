@@ -3275,6 +3275,18 @@ impl Render for SettingsView {
                     }
                 },
             ))
+            // Esc bound to nothing (Stop Generating rebound elsewhere)
+            // reaches the window as a plain key.
+            .on_key_down(
+                cx.listener(|this, ev: &gpui_kit::KeyDownEvent, window, cx| {
+                    if ev.keystroke.key == "escape"
+                        && !ev.keystroke.modifiers.modified()
+                        && this.escape(window, cx)
+                    {
+                        cx.stop_propagation();
+                    }
+                }),
+            )
             .map(|d| crate::menus::app_commands(d, &self.settings, &self.stores.speech, cx))
             .relative()
             .size_full()
