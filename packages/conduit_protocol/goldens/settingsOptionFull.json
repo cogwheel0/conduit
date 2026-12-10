@@ -1,0 +1,17 @@
+{
+  "id": "sample-palette",
+  "label": "Sample Palette",
+  "subtitle": "Warm and quiet",
+  "symbol": "paintpalette",
+  "enabled": false,
+  "destructive": true,
+  "filterGroup": "Samples",
+  "swatches": [
+    4294967295,
+    4279312947
+  ],
+  "darkSwatches": [
+    4278190080,
+    4292734719
+  ]
+}

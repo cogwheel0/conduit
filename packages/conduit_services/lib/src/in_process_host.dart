@@ -59,6 +59,8 @@ final class InProcessProtocolHost {
         paths: paths,
         localTranscriber: localTranscriber,
         sharesAppContainer: true,
+        // The app's container follows the app's language.
+        offersSettingsPages: true,
         // A protocol chat may stream with no Flutter frame to come: its
         // flushes cannot wait for one.
         chatScopeOverrides: () => <Override>[
