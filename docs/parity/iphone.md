@@ -1,0 +1,39 @@
+# What the native iPhone app still owes
+
+The iPhone is moving from Flutter's screens to native ones in
+[`ios/ConduitScreens`](../../ios/ConduitScreens). A row is something the
+native side does not have yet. The pull request that lands it removes the
+row.
+
+## Where native screens show
+
+| Where | Owes |
+| --- | --- |
+| App Store builds | Carry no native screens. |
+| iPad | Not offered native screens. |
+| The window | Flutter's. Native screens are shown over it. |
+
+## Screens
+
+| Screen | Native today | Owes |
+| --- | --- | --- |
+| Archived chats | Chosen in Labs | To be the default. |
+| Chat list, with the Hermes history | Chosen in Labs | To be the default. |
+| Chat page | Chosen in Labs together with the chat list, never in a release build | Release builds. Attachments and dictation in the composer. Queueing, sending next and steering while an answer runs. Embeds, Compare Models, changed files, compaction and queued answers, which open Flutter's page. Everything in its More menu, which opens Flutter's page. |
+| Settings | A native sheet that Flutter app code describes | Its description from the core, over the protocol. |
+| Folder page | No | All of it. |
+| Sign-in, adding a server, the backend chooser, connection issues | No | All of it. |
+| Notes | No | All of it. |
+| Channels | No | All of it. |
+| Hermes Group Chats page | No | All of it. |
+| Terminal | No | All of it. |
+| Workspace | No | All of it. |
+| Calendar | No | All of it. |
+
+## Features
+
+Features that landed in the core and are not on the native iPhone screens
+yet.
+
+| Feature | Core pull request | Owes |
+| --- | --- | --- |
