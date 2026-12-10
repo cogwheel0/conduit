@@ -548,21 +548,75 @@ async fn diagrams(dir: &Path, cx: &mut AsyncApp) -> bool {
     let hidden = click_in_answer("Button", |l| l == "Hide Code", cx).await;
     pass &= ok("Hide Code hides it again", hidden);
 
-    // Open in Preview: the larger window.
+    // Open in Preview: in the side pane beside the chat while the main
+    // window has room for it, else in a Preview window of its own.
+    let fits = in_main(cx, |mw, window, cx| mw.side_pane_fits(window, cx)) == Some(true);
+    pass &= ok("the main window has room for the side pane", fits);
+    let closed = !side_pane_open(cx);
+    let before = windows(cx);
+    let clicked = click_in_answer("Button", |l| l == "Open in Preview", cx).await;
+    settle(cx, 1500).await;
+    let new = opened_since(&before, cx);
+    // The pane is the group named for what it shows, right of the chat.
+    let width = cx
+        .update(|cx| {
+            main_window(cx).and_then(|(h, _)| {
+                h.update(cx, |_, window, _| f32::from(window.viewport_size().width))
+                    .ok()
+            })
+        })
+        .unwrap_or(0.);
+    let in_pane = match cx.update(main_window) {
+        Some((main, _)) => drive::nodes(main, cx).await.iter().any(|n| {
+            n.role == "Group"
+                && n.label == "Diagram Preview"
+                && n.bounds.is_some_and(|b| f32::from(b.origin.x) > width / 2.)
+        }),
+        None => false,
+    };
+    pass &= ok(
+        "Open in Preview shows the diagram in the side pane, with no new window",
+        closed && clicked && new.is_empty() && side_pane_open(cx) && in_pane,
+    );
+    shoot_main(dir, "media-diagram-side-pane", cx).await;
+    for w in new {
+        close(w, cx);
+    }
+    // Closed again, and the window too narrow for the pane.
+    cx.update(|cx| {
+        let layout = cx.global::<AppState>().layout.clone();
+        layout.update(cx, |l, cx| l.set_side_pane_open(false, cx));
+    });
+    let wide = in_main(cx, |_, window, _| {
+        let size = window.bounds().size;
+        window.resize(gpui_kit::size(px(700.), size.height));
+        size
+    });
+    settle(cx, 800).await;
+    let fits = in_main(cx, |mw, window, cx| mw.side_pane_fits(window, cx)) == Some(true);
+    pass &= ok("a narrow main window has no room for the side pane", !fits);
     let before = windows(cx);
     let clicked = click_in_answer("Button", |l| l == "Open in Preview", cx).await;
     settle(cx, 1500).await;
     let new = opened_since(&before, cx);
     pass &= ok(
-        "Open in Preview opens the Preview window",
-        clicked && new.len() == 1,
+        "in a window too narrow for the pane, Open in Preview opens the Preview window",
+        clicked && new.len() == 1 && !side_pane_open(cx),
     );
     for w in new {
         shoot_both_modes(w, dir, "media-diagram-preview", cx).await;
         close(w, cx);
     }
+    if let Some(size) = wide {
+        in_main(cx, |_, window, _| window.resize(size));
+    }
     settle(cx, 300).await;
     pass
+}
+
+/// Whether the main window's side pane is open.
+fn side_pane_open(cx: &mut AsyncApp) -> bool {
+    cx.update(|cx| cx.global::<AppState>().layout.read(cx).state.side_pane_open)
 }
 
 async fn pdf_cards(log: &Path, dir: &Path, cx: &mut AsyncApp) -> bool {
