@@ -176,8 +176,22 @@ jobs:
               flutter analyze --no-fatal-warnings --no-fatal-infos
           # Compiling and loading each test file separately was most of this
           # step; the runner groups the files into a few entrypoints.
-          - run: dart tool/run_test_shards.dart --concurrency=3
+          - run: dart tool/run_test_shards.dart --concurrency=3 ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-app.json' || '' }}
             timeout-minutes: 30
+      # On pushes to main, each test's name and outcome, and nothing else,
+      # for tool/known_failures.dart. Neither step can fail the job.
+      - name: Record test results
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        continue-on-error: true
+        run: dart tool/known_failures.dart record "$RUNNER_TEMP/test-results.json" .="$RUNNER_TEMP/results-app.json"
+      - if: ${{ !cancelled() && github.event_name == 'push' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-mobile
+          path: ${{ runner.temp }}/test-results.json
+          if-no-files-found: ignore
+          retention-days: 30
 
   # The Android build gets a runner of its own: sharing one with the
   # analyzer and the Dart tests slowed all three, and it would also share
@@ -307,23 +321,23 @@ jobs:
       # packages one at a time: analyzers started together race to build
       # the analyzer plugin they share under ~/.dartServer, and crash.
       - name: Test conduit_core
-        run: dart tool/run_test_shards.dart --package=packages/conduit_core -j 4
+        run: dart tool/run_test_shards.dart --package=packages/conduit_core -j 4 ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduit_core.json' || '' }}
         background: true
       - name: Test conduit_ddgs
         working-directory: packages/conduit_ddgs
-        run: dart test
+        run: dart test ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduit_ddgs.json' || '' }}
         background: true
       - name: Test conduit_markdown
         working-directory: packages/conduit_markdown
-        run: dart test
+        run: dart test ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduit_markdown.json' || '' }}
         background: true
       - name: Test conduit_protocol
         working-directory: packages/conduit_protocol
-        run: dart test
+        run: dart test ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduit_protocol.json' || '' }}
         background: true
       - name: Test conduit_theme
         working-directory: packages/conduit_theme
-        run: dart test
+        run: dart test ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduit_theme.json' || '' }}
         background: true
       # Every package is analyzed even when an earlier one fails, as long as
       # the code generated.
@@ -367,10 +381,32 @@ jobs:
       # The protocol's services, in the same sequence for the same reason.
       - name: Test conduit_services
         if: ${{ !cancelled() && steps.codegen.outcome == 'success' }}
-        run: dart tool/run_test_shards.dart --package=packages/conduit_services --shards=4 -j 4
+        run: dart tool/run_test_shards.dart --package=packages/conduit_services --shards=4 -j 4 ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduit_services.json' || '' }}
       - name: Test conduitd
         if: ${{ !cancelled() && steps.codegen.outcome == 'success' }}
-        run: dart tool/run_test_shards.dart --package=apps/daemon --shards=4 -j 4
+        run: dart tool/run_test_shards.dart --package=apps/daemon --shards=4 -j 4 ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduitd.json' || '' }}
+      # On pushes to main, each test's name and outcome, and nothing else,
+      # for tool/known_failures.dart. Neither step can fail the job.
+      - name: Record test results
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        continue-on-error: true
+        run: |
+          dart tool/known_failures.dart record "$RUNNER_TEMP/test-results.json" \
+            packages/conduit_core="$RUNNER_TEMP/results-conduit_core.json" \
+            packages/conduit_ddgs="$RUNNER_TEMP/results-conduit_ddgs.json" \
+            packages/conduit_markdown="$RUNNER_TEMP/results-conduit_markdown.json" \
+            packages/conduit_protocol="$RUNNER_TEMP/results-conduit_protocol.json" \
+            packages/conduit_theme="$RUNNER_TEMP/results-conduit_theme.json" \
+            packages/conduit_services="$RUNNER_TEMP/results-conduit_services.json" \
+            apps/daemon="$RUNNER_TEMP/results-conduitd.json"
+      - if: ${{ !cancelled() && github.event_name == 'push' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-packages
+          path: ${{ runner.temp }}/test-results.json
+          if-no-files-found: ignore
+          retention-days: 30
 
   # The desktop sidecar ships as a native binary built per platform
   # (`dart build cli`; it does not cross-compile). On PRs, Linux checks every
