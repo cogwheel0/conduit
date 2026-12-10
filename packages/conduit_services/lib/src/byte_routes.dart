@@ -8,6 +8,10 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:stream_channel/stream_channel.dart';
 
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
+    show DirectTrayFile;
+
+import 'direct_files_service.dart';
 import 'files_service.dart';
 import 'hermes_files_service.dart';
 import 'in_process_host.dart' show InProcessProtocolHost;
@@ -99,8 +103,13 @@ final class ProtocolByteRoutes {
   ProtocolByteRoutes({
     required ProtocolServices? Function() services,
     required MediaService media,
+    this.holdsDirectFiles = true,
   }) : _services = services,
        _media = media;
+
+  /// Whether this host holds a Direct model's files itself
+  /// (`/direct-files`): not the phone's, whose tray holds them.
+  final bool holdsDirectFiles;
 
   /// The services once built; none while the core starts.
   final ProtocolServices? Function() _services;
@@ -144,6 +153,7 @@ final class ProtocolByteRoutes {
     final path = '/${request.url.path}';
     if (path == ConduitHttpRoutes.upload) return _upload(request);
     if (path == ConduitHttpRoutes.hermesFiles) return _hermesFile(request);
+    if (path == ConduitHttpRoutes.directFiles) return _directFile(request);
     if (path == ConduitHttpRoutes.terminalUpload) {
       return _terminalUpload(request);
     }
@@ -313,6 +323,149 @@ final class ProtocolByteRoutes {
         failure: ByteFailure('upload failed', error, stack),
       );
     }
+  }
+
+  /// `POST /direct-files` -- a file for a message to a Direct (or Apple)
+  /// model, held on this computer until the message goes
+  /// ([DirectFilesService]); it never reaches a server before the model's own
+  /// request carries it. The headers read are those
+  /// `ConduitHttpRoutes.directFiles` names.
+  Future<ByteResponse> _directFile(ByteRequest request) async {
+    if (!holdsDirectFiles) {
+      return _problem(
+        501,
+        ConduitErrorCodes.unsupported,
+        'this host keeps its own files',
+        args: const <String, String>{'reason': 'heldOnDevice'},
+      );
+    }
+    final services = _services();
+    if (services == null || !services.isAttached) {
+      return _problem(
+        503,
+        ConduitErrorCodes.daemonUnavailable,
+        'core starting',
+      );
+    }
+    if (request.method != 'POST') {
+      return const ByteResponse(405, body: 'POST only');
+    }
+    final String name;
+    final String modelId;
+    final String? chatId;
+    final List<DirectTrayFile> others;
+    try {
+      name = Uri.decodeComponent(request.headers['x-conduit-filename'] ?? '');
+      modelId = Uri.decodeComponent(request.headers['x-conduit-model'] ?? '');
+      final chat = request.headers['x-conduit-chat'];
+      chatId = chat == null || chat.isEmpty ? null : Uri.decodeComponent(chat);
+      others = _trayOf(request.headers['x-conduit-tray']);
+    } on Object {
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'a header is not percent-encoded',
+      );
+    }
+    if (name.trim().isEmpty || modelId.trim().isEmpty) {
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'needs x-conduit-filename and x-conduit-model',
+      );
+    }
+    final key = request.headers['x-conduit-hold-key'];
+    final sequence =
+        int.tryParse(request.headers['x-conduit-hold-sequence'] ?? '') ?? 0;
+    ByteResponse tooLarge() => _problem(
+      400,
+      ConduitErrorCodes.invalidParams,
+      'larger than a message to this model takes',
+      args: <String, String>{
+        'reason': 'imagesTooLarge',
+        'limit': '${DirectFilesService.largestFile}',
+      },
+    );
+    final length = int.tryParse(request.headers['content-length'] ?? '');
+    if (length != null && length > DirectFilesService.largestFile) {
+      return tooLarge();
+    }
+    final store = services.directFiles;
+    final reading = length ?? DirectFilesService.largestFile;
+    if (!store.startRead(reading)) {
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'too many files are waiting on this computer',
+        args: const <String, String>{'reason': 'tooManyHeld'},
+      );
+    }
+    try {
+      final model = await store.resolveModel(modelId);
+      final chat = await store.chatOf(chatId);
+      final bytes = await _collectUpTo(
+        request.read(),
+        limit: DirectFilesService.largestFile,
+      );
+      if (bytes == null) return tooLarge();
+      final held = await store.hold(
+        name: name,
+        bytes: bytes,
+        model: model,
+        chat: chat,
+        others: others,
+        contentType: request.headers['content-type'],
+        key: key,
+        sequence: sequence,
+      );
+      return ByteResponse(
+        200,
+        body: jsonEncode(held.toJson()),
+        headers: const <String, String>{
+          'content-type': 'application/json',
+          ...byteRouteCorsHeaders,
+        },
+      );
+    } on RpcError catch (error) {
+      return _problem(
+        error.code == ConduitErrorCodes.conflict ? 409 : _statusFor(error),
+        error.code,
+        error.debugMessage,
+        args: error.args.isEmpty ? null : error.args,
+      );
+    } on Object catch (error, stack) {
+      return _problem(
+        502,
+        ConduitErrorCodes.serverError,
+        'could not hold the file',
+        failure: ByteFailure('direct file failed', error, stack),
+      );
+    } finally {
+      store.endRead(reading);
+    }
+  }
+
+  /// `x-conduit-tray`: the message's other files, each `name:size:kind`
+  /// with the name percent-encoded, comma-separated.
+  static List<DirectTrayFile> _trayOf(String? header) {
+    if (header == null || header.trim().isEmpty) {
+      return const <DirectTrayFile>[];
+    }
+    return <DirectTrayFile>[
+      for (final entry in header.split(','))
+        if (entry.trim().isNotEmpty) _trayFile(entry.trim()),
+    ];
+  }
+
+  static DirectTrayFile _trayFile(String entry) {
+    final kindAt = entry.lastIndexOf(':');
+    final sizeAt = entry.lastIndexOf(':', kindAt - 1);
+    if (kindAt <= 0 || sizeAt <= 0) throw const FormatException('tray');
+    return DirectTrayFile(
+      name: Uri.decodeComponent(entry.substring(0, sizeAt)),
+      bytes: int.parse(entry.substring(sizeAt + 1, kindAt)),
+      isImage: entry.substring(kindAt + 1) == 'image',
+    );
   }
 
   /// `POST /hermes-files` -- a file for a message to the Hermes gateway,

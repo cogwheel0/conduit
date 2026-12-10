@@ -26,6 +26,7 @@ import 'direct_service.dart';
 import 'drafts_service.dart';
 import 'event_bus.dart';
 import 'files_service.dart';
+import 'direct_files_service.dart';
 import 'hermes_files_service.dart';
 import 'folder_settings_service.dart';
 import 'handoff_service.dart';
@@ -175,6 +176,12 @@ final class ProtocolServices {
     );
     _files = FilesService(container);
     _hermesFiles = HermesFilesService(container);
+    // The model is the turns service's to find; it is asked only once a
+    // file arrives, after both are built.
+    _directFiles = DirectFilesService(
+      container,
+      resolveModel: (id) => turns.modelForTurn(id),
+    );
     _uiRequests = UiRequestsService(events);
     // The core's own prompts, raised from any chat's turn, reach the windows
     // through the same broker.
@@ -188,6 +195,7 @@ final class ProtocolServices {
       hermes: hermes,
       files: files,
       hermesFiles: hermesFiles,
+      directFiles: directFiles,
       chatPrompts: chatPrompts,
       queued: queuedCompletions,
       blockParser: _blockParser,
@@ -351,6 +359,8 @@ final class ProtocolServices {
   /// (`POST /hermes-files`).
   HermesFilesService? _hermesFiles;
   HermesFilesService get hermesFiles => _hermesFiles!;
+  DirectFilesService? _directFiles;
+  DirectFilesService get directFiles => _directFiles!;
   UiRequestsService? _uiRequests;
   UiRequestsService get uiRequests => _uiRequests!;
   ChatPromptsService? _chatPrompts;
@@ -571,6 +581,7 @@ final class ProtocolServices {
     _notifications?.dispose();
     await _turns?.dispose();
     await _hermesFiles?.dispose();
+    await _directFiles?.dispose();
     _queuedCompletions?.dispose();
     _mcpApps?.dispose();
     _hermesCards?.dispose();

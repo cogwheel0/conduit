@@ -1351,6 +1351,16 @@ class RpcSession {
       ConduitMethodSpecs.filesList,
       (r) => _requireComposer().serverFiles(r.query),
     );
+    _on(ConduitMethodSpecs.filesReleaseHeld, (r) {
+      final turns = _turns;
+      if (turns == null) {
+        throw const RpcError(
+          code: ConduitErrorCodes.daemonUnavailable,
+          debugMessage: 'the core is not up yet',
+        );
+      }
+      return turns.releaseHeld(r);
+    });
     _on(ConduitMethodSpecs.composerKnowledge, (request) {
       final composer = _composer;
       if (composer == null) {

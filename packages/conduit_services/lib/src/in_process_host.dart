@@ -74,6 +74,8 @@ final class InProcessProtocolHost {
     _routes = ProtocolByteRoutes(
       services: () => services.isAttached ? services : null,
       media: _media,
+      // The app's tray holds a Direct model's files on the phone.
+      holdsDirectFiles: false,
     );
   }
 

@@ -103,11 +103,35 @@ void main() {
     expect(routes.tunnel('/files/s1/f1'), isNull);
   });
 
+  // The phone's tray holds a Direct model's files: its host is never a
+  // second holder.
+  test('a host that keeps its own files refuses /direct-files', () async {
+    build();
+    final phone = ProtocolByteRoutes(
+      services: () => services,
+      media: media,
+      holdsDirectFiles: false,
+    );
+    final answer = await phone.handle(
+      ByteRequest(
+        method: 'POST',
+        url: Uri.parse(ConduitHttpRoutes.directFiles.substring(1)),
+        headers: const <String, String>{
+          'x-conduit-filename': 'heron-notes.txt',
+          'x-conduit-model': 'direct:p:m',
+        },
+        read: () => Stream<List<int>>.value(utf8.encode('Herons at dawn.')),
+      ),
+    )!;
+    expectProblem(answer, 501, ConduitErrorCodes.unsupported);
+  });
+
   test('before the services are built, the routes that need them say the '
       'core is starting', () async {
     for (final (method, path) in <(String, String)>[
       ('POST', ConduitHttpRoutes.upload),
       ('POST', ConduitHttpRoutes.hermesFiles),
+      ('POST', ConduitHttpRoutes.directFiles),
       ('POST', ConduitHttpRoutes.terminalUpload),
       ('GET', ConduitHttpRoutes.file('s1', 'f1')),
       ('POST', ConduitHttpRoutes.transcribe),

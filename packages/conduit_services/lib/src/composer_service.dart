@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
+    show AttachmentDestination;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
@@ -51,6 +53,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'account_scope.dart';
+import 'direct_files_service.dart' show directLimitsFor;
 import 'server_rules.dart';
 import 'settled.dart';
 
@@ -165,6 +168,18 @@ final class ComposerService {
       chatId == null ? query.folderId : conversation?.folderId,
       account,
     );
+    // Where this message's files go is the core's to say; the composer draws
+    // it and holds no rule of its own.
+    final route = attachmentRouteForChat(
+      _container,
+      chat: conversation,
+      model: model,
+      hermesTakesFiles: hermesFiles,
+    );
+    final directLimits =
+        route.destination == AttachmentDestination.device && model != null
+        ? directLimitsFor(_container, model)
+        : null;
     account.require('the composer options are answered');
     return ComposerOptions(
       folderTerminal: folderTerminal,
@@ -209,6 +224,23 @@ final class ComposerService {
       redirect: composerRedirectAvailable(read, model),
       hermesPaths: isHermesDesktopComposer(read, model),
       hermesFiles: hermesFiles,
+      attachmentRoute: AttachmentRouteDto(
+        destination: route.destination.name,
+        refusal: route.refusal?.name,
+        sendRefusal: route.sendRefusal?.name,
+      ),
+      directLimits: directLimits == null
+          ? null
+          : DirectAttachmentLimitsDto(
+              images: directLimits.images,
+              pdf: directLimits.pdf,
+              maxImages: directLimits.maxImages,
+              maxDocuments: directLimits.maxDocuments,
+              maxDocumentBytes: directLimits.maxDocumentBytes,
+              maxPdfBytesTotal: directLimits.maxPdfBytesTotal,
+              maxImageBytesTotal: directLimits.maxImageBytesTotal,
+              documentExtensions: directLimits.documentExtensions,
+            ),
       imageConversions: alwaysConvertImageFormats.toList()..sort(),
       compareModels:
           !agentChat && _container.read(comparisonCommandAvailableProvider),
