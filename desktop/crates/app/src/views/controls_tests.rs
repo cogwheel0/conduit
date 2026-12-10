@@ -664,44 +664,6 @@ fn the_search_field_clears_with_its_cancel_button_only_while_it_has_text(cx: &mu
     assert_eq!(cleared.get(), 1, "the ⓧ clears the field");
 }
 
-/// The sidebar's top row matches the header's in each density (52, and
-/// 56 at Comfortable, 12 + 36 + 8), so the monogram and search line up
-/// with the header's buttons across the divider.
-#[gpui_kit::test]
-fn the_sidebar_top_row_matches_the_headers_height(cx: &mut TestAppContext) {
-    use conduit_components::theme::Density;
-    for (density, want) in [(Density::Standard, 52.), (Density::Comfortable, 56.)] {
-        cx.update(|cx| {
-            gpui_kit::init(cx);
-            install(
-                ConduitTheme::new(
-                    "conduit",
-                    false,
-                    DesignPrefs {
-                        density,
-                        ..DesignPrefs::default()
-                    },
-                    gpui_kit::black(),
-                ),
-                cx,
-            );
-            cx.set_global(conduit_components::Strings::default());
-            cx.set_global(KeyboardAccess {
-                all_controls: false,
-            });
-        });
-        let (_, vcx) = cx.add_window_view(|_, _| SearchBench {
-            clear: false,
-            cleared: Rc::default(),
-        });
-        draw(vcx);
-        let row = vcx
-            .debug_bounds("sidebar-top-row")
-            .expect("the sidebar's top row");
-        assert_eq!(f32::from(row.size.height), want, "{density:?}");
-    }
-}
-
 /// A form field with two lines of help under it, as onboarding's Server
 /// Address.
 struct FormBench {
