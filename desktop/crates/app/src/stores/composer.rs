@@ -9022,8 +9022,8 @@ mod tests {
 
     /// An Open WebUI file kept in the composer when a Hermes chat opens
     /// stays as it was uploaded: nothing is sent to the gateway for it, and
-    /// the message names it only by its Open WebUI id (which a Hermes turn
-    /// refuses), so no bytes go anywhere new.
+    /// it is left out of the message (shown so, Send waits), so no bytes go
+    /// anywhere new and no turn names an Open WebUI id Hermes refuses.
     #[gpui_kit::test]
     fn an_open_webui_file_kept_into_a_hermes_chat_is_not_sent_to_the_gateway(
         cx: &mut TestAppContext,
@@ -9055,7 +9055,9 @@ mod tests {
         cx.run_until_parked();
         store.read_with(cx, |s, _| {
             assert_eq!(s.files(), Files::Gateway);
-            assert_eq!(s.file_ids(), ["owui-Tide table.txt"]);
+            assert!(s.file_ids().is_empty());
+            assert_eq!(s.attachments[0].refusal(), Some(Refusal::OpenWebUiOnly));
+            assert!(s.send_blocked());
         });
         assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), ["Tide table.txt"]);
         assert_eq!(
