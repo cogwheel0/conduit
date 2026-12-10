@@ -1,0 +1,156 @@
+//! A message's files in the pane: what holds a send, what is said
+//! about a file, and what a failed send gives back.
+
+use super::*;
+
+/// Review round 1 (4868353826): a suggested follow-up (or any send
+/// that is not the composer's own) holds while a file is shown
+/// failed: nothing goes, the file and the text stay, and a notice
+/// says why.
+#[gpui_kit::test]
+fn a_follow_up_holds_while_a_file_is_shown_failed(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let mut failed = uploaded("plan.pdf");
+    failed.state = crate::stores::composer::UploadState::Failed {
+        error: "refused".into(),
+        retry: false,
+    };
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer_store
+            .update(cx, |c, _| c.attachments.push(failed));
+        p.send_text("And the tests?".into(), vec![], window, cx);
+    });
+    vcx.run_until_parked();
+    assert!(daemon.calls::<methods::TurnsSend>().is_empty(), "sent");
+    assert_eq!(attachment_names(&pane, vcx), vec!["plan.pdf".to_string()]);
+    pane.read_with(vcx, |p, cx| {
+        assert_eq!(p.composer.read(cx).text(cx), "And the tests?");
+        let why = crate::l10n::ActiveL10n::l10n(cx).desktop_send_blocked_by_failed_attachment();
+        assert!(
+            stores
+                .toasts
+                .read(cx)
+                .toasts
+                .iter()
+                .any(|t| t.message == why),
+            "no notice"
+        );
+    });
+}
+
+/// Review (4875553449, 4877531528): a notice is about one chip, not
+/// a file name: two files named alike keep their own, the same
+/// words about each show twice, and each goes with its chip.
+#[gpui_kit::test]
+fn a_files_notice_is_its_chips_and_goes_with_it(cx: &mut TestAppContext) {
+    let (_daemon, stores, pane, vcx) = bench(cx);
+    use crate::stores::composer::ComposerEvent;
+    let refused = |id: u64| ComposerEvent::DirectFileRefused {
+        id,
+        name: "scan.png".into(),
+        reason: "imagesTooLarge".into(),
+        limit: None,
+    };
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |_, cx| {
+            cx.emit(ComposerEvent::DirectFileRefused {
+                id: 1,
+                name: "scan.png".into(),
+                reason: "noImages".into(),
+                limit: None,
+            });
+            cx.emit(refused(2));
+            cx.emit(refused(1));
+            cx.emit(ComposerEvent::VerdictUnavailable);
+            cx.emit(ComposerEvent::VerdictUnavailable);
+        })
+    });
+    let shown = |vcx: &mut VisualTestContext| {
+        stores.toasts.read_with(vcx, |t, _| {
+            t.toasts
+                .iter()
+                .map(|t| t.message.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    let l10n = crate::l10n::L10n::new("en");
+    let too_large = l10n.desktop_direct_file_images_too_large();
+    let waiting = l10n.desktop_files_verdict_unavailable();
+    assert_eq!(
+        shown(vcx),
+        [too_large.clone(), too_large.clone(), waiting.clone()]
+    );
+    pane.update(vcx, |p, cx| {
+        p.composer_store
+            .update(cx, |_, cx| cx.emit(ComposerEvent::FileGone { id: 1 }))
+    });
+    assert_eq!(shown(vcx), [too_large, waiting]);
+}
+
+/// Review (4877531646): an open chat's send refused for one of its
+/// files says so once, on that file's chip, not also as the send's
+/// own failure; a refusal no chip here matches still says the send
+/// failed.
+#[gpui_kit::test]
+fn an_open_chats_send_refused_for_a_file_says_so_once(cx: &mut TestAppContext) {
+    for matched in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        daemon.on::<methods::ComposerOptions>(|_| {
+            Ok(serde_json::json!({"attachmentRoute": {"destination": "device"}}))
+        });
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+        let named = if matched {
+            "direct-local:held-7"
+        } else {
+            "direct-local:held-gone"
+        };
+        daemon.on::<methods::TurnsSend>(move |_| {
+            let mut e = conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::InvalidParams);
+            e.args.insert("reason".into(), "imagesTooLarge".into());
+            e.args.insert("fileId".into(), named.into());
+            Err(e)
+        });
+        // Only what the send says (the bench's chat does not load).
+        stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer_store.update(cx, |c, _| {
+                c.hold_for_test(7, "Heron.png", "direct-local:held-7")
+            });
+            p.send_text("Look at this".into(), vec![], window, cx);
+        });
+        vcx.run_until_parked();
+        let toasts: Vec<String> = stores.toasts.read_with(vcx, |t, _| {
+            t.toasts.iter().map(|t| t.message.clone()).collect()
+        });
+        let l10n = crate::l10n::L10n::new("en");
+        let want = if matched {
+            l10n.desktop_direct_file_images_too_large()
+        } else {
+            crate::views::chat_pane::failure_text(
+                crate::stores::chat::ChatAction::Send,
+                Some("imagesTooLarge"),
+                &l10n,
+            )
+        };
+        assert_eq!(toasts, [want], "matched: {matched}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_failed_first_send_keeps_its_files(cx: &mut TestAppContext) {
+    let (daemon, _stores, pane, vcx) = bench(cx);
+    daemon
+        .on::<methods::TurnsSend>(|_| Err(conduit_daemon::protocol::error("rpc.timeout", "slow")));
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer_store
+            .update(cx, |c, _| c.attachments.push(uploaded("plan.pdf")));
+        p.send_text("Read this".into(), vec![], window, cx);
+    });
+    assert!(
+        attachment_names(&pane, vcx).is_empty(),
+        "taken for the send"
+    );
+    vcx.run_until_parked();
+    assert_eq!(attachment_names(&pane, vcx), vec!["plan.pdf".to_string()]);
+}

@@ -10,6 +10,7 @@ pub mod call;
 pub mod code_runs;
 pub mod compaction;
 pub mod composer;
+pub mod composer_notices;
 pub mod composer_panels;
 pub mod diagram;
 pub mod diagrams;

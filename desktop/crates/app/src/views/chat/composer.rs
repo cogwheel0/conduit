@@ -3419,73 +3419,7 @@ fn context_chip(
         .into_any_element()
 }
 
-/// What a composer notice is about: one file's chip (its id in the
-/// composer `store`), else the notice's kind. A newer notice about the same
-/// replaces the last, and one about a file goes with its chip
-/// ([`ComposerEvent::FileGone`]).
-pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerEvent) -> String {
-    let kind = match event {
-        ComposerEvent::AttachmentFailed { id: Some(id), .. }
-        | ComposerEvent::LeftOutForAnotherModel { id, .. }
-        | ComposerEvent::DirectFileRefused { id, .. }
-        | ComposerEvent::FileGone { id } => return format!("attachment:{store}:{id}"),
-        ComposerEvent::AttachmentFailed { id: None, name } => {
-            return format!("server-file:{store}:{name}");
-        }
-        ComposerEvent::VerdictUnavailable => "verdict",
-        ComposerEvent::HermesFilesRefused => "hermes-files",
-        ComposerEvent::HermesFilesOnlyInHermesChats => "hermes-chats",
-        ComposerEvent::FilesRefusedForMessage => "refused-message",
-        ComposerEvent::LibreChatFilesRefused => "librechat-files",
-        ComposerEvent::ModelNotSelected(_) => "model",
-        ComposerEvent::ControlNotSaved(_) => "control",
-        ComposerEvent::DraftSwitched
-        | ComposerEvent::DraftLoaded { .. }
-        | ComposerEvent::DraftReadEnded => "draft",
-    };
-    format!("composer:{store}:{kind}")
-}
-
-/// The sentence a composer notice shows, or None for an event the
-/// composer shows itself (its drafts).
-pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -> Option<String> {
-    let count = |limit: &Option<u64>| limit.unwrap_or(0) as i64;
-    Some(match event {
-        ComposerEvent::AttachmentFailed { name, .. } => l10n.desktop_attachment_failed(name),
-        ComposerEvent::LeftOutForAnotherModel { name, .. } => {
-            l10n.desktop_attachment_left_out(name)
-        }
-        ComposerEvent::VerdictUnavailable => l10n.desktop_files_verdict_unavailable(),
-        ComposerEvent::HermesFilesRefused => l10n.desktop_hermes_files_unavailable(),
-        ComposerEvent::HermesFilesOnlyInHermesChats => {
-            l10n.desktop_hermes_files_only_in_hermes_chats()
-        }
-        ComposerEvent::FilesRefusedForMessage => l10n.desktop_files_refused_for_message(),
-        // The core's reason (`DirectAttachmentRefusal`) and the limit it met.
-        ComposerEvent::DirectFileRefused {
-            name,
-            reason,
-            limit,
-            ..
-        } => match reason.as_str() {
-            "unsupportedDocument" => l10n.desktop_direct_file_unsupported(name),
-            "tooManyDocuments" => l10n.desktop_direct_file_too_many_documents(count(limit)),
-            "documentTooLarge" => l10n.desktop_direct_file_document_too_large(name),
-            "pdfsTooLarge" => l10n.desktop_direct_file_pdfs_too_large(),
-            "noImages" => l10n.desktop_direct_file_no_images(),
-            "tooManyImages" => l10n.desktop_direct_file_too_many_images(count(limit)),
-            "imagesTooLarge" => l10n.desktop_direct_file_images_too_large(),
-            _ => l10n.desktop_attachment_failed(name),
-        },
-        ComposerEvent::LibreChatFilesRefused => l10n.desktop_libre_chat_files_unavailable(),
-        ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
-        ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
-        ComposerEvent::DraftSwitched
-        | ComposerEvent::DraftLoaded { .. }
-        | ComposerEvent::DraftReadEnded
-        | ComposerEvent::FileGone { .. } => return None,
-    })
-}
+pub(crate) use super::composer_notices::{composer_notice, composer_notice_about};
 
 /// Where a held file goes, as its chip's tooltip and accessible label say.
 pub(crate) fn held_destination_text(
