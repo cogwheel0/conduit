@@ -5454,7 +5454,7 @@
   "nativeChatPageAttachmentUploading": "Загрузка",
   "nativeChatPageTrayChanged": "Вложения изменились. Проверьте их и отправьте снова.",
   "nativeChatPageContextNotOffered": "Эта модель не принимает веб-страницы и знания. Удалите их и отправьте снова.",
-  "attachmentOwnerChanged": "Чат или модель изменились, пока вы выбирали. Ничего не прикреплено.",
+  "attachmentOwnerChanged": "Чат, аккаунт или модель изменились, пока вы выбирали. Ничего не прикреплено.",
   "chatListSectionExpanded": "Развёрнуто",
   "chatListSectionCollapsed": "Свёрнуто",
   "archivedChatsEmpty": "Нет архивных чатов",

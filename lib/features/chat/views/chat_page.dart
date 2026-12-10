@@ -133,6 +133,7 @@ import '../services/clipboard_attachment_service.dart';
 import '../services/file_attachment_service.dart';
 import '../widgets/composer_overflow_items.dart'
     show composerActionNeedsStandardPage;
+import 'package:conduit_core/features/chat/composer/attach_owner.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart'
     show cleanupTerminalAttachmentFile;
 
@@ -826,7 +827,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   void startNewChat() {
-    _attachGeneration++;
+    _attachGenerations.newChat();
     clearHermesTrayForNewChat(ref);
     resetHermesForNewChat(ref);
     resetDirectRunsForNewChat(ref);
@@ -1038,7 +1039,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       (conversation) =>
           conversation == null ? null : conversationScopedId(conversation),
     );
+    _attachModelSub = ref.listenManual(
+      selectedModelProvider.select((model) => model?.id),
+      (_, _) => _observeAttachOwner(),
+      fireImmediately: true,
+    );
     _conversationIdSub = ref.listenManual(conversationIdListenable, (_, next) {
+      _observeAttachOwner();
       _handleConversationChanged(next);
       _reportShownChat();
     });
@@ -1165,6 +1172,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _conversationLoadingSub?.close();
     _reviewerModeSub?.close();
     _conversationIdSub?.close();
+    _attachModelSub?.close();
     _authEpochSub?.close();
     _apiOwnerSub?.close();
     _databaseOwnerSub?.close();
@@ -2184,9 +2192,18 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         ref.read(hermesCapabilitiesProvider).asData?.value.inputFiles == true,
   );
 
-  /// Bumped by New Chat: a pick or a page read asked for before it belongs
-  /// to the chat that was shown then, even with no chat id yet.
-  int _attachGeneration = 0;
+  /// Moves on with every chat, model and New Chat: a pick or a page read
+  /// belongs to the one it was asked in, even if the person comes back.
+  final _attachGenerations = AttachGenerations();
+  ProviderSubscription<String?>? _attachModelSub;
+
+  void _observeAttachOwner() => _attachGenerations.observe(
+    chat: switch (ref.read(activeConversationProvider)) {
+      final conversation? => conversationScopedId(conversation),
+      null => null,
+    },
+    model: ref.read(selectedModelProvider)?.id,
+  );
 
   /// The native page's picker that is open, and what it was opened for.
   ({int token, _AttachOwner owner})? _nativePick;
@@ -2195,17 +2212,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// What a picker or a page read is asked for: the account and its
   /// session, the chat, and the model, whose backend decides where a pick
   /// goes.
-  _AttachOwner _captureAttachOwner() => (
-    send: captureChatSendOwner(ref),
-    model: ref.read(selectedModelProvider)?.id,
-    generation: _attachGeneration,
-  );
+  _AttachOwner _captureAttachOwner() {
+    _observeAttachOwner();
+    return (
+      send: captureChatSendOwner(ref),
+      generation: _attachGenerations.current,
+    );
+  }
 
-  bool _attachOwnerIsCurrent(_AttachOwner owner) =>
-      mounted &&
-      owner.generation == _attachGeneration &&
-      owner.model == ref.read(selectedModelProvider)?.id &&
-      chatSendOwnerIsCurrent(ref, owner.send);
+  bool _attachOwnerIsCurrent(_AttachOwner owner) {
+    if (!mounted) return false;
+    _observeAttachOwner();
+    return _attachGenerations.holds(owner.generation) &&
+        chatSendOwnerIsCurrent(ref, owner.send);
+  }
 
   /// A pick or a page read that came back for another chat, account or
   /// model: nothing was attached, and the person is told.
@@ -7382,4 +7402,4 @@ typedef _ComposerPrompts = ({
 });
 
 /// What a picker or a page read was asked for ([_ChatPageState]).
-typedef _AttachOwner = ({ChatSendOwner send, String? model, int generation});
+typedef _AttachOwner = ({ChatSendOwner send, int generation});

@@ -7239,7 +7239,7 @@
   "nativeChatPageAttachmentUploading": "アップロード中",
   "nativeChatPageTrayChanged": "添付ファイルが変わりました。確認してからもう一度送信してください。",
   "nativeChatPageContextNotOffered": "このモデルはウェブページやナレッジを受け付けません。削除してからもう一度送信してください。",
-  "attachmentOwnerChanged": "選択中にチャットまたはモデルが変わりました。何も添付されていません。",
+  "attachmentOwnerChanged": "選択中にチャット、アカウント、またはモデルが変わりました。何も添付されていません。",
   "chatListSectionExpanded": "展開",
   "chatListSectionCollapsed": "折りたたみ",
   "archivedChatsEmpty": "アーカイブ済みのチャットはありません",

@@ -5417,7 +5417,7 @@
   "nativeChatPageAttachmentUploading": "正在上傳",
   "nativeChatPageTrayChanged": "附件已變更。請檢查後重新傳送。",
   "nativeChatPageContextNotOffered": "此模型無法接收網頁或知識庫。請移除後重新傳送。",
-  "attachmentOwnerChanged": "選擇期間聊天或模型已變更。未附加任何內容。",
+  "attachmentOwnerChanged": "選擇期間聊天、帳戶或模型已變更。未附加任何內容。",
   "chatListSectionExpanded": "已展開",
   "chatListSectionCollapsed": "已收合",
   "archivedChatsEmpty": "沒有已存檔的聊天",

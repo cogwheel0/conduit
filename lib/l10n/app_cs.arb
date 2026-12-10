@@ -7545,7 +7545,7 @@
   "nativeChatPageAttachmentUploading": "Nahrávání",
   "nativeChatPageTrayChanged": "Přílohy se změnily. Zkontrolujte je a odešlete znovu.",
   "nativeChatPageContextNotOffered": "Tento model nepřijímá webové stránky ani znalosti. Odeberte je a odešlete znovu.",
-  "attachmentOwnerChanged": "Chat nebo model se během výběru změnil. Nic nebylo připojeno.",
+  "attachmentOwnerChanged": "Chat, účet nebo model se během výběru změnil. Nic nebylo připojeno.",
   "chatListSectionExpanded": "Rozbaleno",
   "chatListSectionCollapsed": "Sbaleno",
   "archivedChatsEmpty": "Žádné archivované chaty",

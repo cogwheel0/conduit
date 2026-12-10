@@ -10031,7 +10031,7 @@
   "nativeChatPageAttachmentUploading": "Przesyłanie",
   "nativeChatPageTrayChanged": "Załączniki się zmieniły. Sprawdź je i wyślij ponownie.",
   "nativeChatPageContextNotOffered": "Ten model nie przyjmuje stron internetowych ani wiedzy. Usuń je i wyślij ponownie.",
-  "attachmentOwnerChanged": "Czat lub model zmienił się podczas wybierania. Nic nie zostało dołączone.",
+  "attachmentOwnerChanged": "Czat, konto lub model zmienił się podczas wybierania. Nic nie zostało dołączone.",
   "chatListSectionExpanded": "Rozwinięte",
   "chatListSectionCollapsed": "Zwinięte",
   "archivedChatsEmpty": "Brak zarchiwizowanych czatów",

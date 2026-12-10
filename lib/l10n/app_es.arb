@@ -5417,7 +5417,7 @@
   "nativeChatPageAttachmentUploading": "Subiendo",
   "nativeChatPageTrayChanged": "Los adjuntos cambiaron. Revísalos y vuelve a enviar.",
   "nativeChatPageContextNotOffered": "Este modelo no admite páginas web ni conocimiento. Quítalos y vuelve a enviar.",
-  "attachmentOwnerChanged": "El chat o el modelo cambió mientras elegías. No se adjuntó nada.",
+  "attachmentOwnerChanged": "El chat, la cuenta o el modelo cambió mientras elegías. No se adjuntó nada.",
   "chatListSectionExpanded": "Expandido",
   "chatListSectionCollapsed": "Contraído",
   "archivedChatsEmpty": "No hay chats archivados",
