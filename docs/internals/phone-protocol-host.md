@@ -235,18 +235,27 @@ them.
 Flutter opens a native screen with `NativeScreenHostApi.present`
 ([`native_screens.dart`](../../lib/platform/native_screens.dart)), naming the
 screen and nothing else; the screen fetches what it shows over the host.
-[`NativeScreenBridge`](../../ios/Runner/NativeScreenBridge.swift) covers the
-window full screen with a navigation controller whose root is a still
-picture of the window, and pushes the screen onto it. That gives the
-system's push, back button and interruptible back swipe without moving
-Flutter's view. Showing the picture again takes the cover away, and only
-then does `present` complete, so Flutter acts on a screen already gone.
+[`NativeScreenBridge`](../../ios/Runner/NativeScreenBridge.swift) pushes the
+screen onto a navigation stack (`PushedScreenStack` in `ios/ConduitScreens`)
+that the window's root lays over Flutter's live view. The stack's first page
+is clear and has no bar, so the system's push, back button and interruptible
+back swipe slide the screen over Flutter's page, and going back reveals that
+page as it is. Flutter's view never leaves the window. UIKit fades or slides
+the clear first page by its own rules, and Flutter's view takes the same
+values in the same animation, so Flutter's page moves as a page under a push
+does. Once back at its first page the stack is removed, and only then does
+`present` complete, so Flutter acts on a screen already gone. A request is
+refused (`unavailable`) while anything is presented over the window, since the
+stack would lie under it, and the drawer and the chat page wait for a pushed
+screen to go.
 
 **The window's root.** In a build with native screens the window's root is
 `WindowRootViewController`
 ([`ConduitSceneDelegate.swift`](../../ios/Runner/ConduitSceneDelegate.swift)),
-a Swift view controller whose one child is Flutter's, always attached and
-filling it. A build without them keeps Flutter's controller as the root.
+a Swift view controller whose child is Flutter's, always attached, its view
+filling the root's content view. A pushed screen's stack is a second child,
+laid over the content view while it is up. The bridges reach the root through
+`NativeScreenRoot`, which `ios/ConduitScreens` declares. A build without them keeps Flutter's controller as the root.
 Nothing a person does should tell the two apart, and UIKit does not make that
 free:
 
@@ -259,7 +268,8 @@ free:
 - What falls out of a full-screen presentation (a key press, a touch,
   VoiceOver's escape) goes to its presenter. The Swift root hands it to
   Flutter, and Flutter's own responder chain passes the root by on its way
-  out, so Flutter still hears each once.
+  out, so Flutter still hears each once. What a pushed screen leaves goes
+  past the root too, and never reaches Flutter.
 - The engine answers `SystemNavigator.pop` by dismissing from Flutter's
   controller unless that is the key window's root. As the root it did
   nothing on iOS; under the Swift root it takes away whatever is presented
@@ -306,42 +316,24 @@ router in a build with native screens and calls `NativeScreenHostApi.dismiss`
 for every `go`, push or replace, a `go` to the page already shown included
 (a notification opening another chat on the chat page), and for a location
 the platform reports; not for a `restore`, which is the router redrawing its
-pages (`routeChangeClosesNativeScreen`). The cover goes without the slide,
-since its picture of Flutter is stale, and `present` answers `closed`; a
-chat already handed back still goes to Flutter. The screen itself moves no
+pages (`routeChangeClosesNativeScreen`). The stack goes at once, without
+the slide, since Flutter is moving to its new page under it, and `present`
+answers `closed`; a chat already handed back still goes to Flutter. The screen itself moves no
 route: what it hands back runs once it has gone. What reaches Flutter without
 moving the router, such as a sheet over the page shown, does not take the
 screen away.
 
-While the cover is up, Flutter's view is out of the window: Flutter draws
-nothing, and its lifecycle follows the view, not the app. It reports
-`paused` although the app is in front, and while the view is out of the
-window it hears nothing of the app going to the background and back. So on
-iOS the app's lifecycle (`appLifecycleProvider`, which the socket, sync, the
-rest of the core, the app's resume refresh and its pause checkpoint follow)
-is a
-[`CoverableAppLifecycle`](../../packages/conduit_core/lib/ports/coverable_app_lifecycle.dart)
-over Flutter's: while a screen opened through `NativeScreens.present` is up,
-Flutter's own changes are not passed on, and the bridge reports the window
-scene's activation instead. A cover that goes while the app is in the
-background leaves it there until Flutter reports `resumed`. A widget that asks
-whether it is seen, such as the chat page keeping its chat read, follows
-Flutter's view instead (`viewLifecycleProvider`).
+Flutter's view stays in the window under a pushed screen, so its lifecycle
+is the app's (`appLifecycleProvider`), going to the background and back
+included. The chat page under a pushed screen does not count its chat as
+shown (`NativeScreens.pushed`), so a message for it stays unread and alerts.
 
-No frame comes while covered, but one: once the host has sent a shown screen
-nothing for a second (`NativeScreens.hostSent`), one frame is forced. The
-engine tells Dart it is idle only after a frame, and that is when Dart
-collects before it must; without it, the garbage of the screen's requests
-stays until the screen goes. The forced frame is drawn nowhere (the covered
-view has no surface) and runs whatever was waiting for a frame. The chat
-notifier waits for a frame to publish streamed text only while the view
-draws: it follows `viewLifecycleProvider` for that alone, publishes at its
-cadence without a frame while the view is gone, and publishes at once a
-flush that was waiting for a frame when the cover went up. A socket provider
-that rebuilds connects after a frame, so its new socket waits for the cover
-to go or for that forced frame: until then a screen hears of changes made
-elsewhere only through the pulls the core still runs, and pull to refresh
-(`chats.refresh`) pulls at once.
+Under a pushed screen Flutter draws a frame only when its own page changes.
+Once the host has sent a shown screen nothing for a second
+(`NativeScreens.hostSent`), one frame is forced. The engine tells Dart it is
+idle only after a frame, and that is when Dart collects before it must;
+without it, the garbage of the screen's requests could stay until the screen
+goes. The forced frame is drawn under the screen.
 
 A build without native screens, a screen the build leaves out, and Android
 answer `unavailable`.
@@ -349,9 +341,8 @@ answer `unavailable`.
 **The drawer.** The native chat list is not a cover but a drawer
 (`NativeDrawerHostApi`, [`native_drawer.dart`](../../lib/platform/native_drawer.dart),
 `NativeDrawerController` in `ios/ConduitScreens`): presented over full
-screen, so Flutter's view stays in the window, drawing and in front, and none
-of the cover's bookkeeping above applies (no picture, no covered lifecycle,
-no forced frame). Flutter keeps recognising the opening drag, from anywhere
+screen, so Flutter's view stays in the window, drawing and in front, and no
+forced frame is needed. Flutter keeps recognising the opening drag, from anywhere
 on the page, as its own drawer does (`ResponsiveDrawerLayout` with an
 `ExternalDrawer`): only Flutter knows which of its views own a sideways drag
 (a code block, a table), and a touch Flutter owns cannot be handed to UIKit.
@@ -371,9 +362,9 @@ the drawer goes when the work is done or failed (Flutter's message is drawn
 under it), and stays otherwise. Settings and Share are the exceptions, opened
 once the drawer has gone: their sheets present over whatever is on top, and
 would leave with the drawer. A router move takes the drawer away by the
-cover's rule.
+pushed screen's rule.
 The drawer's Archived panel pages archived chats into the shared list as the
-cover does, but Flutter keeps drawing under a drawer, and its sidebar's
+Archived screen does, but Flutter keeps drawing under a drawer, and its sidebar's
 Chats list, still built there, would set its own choice back on its next
 frame, and the panel would set it again on the change: the drawer says while
 the panel shows (`NativeDrawerFlutterApi.archivedShown`, false again once the
@@ -400,7 +391,7 @@ session, such as the Group Chats list (`hermes.rooms.list` re-reads it every
 as long as the app: a screen that shows such a list says when it no longer
 does (`hermes.rooms.unlist`).
 
-**The chat page.** The native chat page is a third presentation
+**The chat page.** The native chat page is a third native screen
 (`NativeChatPageHostApi`, [`native_chat_page.dart`](../../lib/platform/native_chat_page.dart),
 `NativeChatPageController` in `ios/ConduitScreens`): a page that owns the
 screen, presented over full screen like the drawer, and showing the app's
@@ -408,7 +399,7 @@ own open chat. It is up while it is chosen, Flutter's chat page is the
 router's top-most page (read from the router's delegate, which also hears
 pops, where the route information does not) with its tickers on, and the
 person has not stepped aside since the last chat opened. A navigation to the
-chat page by the cover's rule (`routeChangeOpensChatPage`) is how every way
+chat page by the pushed screen's rule (`routeChangeOpensChatPage`) is how every way
 into a chat ends, so it updates the page instead of closing it, and ends a
 step aside; anything else moves the top-most page and the page goes.
 Under it Flutter's chat page keeps its state, listeners and composer but

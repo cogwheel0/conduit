@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/widgets.dart';
 
 /// The Flutter app's [AppLifecyclePort].
@@ -29,7 +30,13 @@ class FlutterAppLifecycle
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final phase = _map(state);
-    if (phase != null && !_controller.isClosed) _controller.add(phase);
+    if (phase == null) return;
+    DebugLogger.log(
+      'changed',
+      scope: 'app/lifecycle',
+      data: {'phase': phase.name},
+    );
+    if (!_controller.isClosed) _controller.add(phase);
   }
 
   void dispose() {
