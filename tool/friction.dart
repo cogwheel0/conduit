@@ -1,5 +1,5 @@
 // A local log of what wasted an agent's time, so the paper-cuts that recur
-// stand out. Nothing leaves this machine.
+// stand out. The tool writes one local file and makes no network call.
 //
 //   dart run tool/friction.dart note "ios build: <what went wrong>"
 //   dart run tool/friction.dart [summary] [--days N]
@@ -28,21 +28,25 @@ output, arguments or paths under your home, and makes no network call.''';
 
 const int maxNoteLength = 300;
 
-/// The machine's friction log.
-File frictionFile(Map<String, String> env, {required bool windows}) {
+/// The machine's friction log, or null when the environment names no home.
+File? frictionFile(Map<String, String> env, {required bool windows}) {
+  String? set(String key) => env[key]?.isNotEmpty ?? false ? env[key] : null;
   if (windows) {
-    final base = env['LOCALAPPDATA'] ?? '${env['USERPROFILE']}\\AppData\\Local';
-    return File('$base\\conduit\\friction.jsonl');
+    final profile = set('USERPROFILE');
+    final base =
+        set('LOCALAPPDATA') ??
+        (profile == null ? null : '$profile\\AppData\\Local');
+    return base == null ? null : File('$base\\conduit\\friction.jsonl');
   }
-  final xdg = env['XDG_DATA_HOME'];
-  final base = xdg != null && xdg.isNotEmpty
-      ? xdg
-      : '${env['HOME']}/.local/share';
-  return File('$base/conduit/friction.jsonl');
+  final home = set('HOME');
+  final base =
+      set('XDG_DATA_HOME') ?? (home == null ? null : '$home/.local/share');
+  return base == null ? null : File('$base/conduit/friction.jsonl');
 }
 
 /// The note as one line of JSON, or throws [FormatException] when it is empty
-/// or too long. Whitespace collapses to single spaces and [home] becomes `~`.
+/// or too long. [home] becomes `~`, with either slash and, for a Windows home,
+/// any letter case; then whitespace collapses to single spaces.
 String noteLine({
   required String note,
   required DateTime now,
@@ -50,8 +54,18 @@ String noteLine({
   required String branch,
   String? home,
 }) {
-  var text = note.replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (home != null && home.length > 1) text = text.replaceAll(home, '~');
+  var text = note;
+  if (home != null && home.length > 1) {
+    final pattern = home
+        .split(RegExp(r'[\\/]'))
+        .map(RegExp.escape)
+        .join(r'[\\/]');
+    text = text.replaceAll(
+      RegExp(pattern, caseSensitive: !home.contains('\\')),
+      '~',
+    );
+  }
+  text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
   if (text.isEmpty) throw const FormatException('The note is empty.');
   if (text.length > maxNoteLength) {
     throw const FormatException(
@@ -83,11 +97,21 @@ void appendLine(File file, String line) {
 
 typedef Note = ({DateTime time, String note, String commit, String branch});
 
-/// The notes in [file]; lines it cannot read are skipped.
+/// The notes in [file]; lines it cannot read are skipped. The shared lock
+/// waits out an append, which on Windows would otherwise refuse the read.
 List<Note> readNotes(File file) {
   if (!file.existsSync()) return const [];
+  final raf = file.openSync();
+  final List<int> bytes;
+  try {
+    raf.lockSync(FileLock.blockingShared);
+    bytes = raf.readSync(raf.lengthSync());
+  } finally {
+    raf.closeSync();
+  }
   final notes = <Note>[];
-  for (final line in file.readAsLinesSync()) {
+  final text = utf8.decode(bytes, allowMalformed: true);
+  for (final line in const LineSplitter().convert(text)) {
     try {
       final json = jsonDecode(line) as Map<String, dynamic>;
       notes.add((
@@ -106,7 +130,7 @@ List<Note> readNotes(File file) {
 /// The words before a note's first colon, lower-cased, or '' when it has none.
 String topicOf(String note) {
   final colon = note.indexOf(':');
-  if (colon <= 0 || colon > 40) return '';
+  if (colon <= 0) return '';
   return note.substring(0, colon).trim().toLowerCase();
 }
 
@@ -162,6 +186,13 @@ String _git(List<String> args) {
 
 void main(List<String> args) {
   final file = frictionFile(Platform.environment, windows: Platform.isWindows);
+  if (file == null) {
+    stderr.writeln(
+      'Set HOME (USERPROFILE on Windows) so the log has a place to live.',
+    );
+    exitCode = 78;
+    return;
+  }
   final command = args.isEmpty || args.first == '--days'
       ? 'summary'
       : args.first;

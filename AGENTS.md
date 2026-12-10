@@ -74,8 +74,8 @@ When a tool, a build step, a simulator, or a doc costs you time, record it in
 one sentence led by a topic: `dart run tool/friction.dart note "ios build: …"`.
 Say what went wrong with the tool, with a short error line at most; never chat
 content, prompts, server addresses, tokens, file contents, or screenshots. The
-notes stay in one file on this machine, and `dart run tool/friction.dart` shows
-which ones recur.
+tool writes one local file and makes no network call, and
+`dart run tool/friction.dart` shows which notes recur.
 
 ## A small glossary
 

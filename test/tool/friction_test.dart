@@ -33,6 +33,25 @@ void main() {
         'branch': 'tooling/x',
       });
 
+      String hidden(String note, String home) =>
+          (jsonDecode(
+                noteLine(
+                  note: note,
+                  now: now,
+                  commit: '',
+                  branch: '',
+                  home: home,
+                ),
+              ) as Map<String, dynamic>)['note']
+              as String;
+      check(hidden('in /Users/Some  One/x', '/Users/Some  One'))
+          .equals('in ~/x');
+      check(
+        hidden(r'in c:/users/agent/x and C:\Users\AGENT\y', r'C:\Users\agent'),
+      ).equals(r'in ~/x and ~\y');
+      check(hidden('in /users/someone/x', '/Users/someone'))
+          .equals('in /users/someone/x');
+
       for (final bad in ['   ', 'x' * (maxNoteLength + 1)]) {
         check(() => noteLine(note: bad, now: now, commit: '', branch: ''))
             .throws<FormatException>();
@@ -41,14 +60,18 @@ void main() {
   );
 
   test('the log lives under XDG_DATA_HOME, else ~/.local/share, and under '
-      'LOCALAPPDATA on Windows', () {
+      'LOCALAPPDATA on Windows; with no home there is no log', () {
     check(
-      frictionFile({'XDG_DATA_HOME': '/d', 'HOME': '/h'}, windows: false).path,
+      frictionFile({'XDG_DATA_HOME': '/d', 'HOME': '/h'}, windows: false)?.path,
     ).equals('/d/conduit/friction.jsonl');
-    check(frictionFile({'HOME': '/h'}, windows: false).path)
+    check(frictionFile({'HOME': '/h'}, windows: false)?.path)
         .equals('/h/.local/share/conduit/friction.jsonl');
-    check(frictionFile({'LOCALAPPDATA': r'C:\L'}, windows: true).path)
+    check(frictionFile({'LOCALAPPDATA': r'C:\L'}, windows: true)?.path)
         .equals(r'C:\L\conduit\friction.jsonl');
+    check(frictionFile({'USERPROFILE': r'C:\U'}, windows: true)?.path)
+        .equals(r'C:\U\AppData\Local\conduit\friction.jsonl');
+    check(frictionFile({'XDG_DATA_HOME': ''}, windows: false)).isNull();
+    check(frictionFile({}, windows: true)).isNull();
   });
 
   test('appended notes read back; a line it cannot read is skipped', () {
@@ -61,6 +84,7 @@ void main() {
     );
     appendLine(file, at(1, 'sim: first'));
     file.writeAsStringSync('not json\n', mode: FileMode.append);
+    file.writeAsBytesSync([0xff, 0xfe, 10], mode: FileMode.append);
     appendLine(file, at(2, 'sim: second'));
 
     check(readNotes(file).map((n) => n.note))
@@ -81,11 +105,12 @@ void main() {
       n(2, 'flutter test: hung on start'),
       n(5, 'ios build: stale codegen'),
       n(1, 'the docs skip the toolchain'),
+      n(3, 'android foss build without google services: no maps'),
       n(24 * 20, 'ios build: too old to show'),
     ], now: now);
 
     check(summary.split('\n')).deepEquals([
-      '4 notes in the last 14 days, 3 topics.',
+      '5 notes in the last 14 days, 4 topics.',
       '',
       'ios build (2)',
       '  2026-12-10 07:00  ios build: stale codegen  [main 0123456789]',
@@ -96,6 +121,10 @@ void main() {
       '',
       'flutter test (1)',
       '  2026-12-10 10:00  flutter test: hung on start  [main 0123456789]',
+      '',
+      'android foss build without google services (1)',
+      '  2026-12-10 09:00  android foss build without google services: no '
+          'maps  [main 0123456789]',
     ]);
     check(summarize([], now: now, days: 3))
         .equals('No friction notes in the last 3 days.');
