@@ -39,4 +39,5 @@ yet.
 | --- | --- | --- |
 | Where an attached file goes, decided by the core | #1544 | When the composer attaches files: show the core's verdict for each backend (destination, refusal, Direct limits), with the files held in the app's tray. |
 | Settings › Chats and every page under it (Message Actions, Quick Actions, Default Model, Default Image Generation Model, Prompt Overrides and each model's prompt), described by the core | #1548, #1553 | The native sheet to read the core's description of these pages itself, over the protocol, instead of through Flutter, which today maps it into the sheet's form. |
+| Day separators in a channel and a Hermes Group Chat (`timelineDays`) | #1568 | When the Channels and Hermes Group Chats pages are built: a day label between messages of different days, and the day being read stuck under the top bar while the list scrolls, from the core's `timelineDays`. |
 | A sent message's text flies from the message box into its bubble | No | On the native chat page: the typed text moves on a spring into the new bubble when a message is sent from the message box, and not under Reduce Motion. |
