@@ -419,6 +419,34 @@ void main() {
     await service.release(<String>[kept.id, for (final file in rest) file.id]);
   });
 
+  test('a try arriving while 1,024 other files are on their way keeps its '
+      'own fence', () async {
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    final service = serviceAt(
+      'full-fences',
+      beforeOwned: () {
+        if (!reached.isCompleted) reached.complete();
+        return open.future;
+      },
+    );
+    final others = <Future<UploadedFile>>[
+      for (var i = 0; i < 1024; i++)
+        holdAt(service, 'n$i.txt', 'note $i', key: 'other-$i'),
+    ];
+    await reached.future;
+    await pumpEventQueue();
+    final newer = holdAt(service, 'c.txt', 'newer', key: 'c', sequence: 2);
+    await pumpEventQueue();
+    final older = holdAt(service, 'c.txt', 'older', key: 'c', sequence: 1);
+    open.complete();
+    // Refused: the newer try's fence was not the one let go.
+    await refused(older, ConduitErrorCodes.conflict, reason: 'superseded');
+    final kept = await newer;
+    final rest = await Future.wait(others);
+    await service.release(<String>[kept.id, for (final file in rest) file.id]);
+  });
+
   test('a daemon making its folder keeps it from another daemon\'s sweep, '
       'and both hold their files', () async {
     final reached = Completer<void>();

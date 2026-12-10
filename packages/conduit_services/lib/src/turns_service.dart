@@ -1375,8 +1375,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
           .toList();
       // Asked of the server only when there is one to ask about: a send with
       // none takes no wait here.
-      if (route.destination == AttachmentDestination.device &&
-          serverFiles.isNotEmpty) {
+      final readsServerFiles =
+          route.destination == AttachmentDestination.device &&
+          serverFiles.isNotEmpty;
+      if (readsServerFiles) {
         await _refuseServerDocuments(scope, serverFiles);
         account.require('the server files were read');
       }
@@ -1493,8 +1495,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
               toolIds: tools.isEmpty ? null : tools,
               contextAttachments: knowledge,
               attachmentStates: heldFiles?.states ?? directFiles?.states,
-              // Held files go to the model they were judged for, or nowhere.
-              filesModelId: directFiles == null ? null : model.id,
+              // Files held here, or read from the server, go to the model
+              // they were judged for, or nowhere: a model chosen meanwhile by
+              // another call refuses the send.
+              filesModelId: directFiles != null || readsServerFiles
+                  ? model.id
+                  : null,
               // The core refuses the turn on any other Hermes connection.
               filesHermesConnection: heldFiles?.hermesConnection,
               onAssistantPlaceholderCreated: onPlaceholder,

@@ -249,8 +249,9 @@ final class DirectFilesService {
     if (chatId != null && chat == null) throw _unread;
     if (key != null) {
       if ((_fences[key] ?? -1) > sequence) throw _newer;
-      _fence(key, sequence);
+      // Counted as on its way before any fence is let go: never its own.
       _tries[key] = (_tries[key] ?? 0) + 1;
+      _fence(key, sequence);
     }
     try {
       return await _judgeAndWrite(

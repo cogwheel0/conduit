@@ -438,6 +438,9 @@ pub struct Attachment {
     /// A file held on this computer: the model and chat it was held for
     /// ([`DirectTarget`]), the only message the daemon sends it with.
     held_for: Option<HeldFor>,
+    /// The model it was added for (the `@` one, or the chat's once its list
+    /// has answered): it goes nowhere else on its own, only by Try Again.
+    added_for: Option<String>,
 }
 
 /// The model, the chat (none for a new one) and the daemon session a file
@@ -490,6 +493,7 @@ impl Attachment {
             refused: None,
             kept_file_id: None,
             held_for: None,
+            added_for: None,
         }
     }
 
@@ -2098,6 +2102,18 @@ impl ComposerStore {
         cx.notify();
     }
 
+    /// The model the person means the next message for: the `@` one, else
+    /// the chat's once its own list has answered (before that the list shown
+    /// may be the last chat's). None when not known.
+    fn intended_model(&self) -> Option<String> {
+        if let Some(m) = &self.mention {
+            return Some(m.id.clone());
+        }
+        self.list_answered()
+            .then(|| self.selected_model().map(|m| m.id.clone()))
+            .flatten()
+    }
+
     /// The model and chat the next message goes to, for a file held on this
     /// computer.
     fn held_for_now(&self) -> Option<HeldFor> {
@@ -3044,6 +3060,7 @@ impl ComposerStore {
             Files::Unknown if self.goes_to_hermes() => Some(UploadTo::HermesGateway),
             Files::Hermes | Files::Unknown | Files::Refused | Files::LibreChat => None,
         };
+        let added_for = self.intended_model();
         self.next_id += 1;
         let id = self.next_id;
         self.attachments.push(Attachment {
@@ -3063,6 +3080,7 @@ impl ComposerStore {
             refused: None,
             kept_file_id: None,
             held_for: None,
+            added_for,
         });
         id
     }
@@ -3106,6 +3124,28 @@ impl ComposerStore {
             (Files::Device, None | Some(UploadTo::Device)) => Some(UploadTo::Device),
             _ => None,
         };
+        // Added for another model than the message goes to now (an `@` gone
+        // or changed, a pick that did not hold): its bytes never leave this
+        // computer on their own; kept, and left out until Try Again sends
+        // them where the message goes. Held again here for another Direct
+        // model, nothing leaves until a Send.
+        let intended = self.intended_model();
+        if matches!(to, Some(UploadTo::OpenWebUi | UploadTo::HermesGateway))
+            && let Some(a) = self.get(id)
+            && a.added_for.is_some()
+            && a.added_for != intended
+        {
+            a.bytes = Some(bytes);
+            a.refused = Some(Refusal::NotYetForModel);
+            a.state = UploadState::Failed {
+                error: "added for another model".into(),
+                retry: true,
+            };
+            let name = a.name.clone();
+            cx.emit(ComposerEvent::LeftOutForAnotherModel { name });
+            cx.notify();
+            return;
+        }
         let Some(to) = to else {
             let Some(a) = self.get(id) else {
                 return;
@@ -3425,6 +3465,8 @@ impl ComposerStore {
         if matches!(a.to, Some(UploadTo::OpenWebUi | UploadTo::Device)) {
             a.to = None;
         }
+        // Try Again sends it where the message goes now.
+        a.added_for = None;
         self.upload(local_id, bytes, cx);
     }
 
@@ -9883,6 +9925,46 @@ mod tests {
             assert_eq!(s.attachments[0].refusal(), Some(Refusal::NotYetForModel));
             assert!(s.send_blocked());
         });
+    }
+
+    /// Review (4873525383): a file added for an `@` model whose verdict is
+    /// still out goes nowhere, and when the `@` goes before the verdict
+    /// comes, it is not sent where the message goes instead: kept, left
+    /// out, for Try Again.
+    #[gpui_kit::test]
+    fn a_file_waiting_for_an_at_models_verdict_never_goes_elsewhere(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", DIRECT])];
+        let (daemon, store, asked) = routed_store(LISTS, true, cx);
+        let seen = events(&store, cx);
+        open_chat(&store, "c-owui", cx);
+        // The `@` model's verdict is held back.
+        let verdict = daemon.hold::<methods::ComposerOptions>();
+        store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(s.attachments[0].waiting()));
+        store.update(cx, |s, cx| s.set_mention(None, cx));
+        drop(verdict);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), vec![], "sent somewhere");
+        store.read_with(cx, |s, _| {
+            let a = &s.attachments[0];
+            assert_eq!(a.refusal(), Some(Refusal::NotYetForModel));
+            assert!(a.can_retry());
+        });
+        assert!(
+            seen.lock()
+                .unwrap()
+                .contains(&ComposerEvent::LeftOutForAnotherModel {
+                    name: "Tide table.txt".into()
+                })
+        );
+        // Try Again: where the message goes now.
+        let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+        store.update(cx, |s, cx| s.retry_attachment(id, cx));
+        cx.run_until_parked();
+        assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), vec!["Tide table.txt"]);
     }
 
     /// [`routed_store`] whose uploads each wait for their gate.
