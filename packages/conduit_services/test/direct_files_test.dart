@@ -485,6 +485,45 @@ void main() {
     await service.release(<String>[kept.id, for (final file in rest) file.id]);
   });
 
+  test('a burst of more files than the fences keep goes back to the limit '
+      'once its tries end', () async {
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    final service = serviceAt(
+      'burst-fences',
+      beforeOwned: () {
+        if (!reached.isCompleted) reached.complete();
+        return open.future;
+      },
+    );
+    addTearDown(() {
+      if (!open.isCompleted) open.complete();
+    });
+    // 1,025 keys on their way at once: all their fences stay meanwhile.
+    final burst = <Future<UploadedFile>>[
+      for (var i = 0; i <= 1024; i++)
+        holdAt(service, 'n$i.txt', 'note $i', key: 'burst-$i', sequence: 1),
+    ];
+    await reached.future;
+    await pumpEventQueue();
+    open.complete();
+    final held = await Future.wait(burst);
+    // Back to 1,024 once they end: one key's fence is forgotten (the first
+    // to end), so an older try of that one key, and no other, is kept.
+    final older = <UploadedFile>[];
+    for (var i = 0; i <= 1024; i++) {
+      try {
+        older.add(await holdAt(service, 'n$i.txt', 'older', key: 'burst-$i'));
+      } on RpcError catch (error) {
+        check(error.args['reason']).equals('superseded');
+      }
+    }
+    check(older).length.equals(1);
+    await service.release(<String>[
+      for (final file in [...older, ...held]) file.id,
+    ]);
+  });
+
   test('a daemon making its folder keeps it from another daemon\'s sweep, '
       'and both hold their files', () async {
     final reached = Completer<void>();
@@ -628,6 +667,8 @@ void main() {
     await refused(
       service.forTurn(<String>[lost.id], model: shown, chatId: null),
       ConduitErrorCodes.notFound,
+      reason: 'heldFileGone',
+      fileId: lost.id,
     );
     await service.release(<String>[kept.id]);
   });
@@ -860,7 +901,12 @@ void main() {
     );
     final reading = files.forTurn(<String>[pic.id], model: shown, chatId: null);
     await files.release(<String>[pic.id]);
-    await refused(reading, ConduitErrorCodes.notFound);
+    await refused(
+      reading,
+      ConduitErrorCodes.notFound,
+      reason: 'heldFileGone',
+      fileId: pic.id,
+    );
   });
 
   test(
