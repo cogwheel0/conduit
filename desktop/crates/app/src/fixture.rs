@@ -1019,7 +1019,7 @@ fn settings_pages(
                 // The worst case's long Connections page, scrolled to its
                 // middle and its end too.
                 if worst && tab == Tab::Connections {
-                    for (fraction, at) in [(0.5, "middle"), (1., "end")] {
+                    for (fraction, at) in [(0.5, "middle"), (0.75, "lower"), (1., "end")] {
                         cx.update(|cx| {
                             cx.set_global(conduit_components::views::settings::PaneScrollRequest(
                                 Some(fraction),
