@@ -1586,6 +1586,7 @@
   "desktopHermesMcpToolsOnTitle": "Nástroje zapnuty",
   "desktopHermesCapabilitiesLink": "Dovednosti, sady nástrojů a servery MCP",
   "desktopHermesCapabilitiesSearch": "Hledat schopnosti",
+  "desktopBackTo": "Zpět na {page}",
   "desktopChatChangeFailed": "Změnu se nepodařilo provést.",
   "@desktopChatChangeFailed": {
     "placeholders": {

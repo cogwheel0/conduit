@@ -1586,6 +1586,7 @@
   "desktopHermesMcpToolsOnTitle": "도구 켬",
   "desktopHermesCapabilitiesLink": "스킬, 도구 모음 및 MCP 서버",
   "desktopHermesCapabilitiesSearch": "기능 검색",
+  "desktopBackTo": "{page}(으)로 돌아가기",
   "desktopChatChangeFailed": "변경 사항을 적용하지 못했습니다.",
   "@desktopChatChangeFailed": {
     "placeholders": {

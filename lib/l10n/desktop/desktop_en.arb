@@ -4522,6 +4522,11 @@
   "@desktopHermesCapabilitiesSearch": {
     "description": "The placeholder of the search field on the desktop's Hermes Capabilities page, which finds skills, toolsets and MCP servers by name or description."
   },
+  "desktopBackTo": "Back to {page}",
+  "@desktopBackTo": {
+    "description": "The accessible name and tooltip of a back control on a desktop page whose detail is shown over its list, such as the Hermes Capabilities page in a narrow window. {page} is the list's name, such as MCP Servers.",
+    "placeholders": { "page": { "type": "String" } }
+  },
   "desktopChatChangeFailed": "That change didn't go through.",
   "@desktopChatChangeFailed": {
     "description": "A toast when renaming, pinning, archiving, moving or deleting a conversation failed (the reason goes to the log). One sentence: when the failure is retryable the toast carries its own Try Again button, so the text never asks again."
