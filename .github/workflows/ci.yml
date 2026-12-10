@@ -165,10 +165,11 @@ jobs:
       # The analyzer skips the test runner's temporary test/.shards_*/
       # entrypoints, as it does every dot-directory.
       - parallel:
-          - name: Enforce platform UI seam and analyze app
+          - name: Enforce platform UI seam and file length cap, and analyze app
             shell: bash
             run: |
               dart tool/platform_ui_lint.dart --base-ref "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}"
+              dart tool/file_length_check.dart --base-ref "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}"
               # Errors fail the job; warnings and infos do not yet. The app
               # carries riverpod_lint findings from before this workflow existed
               # (main has the same ones), which want their own clean-up. The
