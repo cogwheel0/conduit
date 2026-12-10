@@ -193,6 +193,12 @@ void main() {
     expect(tester.renderObject(_bubble('b')), paints..paragraph());
   });
 
+  testWidgets('a page that never sent leaves cleanly', (tester) async {
+    await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a send whose bubble never shows is dropped', (tester) async {
     await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
     _scopeKey.currentState!.launch('elsewhere');

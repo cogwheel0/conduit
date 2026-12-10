@@ -52,9 +52,8 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
   /// before it gives up. A new chat's transcript is hidden while it settles.
   static const int _framesToWait = 30;
 
-  late final AnimationController _progress = AnimationController.unbounded(
-    vsync: this,
-  )..addStatusListener(_onStatus);
+  // Made with the state: a ticker cannot be made once the page is leaving.
+  late final AnimationController _progress;
   final OverlayPortalController _portal = OverlayPortalController(
     debugLabel: 'ChatSendFlight',
   );
@@ -62,6 +61,13 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
   _ChatSendFlightSourceState? _source;
   final Map<String, List<_ChatSendFlightTargetState>> _targets = {};
   _Flight? _flight;
+
+  @override
+  void initState() {
+    super.initState();
+    _progress = AnimationController.unbounded(vsync: this)
+      ..addStatusListener(_onStatus);
+  }
 
   /// Whether a flight is waiting for its bubble or flying.
   @visibleForTesting
