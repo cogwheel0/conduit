@@ -780,14 +780,26 @@ fn a_click_in_the_settings_list_leaves_no_focus_ring(cx: &mut TestAppContext) {
     let shared = selected.clone();
     let (view, vcx) = cx.add_window_view(move |_, _| Pages { selected: shared });
     draw(vcx);
-    let row = vcx.debug_bounds("settings-selection").expect("the selection");
+    let row = vcx
+        .debug_bounds("settings-selection")
+        .expect("the selection");
     vcx.simulate_click(row.center(), Modifiers::none());
     vcx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
     draw(vcx);
-    assert!(vcx.debug_bounds("key-selection").is_none(), "a click left a ring");
+    assert!(
+        vcx.debug_bounds("key-selection").is_none(),
+        "a click left a ring"
+    );
     vcx.simulate_keystrokes("down");
     vcx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
     draw(vcx);
-    assert_eq!(selected.get(), 4, "the click focused the list for the arrows");
-    assert!(vcx.debug_bounds("key-selection").is_some(), "the keyboard shows the ring");
+    assert_eq!(
+        selected.get(),
+        4,
+        "the click focused the list for the arrows"
+    );
+    assert!(
+        vcx.debug_bounds("key-selection").is_some(),
+        "the keyboard shows the ring"
+    );
 }
