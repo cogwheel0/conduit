@@ -520,4 +520,54 @@ mod tests {
             ]
         );
     }
+
+    /// The core's shared cases (`transcript/message_action_layout.json`, the
+    /// core's `messageActionLayout`), read from the file.
+    #[test]
+    fn the_core_shared_layout_cases() {
+        use crate::shared_cases::{cases, same, strings_at, verdict};
+
+        // The desktop's action for each id of the file. The phone's Retry
+        // (a failed answer's) stands where Regenerate does, and Stop
+        // Merging is Merge while a merge runs, as the core's layout places
+        // them.
+        let action = |id: &str| -> MessageAction {
+            let id = match id {
+                "retry" => "regenerate",
+                "stop-merge" => "merge",
+                id => id,
+            };
+            [
+                BranchFromHere,
+                UndoLastTurn,
+                EditAnswer,
+                SaveAsNote,
+                ContinueResponse,
+            ]
+            .into_iter()
+            .chain(MessageAction::ALL)
+            .find(|a| a.id() == id)
+            .unwrap_or_else(|| panic!("the desktop has no message action {id:?}"))
+        };
+        let results = cases("transcript/message_action_layout.json")
+            .iter()
+            .map(|case| {
+                let f = case.take(&["available", "preferred", "inline", "more"]);
+                let available: Vec<_> = strings_at(f, "available")
+                    .iter()
+                    .map(|id| action(id))
+                    .collect();
+                let preferred = (!f["preferred"].is_null()).then(|| strings_at(f, "preferred"));
+                let (inline, more) = layout(&available, preferred.as_deref());
+                let want = |field: &str| -> Vec<MessageAction> {
+                    strings_at(f, field).iter().map(|id| action(id)).collect()
+                };
+                (
+                    case.name.clone(),
+                    same((inline, more), (want("inline"), want("more"))),
+                )
+            })
+            .collect();
+        verdict("transcript/message_action_layout.json", results, &[]);
+    }
 }
