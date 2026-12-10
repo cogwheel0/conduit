@@ -9,6 +9,8 @@ import 'package:conduit_core/features/chat/composer/composer_commands.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
     show alwaysConvertImageFormats;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show ChatSendRefusal;
 import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
 import 'package:conduit_core/features/chat/services/url_context.dart';
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart'
@@ -23,6 +25,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart'
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show
         hermesCapabilitiesProvider,
+        hermesConnectionGenerationProvider,
         hermesConfigProvider,
         hermesSecretsLoadingProvider;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
@@ -149,7 +152,11 @@ final class ComposerService {
     // through the uploads to Open WebUI: offered only where the gateway
     // takes them. The phone reads a Hermes chat's files on the device.
     final hermes = model != null && isHermesModel(model);
-    final hermesFiles = await _hermesGatewayTakesFiles(wait: hermes);
+    // The gateway the answer below is read from: one switched to meanwhile
+    // has said nothing yet.
+    final gateway = hermes ? _hermesConnection() : null;
+    final asked = await _hermesGatewayTakesFiles(wait: hermes);
+    bool gatewayMoved() => hermes && _hermesConnection() != gateway;
     final openWebUi = composerSkillsAvailable(read, model);
     final directModel = model != null && hasReservedDirectIdentity(model);
     final webSearch = _container.read(webSearchAvailableProvider);
@@ -181,11 +188,20 @@ final class ComposerService {
     // it and holds no rule of its own. Not known -- the chat named but not
     // read, the model asked for not found (the options then show another's),
     // or the rule not read -- the composer keeps a file and sends it nowhere.
+    final hermesFiles = gatewayMoved() ? null : asked;
     final unknown =
         chatRead?.unread == true ||
-        (query.modelId != null && model?.id != query.modelId);
+        (query.modelId != null && model?.id != query.modelId) ||
+        gatewayMoved();
     AttachmentRoute? route;
-    if (!unknown) {
+    if (!unknown && model == null) {
+      // No model in the one read: the route never reads a newer selection,
+      // which the limits below would not be read for.
+      route = const AttachmentRoute(
+        AttachmentDestination.pending,
+        sendRefusal: ChatSendRefusal.noModel,
+      );
+    } else if (!unknown) {
       try {
         route = attachmentRouteForChat(
           _container,
@@ -438,6 +454,22 @@ final class ComposerService {
   /// Gateway has said so. Only a Hermes model's options [wait] for it: any
   /// other chat answers with what the gateway said so far and asks it
   /// meanwhile, for the next answer (an `@` Hermes agent asks again).
+  /// The Hermes connection in use, as its client is built from: another
+  /// generation or another saved connection is another gateway.
+  Object? _hermesConnection() {
+    try {
+      final config = _container.read(hermesConfigProvider);
+      return (
+        _container.read(hermesConnectionGenerationProvider),
+        config.connectionId,
+        config.baseUrl,
+        config.mode,
+      );
+    } on Object {
+      return null;
+    }
+  }
+
   Future<bool?> _hermesGatewayTakesFiles({required bool wait}) async {
     if (_container.read(hermesConfigProvider).mode !=
         HermesBackendMode.desktopGateway) {

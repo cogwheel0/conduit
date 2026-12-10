@@ -466,8 +466,8 @@ impl ConnectionStore {
 
     /// A view test's connection, read as a daemon still starting rather
     /// than one that failed for want of a master key: a routed window
-    /// shows its main frame.
-    #[cfg(test)]
+    /// shows its main frame (the harness's main-window fixture too).
+    #[cfg(any(test, feature = "harness"))]
     pub fn set_starting_for_test(&mut self) {
         self.startup_error = None;
     }

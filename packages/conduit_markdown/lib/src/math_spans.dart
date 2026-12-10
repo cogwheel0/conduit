@@ -152,18 +152,30 @@ final class MathTokenizer {
   /// with one of [_shellQuoteOrCjkStart], one of [_closerAfterPlainStart].
   /// Content never holds a `$`, so the closing `$` is always the next one on
   /// the line and the start check can look ahead to it.
-  /// Matches one character that may follow the `$` closing inline maths,
-  /// whatever the span starts with.
-  static final closingDollarFollower = RegExp(
-    '[$_anyCloser$_closerAfterPlainStart]',
-  );
-
   static final _dollarInlinePattern = RegExp(
     r'(?<!\$)(?<!\\)\$(?!\$)'
     '(?![$_shellQuoteOrCjkStart][^\\n\$]*\\\$(?![$_anyCloser]|\$))'
     r'(\S(?:[^\n$]*?\S)?)\$(?!\$)'
     '(?=[$_anyCloser$_closerAfterPlainStart]|\$)',
   );
+
+  static final _anyCloserPattern = RegExp('[$_anyCloser]');
+  static final _plainStartCloserPattern = RegExp(
+    '[$_anyCloser$_closerAfterPlainStart]',
+  );
+  static final _shellQuoteOrCjkStartPattern = RegExp(
+    '[$_shellQuoteOrCjkStart]',
+  );
+
+  /// Whether [follower], the character after a `$`, lets that `$` close an
+  /// inline span whose content starts with [first], as
+  /// [_dollarInlinePattern] decides: one of [_anyCloser], or, unless [first]
+  /// is one of [_shellQuoteOrCjkStart], one of [_closerAfterPlainStart].
+  static bool closesInlineMath(String first, String follower) =>
+      (_shellQuoteOrCjkStartPattern.hasMatch(first)
+              ? _anyCloserPattern
+              : _plainStartCloserPattern)
+          .hasMatch(follower);
 
   /// A display token with the blank lines that may wrap it (groups 1–3), or
   /// an inline token alone (group 4).

@@ -1,6 +1,12 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
+import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show authStatusProvider, currentUserProvider2;
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -52,6 +58,41 @@ void main() {
         .having((e) => e.code, 'code', ConduitErrorCodes.sessionExpired)
         .having((e) => e.args['reason'], 'reason', 'account'),
   );
+
+  // Review (4875610183): a wait for a sign-in to settle ends when its
+  // caller stops, its watches closed.
+  test('a wait for a renewing sign-in ends when its caller stops', () async {
+    User? user = const User(
+      id: 'u-ada',
+      username: 'ada',
+      email: 'ada@example.test',
+      role: 'user',
+    );
+    final signingIn = ProviderContainer(
+      overrides: [
+        primaryAccountProvider.overrideWith((ref) => primary),
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) => session),
+        currentUserProvider2.overrideWith((ref) => user),
+        authStatusProvider.overrideWith((ref) => AuthStatus.loading),
+      ],
+    );
+    addTearDown(signingIn.dispose);
+    final scope = AccountScope.capture(signingIn);
+    // The user goes unknown while the same account signs in again.
+    user = null;
+    signingIn.invalidate(currentUserProvider2);
+    signingIn.read(currentUserProvider2);
+    final stop = Completer<void>();
+    var answered = false;
+    final waiting = scope.sameAccountOnceKnown(stop: stop.future).then((same) {
+      answered = true;
+      return same;
+    });
+    await pumpEventQueue();
+    expect(answered, isFalse, reason: 'it waits while the sign-in runs');
+    stop.complete();
+    expect(await waiting, isFalse);
+  });
 
   test('a request stays its account\'s while nobody else takes charge', () {
     final scope = AccountScope.capture(container);

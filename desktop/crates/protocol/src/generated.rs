@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-a9b4d8ab80a0";
+pub const PROTOCOL_VERSION: &str = "wire-81f9ba96c2fe";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -6789,6 +6789,29 @@ pub enum ShareAudience {
     Unknown,
 }
 
+/// Why a chat has no link to share here (the core's
+/// `ShareLinkUnavailable`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatShareUnavailable {
+    /// A Direct or Apple chat kept on this device: no server holds it.
+    #[serde(rename = "onDevice")]
+    OnDevice,
+    /// A temporary chat: never stored, so no server holds it either.
+    #[serde(rename = "temporary")]
+    Temporary,
+    /// A Hermes session's chat: Hermes makes no links.
+    #[serde(rename = "hermes")]
+    Hermes,
+    /// Another user's chat, reached through a shared folder: its server
+    /// refuses every change to it.
+    #[serde(rename = "readOnly")]
+    ReadOnly,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
 /// Params for `chats.share`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -6801,6 +6824,14 @@ pub struct ShareChat {
     /// Who may open it, chosen on purpose; null leaves it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audience: Option<ShareAudience>,
+    /// For a publish after a read that was not `ChatShare.confirmed`: the
+    /// share id that read gave, empty for none. The server is asked first,
+    /// and a link other than this one is handed out as it is rather than
+    /// updated, which would show its recipients newer messages unasked; the
+    /// publish is refused while the server still cannot say. Null after a
+    /// confirmed read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unconfirmed_share_id: Option<String>,
 }
 
 fn default_share_chat_publish() -> bool {
@@ -6822,6 +6853,28 @@ pub struct ChatShare {
     /// Who may open it, when the server said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audience: Option<ShareAudience>,
+    /// Why the chat has no link to share here; null when it can have one.
+    /// Every other field is then empty, and no server was asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<ChatShareUnavailable>,
+    /// The chat's server said just now whether the chat has a link (Open
+    /// WebUI's chat, LibreChat's link for the chat). False when it could
+    /// not answer in time (`chats.share` waits five seconds): `shareId` is
+    /// then what this device holds, and a publish sends it back as
+    /// `ShareChat.unconfirmedShareId`.
+    #[serde(default)]
+    pub confirmed: bool,
+    /// This account may make a link, or update the one there is: an Open
+    /// WebUI chat of its own where the account is an admin or has
+    /// `chat.share`, or a LibreChat chat where the role may make public
+    /// links. A permission that cannot be read reads as no. A link there is
+    /// still shows, to copy as it is, and can be deleted either way.
+    #[serde(default)]
+    pub can_publish: bool,
+    /// Who may open the link can be chosen (`audience`): an Open WebUI
+    /// chat's. A LibreChat link opens for whoever has it.
+    #[serde(default)]
+    pub audience_offered: bool,
 }
 
 /// A chat the account has made a link for, in `chats.shared`.
@@ -21556,7 +21609,9 @@ pub mod methods {
     }
 
     /// Creates or updates a public share link, or reads it (and sets who
-    /// may open it); `chats.unshare` deletes it.
+    /// may open it); `chats.unshare` deletes it. Each answer is what the
+    /// chat's server holds, asked for then, and whether this account may make
+    /// a link; a chat that cannot have one says why without asking a server.
     ///
     /// `chats.share`: ShareChat -> ChatShare.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]

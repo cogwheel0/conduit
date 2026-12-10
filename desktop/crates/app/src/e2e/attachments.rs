@@ -1,19 +1,23 @@
 //! `--e2e attachments-direct`: where an attached file's bytes go, checked
-//! from the server's side. Signed in to the local Open WebUI, with the fake
-//! model saved as a Direct connection:
+//! from the receiving end. Signed in to the local Open WebUI, with the fake
+//! model also saved as a Direct connection:
 //!
 //! * On a chat with the Direct model, a text file and a PNG added by path
-//!   (as the plus panel and a drop add them) and a pasted PNG are refused
-//!   with the notice (or held, then refused once New Chat's pick settles);
-//!   none is taken for the model, and the server's file list
-//!   (`files.list`, read from the server) does not grow.
+//!   (as the plus panel and a drop add them) and a pasted PNG are held on
+//!   this Mac ("On this Mac"), and the server's file list (`files.list`)
+//!   does not grow. Sent, the Direct endpoint's request (its log) carries
+//!   the note's marker and the PNG, matched by its SHA-256; the server
+//!   still has no new file. A file the model does not read is refused with
+//!   its sentence.
+//! * A file held for the Direct model is left out once the chat's model is
+//!   an Open WebUI one.
 //! * On a chat with an Open WebUI model, a file goes up (the list grows by
 //!   that one). With the Direct model named for the message (`@`) it is
 //!   left out, Send waits, and a Send then reaches neither the server nor
-//!   the Direct endpoint (its request log). With the `@` model gone it is
-//!   attached again.
+//!   the Direct endpoint. With the `@` model gone it is attached again.
 //!
-//! The files are invented here, each with its own marker.
+//! The files are invented here, each with its own marker. Waits end on what
+//! they wait for (a state, a logged request), not on a fixed time.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -26,7 +30,7 @@ use gpui_kit::{App, AsyncApp, Entity, Image, ImageFormat};
 use super::chat::{in_pane, pane, send, sign_in, wait_models};
 use super::*;
 use crate::l10n::ActiveL10n as _;
-use crate::stores::composer::{ComposerStore, Refusal, UploadState};
+use crate::stores::composer::{Attachment, ComposerStore, Refusal, UploadState};
 
 const PROVIDER: &str = "Routing probe";
 const MODEL: &str = "probe-direct";
@@ -40,13 +44,17 @@ const PNG: &[u8] = &[
     0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];
 
+/// [`PNG`]'s SHA-256, as the fake model logs a picture it was sent.
+const PNG_SHA256: &str = "abc58d5127d7cdf313beb9ec8ee839860a9c6bfbc48c8b8eb6a3f7d8bb63de6f";
+
 pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
-    let (Some((url, email, password)), Some(openai)) =
-        (inputs.owui(), inputs.get("FAKE_OPENAI_URL"))
-    else {
+    let (Some((url, email, password)), Some(openai), Some(log)) = (
+        inputs.owui(),
+        inputs.get("FAKE_OPENAI_URL"),
+        inputs.get("FAKE_MODEL_LOG").map(PathBuf::from),
+    ) else {
         return ok(NO_SERVER, false);
     };
-    let log = inputs.get("FAKE_MODEL_LOG").map(PathBuf::from);
     let mut pass = sign_in(&url, &email, &password, cx).await;
     pass &= ok("models.list answered", wait_models(cx).await);
     let Some(owui_model) = cx.update(shown_model) else {
@@ -89,18 +97,36 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     };
 
     let files = folder();
-    let marker = format!("ZQX-S1-{}", std::process::id());
+    // One marker for the Direct chat's note, another for the Open WebUI
+    // chat's: the server's uploads may hold only the second.
+    let marker = format!("ZQX-S3-DIRECT-{}", std::process::id());
+    let owui_marker = format!("ZQX-S3-OWUI-{}", std::process::id());
     let notes = files.join("heron-notes.txt");
+    let owui_notes = files.join("egret-notes.txt");
+    let wait_marker = format!("ZQX-S3-WAIT-{}", std::process::id());
+    let wait_notes = files.join("wren-notes.txt");
+    let limit_marker = format!("ZQX-S3-LIMIT-{}", std::process::id());
+    let limit_notes = files.join("tern-notes.txt");
+    let fours: Vec<PathBuf> = (1..=4)
+        .map(|i| files.join(format!("count-{i}.txt")))
+        .collect();
     let tile = files.join("teal-tile.png");
+    let seeds = files.join("seed-list.zip");
     let written = std::fs::write(&notes, format!("Heron count at dawn. {marker}\n")).is_ok()
-        && std::fs::write(&tile, PNG).is_ok();
+        && std::fs::write(&owui_notes, format!("Egret count at dusk. {owui_marker}\n")).is_ok()
+        && std::fs::write(&wait_notes, format!("Wren count at noon. {wait_marker}\n")).is_ok()
+        && std::fs::write(&limit_notes, format!("Tern count at sea. {limit_marker}\n")).is_ok()
+        && fours
+            .iter()
+            .all(|f| std::fs::write(f, "A count.\n").is_ok())
+        && std::fs::write(&tile, PNG).is_ok()
+        && std::fs::write(&seeds, b"PK not a document").is_ok();
     pass &= ok("the synthetic files are written", written);
     let before = server_files(&rpc).await;
     pass &= ok("the server's file list is read", before.is_some());
     let before = before.unwrap_or_default();
-    let requests_before = log.as_deref().map(lines);
 
-    // A chat with the Direct model: every file refused, none uploaded.
+    // A chat with the Direct model: the files stay on this Mac.
     pass &= ok(
         "New Chat is on the Direct model",
         new_chat_on(&direct.id, cx).await,
@@ -112,42 +138,222 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             c.add_image(&Image::from_bytes(ImageFormat::Png, PNG.to_vec()), cx);
         })
     });
-    settle(cx, 1500).await;
-    let notice = cx.update(|cx| cx.l10n().desktop_direct_files_unavailable());
-    // Refused at once, or (added while New Chat's pick still settled) held
-    // and refused once it did: either way nothing is taken for the model.
-    let (refused, takes) = cx.update(|cx| {
-        composer(cx).map_or((false, true), |c| {
-            let c = c.read(cx);
-            let refused = c
-                .attachments
-                .iter()
-                .all(|a| a.refusal() == Some(Refusal::NotYetForModel));
-            (refused, c.takes_files())
-        })
-    });
-    pass &= ok("no file is taken for the Direct model", refused);
-    pass &= ok("the + menu offers no files", !takes);
-    pass &= ok("the refusal says why", cx.update(toasts).contains(&notice));
-    shoot_main(dir, "s1-direct-refused", cx).await;
-    let after = server_files(&rpc).await.unwrap_or_default();
+    let held = wait_until(cx, Duration::from_secs(30), |cx| {
+        attachments(cx).is_some_and(|a| a.len() == 3 && a.iter().all(Attachment::on_device))
+    })
+    .await;
+    pass &= ok("the three files are held on this Mac", held);
+    shoot_main(dir, "s3-direct-on-this-mac", cx).await;
     pass &= ok(
-        &format!(
-            "no file reached Open WebUI from the Direct chat ({} → {})",
-            before.len(),
-            after.len()
-        ),
-        after == before,
+        "no file reached Open WebUI from the Direct chat",
+        server_files(&rpc).await.unwrap_or_default() == before,
     );
-    // Removed, so the next chat starts with none.
+    // A file the model does not read: refused, with what to do.
+    let one = vec![seeds.clone()];
+    in_pane(cx, move |p, _, cx| {
+        p.composer_store.update(cx, |c, cx| c.add_paths(&one, cx))
+    });
+    let unsupported = cx.update(|cx| cx.l10n().desktop_direct_file_unsupported("seed-list.zip"));
+    let said = wait_until(cx, Duration::from_secs(30), |cx| {
+        toasts(cx).contains(&unsupported)
+    })
+    .await;
+    pass &= ok("a file the model does not read is refused, saying so", said);
+    shoot_main(dir, "s3-direct-refused", cx).await;
     in_pane(cx, |p, _, cx| {
         p.composer_store.update(cx, |c, cx| {
-            let ids: Vec<u64> = c.attachments.iter().map(|a| a.local_id).collect();
-            for id in ids {
+            let failed: Vec<u64> = c
+                .attachments
+                .iter()
+                .filter(|a| a.failed())
+                .map(|a| a.local_id)
+                .collect();
+            for id in failed {
                 c.remove_attachment(id, cx);
             }
         })
     });
+    // Sent: the Direct endpoint gets the note's words and the picture.
+    let asked_before = lines(&log);
+    const ASK: &str = "What do the heron notes say?";
+    send(ASK, cx).await;
+    let reached = wait_until(cx, Duration::from_secs(60), |_| {
+        requests(&log)
+            .iter()
+            .skip(asked_before)
+            .any(|r| r["user"].as_str().is_some_and(|u| u.contains(&marker)))
+    })
+    .await;
+    pass &= ok("the Direct endpoint got the message with the note", reached);
+    let request = requests(&log)
+        .into_iter()
+        .skip(asked_before)
+        .find(|r| r["user"].as_str().is_some_and(|u| u.contains(&marker)));
+    let pictures: Vec<String> = request
+        .as_ref()
+        .and_then(|r| r["images"].as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect();
+    pass &= ok(
+        &format!("the PNG reached it, matched by its SHA-256 ({PNG_SHA256})"),
+        pictures.iter().any(|p| p == PNG_SHA256),
+    );
+    pass &= ok(
+        "the request went to the Direct model",
+        request
+            .as_ref()
+            .and_then(|r| r["model"].as_str())
+            .is_some_and(|m| m.ends_with(MODEL)),
+    );
+    pass &= ok(
+        "still no file on Open WebUI",
+        server_files(&rpc).await.unwrap_or_default() == before,
+    );
+
+    // A file held for the Direct model, then an Open WebUI model picked: it
+    // is left out (and let go on the daemon), never uploaded.
+    pass &= ok(
+        "New Chat is on the Direct model again",
+        new_chat_on(&direct.id, cx).await,
+    );
+    let one = vec![notes.clone()];
+    in_pane(cx, move |p, _, cx| {
+        p.composer_store.update(cx, |c, cx| c.add_paths(&one, cx))
+    });
+    let held = wait_until(cx, Duration::from_secs(30), |cx| {
+        attachments(cx).is_some_and(|a| a.len() == 1 && a[0].on_device())
+    })
+    .await;
+    pass &= ok("held on this Mac", held);
+    let picked = owui_model.clone();
+    in_pane(cx, move |p, _, cx| {
+        p.composer_store
+            .update(cx, |c, cx| c.select_model(&picked, cx))
+    });
+    let left_out = wait_until(cx, Duration::from_secs(30), |cx| {
+        attachments(cx)
+            .is_some_and(|a| a.len() == 1 && a[0].refusal() == Some(Refusal::NotYetForModel))
+    })
+    .await;
+    pass &= ok("left out once an Open WebUI model is picked", left_out);
+    pass &= ok(
+        "and never uploaded there",
+        server_files(&rpc).await.unwrap_or_default() == before,
+    );
+    clear_attachments(cx);
+
+    // Review (4875467540): a fifth document refused for the Direct model's
+    // limit, an Open WebUI model picked, another file removed: the refused
+    // one is not sent to Open WebUI on its own (the driver checks its marker
+    // is in no upload).
+    pass &= ok(
+        "New Chat is on the Direct model (for the limit)",
+        new_chat_on(&direct.id, cx).await,
+    );
+    let five: Vec<PathBuf> = fours.iter().cloned().chain([limit_notes.clone()]).collect();
+    in_pane(cx, move |p, _, cx| {
+        p.composer_store.update(cx, |c, cx| c.add_paths(&five, cx))
+    });
+    let over = wait_until(cx, Duration::from_secs(30), |cx| {
+        attachments(cx).is_some_and(|a| {
+            a.len() == 5
+                && a.iter().filter(|a| a.on_device()).count() == 4
+                && a.iter().any(|a| a.name == "tern-notes.txt" && a.failed())
+        })
+    })
+    .await;
+    pass &= ok("the fifth document is refused for the limit", over);
+    let picked = owui_model.clone();
+    in_pane(cx, move |p, _, cx| {
+        p.composer_store
+            .update(cx, |c, cx| c.select_model(&picked, cx))
+    });
+    wait_until(cx, Duration::from_secs(30), |cx| {
+        composer(cx).is_some_and(|c| c.read(cx).models_settled())
+    })
+    .await;
+    in_pane(cx, |p, _, cx| {
+        p.composer_store.update(cx, |c, cx| {
+            if let Some(first) = c.attachments.first().map(|a| a.local_id) {
+                c.remove_attachment(first, cx);
+            }
+        })
+    });
+    let stays = wait_until(cx, Duration::from_secs(30), |cx| {
+        attachments(cx).is_some_and(|a| {
+            a.len() == 4 && a.iter().any(|a| a.name == "tern-notes.txt" && a.failed())
+        })
+    })
+    .await;
+    pass &= ok(
+        "the refused document stays left out once another goes",
+        stays,
+    );
+    pass &= ok(
+        "and nothing reached Open WebUI",
+        server_files(&rpc).await.unwrap_or_default() == before,
+    );
+    clear_attachments(cx);
+
+    // Review (4873525383): on an Open WebUI chat, a file added for an `@`
+    // Direct model whose verdict has not come, then the `@` taken away: it
+    // is left out, never uploaded (the driver checks the server's uploads
+    // hold its marker nowhere).
+    pass &= ok(
+        "New Chat is on the Open WebUI model (for the `@` file)",
+        new_chat_on(&owui_model, cx).await,
+    );
+    let named = direct.clone();
+    let one = vec![wait_notes.clone()];
+    in_pane(cx, move |p, _, cx| {
+        p.composer_store.update(cx, |c, cx| {
+            c.set_mention(Some(named), cx);
+            c.add_paths(&one, cx);
+            c.set_mention(None, cx);
+        })
+    });
+    let left_out = wait_until(cx, Duration::from_secs(30), |cx| {
+        attachments(cx)
+            .is_some_and(|a| a.len() == 1 && a[0].refusal() == Some(Refusal::NotYetForModel))
+    })
+    .await;
+    pass &= ok(
+        "a file added for an `@` model taken away before its verdict is left out",
+        left_out,
+    );
+    pass &= ok(
+        "and never uploaded to Open WebUI",
+        server_files(&rpc).await.unwrap_or_default() == before,
+    );
+    shoot_main(dir, "s3-at-model-gone-left-out", cx).await;
+    // Review (4877531598): Try Again clicked for the `@` Direct model while
+    // its verdict is out, then the `@` taken away: left out again, never
+    // sent where the message goes now (the same marker, in no upload).
+    let named = direct.clone();
+    in_pane(cx, move |p, _, cx| {
+        p.composer_store.update(cx, |c, cx| {
+            let id = c.attachments[0].local_id;
+            c.set_mention(Some(named), cx);
+            c.retry_attachment(id, cx);
+            c.set_mention(None, cx);
+        })
+    });
+    let again = wait_until(cx, Duration::from_secs(30), |cx| {
+        attachments(cx)
+            .is_some_and(|a| a.len() == 1 && a[0].refusal() == Some(Refusal::NotYetForModel))
+    })
+    .await;
+    pass &= ok(
+        "Try Again for an `@` model taken away before its verdict leaves it out again",
+        again,
+    );
+    pass &= ok(
+        "and still never uploaded to Open WebUI",
+        server_files(&rpc).await.unwrap_or_default() == before,
+    );
+    clear_attachments(cx);
 
     // A chat with an Open WebUI model: the file goes up there, and never
     // rides along to the Direct model named for the message.
@@ -155,15 +361,13 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         "New Chat is on the Open WebUI model",
         new_chat_on(&owui_model, cx).await,
     );
-    let one = vec![notes.clone()];
+    let one = vec![owui_notes.clone()];
     in_pane(cx, move |p, _, cx| {
         p.composer_store.update(cx, |c, cx| c.add_paths(&one, cx))
     });
     let uploaded = wait_until(cx, Duration::from_secs(30), |cx| {
-        composer(cx).is_some_and(|c| {
-            c.read(cx)
-                .attachments
-                .iter()
+        attachments(cx).is_some_and(|a| {
+            a.iter()
                 .any(|a| matches!(a.state, UploadState::Done { .. }))
         })
     })
@@ -174,86 +378,82 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         "the server's list grew by that file",
         with_one.len() == before.len() + 1,
     );
+    shoot_main(dir, "s3-openwebui-uploaded", cx).await;
     let named = direct.clone();
     in_pane(cx, move |p, _, cx| {
         p.composer_store
             .update(cx, |c, cx| c.set_mention(Some(named), cx))
     });
-    settle(cx, 600).await;
-    let (left_out, blocked) = cx.update(|cx| {
-        let left_out = composer(cx).is_some_and(|c| {
-            c.read(cx)
-                .attachments
-                .iter()
+    let left_out = wait_until(cx, Duration::from_secs(30), |cx| {
+        attachments(cx).is_some_and(|a| {
+            a.iter()
                 .any(|a| a.refusal() == Some(Refusal::OpenWebUiOnly))
-        });
-        let blocked = pane(cx).is_some_and(|p| !p.read(cx).composer.read(cx).can_send(cx));
-        (left_out, blocked)
-    });
+        })
+    })
+    .await;
     pass &= ok(
         "the Open WebUI file is left out for the Direct model",
         left_out,
     );
-    // The text typed: Send shows, dimmed, while the file is left out.
-    const ASK: &str = "What does the heron note say?";
+    const ASK_TOO: &str = "What does the heron note say?";
     in_pane(cx, |p, window, cx| {
-        p.composer.update(cx, |c, cx| c.set_text(ASK, window, cx))
+        p.composer
+            .update(cx, |c, cx| c.set_text(ASK_TOO, window, cx))
     });
-    settle(cx, 400).await;
-    let blocked = blocked
-        && cx.update(|cx| pane(cx).is_some_and(|p| !p.read(cx).composer.read(cx).can_send(cx)));
-    shoot_main(dir, "s1-left-out-send-waits", cx).await;
-    // Send anyway (Enter): refused while the file is shown left out.
-    send(ASK, cx).await;
-    settle(cx, 2000).await;
+    let blocked =
+        cx.update(|cx| pane(cx).is_some_and(|p| !p.read(cx).composer.read(cx).can_send(cx)));
     pass &= ok("Send waits while the file is left out", blocked);
+    shoot_main(dir, "s3-left-out-send-waits", cx).await;
+    // Send anyway (Enter): refused while the file is shown left out.
+    let asked_before = lines(&log);
+    send(ASK_TOO, cx).await;
+    let unsent = in_pane(cx, |p, _, cx| p.composer.read(cx).text(cx) == ASK_TOO).unwrap_or(false);
+    pass &= ok("the words stay in the composer, unsent", unsent);
     pass &= ok(
         "nothing more reached Open WebUI",
         server_files(&rpc).await.unwrap_or_default() == with_one,
     );
-    if let (Some(log), Some(n)) = (log.as_deref(), requests_before) {
-        pass &= ok("the Direct endpoint got no request", lines(log) == n);
-    }
+    pass &= ok(
+        "the Direct endpoint got no request",
+        lines(&log) == asked_before,
+    );
     in_pane(cx, |p, _, cx| {
         p.composer_store.update(cx, |c, cx| c.set_mention(None, cx))
     });
-    settle(cx, 600).await;
-    let back = cx.update(|cx| {
-        composer(cx).is_some_and(|c| {
-            c.read(cx)
-                .attachments
-                .iter()
+    let back = wait_until(cx, Duration::from_secs(30), |cx| {
+        attachments(cx).is_some_and(|a| {
+            a.iter()
                 .any(|a| matches!(a.state, UploadState::Done { .. }))
         })
-    });
-    pass &= ok("attached again for the Open WebUI model", back);
-    // The Direct model picked for the chat: the file is left out at once,
-    // before the pick's answer lands (read in the same turn as the pick).
-    let picked = direct.id.clone();
-    let at_once = in_pane(cx, move |p, _, cx| {
-        p.composer_store.update(cx, |c, cx| {
-            c.select_model(&picked, cx);
-            !c.models_settled()
-                && c.attachments
-                    .iter()
-                    .any(|a| a.refusal() == Some(Refusal::OpenWebUiOnly))
-        })
     })
-    .unwrap_or(false);
-    pass &= ok(
-        "left out as soon as the Direct model is picked, before its answer",
-        at_once,
-    );
-    settle(cx, 1000).await;
-    pass &= ok(
-        "a pick reaches neither the server nor the Direct endpoint",
-        server_files(&rpc).await.unwrap_or_default() == with_one
-            && log
-                .as_deref()
-                .zip(requests_before)
-                .is_none_or(|(log, n)| lines(log) == n),
-    );
+    .await;
+    pass &= ok("attached again for the Open WebUI model", back);
     pass
+}
+
+fn attachments(cx: &mut App) -> Option<Vec<Attachment>> {
+    Some(composer(cx)?.read(cx).attachments.clone())
+}
+
+/// Removes every file shown, as Remove does.
+fn clear_attachments(cx: &mut AsyncApp) {
+    in_pane(cx, |p, _, cx| {
+        p.composer_store.update(cx, |c, cx| {
+            let ids: Vec<u64> = c.attachments.iter().map(|a| a.local_id).collect();
+            for id in ids {
+                c.remove_attachment(id, cx);
+            }
+        })
+    });
+}
+
+/// The fake model's logged requests, each a JSON object.
+fn requests(log: &Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
 }
 
 fn composer(cx: &mut App) -> Option<Entity<ComposerStore>> {
@@ -282,7 +482,6 @@ fn direct_model(cx: &mut App) -> Option<ModelSummary> {
 async fn new_chat_on(model: &str, cx: &mut AsyncApp) -> bool {
     let nav = cx.update(|cx| cx.global::<AppState>().stores.navigation.clone());
     nav.update(cx, |n, cx| n.new_chat(false, cx));
-    settle(cx, 400).await;
     let want = model.to_string();
     let chosen = want.clone();
     in_pane(cx, move |p, _, cx| {

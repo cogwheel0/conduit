@@ -14,6 +14,7 @@
 
 pub mod automations;
 pub mod calendar;
+pub mod capabilities;
 pub mod channels;
 pub mod hermes;
 pub mod hermes_jobs;
@@ -71,6 +72,9 @@ pub struct AreaPane {
     terminals_account: Option<String>,
     /// The Group Chat shown, while one is (its timeline and composer).
     pub room: Option<Entity<crate::views::hermes_room::HermesRoomPane>>,
+    /// Hermes's Capabilities page, kept while it shows (its tab, search
+    /// and chosen entries).
+    pub capabilities: Option<Entity<capabilities::CapabilitiesPane>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -86,6 +90,15 @@ impl AreaPane {
             cx.new(|cx| NotesArea::new(stores, window, cx))
         };
         let subscriptions = vec![
+            // Capabilities starts afresh once left, for a chat as for
+            // another page.
+            cx.observe(&stores.navigation, |this, navigation, cx| {
+                let shown =
+                    crate::stores::navigation::Selection::Area(AreaItem::HermesCapabilities);
+                if *navigation.read(cx).selection() != shown {
+                    this.capabilities = None;
+                }
+            }),
             // Hidden Chats reads its list each time it opens; Scheduled
             // Agents is polled while it shows.
             cx.subscribe(&stores.navigation, |this, _, event, cx| {
@@ -136,6 +149,7 @@ impl AreaPane {
             terminals: HashMap::new(),
             terminals_account,
             room: None,
+            capabilities: None,
             _subscriptions: subscriptions,
         }
     }
@@ -335,7 +349,7 @@ pub fn title_of(item: &AreaItem, stores: &Stores, cx: &App) -> String {
             .channel(id)
             .map(|c| crate::views::channels::display_title(c, cx.l10n())),
         AreaItem::HermesSession(id) => areas.hermes_session(id).map(|s| s.title.clone()),
-        AreaItem::HermesHidden | AreaItem::HermesJobs => None,
+        AreaItem::HermesHidden | AreaItem::HermesJobs | AreaItem::HermesCapabilities => None,
         AreaItem::HermesBot(name) => stores
             .hermes_rooms
             .read(cx)
@@ -432,6 +446,16 @@ impl Render for AreaPane {
             }
             _ => self.room = None,
         }
+        match &item {
+            AreaItem::HermesCapabilities => {
+                if self.capabilities.is_none() {
+                    let stores = self.stores.clone();
+                    self.capabilities =
+                        Some(cx.new(|cx| capabilities::CapabilitiesPane::new(stores, window, cx)));
+                }
+            }
+            _ => self.capabilities = None,
+        }
         let title = channels::shown_title(self, &item, cx)
             .unwrap_or_else(|| title_of(&item, &self.stores, cx));
         let terminal = match &item {
@@ -471,6 +495,10 @@ impl Render for AreaPane {
             // A bot opens its Bot Chat in the chat pane.
             AreaItem::HermesBot(_) => placeholder(&item, &title, &t, &l),
             AreaItem::HermesJobs => hermes_jobs::pane(&self.stores, cx),
+            AreaItem::HermesCapabilities => match &self.capabilities {
+                Some(page) => page.clone().into_any_element(),
+                None => placeholder(&item, &title, &t, &l),
+            },
             AreaItem::Workspace(section) => {
                 workspace::pane(&mut self.workspace, &self.stores, *section, window, cx)
                     .into_any_element()
@@ -537,7 +565,17 @@ impl Render for AreaPane {
         };
         // Where the page is, under its title (none where the title says
         // it already: Calendar, Scheduled Tasks).
-        let area = area_label(item.area(), &l);
+        let area = match &item {
+            // The connection whose capabilities they are.
+            AreaItem::HermesCapabilities => self
+                .stores
+                .hermes_admin
+                .read(cx)
+                .active()
+                .map(|c| crate::views::privacy::name(&c.name, cx).to_string())
+                .unwrap_or_else(|| area_label(item.area(), &l)),
+            _ => area_label(item.area(), &l),
+        };
         let subtitle = if area == title { String::new() } else { area };
         let title_el: AnyElement = match &item {
             // A room names itself with its bots' faces and who is at work;
