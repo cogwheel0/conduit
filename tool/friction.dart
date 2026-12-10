@@ -61,7 +61,7 @@ String noteLine({
         .map(RegExp.escape)
         .join(r'[\\/]');
     text = text.replaceAll(
-      RegExp(pattern, caseSensitive: !home.contains('\\')),
+      RegExp(pattern, caseSensitive: !RegExp(r'^[A-Za-z]:|\\').hasMatch(home)),
       '~',
     );
   }
@@ -87,8 +87,15 @@ void appendLine(File file, String line) {
   final raf = file.openSync(mode: FileMode.append);
   try {
     raf.lockSync(FileLock.blockingExclusive);
-    raf.setPositionSync(raf.lengthSync());
-    raf.writeStringSync('$line\n');
+    final length = raf.lengthSync();
+    // A write cut short leaves a line open; close it so this note stands alone.
+    var open = false;
+    if (length > 0) {
+      raf.setPositionSync(length - 1);
+      open = raf.readByteSync() != 0x0a;
+    }
+    raf.setPositionSync(length);
+    raf.writeStringSync('${open ? '\n' : ''}$line\n');
     raf.flushSync();
   } finally {
     raf.closeSync();
@@ -185,6 +192,10 @@ String _git(List<String> args) {
 }
 
 void main(List<String> args) {
+  if (args case ['help' || '-h' || '--help']) {
+    stdout.writeln(usage);
+    return;
+  }
   final file = frictionFile(Platform.environment, windows: Platform.isWindows);
   if (file == null) {
     stderr.writeln(

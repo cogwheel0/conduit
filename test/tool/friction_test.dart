@@ -49,6 +49,7 @@ void main() {
       check(
         hidden(r'in c:/users/agent/x and C:\Users\AGENT\y', r'C:\Users\agent'),
       ).equals(r'in ~/x and ~\y');
+      check(hidden('in c:/users/AGENT/x', 'C:/Users/agent')).equals('in ~/x');
       check(hidden('in /users/someone/x', '/Users/someone'))
           .equals('in /users/someone/x');
 
@@ -85,6 +86,8 @@ void main() {
     appendLine(file, at(1, 'sim: first'));
     file.writeAsStringSync('not json\n', mode: FileMode.append);
     file.writeAsBytesSync([0xff, 0xfe, 10], mode: FileMode.append);
+    // A write cut short, with no newline.
+    file.writeAsStringSync('{"time":', mode: FileMode.append);
     appendLine(file, at(2, 'sim: second'));
 
     check(readNotes(file).map((n) => n.note))
