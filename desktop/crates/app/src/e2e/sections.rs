@@ -663,11 +663,12 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
                     && has(&switcher_ax, "RadioButton", "Open WebUI")
                     && has(&switcher_ax, "RadioButton", "Hermes"),
             );
-            // Go › Hermes: its list, bare, shaped as Hermes Desktop's: the
-            // connection in use atop (which comes with the connection list
-            // a moment after); beside the account, Scheduled Agents (when
-            // the connection runs them) and Hidden Chats lead it; then the
-            // conversations under their heading.
+            // Go › Hermes: its list, bare, shaped as Hermes Desktop's: its
+            // own destination rows (Capabilities, Scheduled Agents when the
+            // connection runs them, Hidden Chats) in place of the account's;
+            // the connection in use atop the list (which comes with the
+            // connection list a moment after); then the conversations under
+            // their heading.
             in_main(cx, |mw, window, cx| {
                 mw.sidebar
                     .update(cx, |s, cx| s.go_to_area(Area::Hermes, window, cx))
@@ -695,23 +696,17 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
                     .iter()
                     .any(|r| matches!(r, SidebarItem::AreaHeader { .. })),
             );
-            let at = |want: &dyn Fn(&AreaItem) -> bool| {
-                laid.iter().position(|r| r.area_item().is_some_and(want))
+            let top = |want: crate::views::sidebar_model::TopRow| {
+                laid.iter()
+                    .position(|r| matches!(r, SidebarItem::Top { row, .. } if *row == want))
             };
-            let jobs = at(&|i| *i == AreaItem::HermesJobs);
-            // The first conversation: a pinned one sits above the heading.
-            let first_chat = laid.iter().position(|r| {
-                matches!(r, SidebarItem::AreaRow(row)
-                    if matches!(row.item, AreaItem::HermesSession(_)) && !row.pinned)
-            });
+            use crate::views::sidebar_model::TopRow;
             pass &= ok(
-                &format!("Scheduled Agents sits above the chats ({jobs:?} before {first_chat:?})"),
-                match (jobs, first_chat) {
-                    (Some(j), Some(c)) => j < c,
-                    _ => true,
-                },
+                "Hermes's side leads with its own rows, not the account's",
+                top(TopRow::HermesCapabilities) == Some(0)
+                    && top(TopRow::HermesHidden).is_some()
+                    && top(TopRow::Notes).is_none(),
             );
-            let hidden = at(&|i| *i == AreaItem::HermesHidden);
             let conversations = laid.iter().position(|r| {
                 matches!(
                     r,
@@ -721,13 +716,10 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
                     }
                 )
             });
-            pass &= ok(
-                &format!(
-                    "Hidden Chats leads the list, above Conversations \
-                     ({hidden:?} before {conversations:?})"
-                ),
-                matches!((hidden, conversations), (Some(h), Some(c)) if h < c),
-            );
+            let first_chat = laid.iter().position(|r| {
+                matches!(r, SidebarItem::AreaRow(row)
+                    if matches!(row.item, AreaItem::HermesSession(_)) && !row.pinned)
+            });
             pass &= ok(
                 "every conversation comes after the Conversations heading",
                 first_chat.is_none_or(|c| conversations.is_some_and(|v| v < c)),

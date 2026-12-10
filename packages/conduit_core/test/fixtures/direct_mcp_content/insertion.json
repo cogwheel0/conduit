@@ -78,10 +78,11 @@
       ],
       "resources": [
         {"uri": "tides://harbour", "displayName": "Harbour", "description": ""},
-        {"uri": "file:///w", "displayName": "Wind", "description": ""}
+        {"uri": "file:///w", "displayName": "Wind", "description": ""},
+        {"uri": "file:///n", "displayName": "Notes", "description": "Tide times for the month"}
       ],
       "expectPrompts": [0, 1, 2],
-      "expectResources": [0]
+      "expectResources": [0, 2]
     },
     {
       "name": "an empty query keeps everything",

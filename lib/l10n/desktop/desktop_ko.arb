@@ -1560,6 +1560,11 @@
   },
   "desktopSyncOffline": "오프라인",
   "desktopSynced": "최신 상태",
+  "desktopHermesCaptionConnected": "{connection} · 연결됨",
+  "desktopHermesCaptionUnreachable": "{connection} · 연결할 수 없음",
+  "desktopHermesMcpToolsOnTitle": "도구 켬",
+  "desktopHermesCapabilitiesLink": "스킬, 도구 모음 및 MCP 서버",
+  "desktopHermesCapabilitiesSearch": "기능 검색",
   "desktopChatChangeFailed": "변경 사항을 적용하지 못했습니다.",
   "@desktopChatChangeFailed": {
     "placeholders": {
