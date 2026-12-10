@@ -6,13 +6,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:riverpod/riverpod.dart';
 
 void main() {
-  testWidgets('the device languages are read again when the device '
-      'changes them', (tester) async {
-    tester.platformDispatcher.localesTestValue = const [
-      Locale('de'),
-      Locale('en', 'GB'),
-    ];
-    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+  test('the device languages are read again when the device changes '
+      'them', () {
+    final dispatcher =
+        TestWidgetsFlutterBinding.ensureInitialized().platformDispatcher;
+    dispatcher.localesTestValue = const [Locale('de'), Locale('en', 'GB')];
+    addTearDown(dispatcher.clearLocalesTestValue);
     final container = ProviderContainer(
       overrides: [
         systemLanguageTagsProvider.overrideWith(flutterSystemLanguageTags),
@@ -25,7 +24,7 @@ void main() {
     check(container.read(systemLanguageTagsProvider))
         .deepEquals(['de', 'en-GB']);
 
-    tester.platformDispatcher.localesTestValue = const [Locale('fr')];
+    dispatcher.localesTestValue = const [Locale('fr')];
 
     check(container.read(systemLanguageTagsProvider)).deepEquals(['fr']);
   });

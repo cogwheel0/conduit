@@ -685,18 +685,19 @@ void main() {
       for (final (kind, draws, expected) in cases) {
         final result = drawn(row(kind), draws);
         final because = '$kind for a client drawing $draws';
-        final movesWords =
-            kind != expected &&
-            (kind == SettingsRowKind.diffLine ||
-                expected == SettingsRowKind.info);
-        if (expected != null && movesWords) {
-          // Where its words go is the next test's.
-          check(because: because, result.kind).equals(expected);
-        } else if (expected != null) {
-          check(
-            because: because,
-            result,
-          ).equals(row(kind).copyWith(kind: expected));
+        if (expected != null) {
+          // A comparison's value says which side its line is on and is
+          // dropped; text that only reads is its value, which the floor's
+          // row shows as its subtitle.
+          final from = row(kind);
+          final as = kind == expected
+              ? from
+              : kind == SettingsRowKind.diffLine
+              ? from.copyWith(kind: expected, value: null)
+              : expected == SettingsRowKind.info
+              ? from.copyWith(kind: expected, subtitle: 'held', value: null)
+              : from.copyWith(kind: expected);
+          check(because: because, result).equals(as);
         } else {
           check(because: because, result).equals(
             SettingsRow(
@@ -719,32 +720,13 @@ void main() {
         }).kind,
       ).equals(SettingsRowKind.readOnlyText);
       check(
-        drawn(row(SettingsRowKind.code, disabled: true), {
-          SettingsRowKind.multilineTextField,
-        }).kind,
-      ).equals(SettingsRowKind.info);
-    });
-
-    test('text that only reads keeps its words under a simpler kind', () {
-      // A row that only reads holds its words as its value, and the
-      // floor's row shows a title and a subtitle.
-      for (final from in [SettingsRowKind.readOnlyText, SettingsRowKind.code]) {
-        check(drawn(row(from, disabled: true), {}))
-          ..has((row) => row.kind, 'kind').equals(SettingsRowKind.info)
-          ..has((row) => row.subtitle, 'subtitle').equals('held')
-          ..has((row) => row.value, 'value').isNull();
-      }
-      // A comparison's line is its title, and its value says which side
-      // it is on: a kind that shows a value would show that word.
-      check(
-          drawn(row(SettingsRowKind.diffLine), {SettingsRowKind.readOnlyText}),
+          drawn(row(SettingsRowKind.code, disabled: true), {
+            SettingsRowKind.multilineTextField,
+          }),
         )
-        ..has((row) => row.kind, 'kind').equals(SettingsRowKind.readOnlyText)
-        ..has((row) => row.subtitle, 'subtitle').equals('What it is for')
-        ..has((row) => row.value, 'value').isNull();
-      check(drawn(row(SettingsRowKind.diffLine), {}))
         ..has((row) => row.kind, 'kind').equals(SettingsRowKind.info)
-        ..has((row) => row.subtitle, 'subtitle').equals('What it is for');
+        ..has((row) => row.subtitle, 'subtitle').equals('held')
+        ..has((row) => row.value, 'value').isNull();
     });
 
     test('a page is answered with the rows its client can draw', () async {
