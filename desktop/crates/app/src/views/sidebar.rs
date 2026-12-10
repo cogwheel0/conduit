@@ -1366,7 +1366,9 @@ impl SidebarView {
             return;
         };
         let hidden = match store.find(id) {
-            Some(chat) => chat.archived != (shown == ChatsShown::Archived),
+            // A pinned chat is drawn under Pinned, archived or not
+            // (`build_sidebar`): the active chats' side of the filter.
+            Some(chat) => (chat.archived && !chat.pinned) != (shown == ChatsShown::Archived),
             None => !list.archived_visible && list.archived_count > 0,
         };
         if !hidden {

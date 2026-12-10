@@ -402,17 +402,17 @@ final class ProtocolByteRoutes {
     }
     try {
       final model = await store.resolveModel(modelId);
-      final chat = await store.chatOf(chatId);
-      final bytes = await _collectUpTo(
-        request.read(),
-        limit: DirectFilesService.largestFile,
-      );
+      final read = await store.chatOf(chatId);
+      // No further than counted: a stated length is the limit, whatever
+      // framing the body came in.
+      final bytes = await _collectUpTo(request.read(), limit: reading);
       if (bytes == null) return tooLarge();
       final held = await store.hold(
         name: name,
         bytes: bytes,
         model: model,
-        chat: chat,
+        chatId: chatId,
+        chat: read.chat,
         others: others,
         contentType: request.headers['content-type'],
         key: key,
@@ -531,10 +531,9 @@ final class ProtocolByteRoutes {
       // Nothing is read for a connection that takes no files, and the file
       // is held for the connection the request began on.
       final gateway = await services.hermesFiles.requireGateway();
-      final bytes = await _collectUpTo(
-        request.read(),
-        limit: HermesFilesService.largestFile,
-      );
+      // No further than counted: a stated length is the limit, whatever
+      // framing the body came in.
+      final bytes = await _collectUpTo(request.read(), limit: reading);
       if (bytes == null) return tooLarge();
       final held = await services.hermesFiles.hold(
         name: name,
