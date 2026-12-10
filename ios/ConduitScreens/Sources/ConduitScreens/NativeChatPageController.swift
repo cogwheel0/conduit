@@ -653,6 +653,7 @@
 
     func show(_ facts: ChatPageFacts, content: ChatPageContent, page: UIColor, text: UIColor) {
       loadViewIfNeeded()
+      pageStyle = content.dark ? .dark : .light
       // `showDraft` takes the facts: it compares them with the last ones.
       strings = Self.strings(facts)
       view.backgroundColor = page
@@ -677,6 +678,7 @@
       view.setNeedsLayout()
       transcript?.show(strings: strings)
       showBar(content, strings: strings, text: text)
+      dressOwnSheets()
     }
 
     /// What Flutter's composer holds, once it has every edit made here.
@@ -851,13 +853,26 @@
       return nil
     }
 
-    /// A sheet of the page's own looks as the page does: its light or
-    /// dark, and its direction.
+    /// Light or dark as the app's theme has the page, which may not be the
+    /// system's.
+    private var pageStyle: UIUserInterfaceStyle = .unspecified
+
+    /// A sheet of the page's own looks as the page does, its light or dark
+    /// and its direction, for as long as it is up: the page's own style is
+    /// an override, which a presented sheet does not take from it.
     private func dress(_ sheet: UINavigationController) {
-      sheet.overrideUserInterfaceStyle = traitCollection.userInterfaceStyle
+      sheet.overrideUserInterfaceStyle = pageStyle
       let direction: UISemanticContentAttribute = facts.rightToLeft ? .forceRightToLeft : .forceLeftToRight
-      sheet.view.semanticContentAttribute = direction
-      sheet.navigationBar.semanticContentAttribute = direction
+      for view in [sheet.view, sheet.navigationBar] as [UIView?] {
+        if view?.semanticContentAttribute != direction { view?.semanticContentAttribute = direction }
+      }
+    }
+
+    /// The page's look changed (the app's theme, the system's appearance
+    /// it follows, the direction): its own sheets follow.
+    private func dressOwnSheets() {
+      if let toolSettings { dress(toolSettings) }
+      if let mcpContent { dress(mcpContent) }
     }
 
     func dismissOwnSheets() {

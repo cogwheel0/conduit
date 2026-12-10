@@ -538,53 +538,99 @@ public final class ToolSettingsModel {
       }
     }
 
+    /// A row of words and a control: side by side, or at the accessibility
+    /// text sizes the control under the words, so neither is cut short.
+    private func labelledCell(_ title: String, detail: String? = nil, control: UIView) -> UITableViewCell {
+      let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+      let name = UILabel()
+      name.text = title
+      name.font = .preferredFont(forTextStyle: .body)
+      name.adjustsFontForContentSizeCategory = true
+      name.numberOfLines = 0
+      let words = UIStackView(arrangedSubviews: [name])
+      words.axis = .vertical
+      words.spacing = 2
+      if let detail {
+        let small = UILabel()
+        small.text = detail
+        small.font = .preferredFont(forTextStyle: .footnote)
+        small.adjustsFontForContentSizeCategory = true
+        small.textColor = .secondaryLabel
+        small.numberOfLines = 0
+        words.addArrangedSubview(small)
+      }
+      // The control says the field's name itself.
+      words.isAccessibilityElement = false
+      words.accessibilityElementsHidden = true
+      control.setContentHuggingPriority(.required, for: .horizontal)
+      control.setContentCompressionResistancePriority(.required, for: .horizontal)
+      let large = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+      let row = UIStackView(arrangedSubviews: [words, control])
+      row.axis = large ? .vertical : .horizontal
+      row.alignment = large ? .leading : .center
+      row.spacing = large ? 6 : 12
+      row.translatesAutoresizingMaskIntoConstraints = false
+      cell.contentView.addSubview(row)
+      let margins = cell.contentView.layoutMarginsGuide
+      NSLayoutConstraint.activate([
+        row.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
+        row.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
+        row.topAnchor.constraint(equalTo: margins.topAnchor),
+        row.bottomAnchor.constraint(equalTo: margins.bottomAnchor),
+      ])
+      return cell
+    }
+
+    /// A pull-down showing `title`, its words wrapping at the largest sizes.
+    private func menuButton(_ title: String, menu: UIMenu) -> UIButton {
+      var configuration = UIButton.Configuration.plain()
+      configuration.title = title
+      configuration.image = UIImage(systemName: "chevron.up.chevron.down")
+      configuration.imagePlacement = .trailing
+      configuration.imagePadding = 4
+      configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)
+      configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .footnote)
+      configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+        var attributes = attributes
+        attributes.font = UIFont.preferredFont(forTextStyle: .body)
+        return attributes
+      }
+      configuration.titleLineBreakMode = .byWordWrapping
+      let button = UIButton(configuration: configuration)
+      button.showsMenuAsPrimaryAction = true
+      button.menu = menu
+      return button
+    }
+
     /// The field's name and its Default/Custom choice.
     private func modeCell(_ field: ValveField) -> UITableViewCell {
-      let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-      var content = cell.defaultContentConfiguration()
-      content.text = field.title
-      content.secondaryText = field.isRequired ? strings.workspaceValveRequired : nil
-      content.secondaryTextProperties.color = .secondaryLabel
-      cell.contentConfiguration = content
       let mode = model.form.mode(field)
       let atDefault: ValveForm.Mode = field.hasDefault ? .serverDefault : .none
       let key = field.key
-      let button = UIButton(configuration: .plain())
-      button.configuration?.title = modeWords(mode)
-      button.configuration?.image = UIImage(systemName: "chevron.up.chevron.down")
-      button.configuration?.imagePlacement = .trailing
-      button.configuration?.imagePadding = 4
-      button.configuration?.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
-        textStyle: .caption1)
-      button.showsMenuAsPrimaryAction = true
-      button.menu = UIMenu(children: [
-        UIAction(title: modeWords(atDefault), state: mode == .custom ? .off : .on) { [weak self] _ in
-          self?.model.form.useDefault(key, true)
-        },
-        UIAction(title: strings.workspaceValveCustom, state: mode == .custom ? .on : .off) { [weak self] _ in
-          self?.model.form.useDefault(key, false)
-        },
-      ])
+      let button = menuButton(
+        modeWords(mode),
+        menu: UIMenu(children: [
+          UIAction(title: modeWords(atDefault), state: mode == .custom ? .off : .on) { [weak self] _ in
+            self?.model.form.useDefault(key, true)
+          },
+          UIAction(title: strings.workspaceValveCustom, state: mode == .custom ? .on : .off) { [weak self] _ in
+            self?.model.form.useDefault(key, false)
+          },
+        ]))
       button.accessibilityLabel = label(field)
       button.accessibilityValue = modeWords(mode)
-      button.sizeToFit()
-      cell.accessoryView = button
-      cell.isAccessibilityElement = false
-      return cell
+      return labelledCell(
+        field.title, detail: field.isRequired ? strings.workspaceValveRequired : nil, control: button)
     }
 
     /// The custom value's control, by the field's type.
     private func controlCell(_ field: ValveField) -> UITableViewCell {
-      let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
       let text = model.form.value(field.key)?.text ?? ""
       let key = field.key
+      let cell: UITableViewCell
       switch field.type {
       case .boolean:
-        var content = cell.defaultContentConfiguration()
         let on = text == "true"
-        content.text = on ? strings.workspaceValveEnabled : strings.workspaceValveDisabled
-        content.textProperties.color = .secondaryLabel
-        cell.contentConfiguration = content
         let toggle = UISwitch()
         toggle.isOn = on
         toggle.accessibilityLabel = label(field)
@@ -593,28 +639,33 @@ public final class ToolSettingsModel {
             self?.model.form.set(key, text: (toggle?.isOn ?? false) ? "true" : "false")
             self?.tableView.reloadRows(at: [IndexPath(row: 1, section: self?.section(key) ?? 0)], with: .none)
           }, for: .valueChanged)
-        cell.accessoryView = toggle
+        cell = labelledCell(on ? strings.workspaceValveEnabled : strings.workspaceValveDisabled, control: toggle)
       case .choice:
-        var content = cell.defaultContentConfiguration()
-        content.text = text.isEmpty ? field.title : text
-        cell.contentConfiguration = content
-        let button = UIButton(configuration: .plain())
-        button.configuration?.image = UIImage(systemName: "chevron.up.chevron.down")
-        button.showsMenuAsPrimaryAction = true
-        button.menu = UIMenu(
-          children: field.options.map { option in
-            UIAction(title: option, state: option == text ? .on : .off) { [weak self] _ in
-              self?.model.form.set(key, text: option)
-              self?.tableView.reloadRows(
-                at: [IndexPath(row: 1, section: self?.section(key) ?? 0)], with: .none)
-            }
-          })
+        let button = menuButton(
+          text.isEmpty ? field.title : text,
+          menu: UIMenu(
+            children: field.options.map { option in
+              UIAction(title: option, state: option == text ? .on : .off) { [weak self] _ in
+                self?.model.form.set(key, text: option)
+                self?.tableView.reloadRows(
+                  at: [IndexPath(row: 1, section: self?.section(key) ?? 0)], with: .none)
+              }
+            }))
+        button.contentHorizontalAlignment = .leading
         button.accessibilityLabel = label(field)
         button.accessibilityValue = text
-        button.sizeToFit()
-        cell.accessoryView = button
-        cell.isAccessibilityElement = false
+        cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(button)
+        let margins = cell.contentView.layoutMarginsGuide
+        NSLayoutConstraint.activate([
+          button.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
+          button.trailingAnchor.constraint(lessThanOrEqualTo: margins.trailingAnchor),
+          button.topAnchor.constraint(equalTo: margins.topAnchor),
+          button.bottomAnchor.constraint(equalTo: margins.bottomAnchor),
+        ])
       default:
+        cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         let input = UITextField()
         input.text = text
         input.placeholder = field.title
@@ -663,6 +714,14 @@ public final class ToolSettingsModel {
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
       textField.resignFirstResponder()
       return true
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      // The rows lay out by the text size: side by side, or stacked.
+      if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+        tableView.reloadData()
+      }
     }
   }
 
