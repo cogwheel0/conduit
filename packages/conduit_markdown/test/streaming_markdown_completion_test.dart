@@ -185,6 +185,7 @@ void main() {
         '- a\n\n    b\n# H\n    **c',
         // Code in a quote in a list item.
         '- a\n\n  >     **literal',
+        '- a\n  >     **literal',
         '1. a\n\n   >     **literal',
         '- a\n\n  > >     **literal',
         // Five spaces after a list marker, or a tab after an empty item,
@@ -198,6 +199,11 @@ void main() {
         '>- ~~~\n ```\n\n**literal',
         // A quote opened under a paragraph starts with code.
         'y\n>     **literal',
+        'y\n>     > **literal',
+        // After an indented line in a quote, the renderer ends the quote at
+        // the next indented line without `>`, which is code.
+        '>5\n    c\n\t*',
+        '> a\n>     b\n    **literal',
         // A tab-indented fence may be code holding a fence of its own.
         '\t~~~\n ```\n\n**literal',
         // A closer would turn the last line into a fence.

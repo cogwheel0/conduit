@@ -77,6 +77,14 @@ void main() {
     check(checkAllowlistGrowth(baseline, {'a.dart': 1550})).isEmpty();
     check(checkAllowlistGrowth(baseline, {'a.dart': 1601, 'c.dart': 1501}))
         .deepEquals([_has('a.dart: ceiling raised'), _has('c.dart joined')]);
+    // An entry may catch up with what the file already was on the baseline.
+    check(
+      checkAllowlistGrowth(baseline, {
+        'a.dart': 1650,
+        'c.dart': 1501,
+        'd.dart': 1502,
+      }, lengthAtBase: (path) => {'a.dart': 1650, 'c.dart': 1501}[path]),
+    ).deepEquals([_has('d.dart joined')]);
     // With nothing over the cap, the list written is one the check reads.
     check(readAllowlist(formatAllowlist({'a.dart': 10}))).isEmpty();
   });
