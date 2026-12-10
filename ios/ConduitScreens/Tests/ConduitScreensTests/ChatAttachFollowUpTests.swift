@@ -115,6 +115,33 @@ final class ValveFormTests: XCTestCase {
     XCTAssertEqual(form.value("depth")?.text, "10")
   }
 
+  func testANumberThatDoesNotReadAsOneHoldsSaveBackAndSaysSo() {
+    var form = ValveForm([
+      field("depth", type: .number, isDefault: false, text: "4.5"),
+      field("days", type: .integer, isDefault: false, text: "3"),
+      field("note", isDefault: false, text: "x"),
+    ])
+    XCTAssertTrue(form.valid)
+    form.set("depth", text: "12x")
+    form.set("days", text: "-2")
+    XCTAssertTrue(form.edited)
+    XCTAssertFalse(form.valid)
+    XCTAssertEqual(form.problem("depth"), .notANumber)
+    XCTAssertNil(form.problem("days"))
+    // Cleared is not the default: the other two forms keep the last number.
+    form.set("depth", text: "  ")
+    XCTAssertEqual(form.problem("depth"), .notANumber)
+    form.set("days", text: "2.5")
+    XCTAssertEqual(form.problem("days"), .notAWholeNumber)
+    form.set("depth", text: "-0.25")
+    form.set("days", text: " 7 ")
+    XCTAssertTrue(form.valid)
+    // A field back at its default is not checked.
+    form.set("depth", text: "abc")
+    form.useDefault("depth", true)
+    XCTAssertTrue(form.valid)
+  }
+
   func testASaveRefusalIsWordedByItsReasonTheServersOwnWordsFirst() {
     let strings = ConduitStrings(languageTag: "en")
     func refusal(_ reason: String, _ detail: String? = nil) -> ValveSaveFailure {
@@ -163,8 +190,73 @@ final class ToolSettingsModelTests: XCTestCase {
       [[ValveEdit(key: "region", isDefault: false, text: "South Bay")]])
   }
 
+  func testATextThatIsNotANumberIsNotSent() async {
+    let host = FakeHost()
+    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
+    host.answer(
+      Methods.ValvesGet.self,
+      ValvesDocument(
+        kind: .tool, id: "tide-tables", label: "Tide Tables", phase: .ready,
+        fields: [field("depth", type: .number, isDefault: false, text: "4")]))
+    let model = ToolSettingsModel(client: host, targets: [tide])
+    await model.start()
+    model.form.set("depth", text: "")
+    let saved = await model.save()
+    XCTAssertFalse(saved)
+    XCTAssertEqual(host.count(Methods.ValvesSave.self), 0)
+  }
+
+  func testASlowAccountLookupDoesNotLoadOverATargetOpenedMeanwhile() async {
+    let host = FakeHost()
+    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
+    host.answer(Methods.ValvesGet.self, document())
+    host.hold(Methods.AccountsList.self)
+    let pipe = ToolSettingsTarget(kind: .function, id: "harbour-pipe", label: "Harbour")
+    let model = ToolSettingsModel(client: host, targets: [tide, pipe])
+    let starting = Task { await model.start() }
+    let held = await host.untilHeld(Methods.AccountsList.self)
+    XCTAssertTrue(held)
+    host.release(Methods.AccountsList.self)
+    await model.open(tide)
+    model.form.set("region", text: "South Bay")
+    await starting.value
+    XCTAssertEqual(host.count(Methods.ValvesGet.self), 1)
+    XCTAssertEqual(model.form.value("region")?.text, "South Bay")
+  }
+
+  func testWithTheAccountUnknownNothingLoadsAndAnyAccountEventEndsTheForm() async {
+    let host = FakeHost()
+    host.fail(Methods.AccountsList.self, .offline)
+    host.answer(Methods.ValvesGet.self, document())
+    let model = ToolSettingsModel(client: host, targets: [tide])
+    var closed = 0
+    model.onAccountChanged = { closed += 1 }
+    await model.start()
+    XCTAssertEqual(model.phase, .loadFailed)
+    XCTAssertEqual(host.count(Methods.ValvesGet.self), 0)
+
+    // Retry looks the account up again first.
+    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
+    await model.retry()
+    XCTAssertEqual(model.phase, .ready)
+    XCTAssertEqual(host.count(Methods.ValvesGet.self), 1)
+
+    let other = FakeHost()
+    other.fail(Methods.AccountsList.self, .offline)
+    let unknown = ToolSettingsModel(client: other, targets: [tide])
+    unknown.onAccountChanged = { closed += 1 }
+    await unknown.start()
+    other.send(.accountsChanged(AccountsChanged(activeAccountId: "account-b")), named: "accounts.changed")
+    XCTAssertEqual(unknown.phase, .ownerChanged)
+    XCTAssertEqual(closed, 1)
+    await unknown.retry()
+    XCTAssertEqual(unknown.phase, .ownerChanged)
+    XCTAssertEqual(other.count(Methods.ValvesGet.self), 0)
+  }
+
   func testARefusedSaveKeepsTheEditsAndSaysWhy() async {
     let host = FakeHost()
+    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
     host.answer(Methods.ValvesGet.self, document())
     host.answers[Methods.ValvesSave.name] = [
       .failure(RpcError(code: .invalidParams, args: ["reason": "invalid", "detail": "Unknown region"]))
@@ -182,7 +274,7 @@ final class ToolSettingsModelTests: XCTestCase {
   func testWithSeveralTargetsNothingLoadsUntilOneIsOpenedAndEachPhaseShows() async {
     let host = FakeHost()
     host.answer(Methods.ValvesGet.self, document(.unavailable), document(.ownerChanged))
-    host.fail(Methods.AccountsList.self, .offline)
+    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
     let pipe = ToolSettingsTarget(kind: .function, id: "harbour-pipe", label: "Harbour")
     let model = ToolSettingsModel(client: host, targets: [tide, pipe])
     await model.start()
@@ -295,7 +387,7 @@ final class McpInsertionFixtureTests: XCTestCase {
     for testCase in try cases("fits") {
       XCTAssertEqual(
         McpInsertion.fits(
-          testCase["content"] as? String ?? "", into: text(testCase["text"]), start: testCase["start"] as? Int,
+          text(testCase["content"]), into: text(testCase["text"]), start: testCase["start"] as? Int,
           end: testCase["end"] as? Int),
         testCase["expect"] as? Bool, testCase["name"] as? String ?? "")
     }

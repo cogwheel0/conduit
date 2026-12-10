@@ -242,6 +242,8 @@ extension ConduitStrings {
         "workspaceEditorDiscardMessage": .text("Neuložené změny budou ztraceny."),
         "workspaceEditorDiscardConfirm": .text("Zahodit"),
         "workspaceEditorKeepEditing": .text("Pokračovat v úpravách"),
+        "chatSettingErrorNotANumber": .text("Zadejte číslo."),
+        "chatSettingErrorNotAWholeNumber": .text("Zadejte celé číslo."),
         "directMcpContentTitle": .text("Obsah MCP"),
         "directMcpContentServer": .text("Server MCP"),
         "directMcpContentSearch": .text("Hledat prompty a zdroje"),
@@ -499,6 +501,8 @@ extension ConduitStrings {
         "workspaceEditorDiscardMessage": .text("Deine nicht gespeicherten Änderungen gehen verloren."),
         "workspaceEditorDiscardConfirm": .text("Verwerfen"),
         "workspaceEditorKeepEditing": .text("Weiter bearbeiten"),
+        "chatSettingErrorNotANumber": .text("Gib eine Zahl ein."),
+        "chatSettingErrorNotAWholeNumber": .text("Gib eine ganze Zahl ein."),
         "directMcpContentTitle": .text("MCP-Inhalte"),
         "directMcpContentServer": .text("MCP-Server"),
         "directMcpContentSearch": .text("Prompts und Ressourcen suchen"),
@@ -756,6 +760,8 @@ extension ConduitStrings {
         "workspaceEditorDiscardMessage": .text("Se perderán los cambios que no hayas guardado."),
         "workspaceEditorDiscardConfirm": .text("Descartar"),
         "workspaceEditorKeepEditing": .text("Seguir editando"),
+        "chatSettingErrorNotANumber": .text("Introduce un número."),
+        "chatSettingErrorNotAWholeNumber": .text("Introduce un número entero."),
         "directMcpContentTitle": .text("Contenido MCP"),
         "directMcpContentServer": .text("Servidor MCP"),
         "directMcpContentSearch": .text("Buscar prompts y recursos"),
@@ -1013,6 +1019,8 @@ extension ConduitStrings {
         "workspaceEditorDiscardMessage": .text("Vos modifications non enregistrées seront perdues."),
         "workspaceEditorDiscardConfirm": .text("Abandonner"),
         "workspaceEditorKeepEditing": .text("Continuer à modifier"),
+        "chatSettingErrorNotANumber": .text("Saisissez un nombre."),
+        "chatSettingErrorNotAWholeNumber": .text("Saisissez un nombre entier."),
         "directMcpContentTitle": .text("Contenu MCP"),
         "directMcpContentServer": .text("Serveur MCP"),
         "directMcpContentSearch": .text("Rechercher des prompts et des ressources"),
@@ -1270,6 +1278,8 @@ extension ConduitStrings {
         "workspaceEditorDiscardMessage": .text("Le modifiche non salvate andranno perse."),
         "workspaceEditorDiscardConfirm": .text("Scarta modifiche"),
         "workspaceEditorKeepEditing": .text("Continua a modificare"),
+        "chatSettingErrorNotANumber": .text("Inserisci un numero."),
+        "chatSettingErrorNotAWholeNumber": .text("Inserisci un numero intero."),
         "directMcpContentTitle": .text("Contenuti MCP"),
         "directMcpContentServer": .text("Server MCP"),
         "directMcpContentSearch": .text("Cerca prompt e risorse"),
@@ -1527,6 +1537,8 @@ extension ConduitStrings {
         "workspaceEditorDiscardMessage": .text("保存していない変更は失われます。"),
         "workspaceEditorDiscardConfirm": .text("破棄"),
         "workspaceEditorKeepEditing": .text("編集を続ける"),
+        "chatSettingErrorNotANumber": .text("数値を入力してください。"),
+        "chatSettingErrorNotAWholeNumber": .text("整数を入力してください。"),
         "directMcpContentTitle": .text("MCP コンテンツ"),
         "directMcpContentServer": .text("MCP サーバー"),
         "directMcpContentSearch": .text("プロンプトとリソースを検索"),
@@ -1784,6 +1796,8 @@ extension ConduitStrings {
         "workspaceEditorDiscardMessage": .text("저장하지 않은 변경 사항이 사라집니다."),
         "workspaceEditorDiscardConfirm": .text("버리기"),
         "workspaceEditorKeepEditing": .text("계속 편집"),
+        "chatSettingErrorNotANumber": .text("숫자를 입력하세요."),
+        "chatSettingErrorNotAWholeNumber": .text("정수를 입력하세요."),
         "directMcpContentTitle": .text("MCP 콘텐츠"),
         "directMcpContentServer": .text("MCP 서버"),
         "directMcpContentSearch": .text("프롬프트 및 리소스 검색"),
@@ -2041,6 +2055,8 @@ extension ConduitStrings {
         "workspaceEditorDiscardMessage": .text("Je niet-opgeslagen wijzigingen gaan verloren."),
         "workspaceEditorDiscardConfirm": .text("Weggooien"),
         "workspaceEditorKeepEditing": .text("Verder bewerken"),
+        "chatSettingErrorNotANumber": .text("Voer een getal in."),
+        "chatSettingErrorNotAWholeNumber": .text("Voer een geheel getal in."),
         "directMcpContentTitle": .text("MCP-inhoud"),
         "directMcpContentServer": .text("MCP-server"),
         "directMcpContentSearch": .text("Prompts en bronnen zoeken"),
@@ -2298,6 +2314,8 @@ extension ConduitStrings {
         "workspaceEditorDiscardMessage": .text("Niezapisane zmiany zostaną utracone."),
         "workspaceEditorDiscardConfirm": .text("Odrzuć"),
         "workspaceEditorKeepEditing": .text("Kontynuuj edycję"),
+        "chatSettingErrorNotANumber": .text("Wpisz liczbę."),
+        "chatSettingErrorNotAWholeNumber": .text("Wpisz liczbę całkowitą."),
         "directMcpContentTitle": .text("Zawartość MCP"),
         "directMcpContentServer": .text("Serwer MCP"),
         "directMcpContentSearch": .text("Szukaj promptów i zasobów"),
@@ -2555,6 +2573,8 @@ extension ConduitStrings {
         "workspaceEditorDiscardMessage": .text("Все несохраненные изменения будут потеряны."),
         "workspaceEditorDiscardConfirm": .text("Сбросить"),
         "workspaceEditorKeepEditing": .text("Продолжить редактирование"),
+        "chatSettingErrorNotANumber": .text("Введите число."),
+        "chatSettingErrorNotAWholeNumber": .text("Введите целое число."),
         "directMcpContentTitle": .text("Контент MCP"),
         "directMcpContentServer": .text("MCP-сервер"),
         "directMcpContentSearch": .text("Поиск промптов и ресурсов"),
@@ -2812,6 +2832,8 @@ extension ConduitStrings {
         "workspaceEditorDiscardMessage": .text("Neuložené zmeny sa stratia."),
         "workspaceEditorDiscardConfirm": .text("Zahodiť"),
         "workspaceEditorKeepEditing": .text("Pokračovať v úpravách"),
+        "chatSettingErrorNotANumber": .text("Zadajte číslo."),
+        "chatSettingErrorNotAWholeNumber": .text("Zadajte celé číslo."),
         "directMcpContentTitle": .text("Obsah MCP"),
         "directMcpContentServer": .text("Server MCP"),
         "directMcpContentSearch": .text("Hľadať prompty a zdroje"),
@@ -3069,6 +3091,8 @@ extension ConduitStrings {
         "workspaceEditorDiscardMessage": .text("未保存的更改将会丢失。"),
         "workspaceEditorDiscardConfirm": .text("放弃"),
         "workspaceEditorKeepEditing": .text("继续编辑"),
+        "chatSettingErrorNotANumber": .text("请输入数字。"),
+        "chatSettingErrorNotAWholeNumber": .text("请输入整数。"),
         "directMcpContentTitle": .text("MCP 内容"),
         "directMcpContentServer": .text("MCP 服务器"),
         "directMcpContentSearch": .text("搜索提示词和资源"),
@@ -3326,6 +3350,8 @@ extension ConduitStrings {
         "workspaceEditorDiscardMessage": .text("未儲存的變更將會遺失。"),
         "workspaceEditorDiscardConfirm": .text("捨棄"),
         "workspaceEditorKeepEditing": .text("繼續編輯"),
+        "chatSettingErrorNotANumber": .text("請輸入數字。"),
+        "chatSettingErrorNotAWholeNumber": .text("請輸入整數。"),
         "directMcpContentTitle": .text("MCP 內容"),
         "directMcpContentServer": .text("MCP 伺服器"),
         "directMcpContentSearch": .text("搜尋提示詞和資源"),
@@ -3583,6 +3609,8 @@ extension ConduitStrings {
         "workspaceEditorDiscardMessage": .text("Your unsaved changes will be lost."),
         "workspaceEditorDiscardConfirm": .text("Discard"),
         "workspaceEditorKeepEditing": .text("Keep Editing"),
+        "chatSettingErrorNotANumber": .text("Enter a number."),
+        "chatSettingErrorNotAWholeNumber": .text("Enter a whole number."),
         "directMcpContentTitle": .text("MCP Content"),
         "directMcpContentServer": .text("MCP Server"),
         "directMcpContentSearch": .text("Search prompts and resources"),
@@ -3826,6 +3854,8 @@ extension ConduitStrings {
     ("workspaceEditorDiscardMessage", \.workspaceEditorDiscardMessage),
     ("workspaceEditorDiscardConfirm", \.workspaceEditorDiscardConfirm),
     ("workspaceEditorKeepEditing", \.workspaceEditorKeepEditing),
+    ("chatSettingErrorNotANumber", \.chatSettingErrorNotANumber),
+    ("chatSettingErrorNotAWholeNumber", \.chatSettingErrorNotAWholeNumber),
     ("directMcpContentTitle", \.directMcpContentTitle),
     ("directMcpContentServer", \.directMcpContentServer),
     ("directMcpContentSearch", \.directMcpContentSearch),
@@ -5028,6 +5058,16 @@ extension ConduitStrings {
   ///
   /// Cancel button label on the discard-changes dialog.
   public var workspaceEditorKeepEditing: String { self.table.text("workspaceEditorKeepEditing") }
+
+  /// Enter a number.
+  ///
+  /// Validation error when a chat setting needs a number.
+  public var chatSettingErrorNotANumber: String { self.table.text("chatSettingErrorNotANumber") }
+
+  /// Enter a whole number.
+  ///
+  /// Validation error when a chat setting needs a whole number.
+  public var chatSettingErrorNotAWholeNumber: String { self.table.text("chatSettingErrorNotAWholeNumber") }
 
   /// MCP Content
   ///

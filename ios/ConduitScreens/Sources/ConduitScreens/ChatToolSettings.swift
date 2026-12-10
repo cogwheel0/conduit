@@ -74,6 +74,25 @@ public struct ValveForm: Equatable, Sendable {
 
   public var edited: Bool { zip(values, loaded).contains { Self.differs($0, $1) } }
 
+  /// Why a field's value cannot be saved as it is.
+  public enum Problem: Equatable, Sendable { case notANumber, notAWholeNumber }
+
+  /// A custom number that does not read as one. Cleared is not the
+  /// default: the app's other forms keep the last number then.
+  public func problem(_ key: String) -> Problem? {
+    guard let field = fields.first(where: { $0.key == key }), let value = value(key), !value.isDefault
+    else { return nil }
+    let text = value.text.trimmingCharacters(in: .whitespaces)
+    switch field.type {
+    case .integer: return Int(text) == nil ? .notAWholeNumber : nil
+    case .number: return Double(text) == nil ? .notANumber : nil
+    default: return nil
+    }
+  }
+
+  /// Every field can be saved as it is.
+  public var valid: Bool { fields.allSatisfy { problem($0.key) == nil } }
+
   /// What Save sends: the fields the person changed, in the form's order.
   public var changes: [ValveEdit] {
     zip(values, loaded).filter { Self.differs($0, $1) }.map(\.0)
@@ -157,17 +176,30 @@ public final class ToolSettingsModel {
       guard case .event(_, .success(.accountsChanged(let accounts))) = event else { return }
       self?.accountsChanged(accounts.activeAccountId)
     }
-    account = try? await client.call(Methods.AccountsList.self).activeAccountId
-    if let target { await load(target) }
+    let requested = loads
+    await lookUpAccount()
+    // A target opened meanwhile loaded itself.
+    if requested == loads, let target { await load(target) }
   }
 
+  /// The account in use, if it can be read and none is noted yet.
+  private func lookUpAccount() async {
+    let found = try? await client.call(Methods.AccountsList.self).activeAccountId
+    if account == nil, !ended { account = found }
+  }
+
+  /// Another account, or any change while the one in use is not known:
+  /// nothing of this one's may be shown or saved any more.
   private func accountsChanged(_ active: String?) {
-    guard let account, active != account else { return }
-    self.account = nil
+    guard !ended, account == nil || active != account else { return }
+    ended = true
+    account = nil
+    loads += 1
     phase = .ownerChanged
     onAccountChanged?()
     onChange?()
   }
+  private var ended = false
 
   /// Opens `target`'s form and loads it.
   public func open(_ target: ToolSettingsTarget) async {
@@ -191,11 +223,22 @@ public final class ToolSettingsModel {
   }
 
   private func load(_ target: ToolSettingsTarget) async {
+    guard !ended else { return }
     loads += 1
     let load = loads
     phase = .loading
     failure = nil
     onChange?()
+    // Nothing loads for an account not known: Retry looks it up again.
+    if account == nil {
+      await lookUpAccount()
+      guard load == loads, !ended else { return }
+      guard account != nil else {
+        phase = .loadFailed
+        onChange?()
+        return
+      }
+    }
     let document: ValvesDocument?
     do {
       document = try await client.call(
@@ -219,7 +262,9 @@ public final class ToolSettingsModel {
 
   /// Saves what the person changed; true once it is stored.
   public func save() async -> Bool {
-    guard let target, phase == .ready, form.edited, !saving else { return false }
+    guard let target, phase == .ready, form.edited, form.valid, account != nil, !ended, !saving else {
+      return false
+    }
     saving = true
     failure = nil
     onChange?()
@@ -379,6 +424,7 @@ public final class ToolSettingsModel {
     private let failureLabel = UILabel()
     private var shownPhase: ToolSettingsModel.Phase?
     private var shownModes: [ValveForm.Mode] = []
+    private var shownProblems: [ValveForm.Problem?] = []
 
     init(model: ToolSettingsModel, strings: ConduitStrings, back: Bool) {
       self.model = model
@@ -423,11 +469,21 @@ public final class ToolSettingsModel {
       title = model.target?.label ?? strings.personalToolSettings
       showBar()
       showFailure()
+      let problems = model.form.fields.map { model.form.problem($0.key) }
       if model.phase != shownPhase || shownModes != model.form.fields.map(model.form.mode) {
         shownPhase = model.phase
         shownModes = model.form.fields.map(model.form.mode)
+        shownProblems = problems
         tableView.backgroundView = backdrop()
         tableView.reloadData()
+      } else if problems != shownProblems, model.phase == .ready {
+        // Typing: only the footers say so, and the field keeps its keyboard.
+        for (section, problem) in problems.enumerated()
+        where section < shownProblems.count && problem != shownProblems[section] {
+          tableView.footerView(forSection: section)?.textLabel?.text = footer(section)
+        }
+        shownProblems = problems
+        UIView.performWithoutAnimation { tableView.performBatchUpdates(nil) }
       }
       // While saving the form takes no edits.
       tableView.isUserInteractionEnabled = !model.saving
@@ -444,7 +500,7 @@ public final class ToolSettingsModel {
     private func showBar() {
       let item = model.saving ? savingItem : saveItem
       if navigationItem.rightBarButtonItem !== item { navigationItem.rightBarButtonItem = item }
-      saveItem.isEnabled = model.phase == .ready && model.form.edited
+      saveItem.isEnabled = model.phase == .ready && model.form.edited && model.form.valid
     }
 
     private func showFailure() {
@@ -513,8 +569,22 @@ public final class ToolSettingsModel {
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-      let description = fields[section].description?.trimmingCharacters(in: .whitespacesAndNewlines)
-      return description?.isEmpty == false ? description : nil
+      footer(section)
+    }
+
+    /// What is wrong with the field's value, then its description.
+    private func footer(_ section: Int) -> String? {
+      guard section < fields.count else { return nil }
+      let field = fields[section]
+      let problem: String? =
+        switch model.form.problem(field.key) {
+        case .notANumber?: strings.chatSettingErrorNotANumber
+        case .notAWholeNumber?: strings.chatSettingErrorNotAWholeNumber
+        case nil: nil
+        }
+      let description = field.description?.trimmingCharacters(in: .whitespacesAndNewlines)
+      let words = [problem, description?.isEmpty == false ? description : nil].compactMap { $0 }
+      return words.isEmpty ? nil : words.joined(separator: "\n")
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -679,10 +749,11 @@ public final class ToolSettingsModel {
         // A tool's key is not the account's password: nothing offers to
         // save it.
         input.textContentType = field.password ? .oneTimeCode : nil
+        // Digits with a minus sign: a number valve may be negative, and the
+        // field carries no minimum to say otherwise.
         input.keyboardType =
           switch field.type {
-          case .integer: .numberPad
-          case .number: .decimalPad
+          case .integer, .number: .numbersAndPunctuation
           default: .default
           }
         input.returnKeyType = .done

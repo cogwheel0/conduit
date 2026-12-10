@@ -296,6 +296,8 @@ workspaceEditorDiscardTitle
 workspaceEditorDiscardMessage
 workspaceEditorDiscardConfirm
 workspaceEditorKeepEditing
+chatSettingErrorNotANumber
+chatSettingErrorNotAWholeNumber
 
 # MCP Content over the native chat page
 # (lib/features/direct_connections/views/direct_mcp_content_sheet.dart).
