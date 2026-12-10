@@ -200,6 +200,19 @@ fn another_connection_forgets_the_last_ones_reach(cx: &mut TestAppContext) {
         view.read_with(vcx, |s, cx| s.hermes_reach(cx))
     };
     assert_eq!(reach(vcx), Some(true), "the first connection answers");
+    // The main window reopened: a new sidebar over the same stores reads
+    // what they already know, without asking again.
+    let reopened =
+        vcx.update(|window, cx| cx.new(|cx| SidebarView::new(stores.clone(), window, cx)));
+    vcx.run_until_parked();
+    assert_eq!(
+        reopened.update(vcx, |s, cx| {
+            s.follow_hermes_reads(cx);
+            s.hermes_reach(cx)
+        }),
+        Some(true),
+        "a new sidebar forgot what the stores know"
+    );
     // Another connection, its checks still under way.
     let held = daemon.hold::<methods::HermesStatus>();
     let held_list = daemon.hold::<methods::HermesSessions>();
