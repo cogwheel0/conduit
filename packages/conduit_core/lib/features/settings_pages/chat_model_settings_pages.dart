@@ -181,13 +181,16 @@ typedef ModelOwnPrompt = ({bool editable, bool writable, String prompt});
 /// [modelId]'s own prompt, read from the server of the account in use;
 /// null with no server to ask.
 ///
-/// Read again when the account's client or the signed-in user changes, so
+/// Read again when the account's server or the signed-in user changes, so
 /// a record read for one account is never put on a page another opens by
-/// the same id. Not on a renewed token, which would drop text being typed.
+/// the same id. Not when the client is built again for the same account,
+/// as a renewed token does: the page would show loading in place of the
+/// field, and drop text being typed.
 final modelOwnPromptProvider = FutureProvider.autoDispose
     .family<ModelOwnPrompt?, String>((ref, modelId) async {
-      final api = ref.watch(apiServiceProvider);
+      ref.watch(apiServiceProvider.select((api) => api?.serverConfig.id));
       ref.watch(currentUserProvider2.select((user) => user?.id));
+      final api = ref.read(apiServiceProvider);
       if (api == null) return null;
       final record = await api.getModelDetails(modelId);
       if (record == null) {
@@ -354,12 +357,13 @@ Future<bool> actOnChatModelSettingsPage(
 /// one taking over while the record is read, or as it is written, gets
 /// nothing of it.
 Future<void> _saveModelPrompt(Ref ref, String modelId, String prompt) async {
-  final api = ref.read(apiServiceProvider);
+  final serverId = ref.read(apiServiceProvider)?.serverConfig.id;
   final userId = ref.read(currentUserProvider2)?.id;
-  if (api == null) return;
+  if (serverId == null) return;
+  // The account, not its client: a renewed token builds the client again.
   bool sameAccount() =>
       ref.mounted &&
-      identical(ref.read(apiServiceProvider), api) &&
+      ref.read(apiServiceProvider)?.serverConfig.id == serverId &&
       ref.read(currentUserProvider2)?.id == userId;
 
   // Only a record the page offers a field for.
@@ -367,7 +371,7 @@ Future<void> _saveModelPrompt(Ref ref, String modelId, String prompt) async {
   if (!sameAccount()) return;
   if (record == null || !record.editable || !record.writable) return;
 
-  await api.updateModelSystemPrompt(modelId, prompt);
+  await ref.read(apiServiceProvider)!.updateModelSystemPrompt(modelId, prompt);
   if (!sameAccount()) return;
   // The page holds what the server kept, and the model list carries the
   // prompt too.

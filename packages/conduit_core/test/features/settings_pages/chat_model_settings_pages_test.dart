@@ -617,6 +617,45 @@ void main() {
       },
     );
 
+    test('a renewed sign-in keeps the field on the page, and the save '
+        'goes through it', () async {
+      Map<String, Map<String, dynamic>> records() => {
+        'reader': {
+          'id': 'reader',
+          'write_access': true,
+          'params': {'system': 'Kept.'},
+        },
+      };
+      final before = server(records());
+      // The same account on the same server, with a client built again
+      // around its new token.
+      final renewed = server(records());
+      final container = containerWith(api: before);
+      final pageId = settingsModelPromptPageId('reader');
+      final seen = follow(container, pageId);
+      await container.read(modelOwnPromptProvider('reader').future);
+      await pumpEventQueue();
+      seen.clear();
+
+      container.read(_api.notifier).becomes(renewed);
+      await pumpEventQueue();
+
+      // Text being typed lives in the field: a page that swapped it for a
+      // loading row, even for a moment, would drop it.
+      check(seen).isEmpty();
+      check(renewed.reads).equals(0);
+
+      await act(
+        container,
+        pageId,
+        'model-system-prompt:reader',
+        const SettingsValue.text('Typed across the renewal.'),
+      );
+      check(before.saved).isEmpty();
+      check(renewed.saved)
+          .deepEquals([('reader', 'Typed across the renewal.')]);
+    });
+
     test('a record read for one account is not shown to the next, and a '
         'save waiting on it is not made', () async {
       final theirs = server({
