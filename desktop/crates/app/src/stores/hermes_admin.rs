@@ -533,6 +533,7 @@ impl HermesAdminStore {
                         // A list taken since (or a reset) makes it old news.
                         if ticket.list > s.list_order.taken {
                             s.connections_failed = true;
+                            cx.notify();
                         }
                     }
                 }

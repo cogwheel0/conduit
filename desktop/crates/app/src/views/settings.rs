@@ -2366,6 +2366,25 @@ impl SettingsView {
                 .into_any_element()
             })
             .collect();
+        // As Direct's: a read that failed is not an empty list.
+        if self.stores.hermes_admin.read(cx).connections_failed() {
+            let retry = self.stores.hermes_admin.clone();
+            hermes.push(
+                div()
+                    .debug_selector(|| "connections-hermes-failed".into())
+                    .child(
+                        CardRow::new("connections-hermes-failed", l10n.desktop_action_failed())
+                            .trailing(Trailing::Control(
+                                Button::new("connections-hermes-retry", l10n.retry())
+                                    .on_click(Rc::new(move |_, _, cx| {
+                                        retry.update(cx, |a, cx| a.refresh_connections(cx))
+                                    }))
+                                    .into_any_element(),
+                            )),
+                    )
+                    .into_any_element(),
+            );
+        }
         let add_stores = self.stores.clone();
         // As the Hermes page's button: not once no more can be saved.
         let can_add = hermes_add_offered(self.stores.hermes_admin.read(cx).connections.as_ref());
