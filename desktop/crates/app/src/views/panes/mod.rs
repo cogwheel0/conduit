@@ -618,6 +618,32 @@ impl Render for AreaPane {
                 workspace::switcher(&self.stores, *section, room, window, cx)
                     .unwrap_or_else(|| page_title(&title, &subtitle))
             }
+            // A note alone (the area too narrow for the list beside it):
+            // a way back to All Notes before its name.
+            AreaItem::Note(_)
+                if crate::views::notes::columns::shown(
+                    crate::views::main_window::PaneWidth::of(window, cx),
+                    true,
+                ) == crate::views::notes::columns::Shown::Note =>
+            {
+                let nav = self.stores.navigation.clone();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        GlassButton::new(
+                            "notes-back",
+                            IconName::ChevronLeft,
+                            l.desktop_all_notes(),
+                        )
+                        .on_click(Rc::new(move |_, _, cx| {
+                            nav.update(cx, |n, cx| n.open_item(AreaItem::AllNotes, cx))
+                        })),
+                    )
+                    .child(page_title(&title, &subtitle))
+                    .into_any_element()
+            }
             // The item's name, as VoiceOver's headings list finds it (a
             // note's own title is a field).
             _ => page_title(&title, &subtitle),

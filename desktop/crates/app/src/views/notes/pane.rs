@@ -432,6 +432,18 @@ impl NotePane {
             && self.ai != Some(AiAction::Enhance)
     }
 
+    /// The keyboard goes into the note's text (Return beside it in the
+    /// list column).
+    pub fn focus_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.editor.read(cx).focus.clone();
+        window.focus(&focus, cx);
+    }
+
+    /// The note's title as shown (its region's name for VoiceOver).
+    pub fn shown_title(&self, cx: &App) -> String {
+        self.resolved_title(cx)
+    }
+
     fn resolved_title(&self, cx: &App) -> String {
         let typed = self.title.read(cx).value().trim().to_string();
         if typed.is_empty() {

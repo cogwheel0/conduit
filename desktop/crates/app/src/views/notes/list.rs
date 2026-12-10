@@ -57,6 +57,7 @@ pub fn bindings_on(os: crate::keymap::KeyOs) -> Vec<KeyBinding> {
         KeyBinding::new("up", SelectPrevious, c),
         KeyBinding::new("down", SelectNext, c),
         KeyBinding::new("enter", OpenSelected, c),
+        KeyBinding::new("right", OpenSelected, c),
         KeyBinding::new(
             if os.is_mac() {
                 "cmd-backspace"
@@ -286,6 +287,38 @@ impl NotesList {
         });
     }
 
+    /// The note the list has selected (the keyboard's row).
+    pub fn selected(&self) -> Option<&str> {
+        self.cursor.as_deref()
+    }
+
+    /// A note opened anywhere (the sidebar, a link, Back) is the list's
+    /// selection, its row scrolled into view.
+    pub fn follow_open(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.cursor.as_deref() == Some(id) {
+            return;
+        }
+        self.cursor = Some(id.to_string());
+        if let Some(ix) = self
+            .rows
+            .iter()
+            .position(|r| matches!(r, Row::Note(n) if n.id == id))
+        {
+            self.list.scroll_to_reveal_item(ix);
+        }
+        cx.notify();
+    }
+
+    /// Whether the list is the column beside the note open.
+    fn beside_note(&self, window: &Window, cx: &App) -> bool {
+        let open = matches!(
+            self.stores.navigation.read(cx).selected_item(),
+            Some(AreaItem::Note(_))
+        );
+        super::columns::shown(crate::views::main_window::PaneWidth::of(window, cx), open)
+            == super::columns::Shown::Both
+    }
+
     pub fn rows(&self) -> &[Row] {
         &self.rows
     }
@@ -379,7 +412,7 @@ impl NotesList {
             .collect()
     }
 
-    fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
+    fn step(&mut self, forward: bool, window: &Window, cx: &mut Context<Self>) {
         let ids = self.note_ids();
         if ids.is_empty() {
             return;
@@ -401,6 +434,14 @@ impl NotesList {
             .position(|r| matches!(r, Row::Note(n) if n.id == ids[next]))
         {
             self.list.scroll_to_reveal_item(ix);
+        }
+        // Beside a note, the note follows the row (Notes' and Mail's
+        // column), each row passed in place of the last.
+        if self.beside_note(window, cx) {
+            let item = AreaItem::Note(ids[next].clone());
+            self.stores
+                .navigation
+                .update(cx, |n, cx| n.show_in_place(item, cx));
         }
         cx.notify();
     }
@@ -660,6 +701,15 @@ fn heading_row(
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_group(group, cx)))
 }
 
+/// What the list asks of the Notes area it is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListEvent {
+    /// Return (→) beside the note open: the keyboard goes into it.
+    IntoNote,
+}
+
+impl gpui_kit::EventEmitter<ListEvent> for NotesList {}
+
 impl gpui_kit::Focusable for NotesList {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -704,12 +754,16 @@ impl Render for NotesList {
                 .ok();
             }) as ClickHandler
         });
+        // Beside a note, the 280 pt column: New Note as its glyph alone.
+        let column = self.beside_note(window, cx);
+        let new_keys =
+            crate::keymap::shown(&crate::keymap::area_stroke(crate::keymap::AreaKey::NewNote));
         let header = div()
             .w_full()
             .flex()
             .items_center()
-            .gap(px(10.))
-            .px(px(28.))
+            .gap(px(if column { 6. } else { 10. }))
+            .px(px(if column { 12. } else { 28. }))
             .pt(px(6.))
             .pb(px(10.))
             .child(
@@ -738,14 +792,18 @@ impl Render for NotesList {
                     }),
                 ),
             )
-            .child(
+            .child(if column {
+                IconButton::new("notes-new", IconName::SquarePen, l.desktop_new_note())
+                    .shortcut(Some(new_keys.clone().into()))
+                    .on_click(new_note.clone())
+                    .into_any_element()
+            } else {
                 Button::new("notes-new", l.desktop_new_note())
                     .icon(IconName::SquarePen)
-                    .shortcut(crate::keymap::shown(&crate::keymap::area_stroke(
-                        crate::keymap::AreaKey::NewNote,
-                    )))
-                    .on_click(new_note.clone()),
-            );
+                    .shortcut(new_keys)
+                    .on_click(new_note.clone())
+                    .into_any_element()
+            });
         let shown = shown_state(
             loaded,
             self.stores
@@ -852,10 +910,22 @@ impl Render for NotesList {
             .flex()
             .flex_col()
             .bg(r.content)
-            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.step(false, cx)))
-            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(true, cx)))
-            .on_action(cx.listener(|this, _: &OpenSelected, _, cx| {
-                if let Some(id) = this.cursor.clone() {
+            .on_action(
+                cx.listener(|this, _: &SelectPrevious, window, cx| this.step(false, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &SelectNext, window, cx| this.step(true, window, cx)))
+            .on_action(cx.listener(|this, _: &OpenSelected, window, cx| {
+                let Some(id) = this.cursor.clone() else {
+                    return;
+                };
+                // Beside its note, Return (→) goes into it.
+                let shown = matches!(
+                    this.stores.navigation.read(cx).selected_item(),
+                    Some(AreaItem::Note(open)) if *open == id
+                );
+                if shown && this.beside_note(window, cx) {
+                    cx.emit(ListEvent::IntoNote);
+                } else {
                     this.open(&id, cx)
                 }
             }))
