@@ -195,6 +195,14 @@ void main() {
       ),
       'the version itself': ('wire-000000000000', 'wire-111111111111'),
     };
+    test('moves with a route written as a block', () {
+      String block(String path) => edited(
+        r"static String file(String id) => '/files/$id';",
+        "static String file(String id) {\n    return '$path/\$id';\n  }",
+      );
+      expect(versionOf(block('/files')), isNot(versionOf(block('/file'))));
+    });
+
     for (final MapEntry(key: what, value: (from, to)) in holds.entries) {
       test('holds through $what', () {
         expect(versionOf(edited(from, to)), versionOf(_schema));

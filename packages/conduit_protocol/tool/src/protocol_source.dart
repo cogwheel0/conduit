@@ -225,9 +225,7 @@ final class ProtocolSource {
       enums.where((e) => e.name == name).firstOrNull;
 
   bool isType(String name) =>
-      dto(name) != null ||
-      enumDef(name) != null ||
-      handWritten.contains(name);
+      dto(name) != null || enumDef(name) != null || handWritten.contains(name);
 
   String topString(String name) {
     final value = topConsts[name];
@@ -423,11 +421,15 @@ final class ProtocolSource {
     final body = node.body;
     final returns = node.returnType;
     if (!node.isStatic ||
-        body is! ExpressionFunctionBody ||
         returns is! NamedType ||
         returns.name.lexeme != 'String') {
       return;
     }
+    // The expression alone where the body is one, so `=>` and `;` are no
+    // part of it; a block whole, so no route is left out.
+    final AstNode source = body is ExpressionFunctionBody
+        ? body.expression
+        : body;
     final parameters = <String>[
       for (final parameter
           in node.parameters?.parameters ?? <FormalParameter>[])
@@ -436,8 +438,8 @@ final class ProtocolSource {
     // By token, so an argument is replaced where it is used and never where
     // a path happens to spell the same word.
     final template = <String>[];
-    final last = body.expression.endToken;
-    for (Token? token = body.expression.beginToken; token != null;) {
+    final last = source.endToken;
+    for (Token? token = source.beginToken; token != null;) {
       final index = token.type == TokenType.IDENTIFIER
           ? parameters.indexOf(token.lexeme)
           : -1;
