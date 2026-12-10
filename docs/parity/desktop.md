@@ -6,5 +6,5 @@ that nothing differs: only what was recorded here is listed.
 
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
-| Direct and Apple attachments: where a file goes, decided by the core | | Hold the file on the computer and send it with the model's own request, as the core's verdict says (`device`, with its limits and file verdicts), in place of the composer's own refusal of Direct and Apple files. |
-| LibreChat attachments: where a file goes, decided by the core | | Upload the file to the LibreChat account's server, as the core's verdict says (`libreChat`), in place of the composer's own refusal of LibreChat files. |
+| Direct and Apple attachments: where a file goes, decided by the core | #1544 | Hold the file on the computer and send it with the model's own request, as the core's verdict says (`device`, with its limits and file verdicts), in place of the composer's own refusal of Direct and Apple files. |
+| LibreChat attachments: where a file goes, decided by the core | #1544 | Upload the file to the LibreChat account's server, as the core's verdict says (`libreChat`), in place of the composer's own refusal of LibreChat files. |

@@ -37,4 +37,4 @@ yet.
 
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
-| Where an attached file goes, decided by the core | | When the composer attaches files: show the core's verdict for each backend (destination, refusal, Direct limits), with the files held in the app's tray. |
+| Where an attached file goes, decided by the core | #1544 | When the composer attaches files: show the core's verdict for each backend (destination, refusal, Direct limits), with the files held in the app's tray. |
