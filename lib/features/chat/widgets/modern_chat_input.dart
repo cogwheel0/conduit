@@ -831,11 +831,15 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       onFailure: (loading, retry) {
         if (!mounted || _isDeactivated) return;
         final l10n = AppLocalizations.of(context)!;
+        final message = loading
+            ? l10n.composerDraftLoadFailed
+            : l10n.composerDraftSaveFailed;
+        // Under the native page: said there, without Retry, which the
+        // standard page offers once it shows.
+        if (widget.nativePage?.composerNotice(message) ?? false) return;
         AdaptiveSnackBar.show(
           context,
-          message: loading
-              ? l10n.composerDraftLoadFailed
-              : l10n.composerDraftSaveFailed,
+          message: message,
           type: AdaptiveSnackBarType.error,
           action: l10n.retry,
           onActionPressed: retry,
@@ -6626,6 +6630,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     if (note == null) {
       ConduitHaptics.error();
+      if (widget.nativePage?.composerNotice(
+            AppLocalizations.of(context)!.errorMessage,
+          ) ??
+          false) {
+        return;
+      }
       AdaptiveSnackBar.show(
         context,
         message: AppLocalizations.of(context)!.errorMessage,
