@@ -478,6 +478,7 @@
   "desktopDirectFileNoImages": "此模型无法读取图片。请移除图片，或选择能读取图片的模型。",
   "desktopDirectFileTooManyImages": "{count, plural, other{此模型每条消息最多接收 {count} 张图片。请移除一张后再添加。}}",
   "desktopDirectFileImagesTooLarge": "这条消息的图片合计超过 20 MB。请移除一张，或附加更小的图片。",
+  "desktopAttachmentLeftOut": "{name} 是为另一个模型附加的，因此不会随这条消息发送。请移除它，或选择“重试”为此模型附加。",
   "desktopLibreChatFilesUnavailable": "此版本暂时无法向 LibreChat 模型附加文件。",
   "desktopAttachmentNotForThisModel": "不适用于此模型",
   "desktopAttachmentOpenWebUiOnly": "仅限 Open WebUI",

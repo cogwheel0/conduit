@@ -534,7 +534,7 @@ async fn triggers(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     settle(cx, 300).await;
     shoot_main(dir, "composer-context-chips", cx).await;
     in_pane(cx, |p, window, cx| {
-        p.composer_store.update(cx, |c, cx| c.clear_message(cx));
+        p.composer_store.update(cx, |c, cx| c.discard_message(cx));
         p.composer.update(cx, |c, cx| c.set_text("", window, cx));
     });
     // `/`: still the prompts.
@@ -596,7 +596,7 @@ async fn server_files(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool
     settle(cx, 300).await;
     shoot_main(dir, "composer-server-file-attached", cx).await;
     in_pane(cx, |p, _, cx| {
-        p.composer_store.update(cx, |c, cx| c.clear_message(cx))
+        p.composer_store.update(cx, |c, cx| c.discard_message(cx))
     });
     pass
 }
@@ -640,7 +640,7 @@ async fn web_page(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     settle(cx, 300).await;
     shoot_main(dir, "composer-web-context", cx).await;
     in_pane(cx, |p, _, cx| {
-        p.composer_store.update(cx, |c, cx| c.clear_message(cx))
+        p.composer_store.update(cx, |c, cx| c.discard_message(cx))
     });
     pass
 }

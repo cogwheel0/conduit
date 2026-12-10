@@ -2041,7 +2041,7 @@ impl ChatComposer {
     /// the text replaces a draft read still on its way:
     /// [`ComposerStore::draft_changed`].)
     pub fn start_fresh(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.update(cx, |c, cx| c.clear_message(cx));
+        self.composer.update(cx, |c, cx| c.discard_message(cx));
         self.form = None;
         self.prompt_request += 1;
         self.panel = None;
@@ -3419,12 +3419,24 @@ fn context_chip(
         .into_any_element()
 }
 
+/// What a composer notice is about, when it is about one file: a newer
+/// notice about that file replaces it.
+pub(crate) fn composer_notice_about(event: &ComposerEvent) -> Option<String> {
+    match event {
+        ComposerEvent::AttachmentFailed { name }
+        | ComposerEvent::LeftOutForAnotherModel { name }
+        | ComposerEvent::DirectFileRefused { name, .. } => Some(format!("attachment:{name}")),
+        _ => None,
+    }
+}
+
 /// The sentence a composer notice shows, or None for an event the
 /// composer shows itself (its drafts).
 pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -> Option<String> {
     let count = |limit: &Option<u64>| limit.unwrap_or(0) as i64;
     Some(match event {
         ComposerEvent::AttachmentFailed { name } => l10n.desktop_attachment_failed(name),
+        ComposerEvent::LeftOutForAnotherModel { name } => l10n.desktop_attachment_left_out(name),
         ComposerEvent::HermesFilesRefused => l10n.desktop_hermes_files_unavailable(),
         ComposerEvent::HermesFilesOnlyInHermesChats => {
             l10n.desktop_hermes_files_only_in_hermes_chats()

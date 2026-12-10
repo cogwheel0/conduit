@@ -478,6 +478,7 @@
   "desktopDirectFileNoImages": "Ten model nie odczytuje obrazów. Usuń obraz lub wybierz model, który je odczytuje.",
   "desktopDirectFileTooManyImages": "{count, plural, =1{Ten model przyjmuje 1 obraz na wiadomość. Usuń go, aby dodać inny.} few{Ten model przyjmuje do {count} obrazów na wiadomość. Usuń jeden, aby dodać kolejny.} many{Ten model przyjmuje do {count} obrazów na wiadomość. Usuń jeden, aby dodać kolejny.} other{Ten model przyjmuje do {count} obrazów na wiadomość. Usuń jeden, aby dodać kolejny.}}",
   "desktopDirectFileImagesTooLarge": "Obrazy w tej wiadomości mają razem ponad 20 MB. Usuń jeden lub załącz mniejsze obrazy.",
+  "desktopAttachmentLeftOut": "Plik {name} został załączony dla innego modelu, więc nie trafi do tej wiadomości. Usuń go lub wybierz Spróbuj ponownie, aby załączyć go dla tego modelu.",
   "desktopLibreChatFilesUnavailable": "Ta wersja nie może jeszcze dołączać plików do modeli LibreChat.",
   "desktopAttachmentNotForThisModel": "Nie dla tego modelu",
   "desktopAttachmentOpenWebUiOnly": "Tylko Open WebUI",

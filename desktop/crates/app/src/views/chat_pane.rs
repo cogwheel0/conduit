@@ -622,7 +622,13 @@ impl ChatPane {
                 let Some(text) = super::chat::composer::composer_notice(&l10n, event) else {
                     return;
                 };
-                this.toast(NoticeLevel::Warning, text, cx);
+                // One notice per file: the newest about it replaces the last.
+                match super::chat::composer::composer_notice_about(event) {
+                    Some(about) => this.stores.toasts.update(cx, |t, cx| {
+                        t.show_about(NoticeLevel::Warning, about, text, cx)
+                    }),
+                    None => this.toast(NoticeLevel::Warning, text, cx),
+                }
             }),
         ];
         let account = stores.accounts.read(cx).scope_key();

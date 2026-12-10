@@ -478,6 +478,7 @@
   "desktopDirectFileNoImages": "このモデルは画像を読み込めません。画像を削除するか、画像を読み込めるモデルを選んでください。",
   "desktopDirectFileTooManyImages": "{count, plural, other{このモデルが受け取れる画像は1件のメッセージにつき{count}枚までです。別の画像を追加するには1枚削除してください。}}",
   "desktopDirectFileImagesTooLarge": "このメッセージの画像は合計20 MBを超えています。1枚削除するか、より小さい画像を添付してください。",
+  "desktopAttachmentLeftOut": "{name}は別のモデル向けに添付されたため、このメッセージには含まれません。削除するか、「再試行」を選んでこのモデル向けに添付してください。",
   "desktopLibreChatFilesUnavailable": "このバージョンでは、LibreChat のモデルにはまだファイルを添付できません。",
   "desktopAttachmentNotForThisModel": "このモデルでは使えません",
   "desktopAttachmentOpenWebUiOnly": "Open WebUI 専用",

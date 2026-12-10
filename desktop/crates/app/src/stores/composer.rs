@@ -440,9 +440,9 @@ pub struct Attachment {
     held_for: Option<HeldFor>,
 }
 
-/// The model and chat (none for a new one) a file held on this computer
-/// goes with.
-type HeldFor = (String, Option<String>);
+/// The model, the chat (none for a new one) and the daemon session a file
+/// held on this computer goes with: another of any is another holding.
+type HeldFor = (String, Option<String>, u64);
 
 /// Why an attachment is left out of the next message ([`Attachment::refusal`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -624,6 +624,10 @@ fn is_hermes_agent(model: &ModelSummary) -> bool {
 pub enum ComposerEvent {
     /// A file could not be added or uploaded.
     AttachmentFailed { name: String },
+    /// A file attached for another model (or held for another destination)
+    /// stays out of the next message, which goes elsewhere now: Try Again
+    /// attaches it for where it goes.
+    LeftOutForAnotherModel { name: String },
     /// Files were offered in a Hermes chat whose connection takes none (an
     /// API server, an older gateway).
     HermesFilesRefused,
@@ -1188,6 +1192,12 @@ impl ComposerStore {
         self.forget_models();
         cx.notify();
         self.refresh_models(cx);
+        // An `@` model's verdict asked of the last session is dropped when it
+        // lands: asked again. Files held on this computer are held again
+        // once the verdicts are in (their session is the last one).
+        self.mention_route = None;
+        self._mention_route = None;
+        self.ask_mention_route(cx);
     }
 
     /// Drops the list, the options, the model's effort and controls, and
@@ -2091,14 +2101,14 @@ impl ComposerStore {
     /// The model and chat the next message goes to, for a file held on this
     /// computer.
     fn held_for_now(&self) -> Option<HeldFor> {
-        Some((self.next_model()?.id.clone(), self.chat_id()))
+        Some((self.next_model()?.id.clone(), self.chat_id(), self.session))
     }
 
     /// Where file `id` is held on this computer: the next message's model
     /// and chat, beside the message's other files there, so the daemon
     /// checks the core's limits for the whole message.
     fn direct_target(&self, id: u64) -> DirectTarget {
-        let (model, chat) = self.held_for_now().unwrap_or_default();
+        let (model, chat, _) = self.held_for_now().unwrap_or_default();
         let tray = self
             .attachments
             .iter()
@@ -2748,7 +2758,7 @@ impl ComposerStore {
                 }
             }
             for name in left {
-                cx.emit(ComposerEvent::AttachmentFailed { name });
+                cx.emit(ComposerEvent::LeftOutForAnotherModel { name });
             }
         }
         // Files on Open WebUI go with a message to Open WebUI only: one to
@@ -2809,7 +2819,7 @@ impl ComposerStore {
         }
         self.release_held_ids(let_go, cx);
         for name in left {
-            cx.emit(ComposerEvent::AttachmentFailed { name });
+            cx.emit(ComposerEvent::LeftOutForAnotherModel { name });
         }
         let held: Vec<_> = self
             .attachments
@@ -3131,7 +3141,7 @@ impl ComposerStore {
                         retry: true,
                     };
                     let name = a.name.clone();
-                    cx.emit(ComposerEvent::AttachmentFailed { name });
+                    cx.emit(ComposerEvent::LeftOutForAnotherModel { name });
                 }
             }
             if files == Files::Unknown && shown {
@@ -3166,7 +3176,13 @@ impl ComposerStore {
         let Some(a) = self.get(id) else {
             return;
         };
-        a.held_for = direct.as_ref().map(|d| (d.model.clone(), d.chat.clone()));
+        let session = self.session;
+        let Some(a) = self.get(id) else {
+            return;
+        };
+        a.held_for = direct
+            .as_ref()
+            .map(|d| (d.model.clone(), d.chat.clone(), session));
         let hold = matches!(to, UploadTo::HermesGateway | UploadTo::Device).then(|| {
             a.hold_try += 1;
             (a.hold_key.clone(), a.hold_try)
@@ -3241,13 +3257,40 @@ impl ComposerStore {
         cx: &mut Context<Self>,
     ) {
         let shown = self.attachments.iter().any(|a| a.local_id == id);
-        let fits = match if shown { self.files() } else { Files::Unknown } {
+        let files = if shown { self.files() } else { Files::Unknown };
+        let now = self.held_for_now();
+        let fits = match files {
             Files::Unknown => true,
             Files::Gateway => to == UploadTo::HermesGateway,
             Files::Take => to == UploadTo::OpenWebUi,
             Files::Device => to == UploadTo::Device,
             Files::Hermes | Files::Refused | Files::LibreChat => false,
         };
+        let Some(a) = self.get(id) else {
+            // Removed while it was being held: what the daemon holds for it
+            // goes too.
+            if matches!(to, UploadTo::Device | UploadTo::HermesGateway) {
+                self.release_held_ids(vec![file_id], cx);
+            }
+            return;
+        };
+        // Held for a model, chat or daemon session the message no longer
+        // has (it moved while this was being held): let go, and held again
+        // for where it goes now.
+        if fits
+            && files == Files::Device
+            && to == UploadTo::Device
+            && matches!(a.state, UploadState::Uploading { .. })
+            && a.held_for != now
+            && let Some(bytes) = a.bytes.clone()
+        {
+            a.attempt = 1;
+            a.held_for = None;
+            a.state = UploadState::Reading;
+            self.release_held_ids(vec![file_id], cx);
+            self.upload(id, bytes, cx);
+            return;
+        }
         let Some(a) = self.get(id) else {
             return;
         };
@@ -3274,7 +3317,7 @@ impl ComposerStore {
             };
             let name = a.name.clone();
             self.release_held_ids(vec![file_id], cx);
-            cx.emit(ComposerEvent::AttachmentFailed { name });
+            cx.emit(ComposerEvent::LeftOutForAnotherModel { name });
         } else if to == UploadTo::OpenWebUi {
             // On Open WebUI now, while the message goes elsewhere: left out,
             // and attached again once it goes to Open WebUI
@@ -3292,7 +3335,7 @@ impl ComposerStore {
                 retry: a.bytes.is_some(),
             };
             let name = a.name.clone();
-            cx.emit(ComposerEvent::AttachmentFailed { name });
+            cx.emit(ComposerEvent::LeftOutForAnotherModel { name });
         }
         cx.notify();
     }
@@ -3762,6 +3805,8 @@ impl ComposerStore {
             self.follow_moved_queries(from, to);
             if self.channel.is_none() {
                 self.refresh_models(cx);
+                self.ask_mention_route(cx);
+                self.release_held(cx);
             }
             return;
         }
@@ -3778,6 +3823,10 @@ impl ComposerStore {
         self.follow_moved_queries(from, to);
         if self.channel.is_none() {
             self.refresh_models(cx);
+            // The `@` model's verdict is the chat's: asked again under its
+            // new id, and files held for the old id held again.
+            self.ask_mention_route(cx);
+            self.release_held(cx);
         }
     }
 
@@ -4174,6 +4223,14 @@ impl ComposerStore {
     /// nothing back to it.
     pub fn start_over(&mut self, cx: &mut Context<Self>) {
         self.draft_round += 1;
+        self.discard_message(cx);
+    }
+
+    /// [`Self::clear_message`] for a message that goes unsent: the daemon
+    /// lets go of the files it held for it. Every way the tray is emptied
+    /// without a send comes here; a send takes its files with
+    /// [`Self::clear_message`] alone.
+    pub fn discard_message(&mut self, cx: &mut Context<Self>) {
         self.let_go_held(cx);
         self.clear_message(cx);
     }
@@ -4221,6 +4278,10 @@ impl ComposerStore {
     /// Another account: start over. Answers to what the last account
     /// asked are dropped when they arrive.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
+        // Another account: every file held for this one goes, the other
+        // drafts' parked ones too.
+        let parked = self.parked.iter().filter_map(Attachment::held_id).collect();
+        self.release_held_ids(parked, cx);
         self.scope += 1;
         self.followed_chat = None;
         self.forget_models();
@@ -8415,7 +8476,7 @@ mod tests {
         assert!(
             seen.lock()
                 .unwrap()
-                .contains(&ComposerEvent::AttachmentFailed {
+                .contains(&ComposerEvent::LeftOutForAnotherModel {
                     name: "Tide table.txt".into()
                 })
         );
@@ -8523,6 +8584,9 @@ mod tests {
     fn gated_uploader(asked: Arc<Mutex<Vec<(String, UploadTo)>>>, gates: Gates) -> Uploader {
         Arc::new(move |req: UploadRequest| {
             asked.lock().unwrap().push((req.name.clone(), req.to));
+            if let Some(target) = req.direct.clone() {
+                DIRECT_TARGETS.with(|t| t.lock().unwrap().push(target));
+            }
             let (tx, rx) = futures::channel::oneshot::channel();
             gates.lock().unwrap().push(tx);
             Box::pin(async move {
@@ -9821,6 +9885,135 @@ mod tests {
         });
     }
 
+    /// [`routed_store`] whose uploads each wait for their gate.
+    fn gated_routed_store(
+        lists: &'static [(&'static str, &'static [&'static str])],
+        cx: &mut TestAppContext,
+    ) -> (FakeDaemon, Entity<ComposerStore>, UploadLog, Gates) {
+        let daemon = FakeDaemon::new();
+        core_verdicts(&daemon, true);
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        models_by_chat(&daemon, lists);
+        let asked: UploadLog = Arc::default();
+        let gates: Gates = Arc::default();
+        let rpc = daemon.rpc();
+        let uploader = gated_uploader(asked.clone(), gates.clone());
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)).with_converter(None));
+        (daemon, store, asked, gates)
+    }
+
+    fn released(daemon: &FakeDaemon) -> Vec<String> {
+        daemon
+            .calls::<methods::FilesReleaseHeld>()
+            .iter()
+            .flat_map(|c| c["ids"].as_array().cloned().unwrap_or_default())
+            .filter_map(|id| id.as_str().map(str::to_string))
+            .collect()
+    }
+
+    /// An upload for one Direct model that lands after the message moved to
+    /// another is judged against where it goes now: the copy is let go and
+    /// the file held again for the new model, never kept for the old.
+    #[gpui_kit::test]
+    fn a_late_upload_for_another_direct_model_is_held_again_for_this_one(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT, APPLE])];
+        let (daemon, store, asked, gates) = gated_routed_store(LISTS, cx);
+        let targets = direct_targets(&store);
+        open_chat(&store, "c-direct", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.set_mention(Some(model(APPLE, "Apple")), cx));
+        cx.run_until_parked();
+        let first = gates.lock().unwrap().remove(0);
+        let _ = first.send(uploaded("direct-local:held-for-direct"));
+        cx.run_until_parked();
+        assert_eq!(released(&daemon), ["direct-local:held-for-direct"]);
+        assert_eq!(sent_to(&asked, UploadTo::Device).len(), 2);
+        let models: Vec<String> = targets
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|t| t.model.clone())
+            .collect();
+        assert_eq!(models, [DIRECT, APPLE]);
+    }
+
+    /// A daemon that started again holds none of the files the last one
+    /// held: each is held again from the composer's own copy.
+    #[gpui_kit::test]
+    fn files_held_on_this_computer_are_held_again_after_a_reconnect(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
+        let (_daemon, store, asked) = routed_store(LISTS, true, cx);
+        open_chat(&store, "c-direct", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        assert_eq!(sent_to(&asked, UploadTo::Device).len(), 1);
+        store.update(cx, |s, cx| s.reconnected(cx));
+        cx.run_until_parked();
+        assert_eq!(sent_to(&asked, UploadTo::Device).len(), 2);
+        store.read_with(cx, |s, _| assert!(s.attachments[0].on_device()));
+    }
+
+    /// A chat that takes its server id keeps its draft's files: the `@`
+    /// model's verdict is asked again for the new id, and a file held for
+    /// the old id is held again for the new one.
+    #[gpui_kit::test]
+    fn a_chat_moved_to_its_server_id_keeps_its_files_placed(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[
+            ("local:tides", &["kestrel", DIRECT]),
+            ("c-tides", &["kestrel", DIRECT]),
+        ];
+        let (daemon, store, asked) = routed_store(LISTS, true, cx);
+        let targets = direct_targets(&store);
+        open_chat(&store, "local:tides", cx);
+        store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
+        cx.run_until_parked();
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.rekey_chat("local:tides", "c-tides", cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.files(), Files::Device);
+            assert!(s.attachments[0].on_device());
+            assert!(!s.uploading(), "Send waits");
+        });
+        assert_eq!(released(&daemon), ["direct-local:held-Tide table.txt"]);
+        assert_eq!(sent_to(&asked, UploadTo::Device).len(), 2);
+        let chats: Vec<Option<String>> = targets
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|t| t.chat.clone())
+            .collect();
+        assert_eq!(
+            chats,
+            [Some("local:tides".to_string()), Some("c-tides".to_string())]
+        );
+    }
+
+    /// A file removed while it is being held: the copy the daemon ends up
+    /// holding is let go once its upload answers.
+    #[gpui_kit::test]
+    fn a_file_removed_while_being_held_is_let_go_once_held(cx: &mut TestAppContext) {
+        const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
+        let (daemon, store, _, gates) = gated_routed_store(LISTS, cx);
+        open_chat(&store, "c-direct", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+        store.update(cx, |s, cx| s.remove_attachment(id, cx));
+        cx.run_until_parked();
+        assert!(released(&daemon).is_empty());
+        let gate = gates.lock().unwrap().remove(0);
+        let _ = gate.send(uploaded("direct-local:held-gone"));
+        cx.run_until_parked();
+        assert_eq!(released(&daemon), ["direct-local:held-gone"]);
+    }
+
     /// A file added before the chat's own models answer is held, and Send
     /// waits; once they name a Direct model it is held on this computer,
     /// never uploaded. Another model named for the message lets the daemon
@@ -9832,6 +10025,7 @@ mod tests {
     ) {
         const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT, "kestrel"])];
         let (daemon, store, asked) = routed_store(LISTS, true, cx);
+        let seen = events(&store, cx);
         let held = daemon.hold::<methods::ModelsList>();
         open_chat(&store, "c-direct", cx);
         let notes = a_file("Tide table.txt");
@@ -9864,6 +10058,26 @@ mod tests {
             assert!(a.can_retry());
             assert!(s.send_blocked());
         });
+        // Said as what it is, never as a failure to attach.
+        let about_files: Vec<_> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    ComposerEvent::AttachmentFailed { .. }
+                        | ComposerEvent::LeftOutForAnotherModel { .. }
+                )
+            })
+            .cloned()
+            .collect();
+        assert_eq!(
+            about_files,
+            vec![ComposerEvent::LeftOutForAnotherModel {
+                name: "Tide table.txt".into()
+            }]
+        );
         assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), Vec::<String>::new());
         // Try Again: it goes where the message goes now.
         let id = store.read_with(cx, |s, _| s.attachments[0].local_id);

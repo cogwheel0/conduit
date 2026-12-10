@@ -478,6 +478,7 @@
   "desktopDirectFileNoImages": "Dieses Modell liest keine Bilder. Entferne das Bild oder wähle ein Modell, das Bilder liest.",
   "desktopDirectFileTooManyImages": "{count, plural, =1{Dieses Modell nimmt 1 Bild pro Nachricht an. Entferne es, um ein anderes hinzuzufügen.} other{Dieses Modell nimmt bis zu {count} Bilder pro Nachricht an. Entferne eines, um ein weiteres hinzuzufügen.}}",
   "desktopDirectFileImagesTooLarge": "Die Bilder dieser Nachricht sind zusammen größer als 20 MB. Entferne eines oder hänge kleinere Bilder an.",
+  "desktopAttachmentLeftOut": "{name} wurde für ein anderes Modell angehängt und bleibt daher aus dieser Nachricht heraus. Entferne die Datei oder wähle „Erneut versuchen“, um sie für dieses Modell anzuhängen.",
   "desktopLibreChatFilesUnavailable": "Diese Version kann LibreChat-Modellen noch keine Dateien anhängen.",
   "desktopAttachmentNotForThisModel": "Nicht für dieses Modell",
   "desktopAttachmentOpenWebUiOnly": "Nur Open WebUI",

@@ -1353,6 +1353,13 @@
   "@desktopDirectFileImagesTooLarge": {
     "description": "Notice when the pictures attached on the desktop for a Direct or Apple model would pass 20 MB in total. The desktop sends pictures as they are (it does not scale them down), so it says what to do instead."
   },
+  "desktopAttachmentLeftOut": "{name} was attached for another model, so it stays out of this message. Remove it, or choose Try Again to attach it for this one.",
+  "@desktopAttachmentLeftOut": {
+    "description": "Notice when a file attached on the desktop stays out of the next message because that message now goes to another model or backend than the one the file was attached (or held) for. {name} is the file name. Says what to do: Try Again is the button on the file's chip.",
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
   "desktopLibreChatFilesUnavailable": "This version can't attach files to LibreChat models yet.",
   "@desktopLibreChatFilesUnavailable": {
     "description": "Notice when files are added on the desktop (with +, a drop, a paste or Open With) for a LibreChat account's model: this version cannot send their files to LibreChat yet, and never uploads them to Open WebUI instead. 'LibreChat' is a product name; keep it."
