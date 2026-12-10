@@ -1276,6 +1276,12 @@ fn hermes_pages(
                 passed &= crate::smoke::shoot(handle, name("palette", dark, comfortable), cx).await;
             }
             stores.palette.update(cx, |p, cx| p.hide(cx));
+            // The picker lists the canned models.
+            view.update(cx, |mw, cx| {
+                let composer = mw.chat_pane.read(cx).composer.read(cx).composer.clone();
+                composer.update(cx, |c, cx| c.refresh_models(cx));
+            });
+            settle(cx, 400).await;
             let _ = handle.update(cx, |_, window, cx| {
                 view.update(cx, |mw, cx| {
                     mw.chat_pane
