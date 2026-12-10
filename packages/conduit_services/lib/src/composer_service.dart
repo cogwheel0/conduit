@@ -67,9 +67,17 @@ import 'settled.dart';
 /// every source still loading, and each provider's own fallback for
 /// "loading" would decide the answer. So the sources are awaited first.
 final class ComposerService {
-  ComposerService(this._container);
+  ComposerService(
+    this._container, {
+    Future<Conversation> Function(String chatId)? readChat,
+  }) : _readChat = readChat;
 
   final ProviderContainer _container;
+
+  /// The chat a send in it reads (`TurnsService.readChat`): an open
+  /// temporary or native Hermes chat included. The core's stored chat when
+  /// no host gives one.
+  final Future<Conversation> Function(String chatId)? _readChat;
 
   /// Bound to the account it was asked under ([AccountScope]): the tools,
   /// personal tool servers and models are that account's, or refused.
@@ -309,10 +317,13 @@ final class ComposerService {
     String chatId,
   ) async {
     try {
-      final chat = await readSettled(
-        _container,
-        loadConversationProvider(chatId).future,
-      );
+      final reader = _readChat;
+      final chat = reader != null
+          ? await reader(chatId)
+          : await readSettled(
+              _container,
+              loadConversationProvider(chatId).future,
+            );
       return (chat: chat, unread: false);
     } on Object {
       return (chat: null, unread: true);

@@ -1306,20 +1306,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _Claim? claim;
     ComposerTraySend? tray;
     var trayHandedOver = false;
-    var sending = false;
     try {
       claim = await _requireIdle(session);
-      // One send at a time chooses this chat's model, from here until its
-      // turn has started: the core's send reads the selection only then,
-      // and a file held for one model must go to that model.
-      if (session.sending) {
-        throw const RpcError(
-          code: ConduitErrorCodes.conflict,
-          args: <String, String>{'reason': 'generating'},
-          debugMessage: 'that chat is already generating',
-        );
-      }
-      session.sending = sending = true;
       final scope = _actOn(session);
       final shown = request.shownTray;
       if (shown != null) {
@@ -1368,26 +1356,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
         throw _contextNotOffered;
       }
       // Where this message's files go is the core's: files held on this
-      // computer go only where it keeps them, and a message it keeps them
-      // for names no other file (one on Open WebUI would be dropped).
+      // computer go only where it keeps them. Beside them the core takes
+      // what it takes for this model on the phone: a picture inline, or an
+      // Open WebUI upload it reads as a picture.
       final route = attachmentRouteForChat(
         scope,
         chat: scope.read(activeConversationProvider),
       );
-      final onDevice = route.destination == AttachmentDestination.device;
-      if (directHeld.isNotEmpty && !onDevice) throw _directFilesElsewhere;
-      // A picture sent inline goes in the request too; a stored file's id
-      // (an Open WebUI upload) would reach the model as nothing.
-      if (onDevice &&
-          request.fileIds.any(
-            (id) =>
-                !DirectFilesService.holds(id) && !id.startsWith('data:image/'),
-          )) {
-        throw const RpcError(
-          code: ConduitErrorCodes.invalidParams,
-          args: <String, String>{'reason': 'notHeld'},
-          debugMessage: 'this model takes only files held on this computer',
-        );
+      if (directHeld.isNotEmpty &&
+          route.destination != AttachmentDestination.device) {
+        throw _directFilesElsewhere;
       }
       final DirectTurnFiles? directFiles;
       if (directHeld.isEmpty) {
@@ -1502,6 +1480,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
               toolIds: tools.isEmpty ? null : tools,
               contextAttachments: knowledge,
               attachmentStates: heldFiles?.states ?? directFiles?.states,
+              // Held files go to the model they were judged for, or nowhere.
+              filesModelId: directFiles == null ? null : model.id,
               // The core refuses the turn on any other Hermes connection.
               filesHermesConnection: heldFiles?.hermesConnection,
               onAssistantPlaceholderCreated: onPlaceholder,
@@ -1526,7 +1506,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
     } finally {
       // Refused before its send began: the tray's files stay as they are.
       if (!trayHandedOver && tray != null) unawaited(tray.release());
-      if (sending) session.sending = false;
       claim?.end();
       _release(session);
     }
@@ -6050,6 +6029,19 @@ final class TurnsService implements ChatTurns, AddressReplies {
     return session;
   }
 
+  /// The chat [chatId] names, as a turn in it would read it: as a session
+  /// open on it shows it, else as a scope opens it ([_conversation]) -- a
+  /// temporary chat, a native Hermes session, or the core's stored chat.
+  /// Throws when it cannot be read.
+  Future<Conversation> readChat(String chatId) async {
+    final open = _sessionOf(chatId);
+    if (open != null && !open.scope.isDisposed) {
+      final shown = open.scope.container.read(activeConversationProvider);
+      if (shown != null && shown.id == chatId) return shown;
+    }
+    return _conversation(chatId);
+  }
+
   /// The conversation [chatId] names, as a scope opens it.
   Future<Conversation> _conversation(String chatId) async {
     if (temporary.contains(chatId)) {
@@ -7155,9 +7147,6 @@ final class _ChatSession {
 
   /// Messages in this chat are being deleted.
   bool deleting = false;
-
-  /// A send has chosen this chat's model and its turn has not started.
-  bool sending = false;
 
   /// A Hermes restore took turns off this chat but its transcript could
   /// not be read again: the scope's messages are not current until a read

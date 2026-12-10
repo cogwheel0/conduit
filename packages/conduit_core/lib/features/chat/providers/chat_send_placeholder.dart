@@ -388,6 +388,11 @@ Future<void> durableSend(
   /// any other.
   String? filesHermesConnection,
 
+  /// The model [attachmentStates] were judged for, by a host that holds
+  /// files itself: they go to that model or nowhere, so the turn is refused
+  /// when another is selected by the time the send reads its model.
+  String? filesModelId,
+
   /// A new message, which Open WebUI 0.13.5 may hold under a reply still
   /// running when asked. False for an edit sent again.
   bool mayBeHeld = true,
@@ -420,6 +425,7 @@ Future<void> durableSend(
       true,
       filesHermesConnection,
       onContextTaken,
+      filesModelId,
     );
   }
 
@@ -463,6 +469,7 @@ Future<void> durableSend(
     final prepared = prepareChatTurnBackend(ref);
     if (prepared != null) await prepared;
   }
+  _refuseFilesHeldForAnotherModel(ref, filesModelId);
 
   // The first rule of [chatSendRoute], taken before anything below is read.
   final temporaryChat = isTemporaryChat(activeAtSendStart?.id);
@@ -1264,6 +1271,15 @@ String _deriveHermesSessionTitle(String input, Iterable<ChatMessage> messages) {
   final trimmed = source.trim().replaceAll(RegExp(r'\s+'), ' ');
   if (trimmed.isEmpty) return 'New Hermes chat';
   return trimmed.length <= 60 ? trimmed : '${trimmed.substring(0, 60)}…';
+}
+
+/// Refuses a send whose files were held for [filesModelId] while another
+/// model is selected, before anything of them is read, stored or sent.
+void _refuseFilesHeldForAnotherModel(dynamic ref, String? filesModelId) {
+  if (filesModelId == null) return;
+  final model = ref.read(selectedModelProvider) as Model?;
+  if (model?.id == filesModelId) return;
+  throw ChatSendNotSent('These files were attached for another model.');
 }
 
 /// Refuses a send whose files would go from a Hermes model into a chat its
