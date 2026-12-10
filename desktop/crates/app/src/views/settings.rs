@@ -826,8 +826,11 @@ impl SettingsView {
     /// A Connections row opening its page: slid in for the pointer, simply
     /// there for the keyboard (keyboard navigation never animates).
     pub fn open_from_row(&mut self, tab: Tab, keyboard: bool, cx: &mut Context<Self>) {
-        let _ = keyboard;
-        self.show_tab(tab, cx);
+        if keyboard {
+            self.show_tab_now(tab, cx);
+        } else {
+            self.show_tab(tab, cx);
+        }
     }
 
     /// Return in the search field: the first hit opens, as the keyboard
@@ -2222,8 +2225,9 @@ impl SettingsView {
         let go =
             |tab: Tab, cx: &mut Context<Self>| -> conduit_components::views::kit::ClickHandler {
                 let view = cx.entity().downgrade();
-                Rc::new(move |_, _, cx| {
-                    let _ = view.update(cx, |v, cx| v.show_tab(tab, cx));
+                Rc::new(move |ev, _, cx| {
+                    let keyboard = ev.is_keyboard();
+                    let _ = view.update(cx, |v, cx| v.open_from_row(tab, keyboard, cx));
                 })
             };
         if has_health {
