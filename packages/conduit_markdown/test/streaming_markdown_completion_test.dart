@@ -180,6 +180,7 @@ void main() {
       for (final source in [
         '[docs](https://example.com/a*b)',
         '[docs](https://example.com/*a) and [b](u "t*")',
+        "**See [docs](https://example.com/it's) now**",
       ]) {
         expect(completeStreamingMarkdown(source), source, reason: source);
       }

@@ -382,7 +382,11 @@ int _linkDestinationEnd(String text, int start) {
       i += 1;
     } else if (quote != 0) {
       if (unit == quote) quote = 0;
-    } else if (unit == 0x22 /* " */ || unit == 0x27 /* ' */) {
+    } else if ((unit == 0x22 /* " */ || unit == 0x27 /* ' */) &&
+        i > start &&
+        _isWhitespace(text.codeUnitAt(i - 1))) {
+      // A title follows the destination and a space; a quote inside the
+      // destination is part of it.
       quote = unit;
     } else if (unit == 0x28 /* ( */) {
       depth += 1;
