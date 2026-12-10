@@ -1680,7 +1680,7 @@ fn scroll_chats_to_top(cx: &mut AsyncApp) {
                         SidebarItem::AreaHeader {
                             area: Area::Chats,
                             ..
-                        } | SidebarItem::Header(Section::Pinned)
+                        } | SidebarItem::Header(Section::Pinned, _)
                     )
                 })
                 .unwrap_or(0);
@@ -2326,8 +2326,12 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     let under_heading = in_main(cx, |mw, _, cx| {
         let rows = mw.sidebar.read(cx).rows().to_vec();
         let heading = rows.iter().position(|r| {
-            *r == crate::views::sidebar_model::SidebarItem::Header(
-                crate::views::sidebar_model::Section::Archived,
+            matches!(
+                r,
+                crate::views::sidebar_model::SidebarItem::Header(
+                    crate::views::sidebar_model::Section::Archived,
+                    _,
+                )
             )
         });
         let row = rows

@@ -869,7 +869,10 @@ pub enum SidebarItem {
         name: String,
         count: usize,
     },
-    Header(Section),
+    /// A section's heading, and whether it is open as the sections store
+    /// has it (`None` for one that never closes: search results; and
+    /// Hermes's, which its own rows track).
+    Header(Section, Option<bool>),
     Folder {
         folder: FolderSummary,
         depth: usize,
@@ -1126,7 +1129,7 @@ fn hermes_rows<Tz: TimeZone>(
         .map(|h| h.sessions.iter().filter(|s| s.pinned).collect())
         .unwrap_or_default();
     if !pinned.is_empty() {
-        out.push(SidebarItem::Header(Section::HermesPinned));
+        out.push(SidebarItem::Header(Section::HermesPinned, None));
         if !lists.closed(&Section::HermesPinned.key()) {
             out.extend(pinned.iter().map(|s| SidebarItem::AreaRow(session(s))));
         }
@@ -1152,7 +1155,7 @@ fn hermes_rows<Tz: TimeZone>(
                     for (bucket, sessions) in hermes_dated(&recent, now) {
                         let section = Section::HermesDate(bucket);
                         let shown = !lists.closed(&section.key());
-                        out.push(SidebarItem::Header(section));
+                        out.push(SidebarItem::Header(section, None));
                         if shown {
                             out.extend(sessions.iter().map(|s| SidebarItem::AreaRow(session(s))));
                         }
@@ -1310,7 +1313,7 @@ pub fn compose(
     let with_chats = has(Area::Chats);
     // The pinned chats lead the chats' rows: they go above the folders.
     let pinned_len = match chats.first() {
-        Some(SidebarItem::Header(Section::Pinned)) => {
+        Some(SidebarItem::Header(Section::Pinned, _)) => {
             1 + chats[1..]
                 .iter()
                 .take_while(|r| matches!(r, SidebarItem::Chat { .. }))
@@ -1325,7 +1328,7 @@ pub fn compose(
         rows.iter().any(|r| {
             matches!(
                 r,
-                SidebarItem::Header(Section::Pinned | Section::Date(_) | Section::Archived)
+                SidebarItem::Header(Section::Pinned | Section::Date(_) | Section::Archived, _)
             )
         })
     };
@@ -1494,7 +1497,7 @@ pub fn flatten(sections: &SidebarSections, list: &ChatList, shown: ChatsShown) -
             }
         }
         ChatsShown::All => {
-            out.push(SidebarItem::Header(Section::Archived));
+            out.push(SidebarItem::Header(Section::Archived, None));
             out.extend(chats);
         }
         _ => out.extend(chats),
@@ -1508,14 +1511,14 @@ pub fn flatten(sections: &SidebarSections, list: &ChatList, shown: ChatsShown) -
 /// The active chats' rows: Pinned, the dates, Load More.
 fn active_rows(sections: &SidebarSections, list: &ChatList, out: &mut Vec<SidebarItem>) {
     if !sections.pinned.is_empty() {
-        out.push(SidebarItem::Header(Section::Pinned));
+        out.push(SidebarItem::Header(Section::Pinned, None));
         out.extend(sections.pinned.iter().map(|c| SidebarItem::Chat {
             chat: c.clone(),
             depth: 0,
         }));
     }
     for (bucket, chats) in &sections.recent {
-        out.push(SidebarItem::Header(Section::Date(*bucket)));
+        out.push(SidebarItem::Header(Section::Date(*bucket), None));
         out.extend(chats.iter().map(|chat| SidebarItem::Chat {
             chat: chat.clone(),
             depth: 0,
@@ -1539,12 +1542,20 @@ pub fn more_archived(list: &ChatList) -> bool {
 
 /// `rows` without the rows of the sections `collapsed` says are closed: a
 /// closed section keeps its header, as the phone's Pinned and Folders do.
+/// Each section's heading carries whether it is open, from `collapsed`
+/// (the sections store), so nothing reads it from the rows after it.
 pub fn collapse(rows: Vec<SidebarItem>, collapsed: impl Fn(&Section) -> bool) -> Vec<SidebarItem> {
     let mut hidden = false;
     rows.into_iter()
+        .map(|item| match item {
+            SidebarItem::Header(section, _) if section.collapsible() => {
+                SidebarItem::Header(section, Some(!collapsed(&section)))
+            }
+            item => item,
+        })
         .filter(|item| match item {
-            SidebarItem::Header(section) => {
-                hidden = collapsed(section);
+            SidebarItem::Header(_, open) => {
+                hidden = *open == Some(false);
                 true
             }
             // The dated list's paging belongs to no section; the archived
@@ -1566,7 +1577,7 @@ pub fn section_of(rows: &[SidebarItem], chat_id: &str) -> Option<Section> {
     let mut section = None;
     for item in rows {
         match item {
-            SidebarItem::Header(s) => section = Some(*s),
+            SidebarItem::Header(s, _) => section = Some(*s),
             SidebarItem::LoadMore => section = None,
             SidebarItem::Chat { chat, .. } if chat.id == chat_id => return section,
             _ => {}
@@ -1935,7 +1946,7 @@ mod tests {
         let shown: Vec<String> = closed
             .iter()
             .map(|r| match r {
-                SidebarItem::Header(s) => format!("{s:?}"),
+                SidebarItem::Header(s, _) => format!("{s:?}"),
                 SidebarItem::Chat { chat, .. } => chat.id.clone(),
                 _ => String::new(),
             })
@@ -2019,7 +2030,7 @@ mod tests {
             closed
                 .iter()
                 .map(|i| match i {
-                    SidebarItem::Header(s) => format!("[{s:?}]"),
+                    SidebarItem::Header(s, _) => format!("[{s:?}]"),
                     SidebarItem::Folder { folder, count, .. } => {
                         format!("{} ({count})", folder.name)
                     }
@@ -2081,7 +2092,7 @@ mod tests {
             flatten(&build_sidebar(l, &now()), l, filter)
                 .iter()
                 .map(|i| match i {
-                    SidebarItem::Header(s) => format!("[{s:?}]"),
+                    SidebarItem::Header(s, _) => format!("[{s:?}]"),
                     SidebarItem::Chat { chat, .. } => chat.id.clone(),
                     SidebarItem::LoadMore => "more".into(),
                     SidebarItem::LoadMoreArchived => "more archived".into(),
@@ -2135,7 +2146,7 @@ mod tests {
         let rows = flatten(&build_sidebar(&l, &now()), &l, ChatsShown::All);
         let closed = collapse(rows, |s| *s == Section::Archived);
         assert!(closed.contains(&SidebarItem::LoadMore));
-        assert!(closed.contains(&SidebarItem::Header(Section::Archived)));
+        assert!(closed.contains(&SidebarItem::Header(Section::Archived, Some(false))));
         assert!(!closed.iter().any(|r| r.chat_id() == Some("old")));
         assert!(!closed.contains(&SidebarItem::LoadMoreArchived));
         assert_eq!(Section::Archived.key(), "chats.archived");
@@ -2334,7 +2345,7 @@ mod tests {
                 SidebarItem::AreaRow(row) => format!("{:?}", row.item),
                 SidebarItem::ShowAll { all, .. } => format!("show all {all}"),
                 SidebarItem::AreaHint { hint, .. } => format!("{hint:?}"),
-                SidebarItem::Header(s) => format!("<{s:?}>"),
+                SidebarItem::Header(s, _) => format!("<{s:?}>"),
                 SidebarItem::Chat { chat, .. } => chat.id.clone(),
                 SidebarItem::HermesGroup { group, .. } => format!("[{group:?}]"),
                 other => format!("{other:?}"),
@@ -2579,8 +2590,8 @@ mod tests {
                 SidebarItem::HermesGroup {
                     group, expanded, ..
                 } => format!("[{group:?}{}]", if *expanded { "" } else { " closed" }),
-                SidebarItem::Header(Section::HermesPinned) => "<Pinned>".into(),
-                SidebarItem::Header(Section::HermesDate(b)) => format!("<{b:?}>"),
+                SidebarItem::Header(Section::HermesPinned, _) => "<Pinned>".into(),
+                SidebarItem::Header(Section::HermesDate(b), _) => format!("<{b:?}>"),
                 SidebarItem::AreaRow(row) => match &row.item {
                     AreaItem::HermesSession(id) => id.clone(),
                     item => format!("{item:?}"),
@@ -2961,7 +2972,7 @@ mod tests {
             expanded: false,
             count: 0,
         }];
-        let chats = vec![SidebarItem::Header(Section::Pinned), chat_item("c1")];
+        let chats = vec![SidebarItem::Header(Section::Pinned, None), chat_item("c1")];
         let parts = |m: bool, f: bool, c: bool| ChatParts {
             models: if m { models.clone() } else { vec![] },
             folders: if f { folders.clone() } else { vec![] },
@@ -3121,9 +3132,9 @@ mod tests {
         // hides nothing.
         let dated = ChatParts {
             chats: vec![
-                SidebarItem::Header(Section::Pinned),
+                SidebarItem::Header(Section::Pinned, None),
                 chat_item("c1"),
-                SidebarItem::Header(Section::Date(DateBucket::Today)),
+                SidebarItem::Header(Section::Date(DateBucket::Today), None),
                 chat_item("c2"),
                 SidebarItem::LoadMore,
             ],
@@ -3193,7 +3204,7 @@ mod tests {
             c("germination", 2),
             c("raised", 1),
             f("home", 0),
-            SidebarItem::Header(Section::Date(DateBucket::Today)),
+            SidebarItem::Header(Section::Date(DateBucket::Today), None),
             c("today", 0),
         ];
         let place = |carries: &[bool], last| {
@@ -3275,7 +3286,7 @@ mod tests {
                 ChatParts {
                     models: vec![],
                     folders: vec![],
-                    chats: vec![SidebarItem::Header(Section::Pinned), chat_item("c1")],
+                    chats: vec![SidebarItem::Header(Section::Pinned, None), chat_item("c1")],
                 },
                 |a| area_rows(a, &lists, false, &chrono::Utc::now()),
                 |_| false,

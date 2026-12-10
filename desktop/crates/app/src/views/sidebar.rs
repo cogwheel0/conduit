@@ -1760,6 +1760,7 @@ impl SidebarView {
             let first = self.rows.iter().find_map(|r| match r {
                 SidebarItem::Header(
                     section @ (Section::Pinned | Section::Date(_) | Section::Archived),
+                    _,
                 ) => Some(*section),
                 _ => None,
             });
@@ -2276,7 +2277,7 @@ impl SidebarView {
             SidebarItem::NewFolder { parent, depth } => {
                 self.new_folder_row(parent.as_deref(), *depth, place, t, cx)
             }
-            SidebarItem::Header(section) => self.header(*section, t, window, cx),
+            SidebarItem::Header(section, _) => self.header(*section, t, window, cx),
             SidebarItem::Folder {
                 folder,
                 depth,
@@ -3547,10 +3548,13 @@ impl SidebarView {
                 .find(|r| {
                     matches!(
                         r,
-                        SidebarItem::Header(Section::Pinned | Section::Date(_) | Section::Archived)
+                        SidebarItem::Header(
+                            Section::Pinned | Section::Date(_) | Section::Archived,
+                            _
+                        )
                     )
                 })
-                .is_some_and(|r| matches!(r, SidebarItem::Header(s) if *s == section));
+                .is_some_and(|r| matches!(r, SidebarItem::Header(s, _) if *s == section));
         let header = if chats_side {
             header
                 .group(CHATS_HEADING_GROUP)
@@ -6251,7 +6255,7 @@ const SNIPPET_LIFT: f32 = 4.;
 fn header_gap(item: &SidebarItem, previous: Option<&SidebarItem>) -> f32 {
     let heading = matches!(
         item,
-        SidebarItem::Header(_)
+        SidebarItem::Header(..)
             | SidebarItem::HermesGroup { .. }
             | SidebarItem::AreaHeader { .. }
             | SidebarItem::GroupHeader { .. }
@@ -6259,7 +6263,7 @@ fn header_gap(item: &SidebarItem, previous: Option<&SidebarItem>) -> f32 {
     match (item, previous) {
         (_, None) => 0.,
         (
-            SidebarItem::Header(_) | SidebarItem::HermesGroup { .. },
+            SidebarItem::Header(..) | SidebarItem::HermesGroup { .. },
             Some(SidebarItem::AreaHeader { .. } | SidebarItem::GroupHeader { .. }),
         ) => 0.,
         _ if heading => GROUP_GAP + 1.,
@@ -6310,7 +6314,7 @@ fn offset_holding(
 fn row_height(item: &SidebarItem, previous: Option<&SidebarItem>, t: &ConduitTheme) -> f32 {
     let row = t.metrics.row_height + 1.;
     match item {
-        SidebarItem::Header(_)
+        SidebarItem::Header(..)
         | SidebarItem::AreaHeader { .. }
         | SidebarItem::GroupHeader { .. }
         | SidebarItem::HermesGroup { .. } => {
@@ -6420,7 +6424,7 @@ fn build_rows(
     now: &DateTime<Local>,
 ) -> (Vec<SidebarItem>, Vec<SidebarItem>) {
     if store.is_searching() {
-        let mut rows = vec![SidebarItem::Header(Section::Results)];
+        let mut rows = vec![SidebarItem::Header(Section::Results, None)];
         // Hits for another query (one still on its way, or one that failed)
         // are not this query's.
         let current = store
@@ -7091,14 +7095,16 @@ mod selection_tests {
         });
         vcx.run_until_parked();
         let shown = |open: bool, vcx: &mut VisualTestContext| {
-            stores.sections.update(vcx, |s, cx| {
-                s.set_collapsed(Area::Channels.id(), !open, cx)
-            });
+            stores
+                .sections
+                .update(vcx, |s, cx| s.set_collapsed(Area::Channels.id(), !open, cx));
             vcx.run_until_parked();
             view.update(vcx, |s, cx| {
                 s.rebuild_if_needed(cx);
                 assert_eq!(
-                    s.rows.iter().any(|r| r.area_item().is_some_and(|i| i.area() == Area::Channels)),
+                    s.rows
+                        .iter()
+                        .any(|r| r.area_item().is_some_and(|i| i.area() == Area::Channels)),
                     open
                 );
                 s.areas_shown

@@ -76,9 +76,9 @@ impl KeyRow {
             SidebarItem::HermesConnection { .. } => Some(Self::HermesConnection),
             SidebarItem::HermesScheduledHidden { .. } => Some(Self::HermesScheduledHidden),
             // Drawn in the list, stepped as the top rows ([`navigate_all`]).
-            SidebarItem::Header(s) if chats_section(s) => Some(Self::Section(*s)),
+            SidebarItem::Header(s, _) if chats_section(s) => Some(Self::Section(*s)),
             SidebarItem::Top { .. }
-            | SidebarItem::Header(_)
+            | SidebarItem::Header(..)
             | SidebarItem::Hairline
             | SidebarItem::Hint(_)
             | SidebarItem::AreaHint { .. }
@@ -119,7 +119,7 @@ impl KeyRow {
             (Self::HermesConnection, SidebarItem::HermesConnection { .. }) => true,
             (Self::HermesScheduledHidden, SidebarItem::HermesScheduledHidden { .. }) => true,
             (Self::Top(t), SidebarItem::Top { row, .. }) => t == row,
-            (Self::Section(a), SidebarItem::Header(b)) => a == b,
+            (Self::Section(a), SidebarItem::Header(b, _)) => a == b,
             _ => false,
         }
     }
@@ -301,7 +301,7 @@ fn heads_a_section(item: &SidebarItem) -> bool {
 fn is_heading(item: &SidebarItem) -> bool {
     heads_a_section(item)
         || matches!(item, SidebarItem::HermesGroup { .. })
-        || matches!(item, SidebarItem::Header(s) if chats_section(s))
+        || matches!(item, SidebarItem::Header(s, _) if chats_section(s))
 }
 
 /// What opening or closing the section headed by `item` does, if it is a
@@ -311,20 +311,16 @@ fn toggle_of(item: &SidebarItem) -> Option<ListMove> {
         SidebarItem::AreaHeader { area, .. } => Some(ListMove::ToggleArea(*area)),
         SidebarItem::GroupHeader { group, .. } => Some(ListMove::ToggleGroup(*group)),
         SidebarItem::HermesGroup { group, .. } => Some(ListMove::ToggleHermesGroup(*group)),
-        SidebarItem::Header(s) if chats_section(s) => Some(ListMove::ToggleSection(*s)),
+        SidebarItem::Header(s, _) if chats_section(s) => Some(ListMove::ToggleSection(*s)),
         _ => None,
     }
 }
 
-/// Whether the heading at `at` is open: the store's flag on the rows that
-/// carry one. A chats' heading carries none; its rows are built from the
-/// store's open state (`collapse` leaves a closed group's chats out, and a
-/// group with no chats has no heading), so it is open exactly when its
-/// chats follow it. Load More is listed outside a closed group, so it says
-/// nothing either way.
+/// Whether the heading at `at` is open: the sections store's flag, which
+/// every heading row carries (never read from the rows after it).
 fn heading_open(rows: &[SidebarItem], at: usize) -> bool {
     match &rows[at] {
-        SidebarItem::Header(_) => matches!(rows.get(at + 1), Some(SidebarItem::Chat { .. })),
+        SidebarItem::Header(_, open) => *open == Some(true),
         item => matches!(
             item,
             SidebarItem::AreaHeader { expanded: true, .. }
@@ -689,9 +685,9 @@ mod tests {
                 area: Area::Chats,
                 expanded: true,
             },
-            SidebarItem::Header(Section::Pinned),
+            SidebarItem::Header(Section::Pinned, Some(true)),
             chat("p1", 0),
-            SidebarItem::Header(Section::Date(DateBucket::Today)),
+            SidebarItem::Header(Section::Date(DateBucket::Today), Some(true)),
             chat("t1", 0),
             chat("t2", 0),
             SidebarItem::Hint(Hint::NoResults),
@@ -1033,7 +1029,7 @@ mod tests {
             &models[..],
             &[
                 heading(Area::Notes),
-                SidebarItem::Header(Section::Pinned),
+                SidebarItem::Header(Section::Pinned, Some(true)),
                 chat("p1", 0),
             ],
             &[
@@ -1042,7 +1038,7 @@ mod tests {
                 chat("f1", 1),
             ],
             &[
-                SidebarItem::Header(Section::Date(DateBucket::Today)),
+                SidebarItem::Header(Section::Date(DateBucket::Today), Some(true)),
                 chat("c1", 0),
             ],
         ]
@@ -1067,8 +1063,8 @@ mod tests {
                 bot: None,
                 room: None,
             }),
-            SidebarItem::Header(Section::Pinned),
-            SidebarItem::Header(Section::Date(DateBucket::Today)),
+            SidebarItem::Header(Section::Pinned, Some(false)),
+            SidebarItem::Header(Section::Date(DateBucket::Today), Some(false)),
         ];
         assert_eq!(go_landing(&closed, Area::Chats), None);
         let table: [(&str, &[SidebarItem], Area, Option<KeyRow>); 7] = [
@@ -1138,7 +1134,7 @@ mod tests {
                 area: Area::Chats,
                 expanded: true,
             },
-            SidebarItem::Header(Section::Date(DateBucket::Today)),
+            SidebarItem::Header(Section::Date(DateBucket::Today), Some(true)),
             chat("c1", 0),
             SidebarItem::AreaHeader {
                 area: Area::Notes,
@@ -1283,7 +1279,7 @@ mod tests {
             },
             folder("garden", 0, false),
             open(Area::Chats),
-            SidebarItem::Header(Section::Pinned),
+            SidebarItem::Header(Section::Pinned, Some(true)),
             chat("p1", 0),
         ];
         let walk = [
@@ -1322,7 +1318,7 @@ mod tests {
     /// closed one or steps in, and ↑ ↓ pass through them.
     #[test]
     fn the_chats_own_headings_are_stops() {
-        let header = |s: Section| SidebarItem::Header(s);
+        let header = |s: Section, open: bool| SidebarItem::Header(s, Some(open));
         let today = Section::Date(DateBucket::Today);
         let yesterday = Section::Date(DateBucket::Yesterday);
         let week = Section::Date(DateBucket::Previous7Days);
@@ -1332,13 +1328,13 @@ mod tests {
                 expanded: true,
             },
             folder("f", 0, false),
-            header(today),
+            header(today, true),
             chat("c1", 0),
             chat("c2", 0),
-            header(yesterday),
-            header(week),
+            header(yesterday, false),
+            header(week, true),
             chat("c3", 0),
-            SidebarItem::Header(Section::Results),
+            SidebarItem::Header(Section::Results, None),
         ];
         assert_eq!(KeyRow::of(&r[2]), Some(KeyRow::Section(today)));
         assert_eq!(KeyRow::of(&r[8]), None, "search results are no stop");
@@ -1359,19 +1355,20 @@ mod tests {
         assert_eq!(navigate(&r, Some(4), ListKey::Down), ListMove::Cursor(5));
     }
 
-    /// A closed last group with Load More (or the archived chats' Load
-    /// More) after it reads as closed: → opens it, ← leaves it closed.
-    /// Load More stays listed outside a closed group, so it is no sign of
-    /// an open one.
+    /// A heading's open state is the store's, carried on its row, never
+    /// read from what follows it: a closed last group with Load More (or
+    /// the archived Load More) after it is closed (→ opens it, ← leaves it
+    /// closed), and an open Archived with only its Load More under it is
+    /// open.
     #[test]
     fn a_closed_last_group_before_load_more_reads_as_closed() {
         let today = Section::Date(DateBucket::Today);
         let yesterday = Section::Date(DateBucket::Yesterday);
         for more in [SidebarItem::LoadMore, SidebarItem::LoadMoreArchived] {
             let r = vec![
-                SidebarItem::Header(today),
+                SidebarItem::Header(today, Some(true)),
                 chat("c1", 0),
-                SidebarItem::Header(yesterday),
+                SidebarItem::Header(yesterday, Some(false)),
                 more.clone(),
             ];
             assert_eq!(
@@ -1384,16 +1381,31 @@ mod tests {
                 ListMove::Stay,
                 "{more:?}"
             );
-            let archived = vec![SidebarItem::Header(Section::Archived), more.clone()];
+            let archived = vec![
+                SidebarItem::Header(Section::Archived, Some(false)),
+                more.clone(),
+            ];
             assert_eq!(
                 navigate(&archived, Some(0), ListKey::Right),
                 ListMove::ToggleSection(Section::Archived),
                 "{more:?}"
             );
         }
+        // Archived open with none of its chats listed yet (its read failed
+        // or is on its way), only its Load More under it: still open, so ←
+        // closes it and → steps onto its Load More.
+        let r = vec![
+            SidebarItem::Header(Section::Archived, Some(true)),
+            SidebarItem::LoadMoreArchived,
+        ];
+        assert_eq!(
+            navigate(&r, Some(0), ListKey::Left),
+            ListMove::ToggleSection(Section::Archived)
+        );
+        assert_eq!(navigate(&r, Some(0), ListKey::Right), ListMove::Cursor(1));
         // Open, its chats under it: ← closes, → steps in.
         let r = vec![
-            SidebarItem::Header(today),
+            SidebarItem::Header(today, Some(true)),
             chat("c1", 0),
             SidebarItem::LoadMore,
         ];
@@ -1438,7 +1450,7 @@ mod tests {
             },
             item("c1"),
             item("d1"),
-            SidebarItem::Header(Section::Pinned),
+            SidebarItem::Header(Section::Pinned, Some(true)),
             chat("p1", 0),
         ];
         let on = |rows: &[SidebarItem], row: KeyRow, key| navigate_all(&top, rows, Some(&row), key);
@@ -1484,7 +1496,7 @@ mod tests {
                 row: Channels,
                 expanded: Some(false),
             },
-            SidebarItem::Header(Section::Pinned),
+            SidebarItem::Header(Section::Pinned, Some(true)),
             chat("p1", 0),
         ];
         assert_eq!(
