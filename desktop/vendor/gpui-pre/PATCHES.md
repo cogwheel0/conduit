@@ -69,6 +69,16 @@ copied. It is excluded from the workspace, so fmt, clippy and tests skip it.
    GNOME Zoom's focus tracking looked in the wrong place. The other
    platforms' implementation is the default no-op.
 
+7. `src/elements/list.rs`, `ListState::prepaint_items`: an autoscroll
+   counts a target in the list's bottom padding as out of view and scrolls
+   it up to the padding's edge (the scroll it computes already left the
+   padding out).
+
+   The desktop chat's composer floats over the transcript, whose bottom
+   padding is its height: without it, a Tab stop or a Find match under the
+   composer counted as on screen and stayed hidden. Patch 6 does the same
+   for the top padding.
+
 To update: copy the new release's `src/`, `build.rs`, `resources/`,
 README and licence over this one, re-apply the changes above, and keep the
 manifest edits. Drop a patch once upstream carries it.
