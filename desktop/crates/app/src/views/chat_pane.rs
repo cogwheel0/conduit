@@ -52,8 +52,8 @@ use crate::stores::chat::{
     Subscribe,
 };
 use crate::stores::composer::{
-    ComposerEvent, ComposerPrefs, ComposerStore, DraftKey, UploadError, UploadFuture,
-    UploadRequest, UploadTo, Uploader,
+    ComposerPrefs, ComposerStore, DraftKey, UploadError, UploadFuture, UploadRequest, UploadTo,
+    Uploader,
 };
 use crate::stores::connection::{ConnectionEvent, ConnectionStore};
 use crate::stores::layout::LayoutStore;
@@ -282,9 +282,10 @@ impl Handoff {
     }
 }
 
-/// `/upload` through the daemon's HTTP client, on its tokio runtime, or
-/// `/hermes-files` for a file a message takes to the Hermes gateway
-/// ([`UploadTo`]): never to Open WebUI.
+/// `/upload` through the daemon's HTTP client, on its tokio runtime;
+/// `/hermes-files` for a file a message takes to the Hermes gateway, or
+/// `/direct-files` for one a Direct model's own request carries
+/// ([`UploadTo`]): neither ever goes to Open WebUI.
 pub fn daemon_uploader() -> Uploader {
     Arc::new(|req: UploadRequest| -> UploadFuture {
         let (tx, rx) = futures::channel::oneshot::channel();
@@ -316,6 +317,23 @@ pub fn daemon_uploader() -> Uploader {
                             req.content_type.as_deref(),
                             body,
                             Some(progress),
+                            req.hold.as_ref().map(|(key, try_)| (key.as_str(), *try_)),
+                        )
+                        .await
+                    }
+                    UploadTo::Device => {
+                        let Some(target) = req.direct.as_ref() else {
+                            let _ = tx.send(Err(UploadError::manual("no model to hold it for")));
+                            return;
+                        };
+                        http.direct_file(
+                            &req.name,
+                            req.content_type.as_deref(),
+                            body,
+                            Some(progress),
+                            &target.model,
+                            target.chat.as_deref(),
+                            &target.tray,
                             req.hold.as_ref().map(|(key, try_)| (key.as_str(), *try_)),
                         )
                         .await
@@ -600,24 +618,9 @@ impl ChatPane {
             cx.observe(&stores.toasts, |_, _, cx| cx.notify()),
             cx.subscribe(&composer_store, |this, _, event, cx| {
                 let l10n = cx.l10n().clone();
-                let text = match event {
-                    ComposerEvent::AttachmentFailed { name } => {
-                        l10n.desktop_attachment_failed(name)
-                    }
-                    ComposerEvent::HermesFilesRefused => l10n.desktop_hermes_files_unavailable(),
-                    ComposerEvent::HermesFilesOnlyInHermesChats => {
-                        l10n.desktop_hermes_files_only_in_hermes_chats()
-                    }
-                    ComposerEvent::DirectFilesRefused => l10n.desktop_direct_files_unavailable(),
-                    ComposerEvent::LibreChatFilesRefused => {
-                        l10n.desktop_libre_chat_files_unavailable()
-                    }
-                    ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
-                    ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
-                    // The composer shows its drafts itself.
-                    ComposerEvent::DraftSwitched
-                    | ComposerEvent::DraftLoaded { .. }
-                    | ComposerEvent::DraftReadEnded => return,
+                // The composer shows its drafts itself.
+                let Some(text) = super::chat::composer::composer_notice(&l10n, event) else {
+                    return;
                 };
                 this.toast(NoticeLevel::Warning, text, cx);
             }),
@@ -5985,6 +5988,11 @@ mod tests {
             cx: &mut TestAppContext,
         ) -> (FakeDaemon, Stores, Entity<ChatPane>, &mut VisualTestContext) {
             let daemon = FakeDaemon::new();
+            // The core's verdict for the bench's model: its files go to
+            // Open WebUI.
+            daemon.on::<methods::ComposerOptions>(|_| {
+                Ok(serde_json::json!({"attachmentRoute": {"destination": "openWebUi"}}))
+            });
             // Each chat's list answers with a model to name.
             daemon.returns::<methods::ModelsList>(conduit_protocol::ModelList {
                 models: vec![conduit_protocol::ModelSummary {

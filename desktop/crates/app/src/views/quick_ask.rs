@@ -33,7 +33,7 @@ use gpui_kit::{
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::chat::{CHAT_EVENTS, ChatStore, ChatStoreEvent, PendingMessage, Subscribe};
-use crate::stores::composer::{ComposerEvent, ComposerPrefs, ComposerStore};
+use crate::stores::composer::{ComposerPrefs, ComposerStore};
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::router::RouterEvent;
 use crate::stores::session::Route;
@@ -234,25 +234,11 @@ impl QuickAskView {
             ),
             cx.subscribe(&composer_store, |this, _, event, cx| {
                 let l10n = cx.l10n().clone();
-                this.notice = Some(match event {
-                    ComposerEvent::AttachmentFailed { name } => {
-                        l10n.desktop_attachment_failed(name)
-                    }
-                    ComposerEvent::HermesFilesRefused => l10n.desktop_hermes_files_unavailable(),
-                    ComposerEvent::HermesFilesOnlyInHermesChats => {
-                        l10n.desktop_hermes_files_only_in_hermes_chats()
-                    }
-                    ComposerEvent::DirectFilesRefused => l10n.desktop_direct_files_unavailable(),
-                    ComposerEvent::LibreChatFilesRefused => {
-                        l10n.desktop_libre_chat_files_unavailable()
-                    }
-                    ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
-                    ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
-                    // Quick Ask keeps no drafts.
-                    ComposerEvent::DraftSwitched
-                    | ComposerEvent::DraftLoaded { .. }
-                    | ComposerEvent::DraftReadEnded => return,
-                });
+                // Quick Ask keeps no drafts.
+                let Some(text) = super::chat::composer::composer_notice(&l10n, event) else {
+                    return;
+                };
+                this.notice = Some(text);
                 cx.notify();
             }),
         ];

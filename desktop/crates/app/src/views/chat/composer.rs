@@ -3419,6 +3419,41 @@ fn context_chip(
         .into_any_element()
 }
 
+/// The sentence a composer notice shows, or None for an event the
+/// composer shows itself (its drafts).
+pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -> Option<String> {
+    let count = |limit: &Option<u64>| limit.unwrap_or(0) as i64;
+    Some(match event {
+        ComposerEvent::AttachmentFailed { name } => l10n.desktop_attachment_failed(name),
+        ComposerEvent::HermesFilesRefused => l10n.desktop_hermes_files_unavailable(),
+        ComposerEvent::HermesFilesOnlyInHermesChats => {
+            l10n.desktop_hermes_files_only_in_hermes_chats()
+        }
+        ComposerEvent::FilesRefusedForMessage => l10n.desktop_files_refused_for_message(),
+        // The core's reason (`DirectAttachmentRefusal`) and the limit it met.
+        ComposerEvent::DirectFileRefused {
+            name,
+            reason,
+            limit,
+        } => match reason.as_str() {
+            "unsupportedDocument" => l10n.desktop_direct_file_unsupported(name),
+            "tooManyDocuments" => l10n.desktop_direct_file_too_many_documents(count(limit)),
+            "documentTooLarge" => l10n.desktop_direct_file_document_too_large(name),
+            "pdfsTooLarge" => l10n.desktop_direct_file_pdfs_too_large(),
+            "noImages" => l10n.desktop_direct_file_no_images(),
+            "tooManyImages" => l10n.desktop_direct_file_too_many_images(count(limit)),
+            "imagesTooLarge" => l10n.desktop_direct_file_images_too_large(),
+            _ => l10n.desktop_attachment_failed(name),
+        },
+        ComposerEvent::LibreChatFilesRefused => l10n.desktop_libre_chat_files_unavailable(),
+        ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
+        ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
+        ComposerEvent::DraftSwitched
+        | ComposerEvent::DraftLoaded { .. }
+        | ComposerEvent::DraftReadEnded => return None,
+    })
+}
+
 fn attachment_view(
     a: &Attachment,
     composer: &Entity<ComposerStore>,
@@ -3440,6 +3475,9 @@ fn attachment_view(
         }
         (UploadState::Converting, _) => l10n.desktop_attachment_converting(),
         (UploadState::Waiting, _) => l10n.desktop_attachment_retrying(),
+        // Read, and kept until the core says where the message's files go.
+        _ if a.waiting() => l10n.desktop_attachment_waiting(),
+        _ if a.on_device() => l10n.desktop_attachment_on_this_mac(),
         (_, Some(p)) => l10n.desktop_uploading_percent((p * 100.) as i64),
         _ if a.server_file => l10n.composer_attach_server_files(),
         _ => human_size(a.size),
