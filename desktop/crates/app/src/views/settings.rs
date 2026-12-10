@@ -714,6 +714,12 @@ impl SettingsView {
         if tab == Tab::Hermes {
             hermes_agent::tab_shown(&stores, cx);
         }
+        // As showing Connections later does.
+        if tab == Tab::Connections {
+            stores
+                .hermes_admin
+                .update(cx, |a, cx| a.refresh_connections(cx));
+        }
         let account = stores.accounts.read(cx).scope_key();
         // The system's answers may have changed since (System Settings).
         crate::desktop::refresh_statuses(cx);
