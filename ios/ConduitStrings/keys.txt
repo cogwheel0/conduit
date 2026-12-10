@@ -231,6 +231,8 @@ attachWebpageDescription
 webpageUrlLabel
 attach
 nativeChatPageRemoveAttachment
+photo
+attachmentLabel
 nativeChatPageAttachmentWaiting
 nativeChatPageAttachmentUploading
 nativeChatPageTrayChanged

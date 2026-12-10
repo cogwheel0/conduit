@@ -312,6 +312,9 @@
       }
       for chip in byKey.values { chip.removeFromSuperview() }
       chipsScroll.isHidden = tray.isEmpty
+      // A group named for what it holds, not for its first chip.
+      chipsScroll.accessibilityContainerType = .semanticGroup
+      chipsScroll.accessibilityLabel = strings.attachments
       if grew {
         chipsScroll.layoutIfNeeded()
         let end = max(0, chipsScroll.contentSize.width - chipsScroll.bounds.width)
@@ -506,9 +509,12 @@
       }
       tile.layer.borderWidth = item.status == .failed ? 2 : 0
       tile.layer.borderColor = UIColor.systemRed.cgColor
-      accessibilityLabel = item.name
+      // One kind of element for every chip: what it is and its name, its
+      // state as the value (a failed one's words), Remove as an action.
+      let kind = item.context ? strings.attachmentLabel : item.image ? strings.photo : strings.file
+      accessibilityLabel = "\(kind), \(item.name)"
       accessibilityValue = status
-      accessibilityTraits = item.status == .failed ? .button : .none
+      accessibilityTraits = .none
       if language != .some(strings.localization) {
         language = .some(strings.localization)
         accessibilityCustomActions = [

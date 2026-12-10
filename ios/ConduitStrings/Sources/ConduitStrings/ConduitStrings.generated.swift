@@ -187,6 +187,8 @@ extension ConduitStrings {
         "webpageUrlLabel": .text("URL webové stránky"),
         "attach": .text("Připojit"),
         "nativeChatPageRemoveAttachment": .text("Odebrat"),
+        "photo": .text("Fotografie"),
+        "attachmentLabel": .text("Příloha"),
         "nativeChatPageAttachmentWaiting": .text("Čeká na nahrání"),
         "nativeChatPageAttachmentUploading": .text("Nahrávání"),
         "nativeChatPageTrayChanged": .text("Přílohy se změnily. Zkontrolujte je a odešlete znovu."),
@@ -397,6 +399,8 @@ extension ConduitStrings {
         "webpageUrlLabel": .text("Webseiten-URL"),
         "attach": .text("Anhängen"),
         "nativeChatPageRemoveAttachment": .text("Entfernen"),
+        "photo": .text("Foto"),
+        "attachmentLabel": .text("Anhang"),
         "nativeChatPageAttachmentWaiting": .text("Wartet auf Upload"),
         "nativeChatPageAttachmentUploading": .text("Wird hochgeladen"),
         "nativeChatPageTrayChanged": .text("Die Anhänge haben sich geändert. Prüfen Sie sie und senden Sie erneut."),
@@ -607,6 +611,8 @@ extension ConduitStrings {
         "webpageUrlLabel": .text("URL de la página web"),
         "attach": .text("Adjuntar"),
         "nativeChatPageRemoveAttachment": .text("Quitar"),
+        "photo": .text("Foto"),
+        "attachmentLabel": .text("Adjunto"),
         "nativeChatPageAttachmentWaiting": .text("Esperando para subir"),
         "nativeChatPageAttachmentUploading": .text("Subiendo"),
         "nativeChatPageTrayChanged": .text("Los adjuntos cambiaron. Revísalos y vuelve a enviar."),
@@ -817,6 +823,8 @@ extension ConduitStrings {
         "webpageUrlLabel": .text("URL de la page web"),
         "attach": .text("Joindre"),
         "nativeChatPageRemoveAttachment": .text("Retirer"),
+        "photo": .text("Photo"),
+        "attachmentLabel": .text("Pièce jointe"),
         "nativeChatPageAttachmentWaiting": .text("En attente d'envoi"),
         "nativeChatPageAttachmentUploading": .text("Envoi en cours"),
         "nativeChatPageTrayChanged": .text("Les pièces jointes ont changé. Vérifiez-les et renvoyez."),
@@ -1027,6 +1035,8 @@ extension ConduitStrings {
         "webpageUrlLabel": .text("URL della pagina web"),
         "attach": .text("Allega"),
         "nativeChatPageRemoveAttachment": .text("Rimuovi"),
+        "photo": .text("Foto"),
+        "attachmentLabel": .text("Allegato"),
         "nativeChatPageAttachmentWaiting": .text("In attesa di caricamento"),
         "nativeChatPageAttachmentUploading": .text("Caricamento in corso"),
         "nativeChatPageTrayChanged": .text("Gli allegati sono cambiati. Controllali e invia di nuovo."),
@@ -1237,6 +1247,8 @@ extension ConduitStrings {
         "webpageUrlLabel": .text("ウェブページURL"),
         "attach": .text("添付"),
         "nativeChatPageRemoveAttachment": .text("削除"),
+        "photo": .text("写真"),
+        "attachmentLabel": .text("添付ファイル"),
         "nativeChatPageAttachmentWaiting": .text("アップロード待ち"),
         "nativeChatPageAttachmentUploading": .text("アップロード中"),
         "nativeChatPageTrayChanged": .text("添付ファイルが変わりました。確認してからもう一度送信してください。"),
@@ -1447,6 +1459,8 @@ extension ConduitStrings {
         "webpageUrlLabel": .text("웹페이지 URL"),
         "attach": .text("첨부"),
         "nativeChatPageRemoveAttachment": .text("제거"),
+        "photo": .text("사진"),
+        "attachmentLabel": .text("첨부"),
         "nativeChatPageAttachmentWaiting": .text("업로드 대기 중"),
         "nativeChatPageAttachmentUploading": .text("업로드 중"),
         "nativeChatPageTrayChanged": .text("첨부 항목이 바뀌었습니다. 확인한 뒤 다시 보내세요."),
@@ -1657,6 +1671,8 @@ extension ConduitStrings {
         "webpageUrlLabel": .text("Webpagina-URL"),
         "attach": .text("Bijvoegen"),
         "nativeChatPageRemoveAttachment": .text("Verwijderen"),
+        "photo": .text("Foto"),
+        "attachmentLabel": .text("Bijlage"),
         "nativeChatPageAttachmentWaiting": .text("Wacht op uploaden"),
         "nativeChatPageAttachmentUploading": .text("Bezig met uploaden"),
         "nativeChatPageTrayChanged": .text("De bijlagen zijn gewijzigd. Controleer ze en verstuur opnieuw."),
@@ -1867,6 +1883,8 @@ extension ConduitStrings {
         "webpageUrlLabel": .text("Adres URL strony"),
         "attach": .text("Załącz"),
         "nativeChatPageRemoveAttachment": .text("Usuń"),
+        "photo": .text("Zdjęcie"),
+        "attachmentLabel": .text("Załącznik"),
         "nativeChatPageAttachmentWaiting": .text("Oczekuje na przesłanie"),
         "nativeChatPageAttachmentUploading": .text("Przesyłanie"),
         "nativeChatPageTrayChanged": .text("Załączniki się zmieniły. Sprawdź je i wyślij ponownie."),
@@ -2077,6 +2095,8 @@ extension ConduitStrings {
         "webpageUrlLabel": .text("URL веб-страницы"),
         "attach": .text("Прикрепить"),
         "nativeChatPageRemoveAttachment": .text("Удалить"),
+        "photo": .text("Фото"),
+        "attachmentLabel": .text("Вложение"),
         "nativeChatPageAttachmentWaiting": .text("Ожидает загрузки"),
         "nativeChatPageAttachmentUploading": .text("Загрузка"),
         "nativeChatPageTrayChanged": .text("Вложения изменились. Проверьте их и отправьте снова."),
@@ -2287,6 +2307,8 @@ extension ConduitStrings {
         "webpageUrlLabel": .text("URL webovej stránky"),
         "attach": .text("Pripojiť"),
         "nativeChatPageRemoveAttachment": .text("Odstrániť"),
+        "photo": .text("Fotografia"),
+        "attachmentLabel": .text("Príloha"),
         "nativeChatPageAttachmentWaiting": .text("Čaká na nahratie"),
         "nativeChatPageAttachmentUploading": .text("Nahrávanie"),
         "nativeChatPageTrayChanged": .text("Prílohy sa zmenili. Skontrolujte ich a odošlite znova."),
@@ -2497,6 +2519,8 @@ extension ConduitStrings {
         "webpageUrlLabel": .text("网页 URL"),
         "attach": .text("附加"),
         "nativeChatPageRemoveAttachment": .text("移除"),
+        "photo": .text("照片"),
+        "attachmentLabel": .text("附件"),
         "nativeChatPageAttachmentWaiting": .text("等待上传"),
         "nativeChatPageAttachmentUploading": .text("正在上传"),
         "nativeChatPageTrayChanged": .text("附件已更改。请检查后重新发送。"),
@@ -2707,6 +2731,8 @@ extension ConduitStrings {
         "webpageUrlLabel": .text("網頁 URL"),
         "attach": .text("附加"),
         "nativeChatPageRemoveAttachment": .text("移除"),
+        "photo": .text("照片"),
+        "attachmentLabel": .text("附件"),
         "nativeChatPageAttachmentWaiting": .text("等待上傳"),
         "nativeChatPageAttachmentUploading": .text("正在上傳"),
         "nativeChatPageTrayChanged": .text("附件已變更。請檢查後重新傳送。"),
@@ -2917,6 +2943,8 @@ extension ConduitStrings {
         "webpageUrlLabel": .text("Webpage URL"),
         "attach": .text("Attach"),
         "nativeChatPageRemoveAttachment": .text("Remove"),
+        "photo": .text("Photo"),
+        "attachmentLabel": .text("Attachment"),
         "nativeChatPageAttachmentWaiting": .text("Waiting to upload"),
         "nativeChatPageAttachmentUploading": .text("Uploading"),
         "nativeChatPageTrayChanged": .text("The attachments changed. Check them and send again."),
@@ -3119,6 +3147,8 @@ extension ConduitStrings {
     ("webpageUrlLabel", \.webpageUrlLabel),
     ("attach", \.attach),
     ("nativeChatPageRemoveAttachment", \.nativeChatPageRemoveAttachment),
+    ("photo", \.photo),
+    ("attachmentLabel", \.attachmentLabel),
     ("nativeChatPageAttachmentWaiting", \.nativeChatPageAttachmentWaiting),
     ("nativeChatPageAttachmentUploading", \.nativeChatPageAttachmentUploading),
     ("nativeChatPageTrayChanged", \.nativeChatPageTrayChanged),
@@ -4040,6 +4070,16 @@ extension ConduitStrings {
   ///
   /// On an attachment in the native iPhone chat page's message box (a photo, a file or a web page about to be sent): takes it out of the message. Spoken by VoiceOver and the button's label. One word.
   public var nativeChatPageRemoveAttachment: String { self.table.text("nativeChatPageRemoveAttachment") }
+
+  /// Photo
+  ///
+  /// A photo item or attachment type label.
+  public var photo: String { self.table.text("photo") }
+
+  /// Attachment
+  ///
+  /// Label shown beside attachment chips in messages.
+  public var attachmentLabel: String { self.table.text("attachmentLabel") }
 
   /// Waiting to upload
   ///
