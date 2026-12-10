@@ -5083,16 +5083,19 @@ struct Waiting {
 /// a card (an approval) docked above it.
 /// Measures the floating composer (and what docks on it) as laid out and
 /// gives its height to the transcript, which keeps its end that far up;
-/// a change redraws the transcript in the next frame.
+/// a change asks for the next frame, which redraws the transcript.
 fn composer_room_probe(transcript: &gpui_kit::Entity<Transcript>, cx: &App) -> AnyElement {
     let room = transcript.read(cx).composer_room();
     let transcript = transcript.downgrade();
     gpui_kit::canvas(
-        move |bounds, _, cx| {
+        move |bounds, window, cx| {
             let height = f32::from(bounds.size.height);
             if (room.get() - height).abs() > 0.5 {
                 room.set(height);
                 let _ = transcript.update(cx, |_, cx| cx.notify());
+                // Measured in prepaint: a notify now schedules nothing, so
+                // ask for the frame that draws the transcript with it.
+                window.request_animation_frame();
             }
         },
         |_, _, _, _| {},
@@ -5253,6 +5256,84 @@ mod tests {
         // Reduce Motion: the fades, no travel.
         assert!((0..=12).all(|k| at(k * 16, true).2 == 0.));
         assert_eq!(at(60, true).1, at(60, false).1);
+    }
+
+    /// The composer's measured height reaches the transcript on the frame
+    /// after it changes, with no other event: measuring it in prepaint
+    /// asks for that frame (a notify there alone waits for some other
+    /// redraw).
+    mod composer_room {
+        use std::rc::Rc;
+
+        use conduit_components::theme::{ConduitTheme, DesignPrefs, install};
+        use gpui_kit::prelude::*;
+        use gpui_kit::{Entity, TestAppContext, div, point, px, size};
+
+        use crate::l10n::L10n;
+        use crate::stores::chat::{ChatStore, Subscribe};
+        use crate::stores::rpc::fake::FakeDaemon;
+        use crate::views::chat::rows::{RowHost, RowSink};
+        use crate::views::chat::transcript::Transcript;
+
+        struct Dock(Entity<Transcript>, f32);
+
+        impl Render for Dock {
+            fn render(
+                &mut self,
+                _: &mut gpui_kit::Window,
+                cx: &mut gpui_kit::Context<Self>,
+            ) -> impl IntoElement {
+                div()
+                    .relative()
+                    .w(px(300.))
+                    .h(px(self.1))
+                    .child(super::super::composer_room_probe(&self.0, cx))
+            }
+        }
+
+        #[gpui_kit::test]
+        fn a_change_in_the_composers_height_asks_for_the_next_frame(cx: &mut TestAppContext) {
+            cx.update(|cx| {
+                gpui_kit::init(cx);
+                install(
+                    ConduitTheme::new("conduit", false, DesignPrefs::default(), gpui_kit::black()),
+                    cx,
+                );
+                cx.set_global(L10n::new("en"));
+                cx.set_global(conduit_components::Strings::default());
+            });
+            let daemon = FakeDaemon::new();
+            let subscribe: Subscribe = Rc::new(|_, _| {});
+            let rpc = daemon.rpc();
+            let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+            let host = RowHost {
+                store: store.downgrade(),
+                pane: RowSink::None,
+                server_id: None,
+                composer: None,
+            };
+            let transcript = cx.new(|cx| Transcript::new(store.clone(), host, cx));
+            let cx = cx.add_empty_window();
+            let draw = |height: f32, cx: &mut gpui_kit::VisualTestContext| {
+                let dock = Dock(transcript.clone(), height);
+                cx.draw(
+                    point(px(0.), px(0.)),
+                    size(px(300.), px(400.)),
+                    move |_, cx| cx.new(|_| dock).into_any_element(),
+                );
+                cx.update(|window, cx| window.simulate_next_frame(cx))
+            };
+            let room = |cx: &mut gpui_kit::VisualTestContext| {
+                transcript.read_with(cx, |t, _| t.composer_room().get())
+            };
+
+            assert!(draw(60., cx) > 0, "no frame asked for the first height");
+            assert_eq!(room(cx), 60.);
+            assert_eq!(draw(60., cx), 0, "a frame asked with nothing changed");
+            // The composer grows a line.
+            assert!(draw(80., cx) > 0, "no frame asked when it grew");
+            assert_eq!(room(cx), 80.);
+        }
     }
 
     mod pane {
