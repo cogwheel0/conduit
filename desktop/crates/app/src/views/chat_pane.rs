@@ -4648,6 +4648,11 @@ impl Render for ChatPane {
         let live_shown = self.track_live(live_down, cx);
         let live_popover = self.live_popover(live_shown, health.as_ref(), cx);
         let saveable = self.can_save_temporary(cx);
+        let saving_waits = !saveable
+            && self
+                .chat
+                .as_ref()
+                .is_some_and(|c| c.store.read(cx).is_streaming());
         let chat_id = self
             .chat
             .as_ref()
@@ -4789,6 +4794,13 @@ impl Render for ChatPane {
                         "chat-pair",
                         new_chat(),
                         PairItem::new("save-chat", IconName::Save, l10n.save_chat())
+                            // Off while the answer is written: the tooltip
+                            // says so.
+                            .tooltip(if saving_waits {
+                                l10n.desktop_already_generating()
+                            } else {
+                                l10n.save_chat()
+                            })
                             .disabled(!saveable)
                             .on_click(Rc::new(move |_, window, cx| {
                                 let _ = pane.update(cx, |p, cx| p.save_temporary(window, cx));

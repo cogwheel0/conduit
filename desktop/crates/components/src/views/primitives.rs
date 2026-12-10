@@ -197,10 +197,12 @@ fn round(c: Round, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         .when(c.demo == Demo::Focused, |d| {
             d.child(ring_overlay(Ring::Outset(radius), &t))
         });
-    if disabled {
-        return el;
-    }
     let tip = c.tooltip.unwrap_or(c.label);
+    // Off, it still says what it is (and why it is off, when told): only
+    // its press, click and Tab stop go.
+    if disabled {
+        return el.tip(tip, c.shortcut);
+    }
     track_press(el, held)
         .cursor_pointer()
         .on_click(on_click_or_noop(c.on_click))
@@ -337,6 +339,8 @@ pub struct PairItem {
     pub icon: IconName,
     pub label: SharedString,
     pub shortcut: Option<SharedString>,
+    /// Its hover label when not its name (why it is off).
+    pub tooltip: Option<SharedString>,
     pub disabled: bool,
     pub on_click: Option<ClickHandler>,
     /// It opens a menu (the header's More): pressed, it shows the pressed
@@ -351,6 +355,7 @@ impl PairItem {
             icon,
             label: label.into(),
             shortcut: None,
+            tooltip: None,
             disabled: false,
             on_click: None,
             opens_menu: false,
@@ -358,6 +363,11 @@ impl PairItem {
     }
     pub fn shortcut(mut self, keys: Option<SharedString>) -> Self {
         self.shortcut = keys.filter(|k| !k.is_empty());
+        self
+    }
+    /// Its hover label in place of its name.
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(text.into());
         self
     }
     /// Unavailable for now (Save Chat before the chat has an answer).
@@ -426,7 +436,7 @@ impl RenderOnce for GlassPair {
                         shadow: vec![],
                         glyph: r.text,
                     },
-                    tooltip: None,
+                    tooltip: item.tooltip,
                     shortcut: item.shortcut,
                     toggled: None,
                     demo: if i == 0 { self.demo } else { Demo::Live },
