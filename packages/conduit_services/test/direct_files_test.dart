@@ -18,6 +18,7 @@ import 'package:conduit_core/providers/app_providers.dart'
     show openWebUiAuthSessionEpochProvider, selectedModelProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/account_scope.dart';
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 
@@ -142,6 +143,45 @@ void main() {
   Uint8List picture(int size) => Uint8List(size)
     ..setAll(0, const <int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
 
+  /// A service of its own in a folder of its own: [beforeOwned] gates the
+  /// moment between making its folder and taking the folder's lock.
+  DirectFilesService serviceAt(
+    String name, {
+    Future<void> Function()? beforeOwned,
+  }) {
+    final service = DirectFilesService(
+      runtime.container,
+      resolveModel: (id) => turns.modelForTurn(id),
+      readChat: (id) => turns.readChat(id),
+      root: Directory('${temporary.path}/$name')..createSync(),
+      beforeOwned: beforeOwned,
+    );
+    addTearDown(service.dispose);
+    return service;
+  }
+
+  Directory rootOf(String name) => Directory('${temporary.path}/$name');
+
+  /// [text] held by [service] for a new chat with the scripted model.
+  Future<UploadedFile> holdAt(
+    DirectFilesService service,
+    String name,
+    String text, {
+    String? key,
+    int sequence = 0,
+    AccountScope? account,
+  }) => service.hold(
+    name: name,
+    bytes: bytes(text),
+    model: shown,
+    chatId: null,
+    chat: null,
+    contentType: 'text/plain',
+    key: key,
+    sequence: sequence,
+    account: account,
+  );
+
   /// Refused by the core's send: its files were held for another model.
   Future<void> heldForAnotherModel(Future<Object?> send) => check(send)
       .throws<RpcError>(
@@ -151,13 +191,20 @@ void main() {
       );
 
   /// Refused with [code], and [reason] when given.
-  Future<void> refused(Future<Object?> call, String code, {String? reason}) =>
-      check(call).throws<RpcError>((error) {
-        error.has((e) => e.code, 'code').equals(code);
-        if (reason != null) {
-          error.has((e) => e.args['reason'], 'reason').equals(reason);
-        }
-      });
+  Future<void> refused(
+    Future<Object?> call,
+    String code, {
+    String? reason,
+    String? fileId,
+  }) => check(call).throws<RpcError>((error) {
+    error.has((e) => e.code, 'code').equals(code);
+    if (reason != null) {
+      error.has((e) => e.args['reason'], 'reason').equals(reason);
+    }
+    if (fileId != null) {
+      error.has((e) => e.args['fileId'], 'fileId').equals(fileId);
+    }
+  });
 
   test('a document held here goes with the model\'s own request and is let go '
       'once sent', () async {
@@ -285,6 +332,25 @@ void main() {
     await turns.releaseHeld(HeldFileIds(ids: <String>[note.id]));
   });
 
+  test(
+    'a server file named with no server to ask is refused as unread',
+    () async {
+      final before = provider.requests.length;
+      await refused(
+        turns.send(
+          SendTurn(
+            model: model,
+            text: 'Read the upload',
+            fileIds: const <String>['owui-tide-table'],
+          ),
+        ),
+        ConduitErrorCodes.serverError,
+        reason: 'fileUnread',
+      );
+      check(provider.requests.length).equals(before);
+    },
+  );
+
   test('files.releaseHeld lets a held file go at once', () async {
     final note = await hold('heron-notes.txt', 'Herons at dawn.');
     final result = await turns.releaseHeld(
@@ -329,68 +395,311 @@ void main() {
     check(onDisk()).isEmpty();
   });
 
-  test('two tries of one file written at once leave exactly the newest, '
-      'however their writes overlap', () async {
-    // Begun together, and the older still being written (a larger file)
-    // when the newer arrives.
-    final older = 'older ${'x' * (1024 * 1024)}';
-    for (final (key, wait) in <(String, bool)>[
-      ('together', false),
-      ('mid', true),
-    ]) {
-      Future<UploadedFile?> tryOf(String text, int sequence) => hold(
-        'c.txt',
-        text,
-        key: key,
-        sequence: sequence,
-      ).then<UploadedFile?>((file) => file, onError: (_) => null);
-      final first = tryOf(older, 3);
-      if (wait) await Future<void>.delayed(Duration.zero);
-      final second = tryOf('newer', 4);
-      final kept = (await Future.wait([first, second])).nonNulls.toList();
-      final left = onDisk();
-      check(left, because: key).length.equals(1);
-      check(await left.single.readAsString(), because: key).equals('newer');
-      await files.release(<String>[for (final file in kept) file.id]);
-      check(onDisk()).isEmpty();
+  test('an older try still being written when a newer is held is refused, '
+      'and only the newest is on disk', () async {
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    final service = serviceAt(
+      'overlap',
+      beforeOwned: () {
+        reached.complete();
+        return open.future;
+      },
+    );
+    // Opened before the service stops, whatever the test met.
+    addTearDown(() {
+      if (!open.isCompleted) open.complete();
+    });
+    final older = holdAt(service, 'c.txt', 'older', key: 'c', sequence: 3);
+    await reached.future;
+    final newer = holdAt(service, 'c.txt', 'newer', key: 'c', sequence: 4);
+    open.complete();
+    await refused(older, ConduitErrorCodes.conflict, reason: 'superseded');
+    final kept = await newer;
+    final left = onDisk(rootOf('overlap'));
+    check(left).length.equals(1);
+    check(await left.single.readAsString()).equals('newer');
+    await service.release(<String>[kept.id]);
+    check(onDisk(rootOf('overlap'))).isEmpty();
+  });
+
+  test('a try still on its way keeps its fence, however many other files '
+      'come meanwhile', () async {
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    final service = serviceAt(
+      'fences',
+      beforeOwned: () {
+        reached.complete();
+        return open.future;
+      },
+    );
+    // Opened before the service stops, whatever the test met.
+    addTearDown(() {
+      if (!open.isCompleted) open.complete();
+    });
+    final older = holdAt(service, 'c.txt', 'older', key: 'c', sequence: 1);
+    await reached.future;
+    final newer = holdAt(service, 'c.txt', 'newer', key: 'c', sequence: 2);
+    final others = <Future<UploadedFile>>[
+      for (var i = 0; i < 1100; i++)
+        holdAt(service, 'n$i.txt', 'note $i', key: 'other-$i'),
+    ];
+    await pumpEventQueue();
+    open.complete();
+    await refused(older, ConduitErrorCodes.conflict, reason: 'superseded');
+    final kept = await newer;
+    final rest = await Future.wait(others);
+    await service.release(<String>[kept.id, for (final file in rest) file.id]);
+  });
+
+  test('a try arriving while 1,024 other files are on their way keeps its '
+      'own fence', () async {
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    final service = serviceAt(
+      'full-fences',
+      beforeOwned: () {
+        if (!reached.isCompleted) reached.complete();
+        return open.future;
+      },
+    );
+    // Opened before the service stops, whatever the test met.
+    addTearDown(() {
+      if (!open.isCompleted) open.complete();
+    });
+    final others = <Future<UploadedFile>>[
+      for (var i = 0; i < 1024; i++)
+        holdAt(service, 'n$i.txt', 'note $i', key: 'other-$i'),
+    ];
+    await reached.future;
+    await pumpEventQueue();
+    final newer = holdAt(service, 'c.txt', 'newer', key: 'c', sequence: 2);
+    await pumpEventQueue();
+    final older = holdAt(service, 'c.txt', 'older', key: 'c', sequence: 1);
+    open.complete();
+    // Refused: the newer try's fence was not the one let go.
+    await refused(older, ConduitErrorCodes.conflict, reason: 'superseded');
+    final kept = await newer;
+    final rest = await Future.wait(others);
+    await service.release(<String>[kept.id, for (final file in rest) file.id]);
+  });
+
+  test('a daemon making its folder keeps it from another daemon\'s sweep, '
+      'and both hold their files', () async {
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    final making = serviceAt(
+      'shared',
+      beforeOwned: () {
+        reached.complete();
+        return open.future;
+      },
+    );
+    // Opened before the service stops, whatever the test met.
+    addTearDown(() {
+      if (!open.isCompleted) open.complete();
+    });
+    final first = holdAt(making, 'a.txt', 'first');
+    await reached.future;
+    // Another daemon on the same folder, sweeping as it starts.
+    final other = DirectFilesService(
+      runtime.container,
+      resolveModel: (id) => turns.modelForTurn(id),
+      readChat: (id) => turns.readChat(id),
+      root: rootOf('shared'),
+    );
+    addTearDown(other.dispose);
+    await holdAt(other, 'b.txt', 'second');
+    open.complete();
+    await first;
+    check(
+      [for (final file in onDisk(rootOf('shared'))) file.readAsStringSync()]
+        ..sort(),
+    ).deepEquals(<String>['first', 'second']);
+  });
+
+  test('a folder whose setup failed leaves nothing, and the next hold makes '
+      'one', () async {
+    var failing = true;
+    final service = serviceAt(
+      'setup',
+      beforeOwned: () async {
+        if (!failing) return;
+        failing = false;
+        throw const FileSystemException('the lock could not be taken');
+      },
+    );
+    await check(holdAt(service, 'a.txt', 'first'))
+        .throws<FileSystemException>();
+    check(rootOf('setup').listSync()).isEmpty();
+    final kept = await holdAt(service, 'b.txt', 'second');
+    check([for (final file in onDisk(rootOf('setup'))) file.readAsStringSync()])
+        .deepEquals(<String>['second']);
+    await service.release(<String>[kept.id]);
+  });
+
+  test('an upload on its way to a chat that is deleted is refused, and '
+      'nothing is on disk', () async {
+    final chatId = await answeredChat('Start a chat to delete');
+    final chat = (await files.chatOf(chatId)).chat;
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    final service = serviceAt(
+      'deleted',
+      beforeOwned: () {
+        reached.complete();
+        return open.future;
+      },
+    );
+    // Opened before the service stops, whatever the test met.
+    addTearDown(() {
+      if (!open.isCompleted) open.complete();
+    });
+    final writing = service.hold(
+      name: 'heron-notes.txt',
+      bytes: bytes('Herons at dawn.'),
+      model: shown,
+      chatId: chatId,
+      chat: chat,
+    );
+    await reached.future;
+    // As deleting the chat does.
+    await service.releaseChat(chatId);
+    open.complete();
+    await refused(writing, ConduitErrorCodes.conflict, reason: 'chatDeleted');
+    check(onDisk(rootOf('deleted'))).isEmpty();
+  });
+
+  test('a deleted chat stays marked while an upload to it is on its way, '
+      'however many chats are deleted after', () async {
+    final chatId = await answeredChat('Start a chat to delete later');
+    final chat = (await files.chatOf(chatId)).chat;
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    final service = serviceAt(
+      'many-deleted',
+      beforeOwned: () {
+        reached.complete();
+        return open.future;
+      },
+    );
+    addTearDown(() {
+      if (!open.isCompleted) open.complete();
+    });
+    final writing = service.hold(
+      name: 'heron-notes.txt',
+      bytes: bytes('Herons at dawn.'),
+      model: shown,
+      chatId: chatId,
+      chat: chat,
+    );
+    await reached.future;
+    await service.releaseChat(chatId);
+    for (var i = 0; i < 1100; i++) {
+      await service.releaseChat('gone-$i');
     }
+    open.complete();
+    await refused(writing, ConduitErrorCodes.conflict, reason: 'chatDeleted');
+    check(onDisk(rootOf('many-deleted'))).isEmpty();
+  });
+
+  test('room counted for a folder gone from under a daemon is not held '
+      'against the next file', () async {
+    final service = serviceAt('full-then-gone');
+    final eight = 'x' * (8 * 1024 * 1024);
+    for (var i = 0; i < 6; i++) {
+      await holdAt(service, 'n$i.txt', eight);
+    }
+    onDisk(rootOf('full-then-gone')).first.parent.deleteSync(recursive: true);
+    final kept = await holdAt(service, 'next.txt', eight);
+    await service.release(<String>[kept.id]);
+  });
+
+  test('a folder gone from under a daemon is made again, and what it held '
+      'there is no longer held', () async {
+    final service = serviceAt('vanished');
+    final lost = await holdAt(service, 'a.txt', 'first');
+    onDisk(rootOf('vanished')).single.parent.deleteSync(recursive: true);
+    final kept = await holdAt(service, 'b.txt', 'second');
+    check([
+      for (final file in onDisk(rootOf('vanished'))) file.readAsStringSync(),
+    ]).deepEquals(<String>['second']);
+    await refused(
+      service.forTurn(<String>[lost.id], model: shown, chatId: null),
+      ConduitErrorCodes.notFound,
+    );
+    await service.release(<String>[kept.id]);
   });
 
   test('a file whose deletion failed is let go, and deleted at the next '
       'release', () async {
     final note = await hold('heron-notes.txt', 'Herons at dawn.');
-    final folder = onDisk().single.parent.path;
-    // A folder nothing can be deleted from.
-    Process.runSync('chmod', <String>['555', folder]);
-    addTearDown(() => Process.runSync('chmod', <String>['755', folder]));
+    final path = onDisk().single.path;
+    // Something in the way of the delete: a folder where the file was.
+    File(path).deleteSync();
+    Directory(path).createSync();
+    File('$path/x').writeAsStringSync('in the way');
     await turns.releaseHeld(HeldFileIds(ids: <String>[note.id]));
     await refused(
       files.forTurn(<String>[note.id], model: shown, chatId: null),
       ConduitErrorCodes.notFound,
     );
-    check(onDisk()).length.equals(1);
-    Process.runSync('chmod', <String>['755', folder]);
+    check(FileSystemEntity.typeSync(path))
+        .equals(FileSystemEntityType.directory);
+    // Out of the way again, as a file: the next release deletes it.
+    Directory(path).deleteSync(recursive: true);
+    File(path).writeAsStringSync('Herons at dawn.');
     await turns.releaseHeld(const HeldFileIds(ids: <String>[]));
+    check(File(path).existsSync()).isFalse();
+  });
+
+  test('a file held for an account that signs out or changes is deleted '
+      'then, with no hold or release after it', () async {
+    final note = await hold('heron-notes.txt', 'Herons at dawn.');
+    check(onDisk()).length.equals(1);
+    // The session in charge ends: a sign-out, or another account.
+    runtime.container.invalidate(openWebUiAuthSessionEpochProvider);
+    runtime.container.read(openWebUiAuthSessionEpochProvider);
+    await pumpEventQueue();
+    // Lets go of nothing itself: it waits for the deletions under way, the
+    // one the account change began.
+    await files.release(const <String>[]);
     check(onDisk()).isEmpty();
+    await refused(
+      files.forTurn(<String>[note.id], model: shown, chatId: null),
+      ConduitErrorCodes.notFound,
+    );
   });
 
   test('a hold whose account changed before its file was kept is refused, '
       'and nothing is on disk', () async {
-    final asked = files.accountNow();
-    final writing = files.hold(
-      name: 'heron-notes.txt',
-      bytes: bytes('Herons at dawn. ${'x' * (1024 * 1024)}'),
-      model: await turns.modelForTurn(model),
-      chatId: null,
-      chat: null,
-      account: asked,
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    final service = serviceAt(
+      'account',
+      beforeOwned: () {
+        reached.complete();
+        return open.future;
+      },
     );
-    // The session in charge ends while the file is being written.
-    await Future<void>.delayed(Duration.zero);
+    // Opened before the service stops, whatever the test met.
+    addTearDown(() {
+      if (!open.isCompleted) open.complete();
+    });
+    final writing = holdAt(
+      service,
+      'heron-notes.txt',
+      'Herons at dawn.',
+      account: service.accountNow(),
+    );
+    await reached.future;
+    // The session in charge ends before the file is written.
     runtime.container.invalidate(openWebUiAuthSessionEpochProvider);
     runtime.container.read(openWebUiAuthSessionEpochProvider);
+    open.complete();
     await refused(writing, ConduitErrorCodes.sessionExpired, reason: 'account');
-    check(onDisk()).isEmpty();
+    check(onDisk(rootOf('account'))).isEmpty();
   });
 
   test('two sends begun together in one chat: a file held for one model '
@@ -408,9 +717,11 @@ void main() {
       chat: chat,
       contentType: 'image/png',
     );
+    final second = picture(8 * 1024 * 1024)
+      ..setAll(8, utf8.encode('ZQX-RACE-B'));
     final theirs = await files.hold(
       name: 'egret.png',
-      bytes: picture(8 * 1024 * 1024),
+      bytes: second,
       model: await turns.modelForTurn(otherModel),
       chatId: chatId,
       chat: chat,
@@ -445,6 +756,7 @@ void main() {
     check(heard).length.equals(1);
     check(jsonEncode(heard))
       ..contains('Look at the egret')
+      ..contains(base64Encode(second))
       ..not((it) => it.contains('Look at the heron'))
       ..not((it) => it.contains(base64Encode(first)));
     // Still held for its own message, to send again.
@@ -511,7 +823,8 @@ void main() {
   });
 
   test('a turn\'s held files are judged against the model\'s limits, each '
-      'counted once, before any is read', () async {
+      'counted once, before any is read, and a refusal names the file over '
+      'them', () async {
     final notes = <UploadedFile>[
       for (final name in ['a.txt', 'b.txt', 'c.txt', 'd.txt', 'e.txt'])
         await hold(name, 'Notes in $name'),
@@ -531,6 +844,7 @@ void main() {
       ),
       ConduitErrorCodes.invalidParams,
       reason: 'tooManyDocuments',
+      fileId: notes[4].id,
     );
     await files.release(<String>[for (final note in notes) note.id]);
   });
@@ -577,6 +891,7 @@ void main() {
         files.forTurn(<String>[inline, over.id], model: shown, chatId: null),
         ConduitErrorCodes.invalidParams,
         reason: 'imagesTooLarge',
+        fileId: over.id,
       );
       await files.release(<String>[over.id]);
     },
@@ -608,6 +923,37 @@ void main() {
       files.forTurn(<String>[note.id], model: shown, chatId: started.chatId),
       ConduitErrorCodes.notFound,
     );
+    // Its scope may still be open: the chat is gone all the same.
+    check((await files.chatOf(started.chatId)).unread).isTrue();
+    final after = await ComposerService(
+      runtime.container,
+      readChat: turns.readChat,
+    ).options(ComposerOptionsQuery(modelId: model, chatId: started.chatId));
+    check(after.attachmentRoute).isNull();
+  });
+
+  test('with no model in the one read of it, where the files go is pending, '
+      'whatever is chosen meanwhile', () async {
+    final selection = runtime.container.read(selectedModelProvider.notifier);
+    final previous = runtime.container.read(selectedModelProvider);
+    addTearDown(() => selection.set(previous));
+    selection.set(null);
+    final now = DateTime.utc(2026, 12, 10);
+    final options = await ComposerService(
+      runtime.container,
+      readChat: (id) async {
+        // A Direct model chosen while the options read the chat.
+        selection.set(shown);
+        return Conversation(
+          id: id,
+          title: 'Tide tables',
+          createdAt: now,
+          updatedAt: now,
+        );
+      },
+    ).options(const ComposerOptionsQuery(chatId: 'c-tides'));
+    check(options.attachmentRoute?.destination).equals('pending');
+    check(options.directLimits).isNull();
   });
 
   test('a native Hermes chat the app has open gets its own verdict', () async {
