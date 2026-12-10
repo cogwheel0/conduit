@@ -16,7 +16,8 @@ import 'package:flutter/foundation.dart'
         LicenseRegistry,
         TargetPlatform,
         defaultTargetPlatform,
-        kIsWeb;
+        kIsWeb,
+        visibleForTesting;
 import 'package:flutter_driver/driver_extension.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
@@ -801,7 +802,7 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
         if (deviceLocales == null || deviceLocales.isEmpty) {
           return supported.first;
         }
-        final resolved = _resolveSupportedLocale(deviceLocales, supported);
+        final resolved = resolveSupportedLocale(deviceLocales, supported);
         return resolved ?? supported.first;
       },
       material: (_, _) =>
@@ -884,73 +885,81 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
       },
     );
   }
+}
 
-  bool _prefersTraditionalChinese(Locale deviceLocale) {
-    final script = deviceLocale.scriptCode?.toLowerCase();
-    if (script == 'hant') return true;
+bool _prefersTraditionalChinese(Locale deviceLocale) {
+  final script = deviceLocale.scriptCode?.toLowerCase();
+  if (script == 'hant') return true;
+  if (script == 'hans') return false;
 
-    final country = deviceLocale.countryCode?.toUpperCase();
-    return country == 'TW' || country == 'HK' || country == 'MO';
-  }
+  // A region says how Chinese, Cantonese included, is written there, and
+  // nothing about any other language: English (Taiwan) is English.
+  final language = deviceLocale.languageCode.toLowerCase();
+  if (language != 'zh' && language != 'yue') return false;
 
-  Locale? _resolveSupportedLocale(
-    List<Locale>? deviceLocales,
-    Iterable<Locale> supported,
-  ) {
-    if (deviceLocales == null || deviceLocales.isEmpty) return null;
+  final country = deviceLocale.countryCode?.toUpperCase();
+  return country == 'TW' || country == 'HK' || country == 'MO';
+}
 
-    for (final device in deviceLocales) {
-      final prefersTraditional = _prefersTraditionalChinese(device);
-      final deviceLanguage = device.languageCode.toLowerCase();
-      final deviceScript = device.scriptCode?.toLowerCase();
-      final deviceCountry = device.countryCode?.toUpperCase();
+/// The first of the device's languages the app has, for
+/// `localeListResolutionCallback`; null when it has none of them.
+@visibleForTesting
+Locale? resolveSupportedLocale(
+  List<Locale>? deviceLocales,
+  Iterable<Locale> supported,
+) {
+  if (deviceLocales == null || deviceLocales.isEmpty) return null;
 
-      // Pass 1: match language with script (or preferred Traditional)
-      for (final loc in supported) {
-        final languageMatches =
-            loc.languageCode.toLowerCase() == deviceLanguage;
-        if (!languageMatches) continue;
+  for (final device in deviceLocales) {
+    final prefersTraditional = _prefersTraditionalChinese(device);
+    final deviceLanguage = device.languageCode.toLowerCase();
+    final deviceScript = device.scriptCode?.toLowerCase();
+    final deviceCountry = device.countryCode?.toUpperCase();
 
-        final locScript = loc.scriptCode?.toLowerCase();
-        final scriptMatches =
-            locScript != null &&
-            locScript.isNotEmpty &&
-            (locScript == deviceScript ||
-                (loc.languageCode == 'zh' &&
-                    locScript == 'hant' &&
-                    prefersTraditional));
-        if (!scriptMatches) continue;
+    // Pass 1: match language with script (or preferred Traditional)
+    for (final loc in supported) {
+      final languageMatches = loc.languageCode.toLowerCase() == deviceLanguage;
+      if (!languageMatches) continue;
 
-        final locCountry = loc.countryCode?.toUpperCase();
-        final countryMatches =
-            locCountry == null ||
-            locCountry.isEmpty ||
-            locCountry == deviceCountry;
+      final locScript = loc.scriptCode?.toLowerCase();
+      final scriptMatches =
+          locScript != null &&
+          locScript.isNotEmpty &&
+          (locScript == deviceScript ||
+              (loc.languageCode == 'zh' &&
+                  locScript == 'hant' &&
+                  prefersTraditional));
+      if (!scriptMatches) continue;
 
-        if (countryMatches) {
-          return loc;
-        }
+      final locCountry = loc.countryCode?.toUpperCase();
+      final countryMatches =
+          locCountry == null ||
+          locCountry.isEmpty ||
+          locCountry == deviceCountry;
+
+      if (countryMatches) {
+        return loc;
       }
+    }
 
-      // Pass 2: prefer Traditional Chinese when applicable
-      if (prefersTraditional) {
-        for (final loc in supported) {
-          if (loc.languageCode == 'zh' && loc.scriptCode == 'Hant') {
-            return loc;
-          }
-        }
-      }
-
-      // Pass 3: language-only match
+    // Pass 2: prefer Traditional Chinese when applicable
+    if (prefersTraditional) {
       for (final loc in supported) {
-        if (loc.languageCode.toLowerCase() == deviceLanguage) {
+        if (loc.languageCode == 'zh' && loc.scriptCode == 'Hant') {
           return loc;
         }
       }
     }
 
-    return null;
+    // Pass 3: language-only match
+    for (final loc in supported) {
+      if (loc.languageCode.toLowerCase() == deviceLanguage) {
+        return loc;
+      }
+    }
   }
+
+  return null;
 }
 
 /// Dismisses the soft keyboard whenever the user scrolls.
