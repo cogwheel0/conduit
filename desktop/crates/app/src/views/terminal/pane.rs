@@ -147,7 +147,8 @@ impl TerminalPane {
     ) -> Self {
         let console = cx.new(Console::new);
         let files = cx.new(|cx| FilesView::new(stores.clone(), window, cx));
-        let find_input = cx.new(|cx| InputState::new(window, cx));
+        let hint = cx.l10n().desktop_terminal_find();
+        let find_input = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         let meta = option_as_meta(cx);
         console.update(cx, |c, _| c.option_as_meta = meta);
         stores.connection.update(cx, |c, _| {
