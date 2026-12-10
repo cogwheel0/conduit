@@ -259,6 +259,11 @@ List<String> staleness(
         'input files changed since:',
     for (final path in changed.take(limit)) '  $path',
     if (changed.length > limit) '  and ${changed.length - limit} more',
+    // BUILDING.md: iOS rebuilds the Go library only during `pod install`.
+    if (target == 'ios-sim' &&
+        changed.any((path) => path.startsWith('native/tailscale/')))
+      'native/tailscale changed, which the build alone does not pick up. '
+          'First run:\n  native/tailscale/build.sh ios',
     ...rebuild,
     'Then run `dart run tool/evidence.dart built $target`.',
   ];

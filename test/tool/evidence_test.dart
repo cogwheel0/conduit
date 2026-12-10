@@ -220,6 +220,15 @@ void main() {
       check(lines).contains('  lib/a.dart (changed)');
       check(lines).contains('  and 3 more');
       check(lines).contains('  ${rebuildCommands['ios-sim']}');
+      check(lines.join('\n')).not((it) => it.contains('build.sh'));
+
+      // The Go library is rebuilt by its own script, not by the app's build.
+      final go = staleness(
+        'ios-sim',
+        const Receipt('ios-sim', '0123456789abcdef', 'h', files),
+        {...files, 'native/tailscale/bridge.go': '1'},
+      );
+      check(go.join('\n')).contains('native/tailscale/build.sh ios');
     });
   });
 
