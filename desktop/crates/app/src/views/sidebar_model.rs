@@ -3596,14 +3596,6 @@ mod tests {
     // chats carry one time, so Recent is one bucket here, in the list's
     // order.
 
-    /// Cases on which the desktop differs from the core, each with its row in
-    /// docs/parity/desktop.md.
-    const SIDEBAR_DIFFERENCES: &[(&str, &str)] = &[(
-        "folders that are each other's parent stop, and are left out with their chats",
-        "the desktop breaks a parent loop and shows the looping folders at the top \
-             level with their chats; the core leaves them and their chats out. Its row is in docs/parity/desktop.md",
-    )];
-
     #[test]
     fn the_core_shared_sidebar_cases() {
         use crate::shared_cases::{bool_at, cases, same, verdict};
@@ -3650,18 +3642,13 @@ mod tests {
                 (case.name.clone(), same(got, f["expected"].clone()))
             })
             .collect();
-        verdict("sidebar_sections.json", results, SIDEBAR_DIFFERENCES);
+        verdict("sidebar_sections.json", results, &[]);
     }
 
     /// Cases on which the desktop dates a Hermes room differently from the
     /// core, each with its row in
     /// docs/parity/desktop.md.
     const ROOM_ACTIVITY_DIFFERENCES: &[(&str, &str)] = &[
-        (
-            "yesterday",
-            "the desktop says Yesterday, as it does on every row; the core's room \
-             row says the weekday. Its row is in docs/parity/desktop.md",
-        ),
         (
             "six whole days before",
             "the desktop counts calendar days, so midnight six days back is still a \

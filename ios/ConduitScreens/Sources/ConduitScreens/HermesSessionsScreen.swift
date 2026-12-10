@@ -833,13 +833,14 @@
       if let ms = room.updatedAtMs {
         let at = Date(timeIntervalSince1970: Double(ms) / 1000)
         let locale = Locale(identifier: strings.localization)
-        let style: Date.FormatStyle =
+        let style: Date.FormatStyle? =
           switch hermesRoomActivity(at, now: now) {
           case .time: Date.FormatStyle(date: .omitted, time: .shortened, locale: locale)
+          case .yesterday: nil
           case .weekday: Date.FormatStyle(locale: locale).weekday(.abbreviated)
           case .date: Date.FormatStyle(locale: locale).month(.abbreviated).day()
           }
-        parts.append(at.formatted(style))
+        parts.append(style.map { at.formatted($0) } ?? strings.yesterday)
       }
       return parts.joined(separator: " · ")
     }
