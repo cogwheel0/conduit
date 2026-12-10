@@ -24,6 +24,7 @@ use gpui_kit::{App, AsyncApp, Entity, Image, ImageFormat};
 
 use super::chat::{in_pane, pane, send, sign_in, wait_models};
 use super::*;
+use crate::l10n::ActiveL10n as _;
 use crate::stores::composer::{ComposerStore, Refusal, UploadState};
 
 const PROVIDER: &str = "Routing probe";
