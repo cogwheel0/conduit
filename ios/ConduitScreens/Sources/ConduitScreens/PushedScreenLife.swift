@@ -38,10 +38,20 @@ public struct PushedScreenLife: Equatable, Sendable {
   private var phase = Phase.waiting
   private var exit = PushedScreenExit.closed
   private var closeAsked = false
+  /// A back swipe holds the screen: nothing pops under the finger.
+  private var swiping = false
 
   public init() {}
 
   public var isGone: Bool { phase == .gone }
+
+  /// Where the app's page rests under a pushed screen, along the width:
+  /// where UIKit puts a page a push covers on an iPhone, back by 0.3 of the
+  /// width (main's picture of the app was 114 pt back five frames into the
+  /// push, on a 402 pt screen).
+  public static func coveredOffset(width: Double, rightToLeft: Bool) -> Double {
+    (rightToLeft ? 0.3 : -0.3) * width
+  }
 
   /// The stack appeared in the window for the first time. A push before
   /// that is not animated.
@@ -64,8 +74,9 @@ public struct PushedScreenLife: Equatable, Sendable {
 
   /// The screen hands a chat back; it goes to Flutter once the stack has.
   public mutating func handBack(_ exit: PushedScreenExit) -> Action {
-    guard phase == .shown, exit != .closed else { return .nothing }
+    guard phase == .shown, self.exit == .closed, exit != .closed else { return .nothing }
     self.exit = exit
+    if swiping { return .nothing }
     phase = .leaving
     return .popAnimated
   }
@@ -79,10 +90,37 @@ public struct PushedScreenLife: Equatable, Sendable {
       closeAsked = true
       return .nothing
     case .shown:
+      closeAsked = true
+      if swiping { return .nothing }
       phase = .leaving
       return .popAtOnce
-    case .leaving, .gone: return .nothing
+    case .leaving:
+      closeAsked = true
+      return .nothing
+    case .gone: return .nothing
     }
+  }
+
+  /// The person started a back swipe.
+  public mutating func backSwipeBegan() -> Action {
+    if phase == .shown { swiping = true }
+    return .nothing
+  }
+
+  /// The back swipe let go and the screen stayed. What was asked for
+  /// meanwhile is done now; a route change wins.
+  public mutating func backSwipeCancelled() -> Action {
+    guard swiping else { return .nothing }
+    swiping = false
+    if closeAsked {
+      phase = .leaving
+      return .popAtOnce
+    }
+    if exit != .closed {
+      phase = .leaving
+      return .popAnimated
+    }
+    return .nothing
   }
 
   /// The stack shows its first page again: the back button, the back

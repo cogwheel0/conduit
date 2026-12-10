@@ -26,6 +26,8 @@
     private weak var root: NativeScreenRoot?
     private var life = PushedScreenLife()
     private var onGone: ((PushedScreenExit) -> Void)?
+    /// A push or a pop moves `contentView`; a rotation leaves it to them.
+    private var moving = false
 
     /// `statusBarUnder` gives the status bar while the first page shows;
     /// `onGone` runs once, after the stack has gone.
@@ -100,25 +102,52 @@
         if !toScreen { restore(content) }
         return
       }
-      let before = content.transform
-      // Where UIKit puts a page a push covers on an iPhone: back by 0.3 of
-      // the width (main's picture of the app was 114 pt back five frames in,
-      // on a 402 pt screen). UIKit's dimming of that page is a view of its
-      // own, over Flutter's page already; the slide is not, as Flutter's page
-      // is not in the stack. Alongside, in Flutter's view, so it runs on
-      // UIKit's curve, and a back swipe drives it and takes it back when
-      // cancelled.
-      let back = view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? 0.3 : -0.3
-      let offset = back * view.bounds.width
+      let swipe = !toScreen && coordinator.isInteractive
+      if swipe { perform(life.backSwipeBegan()) }
+      moving = true
+      // UIKit dims a page a push covers with a view of its own, over
+      // Flutter's page already; the slide is not, as Flutter's page is not
+      // in the stack. Alongside, in Flutter's view, so it runs on UIKit's
+      // curve, and a back swipe drives it and takes it back when cancelled.
+      let covered = coveredTransform(width: view.bounds.width)
       coordinator.animateAlongsideTransition(
         in: content,
-        animation: { _ in
-          content.transform =
-            toScreen ? CGAffineTransform(translationX: offset, y: 0) : .identity
-        },
-        completion: { context in
-          if context.isCancelled { content.transform = before }
+        animation: { _ in content.transform = toScreen ? covered : .identity },
+        completion: { [weak self] context in
+          guard let self else { return }
+          self.moving = false
+          guard context.isCancelled else { return }
+          content.transform = self.coveredTransform(width: self.view.bounds.width)
+          guard swipe else { return }
+          // UIKit is still settling the cancelled pop: what was asked for
+          // during the swipe goes on the next turn.
+          DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.perform(self.life.backSwipeCancelled())
+          }
         })
+    }
+
+    override public func viewWillTransition(
+      to size: CGSize,
+      with coordinator: UIViewControllerTransitionCoordinator
+    ) {
+      super.viewWillTransition(to: size, with: coordinator)
+      // Covered, Flutter's page rests back by a share of the new width.
+      coordinator.animate(alongsideTransition: { [weak self] _ in
+        guard let self, !self.moving, self.topViewController !== self.underneath,
+          let content = self.root?.contentView
+        else { return }
+        content.transform = self.coveredTransform(width: size.width)
+      })
+    }
+
+    private func coveredTransform(width: CGFloat) -> CGAffineTransform {
+      CGAffineTransform(
+        translationX: PushedScreenLife.coveredOffset(
+          width: width,
+          rightToLeft: view.effectiveUserInterfaceLayoutDirection == .rightToLeft),
+        y: 0)
     }
 
     public func navigationController(

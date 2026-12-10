@@ -10,6 +10,8 @@ final class PushedScreenLifeTests: XCTestCase {
   private let back: Event = { $0.backAtFirstPage() }
   private let close: Event = { $0.close() }
   private let ended: Event = { $0.ended() }
+  private let swipe: Event = { $0.backSwipeBegan() }
+  private let swipeCancelled: Event = { $0.backSwipeCancelled() }
   private func handBack(_ exit: PushedScreenExit) -> Event { { $0.handBack(exit) } }
 
   /// Runs `events` from a new stack and returns each action.
@@ -70,6 +72,43 @@ final class PushedScreenLifeTests: XCTestCase {
       ]).last, .remove(.openChat("chat-1")))
     // Nothing to hand back.
     XCTAssertEqual(run([appeared, screenShown, handBack(.closed)]).last, .nothing)
+  }
+
+  // Flutter or the screen may ask the stack to go while a back swipe runs.
+  // Nothing pops under the finger; what was asked for is done once the swipe
+  // settles, and the route change wins.
+  func testWhatIsAskedDuringABackSwipeIsDoneOnceItSettles() {
+    let cases: [(String, [Event], [PushedScreenLife.Action])] = [
+      ("a close, the swipe completes",
+        [appeared, screenShown, swipe, close, back],
+        [.push, .nothing, .nothing, .nothing, .remove(.closed)]),
+      ("a close, the swipe is cancelled",
+        [appeared, screenShown, swipe, close, swipeCancelled, back],
+        [.push, .nothing, .nothing, .nothing, .popAtOnce, .remove(.closed)]),
+      ("a hand-back, the swipe is cancelled",
+        [appeared, screenShown, swipe, handBack(.openChat("chat-1")), swipeCancelled, back],
+        [.push, .nothing, .nothing, .nothing, .popAnimated, .remove(.openChat("chat-1"))]),
+      ("a hand-back, the swipe completes",
+        [appeared, screenShown, swipe, handBack(.shareChat("chat-2")), back],
+        [.push, .nothing, .nothing, .nothing, .remove(.shareChat("chat-2"))]),
+      ("a hand-back then a close, the swipe is cancelled",
+        [appeared, screenShown, swipe, handBack(.openChat("chat-1")), close, swipeCancelled, back],
+        [.push, .nothing, .nothing, .nothing, .nothing, .popAtOnce, .remove(.openChat("chat-1"))]),
+      ("nothing asked, the swipe is cancelled, then Back",
+        [appeared, screenShown, swipe, swipeCancelled, back],
+        [.push, .nothing, .nothing, .nothing, .remove(.closed)]),
+    ]
+    for (name, events, actions) in cases {
+      XCTAssertEqual(run(events), actions, name)
+    }
+  }
+
+  func testThePageUnderRestsBackByAShareOfTheWidthItHasNow() {
+    // Portrait, then the same phone turned: the offset follows the width.
+    XCTAssertEqual(PushedScreenLife.coveredOffset(width: 402, rightToLeft: false), -120.6, accuracy: 0.01)
+    XCTAssertEqual(PushedScreenLife.coveredOffset(width: 874, rightToLeft: false), -262.2, accuracy: 0.01)
+    // A right-to-left push comes from the left, and the page goes right.
+    XCTAssertEqual(PushedScreenLife.coveredOffset(width: 402, rightToLeft: true), 120.6, accuracy: 0.01)
   }
 
   func testACancelledBackSwipeKeepsTheScreen() {
