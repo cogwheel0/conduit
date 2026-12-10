@@ -33,6 +33,18 @@ void main() {
           .deepEquals(testCase['expected'] as Map<String, dynamic>);
     });
   }
+
+  // Not a case of the file: JSON cannot say "the same object twice".
+  test('one folder object listed twice shows once', () {
+    final folder = Folder(id: 'f1', name: 'Garden', isExpanded: false);
+    final sections = sidebarChatSections(
+      chats: const [],
+      folders: [folder, folder],
+      foldersEnabled: true,
+    );
+
+    check(sections.folders.map((node) => node.folder.id)).deepEquals(['f1']);
+  });
 }
 
 Conversation _chat(Map<String, dynamic> json) {

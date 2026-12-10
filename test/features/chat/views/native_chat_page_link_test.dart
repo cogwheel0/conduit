@@ -1,12 +1,17 @@
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/views/native_chat_page_link.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/native_chat_page.dart';
 import 'package:conduit/shared/widgets/adaptive_toolbar_components.dart'
     show ConduitNativeToolbarMenuItem;
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -34,6 +39,26 @@ class _Composer implements NativeComposerPort {
 
   @override
   void startDictation() {}
+
+  @override
+  void stopDictation() {}
+
+  @override
+  Future<void> cancelDictation() async {}
+
+  @override
+  void sendStarted(int send) {}
+
+  @override
+  void sendSettled(int send, bool accepted) {}
+
+  @override
+  List<PlatformKeyboardAttachmentActionConfig>? attachActions(
+    T Function<T>(ProviderListenable<T> provider) read,
+  ) => const [];
+
+  @override
+  void runAttachAction(String id) {}
 }
 
 void main() {
@@ -59,6 +84,10 @@ void main() {
         deletes: false,
         readAloud: PlatformNativeChatReadAloud.idle,
         readAloudUsable: false,
+        dictation: PlatformNativeChatDictation.idle,
+        composerNoticeRevision: 0,
+        attachActions: const [],
+        tray: const [],
       ),
     ),
   );
@@ -89,6 +118,15 @@ void main() {
       applyDraft: (_, _) => false,
       openAttachments: () {},
       startDictation: () {},
+      stopDictation: () {},
+      cancelDictation: () {},
+      sendStarted: (_) {},
+      sendSettled: (_, _) {},
+      runAttachAction: (_) {},
+      attachActionNeedsStandardPage: (_) => false,
+      attachFiles: (_, _, _, _) {},
+      removeAttachment: (_) {},
+      attachWebPage: (_, _) async => null,
       readAloud: (_, _) => false,
       stopReadAloud: () {},
       keepReadingPosition: (_) {},
@@ -361,5 +399,102 @@ void main() {
       because: 'Riverpod pauses watches under a TickerMode that is off',
       composerBuilds,
     ).equals(1);
+  });
+
+  test('the tray as the page shows it: names, states and progress in tens, '
+      'a local image\'s file for its thumbnail, never contents', () {
+    final items = nativeTrayItems(
+      [
+        FileUploadState(
+          file: File('/tmp/conduit-native-picks/u-shore.png'),
+          fileName: 'shore.png',
+          fileSize: 2048,
+          progress: 0.47,
+          status: FileUploadStatus.uploading,
+          isImage: true,
+          base64DataUrl: 'data:image/png;base64,AAAA',
+        ),
+        FileUploadState(
+          file: File('remote://file-9'),
+          fileName: 'tides.pdf',
+          fileSize: 10,
+          progress: 1,
+          status: FileUploadStatus.completed,
+          fileId: 'file-9',
+          isImage: false,
+        ),
+        FileUploadState(
+          file: File('/tmp/conduit-native-picks/u-notes.txt'),
+          fileName: 'notes.txt',
+          fileSize: 12,
+          progress: 1,
+          status: FileUploadStatus.completed,
+          isImage: false,
+        ),
+        FileUploadState(
+          file: File('remote://image-3'),
+          fileName: 'dune.png',
+          fileSize: 10,
+          progress: 0,
+          status: FileUploadStatus.failed,
+          error: 'Upload failed',
+          isImage: true,
+        ),
+      ],
+      const [
+        ChatContextAttachment(
+          id: 'ctx-1',
+          type: ChatContextAttachmentType.web,
+          displayName: 'Tide tables',
+          content: 'long page text',
+        ),
+      ],
+      hermesFilesOnly: 'Files only in Hermes chats',
+    );
+    check(items).deepEquals([
+      PlatformNativeChatTrayItem(
+        key: 'file:/tmp/conduit-native-picks/u-shore.png',
+        name: 'shore.png',
+        size: 2048,
+        image: true,
+        context: false,
+        status: PlatformNativeChatTrayStatus.uploading,
+        progress: 40,
+        thumbnailPath: '/tmp/conduit-native-picks/u-shore.png',
+      ),
+      PlatformNativeChatTrayItem(
+        key: 'file:remote://file-9',
+        name: 'tides.pdf',
+        size: 10,
+        image: false,
+        context: false,
+        status: PlatformNativeChatTrayStatus.completed,
+      ),
+      // Uploaded but no id yet: no send can take it.
+      PlatformNativeChatTrayItem(
+        key: 'file:/tmp/conduit-native-picks/u-notes.txt',
+        name: 'notes.txt',
+        size: 12,
+        image: false,
+        context: false,
+        status: PlatformNativeChatTrayStatus.pending,
+      ),
+      PlatformNativeChatTrayItem(
+        key: 'file:remote://image-3',
+        name: 'dune.png',
+        size: 10,
+        image: true,
+        context: false,
+        status: PlatformNativeChatTrayStatus.failed,
+        error: 'Upload failed',
+      ),
+      PlatformNativeChatTrayItem(
+        key: 'context:ctx-1',
+        name: 'Tide tables',
+        image: false,
+        context: true,
+        status: PlatformNativeChatTrayStatus.completed,
+      ),
+    ]);
   });
 }

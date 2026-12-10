@@ -947,6 +947,21 @@ class VoiceInputService implements VoiceModeInput {
     await _stopListening();
   }
 
+  /// Whether the stop under way keeps nothing of what was heard.
+  bool _discardOnStop = false;
+
+  /// Stops listening and keeps nothing of what was heard: the server
+  /// engine's audio is not sent to be transcribed, and no words come,
+  /// whoever listens for them.
+  Future<void> cancelListening() async {
+    _discardOnStop = true;
+    try {
+      await stopListening();
+    } finally {
+      _discardOnStop = false;
+    }
+  }
+
   /// Prepares the current recognizer for a response-wait handoff. Returns true
   /// when the live server recorder already owns discard-only capture.
   @override
@@ -1020,6 +1035,7 @@ class VoiceInputService implements VoiceModeInput {
   Future<void> _stopActiveListening({
     required bool holdServerRecorderForResponseWait,
   }) async {
+    final discard = _discardOnStop;
     _autoStopTimer?.cancel();
     _autoStopTimer = null;
     _cancelNativeDictationSettle();
@@ -1037,7 +1053,10 @@ class VoiceInputService implements VoiceModeInput {
         hasTranscriptEventConsumer:
             _transcriptEventController?.hasListener ?? false,
       );
-      if (samples != null && samples.isNotEmpty && shouldProcessSamples) {
+      if (!discard &&
+          samples != null &&
+          samples.isNotEmpty &&
+          shouldProcessSamples) {
         await _transcribeWithStatus(samples);
       }
     } else {
@@ -1047,7 +1066,8 @@ class VoiceInputService implements VoiceModeInput {
       _completedTranscriptIsSendable =
           _currentText.trim().isNotEmpty && _receivedFinalResult;
       _isListening = false;
-      if (_currentText.isNotEmpty &&
+      if (!discard &&
+          _currentText.isNotEmpty &&
           (!wasUsingNativeLocalStt || !_receivedFinalResult)) {
         _textStreamController?.add(_currentText);
       }
