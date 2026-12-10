@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
+    show AttachmentDestination, AttachmentRoute;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
@@ -51,6 +53,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'account_scope.dart';
+import 'direct_files_service.dart' show directLimitsFor;
 import 'server_rules.dart';
 import 'settled.dart';
 
@@ -64,9 +67,17 @@ import 'settled.dart';
 /// every source still loading, and each provider's own fallback for
 /// "loading" would decide the answer. So the sources are awaited first.
 final class ComposerService {
-  ComposerService(this._container);
+  ComposerService(
+    this._container, {
+    Future<Conversation> Function(String chatId)? readChat,
+  }) : _readChat = readChat;
 
   final ProviderContainer _container;
+
+  /// The chat a send in it reads (`TurnsService.readChat`): an open
+  /// temporary or native Hermes chat included. The core's stored chat when
+  /// no host gives one.
+  final Future<Conversation> Function(String chatId)? _readChat;
 
   /// Bound to the account it was asked under ([AccountScope]): the tools,
   /// personal tool servers and models are that account's, or refused.
@@ -159,12 +170,41 @@ final class ComposerService {
     final chatId = query.chatId;
     // The chat is read for the account that asked, or not at all.
     if (chatId != null) account.require('the chat is read');
-    final conversation = chatId == null ? null : await _conversation(chatId);
+    final chatRead = chatId == null ? null : await _conversation(chatId);
+    final conversation = chatRead?.chat;
     final agentChat = conversationUsesTerminalAgent(model, conversation);
     final folderTerminal = await _folderTerminal(
       chatId == null ? query.folderId : conversation?.folderId,
       account,
     );
+    // Where this message's files go is the core's to say; the composer draws
+    // it and holds no rule of its own. Not known -- the chat named but not
+    // read, the model asked for not found (the options then show another's),
+    // or the rule not read -- the composer keeps a file and sends it nowhere.
+    final unknown =
+        chatRead?.unread == true ||
+        (query.modelId != null && model?.id != query.modelId);
+    AttachmentRoute? route;
+    if (!unknown) {
+      try {
+        route = attachmentRouteForChat(
+          _container,
+          chat: conversation,
+          model: model,
+          hermesTakesFiles: hermesFiles,
+        );
+      } on Object catch (error) {
+        DebugLogger.error(
+          'route-failed',
+          scope: 'daemon/composer',
+          error: error,
+        );
+      }
+    }
+    final directLimits =
+        route?.destination == AttachmentDestination.device && model != null
+        ? directLimitsFor(_container, model)
+        : null;
     account.require('the composer options are answered');
     return ComposerOptions(
       folderTerminal: folderTerminal,
@@ -209,6 +249,25 @@ final class ComposerService {
       redirect: composerRedirectAvailable(read, model),
       hermesPaths: isHermesDesktopComposer(read, model),
       hermesFiles: hermesFiles,
+      attachmentRoute: route == null
+          ? null
+          : AttachmentRouteDto(
+              destination: route.destination.name,
+              refusal: route.refusal?.name,
+              sendRefusal: route.sendRefusal?.name,
+            ),
+      directLimits: directLimits == null
+          ? null
+          : DirectAttachmentLimitsDto(
+              images: directLimits.images,
+              pdf: directLimits.pdf,
+              maxImages: directLimits.maxImages,
+              maxDocuments: directLimits.maxDocuments,
+              maxDocumentBytes: directLimits.maxDocumentBytes,
+              maxPdfBytesTotal: directLimits.maxPdfBytesTotal,
+              maxImageBytesTotal: directLimits.maxImageBytesTotal,
+              documentExtensions: directLimits.documentExtensions,
+            ),
       imageConversions: alwaysConvertImageFormats.toList()..sort(),
       compareModels:
           !agentChat && _container.read(comparisonCommandAvailableProvider),
@@ -253,14 +312,21 @@ final class ComposerService {
     }
   }
 
-  Future<Conversation?> _conversation(String chatId) async {
+  /// The chat [chatId] names; [unread] when it could not be read.
+  Future<({Conversation? chat, bool unread})> _conversation(
+    String chatId,
+  ) async {
     try {
-      return await readSettled(
-        _container,
-        loadConversationProvider(chatId).future,
-      );
+      final reader = _readChat;
+      final chat = reader != null
+          ? await reader(chatId)
+          : await readSettled(
+              _container,
+              loadConversationProvider(chatId).future,
+            );
+      return (chat: chat, unread: false);
     } on Object {
-      return null;
+      return (chat: null, unread: true);
     }
   }
 

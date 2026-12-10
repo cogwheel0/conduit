@@ -15,7 +15,9 @@ Future<void> _sendMessageInternal(
   bool backendPrepared = false,
   String? filesHermesConnection,
   void Function(List<ChatContextAttachment> taken)? onContextTaken,
+  String? filesModelId,
 ]) async {
+  _refuseFilesHeldForAnotherModel(ref, filesModelId);
   final libreChatSelected = ref.read(selectedModelProvider) as Model?;
   final libreChatActive = ref.read(activeConversationProvider) as Conversation?;
   if (libreChatSelected != null && isLibreChatModel(libreChatSelected)) {
@@ -47,6 +49,7 @@ Future<void> _sendMessageInternal(
         ref.read(selectedModelProvider) as Model?,
       )) {
     await prepareChatTurnBackend(ref);
+    _refuseFilesHeldForAnotherModel(ref, filesModelId);
   }
   final conversationAtSendStart =
       ref.read(activeConversationProvider) as Conversation?;

@@ -17,10 +17,20 @@ void main() {
       (['zh-Hant'], 'zh_Hant'),
       (['zh-TW'], 'zh_Hant'),
       (['zh_Hant_HK'], 'zh_Hant'),
-      // The app's rule, kept: one of these regions is Traditional Chinese
-      // whatever the script or the language.
-      (['zh-Hans-TW'], 'zh_Hant'),
-      (['en-HK'], 'zh_Hant'),
+      (['zh-MO'], 'zh_Hant'),
+      // Cantonese is written in Chinese; the app has no other text for it.
+      (['yue-HK'], 'zh_Hant'),
+      (['yue-Hant-HK'], 'zh_Hant'),
+      // A script that says Simplified wins over the region.
+      (['zh-Hans-TW'], 'zh'),
+      (['zh_Hans_HK'], 'zh'),
+      // The region alone says nothing about a language that is not Chinese.
+      (['en-TW'], 'en'),
+      (['en-HK'], 'en'),
+      (['en_MO'], 'en'),
+      (['ja-TW'], 'ja'),
+      (['pt-TW', 'de'], 'de'),
+      (['en-TW', 'zh-TW'], 'en'),
       // The first language the app has, not the first listed.
       (['pt-BR', 'sk', 'en'], 'sk'),
       (['pt-BR'], null),
