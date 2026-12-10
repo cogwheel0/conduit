@@ -369,9 +369,13 @@ async fn run_e2e(options: &SmokeOptions, dir: &Path, started: Instant, cx: &mut 
     };
     let scenario = inputs.scenario.clone();
     let passed = crate::e2e::run(inputs, dir.to_path_buf(), cx).await;
+    let verdict = match crate::e2e::skipped() {
+        Some(_) if passed => "SKIPPED",
+        _ if passed => "passed",
+        _ => "FAILED",
+    };
     println!(
-        "SMOKE e2e {scenario} {} after {:?}",
-        if passed { "passed" } else { "FAILED" },
+        "SMOKE e2e {scenario} {verdict} after {:?}",
         started.elapsed()
     );
     true

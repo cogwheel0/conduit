@@ -14,6 +14,9 @@
 // the format and build checks of the relay and of the desktop app's Cargo
 // workspace.
 //
+// Each step's result goes to the ledger that `dart run tool/evidence.dart
+// --draft` reads.
+//
 // CI still runs the full test suites and the jobs listed at the end of the
 // summary. Steps run one at a time: analyzers started together race to build
 // the plugin they share under ~/.dartServer.
@@ -21,6 +24,7 @@
 // Run it from the repository root, after tool/setup_worktree.dart.
 import 'dart:io';
 
+import 'evidence.dart' show recordChecks, sourcesNow, stepIdentity;
 import 'file_length_check.dart' show isCapped;
 
 /// The app's directory in a [Workspace]; packages are `packages/<name>`.
@@ -659,6 +663,7 @@ Future<void> main(List<String> args) async {
     return;
   }
 
+  final sources = sourcesNow();
   final results = <(Step, String, Duration)>[];
   for (final step in plan.steps) {
     stdout.writeln('\n== ${step.name}');
@@ -675,6 +680,10 @@ Future<void> main(List<String> args) async {
     );
   }
   _printLeftToCi(plan);
+  recordChecks([
+    for (final (step, outcome, _) in results)
+      (step.name, stepIdentity(step.directory, step.command), outcome),
+  ], before: sources);
   if (results.any((result) => result.$2 == 'FAIL')) exitCode = 1;
 }
 
