@@ -1160,13 +1160,17 @@ pub fn accounts_list_with(
                     .child(st.active.clone())
                     .into_any_element()
             } else if a.needs_sign_in {
-                Button::new(
-                    ElementId::Name(format!("reauth-{id}").into()),
-                    st.sign_in_again.clone(),
-                )
-                .disabled(busy)
-                .on_click(account_click(&actions.on_sign_in, &id))
-                .into_any_element()
+                div()
+                    .debug_selector(|| "account-reauth".into())
+                    .child(
+                        Button::new(
+                            ElementId::Name(format!("reauth-{id}").into()),
+                            st.sign_in_again.clone(),
+                        )
+                        .disabled(busy)
+                        .on_click(account_click(&actions.on_sign_in, &id)),
+                    )
+                    .into_any_element()
             } else {
                 Button::new(
                     ElementId::Name(format!("switch-{id}").into()),

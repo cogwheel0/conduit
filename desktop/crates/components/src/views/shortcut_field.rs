@@ -231,6 +231,15 @@ mod tests {
         assert_eq!(chord_caps("Ctrl++"), ["Ctrl", "+"]);
         assert_eq!(chord_caps("\u{2318},"), ["\u{2318}", ","]);
         assert_eq!(chord_caps("F11"), ["F11"]);
+        // The plus key itself, after the Mac's symbols (Zoom In) and in a
+        // PC chord; and its neighbour.
+        assert_eq!(chord_caps("\u{2318}+"), ["\u{2318}", "+"]);
+        assert_eq!(
+            chord_caps("\u{21E7}\u{2318}+"),
+            ["\u{21E7}", "\u{2318}", "+"]
+        );
+        assert_eq!(chord_caps("\u{2318}="), ["\u{2318}", "="]);
+        assert_eq!(chord_caps("Ctrl+Shift++"), ["Ctrl", "Shift", "+"]);
         assert_eq!(chord_caps(""), Vec::<String>::new());
     }
 

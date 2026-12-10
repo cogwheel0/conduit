@@ -303,6 +303,12 @@ pub fn accounts_sections(
     vec![list, footer.into_any_element()]
 }
 
+/// The account a running change signs in to: a switch's (a removal or a
+/// sign-out signs out, so it never reads "Signing in…").
+pub fn signing_in_id(change: Option<&crate::stores::accounts::AccountChange>) -> Option<&str> {
+    change.and_then(|c| c.account_id())
+}
+
 /// Whether account `id` is signing in: a change runs on it, or an account
 /// being added is the active one and its first session isn't there yet
 /// (its sign-in runs in the setup window). Such a row says "Signing in…",
@@ -320,6 +326,21 @@ pub fn signing_in(
 #[cfg(test)]
 mod signing_in_tests {
     use super::signing_in;
+
+    #[test]
+    fn removing_an_account_is_not_signing_in_to_it() {
+        use super::signing_in_id;
+        use crate::stores::accounts::AccountChange;
+        let remove = AccountChange::Remove {
+            account_id: "a".into(),
+        };
+        let switch = AccountChange::Switch {
+            account_id: "a".into(),
+        };
+        assert_eq!(signing_in_id(Some(&remove)), None);
+        assert_eq!(signing_in_id(Some(&switch)), Some("a"));
+        assert_eq!(signing_in_id(None), None);
+    }
 
     #[test]
     fn an_account_being_added_signs_in_rather_than_asking_again() {

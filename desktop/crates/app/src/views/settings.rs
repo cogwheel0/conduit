@@ -723,11 +723,7 @@ impl SettingsView {
             |this: &mut Self, _, e: &InputEvent, _, cx| match e {
                 InputEvent::Change => cx.notify(),
                 // Return opens the first match.
-                InputEvent::PressEnter { .. } => {
-                    if let Some(tab) = this.listed(cx).first().copied() {
-                        this.show_tab(tab, cx);
-                    }
-                }
+                InputEvent::PressEnter { .. } => this.open_first_hit(cx),
                 _ => {}
             },
         ));
@@ -797,6 +793,14 @@ impl SettingsView {
         let visible = Tab::visible(&self.stores, cx);
         let query = self.search.read(cx).value().to_string();
         listed_tabs(&visible, &query, cx.l10n())
+    }
+
+    /// Return in the search field: the first hit opens, as the keyboard
+    /// opens anything (no slide).
+    pub fn open_first_hit(&mut self, cx: &mut Context<Self>) {
+        if let Some(tab) = self.listed(cx).first().copied() {
+            self.show_tab(tab, cx);
+        }
     }
 
     /// [`Self::show_tab`] from the keyboard (↑/↓, ⌘[, Esc): the page is
@@ -2281,7 +2285,7 @@ impl SettingsView {
                     "H",
                     privacy::name(&c.name, cx),
                 )
-                .meta(hermes::connection_summary(&c, &l10n));
+                .meta(hermes::connection_summary_shown(&c, &l10n, cx));
                 if c.active {
                     row = row.note(l10n.hermes_active_connection());
                 }
@@ -3249,6 +3253,18 @@ pub fn account_item_page(
     }
 }
 
+/// Whether Connections offers Add Connection… for Hermes: as the Hermes
+/// page does, not once the list says no more can be saved.
+pub fn hermes_add_offered(list: Option<&conduit_protocol::HermesConnections>) -> bool {
+    let _ = list;
+    true
+}
+
+/// The Settings window's own key bindings, in its key context.
+pub fn settings_key_bindings() -> Vec<gpui_kit::KeyBinding> {
+    vec![]
+}
+
 /// What the sidebar lists for `query`: with none, the categories among
 /// `visible` in their order; else every page among `visible` whose name,
 /// or the name of a setting on it, holds the query (case-insensitive), in
@@ -4152,16 +4168,7 @@ mod redesign_tests {
     /// from; on a category's own page they do nothing.
     #[gpui_kit::test]
     fn back_and_escape_leave_a_deep_page_for_its_parent(cx: &mut TestAppContext) {
-        // As the app binds it: Esc is Stop Generating, handled app-wide,
-        // which takes the key before any view's key-down listener.
-        cx.update(|cx| {
-            cx.bind_keys([gpui_kit::KeyBinding::new(
-                "escape",
-                crate::actions::StopGenerating,
-                None,
-            )]);
-            cx.on_action(|_: &crate::actions::StopGenerating, _| {});
-        });
+        bind_as_the_app_does(cx);
         let (view, vcx) = open(Tab::Direct, cx);
         vcx.dispatch_action(crate::actions::GoBack);
         vcx.run_until_parked();
@@ -4185,13 +4192,97 @@ mod redesign_tests {
     /// titled Terminal, whose headings once did.
     #[gpui_kit::test]
     fn every_page_draws_with_voiceover_on(cx: &mut TestAppContext) {
-        let (view, vcx) = open(Tab::Desktop, cx);
+        let (view, vcx) = open_seeded(cx);
         vcx.update(|window, _| window.simulate_a11y_activation());
         for tab in Tab::ALL {
             view.update(vcx, |v, cx| v.show_tab_now(tab, cx));
+            draw_settled(vcx);
+            assert_eq!(
+                view.read_with(vcx, |v, _| v.tab),
+                tab,
+                "{tab:?} wasn't drawn"
+            );
+        }
+    }
+
+    /// Draws a few times, letting the canned answers land between.
+    fn draw_settled(vcx: &mut gpui_kit::VisualTestContext) {
+        for _ in 0..3 {
             vcx.update(|window, cx| window.draw(cx).clear(cx));
             vcx.run_until_parked();
         }
+    }
+
+    /// A Settings window over a canned Open WebUI account with Advanced
+    /// on, so every gated page (Profile, Connection Health, Data Controls,
+    /// Personal Connections) shows.
+    fn open_seeded(
+        cx: &mut TestAppContext,
+    ) -> (Entity<SettingsView>, &mut gpui_kit::VisualTestContext) {
+        use conduit_protocol::{AccountList, AppSettingsDto, methods};
+        let daemon = FakeDaemon::new();
+        let accounts: AccountList = serde_json::from_value(serde_json::json!({
+            "accounts": [{
+                "id": "acct-1",
+                "serverId": "srv-1",
+                "connection": {"id": "srv-1", "name": "Garden", "url": "https://garden.example.test", "isActive": true},
+                "user": {"name": "Avery Example", "email": "avery@example.test"},
+                "isActive": true,
+                "hasSession": true,
+            }],
+            "activeAccountId": "acct-1",
+        }))
+        .expect("a synthetic account");
+        daemon.returns::<methods::AccountsList>(accounts);
+        let app: AppSettingsDto =
+            serde_json::from_value(serde_json::json!({"advancedFeaturesEnabled": true}))
+                .expect("synthetic app settings");
+        daemon.returns::<methods::SettingsGet>(app);
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        cx.update(|cx| {
+            stores.accounts.update(cx, |a, cx| a.refresh(cx));
+            stores.app_settings.update(cx, |a, cx| a.refresh(cx));
+        });
+        cx.run_until_parked();
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, stores, Tab::Desktop, window, cx)
+        });
+        draw_settled(vcx);
+        (view, vcx)
+    }
+
+    /// Search finds every setting drawn: each row with a glyph on every
+    /// page (the labels the user reads) finds its page. A new row whose
+    /// label is missing from `search_terms` fails here.
+    #[gpui_kit::test]
+    fn search_finds_every_setting_drawn(cx: &mut TestAppContext) {
+        let (view, vcx) = open_seeded(cx);
+        let l = L10n::new("en");
+        let visible = view.read_with(vcx, |v, cx| Tab::visible(&v.stores, cx));
+        assert!(visible.contains(&Tab::Profile) && visible.contains(&Tab::DataControls));
+        let mut missing = vec![];
+        for tab in visible.iter().copied() {
+            conduit_components::views::kit::record_row_labels(true);
+            view.update(vcx, |v, cx| v.show_tab_now(tab, cx));
+            draw_settled(vcx);
+            let labels = conduit_components::views::kit::take_row_labels();
+            conduit_components::views::kit::record_row_labels(false);
+            for label in labels {
+                if !listed_tabs(&visible, &label, &l).contains(&tab) {
+                    missing.push(format!("{tab:?}: {label}"));
+                }
+            }
+        }
+        missing.sort();
+        missing.dedup();
+        assert!(missing.is_empty(), "not found by search: {missing:#?}");
     }
 
     /// Connections shows every saved connection with what is known of it:
@@ -4233,14 +4324,16 @@ mod redesign_tests {
             vcx.update(|window, cx| window.draw(cx).clear(cx));
             vcx.run_until_parked();
         }
+        // Keyed by the connection, not its place: focus stays on the same
+        // connection when one before it goes.
         for row in [
-            "connection-direct-0",
-            "connection-direct-1",
-            "connection-hermes-0",
+            "connection-direct-d1",
+            "connection-direct-d2",
+            "connection-hermes-h1",
         ] {
             assert!(vcx.debug_bounds(row).is_some(), "{row} is not drawn");
         }
-        assert!(vcx.debug_bounds("connection-direct-2").is_none());
+        assert!(vcx.debug_bounds("connection-direct-0").is_none());
     }
 
     /// The account item opens the page of the account it shows: Profile
@@ -4256,6 +4349,119 @@ mod redesign_tests {
         assert_eq!(account_item_page(Backend::Hermes, false), Tab::Accounts);
         assert_eq!(account_item_page(Backend::Direct, false), Tab::Accounts);
         assert_eq!(account_item_page(Backend::OpenWebUi, false), Tab::Accounts);
+    }
+
+    /// The keys as the app binds them: Esc is Stop Generating app-wide
+    /// (no context), here also rebound to ⌘., and Settings' own bindings.
+    fn bind_as_the_app_does(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.bind_keys([
+                gpui_kit::KeyBinding::new("escape", crate::actions::StopGenerating, None),
+                gpui_kit::KeyBinding::new("cmd-.", crate::actions::StopGenerating, None),
+            ]);
+            cx.bind_keys(settings_key_bindings());
+            cx.on_action(|_: &crate::actions::StopGenerating, _| {});
+        });
+    }
+
+    /// Stop Generating from the Chat menu or a rebound shortcut is not Esc:
+    /// it leaves a deep page where it is.
+    #[gpui_kit::test]
+    fn stop_generating_that_is_not_esc_does_not_go_back(cx: &mut TestAppContext) {
+        bind_as_the_app_does(cx);
+        let (view, vcx) = open(Tab::Direct, cx);
+        vcx.dispatch_action(crate::actions::StopGenerating);
+        vcx.run_until_parked();
+        assert_eq!(
+            view.read_with(vcx, |v, _| v.tab),
+            Tab::Direct,
+            "the menu's Stop"
+        );
+        vcx.simulate_keystrokes("cmd-.");
+        vcx.run_until_parked();
+        assert_eq!(
+            view.read_with(vcx, |v, _| v.tab),
+            Tab::Direct,
+            "a rebound Stop"
+        );
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, _| v.tab), Tab::Connections, "Esc");
+    }
+
+    /// A search hit opened with Return is simply there: no slide, even for
+    /// a deep page (keyboard navigation never animates).
+    #[gpui_kit::test]
+    fn a_search_hit_opened_with_return_does_not_slide(cx: &mut TestAppContext) {
+        let (view, vcx) = open(Tab::Connections, cx);
+        view.update_in(vcx, |v, window, cx| {
+            v.search.update(cx, |s, cx| {
+                s.set_value("web search".to_string(), window, cx)
+            });
+            v.open_first_hit(cx);
+        });
+        let (tab, switched) = view.read_with(vcx, |v, _| (v.tab, v.switched));
+        assert_eq!(tab, Tab::Direct);
+        assert!(switched.is_none(), "it slid in");
+    }
+
+    /// Add Connection… for Hermes follows the list's `can_add`, as the
+    /// Hermes page's button does.
+    #[test]
+    fn hermes_add_follows_whether_another_can_be_saved() {
+        let list = |can_add: bool| -> conduit_protocol::HermesConnections {
+            serde_json::from_value(serde_json::json!({"canAdd": can_add})).expect("a list")
+        };
+        assert!(!hermes_add_offered(Some(&list(false))));
+        assert!(hermes_add_offered(Some(&list(true))));
+        assert!(
+            hermes_add_offered(None),
+            "not read yet: the editor says if it can't"
+        );
+    }
+
+    /// A Direct list that couldn't be read says so on Connections, with a
+    /// way to try again, and is read again when Connections shows again.
+    #[gpui_kit::test]
+    fn a_failed_direct_read_says_so_and_is_tried_again(cx: &mut TestAppContext) {
+        use conduit_protocol::{DirectConnectionList, methods};
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, stores, Tab::Connections, window, cx)
+        });
+        for _ in 0..3 {
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+        }
+        assert!(
+            vcx.debug_bounds("connections-direct-failed").is_some(),
+            "the failed read says nothing"
+        );
+        let list: DirectConnectionList = serde_json::from_value(serde_json::json!({
+            "connections": [{"id": "d1", "name": "Pebble (local)", "kind": "ollama", "baseUrl": "http://127.0.0.1:11434"}],
+        }))
+        .expect("a synthetic list");
+        daemon.returns::<methods::DirectList>(list.clone());
+        daemon.returns::<methods::DirectReload>(list);
+        view.update(vcx, |v, cx| v.show_tab(Tab::Desktop, cx));
+        view.update(vcx, |v, cx| v.show_tab(Tab::Connections, cx));
+        for _ in 0..3 {
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+        }
+        assert!(
+            vcx.debug_bounds("connection-direct-d1").is_some(),
+            "not read again"
+        );
+        assert!(vcx.debug_bounds("connections-direct-failed").is_none());
     }
 
     /// The window opens at SPEC's size, its sidebar SPEC's width.

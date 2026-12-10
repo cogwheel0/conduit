@@ -1228,6 +1228,7 @@ pub fn nav_row_badged(
     subtitle: Option<SharedString>,
     cx: &App,
 ) -> Stateful<Div> {
+    note_row_label(&title);
     let pressed = pressed_fill(cx.conduit().roles.hover, cx.conduit());
     let t = cx.conduit();
     let r = t.roles;
@@ -1272,6 +1273,7 @@ pub fn nav_row_badged(
                     div()
                         .flex()
                         .items_center()
+                        .debug_selector(|| "setting-row-label".into())
                         .gap(px(6.))
                         .text_size(px(13.))
                         .text_color(r.text)
@@ -1357,6 +1359,38 @@ pub fn settings_row_notes(
     row_with_notes(Some(icon), title, notes, control, cx)
 }
 
+thread_local! {
+    /// The labels of setting rows drawn while recording ([`record_row_labels`]).
+    static ROW_LABELS: std::cell::RefCell<Option<Vec<SharedString>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Starts (or stops) collecting the labels of the setting rows drawn on
+/// this thread: rows with a glyph, the ones Settings' search must find.
+/// Off normally; a test turns it on around drawing a page.
+pub fn record_row_labels(on: bool) {
+    ROW_LABELS.with(|r| *r.borrow_mut() = on.then(Vec::new));
+}
+
+/// The labels collected since [`record_row_labels`] turned it on.
+pub fn take_row_labels() -> Vec<SharedString> {
+    ROW_LABELS.with(|r| {
+        r.borrow_mut()
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    })
+}
+
+/// Notes a setting row's label while recording.
+pub fn note_row_label(label: &SharedString) {
+    ROW_LABELS.with(|r| {
+        if let Some(labels) = r.borrow_mut().as_mut() {
+            labels.push(label.clone());
+        }
+    });
+}
+
 /// Where a Settings row's label starts, and so its rule (SPEC: after the
 /// 40 pt icon column).
 pub const SETTINGS_LABEL_INSET: f32 = 40.;
@@ -1406,6 +1440,10 @@ fn row_with_notes(
     } else {
         SETTINGS_ROW_NOTED
     };
+    let title: SharedString = title.into();
+    if matches!(column, Some(Some(_))) {
+        note_row_label(&title);
+    }
     row_frame(column, least, cx)
         .child(
             // min_w_0: a long subtitle wraps instead of pushing the control
@@ -1421,7 +1459,7 @@ fn row_with_notes(
                         .debug_selector(|| "setting-row-label".into())
                         .text_size(px(13.))
                         .text_color(r.text)
-                        .child(title.into()),
+                        .child(title),
                 )
                 .children(notes.into_iter().map(|note| {
                     div()

@@ -983,6 +983,9 @@ impl RenderOnce for CardRow {
             Demo::Pressed => Some(r.pressed),
             _ => None,
         };
+        if self.icon.is_some() {
+            crate::views::kit::note_row_label(&self.label);
+        }
         let height = if self.sublabel.is_some() { 54. } else { 40. };
         let trailing: Option<AnyElement> = match self.trailing {
             Trailing::None => None,

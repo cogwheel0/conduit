@@ -144,3 +144,144 @@ fn a_settings_rows_label_starts_after_the_icon_column(cx: &mut TestAppContext) {
     );
     assert_eq!(label_x(vcx, None), 12., "a sheet's row");
 }
+
+/// A row that opens a page (Data › Data Controls) starts its label at 40
+/// as the rows around it do, its glyph centred in the column.
+struct Nav;
+
+impl Render for Nav {
+    fn render(
+        &mut self,
+        _: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .size_full()
+            .child(conduit_components::views::kit::nav_row(
+                "data-controls",
+                IconName::DatabaseBackup,
+                "Data Controls".into(),
+                None,
+                cx,
+            ))
+    }
+}
+
+#[gpui_kit::test]
+fn a_rows_label_that_opens_a_page_starts_at_40_too(cx: &mut TestAppContext) {
+    setup(cx, Density::Standard);
+    let (_, vcx) = cx.add_window_view(|_, _| Nav);
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.run_until_parked();
+    let x = f32::from(
+        vcx.debug_bounds("setting-row-label")
+            .expect("label")
+            .origin
+            .x,
+    );
+    assert_eq!(x, 40., "the label started at {x}");
+}
+
+/// An unbound shortcut (an empty chord) still draws an edit target as wide
+/// as a recording field, not six points of padding.
+struct Unbound;
+
+impl Render for Unbound {
+    fn render(
+        &mut self,
+        _: &mut gpui_kit::Window,
+        _: &mut gpui_kit::Context<Self>,
+    ) -> impl IntoElement {
+        div().size_full().flex().items_start().child(
+            div().debug_selector(|| "unbound".into()).child(
+                conduit_components::views::shortcut_field::ShortcutField::new(
+                    "palette",
+                    "",
+                    "Change the shortcut for Search",
+                    "Type Shortcut",
+                ),
+            ),
+        )
+    }
+}
+
+#[gpui_kit::test]
+fn an_unbound_shortcut_keeps_its_edit_target(cx: &mut TestAppContext) {
+    setup(cx, Density::Standard);
+    let (_, vcx) = cx.add_window_view(|_, _| Unbound);
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.run_until_parked();
+    let w = f32::from(vcx.debug_bounds("unbound").expect("drawn").size.width);
+    assert!(
+        w >= conduit_components::views::shortcut_field::SHORTCUT_FIELD_WIDTH,
+        "the unbound field was {w} wide"
+    );
+}
+
+/// Two accounts without a session: one signing in (its first sign-in, or a
+/// switch running), one whose session expired.
+struct Signing;
+
+impl Render for Signing {
+    fn render(
+        &mut self,
+        _: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> impl IntoElement {
+        use conduit_components::views::model::{Account, Backend};
+        use conduit_components::views::settings::{AccountActions, accounts_list_with};
+        let account = |id: &str| Account {
+            id: id.to_string().into(),
+            name: "Riley Example".into(),
+            email: "riley@example.test".into(),
+            server: "garden.example.test".into(),
+            backend: Backend::OpenWebUi,
+            active: id == "a",
+            needs_sign_in: true,
+        };
+        let busy = AccountActions {
+            busy: Some("a".into()),
+            ..Default::default()
+        };
+        let which = cx.global::<Which>().0;
+        div().size_full().child(if which {
+            accounts_list_with(&[account("a")], &busy, cx)
+        } else {
+            accounts_list_with(&[account("b")], &AccountActions::default(), cx)
+        })
+    }
+}
+
+struct Which(bool);
+impl gpui_kit::Global for Which {}
+
+#[gpui_kit::test]
+fn an_account_signing_in_is_not_shown_as_expired(cx: &mut TestAppContext) {
+    setup(cx, Density::Standard);
+    cx.update(|cx| cx.set_global(Which(false)));
+    let (_, vcx) = cx.add_window_view(|_, _| Signing);
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("account-expired").is_some(),
+        "an expired session says so"
+    );
+    assert!(
+        vcx.debug_bounds("account-reauth").is_some(),
+        "and offers Sign In Again"
+    );
+    vcx.update(|window, cx| {
+        cx.set_global(Which(true));
+        window.refresh();
+    });
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("account-expired").is_none(),
+        "signing in, not expired"
+    );
+    assert!(
+        vcx.debug_bounds("account-reauth").is_none(),
+        "no Sign In Again while signing in"
+    );
+}
