@@ -23,7 +23,7 @@ void main() {
         now: DateTime.utc(2026, 12, 10, 9, 30),
         commit: 'abc123',
         branch: 'tooling/x',
-        home: '/Users/someone',
+        homes: ['/Users/someone'],
       );
       check(line).not((it) => it.contains('\n'));
       check(jsonDecode(line) as Map<String, dynamic>).deepEquals({
@@ -40,7 +40,7 @@ void main() {
                   now: now,
                   commit: '',
                   branch: '',
-                  home: home,
+                  homes: [home, r'C:\Users\other'],
                 ),
               ) as Map<String, dynamic>)['note']
               as String;
@@ -50,6 +50,7 @@ void main() {
         hidden(r'in c:/users/agent/x and C:\Users\AGENT\y', r'C:\Users\agent'),
       ).equals(r'in ~/x and ~\y');
       check(hidden('in c:/users/AGENT/x', 'C:/Users/agent')).equals('in ~/x');
+      check(hidden(r'in C:\Users\other\x', '/home/x')).equals(r'in ~\x');
       check(hidden('in /users/someone/x', '/Users/someone'))
           .equals('in /users/someone/x');
 

@@ -45,17 +45,18 @@ File? frictionFile(Map<String, String> env, {required bool windows}) {
 }
 
 /// The note as one line of JSON, or throws [FormatException] when it is empty
-/// or too long. [home] becomes `~`, with either slash and, for a Windows home,
+/// or too long. Each of [homes] becomes `~`, with either slash and, for a Windows home,
 /// any letter case; then whitespace collapses to single spaces.
 String noteLine({
   required String note,
   required DateTime now,
   required String commit,
   required String branch,
-  String? home,
+  Iterable<String?> homes = const [],
 }) {
   var text = note;
-  if (home != null && home.length > 1) {
+  for (final home in homes) {
+    if (home == null || home.length <= 1) continue;
     final pattern = home
         .split(RegExp(r'[\\/]'))
         .map(RegExp.escape)
@@ -222,9 +223,10 @@ void main(List<String> args) {
           now: DateTime.now(),
           commit: _git(['rev-parse', 'HEAD']),
           branch: _git(['branch', '--show-current']),
-          home:
-              Platform.environment['HOME'] ??
-              Platform.environment['USERPROFILE'],
+          homes: [
+            Platform.environment['HOME'],
+            Platform.environment['USERPROFILE'],
+          ],
         );
       } on FormatException catch (e) {
         stderr.writeln(e.message);
