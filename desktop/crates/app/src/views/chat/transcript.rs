@@ -1119,11 +1119,28 @@ impl Transcript {
         if self.list.is_following_tail() {
             return false;
         }
-        // The scrollbar's extent leaves the list's paddings out while the
-        // position runs through them: the end is the extent and both
-        // paddings, as the eased follow measures it.
-        let end = self.list.max_offset_for_scrollbar().y + px(TOP_INSET + self.bottom_inset());
+        // The scrollbar's extent leaves the list's paddings out (and is
+        // clamped at 0) while the position runs through them: the end is
+        // the rows and both paddings less the view, clamped only then.
+        let viewport = self.list.viewport_bounds();
         let at = -self.list.scroll_px_offset_for_scrollbar().y;
+        let extent = self.list.max_offset_for_scrollbar().y;
+        let rows = if extent > px(0.) {
+            extent + viewport.size.height
+        } else {
+            // Rows no taller than the view are all laid out: the last one's
+            // place gives their height.
+            match self
+                .keys
+                .len()
+                .checked_sub(1)
+                .and_then(|ix| self.list.bounds_for_item(ix))
+            {
+                Some(last) => last.bottom() - viewport.top() - px(TOP_INSET) + at,
+                None => return false,
+            }
+        };
+        let end = (rows + px(TOP_INSET + self.bottom_inset()) - viewport.size.height).max(px(0.));
         end - at > px(SCROLL_BUTTON_AFTER)
     }
 
@@ -2700,6 +2717,110 @@ mod tests {
         assert!(
             cx.debug_bounds("scroll-to-bottom").is_some(),
             "not shown 180 above the end"
+        );
+    }
+
+    /// Rows that fit the view, overflowing only by the paddings (a tall
+    /// floating composer): near that end, the button does not show.
+    #[gpui_kit::test]
+    fn no_button_near_an_end_the_paddings_alone_make(cx: &mut TestAppContext) {
+        let (_, transcript, cx, _) = open_with(
+            vec![message("u1", "user", "Which glaze?"), answer("a1", 5, &[])],
+            cx,
+        );
+        transcript.update(cx, |t, _| t.composer_room().set(180.));
+        draw(&transcript, cx);
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        transcript.update(cx, |t, _| {
+            t.stop_following();
+            t.list.scroll_to(ListOffset {
+                item_ix: 0,
+                offset_in_item: px(0.),
+            });
+        });
+        draw(&transcript, cx);
+        let rows: f32 = (0..2)
+            .map(|ix| {
+                f32::from(
+                    list.bounds_for_item(ix)
+                        .expect("the row is laid out")
+                        .size
+                        .height,
+                )
+            })
+            .sum();
+        // At the top, the padded end is under 120 below: the scrollbar's
+        // extent (0, rows fitting) plus the paddings would say 224.
+        let end = rows + 12. + BOTTOM_INSET + 180. - VIEWPORT;
+        assert!(
+            rows < VIEWPORT && end > 0. && end < 120.,
+            "the premise: {rows} of rows fit, the paddings overflow by {end}"
+        );
+        for _ in 0..20 {
+            frame(&transcript, 16, cx);
+        }
+        assert!(
+            cx.debug_bounds("scroll-to-bottom").is_none(),
+            "shown less than 120 from the end"
+        );
+    }
+
+    /// An interpreter's card scrolled sideways keeps its place as more of
+    /// its code arrives (its card goes by its place in the answer, not by
+    /// its code).
+    #[gpui_kit::test]
+    fn an_interpreter_card_keeps_its_sideways_scroll_as_its_code_grows(cx: &mut TestAppContext) {
+        let line = format!("tide = \"{}\"", "high-water-".repeat(30));
+        let run = |code: &str| ChatMessageDto {
+            blocks: vec![MessageBlockDto {
+                code: Some(code.into()),
+                language: Some("python".into()),
+                pending: Some(true),
+                ..empty_block(MessageBlockKind::CodeInterpreter)
+            }],
+            ..message("a1", "assistant", "")
+        };
+        let question = message("u1", "user", "Run it.");
+        let (store, transcript, cx, daemon) = open_with(vec![question.clone(), run(&line)], cx);
+        draw(&transcript, cx);
+        transcript.update(cx, |t, cx| {
+            if let Some(RowView::Assistant(row)) = t.rows.get("a1") {
+                row.update(cx, |r, cx| r.toggle("x0", cx));
+            }
+        });
+        for _ in 0..20 {
+            frame(&transcript, 16, cx);
+        }
+        let text = cx.debug_bounds("code-card-text").expect("the card's code");
+        let at_rest = f32::from(text.origin.x);
+        let over = point(text.origin.x + px(60.), text.origin.y + px(5.));
+        cx.simulate_mouse_move(over, None, gpui_kit::Modifiers::default());
+        frame(&transcript, 16, cx);
+        cx.simulate_event(gpui_kit::ScrollEvent {
+            position: over,
+            delta: gpui_kit::ScrollDelta::Pixels(point(px(-120.), px(0.))),
+            ..Default::default()
+        });
+        frame(&transcript, 16, cx);
+        let scrolled = f32::from(cx.debug_bounds("code-card-text").unwrap().origin.x);
+        assert!(
+            scrolled < at_rest - 50.,
+            "not scrolled: {scrolled} from {at_rest}"
+        );
+
+        daemon.returns::<methods::ChatsGet>(chat_result(vec![
+            question,
+            run(&format!("{line}\nprint(tide)")),
+        ]));
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        for _ in 0..5 {
+            frame(&transcript, 16, cx);
+        }
+        assert_eq!(
+            f32::from(cx.debug_bounds("code-card-text").unwrap().origin.x),
+            scrolled,
+            "the scroll went back"
         );
     }
 
