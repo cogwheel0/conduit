@@ -170,7 +170,7 @@ files:
   packages/conduit_protocol/lib/src/chats.dart: 1754
   packages/conduit_protocol/lib/src/methods.dart: 2120
   packages/conduit_protocol/lib/src/specs.dart: 3916
-  packages/conduit_protocol/test/src/protocol_fixtures.dart: 7608
+  packages/conduit_protocol/test/src/protocol_fixtures.dart: 7474
   packages/conduit_services/lib/src/admin_service.dart: 2308
   packages/conduit_services/lib/src/chats_service.dart: 3592
   packages/conduit_services/lib/src/hermes_admin_service.dart: 2111
