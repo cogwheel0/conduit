@@ -3,22 +3,20 @@
 
 use super::*;
 
+/// The model each upload was sent for, in order.
+type ModelLog = Arc<Mutex<Vec<Option<String>>>>;
+
 /// [`routed_store`] whose uploads also say which model each was sent for.
 fn librechat_store(
     lists: &'static [(&'static str, &'static [&'static str])],
     cx: &mut TestAppContext,
-) -> (
-    FakeDaemon,
-    Entity<ComposerStore>,
-    UploadLog,
-    Arc<Mutex<Vec<Option<String>>>>,
-) {
+) -> (FakeDaemon, Entity<ComposerStore>, UploadLog, ModelLog) {
     let daemon = FakeDaemon::new();
     core_verdicts(&daemon, true);
     daemon.returns::<methods::DraftsGet>(Draft::default());
     models_by_chat(&daemon, lists);
     let asked: UploadLog = Arc::default();
-    let models: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
+    let models: ModelLog = Arc::default();
     let routed = routed_uploader(asked.clone());
     let named = models.clone();
     let uploader: Uploader = Arc::new(move |req: UploadRequest| {
