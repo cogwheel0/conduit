@@ -681,6 +681,8 @@
       pageStyle = content.dark ? .dark : .light
       // `showDraft` takes the facts: it compares them with the last ones.
       strings = Self.strings(facts)
+      // Rename, Delete and Move's prompts in the app's language.
+      rowMenus?.strings = strings
       view.backgroundColor = page
       ink = text
       paper = page
@@ -714,6 +716,8 @@
         refusedAsRunning = false
         if !facts.answering { model?.appIsIdle() }
       }
+      // Another chat: Share Chat's sheets were the last one's.
+      if facts.chatId != self.facts.chatId { shareOpened.close(from: self) }
       self.facts = facts
       // Another chat: an edit of the last one's question ends.
       if let editingQuestion, editingQuestion.conversation != model?.conversation || draft.chatId != facts.chatId {
@@ -1376,6 +1380,8 @@
     var saving = false
     /// The bar's More button, where what its menu opens comes from.
     weak var moreButton: UIBarButtonItem?
+    /// Share Chat's sheets, which close when the page's chat changes.
+    let shareOpened = OpenedPresentations()
 
     override func viewWillLayoutSubviews() {
       super.viewWillLayoutSubviews()
@@ -1411,6 +1417,7 @@
 
     lazy var rowMenus: ChatRowMenus? = pageActions.map { actions in
       let menus = ChatRowMenus(target: actions, presenter: self)
+      menus.strings = strings
       menus.presentOnTop = { [weak self] in
         self?.anchorToMore($0)
         self?.presentOnTop($0)

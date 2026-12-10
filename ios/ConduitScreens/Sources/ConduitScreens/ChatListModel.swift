@@ -235,6 +235,7 @@ public final class ChatListModel: ObservableObject {
   static let hiddenPageLimit = 20
 
   private let client: ScreenHostClient?
+  private let accountChanges: AccountChanges
   private let signposter: OSSignposter
   /// Waits out `searchDelay`; a test's clock in tests.
   private let wait: @MainActor (Duration) async -> Void
@@ -308,6 +309,7 @@ public final class ChatListModel: ObservableObject {
     wait: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
   ) {
     self.client = client
+    accountChanges = AccountChanges(client)
     self.shown = shown
     profileImage = shown.profileImage
     self.signposter = signposter
@@ -784,9 +786,11 @@ public final class ChatListModel: ObservableObject {
     sent += 1
     let request = sent
     let gone = chatsGone
+    let accounts = accountChanges.count
     do {
       let created = try await client.call(Methods.FoldersCreate.self, CreateFolder(name: trimmed))
-      guard gone == chatsGone else { return }
+      // Another account by now: its chats are not this one's to move.
+      guard gone == chatsGone, accounts == accountChanges.count else { return }
       show(created.list, answering: request)
       await move(id, to: created.folder.id)
     } catch {

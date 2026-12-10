@@ -183,16 +183,18 @@
     /// Export: the core reads the chat's stored copy as a file, written here
     /// under a fresh folder and handed to the share sheet, then removed.
     func export(_ chatId: String, _ format: ChatExportFormat, conversation: Int) {
-      guard let client, let model, model.conversation == conversation else { return }
+      guard let client, let model, model.conversation == conversation,
+        let actions = pageActions, let owner = actions.owner(of: chatId)
+      else { return }
       Task { [weak self] in
         do {
           let file = try await client.call(
             Methods.ChatsExport.self, ExportChat(chatId: chatId, format: format))
-          guard let self, model.conversation == conversation else { return }
+          guard let self, actions.stillOwns(owner) else { return }
           self.deliver(file)
         } catch {
           PageLog.refused("export", error, answering: self?.answering ?? false)
-          guard let self, model.conversation == conversation, (error as? RpcError)?.code != .sessionExpired
+          guard let self, actions.stillOwns(owner), (error as? RpcError)?.code != .sessionExpired
           else { return }
           self.say(self.strings.chatExportFailed)
         }
@@ -217,37 +219,45 @@
       }
       let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
       sheet.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: folder) }
-      anchorToMore(sheet)
-      presentOnTop(sheet)
+      presentShareSheet(sheet)
       if file.hasUnsyncedChanges { say(strings.chatExportUnsentNote) }
     }
 
     // MARK: Share
 
     /// Share Chat: what the chat's server holds for its link and whether this
-    /// account may make one (`chats.share`, read), then the sheet.
+    /// account may make one (`chats.share`, read), then the sheet. The flow
+    /// acts for the chat and account it began on (`ChatPageActions.Owner`):
+    /// nothing is sent, copied or handed on once the page shows another, and
+    /// its sheets close when the chat changes.
     func share(_ chatId: String) {
-      guard let client, let model else { return }
-      let conversation = model.conversation
+      guard let actions = pageActions, let owner = actions.owner(of: chatId) else { return }
       Task { [weak self] in
         do {
-          let share = try await client.call(
-            Methods.ChatsShare.self, ShareChat(id: chatId, publish: false))
-          guard let self, model.conversation == conversation else { return }
-          self.showShareSheet(share, conversation: conversation)
+          guard let share = try await actions.readShare(owner) else { return }
+          self?.showShareSheet(share, owner)
         } catch {
-          self?.shareFailed(error, conversation: conversation, words: \.chatShareFailed)
+          self?.shareFailed(error, owner, words: \.chatShareFailed)
         }
       }
     }
 
-    func shareFailed(_ error: Error, conversation: Int, words: KeyPath<ConduitStrings, String>) {
+    func shareFailed(_ error: Error, _ owner: ChatPageActions.Owner, words: KeyPath<ConduitStrings, String>) {
       PageLog.refused("share", error, answering: answering)
-      guard model?.conversation == conversation, (error as? RpcError)?.code != .sessionExpired else { return }
+      guard pageActions?.stillOwns(owner) == true, (error as? RpcError)?.code != .sessionExpired else { return }
       say(strings[keyPath: words])
     }
 
-    func showShareSheet(_ share: ChatShare, conversation: Int, copied: Bool = false) {
+    /// Presents one of the share flow's sheets, recorded so that it closes
+    /// when the page's chat changes.
+    func presentShareSheet(_ sheet: UIViewController) {
+      shareOpened.add(sheet)
+      anchorToMore(sheet)
+      presentOnTop(sheet)
+    }
+
+    func showShareSheet(_ share: ChatShare, _ owner: ChatPageActions.Owner, copied: Bool = false) {
+      guard pageActions?.stillOwns(owner) == true else { return }
       if let why = share.unavailable {
         let words: String =
           switch why {
@@ -271,50 +281,49 @@
         message: copied ? strings.sharedChatCopied : linked ? strings.shareChatExisting : strings.shareChatDescription,
         preferredStyle: .actionSheet)
       for row in rows {
-        sheet.addAction(shareAction(row, share, conversation: conversation))
+        sheet.addAction(shareAction(row, share, owner))
       }
       sheet.addAction(UIAlertAction(title: strings.cancel, style: .cancel))
-      anchorToMore(sheet)
-      presentOnTop(sheet)
+      presentShareSheet(sheet)
     }
 
-    func shareAction(_ row: ChatShareSheetRow, _ share: ChatShare, conversation: Int) -> UIAlertAction {
-      let chatId = share.chatId
+    func shareAction(_ row: ChatShareSheetRow, _ share: ChatShare, _ owner: ChatPageActions.Owner)
+      -> UIAlertAction
+    {
       switch row {
       case .copyLink, .updateAndCopyLink:
         return UIAlertAction(title: row == .copyLink ? strings.copyLink : strings.updateAndCopyLink, style: .default) {
-          [weak self] _ in self?.publish(share, conversation: conversation, thenShare: false)
+          [weak self] _ in self?.publish(share, owner, thenShare: false)
         }
       case .shareLink:
         return UIAlertAction(title: strings.shareSystemSheet, style: .default) { [weak self] _ in
-          self?.publish(share, conversation: conversation, thenShare: true)
+          self?.publish(share, owner, thenShare: true)
         }
       case .copyLinkAsIs:
         return UIAlertAction(title: strings.copyLink, style: .default) { [weak self] _ in
-          guard let self, let url = share.url else { return }
+          guard let self, self.pageActions?.stillOwns(owner) == true, let url = share.url else { return }
           UIPasteboard.general.string = url
           self.copied()
         }
       case .shareLinkAsIs:
         return UIAlertAction(title: strings.shareSystemSheet, style: .default) { [weak self] _ in
-          guard let self, let url = share.url else { return }
+          guard let self, self.pageActions?.stillOwns(owner) == true, let url = share.url else { return }
           self.systemShare(url)
         }
       case .audience:
         return UIAlertAction(title: strings.chatShareAudience, style: .default) { [weak self] _ in
-          self?.chooseAudience(share, conversation: conversation)
+          self?.chooseAudience(share, owner)
         }
       case .deleteLink:
         return UIAlertAction(title: strings.shareChatDeleteLink, style: .destructive) { [weak self] _ in
-          guard let self, let client = self.client else { return }
+          guard let self, let actions = self.pageActions else { return }
           Task { [weak self] in
             do {
-              _ = try await client.call(Methods.ChatsUnshare.self, ChatRef(id: chatId))
-              guard let self, self.model?.conversation == conversation else { return }
+              guard try await actions.unshare(owner), let self else { return }
               UINotificationFeedbackGenerator().notificationOccurred(.success)
               UIAccessibility.post(notification: .announcement, argument: self.strings.sharedLinkDeleted)
             } catch {
-              self?.shareFailed(error, conversation: conversation, words: \.deleteSharedLinkFailed)
+              self?.shareFailed(error, owner, words: \.deleteSharedLinkFailed)
             }
           }
         }
@@ -323,33 +332,26 @@
 
     /// Makes or updates the link, then copies it, or hands it to the share
     /// sheet. A first link whose audience can be chosen brings the sheet back,
-    /// as the app's does, so who may open it can be chosen at once. After a
-    /// read the server did not confirm, the link that read showed goes back
-    /// with it: the server is asked again rather than a link the person never
-    /// saw being updated.
-    func publish(_ share: ChatShare, conversation: Int, thenShare: Bool) {
-      guard let client else { return }
+    /// as the app's does, so who may open it can be chosen at once.
+    func publish(_ share: ChatShare, _ owner: ChatPageActions.Owner, thenShare: Bool) {
+      guard let actions = pageActions else { return }
       let first = (share.shareId ?? "").isEmpty
-      let request = ShareChat(
-        id: share.chatId, publish: true,
-        unconfirmedShareId: share.confirmed ? nil : (share.shareId ?? ""))
       Task { [weak self] in
         do {
-          let made = try await client.call(Methods.ChatsShare.self, request)
-          guard let self, self.model?.conversation == conversation, let url = made.url else { return }
+          guard let made = try await actions.publish(share, owner), let self, let url = made.url else { return }
           if thenShare {
             self.systemShare(url)
           } else {
             UIPasteboard.general.string = url
             if first, made.audienceOffered {
               UINotificationFeedbackGenerator().notificationOccurred(.success)
-              self.showShareSheet(made, conversation: conversation, copied: true)
+              self.showShareSheet(made, owner, copied: true)
             } else {
               self.copied()
             }
           }
         } catch {
-          self?.shareFailed(error, conversation: conversation, words: \.chatShareFailed)
+          self?.shareFailed(error, owner, words: \.chatShareFailed)
         }
       }
     }
@@ -362,38 +364,35 @@
     func systemShare(_ link: String) {
       let item: Any = URL(string: link) ?? link
       let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
-      anchorToMore(sheet)
-      presentOnTop(sheet)
+      presentShareSheet(sheet)
     }
 
     /// Who may open the link: the audience alone, as the Mac offers it.
     /// People and groups given access are kept.
-    func chooseAudience(_ share: ChatShare, conversation: Int) {
+    func chooseAudience(_ share: ChatShare, _ owner: ChatPageActions.Owner) {
+      guard pageActions?.stillOwns(owner) == true else { return }
       let current = share.audience.map(audienceLabel) ?? strings.resourceSharingLoadFailed
       let sheet = UIAlertController(
         title: strings.chatShareAudience, message: current, preferredStyle: .actionSheet)
       for audience in [ShareAudience.private, .public, .open] {
         sheet.addAction(
           UIAlertAction(title: audienceLabel(audience), style: .default) { [weak self] _ in
-            self?.setAudience(audience, of: share, conversation: conversation)
+            self?.setAudience(audience, of: share, owner)
           })
       }
       sheet.addAction(UIAlertAction(title: strings.cancel, style: .cancel))
-      anchorToMore(sheet)
-      presentOnTop(sheet)
+      presentShareSheet(sheet)
     }
 
-    func setAudience(_ audience: ShareAudience, of share: ChatShare, conversation: Int) {
-      guard let client, share.audience != audience else { return }
+    func setAudience(_ audience: ShareAudience, of share: ChatShare, _ owner: ChatPageActions.Owner) {
+      guard let actions = pageActions, share.audience != audience else { return }
       Task { [weak self] in
         do {
-          let now = try await client.call(
-            Methods.ChatsShare.self, ShareChat(id: share.chatId, publish: false, audience: audience))
-          guard let self, self.model?.conversation == conversation else { return }
+          guard let now = try await actions.setAudience(audience, owner), let self else { return }
           UIAccessibility.post(
             notification: .announcement, argument: now.audience.map(self.audienceLabel) ?? "")
         } catch {
-          self?.shareFailed(error, conversation: conversation, words: \.chatShareFailed)
+          self?.shareFailed(error, owner, words: \.chatShareFailed)
         }
       }
     }

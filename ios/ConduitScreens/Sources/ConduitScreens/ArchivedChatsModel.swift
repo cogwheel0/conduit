@@ -64,6 +64,7 @@ public final class ArchivedChatsModel: ObservableObject {
   public var onAppearance: ((ScreenAppearance) -> Void)?
 
   private let client: ScreenHostClient?
+  private let accountChanges: AccountChanges
   private var watching: AnyObject?
   /// Counts the lists asked for: only the latest is shown.
   private var lists = 0
@@ -77,6 +78,7 @@ public final class ArchivedChatsModel: ObservableObject {
 
   public init(client: ScreenHostClient?) {
     self.client = client
+    accountChanges = AccountChanges(client)
     connection = client?.state ?? .idle
     watching = client?.watch { [weak self] event in self?.take(event) }
     if connection == .connected { Task { await self.load() } }
@@ -308,12 +310,15 @@ public final class ArchivedChatsModel: ObservableObject {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let client, !trimmed.isEmpty else { return }
     let created: FolderCreated
+    let accounts = accountChanges.count
     do {
       created = try await client.call(Methods.FoldersCreate.self, CreateFolder(name: trimmed))
     } catch {
       failure = .createFolder
       return
     }
+    // Another account by now: its chats are not this one's to move.
+    guard accounts == accountChanges.count else { return }
     accept(created.list)
     await move(id, to: created.folder.id)
   }
