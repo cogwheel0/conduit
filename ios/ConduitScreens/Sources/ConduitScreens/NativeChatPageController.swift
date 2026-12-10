@@ -1017,8 +1017,7 @@
     }
 
     private func primary() {
-      // Done finishes a dictation; nothing sends meanwhile.
-      if facts.dictation != .idle { return }
+      if !ComposerRules.sends(dictation: facts.dictation) { return }
       if editingQuestion != nil {
         sendEdit()
         return
@@ -1044,7 +1043,7 @@
     /// when it sent them (a follow-up sends none): cleared at once, as
     /// Flutter's composer clears, and put back if the send is refused.
     private func send(_ words: String, typed: String?) {
-      guard let model, let transcript else { return }
+      guard let model, let transcript, ComposerRules.sends(dictation: facts.dictation) else { return }
       if typed != nil {
         composer.text = ""
         edited("")

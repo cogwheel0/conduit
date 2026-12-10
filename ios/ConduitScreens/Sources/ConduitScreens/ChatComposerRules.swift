@@ -27,7 +27,9 @@ public enum ComposerRules {
     text: String, tray: [ChatPageFacts.TrayItem] = [], answering: Bool
   ) -> Button {
     let typed = !trimmed(text).isEmpty
-    if answering, !typed { return .stop }
+    // While an answer runs, words go to the standard page's queue, which
+    // takes files still uploading: readiness is an idle send's rule.
+    if answering { return typed ? .send(enabled: true) : .stop }
     return .send(enabled: sendable(text: text, tray: tray))
   }
 
@@ -35,9 +37,14 @@ public enum ComposerRules {
     text: String, tray: [ChatPageFacts.TrayItem] = [], answering: Bool
   ) -> Tap {
     let words = trimmed(text)
-    if words.isEmpty, answering { return .stop }
-    if !sendable(text: text, tray: tray) { return .none }
-    return answering ? .stepAside : .send(words)
+    if answering { return words.isEmpty ? .stop : .stepAside }
+    return sendable(text: text, tray: tray) ? .send(words) : .none
+  }
+
+  /// Whether a send may go out: none while dictation writes the draft,
+  /// from the button, a key or a follow-up alike (Done finishes it first).
+  public static func sends(dictation: ChatPageFacts.Dictation) -> Bool {
+    dictation == .idle
   }
 
   /// Whether plus shows: until the app has said its panel lists nothing

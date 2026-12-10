@@ -420,6 +420,13 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertTrue(ComposerRules.takesTyping(editing: nil, composerHolds: true, dictation: .idle))
   }
 
+  func testNothingSendsWhileDictationWritesTheDraft() {
+    XCTAssertTrue(ComposerRules.sends(dictation: .idle))
+    for state in [ChatPageFacts.Dictation.starting, .listening, .transcribing] {
+      XCTAssertFalse(ComposerRules.sends(dictation: state), "Done finishes it first: a follow-up waits too")
+    }
+  }
+
   func testThePillWhileDictating() {
     XCTAssertEqual(
       DictationFace(.idle),
@@ -454,6 +461,12 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(ComposerRules.button(text: "", tray: [file(.completed)], answering: true), .stop)
     XCTAssertEqual(ComposerRules.tap(text: " ", tray: [file(.completed)], answering: false), .send(""))
     XCTAssertEqual(ComposerRules.tap(text: "Tides?", tray: [file(.pending)], answering: false), .none)
+    // While an answer runs, typed words go to the standard page's queue,
+    // which takes a file still uploading.
+    XCTAssertEqual(
+      ComposerRules.button(text: "Tides?", tray: [file(.uploading)], answering: true), .send(enabled: true))
+    XCTAssertEqual(ComposerRules.tap(text: "Tides?", tray: [file(.uploading)], answering: true), .stepAside)
+    XCTAssertEqual(ComposerRules.tap(text: "", tray: [file(.uploading)], answering: true), .stop)
   }
 
   func testASendNamesEveryReadyFileAndAllContextNeverAFileOnItsWay() {
