@@ -34,6 +34,11 @@ const _modelPromptRowPrefix = 'model-system-prompt:';
 String settingsModelPromptPageId(String modelId) =>
     '$_modelPromptPagePrefix${Uri.encodeComponent(modelId)}';
 
+/// Whether [pageId] is a model's prompt page, by whatever way a client
+/// reached it.
+bool isSettingsModelPromptPageId(String pageId) =>
+    _modelOfPromptPage(pageId) != null;
+
 /// The model a model-prompt page's id names; null for any other id.
 String? _modelOfPromptPage(String pageId) {
   if (!pageId.startsWith(_modelPromptPagePrefix)) return null;
