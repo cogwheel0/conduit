@@ -2,10 +2,15 @@
 
 On phones, Settings is to be described once, by the core, and drawn by a
 generic renderer on each platform: which pages there are, their rows, what
-each row shows and what it does. A page the core describes is not drawn from
-it until its row in `docs/parity/` is gone: until then Flutter app code
-still builds its own description of that page, and the two must agree. The
-Mac app does not use this; its Settings is built by hand.
+each row shows and what it does. The Mac app does not use this; its Settings
+is built by hand.
+
+Today the Flutter app reads the core's pages in process
+([`core_settings_pages.dart`](../../lib/features/settings/pages/core_settings_pages.dart))
+and maps each into the form both of its renderers take: the iPhone's native
+sheet, over Pigeon, and Flutter's own Settings pages. Every other page is
+still described by Flutter app code. The native sheet reading the core
+itself is owed in `docs/parity/iphone.md`.
 
 The pages the core describes so far are in
 [`settings_pages.dart`](../../packages/conduit_core/lib/features/settings_pages/settings_pages.dart).

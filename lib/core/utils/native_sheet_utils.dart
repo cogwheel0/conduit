@@ -41,12 +41,7 @@ import '../../features/settings/pages/direct_connection_page_ids.dart';
 import '../../features/settings/pages/hermes_page_ids.dart';
 import '../../features/settings/pages/push_page_ids.dart';
 import 'account_display.dart';
-import 'message_action_settings.dart';
 import 'tts_voice_utils.dart';
-
-String nativeQuickActionsTitle(AppLocalizations l10n) {
-  return l10n.quickActionsDescription;
-}
 
 String nativeSettingsTitle(AppLocalizations l10n) => l10n.settingsTitle;
 
@@ -1049,13 +1044,7 @@ Uint8List? _dataUrlBytes(String? url) {
   }
 }
 
-/// Control id of the Advanced toggle in the native Chats page.
-const nativeAdvancedFeaturesId = 'advanced-features';
 const nativeSlidingSidebarId = 'sliding-sidebar';
-
-/// Control id of the "Show citation page titles" toggle in the native Chats
-/// page.
-const nativeCitationShowTitlesId = 'citation-show-titles';
 
 /// Control id of the citation background toggle in native Appearance settings.
 const nativeCitationBackgroundId = 'citation-background';
@@ -1321,10 +1310,6 @@ const nativeNoVoiceProviderId = 'none';
 /// The Voice row that picks the language Android's own recognizer listens
 /// for, which opens the device's language list.
 const nativeDeviceSttLanguageId = 'stt-device-language';
-
-/// The Chats row that picks what holding the assistant button opens on
-/// Android, where Conduit can be the default assistant.
-const nativeAndroidAssistantTriggerId = 'android-assistant-trigger';
 
 /// The Notifications row that opens Android's notification settings for
 /// Conduit, where its channels are switched on and off.
@@ -1818,41 +1803,6 @@ NativeSheetDetailConfig buildNativePasswordDetail(
   );
 }
 
-List<NativeSheetOptionConfig> buildNativeDefaultModelOptions(
-  AppLocalizations l10n,
-  List<Model> models,
-) {
-  return [
-    NativeSheetOptionConfig(id: 'auto-select', label: l10n.autoSelect),
-    for (final model in models)
-      NativeSheetOptionConfig(id: model.id, label: model.name),
-  ];
-}
-
-NativeSheetDetailConfig buildNativeDefaultModelDetail(
-  AppLocalizations l10n, {
-  required List<Model> models,
-  required String? selectedModelId,
-  String? subtitle,
-}) {
-  return NativeSheetDetailConfig(
-    id: 'default-model',
-    title: l10n.defaultModel,
-    subtitle: subtitle ?? l10n.autoSelectDescription,
-    items: [
-      NativeSheetItemConfig(
-        id: 'default-model',
-        title: l10n.defaultModel,
-        subtitle: l10n.autoSelectDescription,
-        sfSymbol: 'wand.and.stars',
-        kind: NativeSheetItemKind.dropdown,
-        value: selectedModelId ?? 'auto-select',
-        options: buildNativeDefaultModelOptions(l10n, models),
-      ),
-    ],
-  );
-}
-
 NativeSheetItemConfig? buildNativeOpenRouterImageGenerationModelItem(
   AppLocalizations l10n, {
   required List<Model> models,
@@ -1870,29 +1820,6 @@ NativeSheetItemConfig? buildNativeOpenRouterImageGenerationModelItem(
     title: l10n.defaultImageGenerationModel,
     subtitle: selectedModelId ?? l10n.openRouterDefaultImageGenerationModel,
     sfSymbol: 'photo.on.rectangle',
-  );
-}
-
-NativeSheetDetailConfig buildNativeOpenRouterImageGenerationModelDetail(
-  AppLocalizations l10n, {
-  required String value,
-}) {
-  return NativeSheetDetailConfig(
-    id: 'default-image-generation-model',
-    title: l10n.defaultImageGenerationModel,
-    subtitle: l10n.defaultImageGenerationModelDescription,
-    discardPrompt: nativeDiscardPrompt(l10n),
-    items: [
-      NativeSheetItemConfig(
-        id: 'default-image-generation-model',
-        title: l10n.defaultImageGenerationModel,
-        subtitle: l10n.defaultImageGenerationModelDescription,
-        sfSymbol: 'photo.on.rectangle',
-        kind: NativeSheetItemKind.textField,
-        value: value,
-        placeholder: 'openai/gpt-5-image',
-      ),
-    ],
   );
 }
 
@@ -2464,26 +2391,6 @@ NativeSheetDetailConfig buildNativeMemoryEditDetail(
   );
 }
 
-List<NativeSheetDetailConfig> buildNativeModelPromptLoadingDetails(
-  AppLocalizations l10n,
-  List<Model> models,
-) {
-  return [
-    for (final model in models)
-      NativeSheetDetailConfig(
-        id: 'model-prompt:${Uri.encodeComponent(model.id)}',
-        title: l10n.modelSystemPromptTitle(model.name),
-        discardPrompt: nativeDiscardPrompt(l10n),
-        items: [
-          buildNativeLoadingItem(
-            l10n,
-            id: 'model-prompt-loading:${Uri.encodeComponent(model.id)}',
-          ),
-        ],
-      ),
-  ];
-}
-
 String nativeLanguageLabel(AppLocalizations l10n, String code) {
   switch (code) {
     case 'system':
@@ -2682,70 +2589,3 @@ String _nativeFormatHeartbeatRelative(
   fallbackToDate: false,
 );
 
-NativeSheetDetailConfig buildNativeMessageActionsDetail(
-  AppLocalizations l10n,
-  AppSettings settings,
-) {
-  final saved = settings.inlineMessageActions;
-  final selected = saved ?? const <String>[];
-  final actions = messageActionSettings(l10n);
-  NativeSheetItemConfig item(
-    ({String id, String label, String symbol}) action,
-    bool visible,
-  ) => NativeSheetItemConfig(
-    id: 'message-action:${action.id}',
-    title: action.label,
-    sfSymbol: action.symbol,
-    kind: NativeSheetItemKind.toggle,
-    value: visible,
-  );
-  final inline = [
-    for (final id in selected)
-      for (final action in actions)
-        if (action.id == id) item(action, true),
-  ];
-  final overflow = [
-    if (saved != null)
-      for (final action in actions)
-        if (!selected.contains(action.id)) item(action, false),
-  ];
-  return NativeSheetDetailConfig(
-    id: 'message-actions',
-    title: l10n.messageActionsTitle,
-    sections: [
-      NativeSheetSectionConfig(
-        footer: saved == null ? l10n.messageActionsDescription : null,
-        items: [
-          NativeSheetItemConfig(
-            id: 'message-actions-automatic',
-            title: l10n.messageActionsAutomatic,
-            kind: NativeSheetItemKind.toggle,
-            value: saved == null,
-          ),
-        ],
-      ),
-      if (inline.isNotEmpty)
-        NativeSheetSectionConfig(
-          title: l10n.messageActionsInline,
-          footer: l10n.messageActionsDescription,
-          reorderActionId: 'message-actions-reorder',
-          items: inline,
-        ),
-      if (overflow.isNotEmpty)
-        NativeSheetSectionConfig(
-          title: l10n.more,
-          footer: inline.isEmpty ? l10n.messageActionsDescription : null,
-          items: overflow,
-        ),
-      NativeSheetSectionConfig(
-        items: [
-          NativeSheetItemConfig(
-            id: 'message-actions-reset',
-            title: l10n.messageActionsReset,
-            sfSymbol: 'arrow.counterclockwise',
-          ),
-        ],
-      ),
-    ],
-  );
-}

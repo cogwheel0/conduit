@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'pages/calendar_settings_pages.dart';
 import 'pages/chat_data_settings_pages.dart';
+import 'pages/core_settings_pages.dart';
 import 'pages/direct_connection_settings_pages.dart';
 import 'pages/hermes_job_settings_pages.dart';
 import 'pages/hermes_mcp_settings_pages.dart';
@@ -69,5 +70,6 @@ final settingsPageModulesProvider = Provider<List<SettingsPageModule>>(
     WorkspaceToolSettingsPages(ref),
     WorkspaceSkillSettingsPages(ref),
     LabsSettingsPages(ref),
+    CoreSettingsPages(ref),
   ],
 );

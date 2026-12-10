@@ -2,6 +2,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/services/native_sheet_hydration_service.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
+import 'package:conduit/features/settings/pages/core_settings_pages.dart';
 import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/features/settings/views/settings_page_view.dart';
@@ -13,6 +14,11 @@ import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/features/chat/services/file_attachment_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/settings_pages/settings_pages.dart'
+    as core;
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show appLanguageTagProvider;
 
 import 'dart:async';
 import 'dart:io';
@@ -35,7 +41,8 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:flutter/foundation.dart' show LicenseRegistry;
+import 'package:flutter/foundation.dart'
+    show LicenseRegistry, defaultTargetPlatform;
 
 import '../../support/native_database.dart';
 
@@ -243,6 +250,24 @@ Future<_Rig> _pump(
   return _Rig(tester, container, signedIn, profile);
 }
 
+/// The models listed, the same for every account.
+final class _Listed extends Models {
+  @override
+  Future<List<Model>> build() async => const [
+    Model(id: 'm1', name: 'Model One'),
+  ];
+}
+
+/// The language chosen in the app, swapped by a test.
+final class _Language extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void use(String? tag) => state = tag;
+}
+
+final _language = NotifierProvider<_Language, String?>(_Language.new);
+
 NativeSheetDetailConfig _chats(String title) => NativeSheetDetailConfig(
   id: NativeSheetRoutes.chats,
   title: title,
@@ -357,51 +382,125 @@ void main() {
     });
   });
 
-  testWidgets("Chat's model-name switch sets whether the message box names "
-      'its model', (tester) async {
-    await tester.runAsync(() async {
+  group('pages the core describes', () {
+    setUp(() async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
     });
-    addTearDown(PreferencesStore.debugReset);
-    final rig = await _pump(tester);
-    check(rig.container.read(appSettingsProvider).showModelNameInComposer)
-        .isFalse();
+    tearDown(PreferencesStore.debugReset);
 
-    await rig.change('composer-model-name', true);
+    Future<_Rig> open(WidgetTester tester, {Widget home = const SizedBox()}) =>
+        _pump(
+          tester,
+          home: home,
+          overrides: [
+            modelsProvider.overrideWith(_Listed.new),
+            appLanguageTagProvider.overrideWith((ref) => ref.watch(_language)),
+          ],
+        );
 
-    check(rig.container.read(appSettingsProvider).showModelNameInComposer)
-        .isTrue();
-  });
+    testWidgets("Chat's model-name switch sets whether the message box "
+        'names its model', (tester) async {
+      final rig = await open(tester);
+      await rig.container
+          .read(nativeSheetHydrationServiceProvider)
+          .hydrateDetail(core.settingsChatsPageId);
+      await tester.pumpAndSettle();
+      check(rig.container.read(appSettingsProvider).showModelNameInComposer)
+          .isFalse();
 
-  testWidgets("a model's prompt read for the last account is not put on "
-      "the next one's page", (tester) async {
-    final rig = await _pump(tester);
-    final api = rig.container.read(apiServiceProvider)! as _Api;
-    final answer = Completer<Map<String, dynamic>?>();
-    when(() => api.getModelDetails(any())).thenAnswer((_) => answer.future);
-    const page = 'model-prompt:m1';
-    final loading = buildNativeLoadingDetail(l10n: _l10n, id: page, title: '');
-    rig.pages.register([loading]);
-    final reading = rig.container
-        .read(nativeSheetHydrationServiceProvider)
-        .hydrateDetail(page);
-    await tester.pump();
+      await rig.change('composer-model-name', true);
 
-    // Another account signs in, and opens the same page, before the first
-    // one's server answers.
-    rig.signIn(_user('b'));
-    await tester.pump();
-    final next = buildNativeLoadingDetail(l10n: _l10n, id: page, title: '');
-    rig.pages.register([next]);
-    answer.complete({
-      'write_access': true,
-      'params': {'system': 'Private prompt'},
+      check(rig.container.read(appSettingsProvider).showModelNameInComposer)
+          .isTrue();
     });
-    await reading;
-    await tester.pumpAndSettle();
 
-    check(rig.page(page)).identicalTo(next);
+    testWidgets("a model's prompt page reads the server's record on each "
+        'visit, not each time it shows again', (tester) async {
+      final rig = await open(tester);
+      final api = rig.container.read(apiServiceProvider)! as _Api;
+      var reads = 0;
+      when(() => api.getModelRecord('m1')).thenAnswer((_) async {
+        reads++;
+        return {
+          'write_access': true,
+          'params': {'system': 'Answer in rhyme $reads'},
+        };
+      });
+      final hydration = rig.container.read(nativeSheetHydrationServiceProvider);
+      final page = core.settingsModelPromptPageId('m1');
+      // Something else keeps the page, and the record, as it is.
+      rig.container.listen(
+        core.settingsPageProvider(
+          core.SettingsPageRequest(
+            pageId: page,
+            client: settingsClientFor(defaultTargetPlatform),
+          ),
+        ),
+        (_, _) {},
+      );
+      await hydration.hydrateDetail(core.settingsPromptOverridesPageId);
+      await tester.pumpAndSettle();
+      check(reads).equals(1);
+
+      // Opened: read again, though the record was held.
+      await hydration.hydrateDetail(page);
+      await tester.pumpAndSettle();
+      check(reads).equals(2);
+      check(rig.rows(page).single.value).equals('Answer in rhyme 2');
+
+      // Shown again on the same visit: not read, so the field, and what is
+      // typed in it, stays.
+      await hydration.hydrateDetail(page);
+      await tester.pumpAndSettle();
+      check(reads).equals(2);
+
+      rig.container.read(settingsControllerProvider).pageClosed(page);
+      await hydration.hydrateDetail(page);
+      await tester.pumpAndSettle();
+      check(reads).equals(3);
+      check(rig.rows(page).single.value).equals('Answer in rhyme 3');
+    });
+
+    testWidgets('text being typed stays when the page arrives again in '
+        'another language', (tester) async {
+      final rig = await open(
+        tester,
+        home: const SettingsDetailPage(
+          detailId: core.settingsImageGenerationModelPageId,
+        ),
+      );
+      await tester.enterText(find.byType(EditableText), 'example/typed');
+      await tester.pump();
+
+      rig.container.read(_language.notifier).use('de');
+      await tester.pumpAndSettle();
+
+      final german = lookupAppLocalizations(const Locale('de'));
+      check(rig.page(core.settingsImageGenerationModelPageId)!.title)
+          .equals(german.defaultImageGenerationModel);
+      check(
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+      ).equals('example/typed');
+      check(
+        rig.container.read(appSettingsProvider).openRouterImageGenerationModel,
+      ).isNull();
+    });
+
+    testWidgets("a default model chosen goes to the core by the core's own "
+        'option ids', (tester) async {
+      final rig = await open(tester);
+      await rig.container
+          .read(nativeSheetHydrationServiceProvider)
+          .hydrateDetail(core.settingsDefaultModelPageId);
+      await tester.pumpAndSettle();
+
+      await rig.change(core.settingsDefaultModelPageId, 'model:m1');
+      check(rig.container.read(appSettingsProvider).defaultModel).equals('m1');
+
+      await rig.change(core.settingsDefaultModelPageId, 'server-choice');
+      check(rig.container.read(appSettingsProvider).defaultModel).isNull();
+    });
   });
 
   testWidgets("About keeps the rows that need no server when the server's "

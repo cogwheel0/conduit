@@ -5,9 +5,7 @@ import 'package:conduit_core/auth/auth_state_manager.dart'
     show authStateManagerProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
-import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
-import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/notifications/services/notification_prefs_sync.dart';
@@ -16,9 +14,7 @@ import 'package:conduit_core/features/push/models/push_status.dart'
 import 'package:conduit_core/features/push/models/push_target.dart'
     show OpenWebUiPushTarget;
 import 'package:conduit_core/features/push/providers/push_providers.dart';
-import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/server_memory.dart';
-import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show OpenWebUiAccountChangeResult;
@@ -31,7 +27,6 @@ import 'package:flutter/widgets.dart';
 import '../../core/services/native_sheet_bridge.dart';
 import '../../core/services/native_sheet_hydration_service.dart';
 import '../../core/utils/current_localizations.dart';
-import '../../core/utils/message_action_settings.dart';
 import '../../core/utils/native_sheet_utils.dart';
 import '../../core/utils/tts_voice_utils.dart';
 import '../../shared/services/navigation_service.dart';
@@ -513,114 +508,7 @@ class SettingsController {
         return;
       }
 
-      if (event.id == 'message-actions-reorder' && value is List) {
-        final selected = ref.read(appSettingsProvider).inlineMessageActions;
-        if (selected == null) return;
-        final ordered = value
-            .whereType<String>()
-            .map((id) => id.replaceFirst('message-action:', ''))
-            .toList();
-        if (value.length != selected.length ||
-            ordered.length != selected.length ||
-            ordered.toSet().length != selected.length ||
-            !ordered.every(selected.contains)) {
-          return;
-        }
-        // UIKit has already moved its row. Reloading the detail during its
-        // move animation would disturb the displayed cells.
-        await ref
-            .read(appSettingsProvider.notifier)
-            .setInlineMessageActions(ordered);
-        return;
-      }
-      if (event.id == 'message-actions-automatic' && value is bool) {
-        await ref
-            .read(appSettingsProvider.notifier)
-            .setInlineMessageActions(
-              value ? null : defaultInlineMessageActions,
-            );
-        await ref
-            .read(nativeSheetHydrationServiceProvider)
-            .hydrateDetail('message-actions');
-        return;
-      }
-      if (event.id == 'message-actions-reset') {
-        await ref
-            .read(appSettingsProvider.notifier)
-            .setInlineMessageActions(null);
-        await ref
-            .read(nativeSheetHydrationServiceProvider)
-            .hydrateDetail('message-actions');
-        return;
-      }
-      if (event.id.startsWith('message-action:') && value is bool) {
-        final id = event.id.substring('message-action:'.length);
-        final context = NavigationService.context;
-        if (context == null ||
-            !context.mounted ||
-            !messageActionSettings(AppLocalizations.of(context)!)
-                .any((action) => action.id == id)) {
-          return;
-        }
-        await ref
-            .read(appSettingsProvider.notifier)
-            .setMessageActionVisible(id, value);
-        await ref
-            .read(nativeSheetHydrationServiceProvider)
-            .hydrateDetail('message-actions');
-        return;
-      }
-
-      if (event.id.startsWith('quick-pill:')) {
-        final pillId = event.id.substring('quick-pill:'.length);
-        if (value is! bool) return;
-        final tools = ref
-            .read(toolsListProvider)
-            .maybeWhen(data: (v) => v, orElse: () => const <Tool>[]);
-        final selectedModel = ref.read(selectedModelProvider);
-        final offered = quickPillCandidates(
-          tools: tools,
-          filters: selectedModel?.filters ?? const [],
-        );
-        if (!offered.any((pill) => pill.id == pillId)) return;
-        final current = List<String>.from(
-          ref.read(appSettingsProvider).quickPills,
-        );
-        if (value) {
-          if (!current.contains(pillId)) current.add(pillId);
-        } else {
-          current.remove(pillId);
-        }
-        await ref.read(appSettingsProvider.notifier).setQuickPills(current);
-        return;
-      }
-
-      if (event.id.startsWith('model-system-prompt:')) {
-        final encoded = event.id.substring('model-system-prompt:'.length);
-        final modelId = Uri.decodeComponent(encoded);
-        if (value is! String) return;
-        final api = ref.read(apiServiceProvider);
-        if (api == null) return;
-        await api.updateModelSystemPrompt(modelId, value);
-        await ref.read(modelsProvider.notifier).refresh();
-        return;
-      }
-
       switch (event.id) {
-        case 'default-model':
-          if (value is String) {
-            final modelId = value == 'auto-select' ? null : value;
-            await ref
-                .read(appSettingsProvider.notifier)
-                .setDefaultModel(modelId);
-            await restoreDefaultModel(ref);
-          }
-        case 'default-image-generation-model':
-          if (value is String) {
-            await ref
-                .read(appSettingsProvider.notifier)
-                .setOpenRouterImageGenerationModel(value);
-          }
         case 'voice-barge-in':
           if (value is bool) {
             await ref
@@ -788,70 +676,17 @@ class SettingsController {
             await ref.read(appThemePaletteProvider.notifier).setPalette(value);
             await _refreshNativeAppearanceDetail();
           }
-        case 'quick-pills-clear':
-          await ref.read(appSettingsProvider.notifier).setQuickPills(const []);
-        case 'computer-enabled':
-          if (value is bool) {
-            await ref
-                .read(appSettingsProvider.notifier)
-                .setComputerEnabled(value);
-          }
-        case 'composer-notes-button':
-          if (value is bool) {
-            await ref
-                .read(appSettingsProvider.notifier)
-                .setShowComposerNotesButton(value);
-          }
-        case 'composer-model-name':
-          if (value is bool) {
-            await ref
-                .read(appSettingsProvider.notifier)
-                .setShowModelNameInComposer(value);
-          }
-        case 'send-on-enter':
-          if (value is bool) {
-            await ref.read(appSettingsProvider.notifier).setSendOnEnter(value);
-          }
-        case 'temporary-chat-default':
-          if (value is bool) {
-            await ref
-                .read(appSettingsProvider.notifier)
-                .setTemporaryChatByDefault(value);
-          }
         case nativeSlidingSidebarId:
           if (value is bool) {
             await ref
                 .read(appSettingsProvider.notifier)
                 .setSlidingSidebarEnabled(value);
           }
-        case nativeAdvancedFeaturesId:
-          if (value is bool) {
-            await ref
-                .read(appSettingsProvider.notifier)
-                .setAdvancedFeaturesEnabled(value);
-            final hydration = ref.read(nativeSheetHydrationServiceProvider);
-            await hydration.hydrateDetail(NativeSheetRoutes.chats);
-            // The Settings root under this page lists what Advanced reveals,
-            // so it gains or loses those rows before the user goes back.
-            await hydration.refreshProfileRoot();
-          }
-        case nativeCitationShowTitlesId:
-          if (value is bool) {
-            await ref
-                .read(appSettingsProvider.notifier)
-                .setCitationShowTitles(value);
-          }
         case nativeCitationBackgroundId:
           if (value is bool) {
             await ref
                 .read(appSettingsProvider.notifier)
                 .setCitationBackground(value);
-          }
-        case 'disable-haptics-streaming':
-          if (value is bool) {
-            await ref
-                .read(appSettingsProvider.notifier)
-                .setDisableHapticsWhileStreaming(value);
           }
         case 'notifications-enabled':
           if (value is bool) {
@@ -901,15 +736,6 @@ class SettingsController {
             ref.read(appSettingsProvider),
           );
           await _refreshNativeVoiceDetail();
-        case nativeAndroidAssistantTriggerId:
-          final trigger = AndroidAssistantTrigger.values
-              .where((trigger) => trigger.name == value)
-              .firstOrNull;
-          if (trigger != null) {
-            await ref
-                .read(appSettingsProvider.notifier)
-                .setAndroidAssistantTrigger(trigger);
-          }
         case 'notification-in-app-banner':
           if (value is bool) {
             await ref
