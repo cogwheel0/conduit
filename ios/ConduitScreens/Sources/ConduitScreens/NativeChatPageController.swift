@@ -182,10 +182,18 @@
 
     public override func viewWillAppear(_ animated: Bool) {
       super.viewWillAppear(animated)
-      if underScrollers.isEmpty, let under = flutterView {
-        underScrollers = NativeDrawerController.scrollingToTop(in: under)
-        for scrollView in underScrollers { scrollView.scrollsToTop = false }
-      }
+      quietFlutterScrollers()
+    }
+
+    /// Flutter's scrollers under the page stop answering a tap on the status
+    /// bar, which is the transcript's. Asked again once the drawer has gone:
+    /// a drawer that was up as the page came had quieted them itself, and
+    /// puts them back as it goes.
+    public func quietFlutterScrollers() {
+      guard !stopped, let under = flutterView else { return }
+      let found = NativeDrawerController.scrollingToTop(in: under)
+      for scrollView in found { scrollView.scrollsToTop = false }
+      underScrollers += found
     }
 
     public override func viewDidAppear(_ animated: Bool) {

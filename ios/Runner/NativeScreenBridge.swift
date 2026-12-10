@@ -250,8 +250,12 @@ extension NativeScreenBridge: NativeDrawerHostApi {
           }
         }
         self.pageDrag = nil
-        // The keys go back to the page under it.
-        if let chatPage = self.chatPage, !self.chatPageLife.isLeaving { chatPage.takeKeys() }
+        // The keys go back to the page under it, and the status bar's tap
+        // stays its transcript's.
+        if let chatPage = self.chatPage, !self.chatPageLife.isLeaving {
+          chatPage.takeKeys()
+          chatPage.quietFlutterScrollers()
+        }
         guard let messenger = self.host?.messenger else { return }
         NativeDrawerFlutterApi(binaryMessenger: messenger).closed { _ in }
       }
