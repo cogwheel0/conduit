@@ -3034,7 +3034,9 @@ final class ChatsService {
     if (hermesSessionOf(id) != null) {
       return _notShared(ShareLinkUnavailable.hermes);
     }
-    if (_temporary.contains(id)) {
+    // The app's own open temporary chat is its page's alone: no server has
+    // it to load.
+    if (_temporary.contains(id) || (turns?.appChatTemporary(id) ?? false)) {
       return _notShared(ShareLinkUnavailable.temporary);
     }
     final conversation = await _load(id);

@@ -527,6 +527,45 @@ void main() {
       check(state.canPublish).isTrue();
     });
 
+    test('the role is asked beside the link, not after it', () async {
+      // The link answers only once the role has been asked for: a look-up
+      // that asked for the role afterwards would wait for each in turn.
+      final roleAsked = Completer<void>();
+      fake
+        ..on('GET', '/api/roles/(.+)', (request, match) {
+          if (!roleAsked.isCompleted) roleAsked.complete();
+          return FakeLibreChatResponse.json({
+            'permissions': {
+              'SHARED_LINKS': {
+                'CREATE': true,
+                'SHARE': true,
+                'SHARE_PUBLIC': true,
+              },
+            },
+          });
+        })
+        ..on(
+          'GET',
+          '/api/endpoints',
+          (request, match) => FakeLibreChatResponse.json(<String, Object>{}),
+        )
+        ..on('GET', '/api/share/link/lc-1', (request, match) async {
+          await roleAsked.future;
+          return FakeLibreChatResponse.json({
+            'success': true,
+            'shareId': 'web',
+          });
+        });
+      final state = await lookUpChatShareLink(
+        container,
+        await listedChat('lc-1'),
+        timeout: const Duration(milliseconds: 200),
+      );
+      check(state.confirmed).isTrue();
+      check(state.shareId).equals('web');
+      check(state.canPublish).isTrue();
+    });
+
     test('a LibreChat link honours a sub-path base', () {
       check(
         buildLibreChatShareUrl(

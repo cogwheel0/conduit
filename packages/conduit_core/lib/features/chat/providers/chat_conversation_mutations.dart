@@ -635,6 +635,20 @@ Future<ChatShareLinkState> lookUpChatShareLink(
   final conversationId = conversationScopedId(conversation);
   final stored = conversation.shareId ?? '';
   if (isLibreChatConversation(conversation)) {
+    // LibreChat asks its role's permission to make or update a link, not to
+    // delete one. Asked beside the link, so both are given the one wait; it
+    // never throws.
+    final mayPublish = () async {
+      try {
+        final capabilities = await _readProvider(
+          ref,
+          libreChatCapabilitiesProvider.future,
+        ).timeout(timeout);
+        return capabilities.sharedLinks;
+      } catch (_) {
+        return false;
+      }
+    }();
     var shareId = stored;
     var confirmed = false;
     if (askServer) {
@@ -655,21 +669,11 @@ Future<ChatShareLinkState> lookUpChatShareLink(
         );
       }
     }
-    // LibreChat asks its role's permission to make or update a link, not to
-    // delete one.
-    var canPublish = false;
-    try {
-      final capabilities = await _readProvider(
-        ref,
-        libreChatCapabilitiesProvider.future,
-      ).timeout(timeout);
-      canPublish = capabilities.sharedLinks;
-    } catch (_) {}
     return (
       unavailable: null,
       shareId: shareId,
       confirmed: confirmed,
-      canPublish: canPublish,
+      canPublish: await mayPublish,
       // A LibreChat link opens for whoever has it.
       audienceOffered: false,
     );

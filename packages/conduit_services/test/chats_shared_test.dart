@@ -432,6 +432,16 @@ void main() {
       });
     });
 
+    test('is not offered for the temporary chat the app has open, which is '
+        'never loaded', () async {
+      final service = ChatsService(containerFor(_SharedApi(const [])))
+        ..turns = _AppTemporary('local:open-1');
+      final share = await service.share(
+        const ShareChat(id: 'local:open-1', publish: false),
+      );
+      expect(share.unavailable, ChatShareUnavailable.temporary);
+    });
+
     for (final (kind, id, why) in [
       (
         'kept on this device',
@@ -480,4 +490,18 @@ void main() {
       },
     );
   });
+}
+
+/// The turns service as far as a share reads it: [chatId] is the app's
+/// open chat, and a temporary one.
+final class _AppTemporary implements ChatTurns {
+  _AppTemporary(this.chatId);
+
+  final String chatId;
+
+  @override
+  bool appChatTemporary(String id) => id == chatId;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
