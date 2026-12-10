@@ -608,6 +608,10 @@ impl ChatPane {
                     ComposerEvent::HermesFilesOnlyInHermesChats => {
                         l10n.desktop_hermes_files_only_in_hermes_chats()
                     }
+                    ComposerEvent::DirectFilesRefused => l10n.desktop_direct_files_unavailable(),
+                    ComposerEvent::LibreChatFilesRefused => {
+                        l10n.desktop_libre_chat_files_unavailable()
+                    }
                     ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
                     ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
                     // The composer shows its drafts itself.
@@ -1736,6 +1740,26 @@ impl ChatPane {
         self.send_text_as_typed(text, mentions, window, cx);
     }
 
+    /// A message not sent because a file is shown failed
+    /// ([`ComposerStore::take_turn`]): its text and recordings stay in the
+    /// composer, and the notice says why. Whatever sent it (the composer, a
+    /// suggested follow-up, a held command), nothing goes without the file.
+    fn keep_for_failed_files(
+        &mut self,
+        text: &str,
+        mentions: &[ComposerMentionDto],
+        recordings: Option<u64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let why = cx.l10n().desktop_send_blocked_by_failed_attachment();
+        self.toast(NoticeLevel::Warning, why, cx);
+        self.composer.update(cx, |c, cx| {
+            c.recordings_kept(recordings, cx);
+            c.restore_with(text, mentions, window, cx)
+        });
+    }
+
     /// [`Self::send_text`] with no Hermes command read in `text`: the words
     /// `/queue` hands on go as they are.
     fn send_text_as_typed(
@@ -1778,9 +1802,13 @@ impl ChatPane {
             .one_shot()
             .with_mentions(mentions.clone())
             .with_recordings(held);
-        let options = self
+        let Some(options) = self
             .composer_store
-            .update(cx, |c, cx| c.take_turn(mentions, cx));
+            .update(cx, |c, cx| c.take_turn(mentions.clone(), cx))
+        else {
+            self.keep_for_failed_files(&text, &mentions, used.recordings, window, cx);
+            return;
+        };
         let pending = PendingMessage {
             files,
             ..PendingMessage::new(text.clone())
@@ -1944,10 +1972,14 @@ impl ChatPane {
             .one_shot()
             .with_mentions(mentions.clone())
             .with_recordings(held);
-        let add = self
+        let Some(options) = self
             .composer_store
-            .update(cx, |c, cx| c.take_turn(mentions, cx))
-            .into_queued(text.clone(), chat_id);
+            .update(cx, |c, cx| c.take_turn(mentions.clone(), cx))
+        else {
+            self.keep_for_failed_files(&text, &mentions, used.recordings, window, cx);
+            return;
+        };
+        let add = options.into_queued(text.clone(), chat_id);
         let task = chat.store.update(cx, |s, cx| s.queue_add(add, cx));
         cx.spawn_in(window, async move |this, cx| {
             let queued = task.await;
@@ -7760,6 +7792,42 @@ mod tests {
             });
             vcx.run_until_parked();
             assert_eq!(daemon.calls::<methods::PromptsRender>().len(), renders);
+        }
+
+        /// Review round 1 (4868353826): a suggested follow-up (or any send
+        /// that is not the composer's own) holds while a file is shown
+        /// failed: nothing goes, the file and the text stay, and a notice
+        /// says why.
+        #[gpui_kit::test]
+        fn a_follow_up_holds_while_a_file_is_shown_failed(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let mut failed = uploaded("plan.pdf");
+            failed.state = crate::stores::composer::UploadState::Failed {
+                error: "refused".into(),
+                retry: false,
+            };
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer_store
+                    .update(cx, |c, _| c.attachments.push(failed));
+                p.send_text("And the tests?".into(), vec![], window, cx);
+            });
+            vcx.run_until_parked();
+            assert!(daemon.calls::<methods::TurnsSend>().is_empty(), "sent");
+            assert_eq!(attachment_names(&pane, vcx), vec!["plan.pdf".to_string()]);
+            pane.read_with(vcx, |p, cx| {
+                assert_eq!(p.composer.read(cx).text(cx), "And the tests?");
+                let why =
+                    crate::l10n::ActiveL10n::l10n(cx).desktop_send_blocked_by_failed_attachment();
+                assert!(
+                    stores
+                        .toasts
+                        .read(cx)
+                        .toasts
+                        .iter()
+                        .any(|t| t.message == why),
+                    "no notice"
+                );
+            });
         }
 
         #[gpui_kit::test]
