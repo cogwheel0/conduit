@@ -2073,10 +2073,7 @@ impl SettingsView {
         let l10n = cx.l10n().clone();
         let visible = Tab::visible(&self.stores, cx);
         let store = self.stores.accounts.read(cx);
-        let busy = store
-            .busy
-            .as_ref()
-            .and_then(|c| c.account_id().map(str::to_string));
+        let busy = crate::views::accounts::signing_in_id(store.busy.as_ref()).map(str::to_string);
         let adding = store.adding();
         let health = self.stores.app_settings.read(cx).health.clone();
         // One row per server, in the order its first account is listed.

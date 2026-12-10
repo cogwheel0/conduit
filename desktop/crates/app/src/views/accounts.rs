@@ -313,7 +313,10 @@ pub fn accounts_sections(
 /// The account a running change signs in to: a switch's (a removal or a
 /// sign-out signs out, so it never reads "Signing in…").
 pub fn signing_in_id(change: Option<&crate::stores::accounts::AccountChange>) -> Option<&str> {
-    change.and_then(|c| c.account_id())
+    match change {
+        Some(crate::stores::accounts::AccountChange::Switch { account_id }) => Some(account_id),
+        _ => None,
+    }
 }
 
 /// Whether account `id` is signing in: a change runs on it, or an account
