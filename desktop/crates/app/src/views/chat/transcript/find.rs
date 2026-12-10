@@ -774,6 +774,54 @@ mod tests {
         }
     }
 
+    /// The inset changes by the Find bar's height when the top row has less
+    /// than that scrolled out (closing) or left in view (opening): the
+    /// difference carries into the next row over, and what is read stays
+    /// exactly where it was.
+    #[gpui_kit::test]
+    fn a_new_top_inset_across_a_row_boundary_keeps_the_reading_position(cx: &mut TestAppContext) {
+        let (_, transcript, cx) = open(long_chat(), cx);
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        let height = |ix: usize| {
+            let b = list.bounds_for_item(ix).expect("drawn");
+            f32::from(b.bottom() - b.top())
+        };
+        // On screen: `bounds_for_item` leaves the top padding (the inset)
+        // out.
+        let at = |inset: f32| f32::from(list.bounds_for_item(31).expect("drawn").top()) + inset;
+        for (from, to, offset) in [
+            // Closing: row 30 has only 10 scrolled out.
+            (88., 48., None),
+            // Opening: row 30 is 10 from its end.
+            (48., 88., Some(10.)),
+        ] {
+            transcript.update(cx, |t, cx| t.set_top_inset(from, cx));
+            draw(&transcript, cx);
+            list.scroll_to(ListOffset {
+                item_ix: 30,
+                offset_in_item: px(0.),
+            });
+            draw(&transcript, cx);
+            let into = match offset {
+                None => 10.,
+                Some(left) => height(30) - left,
+            };
+            list.scroll_to(ListOffset {
+                item_ix: 30,
+                offset_in_item: px(into),
+            });
+            draw(&transcript, cx);
+            let before = at(from);
+            transcript.update(cx, |t, cx| t.set_top_inset(to, cx));
+            draw(&transcript, cx);
+            let now = at(to);
+            assert!(
+                (now - before).abs() < 1.,
+                "{from} -> {to}: the row moved from {before} to {now}"
+            );
+        }
+    }
+
     #[gpui_kit::test]
     fn an_answer_streaming_in_is_searched_as_it_grows(cx: &mut TestAppContext) {
         let (store, transcript, cx) = open(
