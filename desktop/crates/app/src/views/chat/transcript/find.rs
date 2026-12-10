@@ -707,42 +707,57 @@ mod tests {
         messages
     }
 
-    /// Under the main window's header and the Find bar (both over the
-    /// list's top inset), a match is brought clear of them: an answer's
-    /// match sitting in the inset is not "on screen".
-    #[gpui_kit::test]
-    fn a_match_under_the_header_and_find_bar_is_brought_below_them(cx: &mut TestAppContext) {
-        const INSET: f32 = 88.;
+    /// Where row `ix` lands on screen once Find reveals `query`'s match in
+    /// it, the row having started 20 pt from the list's top (inside an
+    /// `inset` the header and the Find bar float over).
+    fn revealed_at(query: &str, ix: usize, inset: f32, cx: &mut TestAppContext) -> f32 {
         let (_, transcript, cx) = open(long_chat(), cx);
-        transcript.update(cx, |t, cx| t.set_top_inset(INSET, cx));
+        transcript.update(cx, |t, cx| t.set_top_inset(inset, cx));
         draw(&transcript, cx);
         let list = transcript.read_with(cx, |t, _| t.list_state().clone());
-        // Answer 20's row (index 39) with its top 20 pt from the list's top:
-        // inside the inset, under the bars.
-        let ix = 39;
         list.scroll_to(ListOffset {
             item_ix: ix,
-            offset_in_item: px(INSET - 20.),
+            offset_in_item: px(inset - 20.),
         });
         draw(&transcript, cx);
         // `bounds_for_item` leaves the list's top padding out: on screen a
         // row is that much lower.
         let screen = |list: &gpui_kit::ListState| {
-            f32::from(list.bounds_for_item(ix).expect("drawn").top()) + INSET
+            f32::from(list.bounds_for_item(ix).expect("drawn").top()) + inset
         };
-        let before = screen(&list);
-        assert!((before - 20.).abs() < 1., "{before}");
-        find(&transcript, Some("answer 20 of"), cx);
+        assert!((screen(&list) - 20.).abs() < 1.);
+        find(&transcript, Some(query), cx);
         assert_eq!(status(&transcript, cx), Some((Some(1), 1)));
         draw(&transcript, cx);
         draw(&transcript, cx);
-        // The match's line (a little way into the answer's row) is brought
-        // to the inset's edge, so the row comes down by about the inset
-        // less where it was; untouched, it stays at 20.
-        let after = screen(&list);
+        screen(&list)
+    }
+
+    /// Under the main window's header and the Find bar (both over the
+    /// list's top inset, 88 = 48 + 40), a match is brought exactly to the
+    /// inset's edge: a question's row lands on it; an answer's matched line
+    /// does (moving the inset by 32 moves the row by exactly 32), however far
+    /// into its row the line is.
+    #[gpui_kit::test]
+    fn a_match_under_the_header_and_find_bar_is_brought_below_them(cx: &mut TestAppContext) {
+        // "Question 20?" (row 40).
+        let question = revealed_at("question 20?", 40, 88., &mut cx.clone());
         assert!(
-            after - before > 20.,
-            "the match stayed under the bars: its row at {after}"
+            (question - 88.).abs() < 0.5,
+            "the question's row at {question}, not at the inset's edge (88)"
+        );
+        // "Answer 20 of many…" (row 39).
+        let at_88 = revealed_at("answer 20 of", 39, 88., &mut cx.clone());
+        let at_120 = revealed_at("answer 20 of", 39, 120., &mut cx.clone());
+        assert!(
+            ((at_120 - at_88) - 32.).abs() < 0.5,
+            "the answer's match does not follow the inset's edge: {at_88} at 88, {at_120} at 120"
+        );
+        // The line is in the row, below its top: the row itself is above
+        // the edge by at most the row's own room above its text.
+        assert!(
+            at_88 <= 88. && at_88 > 20.,
+            "the answer's row at {at_88} (it started at 20)"
         );
     }
 
