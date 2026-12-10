@@ -5488,6 +5488,20 @@ mod header_tests {
         assert!(plan.add_more && !plan.folded.is_empty());
     }
 
+    /// More's menu comes from the sidebar's row when the chat (or Hermes
+    /// session) has one; without one (opened by id before the list is read,
+    /// after a failed or reset read, another user's chat), the header shows
+    /// its own menu of its folded controls and the chat's commands, so no
+    /// action vanishes.
+    #[test]
+    fn more_falls_back_to_the_headers_own_menu_without_a_sidebar_row() {
+        use super::{MoreMenu, more_menu_route};
+        assert_eq!(more_menu_route(false, true), MoreMenu::Sidebar);
+        assert_eq!(more_menu_route(true, true), MoreMenu::Hermes);
+        assert_eq!(more_menu_route(false, false), MoreMenu::Own);
+        assert_eq!(more_menu_route(true, false), MoreMenu::Own);
+    }
+
     /// A read-only chat's title block says so, as its model line shows.
     #[test]
     fn the_title_block_names_a_read_only_chat_as_such() {
@@ -5722,17 +5736,62 @@ fn show_chat_menu(
     let pane = view.read(cx).chat_pane.clone();
     let mut leading = pane.read(cx).folded_menu_items(cx);
     leading.extend(pane.read(cx).more_menu_items(cx));
-    // A Hermes session's chat: its session's commands.
-    if let Some(session) = crate::stores::navigation::hermes_session_of(&chat_id) {
-        let session = session.to_string();
-        sidebar.update(cx, |s, cx| {
-            s.hermes_context_menu(&session, leading, position, window, cx)
-        });
-        return;
+    let hermes = crate::stores::navigation::hermes_session_of(&chat_id).map(str::to_string);
+    let stores = view.read(cx).stores.clone();
+    let listed = match &hermes {
+        Some(session) => stores.areas.read(cx).hermes_session(session).is_some(),
+        None => stores
+            .chat_list
+            .read(cx)
+            .find(&chat_id)
+            .is_some_and(|c| !c.read_only),
+    };
+    match more_menu_route(hermes.is_some(), listed) {
+        // A Hermes session's chat: its session's commands.
+        MoreMenu::Hermes => sidebar.update(cx, |s, cx| {
+            s.hermes_context_menu(
+                hermes.as_deref().unwrap_or_default(),
+                leading,
+                position,
+                window,
+                cx,
+            )
+        }),
+        MoreMenu::Sidebar => sidebar.update(cx, |s, cx| {
+            s.context_menu_with(&chat_id, leading, position, window, cx)
+        }),
+        // No row to build from: the header's own entries.
+        MoreMenu::Own => {
+            if !leading.is_empty() {
+                with_entries(
+                    gpui_kit::component::native_menu::NativeMenu::new(),
+                    &leading,
+                )
+                .show(position, window, cx);
+            }
+        }
     }
-    sidebar.update(cx, |s, cx| {
-        s.context_menu_with(&chat_id, leading, position, window, cx)
-    });
+}
+
+/// Where More's menu comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MoreMenu {
+    /// The sidebar's menu for the chat's row, with the header's entries.
+    Sidebar,
+    /// The sidebar's menu for the Hermes session, with the header's entries.
+    Hermes,
+    /// The header's own entries alone: the sidebar has no row to build from.
+    Own,
+}
+
+/// More's menu for a chat that is a Hermes session or not, `listed` in the
+/// sidebar or not.
+fn more_menu_route(hermes_session: bool, listed: bool) -> MoreMenu {
+    match (hermes_session, listed) {
+        (_, false) => MoreMenu::Own,
+        (true, true) => MoreMenu::Hermes,
+        (false, true) => MoreMenu::Sidebar,
+    }
 }
 
 #[cfg(test)]
