@@ -3290,9 +3290,6 @@ impl ComposerStore {
         a.to = Some(to);
         let attempt = a.attempt;
         let direct = (to == UploadTo::Device).then(|| self.direct_target(id));
-        let Some(a) = self.get(id) else {
-            return;
-        };
         let session = self.session;
         let Some(a) = self.get(id) else {
             return;

@@ -103,10 +103,13 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     let owui_marker = format!("ZQX-S3-OWUI-{}", std::process::id());
     let notes = files.join("heron-notes.txt");
     let owui_notes = files.join("egret-notes.txt");
+    let wait_marker = format!("ZQX-S3-WAIT-{}", std::process::id());
+    let wait_notes = files.join("wren-notes.txt");
     let tile = files.join("teal-tile.png");
     let seeds = files.join("seed-list.zip");
     let written = std::fs::write(&notes, format!("Heron count at dawn. {marker}\n")).is_ok()
         && std::fs::write(&owui_notes, format!("Egret count at dusk. {owui_marker}\n")).is_ok()
+        && std::fs::write(&wait_notes, format!("Wren count at noon. {wait_marker}\n")).is_ok()
         && std::fs::write(&tile, PNG).is_ok()
         && std::fs::write(&seeds, b"PK not a document").is_ok();
     pass &= ok("the synthetic files are written", written);
@@ -230,6 +233,39 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         "and never uploaded there",
         server_files(&rpc).await.unwrap_or_default() == before,
     );
+    clear_attachments(cx);
+
+    // Review (4873525383): on an Open WebUI chat, a file added for an `@`
+    // Direct model whose verdict has not come, then the `@` taken away: it
+    // is left out, never uploaded (the driver checks the server's uploads
+    // hold its marker nowhere).
+    pass &= ok(
+        "New Chat is on the Open WebUI model (for the `@` file)",
+        new_chat_on(&owui_model, cx).await,
+    );
+    let named = direct.clone();
+    let one = vec![wait_notes.clone()];
+    in_pane(cx, move |p, _, cx| {
+        p.composer_store.update(cx, |c, cx| {
+            c.set_mention(Some(named), cx);
+            c.add_paths(&one, cx);
+            c.set_mention(None, cx);
+        })
+    });
+    let left_out = wait_until(cx, Duration::from_secs(30), |cx| {
+        attachments(cx)
+            .is_some_and(|a| a.len() == 1 && a[0].refusal() == Some(Refusal::NotYetForModel))
+    })
+    .await;
+    pass &= ok(
+        "a file added for an `@` model taken away before its verdict is left out",
+        left_out,
+    );
+    pass &= ok(
+        "and never uploaded to Open WebUI",
+        server_files(&rpc).await.unwrap_or_default() == before,
+    );
+    shoot_main(dir, "s3-at-model-gone-left-out", cx).await;
     clear_attachments(cx);
 
     // A chat with an Open WebUI model: the file goes up there, and never
