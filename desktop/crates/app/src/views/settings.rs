@@ -2292,12 +2292,17 @@ impl SettingsView {
             })
             .collect();
         let add_stores = self.stores.clone();
+        // As the Hermes page's button: not once no more can be saved.
+        let can_add = hermes_add_offered(self.stores.hermes_admin.read(cx).connections.as_ref());
         hermes.push(
             CardRow::new(
                 "connections-add-hermes",
                 l10n.desktop_add_connection_ellipsis(),
             )
             .icon(IconName::Plus)
+            .when(!can_add, |row| {
+                row.demo(conduit_components::views::primitives::Demo::Disabled)
+            })
             .on_click(Rc::new(move |_, window, cx| {
                 crate::views::hermes_connection::open(&add_stores, None, window, cx)
             }))
@@ -3250,8 +3255,7 @@ pub fn account_item_page(
 /// Whether Connections offers Add Connection… for Hermes: as the Hermes
 /// page does, not once the list says no more can be saved.
 pub fn hermes_add_offered(list: Option<&conduit_protocol::HermesConnections>) -> bool {
-    let _ = list;
-    true
+    list.is_none_or(|l| l.can_add)
 }
 
 /// The Settings window's own key bindings, in its key context.
