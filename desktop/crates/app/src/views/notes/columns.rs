@@ -41,12 +41,29 @@ use crate::stores::Stores;
 use crate::stores::navigation::Area;
 use crate::stores::session::Backend;
 
+/// The line under "Notes": how many and where from. No count until the
+/// list is known; a failed read says so.
+pub fn header_subtitle(
+    count: Option<usize>,
+    failed: bool,
+    source: &str,
+    l: &crate::l10n::L10n,
+) -> String {
+    match (count, failed) {
+        (Some(n), _) => format!("{} \u{00b7} {source}", l.desktop_notes_count(n as i64)),
+        (None, true) => format!("{} \u{00b7} {source}", l.failed_to_load_notes()),
+        (None, false) => source.to_string(),
+    }
+}
+
 /// The header's title block over the list column: "Notes" over how many
 /// and where they come from ("5 notes · Open WebUI"). The note's own title
 /// is in the note.
 pub fn header_title(stores: &Stores, cx: &App) -> AnyElement {
     let l = cx.l10n().clone();
-    let count = stores.areas.read(cx).notes.as_ref().map_or(0, Vec::len);
+    let areas = stores.areas.read(cx);
+    let count = areas.notes.as_ref().map(Vec::len);
+    let failed = areas.failed.contains(&Area::Notes);
     let source = match stores.session.read(cx).backend(cx) {
         Some(Backend::LibreChat) => l.libre_chat_title(),
         Some(Backend::Direct) => l.direct_connections_title(),
@@ -56,10 +73,7 @@ pub fn header_title(stores: &Stores, cx: &App) -> AnyElement {
     TitleBlock::new(
         "area-pane-title",
         SharedString::from(notes.clone()),
-        SharedString::from(format!(
-            "{} \u{00b7} {source}",
-            l.desktop_notes_count(count as i64)
-        )),
+        SharedString::from(header_subtitle(count, failed, &source, &l)),
     )
     .pickable(false)
     .label(SharedString::from(notes))

@@ -61,8 +61,10 @@ impl NotesArea {
                 &list,
                 window,
                 |this, _, e: &ListEvent, window, cx| match e {
+                    // Only into a note that is there: one that could not be
+                    // read keeps the keyboard in the list.
                     ListEvent::IntoNote => {
-                        if let Some(pane) = &this.note {
+                        if let Some(pane) = this.note.clone().filter(|p| p.read(cx).loaded()) {
                             pane.update(cx, |p, cx| p.focus_text(window, cx));
                         }
                     }
@@ -154,15 +156,7 @@ impl NotesArea {
             }
             Some(AreaItem::AllNotes) => {
                 self.leave_current(window, cx);
-                // Beside an empty note area, no row is selected.
-                let beside = shown(crate::views::main_window::PaneWidth::of(window, cx), false)
-                    == Shown::Both;
-                self.list.update(cx, |l, cx| {
-                    if beside {
-                        l.clear_selection(cx);
-                    }
-                    l.shown(window, cx)
-                });
+                self.list.update(cx, |l, cx| l.shown(window, cx));
             }
             _ => self.leave_current(window, cx),
         }

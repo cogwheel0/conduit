@@ -11,6 +11,7 @@ impl NotePane {
     ) -> Option<AnyElement> {
         let input = self.find.clone()?;
         let l = self.l(cx);
+        crate::views::forms::follow_placeholder(&input, l.desktop_find_in_note(), window, cx);
         let r = t.roles;
         let (count, current) = {
             let e = self.editor.read(cx);

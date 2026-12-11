@@ -230,6 +230,8 @@ pub struct NotesList {
     cursor: Option<String>,
     /// Drawn as the column beside a note: one-line rows.
     column: bool,
+    /// A note opened before its row was listed: revealed once it is.
+    reveal: Option<String>,
     hovered: Option<String>,
     focus: FocusHandle,
     revision: u64,
@@ -273,6 +275,7 @@ impl NotesList {
             list: ListState::new(0, ListAlignment::Top, px(600.)),
             cursor: None,
             column: false,
+            reveal: None,
             hovered: None,
             focus: cx.focus_handle(),
             revision: 0,
@@ -298,24 +301,36 @@ impl NotesList {
     /// A note opened anywhere (the sidebar, a link, Back) is the list's
     /// selection, its row scrolled into view.
     pub fn follow_open(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.cursor.as_deref() == Some(id) {
+        if self.cursor.as_deref() == Some(id) && self.reveal.is_none() {
             return;
         }
         self.cursor = Some(id.to_string());
+        self.reveal = Some(id.to_string());
+        self.apply_reveal(false);
+        cx.notify();
+    }
+
+    /// Scrolls the row waiting to be revealed into view, once it is listed.
+    /// Right after the list was reset its rows are not measured yet, so the
+    /// row is put at the top instead.
+    fn apply_reveal(&mut self, reset: bool) {
+        let Some(id) = self.reveal.as_deref() else {
+            return;
+        };
         if let Some(ix) = self
             .rows
             .iter()
             .position(|r| matches!(r, Row::Note(n) if n.id == id))
         {
-            self.list.scroll_to_reveal_item(ix);
-        }
-        cx.notify();
-    }
-
-    /// Nothing selected (the note area beside the list is empty).
-    pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
-        if self.cursor.take().is_some() {
-            cx.notify();
+            if reset {
+                self.list.scroll_to(gpui_kit::ListOffset {
+                    item_ix: ix,
+                    offset_in_item: px(0.),
+                });
+            } else {
+                self.list.scroll_to_reveal_item(ix);
+            }
+            self.reveal = None;
         }
     }
 
@@ -401,6 +416,7 @@ impl NotesList {
             self.rows = rows;
             self.list.reset(self.rows.len());
             self.revision += 1;
+            self.apply_reveal(true);
         }
         cx.notify();
     }
@@ -815,9 +831,22 @@ impl Render for NotesList {
         // that changes), and New Note in the header's pair instead.
         let column = self.beside_note(window, cx);
         if column != self.column {
+            // Remeasured, the same row kept at the top.
             self.column = column;
+            let top = self.list.logical_scroll_top();
             self.list.reset(self.rows.len());
+            self.list.scroll_to(top);
         }
+        // Beside an empty note area no row is selected (however the list
+        // came to be there: Back, or a window widened).
+        let open = matches!(
+            self.stores.navigation.read(cx).selected_item(),
+            Some(AreaItem::Note(_))
+        );
+        if column && !open {
+            self.cursor = None;
+        }
+        crate::views::forms::follow_placeholder(&self.search, l.desktop_search(), window, cx);
         let new_keys =
             crate::keymap::shown(&crate::keymap::area_stroke(crate::keymap::AreaKey::NewNote));
         let header = div()
