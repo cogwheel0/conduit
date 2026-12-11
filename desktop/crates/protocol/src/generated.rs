@@ -7269,8 +7269,10 @@ pub struct ComposerOptions {
     /// that is not Hermes, LibreChat or an on-device Direct one.
     #[serde(default)]
     pub skills: bool,
-    /// `#` lists context (notes, knowledge bases and their files): not for
-    /// a Hermes or LibreChat model, which cannot resolve Open WebUI ids.
+    /// `#` lists context (notes, knowledge bases and their files): where an
+    /// Open WebUI account is signed in and the send takes context (the
+    /// core's `chatSendTakesContext`): not for a Hermes or LibreChat model,
+    /// nor a Direct (or Apple) model on this computer.
     #[serde(default)]
     pub context: bool,
     /// `#` includes notes: the account's notes feature is on.
@@ -17774,7 +17776,9 @@ pub struct SendTurn {
     pub text: String,
     #[serde(default)]
     pub tool_ids: Vec<String>,
-    /// Knowledge bases to draw on, chosen with `#`.
+    /// Knowledge bases to draw on, chosen with `#`. With `context`, refused
+    /// (`rpc.unsupported`, `contextNotOffered`) before anything is written
+    /// when the model takes no context (`ComposerOptions.context`).
     #[serde(default)]
     pub knowledge: Vec<KnowledgeSummary>,
     #[serde(default)]
@@ -17789,7 +17793,8 @@ pub struct SendTurn {
     #[serde(default)]
     pub file_ids: Vec<String>,
     /// Web pages, YouTube transcripts, notes and knowledge files (`#`, the
-    /// + menu's Web Page): the core's context attachments.
+    /// + menu's Web Page): the core's context attachments. Refused as
+    /// `knowledge` is for a model that takes none.
     #[serde(default)]
     pub context: Vec<ContextAttachmentDto>,
     /// `@` users and channels and `$` skills in `text`, which the daemon
