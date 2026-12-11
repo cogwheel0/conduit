@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart' as core;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart' as core;
@@ -550,22 +552,66 @@ void main() {
     expect(list.rooms.single.unread, isFalse);
   });
 
-  test('Mark All as Read reads every room up to what was said, and it '
-      'stays read when the rooms are listed again from scratch', () async {
-    await rooms.rooms('w1');
-    script.state = _roomJson(latest: 7);
-    var list = await rooms.rooms('w1');
-    expect(list.rooms.single.unread, isTrue);
+  test(
+    'Mark All as Read reads every room up to what was said, kept at once: '
+    'a relaunch straight after finds it read',
+    () async {
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(<String, Object?>{
+          'desktop_hermes_room_seen_v1': '{"room-1": 4}',
+        }),
+      );
+      addTearDown(PreferencesStore.debugReset);
+      final first = HermesRoomsService(container, events);
+      addTearDown(first.dispose);
+      script.state = _roomJson(latest: 7);
+      var list = await first.rooms('w1');
+      expect(list.rooms.single.unread, isTrue);
 
-    await rooms.markAllSeen();
-    list = await rooms.rooms('w1');
-    expect(list.rooms.single.unread, isFalse);
+      await first.markAllSeen();
+      list = await first.rooms('w1');
+      expect(list.rooms.single.unread, isFalse);
 
-    final again = HermesRoomsService(container, events);
-    addTearDown(again.dispose);
-    list = await again.rooms('w1');
-    expect(list.rooms.single.unread, isFalse, reason: 'after a relaunch');
-  });
+      final again = HermesRoomsService(container, events);
+      addTearDown(again.dispose);
+      list = await again.rooms('w1');
+      expect(list.rooms.single.unread, isFalse, reason: 'after a relaunch');
+    },
+  );
+
+  test(
+    'Mark All as Read begun under one connection stops once another is in '
+    'use, asking nothing of it',
+    () async {
+      final persisting = Completer<void>();
+      final hold = Completer<void>();
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(),
+        writeInterceptor: (_, key, _) async {
+          if (key == 'desktop_hermes_room_seen_v1' && !hold.isCompleted) {
+            if (!persisting.isCompleted) persisting.complete();
+            await hold.future;
+          }
+          return null;
+        },
+      );
+      addTearDown(PreferencesStore.debugReset);
+      await rooms.rooms('w1');
+      script.state = _roomJson(latest: 7);
+      await rooms.rooms('w1');
+
+      final marking = rooms.markAllSeen(began: rooms.connection.current);
+      await persisting.future;
+      container
+          .read(_connection.notifier)
+          .use(_gateway('https://other.example'));
+      _reached.clear();
+      hold.complete();
+
+      await expectLater(marking, throwsA(isA<RpcError>()));
+      expect(_reached, isNot(contains('other.example')));
+    },
+  );
 
   /// The phone's room page reads the room itself, through the shared
   /// container, and names it in `hermesOpenRoomProvider`: no window watches it.

@@ -333,6 +333,23 @@ void main() {
     );
 
     test(
+      'Mark All as Read begun under another connection asks nothing',
+      () async {
+        listing([
+          {'id': 'stored-1', 'title': 'Ferry times', 'unread': true},
+        ]);
+        await hermes.sessions();
+        gateway.restCalls.clear();
+
+        await expectLater(
+          hermes.markAllRead(began: 'another-connection'),
+          throwsA(isA<RpcError>()),
+        );
+        expect(gateway.restCalls, isEmpty);
+      },
+    );
+
+    test(
       'Mark as Read is refused where the gateway keeps no read state',
       () async {
         listing([

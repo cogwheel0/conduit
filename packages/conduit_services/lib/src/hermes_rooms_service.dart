@@ -441,16 +441,22 @@ final class HermesRoomsService implements HermesBotChats {
   /// Mark All as Read: every room read up to what was last said in it,
   /// kept at once rather than after [_markSeen]'s pause, so a relaunch
   /// straight after finds it read. The windows' lists are told.
-  Future<void> markAllSeen() async {
-    final began = connection.current;
+  ///
+  /// It belongs to the connection [began] names (the one in use when it is
+  /// called, by default): once another is in use, it stops after its next
+  /// wait, refused, and asks the new one nothing.
+  Future<void> markAllSeen({String? began}) async {
+    final key = began ?? connection.current;
+    connection.stillCurrent(key);
     await _list();
-    connection.stillCurrent(began);
+    connection.stillCurrent(key);
     for (final room in _rooms.values) {
       if (room.latestSeq case final latest?) _markSeen(room.id, latest);
     }
     _seenWrite?.cancel();
     _seenWrite = null;
     await PreferencesStore.put(_seenKey, jsonEncode(_seen));
+    connection.stillCurrent(key);
     await _announceList(fresh: false);
   }
 

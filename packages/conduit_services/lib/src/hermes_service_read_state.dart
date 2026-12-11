@@ -6,40 +6,46 @@ extension HermesServiceReadState on HermesService {
   /// Mark All as Read: each listed session with news (archived ones
   /// too) marked read on the gateway as Mark as Read marks one; one the
   /// gateway refuses keeps its mark and is counted, and the rest go on.
-  /// Only the sessions listed: the gateway's one page. Another connection
-  /// coming into use stops it; what it marked stays marked.
-  Future<HermesMarkedAllRead> markAllRead() => HermesService._guard(() async {
-    final began = connection.current;
-    final generation = _serverGeneration;
-    final listed = await sessions();
-    var notMarked = 0;
-    for (final listedSession in [...listed.sessions, ...listed.archived]) {
-      if (listedSession.unread != true) continue;
-      final id = listedSession.id;
-      try {
-        await _changingRow(id, () async {
-          final session = await _summary(id);
-          _stillServer(generation);
-          _known[id] = await _setUnread(session, false);
-          _stillServer(generation);
-        });
-      } on Object catch (error) {
-        connection.stillCurrent(began);
-        _stillServer(generation);
-        notMarked++;
-        DebugLogger.warning(
-          'mark-all-read-refused',
-          scope: 'daemon/hermes',
-          data: {'error': error.runtimeType.toString()},
+  /// Only the sessions listed: the gateway's one page. It belongs to the
+  /// connection [began] names (the one in use when it is called, by
+  /// default): another coming into use stops it before its next request,
+  /// and what it marked stays marked.
+  Future<HermesMarkedAllRead> markAllRead({String? began}) =>
+      HermesService._guard(() async {
+        final key = began ?? connection.current;
+        connection.stillCurrent(key);
+        final generation = _serverGeneration;
+        final listed = await sessions();
+        connection.stillCurrent(key);
+        var notMarked = 0;
+        for (final listedSession in [...listed.sessions, ...listed.archived]) {
+          if (listedSession.unread != true) continue;
+          final id = listedSession.id;
+          connection.stillCurrent(key);
+          try {
+            await _changingRow(id, () async {
+              final session = await _summary(id);
+              _stillServer(generation);
+              _known[id] = await _setUnread(session, false);
+              _stillServer(generation);
+            });
+          } on Object catch (error) {
+            connection.stillCurrent(key);
+            _stillServer(generation);
+            notMarked++;
+            DebugLogger.warning(
+              'mark-all-read-refused',
+              scope: 'daemon/hermes',
+              data: {'error': error.runtimeType.toString()},
+            );
+          }
+        }
+        _announce();
+        return HermesMarkedAllRead(
+          sessions: await sessions(),
+          notMarked: notMarked,
         );
-      }
-    }
-    _announce();
-    return HermesMarkedAllRead(
-      sessions: await sessions(),
-      notMarked: notMarked,
-    );
-  });
+      });
 
   /// Mark as Read or Mark as Unread of [session] on the gateway, as
   /// [update] makes it.

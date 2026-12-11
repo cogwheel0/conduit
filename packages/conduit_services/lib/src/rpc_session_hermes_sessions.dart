@@ -22,11 +22,14 @@ extension _HermesSessionHandlers on RpcSession {
       (p) => _requireHermes().update(p),
     );
     // The rooms first: kept here, they are read at once, before the
-    // gateway is asked about each session.
+    // gateway is asked about each session. Both belong to the connection in
+    // use when it is asked: a switch meanwhile stops it before any session
+    // is asked.
     _on(ConduitMethodSpecs.hermesMarkAllRead, (_) async {
       final hermes = _requireHermes();
-      await _hermesRooms?.markAllSeen();
-      return hermes.markAllRead();
+      final began = hermes.connection.current;
+      await _hermesRooms?.markAllSeen(began: began);
+      return hermes.markAllRead(began: began);
     });
     _on(
       ConduitMethodSpecs.hermesSessionsContinue,
