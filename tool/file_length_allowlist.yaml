@@ -49,7 +49,7 @@ files:
   desktop/crates/app/src/views/settings/connection_editor.rs: 1989
   desktop/crates/app/src/views/settings/hermes_agent.rs: 1774
   desktop/crates/app/src/views/settings/server_sheet.rs: 2075
-  desktop/crates/app/src/views/sheet.rs: 1573
+  desktop/crates/app/src/views/sheet.rs: 1530
   desktop/crates/app/src/views/sidebar.rs: 10805
   desktop/crates/app/src/views/sidebar_keys.rs: 1595
   desktop/crates/app/src/views/sidebar_model.rs: 3689
