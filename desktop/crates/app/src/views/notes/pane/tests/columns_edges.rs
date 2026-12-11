@@ -11,7 +11,7 @@ use crate::views::notes::area::NotesArea;
 use crate::views::notes::list::OpenSelected;
 
 /// `n` notes, `n0` the newest (listed first).
-fn many(n: usize) -> Vec<NoteSummary> {
+pub(super) fn many(n: usize) -> Vec<NoteSummary> {
     (0..n)
         .map(|i| {
             let mut s = bench::detail(&format!("n{i}"), "main", "x").summary;
@@ -22,7 +22,7 @@ fn many(n: usize) -> Vec<NoteSummary> {
         .collect()
 }
 
-fn load(stores: &Stores, vcx: &mut VisualTestContext) {
+pub(super) fn load(stores: &Stores, vcx: &mut VisualTestContext) {
     stores.areas.update(vcx, |a, cx| {
         a.set_wanted(&[Area::Notes], cx);
         a.refresh(Area::Notes, cx);
@@ -30,13 +30,13 @@ fn load(stores: &Stores, vcx: &mut VisualTestContext) {
     vcx.run_until_parked();
 }
 
-fn width(area: &Entity<NotesArea>, w: f32, vcx: &mut VisualTestContext) {
+pub(super) fn width(area: &Entity<NotesArea>, w: f32, vcx: &mut VisualTestContext) {
     vcx.update(|_, cx| cx.set_global(PaneWidth(w)));
     area.update(vcx, |_, cx| cx.notify());
     vcx.run_until_parked();
 }
 
-fn top(area: &Entity<NotesArea>, vcx: &mut VisualTestContext) -> usize {
+pub(super) fn top(area: &Entity<NotesArea>, vcx: &mut VisualTestContext) -> usize {
     area.read_with(vcx, |a, cx| {
         a.list.read(cx).list_state().logical_scroll_top().item_ix
     })
@@ -76,6 +76,11 @@ fn the_count_waits_for_the_list() {
         "the read failed"
     );
     assert_eq!(
+        header_subtitle(Some(3), true, "Open WebUI", &l),
+        format!("{} \u{00b7} Open WebUI", l.failed_to_load_notes()),
+        "a refresh failed: said even with a count held"
+    );
+    assert_eq!(
         header_subtitle(Some(0), false, "Open WebUI", &l),
         format!("{} \u{00b7} Open WebUI", l.desktop_notes_count(0)),
         "an empty list"
@@ -96,9 +101,11 @@ fn a_note_opened_before_the_list_is_revealed_when_it_arrives(cx: &mut gpui_kit::
     load(&stores, vcx);
     area.update(vcx, |_, cx| cx.notify());
     vcx.run_until_parked();
+    let at = top(&area, vcx);
+    let row = area.read_with(vcx, |a, cx| a.list.read(cx).rows().get(at).cloned());
     assert!(
-        top(&area, vcx) > 0,
-        "the open note's row stayed out of view"
+        matches!(&row, Some(crate::views::notes::list::Row::Note(n)) if n.id == "n150"),
+        "the reveal stopped short of the note opened ({row:?} at the top)"
     );
 }
 

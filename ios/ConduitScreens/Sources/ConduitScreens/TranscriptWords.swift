@@ -183,6 +183,21 @@ public struct TranscriptWords {
     }
   }
 
+  /// A queued answer's title and line, in Flutter's banner's words: never
+  /// the request's own error text. No line once the message it follows is
+  /// gone, as the line names Retry.
+  public func queued(_ queued: QueuedCompletionDto) -> (title: String, line: String?) {
+    let failed = queued.failed || queued.parentGone
+    let title =
+      failed
+      ? strings.chatQueuedFailedTitle : queued.offline ? strings.chatQueuedOfflineTitle : strings.chatQueuedPendingTitle
+    let line =
+      failed
+      ? strings.chatQueuedFailedMessage
+      : queued.offline ? strings.chatQueuedOfflineMessage : strings.chatQueuedPendingMessage
+    return (title, queued.parentGone ? nil : line)
+  }
+
   /// A step-aside row's name.
   public func aside(_ aside: TranscriptRow.Aside) -> String {
     switch aside {

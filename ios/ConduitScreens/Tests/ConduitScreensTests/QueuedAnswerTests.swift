@@ -1,4 +1,5 @@
 import ConduitProtocol
+import ConduitStrings
 import XCTest
 
 @testable import ConduitScreens
@@ -32,6 +33,20 @@ final class QueuedAnswerTests: XCTestCase {
     for (name, queued, offered) in cases {
       XCTAssertEqual(QueuedAnswerAction.offered(queued), offered, name)
     }
+  }
+
+  func testTheLineIsTheAppsWordsNeverTheRequestsError() {
+    let words = TranscriptWords(ConduitStrings(languageTag: "en", preferredLanguages: []))
+    let raw = "SyncTerminalException(400): Chat completion failed (400): reasoning_effort"
+    let failed = words.queued(QueuedCompletionDto(failed: true, error: raw, reasoningEffortRejected: true))
+    XCTAssertEqual(failed.title, "Send Failed")
+    XCTAssertEqual(failed.line, "Retry the queued response or cancel it.")
+    let offline = words.queued(QueuedCompletionDto(offline: true, error: raw))
+    XCTAssertEqual(offline.title, "Queued Offline")
+    XCTAssertEqual(offline.line, "This response will start when the server is reachable.")
+    let gone = words.queued(QueuedCompletionDto(failed: true, error: raw, parentGone: true))
+    XCTAssertEqual(gone.title, "Send Failed")
+    XCTAssertNil(gone.line, "the line names Retry, which is not offered")
   }
 
   func testEachButtonSendsItsCall() async {

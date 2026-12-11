@@ -43,7 +43,13 @@ pub const NOTES_LIST_CONTEXT: &str = "NotesList";
 
 actions!(
     notes_list,
-    [SelectPrevious, SelectNext, OpenSelected, DeleteSelected]
+    [
+        SelectPrevious,
+        SelectNext,
+        OpenSelected,
+        IntoSelected,
+        DeleteSelected
+    ]
 );
 
 pub fn bindings() -> Vec<KeyBinding> {
@@ -57,7 +63,7 @@ pub fn bindings_on(os: crate::keymap::KeyOs) -> Vec<KeyBinding> {
         KeyBinding::new("up", SelectPrevious, c),
         KeyBinding::new("down", SelectNext, c),
         KeyBinding::new("enter", OpenSelected, c),
-        KeyBinding::new("right", OpenSelected, c),
+        KeyBinding::new("right", IntoSelected, c),
         KeyBinding::new(
             if os.is_mac() {
                 "cmd-backspace"
@@ -80,6 +86,17 @@ pub enum Row {
         open: bool,
     },
     Note(NoteSummary),
+}
+
+impl Row {
+    /// The same heading or note, whatever it now says.
+    fn same_row(&self, other: &Row) -> bool {
+        match (self, other) {
+            (Row::Heading { group: a, .. }, Row::Heading { group: b, .. }) => a == b,
+            (Row::Note(a), Row::Note(b)) => a.id == b.id,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -232,6 +249,9 @@ pub struct NotesList {
     column: bool,
     /// A note opened before its row was listed: revealed once it is.
     reveal: Option<String>,
+    /// The open note the list last followed (None once it was closed, so
+    /// the same note opened again is followed afresh).
+    followed: Option<String>,
     hovered: Option<String>,
     focus: FocusHandle,
     revision: u64,
@@ -276,6 +296,7 @@ impl NotesList {
             cursor: None,
             column: false,
             reveal: None,
+            followed: None,
             hovered: None,
             focus: cx.focus_handle(),
             revision: 0,
@@ -301,13 +322,24 @@ impl NotesList {
     /// A note opened anywhere (the sidebar, a link, Back) is the list's
     /// selection, its row scrolled into view.
     pub fn follow_open(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.cursor.as_deref() == Some(id) && self.reveal.is_none() {
+        if self.cursor.as_deref() == Some(id)
+            && self.followed.as_deref() == Some(id)
+            && self.reveal.is_none()
+        {
             return;
         }
+        self.followed = Some(id.to_string());
         self.cursor = Some(id.to_string());
         self.reveal = Some(id.to_string());
         self.apply_reveal(false);
         cx.notify();
+    }
+
+    /// The note was closed: a row still waiting to be revealed is not, and
+    /// the same note opened again is revealed again.
+    pub fn note_closed(&mut self) {
+        self.reveal = None;
+        self.followed = None;
     }
 
     /// Scrolls the row waiting to be revealed into view, once it is listed.
@@ -413,8 +445,17 @@ impl NotesList {
         };
         let rows = rows(&notes, &self.closed, searching);
         if rows != self.rows {
+            // The row at the top stays there (a reveal still waiting wins).
+            let top = self.list.logical_scroll_top();
+            let kept = self
+                .rows
+                .get(top.item_ix)
+                .and_then(|was| rows.iter().position(|r| r.same_row(was)));
             self.rows = rows;
             self.list.reset(self.rows.len());
+            if let Some(item_ix) = kept {
+                self.list.scroll_to(gpui_kit::ListOffset { item_ix, ..top });
+            }
             self.revision += 1;
             self.apply_reveal(true);
         }
@@ -480,14 +521,33 @@ impl NotesList {
             .update(cx, |n, cx| n.open_item(item, cx));
     }
 
-    fn menu(
+    fn open_selected(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(id) = self.cursor.clone() else {
+            return;
+        };
+        // Beside its note, Return (→) goes into it.
+        let shown = matches!(
+            self.stores.navigation.read(cx).selected_item(),
+            Some(AreaItem::Note(open)) if *open == id
+        );
+        if shown && self.beside_note(window, cx) {
+            cx.emit(ListEvent::IntoNote);
+        } else {
+            self.open(&id, cx)
+        }
+    }
+
+    pub(crate) fn menu(
         &mut self,
         note: &NoteSummary,
         position: gpui_kit::Point<gpui_kit::Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.cursor = Some(note.id.clone());
+        // Beside a note, its row stays selected (the menu is for this one).
+        if !self.beside_note(window, cx) {
+            self.cursor = Some(note.id.clone());
+        }
         let l = cx.l10n().clone();
         super::note_menu(note, &l).show(position, window, cx);
         cx.notify();
@@ -691,7 +751,7 @@ impl NotesList {
                                 d.child(
                                     div()
                                         .text_size(px(t.metrics.small))
-                                        .text_color(r.warning)
+                                        .text_color(r.text_subtle)
                                         .child(l.note_conflict_copy_badge()),
                                 )
                             }),
@@ -1001,19 +1061,13 @@ impl Render for NotesList {
                 cx.listener(|this, _: &SelectPrevious, window, cx| this.step(false, window, cx)),
             )
             .on_action(cx.listener(|this, _: &SelectNext, window, cx| this.step(true, window, cx)))
-            .on_action(cx.listener(|this, _: &OpenSelected, window, cx| {
-                let Some(id) = this.cursor.clone() else {
-                    return;
-                };
-                // Beside its note, Return (→) goes into it.
-                let shown = matches!(
-                    this.stores.navigation.read(cx).selected_item(),
-                    Some(AreaItem::Note(open)) if *open == id
-                );
-                if shown && this.beside_note(window, cx) {
-                    cx.emit(ListEvent::IntoNote);
-                } else {
-                    this.open(&id, cx)
+            .on_action(
+                cx.listener(|this, _: &OpenSelected, window, cx| this.open_selected(window, cx)),
+            )
+            // → goes into the note beside the list, and only there.
+            .on_action(cx.listener(|this, _: &IntoSelected, window, cx| {
+                if this.beside_note(window, cx) {
+                    this.open_selected(window, cx)
                 }
             }))
             .on_action(cx.listener(|this, _: &DeleteSelected, window, cx| {

@@ -149,6 +149,9 @@ const MONO_WORDS: &[&str] = &[
 
 /// macOS's default accent (blue), used when the system colour can't be read.
 pub const DEFAULT_SYSTEM_ACCENT: u32 = 0x007AFF;
+/// GNOME's default accent (Adwaita blue), used on Linux when the desktop
+/// reports none (GNOME before 47 has no accent setting).
+pub const LINUX_DEFAULT_ACCENT: u32 = 0x3584E4;
 /// How far raised content moves from the column toward the text colour in
 /// dark mode: Conduit's #000 column and #ECECEC text give #181818.
 pub const DARK_RAISED_LIFT: f32 = DARK_RAMP[1];
@@ -408,20 +411,9 @@ impl ConduitTheme {
             prefs,
             metrics: Metrics::for_density(prefs.density),
             system_accent,
-            roles: Roles {
-                // The Mac's native controls wear the system accent.
-                control_accent: if mac {
-                    roles.control_accent
-                } else {
-                    roles.checked
-                },
-                control_accent_foreground: if mac {
-                    roles.control_accent_foreground
-                } else {
-                    roles.checked_foreground
-                },
-                ..roles
-            },
+            // Native controls wear the system accent on every OS (Windows'
+            // and the desktop portal's accent off the Mac).
+            roles,
             mac,
         }
     }

@@ -160,3 +160,37 @@ fn a_failed_first_send_keeps_its_files(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(attachment_names(&pane, vcx), vec!["plan.pdf".to_string()]);
 }
+
+/// S4b: the open chat deleted elsewhere: its message's files go, and the
+/// daemon lets go of what it held for them.
+#[gpui_kit::test]
+fn a_chat_deleted_elsewhere_lets_its_messages_files_go(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.on::<methods::ComposerOptions>(|_| {
+        Ok(serde_json::json!({"attachmentRoute": {"destination": "device"}}))
+    });
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, _| {
+            c.hold_for_test(7, "Heron.png", "direct-local:held-7")
+        })
+    });
+    daemon.on::<methods::ChatsGet>(|_| Ok(serde_json::json!({"chat": null})));
+    pane.update(vcx, |p, cx| {
+        if let Some(chat) = &p.chat {
+            chat.store.update(cx, |s, cx| s.fetch(cx));
+        }
+    });
+    vcx.run_until_parked();
+    assert!(attachment_names(&pane, vcx).is_empty(), "its files stay");
+    let released: Vec<_> = daemon
+        .calls::<methods::FilesReleaseHeld>()
+        .iter()
+        .map(|c| c["ids"].clone())
+        .collect();
+    assert!(
+        released.contains(&serde_json::json!(["direct-local:held-7"])),
+        "{released:?}"
+    );
+}

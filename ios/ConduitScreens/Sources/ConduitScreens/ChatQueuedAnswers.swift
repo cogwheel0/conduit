@@ -124,17 +124,10 @@ public final class QueuedAnswerActions {
       symbol.image = UIImage(
         systemName: failed ? "exclamationmark.triangle" : queued.offline ? "wifi.slash" : "clock")
       symbol.tintColor = failed ? .systemRed : .secondaryLabel
-      title.text =
-        failed
-        ? strings.chatQueuedFailedTitle
-        : queued.offline ? strings.chatQueuedOfflineTitle : strings.chatQueuedPendingTitle
-      // Its line names Retry, which an answer whose parent is gone does not
-      // offer.
-      message.text =
-        failed
-        ? strings.chatQueuedFailedMessage
-        : queued.offline ? strings.chatQueuedOfflineMessage : strings.chatQueuedPendingMessage
-      message.isHidden = queued.parentGone
+      let words = TranscriptWords(strings).queued(queued)
+      title.text = words.title
+      message.text = words.line
+      message.isHidden = words.line == nil
       (symbol.superview as? UIStackView)?.accessibilityLabel = title.text
       for view in buttons.arrangedSubviews { view.removeFromSuperview() }
       for action in QueuedAnswerAction.offered(queued) {
@@ -147,7 +140,6 @@ public final class QueuedAnswerActions {
           return attributes
         }
         let button = UIButton(configuration: configuration)
-        button.tintColor = action == .cancel ? .secondaryLabel : .tintColor
         button.isEnabled = !busy
         button.addAction(
           UIAction { [weak self] _ in

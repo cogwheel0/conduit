@@ -156,9 +156,15 @@ impl NotesArea {
             }
             Some(AreaItem::AllNotes) => {
                 self.leave_current(window, cx);
-                self.list.update(cx, |l, cx| l.shown(window, cx));
+                self.list.update(cx, |l, cx| {
+                    l.note_closed();
+                    l.shown(window, cx)
+                });
             }
-            _ => self.leave_current(window, cx),
+            _ => {
+                self.list.update(cx, |l, _| l.note_closed());
+                self.leave_current(window, cx)
+            }
         }
         cx.notify();
     }
