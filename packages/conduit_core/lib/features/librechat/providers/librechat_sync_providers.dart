@@ -15,6 +15,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/primary_sync.dart';
+import 'package:conduit_core/sync/chat_purges.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -126,6 +127,7 @@ final libreChatSyncEngineProvider = Provider<LibreChatSyncEngine?>((ref) {
         ref.mounted ? ref.read(libreChatDatabaseHoldProvider)(db) : null,
     completion: ref.watch(libreChatCompletionRunnerProvider),
     testGate: ref.read(outboxDrainGateProvider),
+    onPurged: ref.read(chatPurgesProvider).report,
   );
   // Nothing can wait on a dispose: a host that must know the engine's writes
   // have ended (conduitd shutting down) closes it first and waits on that

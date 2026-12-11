@@ -257,6 +257,46 @@ final class LibreChatApiService {
     }
   }
 
+  /// Deletes files this account uploaded, from their upload [records]
+  /// (`file_id`, `filepath`), as LibreChat's own client does when a file
+  /// leaves the composer unsent. The server deletes only its owner's files.
+  Future<void> deleteFiles(List<Map<String, dynamic>> records) async {
+    if (records.isEmpty) return;
+    final Response<dynamic> response;
+    try {
+      response = await _dio.delete<dynamic>(
+        '/api/files',
+        data: {
+          'files': [
+            for (final record in records)
+              {
+                'file_id': record['file_id'],
+                'filepath': record['filepath'] ?? '',
+                // LibreChat's client sends these defaults for its own uploads.
+                'source': record['source'] ?? 'local',
+                'embedded': record['embedded'] ?? false,
+              },
+          ],
+        },
+      );
+    } on DioException catch (error) {
+      throw libreChatErrorOf(
+        error,
+        fallback: 'The files could not be deleted.',
+      );
+    }
+    // A file whose storage could not be deleted is named in the body of a
+    // 200 (`buildDeleteFilesResponse`), not answered with an error status.
+    final body = response.data;
+    final failed = body is Map ? body['failedFileIds'] : null;
+    if (failed is List && failed.isNotEmpty) {
+      throw LibreChatApiException(
+        message: 'Some files could not be deleted: ${failed.join(', ')}',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
   /// The server's upload limits: `{endpoint: {fileLimit, fileSizeLimit,
   /// supportedMimeTypes}, serverFileSizeLimit, avatarSizeLimit}`.
   Future<Map<String, dynamic>> fileConfig({CancelToken? cancelToken}) async =>
