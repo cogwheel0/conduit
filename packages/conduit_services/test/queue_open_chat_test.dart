@@ -337,6 +337,25 @@ void main() {
     check(runtime.container.read(contextAttachmentsProvider)).length.equals(1);
   });
 
+  test('a queue in the app\'s open chat takes no files of its own: refused, '
+      'not queued without them', () async {
+    final chatId = await chatOpenInApp();
+    await answering(chatId);
+
+    refused(
+      () => turns.queueAdd(
+        QueueAdd(
+          chatId: chatId,
+          text: 'And the glaze firing?',
+          openChat: true,
+          fileIds: const <String>['file-kiln-log'],
+        ),
+      ),
+      ConduitErrorCodes.invalidParams,
+    );
+    check(turns.queueGet(chatId).drafts).isEmpty();
+  });
+
   test('the first message queued says so once', () async {
     final chatId = await chatOpenInApp();
     await answering(chatId);

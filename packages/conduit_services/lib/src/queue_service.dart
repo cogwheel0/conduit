@@ -23,10 +23,11 @@ extension TurnsQueue on TurnsService {
   /// With [QueueAdd.openChat], those are the app composer's tray, as the
   /// page showed it.
   QueueState queueAdd(QueueAdd request) {
-    if (request.shownTray != null &&
-        (!request.openChat ||
-            request.fileIds.isNotEmpty ||
-            request.context.isNotEmpty)) {
+    // The app composer's tray is the open chat's only files and context,
+    // named or not: files of the request's own would be left behind.
+    if ((request.shownTray != null && !request.openChat) ||
+        (request.openChat &&
+            (request.fileIds.isNotEmpty || request.context.isNotEmpty))) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage:
