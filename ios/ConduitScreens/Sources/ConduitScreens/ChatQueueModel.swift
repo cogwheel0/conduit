@@ -111,6 +111,10 @@ public final class ChatQueueModel {
   /// Every key with a call out.
   var busyKeys: Set<String> { busy }
 
+  /// The sheet has something to show, or a call out whose answer may bring
+  /// it: a message, an Undo, or a removal not answered yet.
+  public var shows: Bool { !(state?.drafts.isEmpty ?? true) || !removed.isEmpty || !busy.isEmpty }
+
   private var owner: Owner { Owner(conversation: current().conversation, accounts: accounts) }
 
   /// Reads the queue of the chat shown: once the page's subscription names
@@ -178,19 +182,28 @@ public final class ChatQueueModel {
   /// Takes a message out; one whose every file had finished uploading can
   /// be put back for `undoWindow`.
   public func remove(_ draft: QueuedDraftDto) async -> Outcome {
+    guard let chatId = current().chatId, claim(draft.id) else { return .ignored }
+    defer { release(draft.id) }
     let index = state?.drafts.firstIndex { $0.id == draft.id } ?? 0
     let owner = owner
-    let outcome = await change(draft.id) { chatId in
-      try await self.client.call(Methods.QueueRemove.self, QueueDraftRef(chatId: chatId, draftId: draft.id))
+    let seen = events
+    do {
+      let state = try await client.call(Methods.QueueRemove.self, QueueDraftRef(chatId: chatId, draftId: draft.id))
+      guard self.owner == owner else { return .ignored }
+      // Undo is there before the queue without the message is shown: the
+      // sheet of a queue's last message stays for it.
+      if draft.attachments.allSatisfy({ $0.status == .ready }) {
+        removals.append(Removed(draft: draft, index: index, owner: owner))
+        Task { [weak self, sleep] in
+          await sleep(Self.undoWindow)
+          self?.forget(draft.id)
+        }
+      }
+      if events == seen { take(state, owner) }
+      return .done
+    } catch {
+      return self.owner == owner ? Self.outcome(error) : .ignored
     }
-    guard outcome == .done, draft.attachments.allSatisfy({ $0.status == .ready }) else { return outcome }
-    removals.append(Removed(draft: draft, index: index, owner: owner))
-    onChange?()
-    Task { [weak self, sleep] in
-      await sleep(Self.undoWindow)
-      self?.forget(draft.id)
-    }
-    return outcome
   }
 
   /// Puts back a removed message. Undo goes at once, whatever the answer:
@@ -307,6 +320,10 @@ public final class ChatQueueModel {
       held = nil
       removals = []
       onChange?()
+      // The event also comes when an account that is not the open one goes:
+      // the chat shown is then the same and nothing subscribes again, so
+      // its queue is read again here.
+      Task { [weak self] in await self?.refresh() }
     case .event(_, .success(.queueChanged(let state))) where state.chatId == current().chatId:
       events += 1
       take(state, owner)

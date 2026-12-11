@@ -262,6 +262,44 @@ final class ChatQueueTests: XCTestCase {
     XCTAssertEqual(host.count(Methods.QueueRestore.self), 1)
   }
 
+  /// The sheet closes when the model has nothing to show: removing a
+  /// queue's only message must leave Undo to show at every step, also when
+  /// the change is told before the call answers.
+  func testRemovingTheOnlyMessageAlwaysLeavesUndoToShow() async {
+    let clock = TestClock()
+    let queue = model(clock: clock)
+    changed(queued)
+    var shows: [Bool] = []
+    queue.onChange = { shows.append(queue.shows) }
+    host.answer(Methods.QueueRemove.self, QueueState(chatId: "c1"))
+    host.hold(Methods.QueueRemove.self)
+    let removing = Task { await queue.remove(self.draft) }
+    _ = await host.untilHeld(Methods.QueueRemove.self)
+    changed(QueueState(chatId: "c1"))
+    host.release(Methods.QueueRemove.self)
+    _ = await removing.value
+    XCTAssertFalse(shows.contains(false), "the sheet never saw an empty queue without Undo")
+    XCTAssertEqual(queue.removed.map(\.draft.id), ["d1"])
+    await settle()
+    clock.advance()
+    await settle()
+    XCTAssertFalse(queue.shows, "Undo's time is up: nothing is left to show")
+  }
+
+  /// `accounts.changed` also comes when an account other than the open one
+  /// is removed: the same chat's queue is read again.
+  func testAnAccountsChangeReadsTheShownChatsQueueAgain() async {
+    let queue = model()
+    changed(queued)
+    host.answer(Methods.QueueGet.self, queued)
+    accountChanged()
+    XCTAssertNil(queue.state)
+    await settle()
+    XCTAssertEqual(host.params(Methods.QueueGet.self), [ChatRef(id: "c1")])
+    XCTAssertEqual(queue.state, queued)
+  }
+
+
   func testAMessageWithAFileStillUploadingOffersNoUndo() async {
     let queue = model()
     var uploading = draft

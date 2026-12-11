@@ -184,7 +184,7 @@
       for removed in queue.removed where !state.drafts.contains(where: { $0.id == removed.draft.id }) {
         shown.insert(.removed(removed.draft), at: min(removed.index, shown.count))
       }
-      guard !shown.isEmpty else { return false }
+      guard !shown.isEmpty || queue.shows else { return false }
       // Drawn again only for a change of its own: a reload ends a swipe.
       let changed = shown != rows || state != self.state || queue.busyKeys != busy
       self.state = state
