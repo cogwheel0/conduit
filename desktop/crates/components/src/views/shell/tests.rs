@@ -556,3 +556,63 @@ fn the_title_room_is_one_rule_for_folding_and_the_workspace_switcher() {
         1
     );
 }
+
+/// Tab goes down the main window as it reads: the sidebar, then the header
+/// (drawn after the content, to float over it), then a question or
+/// approval card in the content, before the content's own stops.
+#[gpui_kit::test]
+fn tab_reaches_the_header_before_a_card(cx: &mut TestAppContext) {
+    use super::{CARD_TAB_GROUP, HEADER_TAB_GROUP, SIDEBAR_TAB_GROUP};
+
+    struct Frame {
+        stops: Vec<gpui_kit::FocusHandle>,
+    }
+    impl Render for Frame {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let stop = |i: usize| {
+                div()
+                    .id(("stop", i))
+                    .size(px(20.))
+                    .track_focus(&self.stops[i])
+            };
+            div()
+                .size_full()
+                .child(
+                    div()
+                        .tab_group()
+                        .tab_index(SIDEBAR_TAB_GROUP)
+                        .child(stop(0)),
+                )
+                .child(
+                    div()
+                        .child(div().tab_group().tab_index(CARD_TAB_GROUP).child(stop(2)))
+                        .child(stop(3)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .tab_group()
+                        .tab_index(HEADER_TAB_GROUP)
+                        .child(stop(1)),
+                )
+        }
+    }
+    let (frame, vcx) = cx.add_window_view(|_, cx| Frame {
+        stops: (0..4).map(|_| cx.focus_handle().tab_stop(true)).collect(),
+    });
+    vcx.run_until_parked();
+    let mut order = vec![];
+    for _ in 0..4 {
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        let at = frame.read_with(vcx, |f, _| f.stops.clone());
+        let focused = vcx.update(|window, cx| window.focused(cx));
+        order.push(at.iter().position(|h| Some(h) == focused.as_ref()));
+    }
+    assert_eq!(
+        order,
+        vec![Some(0), Some(1), Some(2), Some(3)],
+        "sidebar, header, card, content"
+    );
+}
