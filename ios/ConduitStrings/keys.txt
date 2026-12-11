@@ -398,6 +398,7 @@ fileRemoved
 hermesTurnRedirect
 hermesTurnRedirectDetail
 hermesTurnSteerDetail
+hermesTurnSteerMenuHint
 hermesQueueEditMovesLast
 hermesQueueEditStarted
 hermesQueueEditGone

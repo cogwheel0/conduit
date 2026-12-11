@@ -329,6 +329,7 @@ extension ConduitStrings {
         "hermesTurnRedirect": .text("Přesměrovat"),
         "hermesTurnRedirectDetail": .text("Změnit směr běžícího tahu hned, i s dosavadní prací"),
         "hermesTurnSteerDetail": .text("Po jeho dalším kroku"),
+        "hermesTurnSteerMenuHint": .text("Otevře nabídku: Nasměrovat nebo Přesměrovat"),
         "hermesQueueEditMovesLast": .text("Upravená zpráva se přesune na konec fronty."),
         "hermesQueueEditStarted": .text("Ta zpráva začala dřív, než se vaše úprava uložila. Vaše slova jsou v poli zprávy."),
         "hermesQueueEditGone": .text("Ta zpráva už nebyla ve frontě, takže se vaše úprava neuložila. Vaše slova jsou v poli zprávy."),
@@ -656,6 +657,7 @@ extension ConduitStrings {
         "hermesTurnRedirect": .text("Umlenken"),
         "hermesTurnRedirectDetail": .text("Den laufenden Durchgang jetzt umlenken und die bisherige Arbeit behalten"),
         "hermesTurnSteerDetail": .text("Nach seinem nächsten Schritt"),
+        "hermesTurnSteerMenuHint": .text("Öffnet ein Menü: Steuern oder Umlenken"),
         "hermesQueueEditMovesLast": .text("Eine bearbeitete Nachricht rückt ans Ende der Warteschlange."),
         "hermesQueueEditStarted": .text("Diese Nachricht hat begonnen, bevor deine Änderung gespeichert wurde. Deine Worte stehen im Nachrichtenfeld."),
         "hermesQueueEditGone": .text("Diese Nachricht war nicht mehr in der Warteschlange, deine Änderung wurde also nicht gespeichert. Deine Worte stehen im Nachrichtenfeld."),
@@ -983,6 +985,7 @@ extension ConduitStrings {
         "hermesTurnRedirect": .text("Redirigir"),
         "hermesTurnRedirectDetail": .text("Cambiar ahora el rumbo del turno en curso, conservando su trabajo"),
         "hermesTurnSteerDetail": .text("Tras su siguiente paso"),
+        "hermesTurnSteerMenuHint": .text("Abre un menú: Guiar o Redirigir"),
         "hermesQueueEditMovesLast": .text("Un mensaje editado pasa al final de la cola."),
         "hermesQueueEditStarted": .text("Ese mensaje empezó antes de que se guardara tu edición. Tus palabras están en el cuadro de mensaje."),
         "hermesQueueEditGone": .text("Ese mensaje ya no estaba en la cola, así que tu edición no se guardó. Tus palabras están en el cuadro de mensaje."),
@@ -1310,6 +1313,7 @@ extension ConduitStrings {
         "hermesTurnRedirect": .text("Réorienter"),
         "hermesTurnRedirectDetail": .text("Changer de cap maintenant pour le tour en cours, en gardant son travail"),
         "hermesTurnSteerDetail": .text("Après sa prochaine étape"),
+        "hermesTurnSteerMenuHint": .text("Ouvre un menu : Orienter ou Réorienter"),
         "hermesQueueEditMovesLast": .text("Un message modifié passe en fin de file d’attente."),
         "hermesQueueEditStarted": .text("Ce message a commencé avant que votre modification soit enregistrée. Vos mots sont dans le champ de message."),
         "hermesQueueEditGone": .text("Ce message n’était plus dans la file d’attente : votre modification n’a pas été enregistrée. Vos mots sont dans le champ de message."),
@@ -1637,6 +1641,7 @@ extension ConduitStrings {
         "hermesTurnRedirect": .text("Reindirizza"),
         "hermesTurnRedirectDetail": .text("Cambia ora la direzione del turno in corso, mantenendo il lavoro fatto"),
         "hermesTurnSteerDetail": .text("Dopo il suo prossimo passaggio"),
+        "hermesTurnSteerMenuHint": .text("Apre un menu: Orienta o Reindirizza"),
         "hermesQueueEditMovesLast": .text("Un messaggio modificato passa in fondo alla coda."),
         "hermesQueueEditStarted": .text("Quel messaggio è partito prima che la tua modifica fosse salvata. Le tue parole sono nella casella del messaggio."),
         "hermesQueueEditGone": .text("Quel messaggio non era più in coda, quindi la tua modifica non è stata salvata. Le tue parole sono nella casella del messaggio."),
@@ -1964,6 +1969,7 @@ extension ConduitStrings {
         "hermesTurnRedirect": .text("方向転換"),
         "hermesTurnRedirectDetail": .text("実行中のターンの方向を今すぐ変更（これまでの作業は保持）"),
         "hermesTurnSteerDetail": .text("次のステップの後に反映"),
+        "hermesTurnSteerMenuHint": .text("メニューを開きます：誘導または方向転換"),
         "hermesQueueEditMovesLast": .text("編集したメッセージはキューの最後に移動します。"),
         "hermesQueueEditStarted": .text("編集を保存する前にそのメッセージが開始されました。入力した内容はメッセージ欄にあります。"),
         "hermesQueueEditGone": .text("そのメッセージはもうキューにないため、編集は保存されませんでした。入力した内容はメッセージ欄にあります。"),
@@ -2291,6 +2297,7 @@ extension ConduitStrings {
         "hermesTurnRedirect": .text("방향 전환"),
         "hermesTurnRedirectDetail": .text("진행 중인 턴의 방향을 지금 바꾸고 지금까지의 작업은 유지"),
         "hermesTurnSteerDetail": .text("다음 단계 이후에 반영"),
+        "hermesTurnSteerMenuHint": .text("메뉴 열기: 조정 또는 방향 전환"),
         "hermesQueueEditMovesLast": .text("편집한 메시지는 대기열 맨 뒤로 이동합니다."),
         "hermesQueueEditStarted": .text("편집 내용이 저장되기 전에 그 메시지가 시작되었습니다. 입력한 내용은 메시지 입력란에 있습니다."),
         "hermesQueueEditGone": .text("그 메시지가 더 이상 대기열에 없어 편집 내용이 저장되지 않았습니다. 입력한 내용은 메시지 입력란에 있습니다."),
@@ -2618,6 +2625,7 @@ extension ConduitStrings {
         "hermesTurnRedirect": .text("Omleiden"),
         "hermesTurnRedirectDetail": .text("De lopende beurt nu een andere kant op sturen, met behoud van het werk"),
         "hermesTurnSteerDetail": .text("Na de volgende stap"),
+        "hermesTurnSteerMenuHint": .text("Opent een menu: Bijsturen of Omleiden"),
         "hermesQueueEditMovesLast": .text("Een bewerkt bericht gaat naar het einde van de wachtrij."),
         "hermesQueueEditStarted": .text("Dat bericht begon voordat je bewerking was opgeslagen. Je woorden staan in het berichtveld."),
         "hermesQueueEditGone": .text("Dat bericht stond niet meer in de wachtrij, dus je bewerking is niet opgeslagen. Je woorden staan in het berichtveld."),
@@ -2945,6 +2953,7 @@ extension ConduitStrings {
         "hermesTurnRedirect": .text("Przekieruj"),
         "hermesTurnRedirectDetail": .text("Zmień teraz kierunek bieżącej tury, zachowując dotychczasową pracę"),
         "hermesTurnSteerDetail": .text("Po następnym kroku"),
+        "hermesTurnSteerMenuHint": .text("Otwiera menu: Skieruj lub Przekieruj"),
         "hermesQueueEditMovesLast": .text("Edytowana wiadomość przechodzi na koniec kolejki."),
         "hermesQueueEditStarted": .text("Ta wiadomość zaczęła się, zanim Twoja edycja została zapisana. Twoje słowa są w polu wiadomości."),
         "hermesQueueEditGone": .text("Tej wiadomości nie było już w kolejce, więc Twoja edycja nie została zapisana. Twoje słowa są w polu wiadomości."),
@@ -3272,6 +3281,7 @@ extension ConduitStrings {
         "hermesTurnRedirect": .text("Перенаправить"),
         "hermesTurnRedirectDetail": .text("Сменить курс текущего хода сейчас, сохранив сделанное"),
         "hermesTurnSteerDetail": .text("После следующего шага"),
+        "hermesTurnSteerMenuHint": .text("Открывает меню: Направить или Перенаправить"),
         "hermesQueueEditMovesLast": .text("Изменённое сообщение перемещается в конец очереди."),
         "hermesQueueEditStarted": .text("Это сообщение началось раньше, чем сохранилась ваша правка. Ваш текст в поле сообщения."),
         "hermesQueueEditGone": .text("Этого сообщения уже не было в очереди, поэтому правка не сохранилась. Ваш текст в поле сообщения."),
@@ -3599,6 +3609,7 @@ extension ConduitStrings {
         "hermesTurnRedirect": .text("Presmerovať"),
         "hermesTurnRedirectDetail": .text("Zmeniť smer bežiaceho ťahu hneď, aj s doterajšou prácou"),
         "hermesTurnSteerDetail": .text("Po jeho ďalšom kroku"),
+        "hermesTurnSteerMenuHint": .text("Otvorí ponuku: Nasmerovať alebo Presmerovať"),
         "hermesQueueEditMovesLast": .text("Upravená správa sa presunie na koniec frontu."),
         "hermesQueueEditStarted": .text("Tá správa začala skôr, než sa vaša úprava uložila. Vaše slová sú v poli správy."),
         "hermesQueueEditGone": .text("Tá správa už nebola vo fronte, takže sa vaša úprava neuložila. Vaše slová sú v poli správy."),
@@ -3926,6 +3937,7 @@ extension ConduitStrings {
         "hermesTurnRedirect": .text("改变方向"),
         "hermesTurnRedirectDetail": .text("立即改变正在进行的回合的方向，保留已完成的工作"),
         "hermesTurnSteerDetail": .text("在下一步之后生效"),
+        "hermesTurnSteerMenuHint": .text("打开菜单：引导或改变方向"),
         "hermesQueueEditMovesLast": .text("编辑后的消息会移到队列末尾。"),
         "hermesQueueEditStarted": .text("在您的编辑保存之前，那条消息已经开始。您的文字在消息框中。"),
         "hermesQueueEditGone": .text("那条消息已不在队列中，因此您的编辑未保存。您的文字在消息框中。"),
@@ -4253,6 +4265,7 @@ extension ConduitStrings {
         "hermesTurnRedirect": .text("改變方向"),
         "hermesTurnRedirectDetail": .text("立即改變進行中回合的方向，保留已完成的工作"),
         "hermesTurnSteerDetail": .text("在下一步之後生效"),
+        "hermesTurnSteerMenuHint": .text("開啟選單：引導或改變方向"),
         "hermesQueueEditMovesLast": .text("編輯後的訊息會移到佇列末尾。"),
         "hermesQueueEditStarted": .text("在您的編輯儲存之前，那則訊息已經開始。您的文字在訊息框中。"),
         "hermesQueueEditGone": .text("那則訊息已不在佇列中，因此您的編輯未儲存。您的文字在訊息框中。"),
@@ -4580,6 +4593,7 @@ extension ConduitStrings {
         "hermesTurnRedirect": .text("Redirect"),
         "hermesTurnRedirectDetail": .text("Change the running turn's course now, keeping its work so far"),
         "hermesTurnSteerDetail": .text("After its next step"),
+        "hermesTurnSteerMenuHint": .text("Opens a menu: Steer or Redirect"),
         "hermesQueueEditMovesLast": .text("An edited message moves to the end of the queue."),
         "hermesQueueEditStarted": .text("That message started before your edit was saved. Your words are in the message box."),
         "hermesQueueEditGone": .text("That message was no longer queued, so your edit wasn't saved. Your words are in the message box."),
@@ -4889,6 +4903,7 @@ extension ConduitStrings {
     ("hermesTurnRedirect", \.hermesTurnRedirect),
     ("hermesTurnRedirectDetail", \.hermesTurnRedirectDetail),
     ("hermesTurnSteerDetail", \.hermesTurnSteerDetail),
+    ("hermesTurnSteerMenuHint", \.hermesTurnSteerMenuHint),
     ("hermesQueueEditMovesLast", \.hermesQueueEditMovesLast),
     ("hermesQueueEditStarted", \.hermesQueueEditStarted),
     ("hermesQueueEditGone", \.hermesQueueEditGone),
@@ -6520,6 +6535,11 @@ extension ConduitStrings {
   ///
   /// Accessibility hint of the Steer action while Hermes works, and the second line of the Steer item in its menu: the running turn takes the typed text after its next step.
   public var hermesTurnSteerDetail: String { self.table.text("hermesTurnSteerDetail") }
+
+  /// Opens a menu: Steer or Redirect
+  ///
+  /// Accessibility hint of the Steer action while Hermes works, when a tap opens a menu of Steer and Redirect instead of steering at once (a Desktop Gateway that serves Redirect).
+  public var hermesTurnSteerMenuHint: String { self.table.text("hermesTurnSteerMenuHint") }
 
   /// An edited message moves to the end of the queue.
   ///

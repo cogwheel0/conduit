@@ -226,24 +226,40 @@ final class HermesQueueTests: XCTestCase {
     XCTAssertEqual(host.count(Methods.ComposerOptions.self), 2, "only a Hermes chat asks")
   }
 
+  /// "Menu on Steer": where Redirect is offered, a tap on Steer opens the
+  /// menu and sends nothing by itself; elsewhere a tap steers.
   func testSteerOffersRedirectOnlyWhereSteerIsOffered() {
     let steering = BusyActions(stop: true, queue: false, steer: true, returnKey: .sendNext)
     let face = ComposerRules.face(steering, redirect: true)
     XCTAssertTrue(face.redirect)
+    XCTAssertEqual(ComposerRules.steerButton(face), .opensMenu)
+    XCTAssertEqual(ComposerRules.steerButton(ComposerRules.face(steering)), .steers)
     XCTAssertEqual(ComposerRules.redirectTap(steering, text: " Plan two days ", offered: true), .redirect("Plan two days"))
     XCTAssertEqual(ComposerRules.redirectTap(steering, text: "Plan two days", offered: false), .none)
     XCTAssertEqual(ComposerRules.redirectTap(steering, text: "Plan two days", callOut: true, offered: true), .none)
     let nextOnly = BusyActions(stop: true, queue: false, steer: false, returnKey: .sendNext)
     XCTAssertFalse(ComposerRules.face(nextOnly, redirect: true).redirect)
+    XCTAssertEqual(ComposerRules.steerButton(ComposerRules.face(nextOnly, redirect: true)), .hidden)
     XCTAssertEqual(ComposerRules.redirectTap(nextOnly, text: "Plan two days", offered: true), .none)
   }
 
-  func testRedirectSendsItsSteer() async {
+  /// The menu's two items: Steer sends `turns.steer` as before, Redirect
+  /// the same with `redirect`.
+  func testSteersMenuItemsSendSteerAndRedirect() async {
+    let steering = BusyActions(stop: true, queue: false, steer: true, returnKey: .sendNext)
     let queue = ChatQueueModel(client: host, current: { [unowned self] in self.shown })
     host.answer(Methods.TurnsSteer.self, SteerResult(accepted: true))
-    let outcome = await queue.steer("Plan two days instead", steer: true, redirect: true)
-    XCTAssertEqual(outcome, .done)
+    guard case .steer(let steered) = ComposerRules.steerTap(steering, text: "Plan two days instead"),
+      case .redirect(let redirected) = ComposerRules.redirectTap(steering, text: "Plan one day", offered: true)
+    else { return XCTFail("the menu offers both") }
+    let first = await queue.steer(steered, steer: true)
+    let second = await queue.steer(redirected, steer: true, redirect: true)
+    XCTAssertEqual([first, second], [.done, .done])
     XCTAssertEqual(
-      host.params(Methods.TurnsSteer.self), [SteerTurn(chatId: chat, text: "Plan two days instead", redirect: true)])
+      host.params(Methods.TurnsSteer.self),
+      [
+        SteerTurn(chatId: chat, text: "Plan two days instead"),
+        SteerTurn(chatId: chat, text: "Plan one day", redirect: true),
+      ])
   }
 }

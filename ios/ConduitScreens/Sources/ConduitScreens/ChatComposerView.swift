@@ -38,8 +38,8 @@
     private let placeholder = UILabel()
     private let plus = UIButton(type: .system)
     /// Steer, a plain text button in plus's place. A tap steers; where the
-    /// gateway offers Redirect, its menu (a long press) holds Steer and
-    /// Redirect, and a chevron says it has one.
+    /// gateway offers Redirect, a tap opens its menu of Steer and Redirect
+    /// instead, and a chevron says it has one.
     private let steer = UIButton(configuration: .plain())
     private let microphone = UIButton(type: .system)
     private let primary = UIButton(type: .system)
@@ -119,7 +119,7 @@
       }
       steer.setContentHuggingPriority(.required, for: .horizontal)
       steer.setContentCompressionResistancePriority(.required, for: .horizontal)
-      steer.addAction(UIAction { [weak self] _ in self?.onSteer?() }, for: .primaryActionTriggered)
+      steer.addAction(UIAction { [weak self] _ in self?.steerTapped() }, for: .primaryActionTriggered)
       microphone.setImage(UIImage(systemName: "mic"), for: .normal)
       microphone.addAction(UIAction { [weak self] _ in self?.trailingTapped() }, for: .primaryActionTriggered)
       meter.isHidden = true
@@ -351,9 +351,14 @@
       }
     }
 
+    /// A tap steers only while Steer has no menu.
+    private func steerTapped() {
+      if ComposerRules.steerButton(busy) == .steers { onSteer?() }
+    }
+
     /// Steer's menu, where the gateway offers Redirect: Steer, after its
-    /// next step, and Redirect, which changes its course now. VoiceOver has
-    /// both as the button's actions.
+    /// next step, and Redirect, which changes its course now. A tap (and a
+    /// VoiceOver activation) opens it, and VoiceOver reads both items there.
     private func steerMenu(_ redirect: Bool) {
       // The chevron changes Steer's width, and so the field's.
       let toggles = redirect != (steer.menu != nil)
@@ -365,8 +370,9 @@
       }
       guard redirect, let strings else {
         steer.menu = nil
+        steer.showsMenuAsPrimaryAction = false
         steer.configuration?.image = nil
-        steer.accessibilityCustomActions = nil
+        steer.accessibilityHint = nil
         return
       }
       steer.menu = UIMenu(children: [
@@ -377,18 +383,12 @@
           self?.onRedirect?()
         },
       ])
-      steer.showsMenuAsPrimaryAction = false
+      steer.showsMenuAsPrimaryAction = true
       steer.configuration?.image = UIImage(
         systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(textStyle: .caption2))
       steer.configuration?.imagePlacement = .trailing
       steer.configuration?.imagePadding = 3
-      steer.accessibilityCustomActions = [
-        UIAccessibilityCustomAction(name: strings.hermesTurnRedirect) { [weak self] _ in
-          guard self?.steer.isEnabled == true else { return false }
-          self?.onRedirect?()
-          return true
-        }
-      ]
+      steer.accessibilityHint = strings.hermesTurnSteerMenuHint
     }
 
     private func showFace() {

@@ -177,6 +177,19 @@ extension ComposerRules {
     actions.steer && !callOut ? .steer(trimmed(text)) : .none
   }
 
+  /// What a tap on Steer does: it steers, or, where the gateway offers
+  /// Redirect, it opens the menu holding Steer and Redirect and sends
+  /// nothing by itself ("Menu on Steer", as Flutter's page).
+  public enum SteerButton: Equatable, Sendable {
+    case hidden
+    case steers
+    case opensMenu
+  }
+
+  public static func steerButton(_ face: ComposerFace) -> SteerButton {
+    !face.steer ? .hidden : face.redirect ? .opensMenu : .steers
+  }
+
   /// What Redirect in Steer's menu does: only where Steer is, and where the
   /// gateway `offered` it.
   public static func redirectTap(_ actions: BusyActions, text: String, callOut: Bool = false, offered: Bool) -> Tap {
