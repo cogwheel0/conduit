@@ -1063,6 +1063,33 @@ void main() {
       expect(find.byKey(const Key('hermes-queued-editor-adm-2')), findsNothing);
     });
 
+    testWidgets('words changed after an edit Hermes did not answer are a new '
+        'edit, not a retry of the first', (tester) async {
+      final queue = await _pumpHermesQueue(tester);
+      await _openHermesSheet(tester);
+      await tester.tap(find.byKey(const Key('hermes-queued-edit-adm-2')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('hermes-queued-editor-adm-2')),
+        'Evening ferry times',
+      );
+      queue.editAnswer = HermesQueueOutcome.unknown;
+      await tester.tap(find.byKey(const Key('hermes-queued-save-adm-2')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('hermes-queued-editor-adm-2')),
+        'Morning ferry times',
+      );
+      queue.editAnswer = HermesQueueOutcome.done;
+      await tester.tap(find.byKey(const Key('hermes-queued-save-adm-2')));
+      await tester.pumpAndSettle();
+      expect(queue.edits, [
+        ('adm-2', 'Evening ferry times', null),
+        ('adm-2', 'Morning ferry times', null),
+      ]);
+    });
+
     for (final (outcome, notice) in [
       (HermesQueueOutcome.started, en.hermesQueueEditStarted),
       (HermesQueueOutcome.gone, en.hermesQueueEditGone),

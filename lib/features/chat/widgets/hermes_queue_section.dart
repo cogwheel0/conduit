@@ -45,6 +45,7 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
   /// The id the last save of [_editing] went out under, once Hermes did not
   /// answer it: saving again under it is applied once.
   String? _editId;
+  String? _editWords;
   bool _saving = false;
   final Set<String> _removing = {};
 
@@ -106,6 +107,10 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
     final l10n = AppLocalizations.of(context)!;
     final report = Navigator.of(context, rootNavigator: true).context;
     setState(() => _saving = true);
+    // An id is one edit's: saved again with other words, it is a new edit,
+    // or Hermes would answer for the first and these would be lost.
+    if (words != _editWords) _editId = null;
+    _editWords = words;
     final result = await _queue.edit(turn.id, words, submissionId: _editId);
     if (!mounted) return;
     setState(() => _saving = false);
