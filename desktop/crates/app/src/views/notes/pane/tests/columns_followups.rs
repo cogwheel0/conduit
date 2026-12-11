@@ -110,6 +110,34 @@ fn a_note_left_is_not_revealed_later(cx: &mut gpui_kit::TestAppContext) {
     assert_eq!(top(&area, vcx), 0, "a note no longer open was scrolled to");
 }
 
+/// A note opened alone before its row was listed, left for All Notes, then
+/// opened again: when the window widens and the list comes in, its row is
+/// scrolled into view.
+#[gpui_kit::test]
+fn a_note_opened_again_is_revealed_when_the_list_arrives(cx: &mut gpui_kit::TestAppContext) {
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    width(&area, 700., vcx);
+    for item in [
+        AreaItem::Note("n150".into()),
+        AreaItem::AllNotes,
+        AreaItem::Note("n150".into()),
+    ] {
+        stores.navigation.update(vcx, |n, cx| n.open_item(item, cx));
+        vcx.run_until_parked();
+    }
+    width(&area, 1000., vcx);
+    daemon.returns::<methods::NotesList>(conduit_protocol::NoteList { notes: many(200) });
+    load(&stores, vcx);
+    area.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+    let at = top(&area, vcx);
+    let row = area.read_with(vcx, |a, cx| a.list.read(cx).rows().get(at).cloned());
+    assert!(
+        matches!(&row, Some(crate::views::notes::list::Row::Note(n)) if n.id == "n150"),
+        "the note opened again was not revealed ({row:?} at the top)"
+    );
+}
+
 /// Another row's menu beside the open note leaves the open note selected.
 #[gpui_kit::test]
 fn another_rows_menu_keeps_the_open_note_selected(cx: &mut gpui_kit::TestAppContext) {

@@ -249,6 +249,9 @@ pub struct NotesList {
     column: bool,
     /// A note opened before its row was listed: revealed once it is.
     reveal: Option<String>,
+    /// The open note the list last followed (None once it was closed, so
+    /// the same note opened again is followed afresh).
+    followed: Option<String>,
     hovered: Option<String>,
     focus: FocusHandle,
     revision: u64,
@@ -293,6 +296,7 @@ impl NotesList {
             cursor: None,
             column: false,
             reveal: None,
+            followed: None,
             hovered: None,
             focus: cx.focus_handle(),
             revision: 0,
@@ -318,18 +322,24 @@ impl NotesList {
     /// A note opened anywhere (the sidebar, a link, Back) is the list's
     /// selection, its row scrolled into view.
     pub fn follow_open(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.cursor.as_deref() == Some(id) && self.reveal.is_none() {
+        if self.cursor.as_deref() == Some(id)
+            && self.followed.as_deref() == Some(id)
+            && self.reveal.is_none()
+        {
             return;
         }
+        self.followed = Some(id.to_string());
         self.cursor = Some(id.to_string());
         self.reveal = Some(id.to_string());
         self.apply_reveal(false);
         cx.notify();
     }
 
-    /// The note was closed: a row still waiting to be revealed is not.
+    /// The note was closed: a row still waiting to be revealed is not, and
+    /// the same note opened again is revealed again.
     pub fn note_closed(&mut self) {
         self.reveal = None;
+        self.followed = None;
     }
 
     /// Scrolls the row waiting to be revealed into view, once it is listed.
