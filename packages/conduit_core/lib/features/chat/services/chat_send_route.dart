@@ -82,6 +82,20 @@ bool chatSendTakesContext(ChatSendRouteFacts facts) =>
     !facts.libreChatChat &&
     facts.directBinding != DirectModelSource.device;
 
+/// Raised when a send carries context attachments that its backend does not
+/// take ([chatSendTakesContext]), before anything is written or sent: the
+/// context and the draft stay.
+final class ChatContextNotTakenException implements Exception {
+  const ChatContextNotTakenException();
+
+  String get message =>
+      'This model cannot use notes, knowledge or web pages. Remove them to '
+      'send.';
+
+  @override
+  String toString() => message;
+}
+
 /// Whether a send made offline is said to be queued: the app has a durable
 /// store and the chat is not temporary, whatever the model.
 bool chatSendMayQueueOffline(ChatSendRouteFacts facts) =>

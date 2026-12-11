@@ -1273,6 +1273,19 @@ String _deriveHermesSessionTitle(String input, Iterable<ChatMessage> messages) {
   return trimmed.length <= 60 ? trimmed : '${trimmed.substring(0, 60)}…';
 }
 
+/// Refuses a send whose context its backend does not take
+/// ([chatSendTakesContext]) and would go without, as a LibreChat send would,
+/// before anything of it is stored or sent: the context and the draft stay.
+void _refuseContextNotTaken(dynamic ref) {
+  final context =
+      ref.read(contextAttachmentsProvider) as List<ChatContextAttachment>;
+  if (context.isEmpty) return;
+  final chat = ref.read(activeConversationProvider) as Conversation?;
+  if (!chatSendTakesContext(chatSendRouteFactsFor(ref, chat: chat))) {
+    throw const ChatContextNotTakenException();
+  }
+}
+
 /// Refuses a send whose files were held for [filesModelId] while another
 /// model is selected, before anything of them is read, stored or sent.
 void _refuseFilesHeldForAnotherModel(dynamic ref, String? filesModelId) {

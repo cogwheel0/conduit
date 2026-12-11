@@ -27,6 +27,7 @@ Future<void> _sendMessageInternal(
         ref.read(isLoadingConversationProvider) == true) {
       throw StateError('Conversation is still loading');
     }
+    _refuseContextNotTaken(ref);
     return _sendLibreChatMessage(
       ref,
       message,
@@ -212,7 +213,6 @@ Future<void> _sendMessageInternal(
     );
   }
 
-  // Get context attachments synchronously (no API calls)
   final contextAttachments = ref.read(contextAttachmentsProvider);
   onContextTaken?.call(contextAttachments);
   final contextFiles = _contextAttachmentsToFiles(contextAttachments);
@@ -1288,7 +1288,6 @@ Future<void> _sendMessageInternal(
       ref.read(imageGenerationEnabledProvider) &&
       ref.read(imageGenerationAvailableProvider);
 
-  // Get selected toggle filter IDs
   final selectedFilterIds = selectedFilterIdsForModel(ref, selectedModel);
   final List<String>? filterIdsForApi = selectedFilterIds.isNotEmpty
       ? selectedFilterIds
@@ -1804,6 +1803,7 @@ String chatErrorContentForException(Object e) {
   if (e is HermesChatInputException) return e.message;
   if (e is HermesLocalDocumentException) return e.message;
   if (e is DirectChatInputException) return e.message;
+  if (e is ChatContextNotTakenException) return e.message;
   if (e is DirectProviderException) return e.message;
   if (e is CodeInterpreterUnavailableException) {
     return '${e.message} Send the message again without it.';
