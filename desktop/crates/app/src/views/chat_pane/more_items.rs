@@ -171,6 +171,18 @@ impl ChatPane {
         inputs.r#move = summary.menu.r#move;
         inputs.export = detail.abilities.export;
         inputs.hermes_context = detail.abilities.hermes_context;
+        // A Hermes chat's own state is its session's, as the list has it.
+        if let Some(hermes) = detail.hermes.as_ref()
+            && let Some(session) = self
+                .stores
+                .areas
+                .read(cx)
+                .hermes_session(&hermes.session_id)
+        {
+            inputs.pinned = session.pinned;
+            inputs.archived = session.archived;
+            inputs.unread = session.unread;
+        }
         // Another user's chat has no Chat Settings of its own (the core's
         // entry rule gives none there): an offer still held from the last
         // chat is not this one's.
