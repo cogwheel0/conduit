@@ -1086,10 +1086,18 @@ impl Transcript {
         // The end as last laid out: the rows, the list's insets above and
         // below them (the end stays clear of the fade over the composer),
         // the viewport.
-        let mut end = (f32::from(self.list.max_offset_for_scrollbar().y)
-            + self.top_inset
-            + self.bottom_inset())
-        .max(0.);
+        let end = if self.keys.is_empty() {
+            Some(0.)
+        } else {
+            self.reachable_end()
+        };
+        let Some(mut end) = end else {
+            // The last row awaits measuring (a streamed line just changed
+            // it): this frame waits for it rather than aiming at the top.
+            self.chase = Some((chase, now));
+            window.request_animation_frame();
+            return;
+        };
         // A pinned tall answer's own end, when that comes first.
         let stop = self.chase_stop(cx).filter(|(at, ..)| *at < end);
         if let Some((at, ..)) = stop {
@@ -1150,29 +1158,32 @@ impl Transcript {
         if self.list.is_following_tail() {
             return false;
         }
-        // The scrollbar's extent leaves the list's paddings out (and is
-        // clamped at 0) while the position runs through them: the end is
-        // the rows and both paddings less the view, clamped only then.
+        self.reachable_end()
+            .is_some_and(|end| end - self.scroll_offset() > SCROLL_BUTTON_AFTER)
+    }
+
+    /// The furthest the list scrolls (points from its top, as last laid
+    /// out): the rows and both paddings (the header's room above, the
+    /// composer's below) less the view. The scrollbar's extent leaves the
+    /// paddings out and is clamped at 0, so rows no taller than the view
+    /// are measured from the last one's place (`bounds_for_item` measures
+    /// from the list's top, the top padding left out).
+    fn reachable_end(&self) -> Option<f32> {
         let viewport = self.list.viewport_bounds();
         let at = -self.list.scroll_px_offset_for_scrollbar().y;
         let extent = self.list.max_offset_for_scrollbar().y;
         let rows = if extent > px(0.) {
             extent + viewport.size.height
         } else {
-            // Rows no taller than the view are all laid out: the last one's
-            // place gives their height.
-            match self
+            let last = self
                 .keys
                 .len()
                 .checked_sub(1)
-                .and_then(|ix| self.list.bounds_for_item(ix))
-            {
-                Some(last) => last.bottom() - viewport.top() - px(TOP_INSET) + at,
-                None => return false,
-            }
+                .and_then(|ix| self.list.bounds_for_item(ix))?;
+            last.bottom() - viewport.top() + at
         };
-        let end = (rows + px(TOP_INSET + self.bottom_inset()) - viewport.size.height).max(px(0.));
-        end - at > px(SCROLL_BUTTON_AFTER)
+        let end = rows + px(self.top_inset + self.bottom_inset()) - viewport.size.height;
+        Some(f32::from(end.max(px(0.))))
     }
 
     /// The scroll-to-bottom button (SPEC: a 32 glass button with an arrow,
@@ -2213,6 +2224,8 @@ impl Render for Transcript {
 
 #[cfg(test)]
 mod tests {
+    mod follow;
+
     use std::rc::Rc;
 
     use conduit_components::theme::{ConduitTheme, DesignPrefs, install};

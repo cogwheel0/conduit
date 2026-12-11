@@ -5033,7 +5033,19 @@ impl SidebarView {
         // Mail's); on another row it is that row's, and the selection goes.
         if self.has_multiple_selection() {
             if self.selecting.as_ref().is_some_and(|s| s.contains(chat_id)) {
-                self.selected_menu(cx).show(position, window, cx);
+                // From the header's More: its own entries (what it folded,
+                // the open chat's commands) still come first.
+                let lead = open_items
+                    .iter()
+                    .fold(NativeMenu::new(), |m, (label, action)| {
+                        m.menu(label.clone(), action.boxed_clone())
+                    });
+                let lead = if lead.is_empty() {
+                    lead
+                } else {
+                    lead.separator()
+                };
+                self.selected_menu(lead, cx).show(position, window, cx);
                 return;
             }
             self.end_selection(cx);
@@ -6075,10 +6087,9 @@ impl SidebarView {
     /// The context menu of a multiple selection: what the bar above the
     /// list does, in the chat menus' order (Mail's menu with several
     /// messages selected).
-    fn selected_menu(&self, cx: &App) -> NativeMenu {
+    fn selected_menu(&self, menu: NativeMenu, cx: &App) -> NativeMenu {
         let l = cx.l10n();
-        NativeMenu::new()
-            .submenu(l.desktop_move_to_menu(), self.move_selected_menu(cx))
+        menu.submenu(l.desktop_move_to_menu(), self.move_selected_menu(cx))
             .menu(
                 l.desktop_archive_chat(),
                 Box::new(ActOnSelected {
