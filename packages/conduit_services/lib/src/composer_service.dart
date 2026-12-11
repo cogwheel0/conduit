@@ -10,7 +10,7 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
     show alwaysConvertImageFormats;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
-    show ChatSendRefusal;
+    show ChatSendRefusal, chatSendTakesContext;
 import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
 import 'package:conduit_core/features/chat/services/url_context.dart';
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart'
@@ -254,9 +254,18 @@ final class ComposerService {
         mcpContent: kinds.mcpContent,
       ),
       skills: openWebUi,
+      // As the send takes it: a Direct model on this computer, a LibreChat
+      // or a Hermes one would refuse it.
       context:
-          composerContextAvailable(model) &&
-          _container.read(apiServiceProvider) != null,
+          _container.read(apiServiceProvider) != null &&
+          (model == null ||
+              chatSendTakesContext(
+                chatSendRouteFactsFor(
+                  _container,
+                  chat: conversation,
+                  model: model,
+                ),
+              )),
       notes: _container.read(notesFeatureEnabledProvider),
       // Users and channels are Open WebUI's, and a turn that never reaches
       // the server would carry their tokens as plain text.
