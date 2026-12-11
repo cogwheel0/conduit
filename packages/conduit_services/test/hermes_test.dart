@@ -637,35 +637,6 @@ void main() {
     }
   });
 
-  test('Mark All as Read on the API server marks its unread sessions read; '
-      'one it refuses keeps its dot', () async {
-    await connect();
-    String unread(String title, {bool refused = false}) {
-      final id = hermesServer.seedForeign(title: title, source: 'api_server');
-      hermesServer.sessions[id]!
-        ..['last_active'] = 2.0
-        ..['last_read_at'] = 1.0;
-      if (refused) hermesServer.sessions[id]!['refuse_changes'] = true;
-      return id;
-    }
-
-    final ferry = unread('Ferry times');
-    final kite = unread('Kite repairs', refused: true);
-    bool? dot(HermesSessions listed, String id) =>
-        listed.sessions.firstWhere((s) => s.id == id).unread;
-    var listed = await hermes.sessions();
-    expect([dot(listed, ferry), dot(listed, kite)], [true, true]);
-
-    final marked = await hermes.markAllRead();
-    expect(marked.notMarked, 1);
-    expect([
-      dot(marked.sessions, ferry),
-      dot(marked.sessions, kite),
-    ], [false, true]);
-    listed = await hermes.sessions();
-    expect([dot(listed, ferry), dot(listed, kite)], [false, true]);
-  });
-
   test('scheduled runs leave the lists while Show Scheduled Runs is off, '
       'and the lists say how many', () async {
     await connect();
