@@ -165,6 +165,7 @@ final class ChatDraftQueue {
     this.refusal,
     this.held = false,
     this.stopRefused = false,
+    this.answerUnseen = false,
   });
 
   final String id;
@@ -214,6 +215,12 @@ final class ChatDraftQueue {
   /// stays offered, to ask it again.
   final bool stopRefused;
 
+  /// The answer the drafts wait for has not been seen to end: it may have
+  /// ended while its chat was not on screen, where nothing watches it. The
+  /// chat's last answer, as the chat shows it again, settles [held] before
+  /// the queue goes.
+  final bool answerUnseen;
+
   ChatDraftQueue _copyWith({
     String? chatId,
     List<QueuedChatDraft>? drafts,
@@ -223,6 +230,7 @@ final class ChatDraftQueue {
     String? Function()? refusal,
     bool? held,
     bool? stopRefused,
+    bool? answerUnseen,
   }) => ChatDraftQueue._(
     id: id,
     chatId: chatId ?? this.chatId,
@@ -240,6 +248,7 @@ final class ChatDraftQueue {
     refusal: refusal == null ? this.refusal : refusal(),
     held: held ?? this.held,
     stopRefused: stopRefused ?? this.stopRefused,
+    answerUnseen: answerUnseen ?? this.answerUnseen,
   );
 
   QueuedChatDraft? draftById(String draftId) =>
@@ -253,12 +262,8 @@ final class ChatDraftQueue {
 /// chat's [chatMainAnswerActiveProvider]), or while a Stop it asked for is
 /// refused and owed. Held after a failed answer, or refused with nothing
 /// to stop, the queue's own Send (or Try Again) is the way.
-bool chatDraftSendNowOffered(
-  ChatDraftQueue queue, {
-  required bool answering,
-}) =>
-    queue.phase == ChatDraftQueuePhase.idle &&
-    (answering || queue.stopRefused);
+bool chatDraftSendNowOffered(ChatDraftQueue queue, {required bool answering}) =>
+    queue.phase == ChatDraftQueuePhase.idle && (answering || queue.stopRefused);
 
 /// What became of a send-now request.
 enum ChatDraftSendNowOutcome {
@@ -663,12 +668,16 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
               kind == ChatDraftQueueChat.openWebUi &&
               ref.read(temporaryChatEnabledProvider) == true,
           filesTo: _filesTo(kind),
+          answerUnseen: true,
         ),
       ];
     } else {
       _replace(
         existing.id,
-        (queue) => queue._copyWith(drafts: [...queue.drafts, draft]),
+        (queue) => queue._copyWith(
+          drafts: [...queue.drafts, draft],
+          answerUnseen: true,
+        ),
       );
     }
     // Only what was captured above moves, and only once the draft is stored, so
@@ -790,6 +799,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
           account: from.account,
           temporary: from.temporary,
           filesTo: from.filesTo,
+          answerUnseen: from.answerUnseen,
         ),
       ];
     } else {
@@ -871,6 +881,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         admissionFailed: false,
         refusal: () => null,
         held: false,
+        answerUnseen: false,
       ),
     );
     _scheduleDrain();
@@ -979,13 +990,27 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   /// that ends well lets a held queue go.
   void _answerEnded() {
     final queue = _active;
-    if (queue == null || queue.drafts.isEmpty) return;
+    if (queue == null ||
+        queue.drafts.isEmpty ||
+        ref.read(isLoadingConversationProvider)) {
+      return;
+    }
+    _settleHold(queue);
+  }
+
+  /// Holds [queue] when the chat's last answer failed, and lets it go when
+  /// it did not. Returns whether it holds.
+  bool _settleHold(ChatDraftQueue queue) {
     final last = ref.read(chatMessagesProvider).lastOrNull;
     final failed =
         last != null && last.role == 'assistant' && last.error != null;
-    if (failed != queue.held) {
-      _replace(queue.id, (queue) => queue._copyWith(held: failed));
+    if (failed != queue.held || queue.answerUnseen) {
+      _replace(
+        queue.id,
+        (queue) => queue._copyWith(held: failed, answerUnseen: false),
+      );
     }
+    return failed;
   }
 
   /// A temporary chat that stops being the open chat is gone (it is stored
@@ -1073,6 +1098,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         !_canDrainRoute(ref.read)) {
       return;
     }
+    if (queue.answerUnseen && _settleHold(queue)) return;
     // One file that is still uploading, or failed, holds the whole queue.
     final held = ref.read(queuedDraftAttachmentsProvider);
     if (queue.drafts.any(
@@ -1393,6 +1419,8 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         frozenDraftIds: const <String>[],
         admissionFailed: false,
         stopRefused: false,
+        // Drafts left wait for the batch's own answer.
+        answerUnseen: true,
       ),
     );
     _releaseAttachments(queueId, [

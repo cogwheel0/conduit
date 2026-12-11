@@ -188,9 +188,7 @@ void main() {
         'nothing to stop, and its own Send is the way', () async {
       final q = _Queue.start(routes['LibreChat']!.chat);
       final draft = q.queue.enqueue('Then the glaze')!;
-      check(
-        chatDraftSendNowOffered(q.active!, answering: true),
-      ).isTrue();
+      check(chatDraftSendNowOffered(q.active!, answering: true)).isTrue();
       q.finishAnswer(failed: true);
 
       check(
@@ -199,9 +197,8 @@ void main() {
           answering: q.read(chatMainAnswerActiveProvider),
         ),
       ).isFalse();
-      check(
-        await q.queue.sendNow(draft.id),
-      ).equals(ChatDraftSendNowOutcome.unavailable);
+      check(await q.queue.sendNow(draft.id))
+          .equals(ChatDraftSendNowOutcome.unavailable);
       check(q.sent).isEmpty();
       check(q.stops).equals(0);
     });
@@ -214,9 +211,7 @@ void main() {
       q.finishAnswer();
       await q.refused;
 
-      check(
-        chatDraftSendNowOffered(q.active!, answering: false),
-      ).isFalse();
+      check(chatDraftSendNowOffered(q.active!, answering: false)).isFalse();
     });
 
     test('a stopped answer sends the queue at once', () async {
@@ -236,6 +231,50 @@ void main() {
       q.startAnswer();
       check(q.read(chatMainAnswerActiveProvider)).isTrue();
       q.finishAnswer();
+      await q.sentOnce;
+      check(q.sent).deepEquals(['Then the glaze']);
+    });
+
+    for (final name in [
+      'LibreChat',
+      'a Direct connection, kept on the device',
+      "Hermes's API server",
+      'an Open WebUI chat',
+    ]) {
+      test('$name: an answer that failed while its chat was not on screen '
+          'holds the queue when the chat comes back', () async {
+        final ({Conversation chat, Model? model}) route =
+            name == 'an Open WebUI chat'
+            ? (chat: chat('chat-o1'), model: null)
+            : (chat: routes[name]!.chat, model: routes[name]!.model);
+        final q = _Queue.start(route.chat, model: route.model);
+        q.queue.enqueue('Then the glaze');
+        final away = q.read(chatMessagesProvider);
+
+        q.leaveFor(chat('chat-idle'));
+        await q.settled();
+        q.comeBack(route.chat, away, failed: true);
+        await q.settled();
+        check(q.sent).isEmpty();
+        check(q.active!.held).isTrue();
+
+        q.queue.retryAdmission();
+        await q.sentOnce;
+        check(q.sent).deepEquals(['Then the glaze']);
+      });
+    }
+
+    test('an answer that ended well while its chat was not on screen sends '
+        'the queue when the chat comes back', () async {
+      final c = routes['LibreChat']!.chat;
+      final q = _Queue.start(c);
+      q.queue.enqueue('Then the glaze');
+      final away = q.read(chatMessagesProvider);
+
+      q.leaveFor(chat('chat-idle'));
+      await q.settled();
+      check(q.sent).isEmpty();
+      q.comeBack(c, away, failed: false);
       await q.sentOnce;
       check(q.sent).deepEquals(['Then the glaze']);
     });
@@ -488,6 +527,38 @@ final class _Queue {
         content: 'About',
         timestamp: DateTime.utc(2026, 12, 11),
         isStreaming: true,
+      ),
+    ]);
+  }
+
+  /// Opens [other], an idle chat, while this chat's answer still runs.
+  void leaveFor(Conversation other) {
+    container.read(activeConversationProvider.notifier).set(other);
+    container.read(chatMessagesProvider.notifier).setMessages([
+      ChatMessage(
+        id: 'other-a',
+        role: 'assistant',
+        content: 'Done.',
+        timestamp: DateTime.utc(2026, 12, 11),
+      ),
+    ]);
+  }
+
+  /// Opens [chat] again, its transcript [left] as it was left, its answer
+  /// ended meanwhile (as it was stored where the chat is read from).
+  void comeBack(
+    Conversation chat,
+    List<ChatMessage> left, {
+    required bool failed,
+  }) {
+    container.read(activeConversationProvider.notifier).set(chat);
+    container.read(chatMessagesProvider.notifier).setMessages([
+      ...left.take(left.length - 1),
+      left.last.copyWith(
+        isStreaming: false,
+        error: failed
+            ? const ChatMessageError(content: 'The provider refused.')
+            : null,
       ),
     ]);
   }

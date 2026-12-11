@@ -437,6 +437,7 @@ Future<void> durableSend(
       filesHermesConnection,
       onContextTaken,
       filesModelId,
+      contextAttachments,
     );
   }
 

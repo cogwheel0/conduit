@@ -16,6 +16,7 @@ Future<void> _sendMessageInternal(
   String? filesHermesConnection,
   void Function(List<ChatContextAttachment> taken)? onContextTaken,
   String? filesModelId,
+  List<ChatContextAttachment>? ownContext,
 ]) async {
   _refuseFilesHeldForAnotherModel(ref, filesModelId);
   final libreChatSelected = ref.read(selectedModelProvider) as Model?;
@@ -212,9 +213,8 @@ Future<void> _sendMessageInternal(
     );
   }
 
-  // Get context attachments synchronously (no API calls)
-  final contextAttachments = ref.read(contextAttachmentsProvider);
-  onContextTaken?.call(contextAttachments);
+  final contextAttachments = ownContext ?? ref.read(contextAttachmentsProvider);
+  if (ownContext == null) onContextTaken?.call(contextAttachments);
   final contextFiles = _contextAttachmentsToFiles(contextAttachments);
   final _PreparedHermesTurn? preparedHermesTurn = usesHermes
       ? await _prepareHermesTurn(
