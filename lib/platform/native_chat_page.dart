@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:conduit_core/database/models/chat_transcript_window.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart';
@@ -69,7 +70,12 @@ class NativeChatPageHandOffs {
     required this.pickModel,
     required this.newChat,
     required this.openSettings,
-    required this.runMoreItem,
+    required this.setTemporary,
+    required this.openComputer,
+    required this.resolveChat,
+    required this.openChat,
+    required this.openChatSettings,
+    required this.openHermesContext,
     required this.applyDraft,
     required this.openAttachments,
     required this.startDictation,
@@ -85,6 +91,7 @@ class NativeChatPageHandOffs {
     required this.readAloud,
     required this.stopReadAloud,
     required this.keepReadingPosition,
+    this.whereShown,
   });
 
   /// Opens the sidebar, as the top bar's button does.
@@ -98,10 +105,29 @@ class NativeChatPageHandOffs {
   final void Function() newChat;
   final void Function() openSettings;
 
-  /// Runs the item at [index] of the More menu listed with [revision], as
-  /// Flutter's top bar would. A menu listed since (another chat's, or other
-  /// items) runs nothing.
-  final void Function(int index, int revision) runMoreItem;
+  /// Turns the temporary chat switch on or off, as the top bar's does;
+  /// nothing while the switch cannot change the chat.
+  final void Function(bool on) setTemporary;
+
+  /// Opens Computer, as the top bar's button does. What it opens is drawn
+  /// over the chat route, which takes the page away while it is up.
+  final void Function() openComputer;
+
+  /// Finds the chat a copy the page made is, as the core's
+  /// `resolveHandedBackChat` does: at once when listed, else after a wait.
+  final FutureOr<Conversation?> Function(String chatId) resolveChat;
+
+  /// Opens [chat], as a tap in the sidebar does.
+  final Future<void> Function(Conversation chat) openChat;
+
+  /// What Flutter shows, compared by `==`: a lookup that has to wait is
+  /// dropped when this changed meanwhile, as `NativeScreens.present` does.
+  final Object? Function()? whereShown;
+
+  /// Opens the chat's settings, and a Hermes chat's Context & Usage, in
+  /// Flutter's sheets, which take the page away while they are up.
+  final void Function() openChatSettings;
+  final void Function() openHermesContext;
 
   /// Puts [text], typed on the native page for the chat [chatId] (null: a
   /// new chat), into Flutter's composer, which keeps the draft; false when
@@ -248,10 +274,6 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   PlatformNativeChatPageState? _sending;
 
   _Phase _phase = _Phase.idle;
-
-  /// A More item to run once the page has gone: where it stood in which
-  /// menu, and whose menu that was.
-  ({int index, int revision, NativeChatPageHandOffs owner})? _pendingMore;
 
   /// The composer's plus or microphone to press once the page has gone,
   /// and whose composer that is.
@@ -443,8 +465,10 @@ class NativeChatPage implements NativeChatPageFlutterApi {
       temporary: state.temporary,
       hermes: state.hermes,
       answering: state.answering,
-      moreItems: state.moreItems,
-      moreRevision: state.moreRevision,
+      temporaryAction: state.temporaryAction,
+      temporaryActionEnabled: state.temporaryActionEnabled,
+      computer: state.computer,
+      showsNewChat: state.showsNewChat,
       rightToLeft: state.rightToLeft,
       languageTag: state.languageTag,
       pageColor: state.pageColor,
@@ -645,13 +669,6 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     _levelSent = null;
     _levelWaiting = null;
     covering.value = false;
-    final more = _pendingMore;
-    _pendingMore = null;
-    // Another chat page took over while the page left: its menu is not the
-    // one the item was picked from.
-    if (more != null && identical(handOffs, more.owner)) {
-      more.owner.runMoreItem(more.index, more.revision);
-    }
     final composer = _pendingComposer;
     _pendingComposer = null;
     if (composer != null && identical(handOffs, composer.owner)) {
@@ -659,6 +676,25 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     }
     // Gone by itself (its window went) while still wanted: ask again.
     _scheduleSync();
+  }
+
+  /// Opens a copy the page made. One whose lookup had to wait is dropped
+  /// when the person picked another chat or went elsewhere meanwhile, and
+  /// that stays.
+  Future<void> _openHandedChat(
+    NativeChatPageHandOffs handOffs,
+    String chatId,
+  ) async {
+    final shownAsked = handOffs.whereShown?.call();
+    final resolving = handOffs.resolveChat(chatId);
+    final Conversation? chat;
+    if (resolving is Future<Conversation?>) {
+      chat = await resolving;
+      if (handOffs.whereShown?.call() != shownAsked) return;
+    } else {
+      chat = resolving;
+    }
+    if (chat != null) await handOffs.openChat(chat);
   }
 
   @override
@@ -695,29 +731,22 @@ class NativeChatPage implements NativeChatPageFlutterApi {
           handOffs.newChat();
         case PlatformNativeChatPageHandOffKind.openSettings:
           handOffs.openSettings();
-        case PlatformNativeChatPageHandOffKind.moreItem:
-          final index = request.index;
-          final state = _state;
-          // A menu read before the bar changed may name another action.
-          if (index == null ||
-              state == null ||
-              request.revision != state.moreRevision ||
-              index < 0 ||
-              index >= state.moreItems.length) {
-            return false;
-          }
-          // The item may show a sheet or a dialog Flutter draws, which the
-          // page would hide: it runs once the page has gone.
-          if (_phase == _Phase.idle) {
-            handOffs.runMoreItem(index, state.moreRevision);
-          } else {
-            _pendingMore = (
-              index: index,
-              revision: state.moreRevision,
-              owner: handOffs,
-            );
-            _stepAside();
-          }
+        case PlatformNativeChatPageHandOffKind.setTemporary:
+          final on = request.accepted;
+          if (on == null) return false;
+          handOffs.setTemporary(on);
+        // Each draws over the chat route, which the page leaves to while it
+        // is up and comes back to after (`watchNavigator`): no step aside.
+        case PlatformNativeChatPageHandOffKind.openComputer:
+          handOffs.openComputer();
+        case PlatformNativeChatPageHandOffKind.chatSettings:
+          handOffs.openChatSettings();
+        case PlatformNativeChatPageHandOffKind.hermesContext:
+          handOffs.openHermesContext();
+        case PlatformNativeChatPageHandOffKind.openChat:
+          final chatId = request.chatId;
+          if (chatId == null || chatId.isEmpty) return false;
+          unawaited(_openHandedChat(handOffs, chatId));
         case PlatformNativeChatPageHandOffKind.stepAside:
           _stepAside();
         case PlatformNativeChatPageHandOffKind.draft:

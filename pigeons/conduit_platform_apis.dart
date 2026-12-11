@@ -1567,21 +1567,16 @@ abstract class NativeDrawerFlutterApi {
   void historySelected(String history);
 }
 
-/// An item of the chat page's More menu, as Flutter's top bar lists it.
-class PlatformNativeChatPageMoreItem {
-  PlatformNativeChatPageMoreItem({
-    required this.label,
-    this.symbol,
-    required this.destructive,
-    required this.enabled,
-  });
+/// What the chat page's top bar offers in the temporary switch's place
+/// (the core's `chatBarActions`).
+enum PlatformNativeChatTemporaryAction {
+  none,
 
-  String label;
+  /// The switch: [PlatformNativeChatPageState.temporary] is its state.
+  toggle,
 
-  /// An SF Symbol name.
-  String? symbol;
-  bool destructive;
-  bool enabled;
+  /// Save Chat: the temporary chat with messages becomes a stored one.
+  save,
 }
 
 /// What the native chat page shows of the app's open chat: what Flutter's
@@ -1688,8 +1683,10 @@ class PlatformNativeChatPageState {
     required this.temporary,
     required this.hermes,
     required this.answering,
-    required this.moreItems,
-    required this.moreRevision,
+    required this.temporaryAction,
+    required this.temporaryActionEnabled,
+    required this.computer,
+    required this.showsNewChat,
     required this.rightToLeft,
     this.languageTag,
     required this.pageColor,
@@ -1734,12 +1731,19 @@ class PlatformNativeChatPageState {
   /// An answer is streaming in the chat.
   bool answering;
 
-  /// The More menu's items, in order.
-  List<PlatformNativeChatPageMoreItem> moreItems;
+  /// The top bar's temporary switch, or Save Chat in its place, as
+  /// Flutter's bar offers it; [temporaryActionEnabled] false while the
+  /// switch cannot change the chat any more (its first message is being
+  /// sent).
+  PlatformNativeChatTemporaryAction temporaryAction;
+  bool temporaryActionEnabled;
 
-  /// Changes whenever [moreItems] may name other actions: a pick names the
-  /// item by its index and this revision.
-  int moreRevision;
+  /// The top bar offers Computer: the chosen terminal has a desktop or a
+  /// browser.
+  bool computer;
+
+  /// The top bar offers New Chat: there is a chat or a message to leave.
+  bool showsNewChat;
 
   /// Flutter's layout direction.
   bool rightToLeft;
@@ -1824,9 +1828,25 @@ enum PlatformNativeChatPageHandOffKind {
   newChat,
   openSettings,
 
-  /// Run the More menu's item named by `index` and `revision`, once the page
-  /// has stepped aside.
-  moreItem,
+  /// Turn the temporary chat switch on (`accepted` true) or off, as the
+  /// top bar's switch does.
+  setTemporary,
+
+  /// Open Computer, as the top bar's button does: Flutter's page over the
+  /// chat, which the native page leaves the screen to while it is up.
+  openComputer,
+
+  /// Open the chat `chatId` (a copy just made), as a tap in the sidebar
+  /// does.
+  openChat,
+
+  /// Open the chat's settings in Flutter's sheet (the editor, or what
+  /// applies), which the native page leaves the screen to while it is up.
+  chatSettings,
+
+  /// Open the Hermes chat's Context & Usage in Flutter's sheet, which the
+  /// native page leaves the screen to while it is up.
+  hermesContext,
 
   /// Show Flutter's chat page for the same chat until the next chat opens.
   stepAside,
@@ -1887,7 +1907,6 @@ enum PlatformNativeChatPageHandOffKind {
 class PlatformNativeChatPageHandOff {
   PlatformNativeChatPageHandOff({
     required this.kind,
-    this.index,
     this.revision,
     this.text,
     this.chatId,
@@ -1901,7 +1920,6 @@ class PlatformNativeChatPageHandOff {
   });
 
   PlatformNativeChatPageHandOffKind kind;
-  int? index;
   int? revision;
   String? text;
   String? chatId;

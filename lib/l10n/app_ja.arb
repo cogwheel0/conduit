@@ -7299,5 +7299,9 @@
   "tailscaleIpLabel": "Tailscale IP",
   "tailscaleAddressCopied": "アドレスをコピーしました",
   "tailscalePrivacyNote": "有効にすると、Conduit は Tailscale のコントロールプレーンと DERP リレー（またはカスタム Headscale サーバー）に接続します。Tailscale のテレメトリログ送信は無効化されており、ノードキーはデバイスの安全なストレージに保存されます。",
-  "settingsRowNotAvailable": "このバージョンでは利用できません"
+  "settingsRowNotAvailable": "このバージョンでは利用できません",
+  "chatShareUnavailableOnDevice": "このチャットはこのデバイスに保存されているため、共有するリンクがありません。",
+  "chatShareUnavailableTemporary": "一時チャットは保存されないため、共有するリンクがありません。",
+  "chatShareUnavailableHermes": "Hermes のチャットには共有するリンクがありません。",
+  "chatShareUnavailableReadOnly": "このチャットは他のユーザーのものなので、共有できません。"
 }

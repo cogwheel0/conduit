@@ -1,0 +1,196 @@
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show OpenWebUiChatSettingsMenuEntry;
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/providers/app_providers.dart' show isTemporaryChat;
+
+/// Whether the chat page's top bar offers the temporary chat switch (or Save
+/// Chat in its place) for [activeConversation].
+bool shouldShowTemporaryChatAction({
+  required bool isHermes,
+  required Conversation? activeConversation,
+  bool temporaryChatEnforced = false,
+  bool isLibreChat = false,
+  bool isTemporary = false,
+}) {
+  if (isHermes) return false;
+  // Temporary chats are Open WebUI's; a LibreChat chat is always saved. A
+  // new chat still set to temporary offers the switch only to turn it off,
+  // since LibreChat will not send it as it is.
+  if (isLibreChat) return isTemporary && activeConversation == null;
+  // The server keeps the chat temporary, and would refuse to save it.
+  return !temporaryChatEnforced &&
+      (activeConversation == null || isTemporaryChat(activeConversation.id));
+}
+
+/// What the chat page's top bar offers in the temporary switch's place.
+enum ChatBarTemporaryAction {
+  none,
+
+  /// The switch: the next chat is kept, or not.
+  toggle,
+
+  /// Save Chat: a temporary chat with messages becomes a stored one.
+  save,
+}
+
+/// The chat page's top bar beyond the sidebar, the title and More, as every
+/// phone page shows it.
+typedef ChatBarActions = ({
+  ChatBarTemporaryAction temporary,
+  bool computer,
+  bool newChat,
+});
+
+/// [ChatBarActions] for the chat the bar shows: [chat] is open (null for a
+/// new chat, or one held as new through its first send), [hasMessages] it
+/// has any, [temporary] the switch is on, [temporaryChatEnforced] the server
+/// keeps every chat temporary, [hermes] a Hermes model or chat, [libreChat]
+/// a LibreChat model or chat, [reservedDirect] a Direct model whose identity
+/// is reserved, and [computerAvailable] the chosen terminal offers a desktop
+/// or browser.
+ChatBarActions chatBarActions({
+  required Conversation? chat,
+  required bool hasMessages,
+  required bool temporary,
+  required bool temporaryChatEnforced,
+  required bool hermes,
+  required bool libreChat,
+  required bool reservedDirect,
+  required bool computerAvailable,
+}) {
+  final offersSwitch = shouldShowTemporaryChatAction(
+    isHermes: hermes,
+    activeConversation: chat,
+    temporaryChatEnforced: temporaryChatEnforced,
+    isLibreChat: libreChat,
+    isTemporary: temporary,
+  );
+  return (
+    temporary: !offersSwitch
+        ? ChatBarTemporaryAction.none
+        : temporary && hasMessages && chat != null
+        ? ChatBarTemporaryAction.save
+        : ChatBarTemporaryAction.toggle,
+    // Discovering whether the terminal offers one never starts it.
+    computer: computerAvailable && !hermes && !libreChat && !reservedDirect,
+    newChat: chat != null || hasMessages,
+  );
+}
+
+/// An item of the chat page's More menu.
+enum ChatPageMoreItem {
+  pin,
+  unpin,
+  archive,
+  unarchive,
+  share,
+  rename,
+  generateTitle,
+  duplicate,
+  move,
+
+  /// Chat Settings: the editor.
+  chatSettings,
+
+  /// Chat Settings Applied: what applies, read only.
+  chatSettingsApplied,
+  hermesContext,
+  export,
+  delete,
+}
+
+/// The chat page's More menu, in order, for the chat it shows: [chat] a
+/// chat is open, [temporary] it is never stored, [hermes] it is a Hermes
+/// session's, [readOnly] it is another user's. [share], [generateTitle],
+/// [duplicate], [move] and [export] are what the core's menu rules offer it
+/// (`chatMenuAvailability`, `ChatAbilities`); [chatSettings] the Chat
+/// Settings entry the core gives; [hermesContext] its Context & Usage.
+///
+/// The chat's own actions, then its settings, its context, Export, and
+/// Delete last. A temporary, Hermes or another user's chat has none of its
+/// own actions. Mark as Unread is never offered on the chat being read.
+List<ChatPageMoreItem> chatPageMoreItems({
+  required bool chat,
+  bool temporary = false,
+  bool hermes = false,
+  bool readOnly = false,
+  bool pinned = false,
+  bool archived = false,
+  bool share = false,
+  bool generateTitle = false,
+  bool duplicate = false,
+  bool move = false,
+  bool export = false,
+  OpenWebUiChatSettingsMenuEntry chatSettings =
+      OpenWebUiChatSettingsMenuEntry.none,
+  bool hermesContext = false,
+}) {
+  final own = chat && !temporary && !hermes && !readOnly;
+  return [
+    if (own) ...[
+      pinned ? ChatPageMoreItem.unpin : ChatPageMoreItem.pin,
+      archived ? ChatPageMoreItem.unarchive : ChatPageMoreItem.archive,
+      if (share) ChatPageMoreItem.share,
+      ChatPageMoreItem.rename,
+      if (generateTitle) ChatPageMoreItem.generateTitle,
+      if (duplicate) ChatPageMoreItem.duplicate,
+      if (move) ChatPageMoreItem.move,
+    ],
+    ?switch (chatSettings) {
+      OpenWebUiChatSettingsMenuEntry.editor => ChatPageMoreItem.chatSettings,
+      OpenWebUiChatSettingsMenuEntry.applied =>
+        ChatPageMoreItem.chatSettingsApplied,
+      OpenWebUiChatSettingsMenuEntry.none => null,
+    },
+    if (hermesContext) ChatPageMoreItem.hermesContext,
+    if (chat && export) ChatPageMoreItem.export,
+    if (own) ChatPageMoreItem.delete,
+  ];
+}
+
+/// A row of a chat's share sheet.
+enum ChatShareSheetRow {
+  /// Makes a link and copies it.
+  copyLink,
+
+  /// Updates the link to the chat as it is now, and copies it.
+  updateAndCopyLink,
+
+  /// Copies the link there is as it is (this account may not update it).
+  copyLinkAsIs,
+
+  /// Makes or updates the link, then the system share sheet.
+  shareLink,
+
+  /// The system share sheet with the link there is, as it is.
+  shareLinkAsIs,
+
+  /// Who may open the link.
+  audience,
+
+  /// Deletes the link.
+  deleteLink,
+}
+
+/// The share sheet's rows for a chat whose link is [linked], where this
+/// account [canPublish] and the audience can be chosen ([audienceOffered]).
+/// A chat that cannot have a link ([unavailable]) has none: the sheet says
+/// why.
+List<ChatShareSheetRow> chatShareSheetRows({
+  required bool unavailable,
+  required bool linked,
+  required bool canPublish,
+  required bool audienceOffered,
+}) => [
+  if (!unavailable) ...[
+    if (canPublish) ...[
+      linked ? ChatShareSheetRow.updateAndCopyLink : ChatShareSheetRow.copyLink,
+      ChatShareSheetRow.shareLink,
+    ] else if (linked) ...[
+      ChatShareSheetRow.copyLinkAsIs,
+      ChatShareSheetRow.shareLinkAsIs,
+    ],
+    if (linked && audienceOffered) ChatShareSheetRow.audience,
+    if (linked) ChatShareSheetRow.deleteLink,
+  ],
+];

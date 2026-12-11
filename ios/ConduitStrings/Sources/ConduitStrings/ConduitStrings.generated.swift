@@ -269,6 +269,41 @@ extension ConduitStrings {
         "continueAction": .text("Pokračovat"),
         "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 znak", .few: "%1$ld znaky", .other: "%1$ld znaků"])]),
         "attachmentOwnerChanged": .text("Chat, účet nebo model se během výběru změnil. Nic nebylo připojeno."),
+        "saveChat": .text("Uložit chat"),
+        "chatSaved": .text("Chat uložen do historie"),
+        "chatSaveFailed": .text("Chat se nepodařilo uložit"),
+        "computerTitle": .text("Počítač"),
+        "enabled": .text("Zapnuto"),
+        "chatExportAction": .text("Exportovat chat"),
+        "chatExportJson": .text("Záloha (JSON)"),
+        "chatExportMarkdown": .text("Přepis (Markdown)"),
+        "chatExportFailed": .text("Chat se nepodařilo exportovat."),
+        "chatExportUnsentNote": .text("Zahrnuje změny, které server ještě nepřijal."),
+        "chatExportPreparing": .text("Připravuje se export…"),
+        "chatBranchWaitForResponse": .text("Počkejte, až tato odpověď skončí."),
+        "copyLink": .text("Kopírovat odkaz"),
+        "updateAndCopyLink": .text("Aktualizovat a zkopírovat odkaz"),
+        "chatShareAudience": .text("Kdo má přístup"),
+        "chatShareAudienceDescription": .text("Zvolte, kdo může tento chat otevřít"),
+        "shareChatDeleteLink": .text("Smazat tento odkaz"),
+        "shareChatDeleteAndCreate": .text("Odstraní současný odkaz, abyste mohli vytvořit nový."),
+        "shareChatExisting": .text("Tento chat jste už dříve sdíleli."),
+        "shareChatDescription": .text("Zprávy odeslané po vytvoření odkazu nebudou sdíleny. Uživatelé s URL si budou moci sdílený chat zobrazit."),
+        "sharedChatCopied": .text("URL sdíleného chatu zkopírována do schránky!"),
+        "sharedLinkDeleted": .text("Odkaz na sdílený chat smazán"),
+        "chatShareFailed": .text("Chat se nepodařilo sdílet"),
+        "deleteSharedLinkFailed": .text("Sdílený odkaz se nepodařilo smazat"),
+        "chatSettingsTitle": .text("Nastavení chatu"),
+        "chatSettingsApplied": .text("Nastavení chatu použito"),
+        "hermesContextUsage": .text("Kontext a využití"),
+        "libraryAccessOnlyPeopleAdded": .text("Jen přidaní lidé"),
+        "libraryAccessEveryoneOnServer": .text("Všichni na tomto serveru"),
+        "libraryAccessAnyoneWithLink": .text("Kdokoli s odkazem"),
+        "resourceSharingLoadFailed": .text("Nepodařilo se načíst, kdo má přístup."),
+        "chatShareUnavailableOnDevice": .text("Tento chat je uložen v tomto zařízení, takže nemá odkaz ke sdílení."),
+        "chatShareUnavailableTemporary": .text("Dočasný chat se neukládá, takže nemá odkaz ke sdílení."),
+        "chatShareUnavailableHermes": .text("Chaty Hermes nemají odkazy ke sdílení."),
+        "chatShareUnavailableReadOnly": .text("Tento chat patří někomu jinému, takže ho nemůžete sdílet."),
       ])
     case "de":
       return (.oneOther, [
@@ -528,6 +563,41 @@ extension ConduitStrings {
         "continueAction": .text("Weiter"),
         "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld Zeichen", .other: "%1$ld Zeichen"])]),
         "attachmentOwnerChanged": .text("Chat, Konto oder Modell haben sich während der Auswahl geändert. Es wurde nichts angehängt."),
+        "saveChat": .text("Chat speichern"),
+        "chatSaved": .text("Chat im Verlauf gespeichert"),
+        "chatSaveFailed": .text("Chat konnte nicht gespeichert werden"),
+        "computerTitle": .text("Computer"),
+        "enabled": .text("Ein"),
+        "chatExportAction": .text("Chat exportieren"),
+        "chatExportJson": .text("Backup (JSON)"),
+        "chatExportMarkdown": .text("Transkript (Markdown)"),
+        "chatExportFailed": .text("Der Chat konnte nicht exportiert werden."),
+        "chatExportUnsentNote": .text("Dies enthält Änderungen, die der Server noch nicht erhalten hat."),
+        "chatExportPreparing": .text("Export wird vorbereitet…"),
+        "chatBranchWaitForResponse": .text("Warte, bis diese Antwort fertig ist."),
+        "copyLink": .text("Link kopieren"),
+        "updateAndCopyLink": .text("Aktualisieren und Link kopieren"),
+        "chatShareAudience": .text("Wer hat Zugriff"),
+        "chatShareAudienceDescription": .text("Lege fest, wer diesen Chat öffnen kann"),
+        "shareChatDeleteLink": .text("Diesen Link löschen"),
+        "shareChatDeleteAndCreate": .text("Entfernt den aktuellen Link, damit du einen neuen erstellen kannst."),
+        "shareChatExisting": .text("Du hast diesen Chat bereits geteilt."),
+        "shareChatDescription": .text("Nachrichten, die du nach dem Erstellen deines Links sendest, werden nicht geteilt. Personen mit der URL können den geteilten Chat ansehen."),
+        "sharedChatCopied": .text("URL des geteilten Chats in die Zwischenablage kopiert!"),
+        "sharedLinkDeleted": .text("Link zum geteilten Chat gelöscht"),
+        "chatShareFailed": .text("Chat konnte nicht geteilt werden"),
+        "deleteSharedLinkFailed": .text("Geteilter Link konnte nicht gelöscht werden"),
+        "chatSettingsTitle": .text("Chat-Einstellungen"),
+        "chatSettingsApplied": .text("Chat-Einstellungen aktiv"),
+        "hermesContextUsage": .text("Kontext & Nutzung"),
+        "libraryAccessOnlyPeopleAdded": .text("Nur hinzugefügte Personen"),
+        "libraryAccessEveryoneOnServer": .text("Alle auf diesem Server"),
+        "libraryAccessAnyoneWithLink": .text("Alle mit dem Link"),
+        "resourceSharingLoadFailed": .text("Zugriffsberechtigte konnten nicht geladen werden."),
+        "chatShareUnavailableOnDevice": .text("Dieser Chat ist nur auf diesem Gerät gespeichert und hat daher keinen Link zum Teilen."),
+        "chatShareUnavailableTemporary": .text("Ein temporärer Chat wird nicht gespeichert und hat daher keinen Link zum Teilen."),
+        "chatShareUnavailableHermes": .text("Hermes-Chats haben keine Links zum Teilen."),
+        "chatShareUnavailableReadOnly": .text("Dieser Chat gehört jemand anderem, daher kannst du ihn nicht teilen."),
       ])
     case "es":
       return (.oneManyOther, [
@@ -787,6 +857,41 @@ extension ConduitStrings {
         "continueAction": .text("Continuar"),
         "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld carácter", .other: "%1$ld caracteres"])]),
         "attachmentOwnerChanged": .text("El chat, la cuenta o el modelo cambió mientras elegías. No se adjuntó nada."),
+        "saveChat": .text("Guardar chat"),
+        "chatSaved": .text("Chat guardado en el historial"),
+        "chatSaveFailed": .text("No se pudo guardar el chat"),
+        "computerTitle": .text("Ordenador"),
+        "enabled": .text("Activado"),
+        "chatExportAction": .text("Exportar chat"),
+        "chatExportJson": .text("Copia de seguridad (JSON)"),
+        "chatExportMarkdown": .text("Transcripción (Markdown)"),
+        "chatExportFailed": .text("No se pudo exportar el chat."),
+        "chatExportUnsentNote": .text("Incluye cambios que el servidor aún no ha recibido."),
+        "chatExportPreparing": .text("Preparando la exportación…"),
+        "chatBranchWaitForResponse": .text("Espera a que termine esta respuesta."),
+        "copyLink": .text("Copiar enlace"),
+        "updateAndCopyLink": .text("Actualizar y copiar enlace"),
+        "chatShareAudience": .text("Quién tiene acceso"),
+        "chatShareAudienceDescription": .text("Elige quién puede abrir este chat"),
+        "shareChatDeleteLink": .text("Eliminar este enlace"),
+        "shareChatDeleteAndCreate": .text("Elimina el enlace actual para que puedas crear uno nuevo."),
+        "shareChatExisting": .text("Ya has compartido este chat antes."),
+        "shareChatDescription": .text("Los mensajes que envíes después de crear el enlace no se compartirán. Quienes tengan la URL podrán ver el chat compartido."),
+        "sharedChatCopied": .text("URL del chat compartido copiada al portapapeles."),
+        "sharedLinkDeleted": .text("Enlace del chat compartido eliminado"),
+        "chatShareFailed": .text("No se pudo compartir el chat"),
+        "deleteSharedLinkFailed": .text("No se pudo eliminar el enlace compartido"),
+        "chatSettingsTitle": .text("Ajustes del chat"),
+        "chatSettingsApplied": .text("Ajustes del chat aplicados"),
+        "hermesContextUsage": .text("Contexto y uso"),
+        "libraryAccessOnlyPeopleAdded": .text("Solo las personas añadidas"),
+        "libraryAccessEveryoneOnServer": .text("Todos en este servidor"),
+        "libraryAccessAnyoneWithLink": .text("Cualquiera con el enlace"),
+        "resourceSharingLoadFailed": .text("No se pudo cargar quién tiene acceso."),
+        "chatShareUnavailableOnDevice": .text("Este chat se guarda en este dispositivo, así que no tiene un enlace para compartir."),
+        "chatShareUnavailableTemporary": .text("Un chat temporal no se guarda, así que no tiene un enlace para compartir."),
+        "chatShareUnavailableHermes": .text("Los chats de Hermes no tienen enlaces para compartir."),
+        "chatShareUnavailableReadOnly": .text("Este chat pertenece a otra persona, así que no puedes compartirlo."),
       ])
     case "fr":
       return (.french, [
@@ -1046,6 +1151,41 @@ extension ConduitStrings {
         "continueAction": .text("Continuer"),
         "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld caractère", .other: "%1$ld caractères"])]),
         "attachmentOwnerChanged": .text("La discussion, le compte ou le modèle a changé pendant votre choix. Rien n’a été joint."),
+        "saveChat": .text("Enregistrer le chat"),
+        "chatSaved": .text("Chat enregistré dans l'historique"),
+        "chatSaveFailed": .text("Échec de l'enregistrement du chat"),
+        "computerTitle": .text("Ordinateur"),
+        "enabled": .text("Activé"),
+        "chatExportAction": .text("Exporter le chat"),
+        "chatExportJson": .text("Sauvegarde (JSON)"),
+        "chatExportMarkdown": .text("Transcription (Markdown)"),
+        "chatExportFailed": .text("Le chat n'a pas pu être exporté."),
+        "chatExportUnsentNote": .text("Cela inclut des modifications que le serveur n'a pas encore reçues."),
+        "chatExportPreparing": .text("Préparation de l'export…"),
+        "chatBranchWaitForResponse": .text("Attendez la fin de cette réponse."),
+        "copyLink": .text("Copier le lien"),
+        "updateAndCopyLink": .text("Mettre à jour et copier le lien"),
+        "chatShareAudience": .text("Qui a accès"),
+        "chatShareAudienceDescription": .text("Choisissez qui peut ouvrir ce chat"),
+        "shareChatDeleteLink": .text("Supprimer ce lien"),
+        "shareChatDeleteAndCreate": .text("Le lien actuel est supprimé pour que vous puissiez en créer un nouveau."),
+        "shareChatExisting": .text("Vous avez déjà partagé ce chat."),
+        "shareChatDescription": .text("Les messages envoyés après la création du lien ne seront pas partagés. Les personnes disposant de l’URL pourront consulter le chat partagé."),
+        "sharedChatCopied": .text("URL du chat partagé copiée dans le presse-papiers."),
+        "sharedLinkDeleted": .text("Lien du chat partagé supprimé"),
+        "chatShareFailed": .text("Impossible de partager le chat"),
+        "deleteSharedLinkFailed": .text("Impossible de supprimer le lien partagé"),
+        "chatSettingsTitle": .text("Réglages du chat"),
+        "chatSettingsApplied": .text("Réglages du chat appliqués"),
+        "hermesContextUsage": .text("Contexte et utilisation"),
+        "libraryAccessOnlyPeopleAdded": .text("Seulement les personnes ajoutées"),
+        "libraryAccessEveryoneOnServer": .text("Tout le monde sur ce serveur"),
+        "libraryAccessAnyoneWithLink": .text("Toute personne disposant du lien"),
+        "resourceSharingLoadFailed": .text("Impossible de charger la liste des personnes ayant accès."),
+        "chatShareUnavailableOnDevice": .text("Cette conversation est conservée sur cet appareil, elle n'a donc pas de lien à partager."),
+        "chatShareUnavailableTemporary": .text("Une conversation temporaire n'est pas enregistrée, elle n'a donc pas de lien à partager."),
+        "chatShareUnavailableHermes": .text("Les conversations Hermes n'ont pas de liens à partager."),
+        "chatShareUnavailableReadOnly": .text("Cette conversation appartient à quelqu'un d'autre, vous ne pouvez donc pas la partager."),
       ])
     case "it":
       return (.oneManyOther, [
@@ -1305,6 +1445,41 @@ extension ConduitStrings {
         "continueAction": .text("Continua"),
         "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld carattere", .other: "%1$ld caratteri"])]),
         "attachmentOwnerChanged": .text("La chat, l’account o il modello è cambiato mentre sceglievi. Non è stato allegato nulla."),
+        "saveChat": .text("Salva chat"),
+        "chatSaved": .text("Chat salvata nella cronologia"),
+        "chatSaveFailed": .text("Impossibile salvare la chat"),
+        "computerTitle": .text("Computer"),
+        "enabled": .text("Attivo"),
+        "chatExportAction": .text("Esporta chat"),
+        "chatExportJson": .text("Backup (JSON)"),
+        "chatExportMarkdown": .text("Trascrizione (Markdown)"),
+        "chatExportFailed": .text("Impossibile esportare la chat."),
+        "chatExportUnsentNote": .text("Include modifiche che il server non ha ancora ricevuto."),
+        "chatExportPreparing": .text("Preparazione dell'esportazione…"),
+        "chatBranchWaitForResponse": .text("Attendi che questa risposta finisca."),
+        "copyLink": .text("Copia link"),
+        "updateAndCopyLink": .text("Aggiorna e copia link"),
+        "chatShareAudience": .text("Chi ha accesso"),
+        "chatShareAudienceDescription": .text("Scegli chi può aprire questa chat"),
+        "shareChatDeleteLink": .text("Elimina questo link"),
+        "shareChatDeleteAndCreate": .text("Rimuove il link attuale così puoi crearne uno nuovo."),
+        "shareChatExisting": .text("Hai già condiviso questa chat."),
+        "shareChatDescription": .text("I messaggi inviati dopo la creazione del link non verranno condivisi. Chi ha l’URL potrà vedere la chat condivisa."),
+        "sharedChatCopied": .text("URL della chat condivisa copiata negli appunti."),
+        "sharedLinkDeleted": .text("Link della chat condivisa eliminato"),
+        "chatShareFailed": .text("Impossibile condividere la chat"),
+        "deleteSharedLinkFailed": .text("Impossibile eliminare il link condiviso"),
+        "chatSettingsTitle": .text("Impostazioni chat"),
+        "chatSettingsApplied": .text("Impostazioni chat applicate"),
+        "hermesContextUsage": .text("Contesto e utilizzo"),
+        "libraryAccessOnlyPeopleAdded": .text("Solo le persone aggiunte"),
+        "libraryAccessEveryoneOnServer": .text("Tutti su questo server"),
+        "libraryAccessAnyoneWithLink": .text("Chiunque abbia il link"),
+        "resourceSharingLoadFailed": .text("Impossibile caricare chi ha accesso."),
+        "chatShareUnavailableOnDevice": .text("Questa chat è conservata su questo dispositivo, quindi non ha un link da condividere."),
+        "chatShareUnavailableTemporary": .text("Una chat temporanea non viene salvata, quindi non ha un link da condividere."),
+        "chatShareUnavailableHermes": .text("Le chat di Hermes non hanno link da condividere."),
+        "chatShareUnavailableReadOnly": .text("Questa chat appartiene a qualcun altro, quindi non puoi condividerla."),
       ])
     case "ja":
       return (.otherOnly, [
@@ -1564,6 +1739,41 @@ extension ConduitStrings {
         "continueAction": .text("続行"),
         "charCount": .format("%1$ld 文字"),
         "attachmentOwnerChanged": .text("選択中にチャット、アカウント、またはモデルが変わりました。何も添付されていません。"),
+        "saveChat": .text("チャットを保存"),
+        "chatSaved": .text("チャットを履歴に保存しました"),
+        "chatSaveFailed": .text("チャットの保存に失敗しました"),
+        "computerTitle": .text("コンピューター"),
+        "enabled": .text("オン"),
+        "chatExportAction": .text("チャットをエクスポート"),
+        "chatExportJson": .text("バックアップ（JSON）"),
+        "chatExportMarkdown": .text("トランスクリプト（Markdown）"),
+        "chatExportFailed": .text("チャットをエクスポートできませんでした。"),
+        "chatExportUnsentNote": .text("サーバーがまだ受信していない変更も含まれます。"),
+        "chatExportPreparing": .text("エクスポートを準備しています…"),
+        "chatBranchWaitForResponse": .text("この回答が完了するまでお待ちください。"),
+        "copyLink": .text("リンクをコピー"),
+        "updateAndCopyLink": .text("更新してリンクをコピー"),
+        "chatShareAudience": .text("アクセスできるユーザー"),
+        "chatShareAudienceDescription": .text("このチャットを開けるユーザーを選択します"),
+        "shareChatDeleteLink": .text("このリンクを削除"),
+        "shareChatDeleteAndCreate": .text("現在のリンクを削除して、新しいリンクを作成できるようにします。"),
+        "shareChatExisting": .text("このチャットは以前に共有されています。"),
+        "shareChatDescription": .text("リンク作成後に送信したメッセージは共有されません。URL を持つユーザーは共有チャットを表示できます。"),
+        "sharedChatCopied": .text("共有チャットの URL をクリップボードにコピーしました！"),
+        "sharedLinkDeleted": .text("共有チャットリンクを削除しました"),
+        "chatShareFailed": .text("チャットの共有に失敗しました"),
+        "deleteSharedLinkFailed": .text("共有リンクの削除に失敗しました"),
+        "chatSettingsTitle": .text("チャット設定"),
+        "chatSettingsApplied": .text("チャット設定を適用中"),
+        "hermesContextUsage": .text("コンテキストと使用量"),
+        "libraryAccessOnlyPeopleAdded": .text("追加したユーザーのみ"),
+        "libraryAccessEveryoneOnServer": .text("このサーバーの全員"),
+        "libraryAccessAnyoneWithLink": .text("リンクを知っている全員"),
+        "resourceSharingLoadFailed": .text("アクセス権を持つユーザーを読み込めませんでした。"),
+        "chatShareUnavailableOnDevice": .text("このチャットはこのデバイスに保存されているため、共有するリンクがありません。"),
+        "chatShareUnavailableTemporary": .text("一時チャットは保存されないため、共有するリンクがありません。"),
+        "chatShareUnavailableHermes": .text("Hermes のチャットには共有するリンクがありません。"),
+        "chatShareUnavailableReadOnly": .text("このチャットは他のユーザーのものなので、共有できません。"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -1823,6 +2033,41 @@ extension ConduitStrings {
         "continueAction": .text("계속"),
         "charCount": .format("%1$ld자"),
         "attachmentOwnerChanged": .text("선택하는 동안 채팅, 계정 또는 모델이 바뀌었습니다. 아무것도 첨부되지 않았습니다."),
+        "saveChat": .text("채팅 저장"),
+        "chatSaved": .text("채팅이 기록에 저장되었습니다"),
+        "chatSaveFailed": .text("채팅 저장에 실패했습니다"),
+        "computerTitle": .text("컴퓨터"),
+        "enabled": .text("켜짐"),
+        "chatExportAction": .text("채팅 내보내기"),
+        "chatExportJson": .text("백업(JSON)"),
+        "chatExportMarkdown": .text("대화 기록(Markdown)"),
+        "chatExportFailed": .text("채팅을 내보내지 못했습니다."),
+        "chatExportUnsentNote": .text("서버가 아직 받지 못한 변경 사항도 포함됩니다."),
+        "chatExportPreparing": .text("내보내기 준비 중…"),
+        "chatBranchWaitForResponse": .text("이 응답이 끝날 때까지 기다려 주세요."),
+        "copyLink": .text("링크 복사"),
+        "updateAndCopyLink": .text("업데이트하고 링크 복사"),
+        "chatShareAudience": .text("액세스 권한이 있는 사람"),
+        "chatShareAudienceDescription": .text("이 채팅을 열 수 있는 사람을 선택하세요"),
+        "shareChatDeleteLink": .text("이 링크 삭제"),
+        "shareChatDeleteAndCreate": .text("현재 링크를 삭제하여 새 링크를 만들 수 있게 합니다."),
+        "shareChatExisting": .text("이미 이 채팅을 공유했습니다."),
+        "shareChatDescription": .text("링크를 만든 뒤에 보내는 메시지는 공유되지 않습니다. URL이 있는 사용자는 공유된 채팅을 볼 수 있습니다."),
+        "sharedChatCopied": .text("공유 채팅 URL을 클립보드에 복사했습니다."),
+        "sharedLinkDeleted": .text("공유 채팅 링크를 삭제했습니다"),
+        "chatShareFailed": .text("채팅을 공유하지 못했습니다"),
+        "deleteSharedLinkFailed": .text("공유 링크를 삭제하지 못했습니다"),
+        "chatSettingsTitle": .text("채팅 설정"),
+        "chatSettingsApplied": .text("채팅 설정 적용됨"),
+        "hermesContextUsage": .text("컨텍스트 및 사용량"),
+        "libraryAccessOnlyPeopleAdded": .text("추가된 사람만"),
+        "libraryAccessEveryoneOnServer": .text("이 서버의 모든 사람"),
+        "libraryAccessAnyoneWithLink": .text("링크가 있는 모든 사용자"),
+        "resourceSharingLoadFailed": .text("접근 권한이 있는 사람을 불러오지 못했습니다."),
+        "chatShareUnavailableOnDevice": .text("이 채팅은 이 기기에 보관되어 있어 공유할 링크가 없습니다."),
+        "chatShareUnavailableTemporary": .text("임시 채팅은 저장되지 않아 공유할 링크가 없습니다."),
+        "chatShareUnavailableHermes": .text("Hermes 채팅에는 공유할 링크가 없습니다."),
+        "chatShareUnavailableReadOnly": .text("이 채팅은 다른 사람의 것이므로 공유할 수 없습니다."),
       ])
     case "nl":
       return (.oneOther, [
@@ -2082,6 +2327,41 @@ extension ConduitStrings {
         "continueAction": .text("Doorgaan"),
         "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld teken", .other: "%1$ld tekens"])]),
         "attachmentOwnerChanged": .text("De chat, het account of het model is gewijzigd terwijl je koos. Er is niets bijgevoegd."),
+        "saveChat": .text("Chat opslaan"),
+        "chatSaved": .text("Chat opgeslagen in geschiedenis"),
+        "chatSaveFailed": .text("Chat opslaan mislukt"),
+        "computerTitle": .text("Computer"),
+        "enabled": .text("Aan"),
+        "chatExportAction": .text("Chat exporteren"),
+        "chatExportJson": .text("Back-up (JSON)"),
+        "chatExportMarkdown": .text("Transcript (Markdown)"),
+        "chatExportFailed": .text("De chat kon niet worden geëxporteerd."),
+        "chatExportUnsentNote": .text("Dit omvat wijzigingen die de server nog niet heeft ontvangen."),
+        "chatExportPreparing": .text("Export voorbereiden…"),
+        "chatBranchWaitForResponse": .text("Wacht tot dit antwoord klaar is."),
+        "copyLink": .text("Link kopiëren"),
+        "updateAndCopyLink": .text("Bijwerken en link kopiëren"),
+        "chatShareAudience": .text("Wie heeft toegang"),
+        "chatShareAudienceDescription": .text("Kies wie deze chat kan openen"),
+        "shareChatDeleteLink": .text("Deze link verwijderen"),
+        "shareChatDeleteAndCreate": .text("Verwijdert de huidige link zodat je een nieuwe kunt maken."),
+        "shareChatExisting": .text("Je hebt deze chat al eerder gedeeld."),
+        "shareChatDescription": .text("Berichten die je na het maken van je link verstuurt, worden niet gedeeld. Gebruikers met de URL kunnen de gedeelde chat bekijken."),
+        "sharedChatCopied": .text("URL van gedeelde chat gekopieerd naar klembord."),
+        "sharedLinkDeleted": .text("Link naar gedeelde chat verwijderd"),
+        "chatShareFailed": .text("Chat delen mislukt"),
+        "deleteSharedLinkFailed": .text("Gedeelde link verwijderen mislukt"),
+        "chatSettingsTitle": .text("Chatinstellingen"),
+        "chatSettingsApplied": .text("Chatinstellingen toegepast"),
+        "hermesContextUsage": .text("Context en gebruik"),
+        "libraryAccessOnlyPeopleAdded": .text("Alleen toegevoegde personen"),
+        "libraryAccessEveryoneOnServer": .text("Iedereen op deze server"),
+        "libraryAccessAnyoneWithLink": .text("Iedereen met de link"),
+        "resourceSharingLoadFailed": .text("Kon niet laden wie toegang heeft."),
+        "chatShareUnavailableOnDevice": .text("Deze chat staat op dit apparaat, dus er is geen link om te delen."),
+        "chatShareUnavailableTemporary": .text("Een tijdelijke chat wordt niet opgeslagen, dus er is geen link om te delen."),
+        "chatShareUnavailableHermes": .text("Hermes-chats hebben geen links om te delen."),
+        "chatShareUnavailableReadOnly": .text("Deze chat is van iemand anders, dus je kunt hem niet delen."),
       ])
     case "pl":
       return (.polish, [
@@ -2341,6 +2621,41 @@ extension ConduitStrings {
         "continueAction": .text("Kontynuuj"),
         "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 znak", .few: "%1$ld znaki", .many: "%1$ld znaków", .other: "%1$ld znaka"])]),
         "attachmentOwnerChanged": .text("Czat, konto lub model zmienił się podczas wybierania. Nic nie zostało dołączone."),
+        "saveChat": .text("Zapisz czat"),
+        "chatSaved": .text("Czat zapisany w historii"),
+        "chatSaveFailed": .text("Nie udało się zapisać czatu"),
+        "computerTitle": .text("Komputer"),
+        "enabled": .text("Wł."),
+        "chatExportAction": .text("Eksportuj czat"),
+        "chatExportJson": .text("Kopia zapasowa (JSON)"),
+        "chatExportMarkdown": .text("Transkrypcja (Markdown)"),
+        "chatExportFailed": .text("Nie udało się wyeksportować czatu."),
+        "chatExportUnsentNote": .text("Obejmuje zmiany, których serwer jeszcze nie otrzymał."),
+        "chatExportPreparing": .text("Przygotowywanie eksportu…"),
+        "chatBranchWaitForResponse": .text("Poczekaj, aż ta odpowiedź się zakończy."),
+        "copyLink": .text("Kopiuj link"),
+        "updateAndCopyLink": .text("Zaktualizuj i skopiuj link"),
+        "chatShareAudience": .text("Kto ma dostęp"),
+        "chatShareAudienceDescription": .text("Wybierz, kto może otworzyć ten czat"),
+        "shareChatDeleteLink": .text("Usuń ten link"),
+        "shareChatDeleteAndCreate": .text("Usuwa obecny link, aby można było utworzyć nowy."),
+        "shareChatExisting": .text("Ten czat ma już link do udostępniania."),
+        "shareChatDescription": .text("Wiadomości wysłane po utworzeniu linku nie będą udostępniane. Użytkownicy z adresem URL będą mogli wyświetlić udostępniony czat."),
+        "sharedChatCopied": .text("Skopiowano adres URL udostępnionego czatu do schowka!"),
+        "sharedLinkDeleted": .text("Usunięto link do udostępnionego czatu"),
+        "chatShareFailed": .text("Nie udało się udostępnić czatu"),
+        "deleteSharedLinkFailed": .text("Nie udało się usunąć linku do udostępniania"),
+        "chatSettingsTitle": .text("Ustawienia czatu"),
+        "chatSettingsApplied": .text("Zastosowano ustawienia czatu"),
+        "hermesContextUsage": .text("Kontekst i użycie"),
+        "libraryAccessOnlyPeopleAdded": .text("Tylko dodane osoby"),
+        "libraryAccessEveryoneOnServer": .text("Wszyscy na tym serwerze"),
+        "libraryAccessAnyoneWithLink": .text("Każdy, kto ma link"),
+        "resourceSharingLoadFailed": .text("Nie udało się wczytać listy osób z dostępem."),
+        "chatShareUnavailableOnDevice": .text("Ten czat jest przechowywany na tym urządzeniu, więc nie ma linku do udostępnienia."),
+        "chatShareUnavailableTemporary": .text("Czat tymczasowy nie jest zapisywany, więc nie ma linku do udostępnienia."),
+        "chatShareUnavailableHermes": .text("Czaty Hermes nie mają linków do udostępnienia."),
+        "chatShareUnavailableReadOnly": .text("Ten czat należy do kogoś innego, więc nie możesz go udostępnić."),
       ])
     case "ru":
       return (.russian, [
@@ -2600,6 +2915,41 @@ extension ConduitStrings {
         "continueAction": .text("Продолжить"),
         "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld символ", .few: "%1$ld символа", .many: "%1$ld символов", .other: "%1$ld символа"])]),
         "attachmentOwnerChanged": .text("Чат, аккаунт или модель изменились, пока вы выбирали. Ничего не прикреплено."),
+        "saveChat": .text("Сохранить чат"),
+        "chatSaved": .text("Чат сохранён в истории"),
+        "chatSaveFailed": .text("Не удалось сохранить чат"),
+        "computerTitle": .text("Компьютер"),
+        "enabled": .text("Вкл."),
+        "chatExportAction": .text("Экспортировать чат"),
+        "chatExportJson": .text("Резервная копия (JSON)"),
+        "chatExportMarkdown": .text("Расшифровка (Markdown)"),
+        "chatExportFailed": .text("Не удалось экспортировать чат."),
+        "chatExportUnsentNote": .text("Включает изменения, которые сервер ещё не получил."),
+        "chatExportPreparing": .text("Подготовка экспорта…"),
+        "chatBranchWaitForResponse": .text("Дождитесь завершения этого ответа."),
+        "copyLink": .text("Копировать ссылку"),
+        "updateAndCopyLink": .text("Обновить и копировать ссылку"),
+        "chatShareAudience": .text("У кого есть доступ"),
+        "chatShareAudienceDescription": .text("Выберите, кто может открыть этот чат"),
+        "shareChatDeleteLink": .text("Удалить эту ссылку"),
+        "shareChatDeleteAndCreate": .text("Удаляет текущую ссылку, чтобы можно было создать новую."),
+        "shareChatExisting": .text("Вы уже делились этим чатом."),
+        "shareChatDescription": .text("Сообщения, отправленные после создания ссылки, не будут доступны по ней. Пользователи с URL смогут просматривать опубликованный чат."),
+        "sharedChatCopied": .text("URL опубликованного чата скопирован в буфер обмена."),
+        "sharedLinkDeleted": .text("Ссылка на опубликованный чат удалена"),
+        "chatShareFailed": .text("Не удалось поделиться чатом"),
+        "deleteSharedLinkFailed": .text("Не удалось удалить ссылку"),
+        "chatSettingsTitle": .text("Настройки чата"),
+        "chatSettingsApplied": .text("Настройки чата применены"),
+        "hermesContextUsage": .text("Контекст и использование"),
+        "libraryAccessOnlyPeopleAdded": .text("Только добавленные люди"),
+        "libraryAccessEveryoneOnServer": .text("Все на этом сервере"),
+        "libraryAccessAnyoneWithLink": .text("Все, у кого есть ссылка"),
+        "resourceSharingLoadFailed": .text("Не удалось загрузить список тех, у кого есть доступ."),
+        "chatShareUnavailableOnDevice": .text("Этот чат хранится на этом устройстве, поэтому у него нет ссылки для общего доступа."),
+        "chatShareUnavailableTemporary": .text("Временный чат не сохраняется, поэтому у него нет ссылки для общего доступа."),
+        "chatShareUnavailableHermes": .text("У чатов Hermes нет ссылок для общего доступа."),
+        "chatShareUnavailableReadOnly": .text("Этот чат принадлежит другому пользователю, поэтому вы не можете им поделиться."),
       ])
     case "sk":
       return (.czech, [
@@ -2859,6 +3209,41 @@ extension ConduitStrings {
         "continueAction": .text("Pokračovať"),
         "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 znak", .few: "%1$ld znaky", .other: "%1$ld znakov"])]),
         "attachmentOwnerChanged": .text("Chat, účet alebo model sa počas výberu zmenil. Nič nebolo pripojené."),
+        "saveChat": .text("Uložiť chat"),
+        "chatSaved": .text("Chat uložený do histórie"),
+        "chatSaveFailed": .text("Chat sa nepodarilo uložiť"),
+        "computerTitle": .text("Počítač"),
+        "enabled": .text("Zapnuté"),
+        "chatExportAction": .text("Exportovať chat"),
+        "chatExportJson": .text("Záloha (JSON)"),
+        "chatExportMarkdown": .text("Prepis (Markdown)"),
+        "chatExportFailed": .text("Chat sa nepodarilo exportovať."),
+        "chatExportUnsentNote": .text("Zahŕňa zmeny, ktoré server ešte neprijal."),
+        "chatExportPreparing": .text("Pripravuje sa export…"),
+        "chatBranchWaitForResponse": .text("Počkajte, kým sa táto odpoveď dokončí."),
+        "copyLink": .text("Kopírovať odkaz"),
+        "updateAndCopyLink": .text("Aktualizovať a skopírovať odkaz"),
+        "chatShareAudience": .text("Kto má prístup"),
+        "chatShareAudienceDescription": .text("Vyberte, kto môže otvoriť tento chat"),
+        "shareChatDeleteLink": .text("Odstrániť tento odkaz"),
+        "shareChatDeleteAndCreate": .text("Odstráni aktuálny odkaz, aby ste mohli vytvoriť nový."),
+        "shareChatExisting": .text("Tento chat ste už predtým zdieľali."),
+        "shareChatDescription": .text("Správy odoslané po vytvorení odkazu nebudú zdieľané. Používatelia s URL si budú môcť zdieľaný chat zobraziť."),
+        "sharedChatCopied": .text("URL zdieľaného chatu bola skopírovaná do schránky!"),
+        "sharedLinkDeleted": .text("Odkaz na zdieľaný chat odstránený"),
+        "chatShareFailed": .text("Chat sa nepodarilo zdieľať"),
+        "deleteSharedLinkFailed": .text("Zdieľaný odkaz sa nepodarilo odstrániť"),
+        "chatSettingsTitle": .text("Nastavenia chatu"),
+        "chatSettingsApplied": .text("Nastavenia chatu použité"),
+        "hermesContextUsage": .text("Kontext a využitie"),
+        "libraryAccessOnlyPeopleAdded": .text("Len pridaní ľudia"),
+        "libraryAccessEveryoneOnServer": .text("Všetci na tomto serveri"),
+        "libraryAccessAnyoneWithLink": .text("Ktokoľvek s odkazom"),
+        "resourceSharingLoadFailed": .text("Nepodarilo sa načítať, kto má prístup."),
+        "chatShareUnavailableOnDevice": .text("Tento chat je uložený v tomto zariadení, takže nemá odkaz na zdieľanie."),
+        "chatShareUnavailableTemporary": .text("Dočasný chat sa neukladá, takže nemá odkaz na zdieľanie."),
+        "chatShareUnavailableHermes": .text("Chaty Hermes nemajú odkazy na zdieľanie."),
+        "chatShareUnavailableReadOnly": .text("Tento chat patrí niekomu inému, takže ho nemôžete zdieľať."),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -3118,6 +3503,41 @@ extension ConduitStrings {
         "continueAction": .text("继续"),
         "charCount": .format("%1$ld 字符"),
         "attachmentOwnerChanged": .text("选择期间聊天、账户或模型已更改。未附加任何内容。"),
+        "saveChat": .text("保存聊天"),
+        "chatSaved": .text("聊天已保存到历史记录"),
+        "chatSaveFailed": .text("无法保存聊天"),
+        "computerTitle": .text("电脑"),
+        "enabled": .text("开启"),
+        "chatExportAction": .text("导出聊天"),
+        "chatExportJson": .text("备份（JSON）"),
+        "chatExportMarkdown": .text("对话记录（Markdown）"),
+        "chatExportFailed": .text("无法导出此聊天。"),
+        "chatExportUnsentNote": .text("其中包含服务器尚未收到的更改。"),
+        "chatExportPreparing": .text("正在准备导出…"),
+        "chatBranchWaitForResponse": .text("请等待此回复完成。"),
+        "copyLink": .text("复制链接"),
+        "updateAndCopyLink": .text("更新并复制链接"),
+        "chatShareAudience": .text("谁有访问权限"),
+        "chatShareAudienceDescription": .text("选择谁可以打开此聊天"),
+        "shareChatDeleteLink": .text("删除此链接"),
+        "shareChatDeleteAndCreate": .text("移除当前链接，以便创建新的链接。"),
+        "shareChatExisting": .text("你之前已分享过此聊天。"),
+        "shareChatDescription": .text("创建链接后发送的消息不会被分享。拥有该 URL 的用户可以查看已分享的聊天。"),
+        "sharedChatCopied": .text("已将分享聊天 URL 复制到剪贴板。"),
+        "sharedLinkDeleted": .text("已删除分享聊天链接"),
+        "chatShareFailed": .text("分享聊天失败"),
+        "deleteSharedLinkFailed": .text("删除分享链接失败"),
+        "chatSettingsTitle": .text("聊天设置"),
+        "chatSettingsApplied": .text("已应用聊天设置"),
+        "hermesContextUsage": .text("上下文与用量"),
+        "libraryAccessOnlyPeopleAdded": .text("仅限已添加的人"),
+        "libraryAccessEveryoneOnServer": .text("此服务器上的所有人"),
+        "libraryAccessAnyoneWithLink": .text("任何拥有链接的人"),
+        "resourceSharingLoadFailed": .text("无法加载有权访问的人员。"),
+        "chatShareUnavailableOnDevice": .text("此聊天保存在此设备上，因此没有可分享的链接。"),
+        "chatShareUnavailableTemporary": .text("临时聊天不会被保存，因此没有可分享的链接。"),
+        "chatShareUnavailableHermes": .text("Hermes 聊天没有可分享的链接。"),
+        "chatShareUnavailableReadOnly": .text("此聊天属于其他人，因此你无法分享。"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -3377,6 +3797,41 @@ extension ConduitStrings {
         "continueAction": .text("繼續"),
         "charCount": .format("%1$ld 字元"),
         "attachmentOwnerChanged": .text("選擇期間聊天、帳戶或模型已變更。未附加任何內容。"),
+        "saveChat": .text("儲存聊天"),
+        "chatSaved": .text("聊天已儲存到歷史記錄"),
+        "chatSaveFailed": .text("無法儲存聊天"),
+        "computerTitle": .text("電腦"),
+        "enabled": .text("開啟"),
+        "chatExportAction": .text("匯出聊天"),
+        "chatExportJson": .text("備份（JSON）"),
+        "chatExportMarkdown": .text("對話紀錄（Markdown）"),
+        "chatExportFailed": .text("無法匯出此聊天。"),
+        "chatExportUnsentNote": .text("其中包含伺服器尚未收到的變更。"),
+        "chatExportPreparing": .text("正在準備匯出…"),
+        "chatBranchWaitForResponse": .text("請等待此回覆完成。"),
+        "copyLink": .text("複製連結"),
+        "updateAndCopyLink": .text("更新並複製連結"),
+        "chatShareAudience": .text("誰有存取權"),
+        "chatShareAudienceDescription": .text("選擇誰可以開啟此聊天"),
+        "shareChatDeleteLink": .text("刪除此連結"),
+        "shareChatDeleteAndCreate": .text("移除目前的連結，以便建立新的連結。"),
+        "shareChatExisting": .text("你之前已分享過此聊天。"),
+        "shareChatDescription": .text("建立連結後傳送的訊息不會被分享。擁有該 URL 的使用者可以查看已分享的聊天。"),
+        "sharedChatCopied": .text("已將分享聊天 URL 複製到剪貼簿。"),
+        "sharedLinkDeleted": .text("已刪除分享聊天連結"),
+        "chatShareFailed": .text("分享聊天失敗"),
+        "deleteSharedLinkFailed": .text("刪除分享連結失敗"),
+        "chatSettingsTitle": .text("聊天設定"),
+        "chatSettingsApplied": .text("已套用聊天設定"),
+        "hermesContextUsage": .text("上下文與用量"),
+        "libraryAccessOnlyPeopleAdded": .text("僅限已新增的人"),
+        "libraryAccessEveryoneOnServer": .text("此伺服器上的所有人"),
+        "libraryAccessAnyoneWithLink": .text("任何知道連結的人"),
+        "resourceSharingLoadFailed": .text("無法載入有權存取的人員。"),
+        "chatShareUnavailableOnDevice": .text("此聊天保存在此裝置上，因此沒有可分享的連結。"),
+        "chatShareUnavailableTemporary": .text("臨時聊天不會被儲存，因此沒有可分享的連結。"),
+        "chatShareUnavailableHermes": .text("Hermes 聊天沒有可分享的連結。"),
+        "chatShareUnavailableReadOnly": .text("此聊天屬於其他人，因此你無法分享。"),
       ])
     default:
       return (.oneOther, [
@@ -3636,6 +4091,41 @@ extension ConduitStrings {
         "continueAction": .text("Continue"),
         "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld character", .other: "%1$ld characters"])]),
         "attachmentOwnerChanged": .text("The chat, account or model changed while you were choosing. Nothing was attached."),
+        "saveChat": .text("Save Chat"),
+        "chatSaved": .text("Chat saved to history"),
+        "chatSaveFailed": .text("Failed to save chat"),
+        "computerTitle": .text("Computer"),
+        "enabled": .text("On"),
+        "chatExportAction": .text("Export Chat"),
+        "chatExportJson": .text("Backup (JSON)"),
+        "chatExportMarkdown": .text("Transcript (Markdown)"),
+        "chatExportFailed": .text("The chat could not be exported."),
+        "chatExportUnsentNote": .text("This includes changes the server has not received yet."),
+        "chatExportPreparing": .text("Preparing export…"),
+        "chatBranchWaitForResponse": .text("Wait for this response to finish."),
+        "copyLink": .text("Copy Link"),
+        "updateAndCopyLink": .text("Update and Copy Link"),
+        "chatShareAudience": .text("Who Has Access"),
+        "chatShareAudienceDescription": .text("Choose who can open this chat"),
+        "shareChatDeleteLink": .text("Delete This Link"),
+        "shareChatDeleteAndCreate": .text("Removes the current link so you can create a new one."),
+        "shareChatExisting": .text("You have shared this chat before."),
+        "shareChatDescription": .text("Messages you send after creating your link won't be shared. Users with the URL will be able to view the shared chat."),
+        "sharedChatCopied": .text("Copied shared chat URL to clipboard!"),
+        "sharedLinkDeleted": .text("Shared chat link deleted"),
+        "chatShareFailed": .text("Failed to share chat"),
+        "deleteSharedLinkFailed": .text("Failed to delete shared link"),
+        "chatSettingsTitle": .text("Chat Settings"),
+        "chatSettingsApplied": .text("Chat Settings Applied"),
+        "hermesContextUsage": .text("Context & Usage"),
+        "libraryAccessOnlyPeopleAdded": .text("Only People Added"),
+        "libraryAccessEveryoneOnServer": .text("Everyone on This Server"),
+        "libraryAccessAnyoneWithLink": .text("Anyone with the Link"),
+        "resourceSharingLoadFailed": .text("Couldn't load who has access."),
+        "chatShareUnavailableOnDevice": .text("This chat is kept on this device, so it has no link to share."),
+        "chatShareUnavailableTemporary": .text("A temporary chat is not saved, so it has no link to share."),
+        "chatShareUnavailableHermes": .text("Hermes chats have no links to share."),
+        "chatShareUnavailableReadOnly": .text("This chat belongs to someone else, so you can't share it."),
       ])
     }
   }
@@ -3878,6 +4368,41 @@ extension ConduitStrings {
     ("requiredFieldHelper", \.requiredFieldHelper),
     ("continueAction", \.continueAction),
     ("attachmentOwnerChanged", \.attachmentOwnerChanged),
+    ("saveChat", \.saveChat),
+    ("chatSaved", \.chatSaved),
+    ("chatSaveFailed", \.chatSaveFailed),
+    ("computerTitle", \.computerTitle),
+    ("enabled", \.enabled),
+    ("chatExportAction", \.chatExportAction),
+    ("chatExportJson", \.chatExportJson),
+    ("chatExportMarkdown", \.chatExportMarkdown),
+    ("chatExportFailed", \.chatExportFailed),
+    ("chatExportUnsentNote", \.chatExportUnsentNote),
+    ("chatExportPreparing", \.chatExportPreparing),
+    ("chatBranchWaitForResponse", \.chatBranchWaitForResponse),
+    ("copyLink", \.copyLink),
+    ("updateAndCopyLink", \.updateAndCopyLink),
+    ("chatShareAudience", \.chatShareAudience),
+    ("chatShareAudienceDescription", \.chatShareAudienceDescription),
+    ("shareChatDeleteLink", \.shareChatDeleteLink),
+    ("shareChatDeleteAndCreate", \.shareChatDeleteAndCreate),
+    ("shareChatExisting", \.shareChatExisting),
+    ("shareChatDescription", \.shareChatDescription),
+    ("sharedChatCopied", \.sharedChatCopied),
+    ("sharedLinkDeleted", \.sharedLinkDeleted),
+    ("chatShareFailed", \.chatShareFailed),
+    ("deleteSharedLinkFailed", \.deleteSharedLinkFailed),
+    ("chatSettingsTitle", \.chatSettingsTitle),
+    ("chatSettingsApplied", \.chatSettingsApplied),
+    ("hermesContextUsage", \.hermesContextUsage),
+    ("libraryAccessOnlyPeopleAdded", \.libraryAccessOnlyPeopleAdded),
+    ("libraryAccessEveryoneOnServer", \.libraryAccessEveryoneOnServer),
+    ("libraryAccessAnyoneWithLink", \.libraryAccessAnyoneWithLink),
+    ("resourceSharingLoadFailed", \.resourceSharingLoadFailed),
+    ("chatShareUnavailableOnDevice", \.chatShareUnavailableOnDevice),
+    ("chatShareUnavailableTemporary", \.chatShareUnavailableTemporary),
+    ("chatShareUnavailableHermes", \.chatShareUnavailableHermes),
+    ("chatShareUnavailableReadOnly", \.chatShareUnavailableReadOnly),
   ]
 
   /// Archived
@@ -5199,4 +5724,179 @@ extension ConduitStrings {
   ///
   /// Shown when a photo, file or web page picked for a message comes back after the chat, the account (or its sign-in) or the model changed: so it does not go to another chat or server, nothing was attached.
   public var attachmentOwnerChanged: String { self.table.text("attachmentOwnerChanged") }
+
+  /// Save Chat
+  ///
+  /// Action to save a temporary chat to history.
+  public var saveChat: String { self.table.text("saveChat") }
+
+  /// Chat saved to history
+  ///
+  /// Snackbar message shown after saving a temporary chat.
+  public var chatSaved: String { self.table.text("chatSaved") }
+
+  /// Failed to save chat
+  ///
+  /// Snackbar message shown when saving a temporary chat fails.
+  public var chatSaveFailed: String { self.table.text("chatSaveFailed") }
+
+  /// Computer
+  ///
+  /// Computer viewer: Title.
+  public var computerTitle: String { self.table.text("computerTitle") }
+
+  /// On
+  ///
+  /// Short status label for an enabled setting.
+  public var enabled: String { self.table.text("enabled") }
+
+  /// Export Chat
+  ///
+  /// Entry in the chat menu, and title of the sheet, for exporting the open chat.
+  public var chatExportAction: String { self.table.text("chatExportAction") }
+
+  /// Backup (JSON)
+  ///
+  /// Option that exports the whole chat with every branch as a JSON file.
+  public var chatExportJson: String { self.table.text("chatExportJson") }
+
+  /// Transcript (Markdown)
+  ///
+  /// Option that exports the conversation as readable Markdown text.
+  public var chatExportMarkdown: String { self.table.text("chatExportMarkdown") }
+
+  /// The chat could not be exported.
+  ///
+  /// Shown when exporting a single chat failed.
+  public var chatExportFailed: String { self.table.text("chatExportFailed") }
+
+  /// This includes changes the server has not received yet.
+  ///
+  /// Shown with an exported chat when it holds edits that are not on the server yet.
+  public var chatExportUnsentNote: String { self.table.text("chatExportUnsentNote") }
+
+  /// Preparing export…
+  ///
+  /// Progress shown while a chat export is being prepared from the server.
+  public var chatExportPreparing: String { self.table.text("chatExportPreparing") }
+
+  /// Wait for this response to finish.
+  ///
+  /// Shown instead of changing branches or forking while a response is still being generated.
+  public var chatBranchWaitForResponse: String { self.table.text("chatBranchWaitForResponse") }
+
+  /// Copy Link
+  ///
+  /// Button label to copy a newly created shared chat URL.
+  public var copyLink: String { self.table.text("copyLink") }
+
+  /// Update and Copy Link
+  ///
+  /// Button label to refresh a shared chat snapshot and copy the URL.
+  public var updateAndCopyLink: String { self.table.text("updateAndCopyLink") }
+
+  /// Who Has Access
+  ///
+  /// Row in the chat share sheet, below Copy link and Share, that opens the sheet choosing who can open the shared chat.
+  public var chatShareAudience: String { self.table.text("chatShareAudience") }
+
+  /// Choose who can open this chat
+  ///
+  /// Subtitle of the Who has access row in the chat share sheet.
+  public var chatShareAudienceDescription: String { self.table.text("chatShareAudienceDescription") }
+
+  /// Delete This Link
+  ///
+  /// Action label to delete the current shared chat link.
+  public var shareChatDeleteLink: String { self.table.text("shareChatDeleteLink") }
+
+  /// Removes the current link so you can create a new one.
+  ///
+  /// Subtitle under the 'Delete this link' row of the chat share sheet, saying what deleting does. A full sentence on its own.
+  public var shareChatDeleteAndCreate: String { self.table.text("shareChatDeleteAndCreate") }
+
+  /// You have shared this chat before.
+  ///
+  /// Explains that the chat already has an existing shared link.
+  public var shareChatExisting: String { self.table.text("shareChatExisting") }
+
+  /// Messages you send after creating your link won't be shared. Users with the URL will be able to view the shared chat.
+  ///
+  /// Explains that a shared chat link is a snapshot.
+  public var shareChatDescription: String { self.table.text("shareChatDescription") }
+
+  /// Copied shared chat URL to clipboard!
+  ///
+  /// Snackbar shown after copying a shared chat URL.
+  public var sharedChatCopied: String { self.table.text("sharedChatCopied") }
+
+  /// Shared chat link deleted
+  ///
+  /// Snackbar shown after deleting a shared chat link.
+  public var sharedLinkDeleted: String { self.table.text("sharedLinkDeleted") }
+
+  /// Failed to share chat
+  ///
+  /// Snackbar shown when chat sharing fails.
+  public var chatShareFailed: String { self.table.text("chatShareFailed") }
+
+  /// Failed to delete shared link
+  ///
+  /// Snackbar shown when deleting a shared chat link fails.
+  public var deleteSharedLinkFailed: String { self.table.text("deleteSharedLinkFailed") }
+
+  /// Chat Settings
+  ///
+  /// Title of the per-chat settings sheet and its chat overflow menu item.
+  public var chatSettingsTitle: String { self.table.text("chatSettingsTitle") }
+
+  /// Chat Settings Applied
+  ///
+  /// Chat overflow menu item shown when a chat has saved settings but the editor is not available.
+  public var chatSettingsApplied: String { self.table.text("chatSettingsApplied") }
+
+  /// Context & Usage
+  ///
+  /// Hermes chat menu item and sheet title showing how full the chat's context window is, token totals and plan usage.
+  public var hermesContextUsage: String { self.table.text("hermesContextUsage") }
+
+  /// Only People Added
+  ///
+  /// General access option: only the owner and the people and groups added can open the item.
+  public var libraryAccessOnlyPeopleAdded: String { self.table.text("libraryAccessOnlyPeopleAdded") }
+
+  /// Everyone on This Server
+  ///
+  /// General access option and access summary: every account on the Open WebUI server can open the item.
+  public var libraryAccessEveryoneOnServer: String { self.table.text("libraryAccessEveryoneOnServer") }
+
+  /// Anyone with the Link
+  ///
+  /// General access option for chats: anyone who has the chat's link can view it.
+  public var libraryAccessAnyoneWithLink: String { self.table.text("libraryAccessAnyoneWithLink") }
+
+  /// Couldn't load who has access.
+  ///
+  /// Message in the access sheet when loading the current access failed.
+  public var resourceSharingLoadFailed: String { self.table.text("resourceSharingLoadFailed") }
+
+  /// This chat is kept on this device, so it has no link to share.
+  ///
+  /// Shown on the native iPhone chat page when Share Chat is asked for a Direct or Apple chat kept on this device: no server holds it, so there is no link.
+  public var chatShareUnavailableOnDevice: String { self.table.text("chatShareUnavailableOnDevice") }
+
+  /// A temporary chat is not saved, so it has no link to share.
+  ///
+  /// Shown on the native iPhone chat page when Share Chat is asked for a temporary chat, which is never stored.
+  public var chatShareUnavailableTemporary: String { self.table.text("chatShareUnavailableTemporary") }
+
+  /// Hermes chats have no links to share.
+  ///
+  /// Shown on the native iPhone chat page when Share Chat is asked for a Hermes chat: Hermes makes no share links.
+  public var chatShareUnavailableHermes: String { self.table.text("chatShareUnavailableHermes") }
+
+  /// This chat belongs to someone else, so you can't share it.
+  ///
+  /// Shown on the native iPhone chat page when Share Chat is asked for another user's chat reached through a shared folder: its server refuses any change.
+  public var chatShareUnavailableReadOnly: String { self.table.text("chatShareUnavailableReadOnly") }
 }
