@@ -19,6 +19,9 @@ pub enum MoreItem {
     Unarchive,
     Share,
     Rename,
+    /// A Hermes session's read mark.
+    MarkRead,
+    MarkUnread,
     GenerateTitle,
     Duplicate,
     Move,
@@ -48,6 +51,9 @@ pub struct MoreInputs {
     pub export: bool,
     pub chat_settings: ChatSettingsEntry,
     pub hermes_context: bool,
+    /// A Hermes session's read state; none where its server does not track
+    /// reading.
+    pub unread: Option<bool>,
 }
 
 impl Default for MoreInputs {
@@ -66,25 +72,37 @@ impl Default for MoreInputs {
             export: false,
             chat_settings: ChatSettingsEntry::None,
             hermes_context: false,
+            unread: None,
         }
     }
 }
 
 /// The core's `chatPageMoreItems`, in its order.
 pub fn more_items(i: &MoreInputs) -> Vec<MoreItem> {
-    let own = i.chat && !i.temporary && !i.hermes && !i.read_only;
+    // `read_only` means something else for each: another user's Open WebUI
+    // chat takes no changes (only Export), while a Hermes session another
+    // Hermes app owns keeps every session command, as Hermes Desktop offers.
+    let own = i.chat && !i.temporary && (i.hermes || !i.read_only);
     let mut items = vec![];
     if own {
-        items.push(if i.pinned {
-            MoreItem::Unpin
-        } else {
-            MoreItem::Pin
-        });
+        // An archived Hermes session is pinned again only once unarchived.
+        if !(i.hermes && i.archived) {
+            items.push(if i.pinned {
+                MoreItem::Unpin
+            } else {
+                MoreItem::Pin
+            });
+        }
         items.push(if i.archived {
             MoreItem::Unarchive
         } else {
             MoreItem::Archive
         });
+        match (i.hermes, i.unread) {
+            (true, Some(true)) => items.push(MoreItem::MarkRead),
+            (true, Some(false)) => items.push(MoreItem::MarkUnread),
+            _ => {}
+        }
         if i.share {
             items.push(MoreItem::Share);
         }
@@ -183,6 +201,8 @@ mod shared_case_tests {
             MoreItem::Unarchive => "unarchive",
             MoreItem::Share => "share",
             MoreItem::Rename => "rename",
+            MoreItem::MarkRead => "markRead",
+            MoreItem::MarkUnread => "markUnread",
             MoreItem::GenerateTitle => "generateTitle",
             MoreItem::Duplicate => "duplicate",
             MoreItem::Move => "move",
@@ -220,6 +240,7 @@ mod shared_case_tests {
                     Some(other) => panic!("{}: chatSettings {other}", case.name),
                 },
                 hermes_context: flag("hermesContext"),
+                unread: i.get("unread").and_then(|v| v.as_bool()),
             };
             for key in i.keys() {
                 assert!(
@@ -237,6 +258,7 @@ mod shared_case_tests {
                         "export",
                         "chatSettings",
                         "hermesContext",
+                        "unread",
                     ]
                     .contains(&key.as_str()),
                     "{}: an input this test does not read: {key}",

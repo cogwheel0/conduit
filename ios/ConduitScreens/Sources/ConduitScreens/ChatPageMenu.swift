@@ -23,6 +23,8 @@ public struct ChatMenuFacts: Equatable, Sendable {
 /// An item of the chat page's More menu (the core's `ChatPageMoreItem`).
 public enum ChatPageMoreItem: String, CaseIterable, Sendable {
   case pin, unpin, archive, unarchive, share, rename, generateTitle, duplicate, move
+  /// A Hermes session's read mark.
+  case markRead, markUnread
   /// Chat Settings: the editor.
   case chatSettings
   /// Chat Settings Applied: what applies, read only.
@@ -44,7 +46,7 @@ public enum ChatPageMoreItem: String, CaseIterable, Sendable {
     case .duplicate: .duplicate
     case .move: .move
     case .delete: .delete
-    case .chatSettings, .chatSettingsApplied, .hermesContext, .export: nil
+    case .chatSettings, .chatSettingsApplied, .hermesContext, .export, .markRead, .markUnread: nil
     }
   }
 }
@@ -52,18 +54,25 @@ public enum ChatPageMoreItem: String, CaseIterable, Sendable {
 /// The chat page's More menu, in order (the core's `chatPageMoreItems`,
 /// held to `packages/conduit_core/test/fixtures/chat_page/more_items.json`):
 /// the chat's own actions, its settings, its context, Export, and Delete
-/// last. A temporary, Hermes or another user's chat has none of its own.
+/// last. A temporary chat, or another user's Open WebUI chat, has none of
+/// its own; a Hermes chat's own are its session's (Pin, not while archived,
+/// Archive, its read mark from `unread`, Rename).
 public func chatPageMoreItems(
   chat: Bool, temporary: Bool = false, hermes: Bool = false, readOnly: Bool = false,
   pinned: Bool = false, archived: Bool = false, share: Bool = false,
   generateTitle: Bool = false, duplicate: Bool = false, move: Bool = false,
-  export: Bool = false, chatSettings: ChatSettingsEntry = .none, hermesContext: Bool = false
+  export: Bool = false, chatSettings: ChatSettingsEntry = .none, hermesContext: Bool = false,
+  unread: Bool? = nil
 ) -> [ChatPageMoreItem] {
-  let own = chat && !temporary && !hermes && !readOnly
+  // `readOnly` means something else for each: another user's Open WebUI chat
+  // takes no changes, while a Hermes session another Hermes app owns keeps
+  // every session command.
+  let own = chat && !temporary && (hermes || !readOnly)
   var items: [ChatPageMoreItem] = []
   if own {
-    items.append(pinned ? .unpin : .pin)
+    if !(hermes && archived) { items.append(pinned ? .unpin : .pin) }
     items.append(archived ? .unarchive : .archive)
+    if hermes, let unread { items.append(unread ? .markRead : .markUnread) }
     if share { items.append(.share) }
     items.append(.rename)
     if generateTitle { items.append(.generateTitle) }
@@ -88,12 +97,19 @@ public func chatPageMoreItems(_ facts: ChatMenuFacts?, chatSettings: ChatSetting
 {
   guard let facts else { return chatPageMoreItems(chat: false, chatSettings: chatSettings) }
   let menu = facts.summary.menu
-  return chatPageMoreItems(
+  let items = chatPageMoreItems(
     chat: true, temporary: facts.temporary, hermes: facts.hermes, readOnly: facts.readOnly,
     pinned: facts.summary.pinned, archived: facts.summary.archived, share: menu.share,
     generateTitle: menu.generateTitle, duplicate: menu.duplicate, move: menu.move,
     export: facts.abilities.export, chatSettings: chatSettings,
     hermesContext: facts.abilities.hermesContext)
+  // A Hermes session's own commands are not bound on this page yet (they
+  // would reach the Open WebUI chat's row actions): none shows here.
+  guard facts.hermes else { return items }
+  let session: Set<ChatPageMoreItem> = [
+    .pin, .unpin, .archive, .unarchive, .markRead, .markUnread, .rename, .delete,
+  ]
+  return items.filter { !session.contains($0) }
 }
 
 /// A row of a chat's share sheet (the core's `ChatShareSheetRow`).

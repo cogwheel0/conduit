@@ -126,6 +126,17 @@ copied. It is excluded from the workspace, so fmt, clippy and tests skip it.
     pointer to leave and return, as this does. Covered by
     `conduit-components`' `a_pressed_controls_tooltip_waits_for_the_pointer_to_leave`.
 
+11. `src/elements/div.rs`, the tooltip's mouse handlers: when the pointer
+    leaves an element whose tooltip is showing, the time is kept (a
+    thread-local, `TOOLTIP_LEFT_AT`). An element whose hover would start a
+    tooltip's delay within `TOOLTIP_NEIGHBOUR_GRACE` (300 ms) of that
+    shows its tooltip at once instead.
+
+    Upstream, every tooltip waits its full delay, so moving along a row of
+    toolbar buttons waits again at each one. AppKit, and the app's motion
+    spec, wait only for the first. Covered by `conduit-components`'
+    `a_neighbouring_tooltip_shows_at_once`.
+
 To update: copy the new release's `src/`, `build.rs`, `resources/`,
 README and licence over this one, re-apply the changes above, and keep the
 manifest edits. Drop a patch once upstream carries it.
