@@ -1246,6 +1246,17 @@ impl ComposerStore {
             return;
         }
         self.hold_gateway_files_again();
+        // A new daemon holds no LibreChat record of the last one's: each
+        // such file is sent again once where the message goes is known.
+        for a in &mut self.attachments {
+            if a.to == Some(UploadTo::LibreChat)
+                && a.bytes.is_some()
+                && matches!(a.state, UploadState::Done { .. })
+            {
+                a.attempt = 1;
+                a.state = UploadState::Reading;
+            }
+        }
         self.forget_models();
         cx.notify();
         self.refresh_models(cx);
@@ -3759,6 +3770,8 @@ impl ComposerStore {
                 a.over_limit = false;
                 a.attempt = 1;
             }
+            // Tried again: what was said of its refusal no longer holds.
+            cx.emit(ComposerEvent::FileGone { id });
             self.upload(id, bytes, cx);
         }
     }
@@ -3832,6 +3845,13 @@ impl ComposerStore {
                 .attachments
                 .iter()
                 .any(|a| a.to == Some(UploadTo::Device))
+    }
+
+    /// Whether [`Self::take_turn`] refuses the message for the comparison
+    /// alone ([`ComposerEvent::HeldFilesNotCompared`]): not when a file shown
+    /// failed or still on its way holds it first.
+    pub fn refused_for_comparison(&self) -> bool {
+        !self.send_blocked() && !self.uploading() && self.compares_held_files()
     }
 
     /// Whether the message may be queued behind a running answer: not with
@@ -4132,7 +4152,7 @@ impl ComposerStore {
             return None;
         }
         // The daemon refuses it: said before anything is taken.
-        if self.compares_held_files() {
+        if self.refused_for_comparison() {
             cx.emit(ComposerEvent::HeldFilesNotCompared);
             return None;
         }

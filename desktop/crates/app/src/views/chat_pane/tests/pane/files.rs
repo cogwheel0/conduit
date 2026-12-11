@@ -6,18 +6,24 @@ use super::*;
 /// Review round 1 (4868353826): a suggested follow-up (or any send
 /// that is not the composer's own) holds while a file is shown
 /// failed: nothing goes, the file and the text stay, and a notice
-/// says why.
+/// says why. Review (4880887173): so too for a file held on this Mac
+/// with a comparison chosen, which the comparison's own refusal does
+/// not reach.
 #[gpui_kit::test]
 fn a_follow_up_holds_while_a_file_is_shown_failed(cx: &mut TestAppContext) {
     let (daemon, stores, pane, vcx) = bench(cx);
-    let mut failed = uploaded("plan.pdf");
+    let mut failed = Attachment::held_for_test(1, "plan.pdf", "direct-local:held-1");
     failed.state = crate::stores::composer::UploadState::Failed {
         error: "refused".into(),
         retry: false,
     };
+    let owl: conduit_protocol::ModelSummary =
+        serde_json::from_value(serde_json::json!({"id": "owl", "name": "Owl"})).unwrap();
     pane.update_in(vcx, |p, window, cx| {
-        p.composer_store
-            .update(cx, |c, _| c.attachments.push(failed));
+        p.composer_store.update(cx, |c, cx| {
+            c.attachments.push(failed);
+            c.toggle_compare_with(owl, cx);
+        });
         p.send_text("And the tests?".into(), vec![], window, cx);
     });
     vcx.run_until_parked();

@@ -477,7 +477,7 @@
   "desktopHermesFilesOnlyInHermesChats": "Hermes přijímá soubory jen ve svých vlastních chatech.",
   "desktopAttachmentWaiting": "Čeká na model",
   "desktopFilesRefusedForMessage": "Tento model teď tuto zprávu nepřijme, takže s ní nepůjdou žádné soubory. Vyberte jiný model.",
-  "desktopHeldFilesNotCompared": "Soubor uložený na tomto Macu jde jen k modelu, pro který byl přidán, takže tuto zprávu nelze poslat k porovnání. Odeberte porovnání nebo soubor.",
+  "desktopHeldFilesNotCompared": "Soubor uložený v tomto počítači jde jen s požadavkem jednoho modelu, takže tuto zprávu nelze poslat k porovnání. Odeberte porovnání nebo soubor.",
   "desktopDirectFileUnsupported": "Tento model neumí přečíst {name}. Přiložte místo toho textový soubor nebo dokument Word (.docx).",
   "desktopDirectFileTooManyDocuments": "{count, plural, =1{Tento model přijme 1 dokument na zprávu. Odeberte ho, chcete-li přidat jiný.} few{Tento model přijme nejvýše {count} dokumenty na zprávu. Odeberte jeden, chcete-li přidat další.} other{Tento model přijme nejvýše {count} dokumentů na zprávu. Odeberte jeden, chcete-li přidat další.}}",
   "desktopDirectFileDocumentTooLarge": "{name} je pro tento model příliš velký. Přiložte menší dokument.",

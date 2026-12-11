@@ -240,9 +240,12 @@ impl QuickAskView {
                 let about = super::chat::composer::composer_notice_about(store.entity_id(), event);
                 // A file's notice goes with its chip.
                 if let ComposerEvent::FileGone { .. } = event {
-                    let shown = this.notice_about.take();
-                    if let Some((of, text)) = shown
-                        && of == about
+                    // Another file's going leaves this one's notice as it is.
+                    if this
+                        .notice_about
+                        .as_ref()
+                        .is_some_and(|(of, _)| *of == about)
+                        && let Some((_, text)) = this.notice_about.take()
                         && this.notice.as_ref() == Some(&text)
                     {
                         this.notice = None;
@@ -1487,6 +1490,7 @@ mod tests {
     }
 
     mod failed_sends;
+    mod notices;
 
     /// Another account while the panel shows a chat: that chat goes with
     /// the account it belongs to, and nothing of it is read in the new one.

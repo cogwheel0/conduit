@@ -477,7 +477,7 @@
   "desktopHermesFilesOnlyInHermesChats": "Hermes solo admite archivos en sus propios chats.",
   "desktopAttachmentWaiting": "Esperando al modelo",
   "desktopFilesRefusedForMessage": "Este modelo no puede aceptar este mensaje ahora, así que no se envían archivos con él. Elige otro modelo.",
-  "desktopHeldFilesNotCompared": "Un archivo guardado en este Mac solo va al modelo para el que se añadió, así que este mensaje no puede ir a una comparación. Quita la comparación o el archivo.",
+  "desktopHeldFilesNotCompared": "Un archivo guardado en este ordenador solo va con la solicitud de un único modelo, así que este mensaje no puede ir a una comparación. Quita la comparación o el archivo.",
   "desktopDirectFileUnsupported": "Este modelo no puede leer {name}. Adjunta un archivo de texto o un documento de Word (.docx).",
   "desktopDirectFileTooManyDocuments": "{count, plural, =1{Este modelo acepta 1 documento por mensaje. Quítalo para añadir otro.} other{Este modelo acepta hasta {count} documentos por mensaje. Quita uno para añadir otro.}}",
   "desktopDirectFileDocumentTooLarge": "{name} es demasiado grande para este modelo. Adjunta un documento más pequeño.",

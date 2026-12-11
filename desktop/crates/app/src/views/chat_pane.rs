@@ -1783,7 +1783,7 @@ impl ChatPane {
         cx: &mut Context<Self>,
     ) {
         // A comparison refused beside a held file says so itself.
-        if !self.composer_store.read(cx).compares_held_files() {
+        if !self.composer_store.read(cx).refused_for_comparison() {
             let why = cx.l10n().desktop_send_blocked_by_failed_attachment();
             self.toast(NoticeLevel::Warning, why, cx);
         }

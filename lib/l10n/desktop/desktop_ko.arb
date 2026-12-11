@@ -477,7 +477,7 @@
   "desktopHermesFilesOnlyInHermesChats": "Hermes는 자체 채팅에서만 파일을 받습니다.",
   "desktopAttachmentWaiting": "모델 대기 중",
   "desktopFilesRefusedForMessage": "이 모델은 지금 이 메시지를 받을 수 없어 파일이 함께 전송되지 않습니다. 다른 모델을 선택하세요.",
-  "desktopHeldFilesNotCompared": "이 Mac에 보관된 파일은 추가한 모델에만 전송되므로 이 메시지는 비교로 보낼 수 없습니다. 비교 또는 파일을 제거하세요.",
+  "desktopHeldFilesNotCompared": "이 컴퓨터에 보관된 파일은 한 모델의 요청에만 함께 전송되므로 이 메시지는 비교로 보낼 수 없습니다. 비교 또는 파일을 제거하세요.",
   "desktopDirectFileUnsupported": "이 모델은 {name}을(를) 읽을 수 없습니다. 대신 텍스트 파일이나 Word 문서(.docx)를 첨부하세요.",
   "desktopDirectFileTooManyDocuments": "{count, plural, other{이 모델은 메시지당 문서를 최대 {count}개까지 받습니다. 다른 문서를 추가하려면 하나를 제거하세요.}}",
   "desktopDirectFileDocumentTooLarge": "{name}은(는) 이 모델에 너무 큽니다. 더 작은 문서를 첨부하세요.",

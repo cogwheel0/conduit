@@ -122,3 +122,26 @@ fn a_librechat_file_is_left_out_of_a_direct_models_message(cx: &mut TestAppConte
     assert_eq!(sent_to(&asked, UploadTo::LibreChat).len(), 1);
     store.read_with(cx, |s, _| assert!(s.attachments[0].on_device()));
 }
+
+/// Review (4880887167): a daemon that started again holds no LibreChat
+/// record of the last one's: a file sent there is sent again, never named
+/// by the last daemon's id.
+#[gpui_kit::test]
+fn a_librechat_file_is_sent_again_after_a_daemon_restart(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT])];
+    let (_daemon, store, asked, _models) = librechat_store(LISTS, cx);
+    open_chat(&store, "c-librechat", cx);
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| s.reconnected(cx));
+    store.read_with(cx, |s, _| {
+        assert!(!s.attachments[0].on_device());
+        assert!(s.uploading(), "sent with the last daemon's id");
+    });
+    cx.run_until_parked();
+    assert_eq!(sent_to(&asked, UploadTo::LibreChat).len(), 2);
+    store.read_with(cx, |s, _| {
+        assert!(matches!(s.attachments[0].state, UploadState::Done { .. }));
+    });
+}

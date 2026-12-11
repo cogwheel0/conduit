@@ -1329,7 +1329,7 @@
   "@desktopFilesRefusedForMessage": {
     "description": "Notice when files are added on the desktop for a message the chosen model cannot take now (for example a Direct connection that is no longer available): no file is taken or sent. Says what to do."
   },
-  "desktopHeldFilesNotCompared": "A file kept on this Mac goes only to the model it was added for, so this message can't go to a comparison. Remove the comparison or the file.",
+  "desktopHeldFilesNotCompared": "A file kept on this computer goes only with one model's own request, so this message can't go to a comparison. Remove the comparison or the file.",
   "@desktopHeldFilesNotCompared": {
     "description": "Notice when Send is pressed on the desktop with Compare Models chosen and a file held on this computer for a Direct or Apple model: such a file goes only with that one model's own request, so nothing is sent. Says what to do."
   },

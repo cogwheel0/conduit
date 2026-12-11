@@ -134,10 +134,12 @@ fn a_picture_refused_beside_one_converting_is_judged_again_at_its_converted_size
     const MIB: u64 = 1024 * 1024;
     for refusal_first in [true, false] {
         let (_daemon, store, gates) = budget_store(cx);
+        let seen = events(&store, cx);
         let heic = converting(&store, 19 * MIB, cx);
         let egret = a_picture("Egret.png", 2 * 1024 * 1024);
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&egret), cx));
         cx.run_until_parked();
+        let egret_id = store.read_with(cx, |s, _| s.attachments[1].local_id);
         if refusal_first {
             open_gate(&gates, "Egret.png", cx);
             store.read_with(cx, |s, _| assert!(s.attachments[1].failed()));
@@ -156,6 +158,16 @@ fn a_picture_refused_beside_one_converting_is_judged_again_at_its_converted_size
             done(&store, "Egret.png", cx),
             "still refused (refusal first: {refusal_first})"
         );
+        // Review (4880887160): tried again on its own, its refusal's notice
+        // goes with the refusal.
+        if refusal_first {
+            assert!(
+                seen.lock()
+                    .unwrap()
+                    .contains(&ComposerEvent::FileGone { id: egret_id }),
+                "its refusal still said"
+            );
+        }
     }
 }
 
