@@ -354,6 +354,11 @@ AttachmentRoute attachmentRouteForChat(
 /// that certification, so a send that would take an inline path throws
 /// [ChatAdmissionNotDurableException] instead of running without one.
 ///
+/// [onCommitted] runs once the message is the send's for good: with
+/// [onAdmissionCommitted] on the outbox route, and on any other once the
+/// question and its answer's placeholder are in the chat. A refusal before
+/// then leaves nothing in the chat; a failure after it is the answer's.
+///
 /// [onTurnStarted] runs once a Hermes or Direct turn is in the chat and
 /// handed to its run. The send itself returns only when that run ends,
 /// which an approval or a question can hold open for as long as the user
@@ -373,6 +378,7 @@ Future<void> durableSend(
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
   void Function(ChatSendAdmissionReceipt receipt)? onAdmissionCommitted,
+  void Function()? onCommitted,
   void Function()? onTurnStarted,
 
   /// The composer's files [attachments] were taken from, as the send took
@@ -418,7 +424,12 @@ Future<void> durableSend(
       toolIds,
       isVoiceMode,
       pendingFolderIdOverride,
-      onAssistantPlaceholderCreated,
+      onCommitted == null
+          ? onAssistantPlaceholderCreated
+          : (handle) {
+              onAssistantPlaceholderCreated?.call(handle);
+              onCommitted();
+            },
       voice,
       onTurnStarted,
       sentStates,
@@ -426,6 +437,7 @@ Future<void> durableSend(
       filesHermesConnection,
       onContextTaken,
       filesModelId,
+      contextAttachments,
     );
   }
 
@@ -840,6 +852,7 @@ Future<void> durableSend(
         ),
       );
     }
+    onCommitted?.call();
 
     // Context attachments (web page / YouTube transcript / KB doc) have now been
     // folded into the persisted user message + durable rows, so clear them —
@@ -1275,12 +1288,17 @@ String _deriveHermesSessionTitle(String input, Iterable<ChatMessage> messages) {
 
 /// Refuses a send in [chat] whose context its backend does not take
 /// ([chatSendTakesContext]), before anything of it is stored or sent: the
-/// context and the draft stay. A caller that leaves its page to send (a
-/// folder's new chat) asks before it goes.
-void refuseContextNotTaken(dynamic ref, {required Conversation? chat}) {
-  final context =
-      ref.read(contextAttachmentsProvider) as List<ChatContextAttachment>;
-  if (context.isEmpty) return;
+/// context and the draft stay. [context] is what the send carries (a queued
+/// batch's own); null is the composer's. A caller that leaves its page to
+/// send (a folder's new chat) asks before it goes.
+void refuseContextNotTaken(
+  dynamic ref, {
+  required Conversation? chat,
+  List<ChatContextAttachment>? context,
+}) {
+  final List<ChatContextAttachment> carried =
+      context ?? ref.read(contextAttachmentsProvider);
+  if (carried.isEmpty) return;
   if (!chatSendTakesContext(chatSendRouteFactsFor(ref, chat: chat))) {
     throw const ChatContextNotTakenException();
   }

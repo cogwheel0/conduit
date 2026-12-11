@@ -3,6 +3,8 @@
   "drafts": [],
   "phase": "idle",
   "admissionFailed": false,
+  "held": false,
+  "sendNowOffered": false,
   "offer": false,
   "answering": true,
   "stop": true,

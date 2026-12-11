@@ -121,6 +121,7 @@ import '../controllers/composer_draft_binding.dart';
 import '../controllers/composer_recording_session.dart';
 import '../providers/composer_draft_provider.dart';
 import 'composer_recordings.dart';
+import 'chat_backend_not_ready_notice.dart' show showChatContextNotTaken;
 import 'chat_draft_queue_sheet.dart';
 import 'chat_send_flight.dart';
 import 'chat_input_intents.dart';
@@ -1272,9 +1273,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // so Enter takes what Queue takes. Otherwise, as Send does, it waits for
     // every file: the send would leave out one still uploading. While a
     // reply runs the send button is Stop, and no other way to send starts a
-    // second turn over it either: a Hermes or Direct turn gives up its text
-    // as soon as it is handed to its run, so nothing else holds the next
-    // send back. A Desktop Gateway takes a busy turn's messages itself, as
+    // second turn over it either: every backend queues the words instead,
+    // but a Desktop Gateway, which takes a busy turn's messages itself, as
     // the next message, as Enter sends them.
     switch (composerBusyActions(
       ref.read(composerBusyFactsProvider),

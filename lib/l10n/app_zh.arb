@@ -3967,6 +3967,7 @@
   "queuedDraftUploading": "正在等待文件上传完成",
   "queuedDraftFileFailed": "有文件未能上传。请重试或移除它。",
   "queuedDraftsSendFailed": "无法发送排队的消息，它们仍在队列中。",
+  "queuedDraftsHeldAfterFailure": "回答失败，因此排队的消息正在等待。准备好后再发送。",
   "queuedDraftsSending": "正在发送排队的消息…",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "日历",

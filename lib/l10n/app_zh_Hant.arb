@@ -3967,6 +3967,7 @@
   "queuedDraftUploading": "正在等待檔案上傳完成",
   "queuedDraftFileFailed": "有檔案未能上傳。請重試或移除它。",
   "queuedDraftsSendFailed": "無法傳送排隊中的訊息，它們仍在佇列中。",
+  "queuedDraftsHeldAfterFailure": "回答失敗，因此佇列中的訊息正在等待。準備好後再傳送。",
   "queuedDraftsSending": "正在傳送排隊中的訊息…",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "行事曆",

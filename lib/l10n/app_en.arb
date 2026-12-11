@@ -8295,6 +8295,10 @@
   "@queuedDraftsSendFailed": {
     "description": "Shown when queued messages were refused or the running response could not be stopped. The messages are kept and the user can retry."
   },
+  "queuedDraftsHeldAfterFailure": "The answer failed, so your queued messages are waiting. Send them when you're ready.",
+  "@queuedDraftsHeldAfterFailure": {
+    "description": "Shown on the queue summary and sheet when the answer the queued messages waited for failed: they are kept and wait for the user to send them."
+  },
   "queuedDraftsSending": "Sending queued messages…",
   "@queuedDraftsSending": {
     "description": "Shown on the queue summary while the queued messages are being committed as one message."

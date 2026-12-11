@@ -68,7 +68,7 @@
       "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "nothing" }
     },
     {
-      "name": "where the chat takes no queue, words wait behind Stop",
+      "name": "while a chat still loads, or between Hermes connections, words wait behind Stop",
       "facts": { "answering": true, "stop": true },
       "inputs": { "typed": true },
       "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing" }

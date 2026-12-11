@@ -4004,6 +4004,7 @@
   "queuedDraftUploading": "Ожидание загрузки файла",
   "queuedDraftFileFailed": "Файл не загрузился. Повторите попытку или удалите его.",
   "queuedDraftsSendFailed": "Не удалось отправить сообщения из очереди. Они остаются в очереди.",
+  "queuedDraftsHeldAfterFailure": "Ответ не удался, поэтому сообщения в очереди ждут. Отправьте их, когда будете готовы.",
   "queuedDraftsSending": "Отправка сообщений из очереди…",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "Календарь",

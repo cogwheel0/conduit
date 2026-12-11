@@ -49,7 +49,17 @@ pub fn queue_panel(
     let m = t.metrics;
     let total = queue.drafts.len();
     let status = if queue.admission_failed {
-        Some((l10n.queued_drafts_send_failed(), true))
+        Some((
+            queue
+                .refusal
+                .clone()
+                .unwrap_or_else(|| l10n.queued_drafts_send_failed()),
+            true,
+        ))
+    } else if queue.held {
+        // The answer they waited for failed: they wait for Send. The error
+        // is on the answer; this is only why they wait.
+        Some((l10n.queued_drafts_held_after_failure(), false))
     } else if queue.phase == QueuePhase::Admitting {
         Some((l10n.queued_drafts_sending(), false))
     } else {
@@ -170,6 +180,12 @@ pub fn queue_panel(
                         let _ = remove.update(cx, |p, cx| p.remove_queued(&remove_id, cx));
                     }))
                     .into_any_element(),
+                ]
+                .into_iter()
+                // Stop & Send only while there is an answer to stop (or a
+                // refused Stop to ask again): held or refused, the card's own
+                // Send or Try Again is the way.
+                .chain(queue.send_now_offered.then(|| {
                     Button::new(
                         ElementId::NamedInteger("queue-send-now".into(), i as u64),
                         l10n.queued_draft_send_now(),
@@ -178,8 +194,9 @@ pub fn queue_panel(
                     .on_click(Rc::new(move |_, _, cx| {
                         let _ = now.update(cx, |p, cx| p.send_queued_now(&now_id, cx));
                     }))
-                    .into_any_element(),
-                ]
+                    .into_any_element()
+                }))
+                .collect()
             };
             div()
                 .id(ElementId::NamedInteger("queued-draft".into(), i as u64))
@@ -199,9 +216,14 @@ pub fn queue_panel(
                 .into_any_element()
         })
         .collect();
-    let retry = queue.admission_failed.then(|| {
+    let retry = (queue.admission_failed || queue.held).then(|| {
         let pane = pane.clone();
-        Button::new("queue-retry", l10n.desktop_try_again())
+        let label = if queue.admission_failed {
+            l10n.desktop_try_again()
+        } else {
+            l10n.send()
+        };
+        Button::new("queue-retry", label)
             .on_click(Rc::new(move |_, _, cx| {
                 let _ = pane.update(cx, |p, cx| p.retry_queue(cx));
             }))

@@ -253,6 +253,7 @@ Future<_Rig> _pump(
   List<Override> overrides = const [],
   VoidCallback? onVoiceCall,
   Model model = const Model(id: 'model-1', name: 'Model 1'),
+  ChatStorageKind storage = ChatStorageKind.openWebUi,
 }) async {
   final db = AppDatabase(NativeDatabase.memory());
   _openDatabases.add(db);
@@ -291,7 +292,7 @@ Future<_Rig> _pump(
                 updatedAt: DateTime.utc(2026, 10, 6),
                 messages: messages,
               ),
-              ChatStorageKind.openWebUi,
+              storage,
             ),
           ),
         ),
@@ -770,54 +771,106 @@ void main() {
     expect(rig.container.read(attachedFilesProvider), hasLength(2));
   });
 
-  testQueue('a failed file can be uploaded again from its own draft', (
-    tester,
-  ) async {
-    late _RecordingUploads uploads;
-    final rig = await _pump(
+  // An upload is tried again where it went; a file kept on the device went
+  // nowhere, so it is not.
+  for (final (where, storage, retries) in [
+    ('an upload', ChatStorageKind.openWebUi, true),
+    ('a file kept on the device', ChatStorageKind.directLocal, false),
+  ]) {
+    testQueue('a failed file of $where '
+        '${retries ? 'can' : 'cannot'} be uploaded again from its own draft', (
       tester,
-      overrides: [
-        mediaUploadControllerProvider.overrideWith(
-          (ref) => uploads = _RecordingUploads(ref),
-        ),
-      ],
-    );
-    final directory = Directory.systemTemp.createTempSync('queue-widget-');
-    addTearDown(() => directory.deleteSync(recursive: true));
-    final picked = File('${directory.path}/shared.txt')..writeAsBytesSync([1]);
-    rig.container.read(attachedFilesProvider.notifier).addFiles([
-      LocalAttachment(file: picked, displayName: 'shared.txt'),
-    ]);
-    await rig.type('with a file');
+    ) async {
+      late _RecordingUploads uploads;
+      final rig = await _pump(
+        tester,
+        storage: storage,
+        overrides: [
+          mediaUploadControllerProvider.overrideWith(
+            (ref) => uploads = _RecordingUploads(ref),
+          ),
+        ],
+      );
+      final directory = Directory.systemTemp.createTempSync('queue-widget-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final picked = File('${directory.path}/shared.txt')
+        ..writeAsBytesSync([1]);
+      rig.container.read(attachedFilesProvider.notifier).addFiles([
+        LocalAttachment(file: picked, displayName: 'shared.txt'),
+      ]);
+      await rig.type('with a file');
+      await tester.tap(find.text(queueLabel));
+      await tester.pump();
+      final draft = rig.drafts.single;
+      // Another queue's upload at the same path finished first, so this file
+      // failed instead of waiting.
+      final held = rig.container.read(queuedDraftAttachmentsProvider).single;
+      rig.container
+          .read(queuedDraftAttachmentsProvider.notifier)
+          .replaceUpload(
+            held.upload,
+            FileUploadState(
+              file: picked,
+              fileName: 'shared.txt',
+              fileSize: 1,
+              progress: 0,
+              status: FileUploadStatus.failed,
+              error: 'failed',
+              isImage: false,
+            ),
+          );
+      await openQueue(tester);
+      await tester.pumpAndSettle();
+
+      final retry = find.byKey(
+        Key('chat-draft-retry-file-${draft.id}-${held.id}'),
+      );
+      expect(find.text('shared.txt'), findsOneWidget);
+      expect(retry, retries ? findsOneWidget : findsNothing);
+      if (!retries) return;
+      await tester.tap(retry);
+      await tester.pump();
+      expect(uploads.retried, [(held.queueId, held.id)]);
+    });
+  }
+
+  testQueue('after a failed answer the queue says so and waits; Send lets it '
+      'go', (tester) async {
+    final rig = await _pump(tester);
+    await rig.type('and the lid');
     await tester.tap(find.text(queueLabel));
     await tester.pump();
-    final draft = rig.drafts.single;
-    // Another queue's upload at the same path finished first, so this file
-    // failed instead of waiting.
-    final held = rig.container.read(queuedDraftAttachmentsProvider).single;
-    rig.container
-        .read(queuedDraftAttachmentsProvider.notifier)
-        .replaceUpload(
-          held.upload,
-          FileUploadState(
-            file: picked,
-            fileName: 'shared.txt',
-            fileSize: 1,
-            progress: 0,
-            status: FileUploadStatus.failed,
-            error: 'failed',
-            isImage: false,
-          ),
-        );
+    final running = rig.container.read(chatMessagesProvider);
+    rig.container.read(chatMessagesProvider.notifier).setMessages([
+      ...running.take(running.length - 1),
+      running.last.copyWith(
+        isStreaming: false,
+        error: const ChatMessageError(content: 'The provider refused.'),
+      ),
+    ]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text(en.queuedDraftsHeldAfterFailure), findsOneWidget);
+    expect(rig.drafts.map((d) => d.text), ['and the lid']);
+
     await openQueue(tester);
     await tester.pumpAndSettle();
-
-    await tester.tap(
-      find.byKey(Key('chat-draft-retry-file-${draft.id}-${held.id}')),
+    // No answer runs: nothing to stop, so no Stop & Send on its card.
+    expect(find.text(en.queuedDraftSendNow), findsNothing);
+    final sheet = find.byKey(const Key('chat-draft-queue-sheet'));
+    final note = find.text(en.queuedDraftsSessionNote);
+    expect(find.descendant(of: sheet, matching: note), findsNothing);
+    // Held offers Send, not a refused batch's Retry.
+    expect(
+      find.descendant(of: sheet, matching: find.text(en.retry)),
+      findsNothing,
     );
+    await tester.tap(find.descendant(of: sheet, matching: find.text(en.send)));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
-    expect(uploads.retried, [(held.queueId, held.id)]);
+    expect(find.text(en.queuedDraftsHeldAfterFailure), findsNothing);
   });
 
   testQueue('Queue gives one medium haptic, and the row grows in above the '
