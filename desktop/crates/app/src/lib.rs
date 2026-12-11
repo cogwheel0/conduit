@@ -1728,9 +1728,14 @@ pub fn open_settings(tab: Option<Tab>, cx: &mut App) {
     let (settings, stores) = (state.settings.clone(), state.stores.clone());
     let title = cx.l10n().desktop_settings_title();
     let bounds = Bounds::centered(None, size(px(SETTINGS_SIZE.0), px(SETTINGS_SIZE.1)), cx);
+    // Off the Mac the window draws its own controls in its headers
+    // (`settings::window_chrome`), as the main window does: no OS title bar,
+    // and GNOME's frame is the app's.
     let mut options = cw::window_options(&title, bounds, true, true);
-    if let Some(titlebar) = options.titlebar.as_mut() {
-        titlebar.appears_transparent = cw::OS_TITLE_BAR_TRANSPARENT;
+    if conduit_components::chrome::ChromeStyle::native()
+        == Some(conduit_components::chrome::ChromeStyle::Gnome)
+    {
+        options.window_decorations = Some(gpui_kit::WindowDecorations::Client);
     }
     let tab = tab.unwrap_or(Tab::FIRST);
     match cw::open_window_clear_root(options, cx, |window, cx| {

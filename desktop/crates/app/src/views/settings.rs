@@ -54,6 +54,7 @@ pub mod server_sheet;
 pub mod tailscale;
 pub mod user_variables;
 pub mod webhook_editor;
+mod window_chrome;
 
 use conduit_components::views::kit::{settings_row, settings_warning_row};
 use std::rc::Rc;
@@ -3153,6 +3154,7 @@ impl Render for SettingsView {
                 (!cfg!(target_os = "macos"))
                     .then(|| SharedString::from(l10n.desktop_settings_title())),
             )
+            .window_chrome(window_chrome::of(window, cx))
             .on_select({
                 let listed = listed.clone();
                 Rc::new(move |i, _, cx| {
@@ -3287,7 +3289,7 @@ impl Render for SettingsView {
             .map(|d| crate::menus::app_commands(d, &self.settings, &self.stores.speech, cx))
             .relative()
             .size_full()
-            .child(frame)
+            .child(window_chrome::framed(frame, window))
     }
 }
 
