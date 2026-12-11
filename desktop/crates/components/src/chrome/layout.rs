@@ -177,6 +177,8 @@ impl Placement {
 /// Windows' caption button: as wide as Windows 11 draws them, as tall as the
 /// toolbar.
 pub const CAPTION_BUTTON_WIDTH: f32 = 46.;
+/// A caption button's height (Windows 11: 32 at the top edge).
+pub const CAPTION_BUTTON_HEIGHT: f32 = 32.;
 /// ☰ (and the other header buttons drawn with it).
 pub const MENU_BUTTON: f32 = 32.;
 /// A GNOME window control's circle, and the room each takes in a row.

@@ -107,6 +107,8 @@ impl Render for SettingsScreen {
         };
         let tab = if self.screen == Screen::Accounts {
             "accounts"
+        } else if chrome_style.is_some() {
+            "desktop"
         } else {
             "appearance"
         };
@@ -170,6 +172,45 @@ impl Render for SettingsScreen {
                     ],
                     cx,
                 ));
+        } else if let Some(style) = chrome_style {
+            // The OS's own switches (SPEC "Native controls"); the segmented
+            // control stays the Mac's stand-in (the exports draw none).
+            let switch = |id: &'static str, label: &'static str, on: bool| {
+                Switch::new(id, label, on).style(Some(style))
+            };
+            window = window.section(settings_section(
+                "General",
+                None,
+                vec![
+                    setting_row(
+                        "Open at Login",
+                        None,
+                        switch("g-login", "Open at Login", false),
+                        cx,
+                    )
+                    .into_any_element(),
+                    setting_row(
+                        "Show in Menu Bar",
+                        None,
+                        switch("g-menu-bar", "Show in Menu Bar", true),
+                        cx,
+                    )
+                    .into_any_element(),
+                    setting_row(
+                        "Density",
+                        None,
+                        Segmented::new(
+                            "g-density",
+                            "Density",
+                            vec![Segment::new("Standard"), Segment::new("Comfortable")],
+                            0,
+                        ),
+                        cx,
+                    )
+                    .into_any_element(),
+                ],
+                cx,
+            ));
         } else {
             let choices: Vec<PaletteChoice> = theme::palettes()
                 .palettes

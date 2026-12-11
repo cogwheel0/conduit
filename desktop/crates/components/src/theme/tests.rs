@@ -670,11 +670,12 @@ fn fonts_come_from_what_is_installed() {
     assert_eq!(ui_font(), UI_FONT);
 }
 
-/// Switches, checkboxes and radios take the system accent on the Mac
-/// (the maintainer's answer 1); everything else stays monochrome, and off
-/// the Mac the controls keep the palette until their platform's own land.
+/// Switches, checkboxes and radios take the system accent on every OS
+/// (the maintainer's answer 1; SPEC "Native controls": Windows' and
+/// GNOME's switches are on in the accent too); everything else stays
+/// monochrome.
 #[test]
-fn native_controls_take_the_system_accent_on_the_mac_only() {
+fn native_controls_take_the_system_accent_on_every_os() {
     let blue = accent();
     let white: Hsla = rgb(0xffffff).into();
     for dark in [false, true] {
@@ -689,10 +690,12 @@ fn native_controls_take_the_system_accent_on_the_mac_only() {
         assert_eq!(mac.roles.primary, elsewhere.roles.primary);
         assert_eq!(mac.roles.link, elsewhere.roles.link);
         assert_eq!(mac.roles.checked, elsewhere.roles.checked);
-        // Off the Mac a switch is the palette's checked colour.
+        // Off the Mac too, in the system accent.
         assert_eq!(
             crate::views::kit::switch_track(true, &elsewhere),
-            elsewhere.roles.checked
+            legible_fill(blue, white, 3.0),
+            "off the Mac, dark {dark}"
         );
+        assert_eq!(elsewhere.roles.control_accent_foreground, white);
     }
 }

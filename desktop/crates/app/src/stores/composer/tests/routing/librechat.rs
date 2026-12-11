@@ -213,3 +213,244 @@ fn a_file_given_back_after_a_daemon_restart_is_sent_again(cx: &mut TestAppContex
         assert!(matches!(s.attachments[0].state, UploadState::Done { .. }));
     });
 }
+
+/// S4b: a copy on a LibreChat server that the message does not send is
+/// let go (the daemon deletes it there): removed, emptied unsent, left
+/// out then removed, or sent elsewhere by Try Again. Another account's id
+/// is never sent once that account is no longer in use.
+#[gpui_kit::test]
+fn a_librechat_copy_the_message_does_not_send_is_let_go(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT, DIRECT])];
+    const COPY: &str = "librechat-Tide table.txt";
+    for way in [
+        "remove",
+        "discard",
+        "left out, removed",
+        "left out, Try Again",
+        "reset",
+    ] {
+        let (daemon, store, _asked, _models) = librechat_store(LISTS, cx);
+        open_chat(&store, "c-librechat", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+        if way.starts_with("left out") {
+            store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
+            cx.run_until_parked();
+        }
+        store.update(cx, |s, cx| match way {
+            "remove" | "left out, removed" => s.remove_attachment(id, cx),
+            "discard" => s.discard_message(cx),
+            "left out, Try Again" => s.retry_attachment(id, cx),
+            _ => s.reset(cx),
+        });
+        cx.run_until_parked();
+        let let_go = released(&daemon).contains(&COPY.to_string());
+        assert_eq!(let_go, way != "reset", "{way}");
+    }
+}
+
+/// S4b: an upload to LibreChat that answers for a chip removed meanwhile,
+/// or from before a reconnect, lets the copy it made go.
+#[gpui_kit::test]
+fn a_librechat_copy_nobody_takes_is_let_go(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT])];
+    for stale in [false, true] {
+        let (daemon, store, _asked, gates) = gated_routed_store(LISTS, cx);
+        open_chat(&store, "c-librechat", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        if stale {
+            store.update(cx, |s, cx| s.reconnected(cx));
+        } else {
+            let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+            store.update(cx, |s, cx| s.remove_attachment(id, cx));
+        }
+        cx.run_until_parked();
+        let first = gates.lock().unwrap().remove(0);
+        let _ = first.send(uploaded("librechat-first-copy"));
+        cx.run_until_parked();
+        assert!(
+            released(&daemon).contains(&"librechat-first-copy".to_string()),
+            "kept (stale: {stale})"
+        );
+    }
+}
+
+/// Review (4884567017): a LibreChat copy is the account's that sent it.
+/// An upload answering once another account is in use, or a release tried
+/// again after the switch, never sends its id; under the same account a
+/// failed release is tried again.
+#[gpui_kit::test]
+fn a_librechat_copy_is_never_let_go_under_another_account(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT])];
+    for way in ["late answer", "tried again", "tried again, same account"] {
+        let (daemon, store, _asked, gates) = gated_routed_store(LISTS, cx);
+        open_chat(&store, "c-librechat", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        let first = gates.lock().unwrap().remove(0);
+        if way == "late answer" {
+            store.update(cx, |s, cx| s.reset(cx));
+            cx.run_until_parked();
+            let _ = first.send(uploaded("librechat-last-account"));
+            cx.run_until_parked();
+            assert!(released(&daemon).is_empty(), "{way}");
+            continue;
+        }
+        let _ = first.send(uploaded("librechat-this-account"));
+        cx.run_until_parked();
+        daemon.once::<methods::FilesReleaseHeld>(Err(conduit_daemon::protocol::error(
+            "rpc.daemonUnavailable",
+            "busy",
+        )));
+        let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+        store.update(cx, |s, cx| s.remove_attachment(id, cx));
+        cx.run_until_parked();
+        if way == "tried again" {
+            store.update(cx, |s, cx| s.reset(cx));
+        }
+        cx.executor().advance_clock(HERMES_FILES_RETRY);
+        cx.run_until_parked();
+        let tries = released(&daemon).len();
+        assert_eq!(tries, if way == "tried again" { 1 } else { 2 }, "{way}");
+    }
+}
+
+/// Review 6294738278 ("Retain the LibreChat ID when a model change
+/// precedes upload completion"): an upload to LibreChat that answers after
+/// the message moved to a Direct model is left out with its id kept, so
+/// Remove, emptying the message and Try Again let the copy go.
+#[gpui_kit::test]
+fn a_librechat_copy_answering_after_a_model_change_is_let_go_later(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT, DIRECT])];
+    for way in ["remove", "discard", "Try Again"] {
+        let (daemon, store, _asked, gates) = gated_routed_store(LISTS, cx);
+        open_chat(&store, "c-librechat", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
+        cx.run_until_parked();
+        let first = gates.lock().unwrap().remove(0);
+        let _ = first.send(uploaded("librechat-late-copy"));
+        cx.run_until_parked();
+        let id = store.read_with(cx, |s, _| {
+            assert!(s.attachments[0].failed(), "{way}: not left out");
+            s.attachments[0].local_id
+        });
+        store.update(cx, |s, cx| match way {
+            "remove" => s.remove_attachment(id, cx),
+            "discard" => s.discard_message(cx),
+            _ => s.retry_attachment(id, cx),
+        });
+        cx.run_until_parked();
+        assert!(
+            released(&daemon).contains(&"librechat-late-copy".to_string()),
+            "{way}: kept on the server"
+        );
+    }
+}
+
+/// Review 6295109879 ("Release completed LibreChat copies before reconnect
+/// replaces their IDs"): a reconnect sends a finished LibreChat file again,
+/// and the daemon may still hold the first copy's record (the same daemon
+/// keeps it): the first copy is let go as the file is sent again, and the
+/// second when the message is emptied.
+#[gpui_kit::test]
+fn a_librechat_copy_replaced_after_a_reconnect_is_let_go(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT])];
+    const COPY: &str = "librechat-Tide table.txt";
+    let (daemon, store, asked, _models) = librechat_store(LISTS, cx);
+    open_chat(&store, "c-librechat", cx);
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    assert_eq!(
+        sent_to(&asked, UploadTo::LibreChat).len(),
+        2,
+        "not sent again"
+    );
+    let copies = |daemon: &FakeDaemon| released(daemon).iter().filter(|id| *id == COPY).count();
+    assert_eq!(copies(&daemon), 1, "the first copy kept");
+    store.update(cx, |s, cx| s.discard_message(cx));
+    cx.run_until_parked();
+    assert_eq!(copies(&daemon), 2, "the second copy kept");
+}
+
+/// Review (4885711007): a send whose end the Mac never heard (a timeout, a
+/// dropped socket) may still be taking its LibreChat files in the daemon:
+/// given back, they are sent again for the next message, and the copies
+/// that send holds are never let go from here, by a reconnect, Remove or
+/// emptying the message. A send the daemon refused lets them go as before.
+#[gpui_kit::test]
+fn a_send_whose_end_is_unknown_keeps_its_librechat_copies(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT, "kestrel"])];
+    for (code, then) in [
+        ("rpc.timeout", "remove"),
+        ("rpc.timeout", "discard"),
+        ("transport.disconnected", "reconnect"),
+        // Review (4885972543): the message moved to an Open WebUI model
+        // while the send was out, so the copy comes back left out.
+        ("rpc.timeout", "elsewhere, remove"),
+        // Answered, and sent, but the answer could not be read.
+        ("transport.decode", "remove"),
+        ("rpc.invalidParams", "remove"),
+    ] {
+        let (daemon, store, _asked, gates) = gated_routed_store(LISTS, cx);
+        open_chat(&store, "c-librechat", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        let first = gates.lock().unwrap().remove(0);
+        let _ = first.send(uploaded("librechat-sent-copy"));
+        cx.run_until_parked();
+        let error = conduit_daemon::protocol::error(code, "no answer");
+        let sent = store.update(cx, |s, cx| {
+            let used = s.one_shot();
+            assert!(s.take_turn(vec![], cx).is_some(), "not sent");
+            if then.starts_with("elsewhere") {
+                s.set_mention(Some(model("kestrel", "Kestrel")), cx);
+            }
+            (used, error)
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            let (used, error) = sent;
+            assert!(s.give_back(used.unresolved(&error), cx));
+        });
+        cx.run_until_parked();
+        let unknown = code != "rpc.invalidParams";
+        let elsewhere = then.starts_with("elsewhere");
+        // Sent again where it may go; for another model's message it is
+        // left out with Try Again, naming no copy.
+        assert_eq!(
+            gates.lock().unwrap().len(),
+            usize::from(unknown && !elsewhere),
+            "{code}, {then}: sent again"
+        );
+        if elsewhere {
+            store.read_with(cx, |s, _| {
+                assert!(s.attachments[0].failed(), "{then}: not left out")
+            });
+        }
+        let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+        store.update(cx, |s, cx| match then {
+            "remove" | "elsewhere, remove" => s.remove_attachment(id, cx),
+            "discard" => s.discard_message(cx),
+            _ => s.reconnected(cx),
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            released(&daemon).contains(&"librechat-sent-copy".to_string()),
+            !unknown,
+            "{code}, {then}: {:?}",
+            released(&daemon)
+        );
+    }
+}
