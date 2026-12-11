@@ -825,7 +825,9 @@ pub struct ComposerStore {
         Option<DirectAttachmentLimitsDto>,
         bool,
     )>,
-    _mention_route: Option<Task<()>>,
+    /// The `@` model's question out now, and for which chat, model and
+    /// folder: asked once while it is out.
+    _mention_route: Option<(OptionsKey, Task<()>)>,
     /// The selected model's options are being asked again: its verdict is
     /// not known until they answer.
     route_pending: bool,
@@ -1414,6 +1416,7 @@ impl ComposerStore {
         self.followed_chat = chat_id;
         if self.channel.is_none() {
             self.refresh_models(cx);
+            self.ask_mention_route(cx);
         }
     }
 
@@ -2257,8 +2260,11 @@ impl ComposerStore {
             self._verdict_retry[which] = None;
             return;
         }
-        let waiting =
-            !self.attachments.is_empty() || !self.knowledge.is_empty() || !self.context.is_empty();
+        // Said only when the next message waits on it: files, or context
+        // whose model has not said it takes it (an `@` model may have).
+        let waiting = !self.attachments.is_empty()
+            || ((!self.knowledge.is_empty() || !self.context.is_empty())
+                && self.takes_context().is_none());
         if self.verdict_failures.iter().all(|n| *n == 0) && waiting {
             cx.emit(ComposerEvent::VerdictUnavailable);
         }
@@ -2369,6 +2375,7 @@ impl ComposerStore {
             .mention_route
             .as_ref()
             .is_some_and(|(k, _, _, _)| *k == key)
+            || self._mention_route.as_ref().is_some_and(|(k, _)| *k == key)
         {
             return;
         }
@@ -2381,8 +2388,10 @@ impl ComposerStore {
                     folder_id: folder,
                 });
         let (scope, session, round) = (self.scope, self.session, self.gateway_round);
-        self._mention_route = Some(cx.spawn(
-            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        let asked = key.clone();
+        self._mention_route = Some((
+            asked,
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let options = call.await;
                 let _ = this.update(cx, |s, cx| {
                     // Another account, daemon session or Hermes connection, or
@@ -2408,7 +2417,7 @@ impl ComposerStore {
                         }
                     }
                 });
-            },
+            }),
         ));
     }
 
@@ -3059,6 +3068,9 @@ impl ComposerStore {
     /// once the models say where the message goes. Only the files shown:
     /// a parked one is another chat's, decided when its draft is back.
     fn release_held(&mut self, cx: &mut Context<Self>) {
+        // Whatever moved the `@` model's question (the chat's id, its
+        // folder), it is asked as it stands now; once while it is out.
+        self.ask_mention_route(cx);
         self.say_context_left_out(cx);
         self.ask_hermes_files(cx);
         let files = self.files();
@@ -4333,6 +4345,7 @@ impl ComposerStore {
         self.draft_model = None;
         self._draft_model = None;
         self.draft_model_out = false;
+        self.ask_mention_route(cx);
         cx.notify();
     }
 
@@ -4448,6 +4461,8 @@ impl ComposerStore {
         self.draft_saved = text.to_string();
         self.draft_unknown = false;
         self.draft = Some(key);
+        // The `@` model's question was New Chat's.
+        self.ask_mention_route(cx);
     }
 
     /// A chat's id moved (`route.remap`, open or not): the draft shown

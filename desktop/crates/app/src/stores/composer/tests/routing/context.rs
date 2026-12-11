@@ -328,3 +328,88 @@ fn an_unread_answer_is_said_while_context_waits_for_it(cx: &mut TestAppContext) 
         "said nothing"
     );
 }
+
+/// Review (4887711322): a new chat's first send lands while the next
+/// message waits with an `@` model and context: the chat's new id is the
+/// `@` model's question too, asked again, so Send does not wait for an
+/// answer nobody asked for. A draft that becomes the chat's
+/// (`adopt_draft`) and a composer that follows it (`follow_chat`, Quick
+/// Ask's) alike.
+#[gpui_kit::test]
+fn a_new_chats_id_asks_its_at_models_answer_again(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[
+        ("", &["kestrel", "osprey"]),
+        ("c-new", &["kestrel", "osprey"]),
+    ];
+    for follows in [false, true] {
+        let (_daemon, store) = context_store(LISTS, cx);
+        store.update(cx, |s, cx| {
+            if !follows {
+                s.switch_draft(Some(key(None)), "", cx);
+            }
+            s.refresh_models(cx);
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.set_mention(Some(model("osprey", "Osprey")), cx)
+        });
+        choose_context(&store, cx);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.takes_context(), Some(true), "{follows}")
+        });
+        store.update(cx, |s, cx| {
+            if follows {
+                s.follow_chat(Some("c-new".into()), cx);
+            } else {
+                s.adopt_draft(key(Some("c-new")), "", cx);
+            }
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            assert!(!s.uploading(), "follows: {follows}: waits for nobody");
+            assert!(s.take_turn(vec![], cx).is_some(), "follows: {follows}");
+        });
+    }
+}
+
+/// Review (4887711356): the selected model's answer failing to come says
+/// nothing when the next message does not wait for it: its `@` model has
+/// already said it takes the context, and no file waits.
+#[gpui_kit::test]
+fn an_unread_answer_says_nothing_when_nothing_waits_for_it(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", "osprey"])];
+    let daemon = FakeDaemon::new();
+    daemon.on::<methods::ComposerOptions>(|params| {
+        if params.get("modelId").and_then(|m| m.as_str()) == Some("kestrel") {
+            return Err(conduit_daemon::protocol::error(
+                "rpc.daemonUnavailable",
+                "busy",
+            ));
+        }
+        Ok(json!({ "context": true }))
+    });
+    daemon.returns::<methods::DraftsGet>(Draft::default());
+    models_by_chat(&daemon, LISTS);
+    let rpc = daemon.rpc();
+    let store = cx.new(|_| ComposerStore::new(rpc, None).with_converter(None));
+    let seen = events(&store, cx);
+    // The chat's own model's answer is held while the `@` model answers.
+    let selected = daemon.hold_one::<methods::ComposerOptions>(0);
+    open_chat(&store, "c-owui", cx);
+    store.update(cx, |s, cx| {
+        s.set_mention(Some(model("osprey", "Osprey")), cx)
+    });
+    choose_context(&store, cx);
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| assert_eq!(s.takes_context(), Some(true)));
+    drop(selected);
+    cx.run_until_parked();
+    assert!(
+        !seen
+            .lock()
+            .unwrap()
+            .contains(&ComposerEvent::VerdictUnavailable),
+        "said the message waits when it does not"
+    );
+}

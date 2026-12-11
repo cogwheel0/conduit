@@ -491,6 +491,16 @@ impl ChatComposer {
                 {
                     this.text_changed(cx);
                 }
+                // A `#` menu open for a model that no longer takes context
+                // closes: nothing chosen from it would go.
+                if !offered
+                    && this
+                        .menu
+                        .as_ref()
+                        .is_some_and(|m| m.trigger.kind == TriggerKind::Knowledge)
+                {
+                    this.menu = None;
+                }
                 cx.notify()
             }),
             // The menu and picker keys, ahead of the text field's own; ⌘↩
@@ -6656,6 +6666,31 @@ mod tests {
             view.read_with(cx, |c, _| c.menu.as_ref().map(|m| m.trigger.kind)),
             Some(TriggerKind::Knowledge)
         );
+    }
+
+    /// Review (4887711322 follow-up 4887711330): an open `#` menu closes
+    /// once the model the message goes to no longer takes context, so no
+    /// item is attached for a model that would leave it out.
+    #[gpui_kit::test]
+    fn the_hash_menu_closes_once_context_is_no_longer_offered(cx: &mut TestAppContext) {
+        let takes = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let daemon = FakeDaemon::new();
+        let answer = takes.clone();
+        daemon.on::<conduit_protocol::methods::ComposerOptions>(move |_| {
+            let context = answer.load(std::sync::atomic::Ordering::SeqCst);
+            Ok(serde_json::json!({ "context": context }))
+        });
+        let (view, cx, _) = composer_on(daemon, cx);
+        cx.simulate_input("Use #");
+        assert_eq!(
+            view.read_with(cx, |c, _| c.menu.as_ref().map(|m| m.trigger.kind)),
+            Some(TriggerKind::Knowledge)
+        );
+        takes.store(false, std::sync::atomic::Ordering::SeqCst);
+        let store = view.read_with(cx, |c, _| c.composer.clone());
+        store.update(cx, |s, cx| s.refresh_options(cx));
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |c, _| c.menu.is_none()), "still open");
     }
 
     #[gpui_kit::test]
