@@ -233,6 +233,11 @@ pub fn scheduled_tasks_description(l: &L10n) -> String {
     )
 }
 
+/// "On This Mac", or "On This Computer" off the Mac.
+pub fn on_this_device(l: &L10n) -> String {
+    mac_or_pc(l.desktop_on_this_mac(), l.desktop_on_this_mac_pc())
+}
+
 /// `mac` on the Mac; on Windows and Linux `pc`, the same words with "this
 /// computer" for "this Mac".
 pub fn mac_or_pc(mac: String, pc: String) -> String {
