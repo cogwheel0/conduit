@@ -25,7 +25,7 @@ import '../../direct_connections/controllers/direct_connection_editor_messages.d
 import '../../direct_connections/controllers/direct_connection_editor_workflow.dart';
 import '../../direct_connections/controllers/direct_mcp_server_editor.dart';
 import 'direct_connection_page_ids.dart';
-import 'tailscale_settings_pages.dart' show tailscaleServerRoutingOptions;
+import 'tailscale_routing_options.dart';
 
 /// Above this many models, context limits move to their own page so a large
 /// gateway catalog doesn't bury the rest of Direct Connections.
