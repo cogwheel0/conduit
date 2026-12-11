@@ -13,6 +13,17 @@ use gpui_kit::{AnyElement, App, Decorations, IntoElement, Window};
 
 use crate::l10n::ActiveL10n as _;
 
+/// The Settings window's options: off the Mac it draws its own controls in
+/// its headers, as the main window does (no OS title bar; GNOME's frame is
+/// the app's).
+pub fn options(title: &str, bounds: gpui_kit::Bounds<gpui_kit::Pixels>) -> gpui_kit::WindowOptions {
+    let mut options = conduit_components::window::window_options(title, bounds, true, true);
+    if ChromeStyle::native() == Some(ChromeStyle::Gnome) {
+        options.window_decorations = Some(gpui_kit::WindowDecorations::Client);
+    }
+    options
+}
+
 /// The window's controls and the rooms its headers leave them; none on the
 /// Mac.
 pub fn of(window: &Window, cx: &App) -> Option<WindowChrome> {

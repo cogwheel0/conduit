@@ -54,7 +54,7 @@ pub mod server_sheet;
 pub mod tailscale;
 pub mod user_variables;
 pub mod webhook_editor;
-mod window_chrome;
+pub mod window_chrome;
 
 use conduit_components::views::kit::{settings_row, settings_warning_row};
 use std::rc::Rc;
