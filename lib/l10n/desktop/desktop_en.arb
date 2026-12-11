@@ -6015,6 +6015,10 @@
   "@desktopOnThisMac": {
     "description": "Settings › Audio: the speech engine that runs on this Mac (the phone's \"On Device\"); Settings › Direct Connections: the section of connections kept on this Mac. Title Case."
   },
+  "desktopOnThisMacPc": "On This Computer",
+  "@desktopOnThisMacPc": {
+    "description": "The Mac's desktopOnThisMac on Windows and Linux (\"this computer\" for \"this Mac\"): the speech engine that runs on this computer, and the section of Direct connections kept on it. Title Case."
+  },
   "desktopSttEngineWhisper": "Whisper on This Mac",
   "@desktopSttEngineWhisper": {
     "description": "Settings › Audio › Speech Recognition: the choice that transcribes with a downloaded Whisper model on this Mac. Whisper is a product name."
@@ -6048,6 +6052,10 @@
   "desktopServerSpeechUnavailable": "This server doesn’t speak text. Choose On This Mac to hear answers.",
   "@desktopServerSpeechUnavailable": {
     "description": "Settings › Audio, under Text to Speech when Server is chosen but the server does not speak."
+  },
+  "desktopServerSpeechUnavailablePc": "This server doesn’t speak text. Choose On This Computer to hear answers.",
+  "@desktopServerSpeechUnavailablePc": {
+    "description": "The Mac's desktopServerSpeechUnavailable on Windows and Linux, naming desktopOnThisMacPc."
   },
   "desktopRealtimeVoice": "Realtime Voice",
   "@desktopRealtimeVoice": {

@@ -2570,15 +2570,25 @@ impl SidebarView {
                     .group_hover(CHATS_HEADING_GROUP, |s| s.visible())
             })
             .child(
-                IconButton::new("chats-menu", IconName::Ellipsis, l.more())
-                    .size(22., 15.)
-                    .on_click(Rc::new(move |e: &ClickEvent, window, cx| {
-                        // The heading under it would close the section.
-                        cx.stop_propagation();
-                        let position = e.position();
-                        this.update(cx, |s, cx| s.chats_menu(position, window, cx))
-                            .ok();
-                    })),
+                // Named for what it acts on ("More" alone twice in the
+                // window: the header's More is another menu).
+                IconButton::new(
+                    "chats-menu",
+                    IconName::Ellipsis,
+                    l.desktop_more_actions_for(&format!(
+                        "\u{201c}{}\u{201d}",
+                        l.desktop_chats_label()
+                    )),
+                )
+                .tooltip(l.more())
+                .size(22., 15.)
+                .on_click(Rc::new(move |e: &ClickEvent, window, cx| {
+                    // The heading under it would close the section.
+                    cx.stop_propagation();
+                    let position = e.position();
+                    this.update(cx, |s, cx| s.chats_menu(position, window, cx))
+                        .ok();
+                })),
             )
             .into_any_element()
     }
