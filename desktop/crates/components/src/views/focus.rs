@@ -561,6 +561,70 @@ pub fn tip_text(label: &str, shortcut: Option<&str>) -> String {
 mod tests {
     use super::*;
 
+    /// A control's tooltip doesn't come back once it was pressed (its menu
+    /// may be open over it) until the pointer leaves the control and
+    /// returns, as AppKit's tooltips (the vendored GPUI's patch 10).
+    #[gpui_kit::test]
+    fn a_pressed_controls_tooltip_waits_for_the_pointer_to_leave(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use std::cell::Cell;
+        use std::rc::Rc;
+        use std::time::Duration;
+
+        use gpui_kit::{Modifiers, point};
+
+        struct Blank;
+        impl Render for Blank {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+        struct Bench(Rc<Cell<usize>>);
+        impl Render for Bench {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let shown = self.0.clone();
+                div().size_full().child(
+                    div()
+                        .id("control")
+                        .absolute()
+                        .top(px(10.))
+                        .left(px(10.))
+                        .size(px(40.))
+                        .on_click(|_, _, _| {})
+                        .tooltip(move |_, cx| {
+                            shown.set(shown.get() + 1);
+                            cx.new(|_| Blank).into()
+                        }),
+                )
+            }
+        }
+        let shown = Rc::new(Cell::new(0));
+        let s = shown.clone();
+        let (_view, vcx) = cx.add_window_view(move |_, _| Bench(s));
+        let wait = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.executor().advance_clock(Duration::from_secs(3));
+            vcx.run_until_parked();
+        };
+        let on = point(px(20.), px(20.));
+        vcx.simulate_mouse_move(on, None, Modifiers::none());
+        wait(vcx);
+        assert_eq!(shown.get(), 1, "hovered: the tooltip shows");
+        vcx.simulate_click(on, Modifiers::none());
+        vcx.simulate_mouse_move(point(px(22.), px(21.)), None, Modifiers::none());
+        wait(vcx);
+        assert_eq!(
+            shown.get(),
+            1,
+            "pressed: it came back while the pointer stayed"
+        );
+        vcx.simulate_mouse_move(point(px(200.), px(200.)), None, Modifiers::none());
+        wait(vcx);
+        vcx.simulate_mouse_move(on, None, Modifiers::none());
+        wait(vcx);
+        assert_eq!(shown.get(), 2, "left and back: the tooltip shows again");
+    }
+
     #[test]
     fn pressed_reads_darker_than_hover() {
         for dark in [false, true] {

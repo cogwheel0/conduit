@@ -112,6 +112,20 @@ copied. It is excluded from the workspace, so fmt, clippy and tests skip it.
    test can draw with the tree built (the test platform has no adapter).
    `crates/components/tests/focus_reveal_bottom.rs` uses it for patch 8.
 
+10. `src/elements/div.rs`, the tooltip's mouse handlers: a press on the
+    element while it is hovered puts its tooltip in a new
+    `ActiveTooltip::Suppressed` state, which the next mouse moves leave
+    alone until the pointer is off the element; then it is cleared and
+    the tooltip can show again on the next hover.
+
+    Upstream, a press only clears the tooltip, and the next move over the
+    still-hovered element schedules it again. Off the Mac and Windows a
+    control's menu is drawn in the window, under the pointer, so the
+    control's tooltip came back on top of the menu it had just opened
+    (Linux, lab check of 0.2.3 and R7a). AppKit's tooltips wait for the
+    pointer to leave and return, as this does. Covered by
+    `conduit-components`' `a_pressed_controls_tooltip_waits_for_the_pointer_to_leave`.
+
 To update: copy the new release's `src/`, `build.rs`, `resources/`,
 README and licence over this one, re-apply the changes above, and keep the
 manifest edits. Drop a patch once upstream carries it.
