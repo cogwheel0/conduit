@@ -42411,8 +42411,9 @@ public struct SendTurn: Codable, Equatable, Sendable {
   /// files alone, with an empty [text].
   public var fileIds: [String]
   /// Web pages, YouTube transcripts, notes and knowledge files (`#`, the
-  /// + menu's Web Page): the core's context attachments. Refused as
-  /// [knowledge] is for a model that takes none.
+  /// + menu's Web Page): the core's context attachments.
+  ///
+  /// Refused as [knowledge] is for a model that takes none.
   public var context: [ContextAttachmentDto]
   /// `@` users and channels and `$` skills in [text], which the daemon
   /// writes in Open WebUI's wire format.

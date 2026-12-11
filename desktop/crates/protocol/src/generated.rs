@@ -17793,8 +17793,9 @@ pub struct SendTurn {
     #[serde(default)]
     pub file_ids: Vec<String>,
     /// Web pages, YouTube transcripts, notes and knowledge files (`#`, the
-    /// + menu's Web Page): the core's context attachments. Refused as
-    /// `knowledge` is for a model that takes none.
+    /// + menu's Web Page): the core's context attachments.
+    ///
+    /// Refused as `knowledge` is for a model that takes none.
     #[serde(default)]
     pub context: Vec<ContextAttachmentDto>,
     /// `@` users and channels and `$` skills in `text`, which the daemon

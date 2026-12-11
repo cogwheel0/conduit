@@ -40,8 +40,9 @@ abstract class SendTurn with _$SendTurn {
     @Default(<String>[]) List<String> fileIds,
 
     /// Web pages, YouTube transcripts, notes and knowledge files (`#`, the
-    /// + menu's Web Page): the core's context attachments. Refused as
-    /// [knowledge] is for a model that takes none.
+    /// + menu's Web Page): the core's context attachments.
+    ///
+    /// Refused as [knowledge] is for a model that takes none.
     @Default(<ContextAttachmentDto>[]) List<ContextAttachmentDto> context,
 
     /// `@` users and channels and `$` skills in [text], which the daemon
