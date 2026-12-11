@@ -5016,9 +5016,7 @@ impl SidebarView {
         let Some(chat) = self.stores.chat_list.read(cx).find(chat_id).cloned() else {
             return;
         };
-        // Pin, rename, move, archive and delete all fail on another user's
-        // chat; a phone offers no menu for it either.
-        if chat.read_only {
+        if open_items.is_empty() && self.menu_items(&chat, cx).is_empty() {
             return;
         }
         // On a row of a multiple selection, the menu acts on all of it (as
@@ -5054,11 +5052,27 @@ impl SidebarView {
     /// of either for an on-device Direct chat), in the order every chat
     /// menu shares.
     pub fn menu_items(&self, chat: &ChatSummary, cx: &App) -> Vec<(String, ChatCommand)> {
-        if chat.read_only {
-            return vec![];
-        }
         let l = cx.l10n();
         let offered = &chat.menu;
+        let export = if offered.export {
+            vec![
+                (
+                    format!("{}…", l.chat_export_json()),
+                    ChatCommand::Export(conduit_protocol::ChatExportFormat::Json),
+                ),
+                (
+                    format!("{}…", l.chat_export_markdown()),
+                    ChatCommand::Export(conduit_protocol::ChatExportFormat::Markdown),
+                ),
+            ]
+        } else {
+            vec![]
+        };
+        // Another user's chat is only read: pin, rename, move, archive and
+        // delete all fail on it, and the core's rule still offers Export.
+        if chat.read_only {
+            return export;
+        }
         let mut items = vec![
             if chat.pinned {
                 (l.desktop_unpin_chat(), ChatCommand::Unpin)
@@ -5089,16 +5103,7 @@ impl SidebarView {
         if offered.share {
             items.push((l.desktop_share_chat_sheet(), ChatCommand::Share));
         }
-        if offered.export {
-            items.push((
-                format!("{}…", l.chat_export_json()),
-                ChatCommand::Export(conduit_protocol::ChatExportFormat::Json),
-            ));
-            items.push((
-                format!("{}…", l.chat_export_markdown()),
-                ChatCommand::Export(conduit_protocol::ChatExportFormat::Markdown),
-            ));
-        }
+        items.extend(export);
         if offered.r#move && chat.folder_id.is_some() {
             items.push((
                 l.desktop_remove_from_folder(),
@@ -5185,6 +5190,18 @@ impl SidebarView {
             }
             menu = menu.menu(label, action(command));
         }
+        // Another user's chat: its Export ends the list, with no Delete…
+        // for the open chat's items to go before.
+        let open = open_items.take().unwrap_or_default();
+        if let Some(sub) = export.take() {
+            menu = menu.submenu(l.chat_export_action(), sub);
+            if !open.is_empty() {
+                menu = menu.separator();
+            }
+        }
+        for (label, item) in open {
+            menu = menu.menu(label, item);
+        }
         menu
     }
 
@@ -5218,7 +5235,7 @@ impl SidebarView {
             }
             return;
         }
-        if self.is_read_only(chat_id, cx) {
+        if self.is_read_only(chat_id, cx) && !matches!(command, ChatCommand::Export(_)) {
             return;
         }
         let id = chat_id.to_string();
@@ -6839,6 +6856,7 @@ impl Render for SidebarView {
 #[cfg(test)]
 mod selection_tests {
     mod hermes_footer;
+    mod more_menu_cases;
     use gpui_kit::{TestAppContext, VisualTestContext};
 
     use super::*;
