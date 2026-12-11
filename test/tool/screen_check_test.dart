@@ -535,11 +535,25 @@ void main() {
           rules: ['unnamed'],
         ),
         (
-          name: 'a row a list shows only the top of is not a small target',
+          name:
+              'a row Flutter\'s list shows only the top of is not a small '
+              'target',
+          dump: {
+            ...screen([
+              {'id': 'list', 'kind': 'scroll', 'frame': rect(0, 59, 393, 793)},
+              button('cut', parent: 'list', frame: rect(0, 832, 393, 20)),
+              button('short', parent: 'list', frame: rect(0, 400, 393, 20)),
+              button('corner', parent: 'list', frame: rect(0, 500, 20, 20)),
+            ]),
+            'source': 'flutter',
+          },
+          rules: ['small-target', 'small-target'],
+        ),
+        (
+          name: 'UIKit gives a whole frame, so a short row at the edge is one',
           dump: screen([
             {'id': 'list', 'kind': 'scroll', 'frame': rect(0, 59, 393, 793)},
             button('cut', parent: 'list', frame: rect(0, 832, 393, 20)),
-            button('short', parent: 'list', frame: rect(0, 400, 393, 20)),
           ]),
           rules: ['small-target'],
         ),

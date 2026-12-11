@@ -191,11 +191,13 @@ List<Finding> judgeScreen(Map dump) => inspectScreen(dump).found;
     });
   }
 
-  // A row of a scroller that ends at the scroller's or the screen's edge:
-  // Flutter gives only the part in view, and the rest scrolls in.
+  // A row of a scroller that ends at the scroller's or the screen's top or
+  // bottom edge: Flutter gives only the part in view, and the rest scrolls
+  // in. A sideways list's cut item is still reported.
   bool cutShort(_Node n) {
     final frame = n.frame;
-    if (frame == null) return false;
+    // UIKit gives a view's whole frame, cut or not.
+    if (frame == null || dump['source'] != 'flutter') return false;
     final ports = [
       for (final a in ancestors(n))
         if (a.kind == 'scroll' && a.frame != null) a.frame!,
@@ -204,9 +206,7 @@ List<Finding> judgeScreen(Map dump) => inspectScreen(dump).found;
     return [...ports, ?view].any(
       (port) =>
           (frame.y - port.y).abs() < 1 ||
-          (frame.bottom - port.bottom).abs() < 1 ||
-          (frame.x - port.x).abs() < 1 && frame.w < port.w - 1 ||
-          (frame.right - port.right).abs() < 1 && frame.w < port.w - 1,
+          (frame.bottom - port.bottom).abs() < 1,
     );
   }
 
