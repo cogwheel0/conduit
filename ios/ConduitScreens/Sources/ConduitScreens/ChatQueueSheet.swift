@@ -422,7 +422,13 @@
     }
 
     private func undo(_ draftId: String) {
-      run(draftId) { await $0.restore(draftId) }
+      // Refused (its time was up at the services) is said too: the page
+      // still offered it.
+      Task { [weak self, queue] in
+        let outcome = await queue.restore(draftId)
+        guard let self, outcome == .failed || outcome == .conflict else { return }
+        self.say(self.strings.errorMessage)
+      }
     }
 
     private func sendNow(_ draftId: String) {
