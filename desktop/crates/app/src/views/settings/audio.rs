@@ -568,10 +568,7 @@ impl AudioPane {
     ) -> AnyElement {
         let voice = self.voice.as_ref();
         let engine = stt_engine(s, voice);
-        let mut engines = vec![Choice::new(
-            "device",
-            crate::l10n::mac_or_pc(l10n.desktop_on_this_mac(), l10n.desktop_on_this_mac_pc()),
-        )];
+        let mut engines = vec![Choice::new("device", crate::l10n::on_this_device(&l10n))];
         if voice.is_none_or(|v| v.server_stt) || engine == "server" {
             engines.push(Choice::new("server", l10n.stt_engine_server()));
         }
@@ -832,10 +829,7 @@ impl AudioPane {
             "tts-engine",
             l10n.tts_settings(),
             vec![
-                Segment::new(crate::l10n::mac_or_pc(
-                    l10n.desktop_on_this_mac(),
-                    l10n.desktop_on_this_mac_pc(),
-                )),
+                Segment::new(crate::l10n::on_this_device(&l10n)),
                 Segment::new(l10n.tts_engine_server()),
             ],
             usize::from(!device),

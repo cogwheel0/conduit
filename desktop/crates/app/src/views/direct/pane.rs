@@ -1370,28 +1370,27 @@ impl Render for DirectPane {
                 .into_any_element(),
             );
         }
-        sections.push(self.connections(
-            Connections {
-                title: list.open_web_ui_available.then(|| {
-                    crate::l10n::mac_or_pc(
-                        l10n.desktop_on_this_mac(),
-                        l10n.desktop_on_this_mac_pc(),
-                    )
-                }),
-                footer: Some(crate::l10n::mac_or_pc(
-                    l10n.desktop_direct_connections_help(),
-                    l10n.desktop_direct_connections_help_pc(),
-                )),
-                connections: mac,
-                empty: (
-                    l10n.direct_profiles_empty_title(),
-                    l10n.direct_profiles_empty_subtitle(),
-                ),
-                open_web_ui: false,
-            },
-            &l10n,
-            cx,
-        ));
+        sections.push(
+            self.connections(
+                Connections {
+                    title: list
+                        .open_web_ui_available
+                        .then(|| crate::l10n::on_this_device(&l10n)),
+                    footer: Some(crate::l10n::mac_or_pc(
+                        l10n.desktop_direct_connections_help(),
+                        l10n.desktop_direct_connections_help_pc(),
+                    )),
+                    connections: mac,
+                    empty: (
+                        l10n.direct_profiles_empty_title(),
+                        l10n.direct_profiles_empty_subtitle(),
+                    ),
+                    open_web_ui: false,
+                },
+                &l10n,
+                cx,
+            ),
+        );
         sections.push(self.mcp_section(&l10n, cx));
         if let Some(options) = self.options.clone() {
             if let Some(s) = self.context_section(&options, &l10n, window, cx) {

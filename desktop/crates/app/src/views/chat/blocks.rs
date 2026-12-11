@@ -1736,11 +1736,6 @@ impl AssistantRow {
         let x = format!("x{i}.{j}");
         let expanded = self.shows(&x, cx);
         let raw = call.name.trim();
-        let name = if raw.is_empty() {
-            l10n.desktop_unnamed_tool()
-        } else {
-            tool_display_name(raw)
-        };
         let running = call.pending || (!call.done && call.result.is_empty());
         let title = tool_title(call, l10n);
         let detail = LineDetail::words(tool_argument(&call.arguments));
