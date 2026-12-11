@@ -187,7 +187,7 @@ extension ComposerRules {
 
     func wireQueue() {
       queueRow.isHidden = true
-      queueRow.addAction(UIAction { [weak self] _ in self?.openQueue() }, for: .primaryActionTriggered)
+      queueRow.addAction(UIAction { [weak self] _ in self?.openQueue() }, for: .touchUpInside)
       queueRow.onRetry = { [weak self] in self?.retryQueue() }
       queue?.onChange = { [weak self] in
         self?.showButton()
