@@ -74,6 +74,7 @@ void main() {
             inputs['chatSettings'] as String? ?? 'none',
           ),
           hermesContext: flag(inputs, 'hermesContext'),
+          unread: inputs['unread'] as bool?,
         );
         check(items.map((item) => item.name).toList())
             .deepEquals(testCase['expected'] as List<dynamic>);
