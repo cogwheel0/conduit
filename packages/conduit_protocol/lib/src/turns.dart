@@ -517,6 +517,21 @@ abstract class SteerResult with _$SteerResult {
       _$SteerResultFromJson(json);
 }
 
+/// Reply to `turns.retryQueued`.
+@freezed
+abstract class RetryQueuedResult with _$RetryQueuedResult {
+  const factory RetryQueuedResult({
+    /// With [QueuedTurnRef.withoutReasoningEffort]: the picker's effort for
+    /// the answer's model and the chat's saved one are back to Automatic.
+    /// False says one may still go with later messages (the answer itself
+    /// goes without one either way): the window says so.
+    @Default(true) bool effortCleared,
+  }) = _RetryQueuedResult;
+
+  factory RetryQueuedResult.fromJson(Map<String, dynamic> json) =>
+      _$RetryQueuedResultFromJson(json);
+}
+
 /// Params for `turns.retryQueued` and `turns.removeQueued`: the queued
 /// answer [messageId] in [chatId] ([ChatMessageDto.queued]).
 @freezed
@@ -526,7 +541,8 @@ abstract class QueuedTurnRef with _$QueuedTurnRef {
     required String messageId,
 
     /// `turns.retryQueued` only: send it again without the reasoning
-    /// effort the provider refused.
+    /// effort the provider refused, clearing the picker's and the chat's
+    /// first ([RetryQueuedResult.effortCleared]).
     @Default(false) bool withoutReasoningEffort,
   }) = _QueuedTurnRef;
 

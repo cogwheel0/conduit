@@ -80,6 +80,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'steerTurn': SteerTurn.fromJson,
       'steerTurnRedirect': SteerTurn.fromJson,
       'steerResult': SteerResult.fromJson,
+      'retryQueuedResult': RetryQueuedResult.fromJson,
       'sendTurnAccepted': SendTurnAccepted.fromJson,
       'turnStarted': TurnStarted.fromJson,
       'turnDelta': TurnDelta.fromJson,
