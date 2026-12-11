@@ -220,6 +220,7 @@
   "enterChatName": "Inserisci nome chat",
   "failedToRenameChat": "Impossibile rinominare la chat",
   "failedToUpdateArchive": "Impossibile aggiornare l'archivio",
+  "markAsRead": "Segna come letta",
   "markAsUnread": "Segna come non letta",
   "failedToMarkChatUnread": "Impossibile segnare la chat come non letta",
   "unarchive": "Ripristina",

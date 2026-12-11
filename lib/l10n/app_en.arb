@@ -1185,6 +1185,10 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAsRead": "Mark as Read",
+  "@markAsRead": {
+    "description": "Menu action that marks a Hermes chat read on its gateway, so it no longer shows as unread."
+  },
   "markAsUnread": "Mark as Unread",
   "@markAsUnread": {
     "description": "Context action that marks a chat unread so it shows the unread dot again."

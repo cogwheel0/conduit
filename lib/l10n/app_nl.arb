@@ -220,6 +220,7 @@
   "enterChatName": "Chatnaam invoeren",
   "failedToRenameChat": "Kan chat niet hernoemen",
   "failedToUpdateArchive": "Kan archief niet bijwerken",
+  "markAsRead": "Markeren als gelezen",
   "markAsUnread": "Markeren als ongelezen",
   "failedToMarkChatUnread": "Kan chat niet als ongelezen markeren",
   "unarchive": "Uit archief halen",

@@ -704,6 +704,7 @@
       strings = Self.strings(facts)
       // Rename, Delete and Move's prompts in the app's language.
       rowMenus?.strings = strings
+      hermesMenus?.strings = strings
       view.backgroundColor = page
       ink = text
       paper = page
@@ -1438,6 +1439,23 @@
         self?.anchorToMore($0)
         self?.presentOnTop($0)
       }
+      return menus
+    }
+
+    lazy var hermesActions: ChatPageHermesActions? = client.flatMap { client in
+      guard let page = pageActions else { return nil }
+      let actions = ChatPageHermesActions(client: client, page: page)
+      actions.onFailure = { [weak self] failure in
+        guard let self else { return }
+        self.say(HermesRowMenus.message(failure, self.strings))
+      }
+      return actions
+    }
+
+    lazy var hermesMenus: HermesRowMenus? = hermesActions.map { actions in
+      let menus = HermesRowMenus(target: actions, presenter: self)
+      menus.strings = strings
+      menus.presentOnTop = rowMenus?.presentOnTop
       return menus
     }
 

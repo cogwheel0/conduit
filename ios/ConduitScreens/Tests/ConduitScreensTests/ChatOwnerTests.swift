@@ -247,4 +247,177 @@ final class ChatOwnerTests: XCTestCase {
     accountChanged()
     XCTAssertFalse(actions.stillOwns(owner))
   }
+
+  // MARK: A Hermes session's commands
+
+  private let hermesChat = "local:hermes_s1"
+
+  private func sessions(pinned: Bool = false, archived: Bool = false, unread: Bool? = nil)
+    -> HermesSessions
+  {
+    let open = HermesSessionDto(
+      id: "s1", chatId: hermesChat, title: "Tide pools", pinned: pinned, archived: archived,
+      unread: unread)
+    let other = HermesSessionDto(id: "s2", chatId: "local:hermes_s2", title: "Kelp")
+    return archived
+      ? HermesSessions(sessions: [other], archived: [open]) : HermesSessions(sessions: [open, other])
+  }
+
+  private func hermesActions(_ shown: @escaping () -> (chatId: String?, conversation: Int))
+    -> ChatPageHermesActions
+  {
+    ChatPageHermesActions(client: host, page: ChatPageActions(client: host, current: shown))
+  }
+
+  func testTheOpenSessionIsReadFromEitherList() async {
+    let actions = hermesActions { (self.hermesChat, 1) }
+    host.answer(Methods.HermesSessions.self, sessions(pinned: true, unread: true))
+    let listed = await actions.session("s1", of: hermesChat)
+    XCTAssertEqual(listed?.pinned, true)
+    XCTAssertEqual(listed?.unread, true)
+    host.answer(Methods.HermesSessions.self, sessions(archived: true))
+    let archived = await actions.session("s1", of: hermesChat)
+    XCTAssertEqual(archived?.archived, true, "an archived session stays on its page")
+    // Hidden, or the list failed: none.
+    host.answer(Methods.HermesSessions.self, HermesSessions())
+    let hidden = await actions.session("s1", of: hermesChat)
+    XCTAssertNil(hidden)
+    host.fail(Methods.HermesSessions.self, .serverError)
+    let failed = await actions.session("s1", of: hermesChat)
+    XCTAssertNil(failed)
+  }
+
+  func testTheOpenSessionReadAsAnotherChatOpensIsDropped() async {
+    var shown: (chatId: String?, conversation: Int) = (hermesChat, 1)
+    let actions = hermesActions { shown }
+    host.answer(Methods.HermesSessions.self, sessions())
+    host.hold(Methods.HermesSessions.self)
+    let reading = Task { await actions.session("s1", of: self.hermesChat) }
+    _ = await host.untilHeld(Methods.HermesSessions.self)
+    shown = ("c2", 2)
+    host.release(Methods.HermesSessions.self)
+    let read = await reading.value
+    XCTAssertNil(read)
+  }
+
+  func testEachSessionCommandSendsItsCall() async {
+    let actions = hermesActions { (self.hermesChat, 1) }
+    host.answer(Methods.HermesSessionsUpdate.self, sessions())
+    host.answer(Methods.HermesRenameSession.self, sessions())
+    host.answer(Methods.HermesDeleteSession.self, HermesSessions())
+    actions.bind(hermesChat, session: "s1")
+    await actions.setPinned("s1", true)
+    await actions.setPinned("s1", false)
+    await actions.setArchived("s1", true)
+    await actions.setArchived("s1", false)
+    await actions.setUnread("s1", false)
+    await actions.setUnread("s1", true)
+    await actions.rename("s1", to: "  Rock pools ")
+    await actions.rename("s1", to: "   ")
+    await actions.delete("s1")
+    XCTAssertEqual(
+      host.params(Methods.HermesSessionsUpdate.self),
+      [
+        HermesSessionUpdate(id: "s1", pinned: true), HermesSessionUpdate(id: "s1", pinned: false),
+        HermesSessionUpdate(id: "s1", archived: true), HermesSessionUpdate(id: "s1", archived: false),
+        HermesSessionUpdate(id: "s1", unread: false), HermesSessionUpdate(id: "s1", unread: true),
+      ])
+    XCTAssertEqual(host.params(Methods.HermesRenameSession.self), [HermesRename(id: "s1", title: "Rock pools")])
+    XCTAssertEqual(host.params(Methods.HermesDeleteSession.self), [HermesRef(id: "s1")])
+    XCTAssertEqual(host.count(Methods.ChatsSetPinned.self), 0, "never the Open WebUI chat's actions")
+  }
+
+  func testASessionCommandSendsNothingOnceAnotherChatShows() async {
+    var shown: (chatId: String?, conversation: Int) = (hermesChat, 1)
+    let actions = hermesActions { shown }
+    host.answer(Methods.HermesSessionsUpdate.self, sessions())
+    host.answer(Methods.HermesDeleteSession.self, HermesSessions())
+    actions.bind(hermesChat, session: "s1")
+    // Left and opened again: the menu built before acts on nothing.
+    shown = (hermesChat, 2)
+    await actions.setArchived("s1", true)
+    await actions.delete("s1")
+    // Another session than the menu's: nothing either.
+    shown = (hermesChat, 1)
+    await actions.setPinned("s2", true)
+    XCTAssertEqual(host.count(Methods.HermesSessionsUpdate.self), 0)
+    XCTAssertEqual(host.count(Methods.HermesDeleteSession.self), 0)
+  }
+
+  func testASecondPressWhileACommandIsOutSendsNothing() async {
+    let actions = hermesActions { (self.hermesChat, 1) }
+    host.answer(Methods.HermesSessionsUpdate.self, sessions())
+    host.hold(Methods.HermesSessionsUpdate.self)
+    actions.bind(hermesChat, session: "s1")
+    let pinning = Task { await actions.setPinned("s1", true) }
+    _ = await host.untilHeld(Methods.HermesSessionsUpdate.self)
+    // A second call that went would be answered at once, not held.
+    host.unhold(Methods.HermesSessionsUpdate.self)
+    await actions.setPinned("s1", true)
+    await actions.setArchived("s1", true)
+    host.release(Methods.HermesSessionsUpdate.self)
+    await pinning.value
+    XCTAssertEqual(host.count(Methods.HermesSessionsUpdate.self), 1)
+    // Answered: the next press goes.
+    await actions.setArchived("s1", true)
+    XCTAssertEqual(host.count(Methods.HermesSessionsUpdate.self), 2)
+  }
+
+  func testASessionCommandsFailureIsSaidUnlessItsAccountHasGone() async {
+    var shown: (chatId: String?, conversation: Int) = (hermesChat, 1)
+    let actions = hermesActions { shown }
+    var said: [HermesActionFailure] = []
+    actions.onFailure = { said.append($0) }
+    host.fail(Methods.HermesRenameSession.self, .serverError)
+    host.fail(Methods.HermesSessionsUpdate.self, .serverError)
+    actions.bind(hermesChat, session: "s1")
+    await actions.rename("s1", to: "Rock pools")
+    await actions.setUnread("s1", true)
+    // Refused once another chat shows: still said, as the page's chat
+    // actions say theirs.
+    host.hold(Methods.HermesDeleteSession.self)
+    host.fail(Methods.HermesDeleteSession.self, .serverError)
+    let deleting = Task { await actions.delete("s1") }
+    _ = await host.untilHeld(Methods.HermesDeleteSession.self)
+    shown = ("c2", 2)
+    host.release(Methods.HermesDeleteSession.self)
+    await deleting.value
+    // Refused after the account changed: not said.
+    shown = (hermesChat, 3)
+    actions.bind(hermesChat, session: "s1")
+    host.hold(Methods.HermesSessionsUpdate.self)
+    let pinning = Task { await actions.setPinned("s1", true) }
+    _ = await host.untilHeld(Methods.HermesSessionsUpdate.self)
+    accountChanged()
+    host.release(Methods.HermesSessionsUpdate.self)
+    await pinning.value
+    XCTAssertEqual(said, [.rename, .update, .delete])
+  }
+
+  /// Archive keeps the page on the session, whose next menu offers
+  /// Unarchive and no pin; a delete answered leaves the menu built for it
+  /// acting on nothing once the app has left the chat.
+  func testArchiveStaysAndDeleteLeaves() async {
+    var shown: (chatId: String?, conversation: Int) = (hermesChat, 1)
+    let actions = hermesActions { shown }
+    host.answer(Methods.HermesSessionsUpdate.self, sessions(archived: true))
+    host.answer(Methods.HermesSessions.self, sessions(archived: true))
+    host.answer(Methods.HermesDeleteSession.self, HermesSessions())
+    actions.bind(hermesChat, session: "s1")
+    await actions.setArchived("s1", true)
+    var facts = ChatMenuFacts(
+      ChatDetail(
+        summary: ChatSummary(id: hermesChat, title: "Tide pools", updatedAtMs: 0),
+        abilities: ChatAbilities(), hermes: HermesChatDto(sessionId: "s1")))
+    facts.session = await actions.session("s1", of: hermesChat)
+    XCTAssertEqual(chatPageMoreItems(facts, chatSettings: .none), [.unarchive, .rename, .delete])
+    actions.bind(hermesChat, session: "s1")
+    await actions.delete("s1")
+    // The core leaves a deleted session's chat: the app shows a new one.
+    shown = (nil, 2)
+    await actions.rename("s1", to: "Rock pools")
+    await actions.setArchived("s1", false)
+    XCTAssertEqual(host.count(Methods.HermesRenameSession.self), 0)
+    XCTAssertEqual(host.count(Methods.HermesSessionsUpdate.self), 1)
+  }
 }

@@ -220,6 +220,7 @@
   "enterChatName": "Ingresa nombre de conversación",
   "failedToRenameChat": "No se pudo renombrar la conversación",
   "failedToUpdateArchive": "No se pudo actualizar el archivo",
+  "markAsRead": "Marcar como leída",
   "markAsUnread": "Marcar como no leída",
   "failedToMarkChatUnread": "No se pudo marcar la conversación como no leída",
   "unarchive": "Desarchivar",

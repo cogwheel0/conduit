@@ -29,6 +29,7 @@ extension ConduitStrings {
         "shareChat": .text("Sdílet chat"),
         "rename": .text("Přejmenovat"),
         "generateTitle": .text("Vygenerovat název"),
+        "markAsRead": .text("Označit jako přečtené"),
         "markAsUnread": .text("Označit jako nepřečtené"),
         "libreChatDuplicateChat": .text("Duplikovat chat"),
         "move": .text("Přesunout"),
@@ -357,6 +358,7 @@ extension ConduitStrings {
         "shareChat": .text("Chat teilen"),
         "rename": .text("Umbenennen"),
         "generateTitle": .text("Titel generieren"),
+        "markAsRead": .text("Als gelesen markieren"),
         "markAsUnread": .text("Als ungelesen markieren"),
         "libreChatDuplicateChat": .text("Chat duplizieren"),
         "move": .text("Verschieben"),
@@ -685,6 +687,7 @@ extension ConduitStrings {
         "shareChat": .text("Compartir chat"),
         "rename": .text("Renombrar"),
         "generateTitle": .text("Generar título"),
+        "markAsRead": .text("Marcar como leída"),
         "markAsUnread": .text("Marcar como no leída"),
         "libreChatDuplicateChat": .text("Duplicar chat"),
         "move": .text("Mover"),
@@ -1013,6 +1016,7 @@ extension ConduitStrings {
         "shareChat": .text("Partager le chat"),
         "rename": .text("Renommer"),
         "generateTitle": .text("Générer un titre"),
+        "markAsRead": .text("Marquer comme lu"),
         "markAsUnread": .text("Marquer comme non lu"),
         "libreChatDuplicateChat": .text("Dupliquer la discussion"),
         "move": .text("Déplacer"),
@@ -1341,6 +1345,7 @@ extension ConduitStrings {
         "shareChat": .text("Condividi chat"),
         "rename": .text("Rinomina"),
         "generateTitle": .text("Genera titolo"),
+        "markAsRead": .text("Segna come letta"),
         "markAsUnread": .text("Segna come non letta"),
         "libreChatDuplicateChat": .text("Duplica chat"),
         "move": .text("Sposta"),
@@ -1669,6 +1674,7 @@ extension ConduitStrings {
         "shareChat": .text("チャットを共有"),
         "rename": .text("名前を変更"),
         "generateTitle": .text("タイトルを生成"),
+        "markAsRead": .text("既読にする"),
         "markAsUnread": .text("未読にする"),
         "libreChatDuplicateChat": .text("チャットを複製"),
         "move": .text("移動"),
@@ -1997,6 +2003,7 @@ extension ConduitStrings {
         "shareChat": .text("채팅 공유"),
         "rename": .text("이름 변경"),
         "generateTitle": .text("제목 생성"),
+        "markAsRead": .text("읽음으로 표시"),
         "markAsUnread": .text("읽지 않음으로 표시"),
         "libreChatDuplicateChat": .text("채팅 복제"),
         "move": .text("이동"),
@@ -2325,6 +2332,7 @@ extension ConduitStrings {
         "shareChat": .text("Chat delen"),
         "rename": .text("Hernoemen"),
         "generateTitle": .text("Titel genereren"),
+        "markAsRead": .text("Markeren als gelezen"),
         "markAsUnread": .text("Markeren als ongelezen"),
         "libreChatDuplicateChat": .text("Chat dupliceren"),
         "move": .text("Verplaatsen"),
@@ -2653,6 +2661,7 @@ extension ConduitStrings {
         "shareChat": .text("Udostępnij czat"),
         "rename": .text("Zmień nazwę"),
         "generateTitle": .text("Wygeneruj tytuł"),
+        "markAsRead": .text("Oznacz jako przeczytany"),
         "markAsUnread": .text("Oznacz jako nieprzeczytany"),
         "libreChatDuplicateChat": .text("Duplikuj czat"),
         "move": .text("Przenieś"),
@@ -2981,6 +2990,7 @@ extension ConduitStrings {
         "shareChat": .text("Поделиться чатом"),
         "rename": .text("Переименовать"),
         "generateTitle": .text("Сгенерировать название"),
+        "markAsRead": .text("Отметить как прочитанный"),
         "markAsUnread": .text("Отметить как непрочитанный"),
         "libreChatDuplicateChat": .text("Дублировать чат"),
         "move": .text("Переместить"),
@@ -3309,6 +3319,7 @@ extension ConduitStrings {
         "shareChat": .text("Zdieľať chat"),
         "rename": .text("Premenovať"),
         "generateTitle": .text("Vygenerovať názov"),
+        "markAsRead": .text("Označiť ako prečítaný"),
         "markAsUnread": .text("Označiť ako neprečítaný"),
         "libreChatDuplicateChat": .text("Duplikovať chat"),
         "move": .text("Presunúť"),
@@ -3637,6 +3648,7 @@ extension ConduitStrings {
         "shareChat": .text("分享聊天"),
         "rename": .text("重命名"),
         "generateTitle": .text("生成标题"),
+        "markAsRead": .text("标记为已读"),
         "markAsUnread": .text("标记为未读"),
         "libreChatDuplicateChat": .text("复制对话"),
         "move": .text("移动"),
@@ -3965,6 +3977,7 @@ extension ConduitStrings {
         "shareChat": .text("分享聊天"),
         "rename": .text("重命名"),
         "generateTitle": .text("產生標題"),
+        "markAsRead": .text("標記為已讀"),
         "markAsUnread": .text("標記為未讀"),
         "libreChatDuplicateChat": .text("複製對話"),
         "move": .text("移動"),
@@ -4293,6 +4306,7 @@ extension ConduitStrings {
         "shareChat": .text("Share Chat"),
         "rename": .text("Rename"),
         "generateTitle": .text("Generate Title"),
+        "markAsRead": .text("Mark as Read"),
         "markAsUnread": .text("Mark as Unread"),
         "libreChatDuplicateChat": .text("Duplicate Chat"),
         "move": .text("Move"),
@@ -4624,6 +4638,7 @@ extension ConduitStrings {
     ("shareChat", \.shareChat),
     ("rename", \.rename),
     ("generateTitle", \.generateTitle),
+    ("markAsRead", \.markAsRead),
     ("markAsUnread", \.markAsUnread),
     ("libreChatDuplicateChat", \.libreChatDuplicateChat),
     ("move", \.move),
@@ -4993,6 +5008,11 @@ extension ConduitStrings {
   ///
   /// Tooltip for generating a title with AI.
   public var generateTitle: String { self.table.text("generateTitle") }
+
+  /// Mark as Read
+  ///
+  /// Menu action that marks a Hermes chat read on its gateway, so it no longer shows as unread.
+  public var markAsRead: String { self.table.text("markAsRead") }
 
   /// Mark as Unread
   ///
