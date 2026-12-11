@@ -3502,6 +3502,7 @@
   "hermesTurnRedirect": "Omleiden",
   "hermesTurnRedirectDetail": "De lopende beurt nu een andere kant op sturen, met behoud van het werk",
   "hermesTurnSteerDetail": "Na de volgende stap",
+  "hermesTurnSteerMenuHint": "Opent een menu: Bijsturen of Omleiden",
   "hermesQueueEditMovesLast": "Een bewerkt bericht gaat naar het einde van de wachtrij.",
   "hermesQueueEditStarted": "Dat bericht begon voordat je bewerking was opgeslagen. Je woorden staan in het berichtveld.",
   "hermesQueueEditGone": "Dat bericht stond niet meer in de wachtrij, dus je bewerking is niet opgeslagen. Je woorden staan in het berichtveld.",

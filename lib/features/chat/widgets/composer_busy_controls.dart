@@ -1,68 +1,151 @@
 part of 'modern_chat_input.dart';
 
 /// The message box's controls while an answer runs: Queue, and a Hermes
-/// Desktop turn's Steer, Send Next and Redirect, as the core offers them
-/// ([composerBusyActions], [composerRedirectOfferedProvider]), and what they
-/// do.
+/// Desktop turn's Steer and Send Next, as the core offers them
+/// ([composerBusyActions]), and what they do. Where the gateway serves
+/// Redirect ([composerRedirectOfferedProvider]), Steer opens a menu of Steer
+/// and Redirect.
 extension _ComposerBusyControls on _ModernChatInputState {
   List<Widget> _buildBusyControls(
     AppLocalizations l10n,
     ComposerBusyActions actions,
-  ) => <Widget>[
-    if (actions.steer) ...[
-      _buildPillButton(
-        icon: Icons.turn_right_rounded,
-        label: l10n.hermesTurnSteer,
-        isActive: true,
-        dense: true,
-        semanticsHint: l10n.hermesTurnSteerDetail,
-        onTap: _busyTurnActionEnabled
-            ? () =>
-                  unawaited(_sendDesktopBusyMessage(HermesBusyTurnAction.steer))
-            : null,
-      ),
-      const SizedBox(width: Spacing.xs),
-      _buildPillButton(
-        icon: Icons.queue_rounded,
-        label: l10n.hermesTurnSendNext,
-        isActive: false,
-        dense: true,
-        onTap: _busyTurnActionEnabled
-            ? () => unawaited(
-                _sendDesktopBusyMessage(HermesBusyTurnAction.sendNext),
-              )
-            : null,
-      ),
-      if (ref.watch(composerRedirectOfferedProvider)) ...[
+  ) {
+    final steerMenu =
+        actions.steer && ref.watch(composerRedirectOfferedProvider);
+    return <Widget>[
+      if (actions.steer) ...[
+        Builder(
+          builder: (anchor) => _buildPillButton(
+            key: const ValueKey('composer-hermes-steer'),
+            icon: Icons.turn_right_rounded,
+            label: l10n.hermesTurnSteer,
+            isActive: true,
+            dense: true,
+            menuArrow: steerMenu,
+            haptic: !steerMenu,
+            semanticsHint: steerMenu
+                ? l10n.hermesTurnSteerMenuHint
+                : l10n.hermesTurnSteerDetail,
+            onTap: _busyTurnActionEnabled
+                ? () => unawaited(
+                    steerMenu
+                        ? _openSteerMenu(anchor, l10n)
+                        : _sendDesktopBusyMessage(HermesBusyTurnAction.steer),
+                  )
+                : null,
+          ),
+        ),
         const SizedBox(width: Spacing.xs),
         _buildPillButton(
-          key: const ValueKey('composer-hermes-redirect'),
-          icon: Icons.alt_route_rounded,
-          label: l10n.hermesTurnRedirect,
+          key: const ValueKey('composer-hermes-send-next'),
+          icon: Icons.queue_rounded,
+          label: l10n.hermesTurnSendNext,
           isActive: false,
           dense: true,
-          semanticsHint: l10n.hermesTurnRedirectDetail,
           onTap: _busyTurnActionEnabled
               ? () => unawaited(
-                  _sendDesktopBusyMessage(HermesBusyTurnAction.redirect),
+                  _sendDesktopBusyMessage(HermesBusyTurnAction.sendNext),
                 )
               : null,
         ),
       ],
-    ],
-    if (actions.queue) ...[
-      _buildPillButton(
-        icon: Platform.isIOS ? CupertinoIcons.list_bullet : Icons.queue_rounded,
-        label: l10n.queueDraftAction,
-        isActive: true,
-        dense: true,
-        // _queueDraft gives the one haptic, and only if it queued.
-        haptic: false,
-        onTap: widget.enabled && !_isRecording ? _queueDraft : null,
+      if (actions.queue) ...[
+        _buildPillButton(
+          icon: Platform.isIOS
+              ? CupertinoIcons.list_bullet
+              : Icons.queue_rounded,
+          label: l10n.queueDraftAction,
+          isActive: true,
+          dense: true,
+          // _queueDraft gives the one haptic, and only if it queued.
+          haptic: false,
+          onTap: widget.enabled && !_isRecording ? _queueDraft : null,
+        ),
+        const SizedBox(width: Spacing.xs),
+      ],
+    ];
+  }
+
+  /// The space between + and Stop: the quick pills ([leading]) and the busy
+  /// controls. The busy controls keep their own width while it fits; past
+  /// it (a narrow phone at a large text size) they scroll sideways in the
+  /// space that is left, and never reach Stop.
+  Widget _buildBusyRegion({Widget? leading, required List<Widget> busy}) {
+    if (busy.isEmpty) return leading ?? const SizedBox.shrink();
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        children: [
+          if (leading != null) Expanded(child: leading) else const Spacer(),
+          ConstrainedBox(
+            key: const ValueKey('composer-busy-controls'),
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+            child: HorizontalOverflowFade(
+              child: HorizontalScrollGestureBoundary(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: busy),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
-      const SizedBox(width: Spacing.xs),
-    ],
-  ];
+    );
+  }
+
+  /// Steer's menu where Redirect is offered: the system pull-down from
+  /// iOS 26, which shows each item's line of detail; the platform's menu
+  /// elsewhere.
+  Future<void> _openSteerMenu(
+    BuildContext anchor,
+    AppLocalizations l10n,
+  ) async {
+    ConduitHaptics.selectionClick();
+    HermesBusyTurnAction? picked;
+    if (AdaptiveAnchoredMenu.canShow(anchor)) {
+      final id = await AdaptiveAnchoredMenu.show(
+        anchorContext: anchor,
+        items: [
+          AdaptiveAnchoredMenuItem(
+            id: HermesBusyTurnAction.steer.name,
+            label: l10n.hermesTurnSteer,
+            subtitle: l10n.hermesTurnSteerDetail,
+            sfSymbol: 'arrow.turn.up.right',
+          ),
+          AdaptiveAnchoredMenuItem(
+            id: HermesBusyTurnAction.redirect.name,
+            label: l10n.hermesTurnRedirect,
+            subtitle: l10n.hermesTurnRedirectDetail,
+            sfSymbol: 'arrow.triangle.branch',
+          ),
+        ],
+      );
+      picked = id == null ? null : HermesBusyTurnAction.values.byName(id);
+    } else {
+      await AdaptivePopupMenuButton.show<HermesBusyTurnAction>(
+        anchor,
+        items: [
+          AdaptivePopupMenuItem(
+            label: l10n.hermesTurnSteer,
+            subtitle: l10n.hermesTurnSteerDetail,
+            icon: Icons.turn_right_rounded,
+            value: HermesBusyTurnAction.steer,
+          ),
+          AdaptivePopupMenuItem(
+            label: l10n.hermesTurnRedirect,
+            subtitle: l10n.hermesTurnRedirectDetail,
+            icon: Icons.alt_route_rounded,
+            value: HermesBusyTurnAction.redirect,
+          ),
+        ],
+        onSelected: (_, item) => picked = item.value,
+      );
+    }
+    final action = picked;
+    if (action == null || !mounted) return;
+    await _sendDesktopBusyMessage(action);
+  }
 
   bool get _busyTurnActionEnabled =>
       widget.enabled && !_isRecording && !_desktopQueueActionBusy;

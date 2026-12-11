@@ -7465,15 +7465,19 @@
   },
   "hermesTurnRedirect": "Redirect",
   "@hermesTurnRedirect": {
-    "description": "Chat-input action beside Steer and Send Next while a Hermes turn runs on a Desktop Gateway that supports it: the running turn changes course to the typed text, keeping the work it has done so far."
+    "description": "Item in the menu that the Steer action opens while a Hermes turn runs on a Desktop Gateway that supports it: the running turn changes course to the typed text, keeping the work it has done so far."
   },
   "hermesTurnRedirectDetail": "Change the running turn's course now, keeping its work so far",
   "@hermesTurnRedirectDetail": {
-    "description": "Accessibility hint of the Redirect action while Hermes works: the turn drops its current plan for the typed text but keeps what it has already done."
+    "description": "Second line of the Redirect item in Steer's menu while Hermes works: the turn drops its current plan for the typed text but keeps what it has already done."
   },
   "hermesTurnSteerDetail": "After its next step",
   "@hermesTurnSteerDetail": {
-    "description": "Accessibility hint of the Steer action while Hermes works: the running turn takes the typed text after its next step."
+    "description": "Accessibility hint of the Steer action while Hermes works, and the second line of the Steer item in its menu: the running turn takes the typed text after its next step."
+  },
+  "hermesTurnSteerMenuHint": "Opens a menu: Steer or Redirect",
+  "@hermesTurnSteerMenuHint": {
+    "description": "Accessibility hint of the Steer action while Hermes works, when a tap opens a menu of Steer and Redirect instead of steering at once (a Desktop Gateway that serves Redirect)."
   },
   "hermesQueueEditMovesLast": "An edited message moves to the end of the queue.",
   "@hermesQueueEditMovesLast": {

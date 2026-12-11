@@ -3503,6 +3503,7 @@
   "hermesTurnRedirect": "Reindirizza",
   "hermesTurnRedirectDetail": "Cambia ora la direzione del turno in corso, mantenendo il lavoro fatto",
   "hermesTurnSteerDetail": "Dopo il suo prossimo passaggio",
+  "hermesTurnSteerMenuHint": "Apre un menu: Orienta o Reindirizza",
   "hermesQueueEditMovesLast": "Un messaggio modificato passa in fondo alla coda.",
   "hermesQueueEditStarted": "Quel messaggio è partito prima che la tua modifica fosse salvata. Le tue parole sono nella casella del messaggio.",
   "hermesQueueEditGone": "Quel messaggio non era più in coda, quindi la tua modifica non è stata salvata. Le tue parole sono nella casella del messaggio.",

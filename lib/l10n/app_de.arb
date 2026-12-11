@@ -3503,6 +3503,7 @@
   "hermesTurnRedirect": "Umlenken",
   "hermesTurnRedirectDetail": "Den laufenden Durchgang jetzt umlenken und die bisherige Arbeit behalten",
   "hermesTurnSteerDetail": "Nach seinem nächsten Schritt",
+  "hermesTurnSteerMenuHint": "Öffnet ein Menü: Steuern oder Umlenken",
   "hermesQueueEditMovesLast": "Eine bearbeitete Nachricht rückt ans Ende der Warteschlange.",
   "hermesQueueEditStarted": "Diese Nachricht hat begonnen, bevor deine Änderung gespeichert wurde. Deine Worte stehen im Nachrichtenfeld.",
   "hermesQueueEditGone": "Diese Nachricht war nicht mehr in der Warteschlange, deine Änderung wurde also nicht gespeichert. Deine Worte stehen im Nachrichtenfeld.",

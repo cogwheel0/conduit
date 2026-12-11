@@ -7308,6 +7308,7 @@
   "hermesTurnRedirect": "Przekieruj",
   "hermesTurnRedirectDetail": "Zmień teraz kierunek bieżącej tury, zachowując dotychczasową pracę",
   "hermesTurnSteerDetail": "Po następnym kroku",
+  "hermesTurnSteerMenuHint": "Otwiera menu: Skieruj lub Przekieruj",
   "hermesQueueEditMovesLast": "Edytowana wiadomość przechodzi na koniec kolejki.",
   "hermesQueueEditStarted": "Ta wiadomość zaczęła się, zanim Twoja edycja została zapisana. Twoje słowa są w polu wiadomości.",
   "hermesQueueEditGone": "Tej wiadomości nie było już w kolejce, więc Twoja edycja nie została zapisana. Twoje słowa są w polu wiadomości.",

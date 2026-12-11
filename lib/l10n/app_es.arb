@@ -3503,6 +3503,7 @@
   "hermesTurnRedirect": "Redirigir",
   "hermesTurnRedirectDetail": "Cambiar ahora el rumbo del turno en curso, conservando su trabajo",
   "hermesTurnSteerDetail": "Tras su siguiente paso",
+  "hermesTurnSteerMenuHint": "Abre un menú: Guiar o Redirigir",
   "hermesQueueEditMovesLast": "Un mensaje editado pasa al final de la cola.",
   "hermesQueueEditStarted": "Ese mensaje empezó antes de que se guardara tu edición. Tus palabras están en el cuadro de mensaje.",
   "hermesQueueEditGone": "Ese mensaje ya no estaba en la cola, así que tu edición no se guardó. Tus palabras están en el cuadro de mensaje.",

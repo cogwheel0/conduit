@@ -228,8 +228,11 @@ void main() {
   });
 
   for (final offered in [true, false]) {
-    testWidgets('Redirect stands beside Steer and Send Next only where the '
-        'gateway serves it (offered: $offered)', (tester) async {
+    testWidgets('with Redirect offered, Steer opens a menu of Steer and '
+        'Redirect; without it, Steer is a plain pill (offered: $offered)', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
       await _pumpComposer(
         tester,
         capabilities: const HermesCapabilities(),
@@ -241,13 +244,75 @@ void main() {
       await tester.pump();
 
       final en = lookupAppLocalizations(const Locale('en'));
-      expect(find.text(en.hermesTurnSteer), findsOneWidget);
+      final steer = find.byKey(const ValueKey('composer-hermes-steer'));
+      expect(steer, findsOneWidget);
       expect(find.text(en.hermesTurnSendNext), findsOneWidget);
+      expect(find.text(en.hermesTurnRedirect), findsNothing);
       expect(
-        find.byKey(const ValueKey('composer-hermes-redirect')),
+        find.byKey(const ValueKey('composer-hermes-steer-menu-arrow')),
         offered ? findsOneWidget : findsNothing,
       );
+      expect(
+        tester.getSemantics(steer).getSemanticsData().hint,
+        offered ? en.hermesTurnSteerMenuHint : en.hermesTurnSteerDetail,
+      );
+
+      await tester.tap(steer);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(en.hermesTurnRedirect),
+        offered ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.text(en.hermesTurnRedirectDetail),
+        offered ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.text(en.hermesTurnSteerDetail),
+        offered ? findsOneWidget : findsNothing,
+      );
+      semantics.dispose();
     });
+  }
+
+  // The narrowest phone (320 points) at the largest accessibility text size,
+  // in every language: Steer and Send Next stay clear of Stop, with or
+  // without Steer's menu arrow, and nothing overflows.
+  for (final locale in AppLocalizations.supportedLocales) {
+    for (final offered in [true, false]) {
+      testWidgets('the busy row fits 320 points at the largest text size '
+          '($locale, menu: $offered)', (tester) async {
+        tester.view
+          ..physicalSize = const Size(960, 2100)
+          ..devicePixelRatio = 3;
+        tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await _pumpComposer(
+          tester,
+          capabilities: const HermesCapabilities(),
+          desktopGateway: true,
+          turnState: HermesDesktopTurnState.running,
+          redirectOffered: offered,
+          locale: locale,
+        );
+        await tester.enterText(find.byType(TextField), 'Plan two days');
+        await tester.pump();
+
+        final stop = tester.getRect(
+          find.byKey(const ValueKey('primary-btn-stop')),
+        );
+        final controls = tester.getRect(
+          find.byKey(const ValueKey('composer-busy-controls')),
+        );
+        expect(stop.right, lessThanOrEqualTo(320));
+        expect(controls.right, lessThanOrEqualTo(stop.left));
+        expect(
+          find.byKey(const ValueKey('composer-hermes-steer')),
+          findsOneWidget,
+        );
+      });
+    }
   }
 }
 
@@ -272,6 +337,7 @@ Future<void> _pumpComposer(
   bool desktopGateway = false,
   HermesDesktopTurnState turnState = HermesDesktopTurnState.unsupportedGateway,
   bool redirectOffered = false,
+  Locale? locale,
   bool isStreaming = false,
   bool notesEnabled = false,
 }) async {
@@ -305,6 +371,7 @@ Future<void> _pumpComposer(
         ],
       ],
       child: MaterialApp(
+        locale: locale,
         localizationsDelegates: conduitLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(

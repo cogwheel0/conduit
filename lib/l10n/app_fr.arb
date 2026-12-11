@@ -3503,6 +3503,7 @@
   "hermesTurnRedirect": "Réorienter",
   "hermesTurnRedirectDetail": "Changer de cap maintenant pour le tour en cours, en gardant son travail",
   "hermesTurnSteerDetail": "Après sa prochaine étape",
+  "hermesTurnSteerMenuHint": "Ouvre un menu : Orienter ou Réorienter",
   "hermesQueueEditMovesLast": "Un message modifié passe en fin de file d’attente.",
   "hermesQueueEditStarted": "Ce message a commencé avant que votre modification soit enregistrée. Vos mots sont dans le champ de message.",
   "hermesQueueEditGone": "Ce message n’était plus dans la file d’attente : votre modification n’a pas été enregistrée. Vos mots sont dans le champ de message.",

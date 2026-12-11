@@ -3503,6 +3503,7 @@
   "hermesTurnRedirect": "改變方向",
   "hermesTurnRedirectDetail": "立即改變進行中回合的方向，保留已完成的工作",
   "hermesTurnSteerDetail": "在下一步之後生效",
+  "hermesTurnSteerMenuHint": "開啟選單：引導或改變方向",
   "hermesQueueEditMovesLast": "編輯後的訊息會移到佇列末尾。",
   "hermesQueueEditStarted": "在您的編輯儲存之前，那則訊息已經開始。您的文字在訊息框中。",
   "hermesQueueEditGone": "那則訊息已不在佇列中，因此您的編輯未儲存。您的文字在訊息框中。",

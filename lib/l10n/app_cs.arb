@@ -5631,6 +5631,7 @@
   "hermesTurnRedirect": "Přesměrovat",
   "hermesTurnRedirectDetail": "Změnit směr běžícího tahu hned, i s dosavadní prací",
   "hermesTurnSteerDetail": "Po jeho dalším kroku",
+  "hermesTurnSteerMenuHint": "Otevře nabídku: Nasměrovat nebo Přesměrovat",
   "hermesQueueEditMovesLast": "Upravená zpráva se přesune na konec fronty.",
   "hermesQueueEditStarted": "Ta zpráva začala dřív, než se vaše úprava uložila. Vaše slova jsou v poli zprávy.",
   "hermesQueueEditGone": "Ta zpráva už nebyla ve frontě, takže se vaše úprava neuložila. Vaše slova jsou v poli zprávy.",
