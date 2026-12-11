@@ -876,7 +876,14 @@ impl Render for MainWindow {
         cx.set_global(SidebarReveal(reveal));
         let insets = chrome
             .as_ref()
-            .map(|c| content_insets(c.style, c.decorations, c.maximized))
+            .map(|c| {
+                content_insets(
+                    c.style,
+                    c.decorations,
+                    c.maximized,
+                    conduit_components::chrome::controls::shadow_reach(cx),
+                )
+            })
             .unwrap_or_default();
         let content_width = f32::from(window.viewport_size().width) - insets.left - insets.right;
         cx.set_global(ContentWidth(content_width));

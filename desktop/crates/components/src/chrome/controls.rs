@@ -330,13 +330,24 @@ fn follow_press(pressed: &gpui_kit::Entity<Option<Point<Pixels>>>, window: &mut 
 
 /// GNOME's shadow reach around a floating window (GPUI Kit's).
 pub const SHADOW: f32 = 20.;
+/// The shadow's reach around a floating GNOME window here: none on X11,
+/// whose transparent margin draws as a hard band rather than a soft
+/// shadow, so the frame is flat there (Wayland keeps the shadow).
+pub fn shadow_reach(cx: &App) -> f32 {
+    if cx.compositor_name() == "X11" {
+        0.
+    } else {
+        SHADOW
+    }
+}
+
 /// Half the width of the band a resize starts in, either side of the edge.
 const RESIZE_BAND: f32 = 5.;
 
-/// The visible window's inset from the surface on each side: the shadow,
-/// except along a tiled edge.
-pub fn frame_insets(tiling: Tiling) -> gpui_kit::Edges<f32> {
-    let side = |tiled: bool| if tiled { 0. } else { SHADOW };
+/// The visible window's inset from the surface on each side: the shadow
+/// (`reach`, [`shadow_reach`]), except along a tiled edge.
+pub fn frame_insets(tiling: Tiling, reach: f32) -> gpui_kit::Edges<f32> {
+    let side = |tiled: bool| if tiled { 0. } else { reach };
     gpui_kit::Edges {
         top: side(tiling.top),
         right: side(tiling.right),
@@ -352,10 +363,11 @@ pub fn content_insets(
     style: ChromeStyle,
     decorations: Decorations,
     maximized: bool,
+    reach: f32,
 ) -> gpui_kit::Edges<f32> {
     match decorations {
         Decorations::Client { tiling } if style == ChromeStyle::Gnome => {
-            frame_insets(if maximized { Tiling::tiled() } else { tiling })
+            frame_insets(if maximized { Tiling::tiled() } else { tiling }, reach)
         }
         _ => gpui_kit::Edges::default(),
     }
@@ -439,16 +451,20 @@ impl RenderOnce for ClientFrame {
             return div().size_full().child(self.content).into_any_element();
         }
         let t = cx.conduit().clone();
-        let corners = Corners::of(self.style, self.decorations, self.maximized);
+        let reach = shadow_reach(cx);
+        // No shadow (X11): square corners too, as its margin would show
+        // round ones on a hard band.
+        let flat = reach == 0.;
+        let corners = Corners::of(self.style, self.decorations, self.maximized || flat);
         let tiling = if self.maximized {
             Tiling::tiled()
         } else {
             tiling
         };
-        let insets = content_insets(self.style, self.decorations, self.maximized);
+        let insets = content_insets(self.style, self.decorations, self.maximized, reach);
         // The platform keeps the full shadow as the surface's inset even
         // while tiled, or the first resize after tiling grows the window.
-        window.set_client_inset(px(SHADOW));
+        window.set_client_inset(px(reach));
         let edge_color: Hsla = if t.dark {
             with_alpha(gpui_kit::white(), 0.10)
         } else {
@@ -486,7 +502,7 @@ impl RenderOnce for ClientFrame {
                     .rounded_tr(px(corners.top_right))
                     .rounded_br(px(corners.bottom_right))
                     .rounded_bl(px(corners.bottom_left))
-                    .when(!tiling.is_tiled(), |d| {
+                    .when(!tiling.is_tiled() && !flat, |d| {
                         d.shadow(vec![
                             BoxShadow {
                                 color: with_alpha(gpui_kit::black(), shadow_alpha),
@@ -582,7 +598,7 @@ mod tests {
     #[test]
     fn presses_near_the_visible_edge_resize_from_it() {
         let free = Tiling::default();
-        let insets = frame_insets(free);
+        let insets = frame_insets(free, SHADOW);
         assert_eq!(insets.left, SHADOW);
         // In the shadow, and just inside the window's edge.
         assert_eq!(
@@ -611,7 +627,7 @@ mod tests {
             left: true,
             ..Tiling::default()
         };
-        let insets = frame_insets(left);
+        let insets = frame_insets(left, SHADOW);
         assert_eq!(insets.left, 0.);
         assert_eq!(insets.right, SHADOW);
         assert_eq!(resize_edge(point(1., 400.), size(), insets, left), None);
@@ -627,7 +643,7 @@ mod tests {
             bottom: true,
             right: false,
         };
-        let insets = frame_insets(half);
+        let insets = frame_insets(half, SHADOW);
         assert_eq!(resize_edge(point(500., 2.), size(), insets, half), None);
         assert_eq!(
             resize_edge(point(990., 400.), size(), insets, half),
@@ -640,28 +656,63 @@ mod tests {
         let across = |e: gpui_kit::Edges<f32>| (e.left, e.right);
         let gnome = ChromeStyle::Gnome;
         assert_eq!(
-            across(content_insets(gnome, client(Tiling::default()), false)),
+            across(content_insets(
+                gnome,
+                client(Tiling::default()),
+                false,
+                SHADOW
+            )),
             (SHADOW, SHADOW)
         );
         assert_eq!(
-            across(content_insets(gnome, client(left), false)),
+            across(content_insets(gnome, client(left), false, SHADOW)),
             (0., SHADOW)
         );
         assert_eq!(
-            across(content_insets(gnome, client(Tiling::default()), true)),
+            across(content_insets(
+                gnome,
+                client(Tiling::default()),
+                true,
+                SHADOW
+            )),
             (0., 0.)
         );
         assert_eq!(
-            across(content_insets(gnome, Decorations::Server, false)),
+            across(content_insets(gnome, Decorations::Server, false, SHADOW)),
             (0., 0.)
         );
         assert_eq!(
             across(content_insets(
                 ChromeStyle::Windows,
                 client(Tiling::default()),
-                false
+                false,
+                SHADOW
             )),
             (0., 0.)
         );
+    }
+
+    /// On X11 the frame draws no shadow (its transparent margin shows as a
+    /// hard band there): a floating window's content then meets the
+    /// surface's edge, and a press at that edge still resizes.
+    #[test]
+    fn with_no_shadow_the_content_meets_the_edge_and_still_resizes() {
+        let free = Tiling::default();
+        let client = Decorations::Client { tiling: free };
+        let insets = content_insets(ChromeStyle::Gnome, client, false, 0.);
+        assert_eq!(
+            (insets.left, insets.top, insets.right, insets.bottom),
+            (0., 0., 0., 0.)
+        );
+        let frame = frame_insets(free, 0.);
+        assert_eq!(
+            resize_edge(point(2., 400.), size(), frame, free),
+            Some(ResizeEdge::Left)
+        );
+        assert_eq!(
+            resize_edge(point(998., 798.), size(), frame, free),
+            Some(ResizeEdge::BottomRight)
+        );
+        assert_eq!(resize_edge(point(500., 400.), size(), frame, free), None);
     }
 }
