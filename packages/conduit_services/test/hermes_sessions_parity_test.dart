@@ -4,6 +4,8 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
@@ -12,6 +14,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -857,6 +860,169 @@ void main() {
         expect(ids(listed), contains('stored-9'));
       },
     );
+  });
+
+  /// The gateway makes a change, then the list read after it fails: the
+  /// change is answered as made, with the last list it changed, and only
+  /// the list's own read says it failed. In both hosts' shapes: the
+  /// daemon's own container, and the phone's, whose list watches the
+  /// sessions.
+  group('a change made when the list read after it fails', () {
+    Iterable<String> ids(List<HermesSessionDto> listed) =>
+        listed.map((s) => s.id);
+
+    /// A service whose list read gives up at once (not after Riverpod's
+    /// retries), its list read once; the phone's list watches it in
+    /// [phone]'s shape.
+    Future<(ProviderContainer, HermesService)> listedOnce({
+      required bool phone,
+    }) async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          hermesApiServiceProvider.overrideWith((ref) => current),
+          // A delete drops what this device kept of the session.
+          directLocalDatabaseProvider.overrideWithValue(database),
+        ],
+      );
+      addTearDown(container.dispose);
+      if (phone) {
+        final watched = container.listen(hermesSessionsProvider, (_, _) {});
+        addTearDown(watched.close);
+      }
+      final hermes = HermesService(container, events: EventBus());
+      addTearDown(hermes.dispose);
+      await hermes.sessions();
+      return (container, hermes);
+    }
+
+    void listFails() =>
+        gateway.rest['GET /api/sessions'] = (_, _) =>
+            (503, {'detail': 'Gateway away'});
+
+    for (final phone in [false, true]) {
+      test("rename, pin, archive, hide, delete and fork, in the "
+          "${phone ? "phone's" : "daemon's"} shape", () async {
+        listing([
+          {'id': 'stored-1', 'title': 'Ferry times'},
+          {'id': 'stored-2', 'title': 'Tide tables'},
+          {'id': 'stored-3', 'title': 'Harbour notes'},
+          {'id': 'stored-4', 'title': 'Lighthouse hours'},
+        ]);
+        gateway.answers['session.branch'] = (_) => {
+          'session_id': 'rt-stored-5',
+          'stored_session_id': 'stored-5',
+        };
+        final (container, hermes) = await listedOnce(phone: phone);
+        listFails();
+
+        final renamed = await hermes.rename(
+          const HermesRename(id: 'stored-1', title: 'Ferry timetable'),
+        );
+        expect(
+          renamed.sessions.firstWhere((s) => s.id == 'stored-1').title,
+          'Ferry timetable',
+        );
+
+        final pinned = await hermes.update(
+          const HermesSessionUpdate(id: 'stored-2', pinned: true),
+        );
+        expect(pinned.sessions.first.id, 'stored-2');
+        expect(pinned.sessions.first.pinned, isTrue);
+
+        final archived = await hermes.update(
+          const HermesSessionUpdate(id: 'stored-3', archived: true),
+        );
+        expect(ids(archived.sessions), isNot(contains('stored-3')));
+        expect(ids(archived.archived), ['stored-3']);
+
+        final hidden = await hermes.update(
+          const HermesSessionUpdate(id: 'stored-4', hidden: true),
+        );
+        expect(ids(hidden.sessions), ['stored-2', 'stored-1']);
+
+        final deleted = await hermes.delete('stored-1');
+        expect(ids(deleted.sessions), ['stored-2']);
+        expect(ids(deleted.archived), ['stored-3']);
+
+        final forked = await hermes.fork('stored-2');
+        expect(forked.id, 'stored-5');
+
+        // Each change was asked once, and the list's own read still
+        // says it failed.
+        expect(
+          gateway.restCalls.where(
+            (call) => call.$1 == 'DELETE' && call.$2.path.endsWith('-1'),
+          ),
+          hasLength(1),
+        );
+        expect(
+          gateway.calls.where((call) => call.$1 == 'session.title'),
+          hasLength(1),
+        );
+        await expectLater(hermes.sessions(), throwsA(anything));
+        if (phone) {
+          expect(container.read(hermesSessionsProvider).hasError, isTrue);
+        }
+      });
+    }
+
+    test('Mark All as Read', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times', 'unread': true},
+        {'id': 'stored-2', 'title': 'Tide tables', 'unread': false},
+      ]);
+      gateway.rest['GET /api/sessions/stored-1/mutation-snapshot'] = (_, _) =>
+          (200, {'exists': true, 'runtime_revision': 3});
+      final (_, hermes) = await listedOnce(phone: false);
+      // The read Mark All as Read starts from answers; the one after fails.
+      var reads = 0;
+      gateway.rest['GET /api/sessions'] = (uri, _) {
+        if (uri.queryParameters['archived'] == 'only') {
+          return (200, {'sessions': <Object?>[]});
+        }
+        return reads++ == 0
+            ? (
+                200,
+                {
+                  'sessions': [
+                    {'id': 'stored-1', 'title': 'Ferry times', 'unread': true},
+                    {'id': 'stored-2', 'title': 'Tide tables', 'unread': false},
+                  ],
+                },
+              )
+            : (503, {'detail': 'Gateway away'});
+      };
+
+      final marked = await hermes.markAllRead();
+
+      expect(patches('stored-1').single['unread'], isFalse);
+      expect(marked.notMarked, 0);
+      expect(
+        {for (final s in marked.sessions.sessions) s.id: s.unread},
+        {'stored-1': false, 'stored-2': false},
+      );
+    });
+
+    test('a change the gateway refuses still fails', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+      ]);
+      final (_, hermes) = await listedOnce(phone: false);
+      gateway.rest['PATCH /api/sessions/stored-1'] = (_, _) =>
+          (409, {'detail': 'revision_conflict'});
+      gateway.rest['DELETE /api/sessions/stored-1'] = (_, _) =>
+          (500, {'detail': 'storage away'});
+      listFails();
+
+      await expectLater(
+        hermes.update(const HermesSessionUpdate(id: 'stored-1', pinned: true)),
+        throwsA(isA<RpcError>()),
+      );
+      await expectLater(hermes.delete('stored-1'), throwsA(isA<RpcError>()));
+    });
   });
 
   /// Ordering: the active list is read from one connection; another comes

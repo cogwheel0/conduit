@@ -49,7 +49,17 @@ extension HermesServiceReadState on HermesService {
           }
         }
         _announce();
-        final after = await _listedFor(key, generation);
+        HermesSessions after;
+        try {
+          after = await _listedFor(key, generation);
+        } on Object {
+          // The marks are made: answered as made, as a change to one
+          // session is ([_sessionsAfterChange]).
+          if (connection.current != key || generation != _serverGeneration) {
+            rethrow;
+          }
+          after = _lastListed();
+        }
         return HermesMarkedAllRead(sessions: after, notMarked: notMarked);
       });
 

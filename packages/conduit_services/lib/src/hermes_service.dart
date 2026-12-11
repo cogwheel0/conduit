@@ -37,6 +37,7 @@ import 'hermes_rooms_service.dart' show HermesBotChats;
 import 'settled.dart';
 
 part 'hermes_service_read_state.dart';
+part 'hermes_service_session_changes.dart';
 
 /// The chat id a Hermes session opens as, the same one mobile uses.
 String hermesChatId(String sessionId) => 'local:hermes_$sessionId';
@@ -128,6 +129,7 @@ final class HermesService {
     _unreadHere.clear();
     _opened.clear();
     _onPage.clear();
+    _archivedFailed = false;
     _paging.clear();
     _pagingMoved.clear();
   }
@@ -480,6 +482,7 @@ final class HermesService {
     read,
   ) {
     final (:sessions, :archived, :archivedFailed) = read;
+    _archivedFailed = archivedFailed;
     _onPage
       ..clear()
       ..addAll([
@@ -629,6 +632,9 @@ final class HermesService {
   /// The sessions the gateway's last page listed (both lists): kept apart
   /// from [_known], whose rows outlive the page.
   final Set<String> _onPage = <String>{};
+
+  /// Whether the last list read could not read the archived sessions.
+  var _archivedFailed = false;
 
   /// Reads the row of session [sessionId], opened though no list holds it,
   /// from the connection in use; dropped if the server changes meanwhile.
@@ -801,7 +807,7 @@ final class HermesService {
     _stillServer(generation);
     _known[session.id] = session;
     _announce();
-    return sessions();
+    return _sessionsAfterChange(generation);
   }
 
   /// The sessions hidden from every list, newest first: Hidden Chats.
@@ -871,7 +877,7 @@ final class HermesService {
       _known[request.id] = known.copyWith(title: title);
     }
     _announce();
-    return sessions();
+    return _sessionsAfterChange(generation);
   }
 
   Future<HermesSessions> delete(String id) =>
@@ -899,7 +905,7 @@ final class HermesService {
     _opened.remove(id);
     _running.remove(id);
     _announce();
-    return sessions();
+    return _sessionsAfterChange(generation);
   }
 
   /// A read-only session's chat [request.chatId], continued in a session
@@ -1298,6 +1304,7 @@ final class HermesService {
 
   /// A copy of a session to go on from; answers with the copy.
   Future<HermesSessionDto> fork(String id) => _guard(() async {
+    final generation = _serverGeneration;
     final forked = await _sessions().fork(id);
     if (forked == null) {
       throw const RpcError(
@@ -1306,7 +1313,7 @@ final class HermesService {
       );
     }
     _announce();
-    final all = await sessions();
+    final all = await _sessionsAfterChange(generation);
     return all.sessions.firstWhere(
       (s) => s.id == forked,
       orElse: () => HermesSessionDto(id: forked, chatId: hermesChatId(forked)),
