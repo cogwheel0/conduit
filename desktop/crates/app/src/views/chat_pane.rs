@@ -914,30 +914,10 @@ impl ChatPane {
     /// The header's folded controls as More's entries, in fold order, each
     /// doing what its button did (labels as the buttons read them now).
     pub fn folded_menu_items(&self, cx: &App) -> Vec<(String, Box<dyn gpui_kit::Action>)> {
-        let l10n = cx.l10n();
-        self.folded
-            .iter()
-            .filter_map(|item| match item {
-                HeaderItem::Computer => Some((
-                    l10n.computer_title(),
-                    Box::new(crate::actions::OpenComputer) as Box<dyn gpui_kit::Action>,
-                )),
-                HeaderItem::SidePane => {
-                    let open = cx
-                        .try_global::<crate::AppState>()
-                        .is_some_and(|s| s.layout.read(cx).state.side_pane_open);
-                    Some((
-                        if open {
-                            l10n.desktop_menu_hide_side_pane()
-                        } else {
-                            l10n.desktop_menu_show_side_pane()
-                        },
-                        Box::new(crate::actions::ToggleSidePane) as Box<dyn gpui_kit::Action>,
-                    ))
-                }
-                _ => None,
-            })
-            .collect()
+        let open = cx
+            .try_global::<crate::AppState>()
+            .is_some_and(|s| s.layout.read(cx).state.side_pane_open);
+        folded_entries(&self.folded, open, cx.l10n())
     }
 
     /// The chat's Computer, as its header button opens it.
@@ -5190,7 +5170,7 @@ const FIND_BAR_HEIGHT: f32 = 40.;
 
 /// The chat pane's header (and its find bar) in Tab order: after the
 /// sidebar's group, before the transcript and composer.
-const HEADER_TAB_GROUP: isize = conduit_components::views::shell::SIDEBAR_TAB_GROUP + 1;
+use conduit_components::views::shell::HEADER_TAB_GROUP;
 
 /// What the chat header's trailing edge shows, given its chat.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5288,6 +5268,33 @@ fn fold_header(items: Vec<HeaderItem>, pane: f32, inset: f32, end: f32, m: &Metr
 }
 
 /// `menu` with `entries` added (after a separator when it has items).
+/// `folded` header controls as More's entries, in fold order, each doing
+/// what its button did (`side_pane_open`: the side pane's label now).
+fn folded_entries(
+    folded: &[HeaderItem],
+    side_pane_open: bool,
+    l10n: &crate::l10n::L10n,
+) -> Vec<(String, Box<dyn gpui_kit::Action>)> {
+    folded
+        .iter()
+        .filter_map(|item| match item {
+            HeaderItem::Computer => Some((
+                l10n.computer_title(),
+                Box::new(crate::actions::OpenComputer) as Box<dyn gpui_kit::Action>,
+            )),
+            HeaderItem::SidePane => Some((
+                if side_pane_open {
+                    l10n.desktop_menu_hide_side_pane()
+                } else {
+                    l10n.desktop_menu_show_side_pane()
+                },
+                Box::new(crate::actions::ToggleSidePane) as Box<dyn gpui_kit::Action>,
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
 fn with_entries(
     menu: gpui_kit::component::native_menu::NativeMenu,
     entries: &[(String, Box<dyn gpui_kit::Action>)],
@@ -5554,6 +5561,14 @@ mod header_tests {
                 // Fold order, and never the warning or the pair.
                 let order = [HeaderItem::Computer, HeaderItem::SidePane];
                 assert_eq!(plan.folded, order[..plan.folded.len()].to_vec(), "{what}");
+                // More offers what folded, as the buttons read, in that order.
+                let l10n = crate::l10n::L10n::new("en");
+                let entries: Vec<String> = super::folded_entries(&plan.folded, false, &l10n)
+                    .into_iter()
+                    .map(|(label, _)| label)
+                    .collect();
+                let labels = [l10n.computer_title(), l10n.desktop_menu_show_side_pane()];
+                assert_eq!(entries, labels[..plan.folded.len()].to_vec(), "{what}");
                 assert!(plan.shown.contains(&HeaderItem::LiveConnection), "{what}");
                 assert!(
                     plan.shown.contains(&HeaderItem::Pair(PairSecond::More)),
