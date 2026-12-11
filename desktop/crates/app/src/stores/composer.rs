@@ -341,6 +341,52 @@ pub struct OneShot {
 }
 
 impl OneShot {
+    /// The same, for a send that ended with `error` without the daemon's
+    /// answer read (a timeout, a dropped socket, a closed client, a request
+    /// failed below it, or an answer that did not decode): it may have gone,
+    /// or still be taking these files. A copy on a LibreChat server is that
+    /// send's until it ends, so nothing given back names it again. A file
+    /// with its bytes is sent anew for the next message; one without comes
+    /// back failed, to be removed. The first copy stays on the server if that
+    /// send never went. Applied before [`ComposerStore::give_back`], which
+    /// would otherwise leave a copy out under its id where the message now
+    /// goes elsewhere.
+    pub fn unresolved(mut self, error: &RpcError) -> Self {
+        if ![
+            codes::TIMEOUT,
+            codes::DISCONNECTED,
+            codes::CLOSED,
+            codes::HTTP,
+            codes::DECODE,
+        ]
+        .iter()
+        .any(|c| error.is(c))
+        {
+            return self;
+        }
+        for a in &mut self.attachments {
+            if a.to != Some(UploadTo::LibreChat) {
+                continue;
+            }
+            a.kept_file_id = None;
+            if !matches!(a.state, UploadState::Done { .. }) {
+                continue;
+            }
+            a.attempt = 1;
+            a.state = if a.bytes.is_some() {
+                // Sent where the next message goes, as Try Again sends it.
+                a.to = None;
+                UploadState::Reading
+            } else {
+                UploadState::Failed {
+                    error: "sent with a message whose end is unknown".into(),
+                    retry: false,
+                }
+            };
+        }
+        self
+    }
+
     /// The same, with the recordings the message took.
     pub fn with_recordings(mut self, recordings: Option<u64>) -> Self {
         self.recordings = recordings;
@@ -4662,36 +4708,6 @@ impl ComposerStore {
             scope: self.scope,
             draft: self.draft_round,
             ..OneShot::default()
-        }
-    }
-
-    /// A turn's send that ended with `error` before the daemon said whether
-    /// it ran (a timeout, a dropped socket, a closed client): the files it
-    /// took (`sent`, given back) may still be on their way with it. A copy
-    /// on a LibreChat server is that send's until it ends, so it is never
-    /// let go from here: each is sent again for the next message, and the
-    /// first copy stays on the server if that send never went.
-    pub fn send_unresolved(&mut self, error: &RpcError, sent: &[u64], cx: &mut Context<Self>) {
-        if ![codes::TIMEOUT, codes::DISCONNECTED, codes::CLOSED]
-            .iter()
-            .any(|c| error.is(c))
-        {
-            return;
-        }
-        let mut again = false;
-        for a in &mut self.attachments {
-            if sent.contains(&a.local_id)
-                && a.to == Some(UploadTo::LibreChat)
-                && a.bytes.is_some()
-                && matches!(a.state, UploadState::Done { .. })
-            {
-                a.attempt = 1;
-                a.state = UploadState::Reading;
-                again = true;
-            }
-        }
-        if again {
-            self.release_held(cx);
         }
     }
 

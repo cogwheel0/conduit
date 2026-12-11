@@ -1223,10 +1223,7 @@ impl ChatComposer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let sent: Vec<u64> = used.attachments.iter().map(|a| a.local_id).collect();
-        self.give_back(text, used, window, cx);
-        self.composer
-            .update(cx, |c, cx| c.send_unresolved(error, &sent, cx));
+        self.give_back(text, used.unresolved(error), window, cx);
         self.composer
             .update(cx, |c, cx| c.refused_at_send(error, cx))
     }

@@ -390,11 +390,16 @@ fn a_librechat_copy_replaced_after_a_reconnect_is_let_go(cx: &mut TestAppContext
 /// emptying the message. A send the daemon refused lets them go as before.
 #[gpui_kit::test]
 fn a_send_whose_end_is_unknown_keeps_its_librechat_copies(cx: &mut TestAppContext) {
-    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT])];
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT, "kestrel"])];
     for (code, then) in [
         ("rpc.timeout", "remove"),
         ("rpc.timeout", "discard"),
         ("transport.disconnected", "reconnect"),
+        // Review (4885972543): the message moved to an Open WebUI model
+        // while the send was out, so the copy comes back left out.
+        ("rpc.timeout", "elsewhere, remove"),
+        // Answered, and sent, but the answer could not be read.
+        ("transport.decode", "remove"),
         ("rpc.invalidParams", "remove"),
     ] {
         let (daemon, store, _asked, gates) = gated_routed_store(LISTS, cx);
@@ -406,23 +411,37 @@ fn a_send_whose_end_is_unknown_keeps_its_librechat_copies(cx: &mut TestAppContex
         let _ = first.send(uploaded("librechat-sent-copy"));
         cx.run_until_parked();
         let error = conduit_daemon::protocol::error(code, "no answer");
-        store.update(cx, |s, cx| {
+        let sent = store.update(cx, |s, cx| {
             let used = s.one_shot();
             assert!(s.take_turn(vec![], cx).is_some(), "not sent");
-            let sent: Vec<u64> = used.attachments.iter().map(|a| a.local_id).collect();
-            assert!(s.give_back(used, cx));
-            s.send_unresolved(&error, &sent, cx);
+            if then.starts_with("elsewhere") {
+                s.set_mention(Some(model("kestrel", "Kestrel")), cx);
+            }
+            (used, error)
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            let (used, error) = sent;
+            assert!(s.give_back(used.unresolved(&error), cx));
         });
         cx.run_until_parked();
         let unknown = code != "rpc.invalidParams";
+        let elsewhere = then.starts_with("elsewhere");
+        // Sent again where it may go; for another model's message it is
+        // left out with Try Again, naming no copy.
         assert_eq!(
             gates.lock().unwrap().len(),
-            usize::from(unknown),
-            "{code}: sent again"
+            usize::from(unknown && !elsewhere),
+            "{code}, {then}: sent again"
         );
+        if elsewhere {
+            store.read_with(cx, |s, _| {
+                assert!(s.attachments[0].failed(), "{then}: not left out")
+            });
+        }
         let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
         store.update(cx, |s, cx| match then {
-            "remove" => s.remove_attachment(id, cx),
+            "remove" | "elsewhere, remove" => s.remove_attachment(id, cx),
             "discard" => s.discard_message(cx),
             _ => s.reconnected(cx),
         });
