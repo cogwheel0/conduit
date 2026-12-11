@@ -40,6 +40,7 @@ export 'src/direct_service.dart';
 export 'src/event_bus.dart';
 export 'src/files_service.dart';
 export 'src/direct_files_service.dart';
+export 'src/librechat_files_service.dart';
 export 'src/hermes_files_service.dart';
 export 'src/media_service.dart';
 export 'src/folder_settings_service.dart';

@@ -52,8 +52,8 @@ use crate::stores::chat::{
     Subscribe,
 };
 use crate::stores::composer::{
-    ComposerPrefs, ComposerStore, DraftKey, UploadError, UploadFuture, UploadRequest, UploadTo,
-    Uploader,
+    ComposerEvent, ComposerPrefs, ComposerStore, DraftKey, UploadError, UploadFuture,
+    UploadRequest, UploadTo, Uploader,
 };
 use crate::stores::connection::{ConnectionEvent, ConnectionStore};
 use crate::stores::layout::LayoutStore;
@@ -283,9 +283,10 @@ impl Handoff {
 }
 
 /// `/upload` through the daemon's HTTP client, on its tokio runtime;
-/// `/hermes-files` for a file a message takes to the Hermes gateway, or
-/// `/direct-files` for one a Direct model's own request carries
-/// ([`UploadTo`]): neither ever goes to Open WebUI.
+/// `/hermes-files` for a file a message takes to the Hermes gateway,
+/// `/direct-files` for one a Direct model's own request carries, or
+/// `/librechat-files` for one a LibreChat model's message names
+/// ([`UploadTo`]): none of those ever goes to Open WebUI.
 pub fn daemon_uploader() -> Uploader {
     Arc::new(|req: UploadRequest| -> UploadFuture {
         let (tx, rx) = futures::channel::oneshot::channel();
@@ -335,6 +336,21 @@ pub fn daemon_uploader() -> Uploader {
                             target.chat.as_deref(),
                             &target.tray,
                             req.hold.as_ref().map(|(key, try_)| (key.as_str(), *try_)),
+                        )
+                        .await
+                    }
+                    UploadTo::LibreChat => {
+                        let Some(model) = req.model.as_deref() else {
+                            let _ = tx.send(Err(UploadError::manual("no model to send it for")));
+                            return;
+                        };
+                        http.librechat_file(
+                            &req.name,
+                            req.content_type.as_deref(),
+                            body,
+                            Some(progress),
+                            model,
+                            req.attempt,
                         )
                         .await
                     }
@@ -616,19 +632,24 @@ impl ChatPane {
             }),
             // Toasts dock above the composer.
             cx.observe(&stores.toasts, |_, _, cx| cx.notify()),
-            cx.subscribe(&composer_store, |this, _, event, cx| {
+            cx.subscribe(&composer_store, |this, store, event, cx| {
                 let l10n = cx.l10n().clone();
+                // One notice per file, and per kind: the newest replaces the
+                // last, and a file's goes with its chip.
+                let about = super::chat::composer::composer_notice_about(store.entity_id(), event);
+                if let ComposerEvent::FileGone { .. } = event {
+                    this.stores
+                        .toasts
+                        .update(cx, |t, cx| t.dismiss_about(&about, cx));
+                    return;
+                }
                 // The composer shows its drafts itself.
                 let Some(text) = super::chat::composer::composer_notice(&l10n, event) else {
                     return;
                 };
-                // One notice per file: the newest about it replaces the last.
-                match super::chat::composer::composer_notice_about(event) {
-                    Some(about) => this.stores.toasts.update(cx, |t, cx| {
-                        t.show_about(NoticeLevel::Warning, about, text, cx)
-                    }),
-                    None => this.toast(NoticeLevel::Warning, text, cx),
-                }
+                this.stores.toasts.update(cx, |t, cx| {
+                    t.show_about(NoticeLevel::Warning, about, text, cx)
+                });
             }),
         ];
         let account = stores.accounts.read(cx).scope_key();
@@ -1761,8 +1782,11 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let why = cx.l10n().desktop_send_blocked_by_failed_attachment();
-        self.toast(NoticeLevel::Warning, why, cx);
+        // A comparison refused beside a held file says so itself.
+        if !self.composer_store.read(cx).refused_for_comparison() {
+            let why = cx.l10n().desktop_send_blocked_by_failed_attachment();
+            self.toast(NoticeLevel::Warning, why, cx);
+        }
         self.composer.update(cx, |c, cx| {
             c.recordings_kept(recordings, cx);
             c.restore_with(text, mentions, window, cx)
@@ -1835,11 +1859,24 @@ impl ChatPane {
             chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
             let composer = self.composer.downgrade();
             let models = self.composer_store.downgrade();
-            cx.spawn_in(window, async move |_, cx| {
+            cx.spawn_in(window, async move |this, cx| {
                 if let Err(e) = task.await {
-                    let _ = composer
-                        .update_in(cx, |c, window, cx| c.give_back(&text, used, window, cx));
-                    let _ = models.update(cx, |m, cx| m.refused_at_send(&e, cx));
+                    // One notice: on the file's chip, else the send's own.
+                    let marked = composer
+                        .update_in(cx, |c, window, cx| {
+                            c.send_failed(&text, used, &e, window, cx)
+                        })
+                        .unwrap_or(false);
+                    if !marked && e.args.contains_key("fileId") {
+                        let _ = this.update(cx, |p, cx| {
+                            let text = failure_text(
+                                ChatAction::Send,
+                                e.args.get("reason").map(String::as_str),
+                                cx.l10n(),
+                            );
+                            p.toast(NoticeLevel::Warning, text, cx);
+                        });
+                    }
                 } else {
                     let _ = composer.update(cx, |c, cx| c.recordings_taken(held, cx));
                 }
@@ -1943,12 +1980,10 @@ impl ChatPane {
                     }
                     Err(e) => {
                         log::warn!("turns.send (new chat): {e}");
-                        this.composer
-                            .update(cx, |c, cx| c.give_back(&text, used, window, cx));
                         // A file the daemon refused says so on its own chip.
                         if !this
-                            .composer_store
-                            .update(cx, |m, cx| m.refused_at_send(&e, cx))
+                            .composer
+                            .update(cx, |c, cx| c.send_failed(&text, used, &e, window, cx))
                         {
                             let msg = cx.l10n().desktop_action_failed();
                             this.toast(NoticeLevel::Warning, msg, cx);
@@ -7832,339 +7867,8 @@ mod tests {
             assert_eq!(daemon.calls::<methods::PromptsRender>().len(), renders);
         }
 
-        /// Review round 1 (4868353826): a suggested follow-up (or any send
-        /// that is not the composer's own) holds while a file is shown
-        /// failed: nothing goes, the file and the text stay, and a notice
-        /// says why.
-        #[gpui_kit::test]
-        fn a_follow_up_holds_while_a_file_is_shown_failed(cx: &mut TestAppContext) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            let mut failed = uploaded("plan.pdf");
-            failed.state = crate::stores::composer::UploadState::Failed {
-                error: "refused".into(),
-                retry: false,
-            };
-            pane.update_in(vcx, |p, window, cx| {
-                p.composer_store
-                    .update(cx, |c, _| c.attachments.push(failed));
-                p.send_text("And the tests?".into(), vec![], window, cx);
-            });
-            vcx.run_until_parked();
-            assert!(daemon.calls::<methods::TurnsSend>().is_empty(), "sent");
-            assert_eq!(attachment_names(&pane, vcx), vec!["plan.pdf".to_string()]);
-            pane.read_with(vcx, |p, cx| {
-                assert_eq!(p.composer.read(cx).text(cx), "And the tests?");
-                let why =
-                    crate::l10n::ActiveL10n::l10n(cx).desktop_send_blocked_by_failed_attachment();
-                assert!(
-                    stores
-                        .toasts
-                        .read(cx)
-                        .toasts
-                        .iter()
-                        .any(|t| t.message == why),
-                    "no notice"
-                );
-            });
-        }
-
-        #[gpui_kit::test]
-        fn a_failed_first_send_keeps_its_files(cx: &mut TestAppContext) {
-            let (daemon, _stores, pane, vcx) = bench(cx);
-            daemon.on::<methods::TurnsSend>(|_| {
-                Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
-            });
-            pane.update_in(vcx, |p, window, cx| {
-                p.composer_store
-                    .update(cx, |c, _| c.attachments.push(uploaded("plan.pdf")));
-                p.send_text("Read this".into(), vec![], window, cx);
-            });
-            assert!(
-                attachment_names(&pane, vcx).is_empty(),
-                "taken for the send"
-            );
-            vcx.run_until_parked();
-            assert_eq!(attachment_names(&pane, vcx), vec!["plan.pdf".to_string()]);
-        }
-
-        #[gpui_kit::test]
-        fn the_settings_offer_is_asked_again_after_a_failure_and_per_account(
-            cx: &mut TestAppContext,
-        ) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon.returns::<methods::ModelsList>(
-                serde_json::from_value(serde_json::json!({
-                    "models": [{"id": "m", "name": "M"}], "selectedId": "m"
-                }))
-                .unwrap(),
-            );
-            daemon.returns::<methods::ComposerOptions>(Default::default());
-            daemon.once::<methods::ChatSettingsGet>(Err(conduit_daemon::protocol::error(
-                "rpc.daemonUnavailable",
-                "reconnecting",
-            )));
-            daemon.returns::<methods::ChatSettingsGet>(
-                serde_json::from_value(serde_json::json!({
-                    "entry": "editor",
-                    "systemPrompt": {"key": "system", "kind": "text"}
-                }))
-                .unwrap(),
-            );
-            daemon.returns::<methods::ValvesTargets>(Default::default());
-            pane.update(vcx, |p, cx| {
-                p.composer_store.update(cx, |c, cx| c.refresh_models(cx))
-            });
-            vcx.run_until_parked();
-            assert!(!pane.read_with(vcx, |p, _| p.settings_offer.chat_settings));
-            // The composer changes again (a reconnect lists the models): the
-            // failed question is asked again.
-            pane.update(vcx, |p, cx| {
-                p.composer_store.update(cx, |_, cx| cx.notify())
-            });
-            vcx.run_until_parked();
-            assert!(pane.read_with(vcx, |p, _| p.settings_offer.chat_settings));
-            let asked = daemon.calls::<methods::ChatSettingsGet>().len();
-            // Another account with the same model id: asked again, for it.
-            switch_account(&stores, vcx);
-            vcx.run_until_parked();
-            assert!(daemon.calls::<methods::ChatSettingsGet>().len() > asked);
-        }
-
-        #[gpui_kit::test]
-        fn a_first_send_made_after_moving_on_takes_its_settings_with_it(cx: &mut TestAppContext) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon.returns::<methods::TurnsSend>(
-                serde_json::from_value(serde_json::json!({
-                    "chatId": "c1", "userMessageId": "m1", "assistantMessageId": "a1"
-                }))
-                .unwrap(),
-            );
-            let held = daemon.hold::<methods::TurnsSend>();
-            pane.update_in(vcx, |p, window, cx| {
-                p.composer_store.update(cx, |c, cx| {
-                    c.set_draft_params(serde_json::json!({"temperature": 0.3}), cx)
-                });
-                p.send_text("Plan the trip".into(), vec![], window, cx);
-            });
-            // The user goes to a temporary chat before the chat is made.
-            stores.navigation.update(vcx, |n, cx| n.new_chat(true, cx));
-            vcx.run_until_parked();
-            drop(held);
-            vcx.run_until_parked();
-            assert!(
-                pane.read_with(vcx, |p, cx| p
-                    .composer_store
-                    .read(cx)
-                    .draft_params
-                    .is_null()),
-                "the next new chat takes the made one's settings"
-            );
-        }
-
-        #[gpui_kit::test]
-        fn a_temporary_chats_settings_saved_after_it_was_made_reach_no_next_chat(
-            cx: &mut TestAppContext,
-        ) {
-            use crate::views::chat_settings::ChatSettingsSheet;
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon.returns::<methods::ModelsList>(
-                serde_json::from_value(serde_json::json!({
-                    "models": [{"id": "m", "name": "M"}], "selectedId": "m"
-                }))
-                .unwrap(),
-            );
-            daemon.returns::<methods::ComposerOptions>(Default::default());
-            daemon.returns::<methods::ValvesTargets>(Default::default());
-            let state: conduit_protocol::ChatSettingsState =
-                serde_json::from_value(serde_json::json!({
-                    "entry": "editor", "advanced": true,
-                    "canEditSystemPrompt": true, "canEditParameters": true,
-                    "systemPrompt": {"key": "system", "kind": "text", "mode": "inherit"},
-                    "parameters": [{"key": "temperature", "kind": "decimal", "mode": "custom",
-                                    "text": "0.3", "min": 0.0, "max": 2.0}],
-                    "saved": true, "params": {"top_k": 5}
-                }))
-                .unwrap();
-            daemon.returns::<methods::ChatSettingsGet>(state.clone());
-            daemon.returns::<methods::ChatSettingsCheck>(state.clone());
-            daemon.returns::<methods::ChatSettingsSave>(state);
-            daemon.returns::<methods::TurnsSend>(
-                serde_json::from_value(serde_json::json!({
-                    "chatId": "local:t1", "userMessageId": "m1", "assistantMessageId": "a1"
-                }))
-                .unwrap(),
-            );
-            pane.update(vcx, |p, cx| {
-                p.composer_store.update(cx, |c, cx| c.refresh_models(cx))
-            });
-            stores.navigation.update(vcx, |n, cx| n.new_chat(true, cx));
-            vcx.run_until_parked();
-            pane.update_in(vcx, |p, window, cx| p.open_chat_settings(window, cx));
-            vcx.run_until_parked();
-            let sheet = vcx
-                .update(|_, cx| crate::views::sheet::current::<ChatSettingsSheet>(cx))
-                .expect("Chat Settings opens on a temporary new chat");
-            vcx.update(|window, cx| sheet.update(cx, |s, cx| s.inherit("temperature", window, cx)));
-            vcx.executor()
-                .advance_clock(std::time::Duration::from_millis(200));
-            vcx.run_until_parked();
-            // Its first message goes and the temporary chat is made.
-            let held = daemon.hold::<methods::TurnsSend>();
-            pane.update_in(vcx, |p, window, cx| {
-                p.send_text("Plan the trip".into(), vec![], window, cx)
-            });
-            drop(held);
-            vcx.run_until_parked();
-            // Saved now, then another temporary new chat.
-            vcx.update(|window, cx| sheet.update(cx, |s, cx| s.save(window, cx)));
-            vcx.run_until_parked();
-            vcx.update(|_, cx| crate::views::sheet::dismiss(cx));
-            stores.navigation.update(vcx, |n, cx| n.new_chat(true, cx));
-            vcx.run_until_parked();
-            assert!(
-                pane.read_with(vcx, |p, cx| p
-                    .composer_store
-                    .read(cx)
-                    .draft_params
-                    .is_null()),
-                "the made chat's settings went out with the next new chat"
-            );
-        }
-
-        #[gpui_kit::test]
-        fn chat_settings_saved_after_the_chat_was_made_land_on_no_other_draft(
-            cx: &mut TestAppContext,
-        ) {
-            use crate::views::chat_settings::ChatSettingsSheet;
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon.returns::<methods::ModelsList>(
-                serde_json::from_value(serde_json::json!({
-                    "models": [{"id": "m", "name": "M"}], "selectedId": "m"
-                }))
-                .unwrap(),
-            );
-            daemon.returns::<methods::ComposerOptions>(Default::default());
-            daemon.returns::<methods::ValvesTargets>(Default::default());
-            let state: conduit_protocol::ChatSettingsState =
-                serde_json::from_value(serde_json::json!({
-                    "entry": "editor", "advanced": true,
-                    "canEditSystemPrompt": true, "canEditParameters": true,
-                    "systemPrompt": {"key": "system", "kind": "text", "mode": "inherit"},
-                    "parameters": [{"key": "temperature", "kind": "decimal", "mode": "custom",
-                                    "text": "0.3", "min": 0.0, "max": 2.0}],
-                    "saved": true, "params": {"top_k": 5}
-                }))
-                .unwrap();
-            daemon.returns::<methods::ChatSettingsGet>(state.clone());
-            daemon.returns::<methods::ChatSettingsCheck>(state.clone());
-            daemon.returns::<methods::ChatSettingsSave>(state);
-            daemon.returns::<methods::TurnsSend>(
-                serde_json::from_value(serde_json::json!({
-                    "chatId": "c1", "userMessageId": "m1", "assistantMessageId": "a1"
-                }))
-                .unwrap(),
-            );
-            pane.update(vcx, |p, cx| {
-                p.composer_store.update(cx, |c, cx| c.refresh_models(cx))
-            });
-            vcx.run_until_parked();
-            let open_sheet = |vcx: &mut VisualTestContext| {
-                pane.update_in(vcx, |p, window, cx| p.open_chat_settings(window, cx));
-                vcx.run_until_parked();
-                vcx.update(|_, cx| crate::views::sheet::current::<ChatSettingsSheet>(cx))
-            };
-            // Chat Settings on the new chat, with an edit to save.
-            let sheet = open_sheet(vcx).expect("Chat Settings opens on a new chat");
-            vcx.update(|window, cx| sheet.update(cx, |s, cx| s.inherit("temperature", window, cx)));
-            vcx.executor()
-                .advance_clock(std::time::Duration::from_millis(200));
-            vcx.run_until_parked();
-            // The first message goes and its chat is made and opened.
-            let held = daemon.hold::<methods::TurnsSend>();
-            pane.update_in(vcx, |p, window, cx| {
-                p.send_text("Plan the trip".into(), vec![], window, cx)
-            });
-            drop(held);
-            vcx.run_until_parked();
-            // Saved now: the draft it was opened for is gone.
-            vcx.update(|window, cx| sheet.update(cx, |s, cx| s.save(window, cx)));
-            vcx.run_until_parked();
-            vcx.update(|_, cx| crate::views::sheet::dismiss(cx));
-            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
-            vcx.run_until_parked();
-            assert!(
-                pane.read_with(vcx, |p, cx| p
-                    .composer_store
-                    .read(cx)
-                    .draft_params
-                    .is_null()),
-                "the settings went out with the next, unrelated new chat"
-            );
-            // While a first send is starting, Chat Settings does not open on
-            // its draft.
-            let held = daemon.hold::<methods::TurnsSend>();
-            pane.update_in(vcx, |p, window, cx| {
-                p.send_text("Pack the bags".into(), vec![], window, cx)
-            });
-            assert!(
-                open_sheet(vcx).is_none(),
-                "opened while the first send was starting"
-            );
-            drop(held);
-            vcx.run_until_parked();
-        }
-
-        #[gpui_kit::test]
-        fn a_temporary_new_chat_in_a_folder_is_sent_to_the_folder(cx: &mut TestAppContext) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon.returns::<methods::FoldersDraftModel>(
-                serde_json::from_value(
-                    serde_json::json!({"folderId": "f1", "modelIds": ["trip-model"]}),
-                )
-                .unwrap(),
-            );
-            daemon.returns::<methods::ModelsList>(conduit_protocol::ModelList {
-                models: vec![
-                    serde_json::from_value(serde_json::json!({"id": "base", "name": "Base"}))
-                        .unwrap(),
-                    serde_json::from_value(
-                        serde_json::json!({"id": "trip-model", "name": "Trip Model"}),
-                    )
-                    .unwrap(),
-                ],
-                selected_id: Some("base".into()),
-                ..Default::default()
-            });
-            daemon.returns::<methods::TurnsSend>(
-                serde_json::from_value(serde_json::json!({
-                    "chatId": "c1", "userMessageId": "m1", "assistantMessageId": "a1"
-                }))
-                .unwrap(),
-            );
-            pane.update(vcx, |p, cx| {
-                p.composer_store.update(cx, |c, cx| {
-                    c.prefs.temporary_by_default = true;
-                    c.refresh_models(cx);
-                })
-            });
-            stores
-                .navigation
-                .update(vcx, |n, cx| n.new_chat_in_folder("f1".into(), cx));
-            vcx.run_until_parked();
-            assert!(pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary));
-            pane.update_in(vcx, |p, window, cx| {
-                p.send_text("Plan the trip".into(), vec![], window, cx)
-            });
-            vcx.run_until_parked();
-            let sent = daemon.calls::<methods::TurnsSend>();
-            assert_eq!(sent.len(), 1);
-            assert_eq!(sent[0]["temporary"], true);
-            assert_eq!(
-                sent[0]["folderId"], "f1",
-                "the folder's prompt and knowledge were left out"
-            );
-            assert_eq!(sent[0]["model"], "trip-model", "not the folder's model");
-        }
+        mod files;
+        mod settings;
 
         /// The header's More › Temporary Chat in a new chat (it replaced the
         /// toolbar's clock): it flips this chat's temporary state whatever

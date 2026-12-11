@@ -96,7 +96,8 @@ final class SettingsPageOpens extends Notifier<int> {
   @override
   int build() => 0;
 
-  void opened() => state++;
+  /// Starts a new visit; returns its number.
+  int opened() => ++state;
 }
 
 /// What has been typed on a page that saves as a whole and is not saved yet,

@@ -61,32 +61,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         return ok("an Open WebUI model is selected", false);
     };
     let rpc = cx.update(|cx| cx.global::<AppState>().stores.connection.read(cx).rpc());
-    let saved = rpc
-        .call::<methods::DirectSave>(&DirectConnectionEdit {
-            id: None,
-            name: PROVIDER.into(),
-            kind: DirectKind::Openai,
-            base_url: openai,
-            api_mode: DirectApiMode::Chat,
-            api_version: None,
-            api_key_header: false,
-            model_id_prefix: None,
-            enabled: true,
-            open_web_ui: false,
-            api_key: None,
-            custom_headers: None,
-            manual_model_ids: vec![MODEL.into()],
-            allow_self_signed_certificates: false,
-            tailscale_routing: "auto".into(),
-            tags: vec![],
-            certificate_pem: None,
-            certificate_label: None,
-            private_key_pem: None,
-            private_key_label: None,
-            private_key_password: None,
-        })
-        .await
-        .is_ok_and(|l| l.connections.iter().any(|c| c.name == PROVIDER));
+    let saved = save_direct(&rpc, openai).await;
     pass &= ok("the fake model is saved as a Direct connection", saved);
     in_pane(cx, |p, _, cx| {
         p.composer_store.update(cx, |c, cx| c.refresh_models(cx))
@@ -146,7 +121,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     shoot_main(dir, "s3-direct-on-this-mac", cx).await;
     pass &= ok(
         "no file reached Open WebUI from the Direct chat",
-        server_files(&rpc).await.unwrap_or_default() == before,
+        server_files(&rpc).await.as_ref() == Some(&before),
     );
     // A file the model does not read: refused, with what to do.
     let one = vec![seeds.clone()];
@@ -209,7 +184,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     pass &= ok(
         "still no file on Open WebUI",
-        server_files(&rpc).await.unwrap_or_default() == before,
+        server_files(&rpc).await.as_ref() == Some(&before),
     );
 
     // A file held for the Direct model, then an Open WebUI model picked: it
@@ -240,7 +215,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     pass &= ok("left out once an Open WebUI model is picked", left_out);
     pass &= ok(
         "and never uploaded there",
-        server_files(&rpc).await.unwrap_or_default() == before,
+        server_files(&rpc).await.as_ref() == Some(&before),
     );
     clear_attachments(cx);
 
@@ -293,7 +268,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     pass &= ok(
         "and nothing reached Open WebUI",
-        server_files(&rpc).await.unwrap_or_default() == before,
+        server_files(&rpc).await.as_ref() == Some(&before),
     );
     clear_attachments(cx);
 
@@ -325,7 +300,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     pass &= ok(
         "and never uploaded to Open WebUI",
-        server_files(&rpc).await.unwrap_or_default() == before,
+        server_files(&rpc).await.as_ref() == Some(&before),
     );
     shoot_main(dir, "s3-at-model-gone-left-out", cx).await;
     // Review (4877531598): Try Again clicked for the `@` Direct model while
@@ -351,7 +326,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     pass &= ok(
         "and still never uploaded to Open WebUI",
-        server_files(&rpc).await.unwrap_or_default() == before,
+        server_files(&rpc).await.as_ref() == Some(&before),
     );
     clear_attachments(cx);
 
@@ -373,7 +348,11 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     })
     .await;
     pass &= ok("the file goes up for the Open WebUI model", uploaded);
-    let with_one = server_files(&rpc).await.unwrap_or_default();
+    // A list that cannot be read says nothing about what reached it: the
+    // checks below fail then, not compare against an empty one.
+    let with_one = server_files(&rpc).await;
+    pass &= ok("the server's file list is read again", with_one.is_some());
+    let with_one = with_one.unwrap_or_default();
     pass &= ok(
         "the server's list grew by that file",
         with_one.len() == before.len() + 1,
@@ -411,7 +390,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     pass &= ok("the words stay in the composer, unsent", unsent);
     pass &= ok(
         "nothing more reached Open WebUI",
-        server_files(&rpc).await.unwrap_or_default() == with_one,
+        server_files(&rpc).await.as_ref() == Some(&with_one),
     );
     pass &= ok(
         "the Direct endpoint got no request",
@@ -431,12 +410,12 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     pass
 }
 
-fn attachments(cx: &mut App) -> Option<Vec<Attachment>> {
+pub(super) fn attachments(cx: &mut App) -> Option<Vec<Attachment>> {
     Some(composer(cx)?.read(cx).attachments.clone())
 }
 
 /// Removes every file shown, as Remove does.
-fn clear_attachments(cx: &mut AsyncApp) {
+pub(super) fn clear_attachments(cx: &mut AsyncApp) {
     in_pane(cx, |p, _, cx| {
         p.composer_store.update(cx, |c, cx| {
             let ids: Vec<u64> = c.attachments.iter().map(|a| a.local_id).collect();
@@ -448,7 +427,7 @@ fn clear_attachments(cx: &mut AsyncApp) {
 }
 
 /// The fake model's logged requests, each a JSON object.
-fn requests(log: &Path) -> Vec<serde_json::Value> {
+pub(super) fn requests(log: &Path) -> Vec<serde_json::Value> {
     std::fs::read_to_string(log)
         .unwrap_or_default()
         .lines()
@@ -460,14 +439,14 @@ fn composer(cx: &mut App) -> Option<Entity<ComposerStore>> {
     Some(pane(cx)?.read(cx).composer_store.clone())
 }
 
-fn shown_model(cx: &mut App) -> Option<String> {
+pub(super) fn shown_model(cx: &mut App) -> Option<String> {
     composer(cx)?
         .read(cx)
         .selected_model()
         .map(|m| m.id.clone())
 }
 
-fn direct_model(cx: &mut App) -> Option<ModelSummary> {
+pub(super) fn direct_model(cx: &mut App) -> Option<ModelSummary> {
     composer(cx)?
         .read(cx)
         .models
@@ -479,7 +458,7 @@ fn direct_model(cx: &mut App) -> Option<ModelSummary> {
 }
 
 /// New Chat, with `model` picked in it as the model picker does.
-async fn new_chat_on(model: &str, cx: &mut AsyncApp) -> bool {
+pub(super) async fn new_chat_on(model: &str, cx: &mut AsyncApp) -> bool {
     let nav = cx.update(|cx| cx.global::<AppState>().stores.navigation.clone());
     nav.update(cx, |n, cx| n.new_chat(false, cx));
     let want = model.to_string();
@@ -497,7 +476,7 @@ async fn new_chat_on(model: &str, cx: &mut AsyncApp) -> bool {
 }
 
 /// The ids of the account's files, as the server lists them.
-async fn server_files(rpc: &crate::stores::rpc::Rpc) -> Option<Vec<String>> {
+pub(super) async fn server_files(rpc: &crate::stores::rpc::Rpc) -> Option<Vec<String>> {
     let list = rpc
         .call::<methods::FilesList>(&ComposerSearch::default())
         .await
@@ -512,13 +491,42 @@ fn toasts(cx: &mut App) -> Vec<String> {
     toasts.toasts.iter().map(|t| t.message.clone()).collect()
 }
 
-fn lines(log: &Path) -> usize {
+pub(super) fn lines(log: &Path) -> usize {
     std::fs::read_to_string(log).map_or(0, |s| s.lines().count())
 }
 
 /// A folder of this run's own for the invented files.
-fn folder() -> PathBuf {
+pub(super) fn folder() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("conduit-e2e-attachments-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     dir
+}
+
+/// The fake model saved as a Direct connection ([`PROVIDER`]).
+pub(super) async fn save_direct(rpc: &crate::stores::rpc::Rpc, openai: String) -> bool {
+    rpc.call::<methods::DirectSave>(&DirectConnectionEdit {
+        id: None,
+        name: PROVIDER.into(),
+        kind: DirectKind::Openai,
+        base_url: openai,
+        api_mode: DirectApiMode::Chat,
+        api_version: None,
+        api_key_header: false,
+        model_id_prefix: None,
+        enabled: true,
+        open_web_ui: false,
+        api_key: None,
+        custom_headers: None,
+        manual_model_ids: vec![MODEL.into()],
+        allow_self_signed_certificates: false,
+        tailscale_routing: "auto".into(),
+        tags: vec![],
+        certificate_pem: None,
+        certificate_label: None,
+        private_key_pem: None,
+        private_key_label: None,
+        private_key_password: None,
+    })
+    .await
+    .is_ok_and(|l| l.connections.iter().any(|c| c.name == PROVIDER))
 }

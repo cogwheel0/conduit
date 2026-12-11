@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart' show CancelToken, DioException, RequestOptions;
+import 'package:image/image.dart' show findDecoderForData;
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
@@ -56,13 +57,27 @@ String? libreChatMimeType(String fileName) {
   };
 }
 
+/// A picture's size from its header, which LibreChat files apart as an
+/// image ([uploadLibreChatAttachment]'s `imageSize`); null for one it cannot
+/// read, which then goes as a file.
+({int width, int height})? libreChatImageSize(Uint8List bytes) {
+  try {
+    final info = findDecoderForData(bytes)?.startDecode(bytes);
+    if (info == null || info.width <= 0 || info.height <= 0) return null;
+    return (width: info.width, height: info.height);
+  } on Object {
+    return null;
+  }
+}
+
 /// Uploads one attachment to [target]'s LibreChat server, which keeps it
 /// for the turn that names it, and answers with the server's record, its
 /// `file_id` the id the turn names.
 ///
 /// Refused before anything is sent when it is larger than the server
-/// takes. [imageSize] marks an image (LibreChat stores images apart); the
-/// host reads it, and turns a format LibreChat cannot read into JPEG first.
+/// takes ([limit], when the caller already asked it, else asked here).
+/// [imageSize] marks an image (LibreChat stores images apart); the host
+/// reads it, and turns a format LibreChat cannot read into JPEG first.
 Future<Map<String, dynamic>> uploadLibreChatAttachment({
   required LibreChatApiService api,
   required LibreChatTarget target,
@@ -72,11 +87,9 @@ Future<Map<String, dynamic>> uploadLibreChatAttachment({
   ({int width, int height})? imageSize,
   void Function(int sent, int total)? onProgress,
   CancelToken? cancelToken,
+  int? limit,
 }) async {
-  final limit = await libreChatServerFileSizeLimit(
-    api,
-    cancelToken: cancelToken,
-  );
+  limit ??= await libreChatServerFileSizeLimit(api, cancelToken: cancelToken);
   if (cancelToken?.isCancelled ?? false) {
     throw libreChatErrorOf(
       DioException.requestCancelled(

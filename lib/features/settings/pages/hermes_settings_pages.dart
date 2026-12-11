@@ -32,7 +32,7 @@ import '../../hermes/widgets/hermes_session_tile.dart'
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
 import 'hermes_page_ids.dart';
-import 'tailscale_settings_pages.dart' show tailscaleServerRoutingOptions;
+import 'tailscale_routing_options.dart';
 
 export 'hermes_page_ids.dart';
 
