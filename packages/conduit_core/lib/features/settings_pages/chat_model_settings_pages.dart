@@ -238,6 +238,10 @@ final class ModelOwnPromptNotifier extends AsyncNotifier<ModelOwnPrompt?> {
   /// answer after a newer read or a save.
   var _generation = 0;
 
+  /// The generation that last wrote [_known]. A read that fails keeps
+  /// [_known] and writes nothing, so it does not count.
+  var _knownAt = 0;
+
   @override
   Future<ModelOwnPrompt?> build() async {
     final generation = ++_generation;
@@ -260,6 +264,7 @@ final class ModelOwnPromptNotifier extends AsyncNotifier<ModelOwnPrompt?> {
             );
       if (generation == _generation) {
         _known = (owner: owner, prompt: prompt);
+        _knownAt = generation;
       } else if (_known case (owner: final known, prompt: final kept)
           when known == owner) {
         // A newer read or a save has answered since this read was asked
@@ -293,8 +298,29 @@ final class ModelOwnPromptNotifier extends AsyncNotifier<ModelOwnPrompt?> {
   }
 
   /// Holds [prompt] as what the server keeps, for [owner], without reading.
-  void _hold((String?, String?) owner, ModelOwnPrompt prompt) {
-    _generation++;
+  /// Returns the generation the record is held as.
+  int _hold((String?, String?) owner, ModelOwnPrompt prompt) {
+    _knownAt = ++_generation;
+    _known = (owner: owner, prompt: prompt);
+    state = AsyncData(prompt);
+    return _generation;
+  }
+
+  /// Puts back [prompt] in place of what [generation] held, unless a read
+  /// that answered or another save has held something newer since.
+  void _restore(
+    int generation,
+    (String?, String?) owner,
+    ModelOwnPrompt prompt,
+  ) {
+    if (generation != _knownAt) return;
+    if (generation == _generation) {
+      _hold(owner, prompt);
+      return;
+    }
+    // A read asked for since is still on its way. It stays the newest, so
+    // its answer is shown when it comes; until then, and if it fails, the
+    // old prompt is.
     _known = (owner: owner, prompt: prompt);
     state = AsyncData(prompt);
   }
@@ -482,9 +508,25 @@ Future<void> _saveModelPrompt(Ref ref, String modelId, String prompt) async {
     if (!sameAccount()) return;
     if (record == null || !record.editable || !record.writable) return;
 
-    final kept = await ref
-        .read(apiServiceProvider)!
-        .updateModelSystemPrompt(modelId, prompt);
+    // Shown as it will be kept from the moment the save starts, so the
+    // server's answer is no change, and what is typed after it stays.
+    final optimistic = ref.read(held.notifier)._hold(owner, (
+      editable: true,
+      writable: true,
+      prompt: prompt.trim(),
+    ));
+    final Map<String, dynamic>? kept;
+    try {
+      kept = await ref
+          .read(apiServiceProvider)!
+          .updateModelSystemPrompt(modelId, prompt);
+    } catch (_) {
+      // Not saved: the page shows what the server still has.
+      if (sameAccount()) {
+        ref.read(held.notifier)._restore(optimistic, owner, record);
+      }
+      rethrow;
+    }
     if (!sameAccount()) return;
     // The page holds what the server answered, not a read after it, which
     // could fail. The answer does not say what the account may do, which

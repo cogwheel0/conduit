@@ -14,7 +14,8 @@
           "destructive": false,
           "accent": false,
           "checked": false,
-          "disabled": false
+          "disabled": false,
+          "pending": false
         }
       ]
     },
@@ -45,7 +46,8 @@
           "destructive": false,
           "accent": false,
           "checked": false,
-          "disabled": false
+          "disabled": false,
+          "pending": false
         }
       ],
       "footer": "Choose what happens when you trigger the assistant."
