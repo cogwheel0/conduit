@@ -7,8 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
-import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
-    show AttachmentDestination;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ComposerTextInsertionNotifier,
@@ -553,11 +551,15 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
                 onPressed: _queue.retryAdmission,
               ),
             ],
-            const SizedBox(height: Spacing.sm),
-            Text(
-              l10n.queuedDraftsSessionNote,
-              style: theme.bodySmall?.copyWith(color: theme.textSecondary),
-            ),
+            // "Sent when the response finishes" is not so while they wait
+            // for Send or Try Again.
+            if (!(queue.admissionFailed || queue.held) || busy) ...[
+              const SizedBox(height: Spacing.sm),
+              Text(
+                l10n.queuedDraftsSessionNote,
+                style: theme.bodySmall?.copyWith(color: theme.textSecondary),
+              ),
+            ],
           ],
         ),
       ),
@@ -608,7 +610,6 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
               in chatDraftFiles(queue, draft, attachments).indexed)
             _attachmentRow(
               context,
-              queue: queue,
               draft: draft,
               attachmentId: draft.attachmentIds[index],
               held: file,
@@ -701,7 +702,6 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
 
   Widget _attachmentRow(
     BuildContext context, {
-    required ChatDraftQueue queue,
     required QueuedChatDraft draft,
     required String attachmentId,
     required QueuedDraftAttachment? held,
@@ -740,12 +740,9 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          // An upload is tried again only where it went: a file kept on
-          // this device (a Direct, Apple or Hermes chat's) went nowhere.
           if (held != null &&
               file!.status == FileUploadStatus.failed &&
-              (queue.filesTo == AttachmentDestination.openWebUi ||
-                  queue.filesTo == AttachmentDestination.libreChat))
+              held.retriesUpload)
             ConduitIconButton(
               key: Key('chat-draft-retry-file-${draft.id}-$attachmentId'),
               tooltip: AppLocalizations.of(context)!.retry,

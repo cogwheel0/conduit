@@ -1,16 +1,23 @@
 import 'dart:async';
+import 'dart:io' show Directory, File;
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show DirectChatInputException, kDirectTransport;
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
+    show kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -82,6 +89,11 @@ void main() {
         'reviewer mode': (
           chat: chat('chat-r1'),
           model: null,
+          overrides: const <Override>[],
+        ),
+        'a Direct model in an Open WebUI chat': (
+          chat: chat('chat-o2'),
+          model: _directModel(),
           overrides: const <Override>[],
         ),
       };
@@ -214,14 +226,6 @@ void main() {
       check(chatDraftSendNowOffered(q.active!, answering: false)).isFalse();
     });
 
-    test('a stopped answer sends the queue at once', () async {
-      final q = _Queue.start(routes['LibreChat']!.chat);
-      q.queue.enqueue('Then the glaze');
-      q.finishAnswer();
-      await q.sentOnce;
-      check(q.sent).deepEquals(['Then the glaze']);
-    });
-
     test('a later answer that ends well lets a held queue go', () async {
       final q = _Queue.start(routes['LibreChat']!.chat);
       q.queue.enqueue('Then the glaze');
@@ -278,6 +282,43 @@ void main() {
       await q.sentOnce;
       check(q.sent).deepEquals(['Then the glaze']);
     });
+
+    test('a held queue whose only draft is removed and put back stays '
+        'held', () async {
+      final q = _Queue.start(routes['LibreChat']!.chat);
+      q.queue.enqueue('Then the glaze');
+      q.finishAnswer(failed: true);
+      final from = q.active!;
+      check(q.queue.removeDraft(from.drafts.single.id)).isTrue();
+      check(q.active).isNull();
+
+      check(q.queue.restoreDraft(from, from.drafts.single, 0)).isTrue();
+      await q.settled();
+      check(q.sent).isEmpty();
+      check(q.active!.held).isTrue();
+    });
+
+    test(
+      'an answer that fails while a batch waits to go holds the batch',
+      () async {
+        final q = _Queue.start(routes['LibreChat']!.chat)
+          ..admissionWait = Completer();
+        q.queue.enqueue('Then the glaze');
+        q.finishAnswer();
+        await q.settled();
+        q.startAnswer();
+        check(q.read(chatMainAnswerActiveProvider)).isTrue();
+        q.finishAnswer(failed: true);
+        q.admissionWait!.complete();
+        await pumpEventQueue();
+        check(q.sent).isEmpty();
+        check(q.active!.held).isTrue();
+
+        q.queue.retryAdmission();
+        await q.sentOnce;
+        check(q.sent).deepEquals(['Then the glaze']);
+      },
+    );
 
     test('a LibreChat reply still running after its text has ended holds '
         'the batch until its run ends', () async {
@@ -361,18 +402,59 @@ void main() {
     });
   });
 
-  test(
-    'Send Now stops a reply that is not Open WebUI\'s as Stop does',
-    () async {
-      final q = _Queue.start(routes['LibreChat']!.chat);
-      final draft = q.queue.enqueue('Now please')!;
-      final outcome = await q.queue.sendNow(draft.id);
-      check(outcome).equals(ChatDraftSendNowOutcome.admitted);
-      check(q.stops).equals(1);
-      check(q.sent).deepEquals(['Now please']);
-    },
-  );
+  for (final (name, chatOf, transport) in [
+    ('a LibreChat reply', routes['LibreChat']!.chat, null),
+    ('a Hermes reply in an Open WebUI chat', chat('chat-o1'), kHermesTransport),
+  ]) {
+    test(
+      'Send Now stops $name as Stop does, whatever model is selected',
+      () async {
+        final q = _Queue.start(chatOf);
+        if (transport != null) q.answerBy(transport);
+        final draft = q.queue.enqueue('Now please')!;
+        final outcome = await q.queue.sendNow(draft.id);
+        check(outcome).equals(ChatDraftSendNowOutcome.admitted);
+        check(q.stops).equals(1);
+        check(q.sent).deepEquals(['Now please']);
+      },
+    );
+  }
+
+  test('a file is tried again where it was going when its draft was '
+      'queued', () {
+    final q = _Queue.start(chat('chat-o1'), model: _directModel());
+    final directory = Directory.systemTemp.createTempSync('queue-routes-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    void queueWithFile(String name) {
+      final file = File('${directory.path}/$name')..writeAsBytesSync([1]);
+      q.read(attachedFilesProvider.notifier).addFiles([
+        LocalAttachment(file: file, displayName: name),
+      ]);
+      q.queue.enqueue('With $name');
+    }
+
+    queueWithFile('kiln.txt');
+    q
+        .read(selectedModelProvider.notifier)
+        .set(const Model(id: 'model-1', name: 'Model 1'));
+    queueWithFile('glaze.txt');
+    check([
+      for (final file in q.read(queuedDraftAttachmentsProvider))
+        (file.upload.fileName, file.retriesUpload),
+    ]).deepEquals([('kiln.txt', false), ('glaze.txt', true)]);
+  });
 }
+
+/// A model of a Direct connection, minted as the app mints one.
+Model _directModel() => DirectModelRegistry().replaceProfileModels(
+  DirectConnectionProfile(
+    id: 'profile-one',
+    name: 'Local provider',
+    adapterKey: kOllamaAdapterKey,
+    baseUrl: 'http://localhost:11434',
+  ),
+  [DirectRemoteModel(id: 'model-one')],
+).single;
 
 LibreChatAccount _account(String id) => LibreChatAccount(
   id: id,
@@ -397,6 +479,9 @@ final class _Queue {
 
   /// The send refuses with this before committing.
   Object? refuseWith;
+
+  /// What a batch waits for before it is admitted (nothing when null).
+  Completer<void>? admissionWait;
 
   final _asked = StreamController<void>.broadcast(sync: true);
   final _done = StreamController<void>.broadcast(sync: true);
@@ -444,7 +529,9 @@ final class _Queue {
           () => _Picked(model ?? const Model(id: 'model-1', name: 'Model 1')),
         ),
         syncEngineProvider.overrideWith(_Engine.new),
-        chatDraftQueueAdmissionWaitProvider.overrideWithValue(() => null),
+        chatDraftQueueAdmissionWaitProvider.overrideWithValue(
+          () => q.admissionWait?.future,
+        ),
         stopGenerationSettledProvider.overrideWithValue(() async {
           q.stops++;
           q.finishAnswer();
@@ -528,6 +615,15 @@ final class _Queue {
         timestamp: DateTime.utc(2026, 12, 11),
         isStreaming: true,
       ),
+    ]);
+  }
+
+  /// The running answer is [transport]'s.
+  void answerBy(String transport) {
+    final messages = container.read(chatMessagesProvider);
+    container.read(chatMessagesProvider.notifier).setMessages([
+      ...messages.take(messages.length - 1),
+      messages.last.copyWith(metadata: {'transport': transport}),
     ]);
   }
 

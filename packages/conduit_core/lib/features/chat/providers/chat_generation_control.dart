@@ -303,7 +303,7 @@ Future<bool> Function() _stopGenerationSettledAction(Ref ref) =>
 /// and not only the last.
 Future<bool> stopOpenWebUiMainResponse(Ref ref) {
   final running = _trailingStreamingAssistant(ref.read(chatMessagesProvider));
-  if (running != null && !_goesToOpenWebUi(running)) {
+  if (running != null && !chatReplyGoesToOpenWebUi(running)) {
     return Future<bool>.value(false);
   }
   if (running == null) {
@@ -325,7 +325,7 @@ Future<bool> stopOpenWebUiMainResponse(Ref ref) {
 
 /// Whether [reply] streams from the Open WebUI server: not a Direct (or
 /// Apple), Hermes or LibreChat run, whatever stores the chat.
-bool _goesToOpenWebUi(ChatMessage reply) {
+bool chatReplyGoesToOpenWebUi(ChatMessage reply) {
   final transport = reply.metadata?['transport'];
   return transport != kDirectTransport &&
       transport != kHermesTransport &&
@@ -372,7 +372,7 @@ final openWebUiReplyStreamingProvider = Provider<bool>(
 
 bool _openWebUiReplyStreaming(Ref ref) {
   final running = _trailingStreamingAssistant(ref.watch(chatMessagesProvider));
-  return running != null && _goesToOpenWebUi(running);
+  return running != null && chatReplyGoesToOpenWebUi(running);
 }
 
 /// Every server-side effect of a stop is collected rather than abandoned, so a

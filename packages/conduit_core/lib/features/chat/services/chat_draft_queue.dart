@@ -158,7 +158,6 @@ final class ChatDraftQueue {
     required this.kind,
     required this.account,
     this.temporary = false,
-    this.filesTo = AttachmentDestination.openWebUi,
     this.phase = ChatDraftQueuePhase.idle,
     this.frozenDraftIds = const <String>[],
     this.admissionFailed = false,
@@ -179,11 +178,6 @@ final class ChatDraftQueue {
 
   /// A temporary chat's: it goes with the chat, which cannot be opened again.
   final bool temporary;
-
-  /// Where the drafts' files went when attached: an upload is only retried
-  /// where it was uploaded ([AttachmentDestination.openWebUi] or
-  /// [AttachmentDestination.libreChat]); files kept on this device are not.
-  final AttachmentDestination filesTo;
 
   /// The conversation's id, following a local-to-server remap.
   final String chatId;
@@ -241,7 +235,6 @@ final class ChatDraftQueue {
     kind: kind,
     account: account,
     temporary: temporary,
-    filesTo: filesTo,
     phase: phase ?? this.phase,
     frozenDraftIds: frozenDraftIds ?? this.frozenDraftIds,
     admissionFailed: admissionFailed ?? this.admissionFailed,
@@ -636,12 +629,14 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     final queueId = existing?.id ?? const Uuid().v4();
     // Each file is captured for this queue under an id of its own, so it stays
     // this draft's file however its upload is later replaced.
+    final filesTo = _filesTo(kind);
     final held = [
       for (final file in tray)
         QueuedDraftAttachment(
           id: const Uuid().v4(),
           queueId: queueId,
           upload: file,
+          destination: filesTo,
         ),
     ];
     final draft = QueuedChatDraft(
@@ -667,7 +662,6 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
               isTemporaryChat(active.id) &&
               kind == ChatDraftQueueChat.openWebUi &&
               ref.read(temporaryChatEnabledProvider) == true,
-          filesTo: _filesTo(kind),
           answerUnseen: true,
         ),
       ];
@@ -798,7 +792,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
           kind: from.kind,
           account: from.account,
           temporary: from.temporary,
-          filesTo: from.filesTo,
+          held: from.held,
           answerUnseen: from.answerUnseen,
         ),
       ];
@@ -825,6 +819,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
           id: held.id,
           queueId: queueId,
           upload: held.upload,
+          destination: held.destination,
         ),
     ]);
     _scheduleDrain();
@@ -973,16 +968,18 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     };
   }
 
-  /// Whether [queue]'s chat is answered by its Open WebUI server, whose Stop
-  /// also settles the server's task before a turn goes over it. Any other
-  /// answer (a Direct model's, in an Open WebUI chat too) stops as the
-  /// chat's Stop stops it.
+  /// Whether the answer Send Now stops in [queue]'s chat is its Open WebUI
+  /// server's, whose Stop also settles the server's task before a turn goes
+  /// over it: read from the chat's last answer, whatever model is selected
+  /// now. Any other answer (a Direct or Hermes one, in an Open WebUI chat
+  /// too) stops as the chat's Stop stops it.
   bool _answersFromOpenWebUi(ChatDraftQueue queue) {
-    final model = ref.read(selectedModelProvider);
+    final last = ref
+        .read(chatMessagesProvider)
+        .where((message) => message.role == 'assistant')
+        .lastOrNull;
     return queue.kind == ChatDraftQueueChat.openWebUi &&
-        model != null &&
-        !hasReservedDirectIdentity(model) &&
-        ref.read(directModelRegistryProvider).resolve(model) == null;
+        (last == null || chatReplyGoesToOpenWebUi(last));
   }
 
   /// An answer has ended. If it failed, the drafts waiting on screen hold
@@ -1218,8 +1215,10 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     // after any other.
     if (!ref.mounted) return ChatDraftSendNowOutcome.changed;
     // Nor is it sent into a chat opened meanwhile: the batch is its own
-    // chat's, and waits for it.
-    if (_active?.id != queueId || ref.read(chatMainAnswerActiveProvider)) {
+    // chat's, and waits for it. An answer that failed meanwhile holds it.
+    if (_active?.id != queueId ||
+        _active!.held ||
+        ref.read(chatMainAnswerActiveProvider)) {
       _replace(
         queueId,
         (queue) => queue.phase == ChatDraftQueuePhase.admitting

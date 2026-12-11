@@ -883,6 +883,9 @@ void main() {
     await tester.pumpAndSettle();
     // No answer runs: nothing to stop, so no Stop & Send on its card.
     expect(find.text(en.queuedDraftSendNow), findsNothing);
+    final sheet = find.byKey(const Key('chat-draft-queue-sheet'));
+    final note = find.text(en.queuedDraftsSessionNote);
+    expect(find.descendant(of: sheet, matching: note), findsNothing);
     await tester.tap(find.byKey(const Key('chat-draft-queue-retry')));
     await tester.pump();
 

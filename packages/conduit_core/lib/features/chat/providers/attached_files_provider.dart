@@ -12,6 +12,8 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
+    show AttachmentDestination;
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/models/file_info.dart';
 
@@ -324,14 +326,29 @@ final class QueuedDraftAttachment {
     required this.id,
     required this.queueId,
     required this.upload,
+    this.destination = AttachmentDestination.openWebUi,
   });
 
   final String id;
   final String queueId;
   final FileUploadState upload;
 
+  /// Where the file was going when its draft was queued.
+  final AttachmentDestination destination;
+
+  /// Whether a failed upload of it can be tried again: only where it was
+  /// uploaded. A file kept on this device went nowhere.
+  bool get retriesUpload =>
+      destination == AttachmentDestination.openWebUi ||
+      destination == AttachmentDestination.libreChat;
+
   QueuedDraftAttachment _withUpload(FileUploadState next) =>
-      QueuedDraftAttachment(id: id, queueId: queueId, upload: next);
+      QueuedDraftAttachment(
+        id: id,
+        queueId: queueId,
+        upload: next,
+        destination: destination,
+      );
 }
 
 bool _isUnfinished(FileUploadState upload) =>
