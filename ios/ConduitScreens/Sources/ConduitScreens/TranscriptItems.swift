@@ -25,6 +25,8 @@ public struct TranscriptItem: Equatable, Sendable, Identifiable {
     case blockBody(MessageBlockDto)
     case aside(TranscriptRow.Aside)
     case thinking
+    /// An answer waiting in the offline queue, in the answer's place.
+    case queued(QueuedCompletionDto)
     /// The action row, with what it shows of its row: drawn again when the
     /// version shown or its sources change.
     case bar(TranscriptRow.Pager?, sources: [ChatSourceDto], actions: BarActions)
@@ -57,6 +59,7 @@ public enum TranscriptItems {
         case .plain(let text): add("p\(index)", .question(text))
         case .aside(let aside): add("p\(index)", .aside(aside))
         case .thinking: add("p\(index)", .thinking)
+        case .queued(let queued): add("p\(index)", .queued(queued))
         case .block(let block):
           let id = "\(row.id)/p\(index)"
           let isOpen = open.contains(id) && Self.opens(block)
@@ -85,7 +88,7 @@ public enum TranscriptItems {
       if let reason = row.notSent { add("notSent", .notSent(reason)) }
       // No action row while the answer waits in the offline queue, as
       // Flutter's footer (and the follow-ups) have it.
-      let queued = row.parts.contains { if case .aside(.queued) = $0 { true } else { false } }
+      let queued = row.parts.contains { if case .queued = $0 { true } else { false } }
       if row.ownsBar && row.finished && !queued { add("bar", .bar(row.pager, sources: row.sources, actions: row.bar)) }
       if !row.followUps.isEmpty { add("f", .followUps(row.followUps)) }
     }

@@ -25,6 +25,19 @@
     var onTapList: (() -> Void)?
     /// Edit on a question: its id and words, for the composer.
     var onEdit: ((String, String) -> Void)?
+    /// Retry and Cancel on an answer waiting in the offline queue, and the
+    /// page's notices for what they leave to say.
+    var queuedActions: QueuedAnswerActions? {
+      didSet {
+        // Its buttons wait while a call is out, and come back when it ends.
+        queuedActions?.onBusy = { [weak self] messageId in
+          guard let self else { return }
+          self.reconfigure(
+            (self.rowItems[messageId] ?? []).filter { if case .queued = self.items[$0]?.content { true } else { false } })
+        }
+      }
+    }
+    var say: ((String) -> Void)?
     /// Whether the page thinks a reply runs, for the refusal log.
     var answering: () -> Bool = { false }
     /// A temporary chat: its answers are regenerated in the standard page
@@ -791,7 +804,24 @@
         delete: { [weak self] in self?.delete(rowId) },
         readAloud: { [weak self] in self?.readAloud(rowId) },
         stopReadAloud: { [weak self] in self?.handOff?(.stopReadAloud) },
-        usage: { [weak self] view in self?.showUsage(rowId, from: view) })
+        usage: { [weak self] view in self?.showUsage(rowId, from: view) },
+        queued: { [weak self] action in self?.runQueued(action, rowId) },
+        queuedBusy: { [weak self] in self?.queuedActions?.isBusy(rowId) ?? false })
+    }
+
+    /// A queued answer's Retry or Cancel. The answer is read again on
+    /// `chats.changed`; only what that cannot show is said.
+    private func runQueued(_ action: QueuedAnswerAction, _ rowId: String) {
+      guard let queuedActions else { return }
+      Task { [weak self] in
+        let outcome = await queuedActions.run(action, rowId)
+        guard let self else { return }
+        switch outcome {
+        case .effortNotCleared: self.say?(self.strings.reasoningEffortClearIncomplete)
+        case .failed: self.say?(self.strings.errorMessage)
+        case .done, .ignored: break
+        }
+      }
     }
 
     /// Edit on a question: its words go into the composer.
