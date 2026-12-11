@@ -162,6 +162,9 @@ and say which entries applied:
 - **The seam.** No new `material_ui` or `cupertino_ui` import, and no raw
   platform control, outside `lib/shared/widgets/platform_ui`.
   `tool/platform_ui_allowlist.yaml` only shrinks.
+- **Native styling.** The native iPhone screens take colours from the
+  palette or UIKit's semantic colours, and type from text styles, never from
+  raw values. `tool/native_styling_allowlist.yaml` only shrinks.
 - **Languages.** A new string goes in `lib/l10n/app_en.arb` with an `@key`
   description, and is translated in every other locale in the same change.
   The Mac app reads those files too, and keeps its own strings in
@@ -246,6 +249,12 @@ and say which entries applied:
   `dart run tool/evidence.dart record <target> "<short label>" pass`, where
   the target is a build or `source`; the label never holds output, an
   address or a path.
+- On that pass, dump each screen you changed from the debug build and run
+  `dart run tool/screen_check.dart <dump.json>`, in light and in dark: it
+  names clipped text, small tap targets, controls under a bar or the
+  keyboard, low contrast, and controls VoiceOver cannot name. Its usage text
+  says how each UI takes a dump. A dump holds the screen's own text, so it is
+  scratch: never commit, paste, or attach one.
 
 ## Pull requests
 

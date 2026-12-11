@@ -36,6 +36,8 @@ import 'hermes_connection.dart';
 import 'hermes_rooms_service.dart' show HermesBotChats;
 import 'settled.dart';
 
+part 'hermes_service_read_state.dart';
+
 /// The chat id a Hermes session opens as, the same one mobile uses.
 String hermesChatId(String sessionId) => 'local:hermes_$sessionId';
 
@@ -794,41 +796,7 @@ final class HermesService {
       session = session.copyWith(pinned: pinned);
     }
     if (request.unread case final unread?) {
-      if (session.unread == null) {
-        throw const RpcError(
-          code: ConduitErrorCodes.unsupported,
-          debugMessage: 'this Hermes server keeps no read state',
-        );
-      }
-      // Asked of the connection in use now: after each wait, another
-      // connection's gateway is never written to, nor its list filled.
-      final began = connection.current;
-      // A mark made on screen holds until the session is shown again;
-      // a refused one puts back what was there.
-      final markedBefore = _unreadHere.contains(session.id);
-      if (unread && _shown.containsValue(session.id)) {
-        _unreadHere.add(session.id);
-      } else if (!unread) {
-        _unreadHere.remove(session.id);
-      }
-      try {
-        // An automatic read still out lands first, or it would undo a
-        // Mark as Unread made after it.
-        await _reading[session.id];
-        connection.stillCurrent(began);
-        await controller.setUnread(session, unread);
-        connection.stillCurrent(began);
-      } on Object {
-        if (connection.current == began) {
-          if (markedBefore) {
-            _unreadHere.add(session.id);
-          } else {
-            _unreadHere.remove(session.id);
-          }
-        }
-        rethrow;
-      }
-      session = session.copyWith(unread: unread);
+      session = await _setUnread(session, unread);
     }
     _stillServer(generation);
     _known[session.id] = session;

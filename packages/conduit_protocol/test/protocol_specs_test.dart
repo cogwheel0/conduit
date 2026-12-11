@@ -99,7 +99,7 @@ void _expectDecodes(
 }
 
 Set<String> _declaredMethodNames() {
-  // `ConduitMethods` alone; `ConduitHttpRoutes` is in `http_routes.dart`.
+  // Only `ConduitMethods`: `ConduitHttpRoutes` is in a file of its own.
   final methods = File('lib/src/methods.dart').readAsStringSync();
   final constant = RegExp(r"static const String (\w+) =\s*'([^']+)';");
   return <String>{

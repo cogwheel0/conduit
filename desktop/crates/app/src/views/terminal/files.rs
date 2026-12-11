@@ -978,9 +978,7 @@ impl Render for FilesView {
                             f.folder_menu(e.position, window, cx)
                         }),
                     )
-                    .drag_over::<ExternalPaths>(move |style, _, _, _| {
-                        style.bg(with_alpha(r.text, 0.04))
-                    })
+                    .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(r.hover))
                     .on_drop(cx.listener(|f, paths: &ExternalPaths, _, cx| f.drop_paths(paths, cx)))
                     .child(list)
                     .children(empty),

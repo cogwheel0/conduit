@@ -123,7 +123,7 @@ pub struct HermesAdminStore {
     /// actions, whose failures answer none of them.
     reads_out: ReadsOut,
     pub status: Option<Loaded<HermesStatus>>,
-    /// The status reads answered so far.
+    /// When the status was last answered or forgotten ([`super::answered_now`]).
     pub status_answers: u64,
     pub catalog: Option<Loaded<HermesCatalog>>,
     pub mcp: Option<Loaded<HermesMcpServers>>,
@@ -345,7 +345,7 @@ impl HermesAdminStore {
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.connections = None;
         self.connections_failed = false;
-        self.status = None;
+        (self.status, self.status_answers) = (None, super::answered_now());
         self.catalog = None;
         self.mcp = None;
         self.jobs = None;
@@ -681,7 +681,7 @@ impl HermesAdminStore {
                 self.catalog.is_some(),
                 self.mcp.is_some(),
             );
-            self.status = None;
+            (self.status, self.status_answers) = (None, super::answered_now());
             self.catalog = None;
             self.mcp = None;
             if status {
@@ -702,7 +702,7 @@ impl HermesAdminStore {
             // shown or being read are read again for it, as `hermes.changed`
             // reads them (jobs too, while watched).
             let mcp_shown = self.mcp.is_some();
-            self.status = None;
+            (self.status, self.status_answers) = (None, super::answered_now());
             self.catalog = None;
             self.mcp = None;
             self.forget_catalog();
@@ -1248,7 +1248,7 @@ impl HermesAdminStore {
                     Ok(status) => Loaded::Ready(status),
                     Err(e) => Loaded::Failed(e.to_string()),
                 });
-                s.status_answers += 1;
+                s.status_answers = super::answered_now();
                 s.changed(cx);
             });
         })

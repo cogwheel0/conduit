@@ -1596,6 +1596,7 @@
     }
   },
   "desktopBulkPartlyFailed": "{count, plural, one{{count} chat sa nepodarilo zmeniť.} few{{count} chaty sa nepodarilo zmeniť.} other{{count} chatov sa nepodarilo zmeniť.}}",
+  "desktopHermesMarkAllReadPartly": "{count, plural, one{{count} chat sa nepodarilo označiť ako prečítaný.} few{{count} chaty sa nepodarilo označiť ako prečítané.} other{{count} chatov sa nepodarilo označiť ako prečítané.}}",
   "@desktopBulkPartlyFailed": {
     "placeholders": {
       "count": {

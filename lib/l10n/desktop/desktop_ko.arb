@@ -1596,6 +1596,7 @@
     }
   },
   "desktopBulkPartlyFailed": "채팅 {count}개를 변경하지 못했습니다.",
+  "desktopHermesMarkAllReadPartly": "채팅 {count}개를 읽음으로 표시하지 못했습니다.",
   "@desktopBulkPartlyFailed": {
     "placeholders": {
       "count": {
