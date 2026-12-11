@@ -93,6 +93,20 @@
 
     func waiting(_ out: Bool) { retry.isEnabled = !out }
 
+    /// The line is one target: a touch on its labels is the line's own, and
+    /// only the Send or Try Again button inside takes its own.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+      guard let hit = super.hitTest(point, with: event) else { return nil }
+      return hit === retry || hit.isDescendant(of: retry) ? hit : self
+    }
+
+    /// A plain control answers no VoiceOver activation by itself.
+    override func accessibilityActivate() -> Bool {
+      guard isEnabled else { return false }
+      sendActions(for: .touchUpInside)
+      return true
+    }
+
     override var isHighlighted: Bool {
       didSet { alpha = isHighlighted ? 0.5 : 1 }
     }
