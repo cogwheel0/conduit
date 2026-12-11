@@ -65,6 +65,19 @@ impl Drawn {
     }
 }
 
+/// A notice's glyph and its colour.
+pub fn toast_glyph(
+    level: NoticeLevel,
+    r: &conduit_components::theme::Roles,
+) -> (IconName, gpui_kit::Hsla) {
+    match level {
+        NoticeLevel::Success => (IconName::CircleCheck, r.text_subtle),
+        NoticeLevel::Warning => (IconName::CircleAlert, r.warning),
+        NoticeLevel::Error => (IconName::CircleAlert, r.danger),
+        _ => (IconName::Info, r.text_subtle),
+    }
+}
+
 /// Toasts floating centred under the toolbar, for screens without a
 /// composer to dock them over.
 pub fn toast_overlay(store: &Entity<ToastStore>, window: &mut Window, cx: &mut App) -> Option<Div> {
@@ -142,12 +155,7 @@ fn toast_column(
             .flex_col()
             .items_center()
             .children(toasts.into_iter().map(|(toast, shown)| {
-                let (glyph, tone) = match toast.level {
-                    NoticeLevel::Success => (IconName::CircleCheck, r.success),
-                    NoticeLevel::Warning => (IconName::CircleAlert, r.warning),
-                    NoticeLevel::Error => (IconName::CircleAlert, r.danger),
-                    _ => (IconName::Info, r.text_subtle),
-                };
+                let (glyph, tone) = toast_glyph(toast.level, &r);
                 // SPEC "Toast": the page with Glass effects.
                 let glass = t.glass();
                 let bg = glass.fill;
@@ -250,4 +258,35 @@ fn toast_column(
                 .bleed(48.)
             })),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Green and red are for connection and sync state (the maintainer's
+    /// status colour rule): a success notice's check is in the neutral
+    /// tone; a warning keeps the warning colour; an error stays red.
+    #[test]
+    fn a_notice_is_green_only_for_nothing() {
+        let t = conduit_components::theme::ConduitTheme::new(
+            "conduit",
+            false,
+            Default::default(),
+            gpui_kit::black(),
+        );
+        let r = t.roles;
+        assert_eq!(
+            toast_glyph(NoticeLevel::Success, &r).1,
+            r.text_subtle,
+            "success"
+        );
+        assert_eq!(toast_glyph(NoticeLevel::Info, &r).1, r.text_subtle, "info");
+        assert_eq!(
+            toast_glyph(NoticeLevel::Warning, &r).1,
+            r.warning,
+            "warning"
+        );
+        assert_eq!(toast_glyph(NoticeLevel::Error, &r).1, r.danger, "error");
+    }
 }

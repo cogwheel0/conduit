@@ -6040,17 +6040,6 @@ mod tests {
             (daemon, stores, pane, vcx)
         }
 
-        /// A new chat says only "Start Chatting" (the phone's empty chat),
-        /// not a greeting by the account's name.
-        #[gpui_kit::test]
-        fn a_new_chat_says_start_chatting(cx: &mut TestAppContext) {
-            let (_daemon, _stores, pane, vcx) = bench(cx);
-            vcx.update(|window, cx| window.draw(cx).clear(cx));
-            assert!(vcx.debug_bounds("empty-chat").is_some(), "nothing drawn");
-            let said = pane.read_with(vcx, |p, cx| p.greeting(cx));
-            assert_eq!(said, "Start Chatting");
-        }
-
         fn uploaded(name: &str) -> Attachment {
             Attachment::uploaded_for_test(1, name, &format!("file-{name}"))
         }

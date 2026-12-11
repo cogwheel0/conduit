@@ -656,7 +656,7 @@ impl PromptEditor {
                             .when(production, |d| {
                                 d.child(badge(
                                     l.desktop_workspace_prompt_history_live(),
-                                    conduit_components::theme::with_alpha(r.success, 0.16),
+                                    r.selected,
                                     r.text,
                                     cx,
                                 ))

@@ -104,8 +104,9 @@ pub struct AreasStore {
     /// The areas whose list could not be read (and none is held): the
     /// sidebar offers Try Again instead of a loading line.
     pub failed: BTreeSet<Area>,
-    /// Hermes's conversation reads answered so far, and whether the last
-    /// one answered with the list (what says the gateway answers now).
+    /// When Hermes's conversations read last answered
+    /// ([`super::answered_now`]), and whether with the list (what says the
+    /// gateway answers now).
     pub hermes_answers: (u64, bool),
     /// The server chats send as `terminal_id` (`terminal.select`).
     pub terminal_selected: Option<String>,
@@ -434,7 +435,7 @@ impl AreasStore {
                         // The read kept is the only one that can answer.
                         s.hermes_out = false;
                         if s.generation == generation {
-                            s.hermes_answers = (s.hermes_answers.0 + 1, result.is_ok());
+                            s.hermes_answers = (super::answered_now(), result.is_ok());
                             match result {
                                 Ok(mut sessions) => {
                                     s.hold_marking(&mut sessions);

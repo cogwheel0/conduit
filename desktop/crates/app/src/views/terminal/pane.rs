@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
+use conduit_components::strings::ActiveStrings as _;
 use conduit_components::theme::with_alpha;
 use conduit_components::views::focus::ControlExt as _;
 use conduit_components::views::kit::{Button, IconButton, Segment, Segmented, bare_input};
@@ -733,17 +734,19 @@ impl TerminalPane {
                     ),
             )
             .child(
-                div().w(px(240.)).child(
-                    conduit_components::views::kit::field_frame(focused, 28., cx)
-                        .rounded_full()
-                        .child(icon(IconName::Search, 13., r.text_subtle))
-                        .child(
-                            div().flex_1().min_w_0().child(
-                                bare_input(&self.find_input, l.desktop_terminal_find(), m.control)
-                                    .accessibility_id("terminal-find-query"),
-                            ),
+                div()
+                    .w(px(240.))
+                    .child(conduit_components::views::sidebar::search_pill(
+                        Some(
+                            bare_input(&self.find_input, l.desktop_terminal_find(), m.control)
+                                .accessibility_id("terminal-find-query")
+                                .into_any_element(),
                         ),
-                ),
+                        focused,
+                        &t,
+                        cx.strings(),
+                        None,
+                    )),
             )
             .child(Button::new("terminal-find-done", l.done()).on_click(done))
             .into_any_element()

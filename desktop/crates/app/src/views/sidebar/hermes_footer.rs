@@ -52,22 +52,26 @@ impl SidebarView {
         // one's, nor are the reads already counted.
         let connection = admin.connection();
         if connection != self.hermes_reach_for {
-            // What the store already holds for this connection (a sidebar
-            // made after its checks finished, as when the window reopens);
-            // nothing after a switch, as the store clears its status then.
-            let known = match &admin.status {
-                Some(Loaded::Ready(s)) if s.connection.is_none() || s.connection == connection => {
-                    Some(s.reachable)
+            // What the stores already hold for this connection (a sidebar
+            // made after its checks finished, as when the window reopens):
+            // the newer of its status and its conversations read. A switch
+            // forgets the status, and the reads before it are another's.
+            let (listed, ok) = self.stores.areas.read(cx).hermes_answers;
+            let known = if listed > admin.status_answers {
+                Some(ok)
+            } else {
+                match &admin.status {
+                    Some(Loaded::Ready(s))
+                        if s.connection.is_none() || s.connection == connection =>
+                    {
+                        Some(s.reachable)
+                    }
+                    Some(Loaded::Failed(_)) => Some(false),
+                    _ => None,
                 }
-                Some(Loaded::Failed(_)) => Some(false),
-                _ => None,
             };
             self.hermes_reach_for = connection;
-            self.hermes_reach = (
-                known,
-                admin.status_answers,
-                self.stores.areas.read(cx).hermes_answers.0,
-            );
+            self.hermes_reach = (known, admin.status_answers, listed);
             return;
         }
         let (status_seen, list_seen) = (self.hermes_reach.1, self.hermes_reach.2);
