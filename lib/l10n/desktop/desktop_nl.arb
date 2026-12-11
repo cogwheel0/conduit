@@ -1154,6 +1154,8 @@
   "desktopCloseShell": "Shell sluiten",
   "desktopResizeShell": "Formaat van shell wijzigen",
   "desktopAllNotes": "Alle notities",
+  "desktopNoNoteSelected": "Geen notitie geselecteerd",
+  "desktopNotesCount": "{count, plural, =1{1 notitie} other{{count} notities}}",
   "desktopMenuSettings": "Instellingen…",
   "desktopMenuServices": "Voorzieningen",
   "desktopMenuHide": "Verberg Conduit",

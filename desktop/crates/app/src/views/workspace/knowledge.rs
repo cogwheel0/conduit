@@ -990,7 +990,7 @@ impl KnowledgeEditor {
             .flex()
             .items_center()
             .gap(px(8.))
-            .hover(|s| s.bg(r.overlay_hover))
+            .hover(|s| s.bg(r.hover))
             .when(outlined, |d| d.border_2().border_color(r.focus))
             .child(icon(glyph, 14., r.text_subtle))
             .child(div().flex_1().min_w_0().truncate().child(name))

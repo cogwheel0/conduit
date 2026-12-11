@@ -458,6 +458,13 @@ impl Render for AreaPane {
         }
         let title = channels::shown_title(self, &item, cx)
             .unwrap_or_else(|| title_of(&item, &self.stores, cx));
+        // Notes in two columns: the header is the list column's ("Notes",
+        // how many, from where) with New Note and the note's More.
+        let notes_beside = matches!(item, AreaItem::AllNotes | AreaItem::Note(_))
+            && crate::views::notes::columns::shown(
+                crate::views::main_window::PaneWidth::of(window, cx),
+                matches!(item, AreaItem::Note(_)),
+            ) == crate::views::notes::columns::Shown::Both;
         let terminal = match &item {
             AreaItem::Terminal(id) => Some(self.terminal(id, window, cx)),
             _ => None,
@@ -466,6 +473,7 @@ impl Render for AreaPane {
         // note's or a channel's; a room's follow. A
         // terminal's sit beside its leading title instead (below).
         let trailing = match &item {
+            AreaItem::Note(_) | AreaItem::AllNotes if notes_beside => None,
             AreaItem::Note(_) => self
                 .notes
                 .read(cx)
@@ -578,6 +586,7 @@ impl Render for AreaPane {
         };
         let subtitle = if area == title { String::new() } else { area };
         let title_el: AnyElement = match &item {
+            _ if notes_beside => crate::views::notes::columns::header_title(&self.stores, cx),
             // A room names itself with its bots' faces and who is at work;
             // a click opens Room Info.
             AreaItem::HermesRoom(id) => {
@@ -618,6 +627,32 @@ impl Render for AreaPane {
                 workspace::switcher(&self.stores, *section, room, window, cx)
                     .unwrap_or_else(|| page_title(&title, &subtitle))
             }
+            // A note alone (the area too narrow for the list beside it):
+            // a way back to All Notes before its name.
+            AreaItem::Note(_)
+                if crate::views::notes::columns::shown(
+                    crate::views::main_window::PaneWidth::of(window, cx),
+                    true,
+                ) == crate::views::notes::columns::Shown::Note =>
+            {
+                let nav = self.stores.navigation.clone();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        GlassButton::new(
+                            "notes-back",
+                            IconName::ChevronLeft,
+                            l.desktop_all_notes(),
+                        )
+                        .on_click(Rc::new(move |_, _, cx| {
+                            nav.update(cx, |n, cx| n.open_item(AreaItem::AllNotes, cx))
+                        })),
+                    )
+                    .child(page_title(&title, &subtitle))
+                    .into_any_element()
+            }
             // The item's name, as VoiceOver's headings list finds it (a
             // note's own title is a field).
             _ => page_title(&title, &subtitle),
@@ -648,7 +683,7 @@ impl Render for AreaPane {
         // decided from this frame's width alone (their known sizes); a
         // channel's two and a room's two always fit.
         let note_pane = match &item {
-            AreaItem::Note(_) => self.notes.read(cx).note_pane().cloned(),
+            AreaItem::Note(_) if !notes_beside => self.notes.read(cx).note_pane().cloned(),
             _ => None,
         };
         let group_width = match (&note_pane, terminal.as_ref()) {
@@ -699,6 +734,10 @@ impl Render for AreaPane {
         }
         if let Some(el) = trailing.filter(|_| !(folds && note_pane.is_some())) {
             toolbar = toolbar.trailing(el);
+        }
+        if notes_beside {
+            let note = self.notes.read(cx).note_pane().cloned();
+            toolbar = toolbar.trailing(crate::views::notes::columns::header_pair(note, cx));
         }
         if let Some(actions) = room_actions {
             toolbar = toolbar.trailing(

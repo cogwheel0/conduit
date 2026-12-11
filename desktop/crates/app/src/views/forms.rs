@@ -41,6 +41,21 @@ pub fn input<V: 'static>(
     state
 }
 
+/// Keeps a field's own placeholder in the language shown: read at render,
+/// as the language may change while the field lives; set only when it
+/// differs (setting it redraws).
+pub fn follow_placeholder(
+    state: &Entity<InputState>,
+    text: impl Into<SharedString>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let text = text.into();
+    if *state.read(cx).presentation().placeholder() != text {
+        state.update(cx, |i, cx| i.set_placeholder(text, window, cx));
+    }
+}
+
 /// Replaces a field's placeholder (empty: none).
 pub fn set_hint(state: &Entity<InputState>, hint: impl Into<SharedString>, cx: &mut App) {
     let hint = hint.into();

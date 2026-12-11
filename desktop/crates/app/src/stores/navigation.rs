@@ -286,6 +286,12 @@ impl NavigationStore {
         self.set(Selection::Area(item), cx);
     }
 
+    /// Shows `item` in place of what shows: not a step of history (the
+    /// Notes list column's arrows, passing notes on the way to one).
+    pub fn show_in_place(&mut self, item: AreaItem, cx: &mut Context<Self>) {
+        self.set_quietly(Selection::Area(item), cx);
+    }
+
     pub fn new_chat(&mut self, temporary: bool, cx: &mut Context<Self>) {
         self.new_chat_folder = None;
         self.set(Selection::New { temporary }, cx);

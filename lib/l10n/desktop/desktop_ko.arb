@@ -1154,6 +1154,8 @@
   "desktopCloseShell": "셸 닫기",
   "desktopResizeShell": "셸 크기 조정",
   "desktopAllNotes": "모든 노트",
+  "desktopNoNoteSelected": "선택한 노트 없음",
+  "desktopNotesCount": "{count, plural, other{노트 {count}개}}",
   "desktopMenuSettings": "설정…",
   "desktopMenuServices": "서비스",
   "desktopMenuHide": "Conduit 가리기",
