@@ -251,7 +251,11 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(_container(tester).read(composerTextInsertionProvider), isNull);
+        // Nothing else holds the words: they stay until closed, not for
+        // a notice's few seconds.
+        await tester.pump(const Duration(minutes: 1));
         expect(find.text(en.hermesQueueEditGoneCopy), findsOneWidget);
+        expect(find.text('Evening ferry times'), findsOneWidget);
         await tester.tap(find.text(en.copy));
         await tester.pump();
         expect(copied, ['Evening ferry times']);

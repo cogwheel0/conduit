@@ -165,14 +165,35 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
           _giveBack(words, onlyIntoEmpty: true);
         case final HermesQueueOutcome outcome:
           final given = _intoBox(words);
-          if (report.mounted) {
+          if (!report.mounted) break;
+          final notice = _editNotice(l10n, outcome, copy: !given)!;
+          if (given) {
             AdaptiveSnackBar.show(
               report,
-              message: _editNotice(l10n, outcome, copy: !given)!,
+              message: notice,
               type: AdaptiveSnackBarType.warning,
-              duration: Duration(seconds: given ? 4 : 10),
-              action: given ? null : l10n.copy,
-              onActionPressed: given ? null : () => _copy(words),
+            );
+          } else {
+            // Nothing else holds the words now: they stay on screen, to
+            // copy, until the person closes this.
+            unawaited(
+              AdaptiveAlertDialog.show(
+                context: report,
+                title: notice,
+                message: words,
+                actions: [
+                  AlertAction(
+                    title: l10n.close,
+                    onPressed: () {},
+                    style: AlertActionStyle.cancel,
+                  ),
+                  AlertAction(
+                    title: l10n.copy,
+                    onPressed: () => _copy(words),
+                    style: AlertActionStyle.primary,
+                  ),
+                ],
+              ),
             );
           }
       }
