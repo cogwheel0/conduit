@@ -30,7 +30,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPage;
 import 'package:material_ui/material_ui.dart';
 import 'package:riverpod/misc.dart' show Override;
 
@@ -269,7 +268,9 @@ Future<void> _pumpFormSheet(WidgetTester tester) async {
         builder: (context, _) => Scaffold(
           body: Center(
             child: Builder(
-              builder: (context) => TextButton(
+              builder: (context) => AdaptiveButton(
+                label: 'Add account',
+                style: AdaptiveButtonStyle.plain,
                 onPressed: () => ThemedSheets.showCustom<void>(
                   context: context,
                   builder: (_) => SizedBox(
@@ -279,7 +280,7 @@ Future<void> _pumpFormSheet(WidgetTester tester) async {
                         pageBuilder: (_, _, _) => Material(
                           child: Column(
                             children: [
-                              const TextField(),
+                              const AdaptiveTextField(),
                               TailscalePeerPickerButton(
                                 onPeerUrlSelected: (_) {},
                               ),
@@ -290,7 +291,6 @@ Future<void> _pumpFormSheet(WidgetTester tester) async {
                     ),
                   ),
                 ),
-                child: const Text('Add account'),
               ),
             ),
           ),
@@ -299,14 +299,8 @@ Future<void> _pumpFormSheet(WidgetTester tester) async {
       GoRoute(
         path: Routes.tailscale,
         name: RouteNames.tailscale,
-        // As the app builds it on iOS.
-        pageBuilder: (_, state) => CupertinoPage<void>(
-          key: state.pageKey,
-          name: state.name,
-          child: const SettingsDetailPage(
-            detailId: NativeSheetRoutes.tailscale,
-          ),
-        ),
+        builder: (_, _) =>
+            const SettingsDetailPage(detailId: NativeSheetRoutes.tailscale),
       ),
     ],
   );
@@ -344,7 +338,7 @@ void main() {
     await _pumpFormSheet(tester);
     await tester.tap(find.text('Add account'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'https://example.test');
+    await tester.enterText(find.byType(EditableText), 'https://example.test');
 
     await tester.tap(find.text('Pick from Tailscale'));
     await tester.pumpAndSettle();

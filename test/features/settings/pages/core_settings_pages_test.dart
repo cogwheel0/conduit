@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/settings/pages/core_settings_pages.dart';
+import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/settings_page_module.dart';
 import 'package:conduit/features/settings/views/settings_symbols.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -83,7 +84,11 @@ User _user(String id) =>
   _Api api,
   List<PlatformNativeSheetApplyDetailPatchRequest> patches,
 })
-_rig({Completer<void>? hold, bool signedIn = true}) {
+_rig({
+  Completer<void>? hold,
+  bool signedIn = true,
+  SettingsController? controller,
+}) {
   final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
   NativeSheetBridge.instance.debugIsIOSOverride = true;
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -115,6 +120,8 @@ _rig({Completer<void>? hold, bool signedIn = true}) {
       appLanguageTagProvider.overrideWith((ref) => ref.watch(_language)),
       tailscaleRuntimePortProvider.overrideWithValue(_runtime),
       secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
+      if (controller != null)
+        settingsControllerProvider.overrideWithValue(controller),
     ],
   );
   addTearDown(container.dispose);
@@ -123,6 +130,19 @@ _rig({Completer<void>? hold, bool signedIn = true}) {
       .whereType<CoreSettingsPages>()
       .single;
   return (container: container, pages: pages, api: api, patches: patches);
+}
+
+/// The Settings controller's queue as a test sets it: how many changes have
+/// joined it, and which one is being handled.
+final class _Queue extends SettingsController {
+  int queued = 0;
+  int? handling;
+
+  @override
+  int get controlsQueued => queued;
+
+  @override
+  int? get controlHandled => handling;
 }
 
 /// The language chosen in the app, swapped by a test.
@@ -764,6 +784,41 @@ void main() {
 
         check(rig.container.read(tailscaleControllerProvider).config.hostname)
             .equals('example-node');
+      },
+    );
+
+    test(
+      'a key typed on an earlier visit is not saved on a later one',
+      () async {
+        final queue = _Queue();
+        final rig = _rig(controller: queue);
+        await rig.pages.hydrate(settingsTailscalePageId, _l10n);
+        await pumpEventQueue();
+        // A key typed then waits its turn behind a slower change.
+        queue.queued = 1;
+
+        // Left, and opened again, before that turn came.
+        rig.pages.pageLeft(settingsTailscalePageId);
+        await rig.pages.hydrate(settingsTailscalePageId, _l10n);
+        await pumpEventQueue();
+        queue.handling = 1;
+        await rig.pages.handleChange('tailscale.auth-key', _key, _l10n);
+        queue.handling = null;
+        await rig.pages.handleChange('tailscale.save', true, _l10n);
+        await pumpEventQueue();
+        check(rig.container.read(tailscaleControllerProvider).config.hasAuthKey)
+            .isFalse();
+
+        // One typed on this visit is.
+        queue
+          ..queued = 2
+          ..handling = 2;
+        await rig.pages.handleChange('tailscale.auth-key', _key, _l10n);
+        queue.handling = null;
+        await rig.pages.handleChange('tailscale.save', true, _l10n);
+        await pumpEventQueue();
+        check(rig.container.read(tailscaleControllerProvider).config.hasAuthKey)
+            .isTrue();
       },
     );
   });
