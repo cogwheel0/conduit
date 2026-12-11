@@ -49,7 +49,16 @@ pub fn queue_panel(
     let m = t.metrics;
     let total = queue.drafts.len();
     let status = if queue.admission_failed {
-        Some((l10n.queued_drafts_send_failed(), true))
+        Some((
+            queue
+                .refusal
+                .clone()
+                .unwrap_or_else(|| l10n.queued_drafts_send_failed()),
+            true,
+        ))
+    } else if queue.held {
+        // The answer they waited for failed: they wait for Send.
+        Some((l10n.queued_drafts_held_after_failure(), true))
     } else if queue.phase == QueuePhase::Admitting {
         Some((l10n.queued_drafts_sending(), false))
     } else {
@@ -199,9 +208,14 @@ pub fn queue_panel(
                 .into_any_element()
         })
         .collect();
-    let retry = queue.admission_failed.then(|| {
+    let retry = (queue.admission_failed || queue.held).then(|| {
         let pane = pane.clone();
-        Button::new("queue-retry", l10n.desktop_try_again())
+        let label = if queue.admission_failed {
+            l10n.desktop_try_again()
+        } else {
+            l10n.send()
+        };
+        Button::new("queue-retry", label)
             .on_click(Rc::new(move |_, _, cx| {
                 let _ = pane.update(cx, |p, cx| p.retry_queue(cx));
             }))

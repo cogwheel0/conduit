@@ -36,15 +36,15 @@ extension TurnsQueue on TurnsService {
       );
     }
     if (request.openChat) return _queueInOpenChat(request);
-    // Open WebUI's queue: files held for Hermes never go to it.
+    // Files held on this computer, for Hermes or a Direct model, are not
+    // queued yet: a queued message would have to hold them, judged for its
+    // model, until its batch goes (docs/parity/desktop.md).
     if (request.fileIds.any(HermesFilesService.holds)) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'files held for Hermes go only to a Hermes agent',
       );
     }
-    // Nor files held on this computer: the queue is offered for Open WebUI's
-    // own models only.
     if (request.fileIds.any(DirectFilesService.holds)) {
       throw TurnsService._directFilesElsewhere;
     }
@@ -370,6 +370,8 @@ extension TurnsQueue on TurnsService {
         ChatDraftQueuePhase.admitting => QueuePhase.admitting,
       },
       admissionFailed: queue.admissionFailed,
+      refusal: queue.admissionFailed ? queue.refusal : null,
+      held: queue.held,
     );
   }
 
@@ -423,7 +425,7 @@ extension TurnsQueue on TurnsService {
     List<ChatContextAttachment>? contextAttachments,
     void Function(ChatSendPlaceholderHandle handle)?
     onAssistantPlaceholderCreated,
-    void Function(ChatSendAdmissionReceipt receipt)? onAdmissionCommitted,
+    void Function()? onCommitted,
   }) {
     final account = AccountScope.capture(_container);
     final scope = session.scope.container;
@@ -473,7 +475,7 @@ extension TurnsQueue on TurnsService {
                 contextAttachments: contextAttachments,
                 onPlaceholder: onPlaceholder,
                 onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
-                onAdmissionCommitted: onAdmissionCommitted,
+                onCommitted: onCommitted,
                 sent: sent,
               ),
             );
@@ -501,7 +503,7 @@ extension TurnsQueue on TurnsService {
     required void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
     void Function(ChatSendPlaceholderHandle handle)?
     onAssistantPlaceholderCreated,
-    void Function(ChatSendAdmissionReceipt receipt)? onAdmissionCommitted,
+    void Function()? onCommitted,
     required Completer<void> sent,
   }) async {
     final pending = session.pending;
@@ -516,11 +518,12 @@ extension TurnsQueue on TurnsService {
         onPlaceholder(handle);
         onAssistantPlaceholderCreated?.call(handle);
       },
-      // Only with the core's own receipt (an Open WebUI chat's
-      // durable send): a send without one takes none.
-      onAdmissionCommitted: onAdmissionCommitted == null
+      // Once the core commits it: an Open WebUI chat's batch once stored
+      // with its outbox operation, any other once it and its answer are in
+      // the chat.
+      onCommitted: onCommitted == null
           ? null
-          : (receipt) {
+          : () {
               // Started before the batch leaves the queue, so the
               // windows never see an empty queue with nothing
               // answering.
@@ -528,7 +531,7 @@ extension TurnsQueue on TurnsService {
                 pending.committed = true;
                 _project(session);
               }
-              onAdmissionCommitted(receipt);
+              onCommitted();
             },
     );
     sending.then(

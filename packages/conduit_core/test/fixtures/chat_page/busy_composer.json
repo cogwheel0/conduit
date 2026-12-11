@@ -68,7 +68,49 @@
       "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "nothing" }
     },
     {
-      "name": "where the chat takes no queue, words wait behind Stop",
+      "name": "words typed while LibreChat answers are queued",
+      "facts": { "answering": true, "stop": true, "queue": true },
+      "inputs": { "typed": true },
+      "expected": { "stop": true, "queue": true, "steer": false, "returnKey": "queue" }
+    },
+    {
+      "name": "words typed while a Direct connection answers are queued",
+      "facts": { "answering": true, "stop": true, "queue": true },
+      "inputs": { "typed": true },
+      "expected": { "stop": true, "queue": true, "steer": false, "returnKey": "queue" }
+    },
+    {
+      "name": "words typed while an Apple model answers are queued",
+      "facts": { "answering": true, "stop": true, "queue": true },
+      "inputs": { "typed": true },
+      "expected": { "stop": true, "queue": true, "steer": false, "returnKey": "queue" }
+    },
+    {
+      "name": "words typed while Hermes's API server answers are queued",
+      "facts": { "answering": true, "stop": true, "queue": true },
+      "inputs": { "typed": true },
+      "expected": { "stop": true, "queue": true, "steer": false, "returnKey": "queue" }
+    },
+    {
+      "name": "words typed while a temporary chat answers are queued",
+      "facts": { "answering": true, "stop": true, "queue": true },
+      "inputs": { "typed": true },
+      "expected": { "stop": true, "queue": true, "steer": false, "returnKey": "queue" }
+    },
+    {
+      "name": "words typed while reviewer mode answers are queued",
+      "facts": { "answering": true, "stop": true, "queue": true },
+      "inputs": { "typed": true },
+      "expected": { "stop": true, "queue": true, "steer": false, "returnKey": "queue" }
+    },
+    {
+      "name": "words typed while a Direct model in an Open WebUI chat answers are queued",
+      "facts": { "answering": true, "stop": true, "queue": true },
+      "inputs": { "typed": true },
+      "expected": { "stop": true, "queue": true, "steer": false, "returnKey": "queue" }
+    },
+    {
+      "name": "while a chat still loads, or between Hermes connections, words wait behind Stop",
       "facts": { "answering": true, "stop": true },
       "inputs": { "typed": true },
       "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing" }

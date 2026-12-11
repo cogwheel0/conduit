@@ -52,6 +52,8 @@ pub fn empty_queue(chat_id: String) -> QueueState {
         drafts: vec![],
         phase: conduit_protocol::QueuePhase::Idle,
         admission_failed: false,
+        refusal: None,
+        held: false,
         offer: false,
         answering: false,
         stop: false,

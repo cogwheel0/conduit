@@ -550,6 +550,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'queuedAttachmentDto': QueuedAttachmentDto.fromJson,
       'queuedDraftDtoAttachments': QueuedDraftDto.fromJson,
       'queueStateBusy': QueueState.fromJson,
+      'queueStateHeld': QueueState.fromJson,
       'queueAddOpenChat': QueueAdd.fromJson,
       'queueFileRef': QueueFileRef.fromJson,
       'syncState': SyncState.fromJson,

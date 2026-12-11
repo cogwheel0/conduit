@@ -6509,7 +6509,33 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "phase": "admitting",
   "admissionFailed": true,
+  "held": false,
   "offer": true,
+  "answering": false,
+  "stop": false,
+  "hermes": "none",
+  "firstInSession": false
+}''',
+
+  'queueStateHeld': r'''
+{
+  "chatId": "direct-local:5d2e",
+  "drafts": [
+    {
+      "id": "draft-3",
+      "text": "And the east side?",
+      "files": [],
+      "context": [],
+      "frozen": false,
+      "attachments": [],
+      "readiness": "ready"
+    }
+  ],
+  "phase": "idle",
+  "admissionFailed": true,
+  "refusal": "This model takes at most 4 pictures in one message.",
+  "held": true,
+  "offer": false,
   "answering": false,
   "stop": false,
   "hermes": "none",
@@ -6549,6 +6575,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "drafts": [],
     "phase": "idle",
     "admissionFailed": false,
+    "held": false,
     "offer": false,
     "answering": false,
     "stop": false,
@@ -6594,6 +6621,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "drafts": [],
   "phase": "idle",
   "admissionFailed": false,
+  "held": false,
   "offer": false,
   "answering": true,
   "stop": true,

@@ -5777,6 +5777,7 @@
   "queuedDraftUploading": "ファイルのアップロード完了を待っています",
   "queuedDraftFileFailed": "アップロードできなかったファイルがあります。再試行するか削除してください。",
   "queuedDraftsSendFailed": "キューのメッセージを送信できませんでした。キューには残っています。",
+  "queuedDraftsHeldAfterFailure": "回答に失敗したため、キュー内のメッセージは待機しています。準備ができたら送信してください。",
   "queuedDraftsSending": "キューのメッセージを送信中…",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "カレンダー",

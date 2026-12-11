@@ -623,8 +623,8 @@ void main() {
       check(s.tray.map((f) => f.fileName)).deepEquals(['a.txt']);
     });
 
-    test('is offered only while a response runs on a stored Open WebUI chat, '
-        'with Advanced off', () async {
+    test('is offered only while a response runs, with Advanced off, in a '
+        'temporary chat and to a Hermes API server too', () async {
       final s = await _Session.start(advanced: false);
       bool offered() => s.container.read(chatDraftQueueOfferProvider);
 
@@ -638,13 +638,13 @@ void main() {
       check(offered()).isTrue();
 
       s.container.read(temporaryChatEnabledProvider.notifier).set(true);
-      check(offered()).isFalse();
+      check(offered()).isTrue();
       s.container.read(temporaryChatEnabledProvider.notifier).set(false);
       check(offered()).isTrue();
 
       (s.container.read(selectedModelProvider.notifier) as _Picked)
           .use(hermesSyntheticModel());
-      check(offered()).isFalse();
+      check(offered()).isTrue();
     });
 
     test('is hidden from another sign-in on the same chat', () async {

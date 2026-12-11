@@ -3955,6 +3955,7 @@
   "queuedDraftUploading": "Warten, bis eine Datei hochgeladen ist",
   "queuedDraftFileFailed": "Eine Datei wurde nicht hochgeladen. Versuche es erneut oder entferne sie.",
   "queuedDraftsSendFailed": "Die Nachrichten in der Warteschlange konnten nicht gesendet werden. Sie bleiben in der Warteschlange.",
+  "queuedDraftsHeldAfterFailure": "Die Antwort ist fehlgeschlagen, deshalb warten deine Nachrichten in der Warteschlange. Sende sie, wenn du so weit bist.",
   "queuedDraftsSending": "Nachrichten aus der Warteschlange werden gesendet …",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "Kalender",

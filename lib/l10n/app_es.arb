@@ -3955,6 +3955,7 @@
   "queuedDraftUploading": "Esperando a que termine de subirse un archivo",
   "queuedDraftFileFailed": "No se subió un archivo. Reinténtalo o quítalo.",
   "queuedDraftsSendFailed": "No se pudieron enviar los mensajes en cola. Siguen en cola.",
+  "queuedDraftsHeldAfterFailure": "La respuesta falló, así que tus mensajes en cola están esperando. Envíalos cuando quieras.",
   "queuedDraftsSending": "Enviando los mensajes en cola…",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "Calendario",

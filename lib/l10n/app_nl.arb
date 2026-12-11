@@ -3954,6 +3954,7 @@
   "queuedDraftUploading": "Wachten tot een bestand is geüpload",
   "queuedDraftFileFailed": "Een bestand is niet geüpload. Probeer het opnieuw of verwijder het.",
   "queuedDraftsSendFailed": "De berichten in de wachtrij konden niet worden verzonden. Ze blijven in de wachtrij staan.",
+  "queuedDraftsHeldAfterFailure": "Het antwoord is mislukt, dus je berichten in de wachtrij wachten. Stuur ze wanneer je klaar bent.",
   "queuedDraftsSending": "Berichten uit de wachtrij verzenden…",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "Agenda",

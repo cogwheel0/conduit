@@ -6083,6 +6083,7 @@
   "queuedDraftUploading": "Čekání na dokončení nahrávání souboru",
   "queuedDraftFileFailed": "Soubor se nenahrál. Zkuste to znovu, nebo jej odeberte.",
   "queuedDraftsSendFailed": "Zprávy ve frontě se nepodařilo odeslat. Zůstávají ve frontě.",
+  "queuedDraftsHeldAfterFailure": "Odpověď selhala, takže zprávy ve frontě čekají. Odešlete je, až budete připraveni.",
   "queuedDraftsSending": "Odesílání zpráv z fronty…",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "Kalendář",

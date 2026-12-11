@@ -1,15 +1,21 @@
-/// Drafts queued behind a running Open WebUI response.
+/// Drafts queued behind a running response, on every backend but a Hermes
+/// Desktop Gateway (which keeps a queue of its own).
 ///
 /// Like Open WebUI's own queue, every draft waiting when the response finishes
 /// is combined into one next message (text joined by a blank line, attachments
 /// in order) and sent once. Drafts live in session memory only: a restart loses
 /// them, which the composer says when it queues one.
 ///
-/// A queue belongs to one conversation of one signed-in account on one server.
-/// It follows a local-to-server id remap, drains only while that conversation
-/// is the one on screen under the same account, and hands its batch to the
-/// same durable send every ordinary message uses. Failed or offline completion
-/// retries stay with the outbox; this queue never feeds them.
+/// A queue belongs to one conversation and the account or connection it is
+/// kept by (an Open WebUI server's sign-in, a LibreChat account, a Hermes
+/// connection, this device). It follows the chat's id when that changes in
+/// place, drains only while that conversation is the one on screen under the
+/// same account, and hands its batch to the send every ordinary message uses.
+/// The batch leaves the queue once that send commits it: an Open WebUI
+/// message once it and its outbox operation are stored, any other once it
+/// and its answer are in the chat. After a failed answer the queue holds
+/// until the user sends it. Failed or offline completion retries stay with
+/// the outbox; this queue never feeds them.
 library;
 
 import 'dart:async';
@@ -19,18 +25,32 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
+    show AttachmentDestination;
+import 'package:conduit_core/features/chat/composer/composer_availability.dart'
+    show isHermesDesktopComposer;
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
-import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesActiveConnectionIdProvider;
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show isNativeHermesConversation;
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show activeLibreChatAccountProvider;
+import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
+    show libreChatActiveGenerationsProvider;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/sync/id_remapper.dart' show RemapEvent;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -50,15 +70,29 @@ import 'package:conduit_core/utils/debug_logger.dart';
 /// A question the server holds until another reply ends
 /// ([ChatMessageComparisonFields.isHeldByServer]) has its answer still to
 /// come: a message sent under it would branch off the held question.
+///
+/// A LibreChat reply runs until its run ends, which can be after its text has
+/// stopped: until then the chat takes no other turn.
 final chatMainAnswerActiveProvider = Provider<bool>(_chatMainAnswerActive);
 
-bool _chatMainAnswerActive(Ref ref) =>
-    ref.watch(isChatStreamingProvider) ||
-    ref.watch(
-      chatMessagesProvider.select(
-        (messages) => messages.lastOrNull?.isHeldByServer ?? false,
-      ),
-    );
+bool _chatMainAnswerActive(Ref ref) {
+  if (ref.watch(isChatStreamingProvider) ||
+      ref.watch(
+        chatMessagesProvider.select(
+          (messages) => messages.lastOrNull?.isHeldByServer ?? false,
+        ),
+      )) {
+    return true;
+  }
+  final active = ref.watch(activeConversationProvider);
+  return active != null &&
+      isLibreChatConversation(active) &&
+      ref.watch(
+        libreChatActiveGenerationsProvider.select(
+          (ids) => ids.contains(active.id),
+        ),
+      );
+}
 
 /// Whether a draft's files are ready to send.
 enum ChatDraftReadiness {
@@ -121,12 +155,33 @@ final class ChatDraftQueue {
     required this.api,
     required this.authSessionEpoch,
     required this.drafts,
+    required this.kind,
+    required this.account,
+    this.temporary = false,
+    this.filesTo = AttachmentDestination.openWebUi,
     this.phase = ChatDraftQueuePhase.idle,
     this.frozenDraftIds = const <String>[],
     this.admissionFailed = false,
+    this.refusal,
+    this.held = false,
   });
 
   final String id;
+
+  /// Who keeps the chat, which decides the account the queue belongs to.
+  final ChatDraftQueueChat kind;
+
+  /// The account or connection the queue was made under, as [kind] names it
+  /// ([chatDraftQueueAccount]): another one never shows or drains it.
+  final Object? account;
+
+  /// A temporary chat's: it goes with the chat, which cannot be opened again.
+  final bool temporary;
+
+  /// Where the drafts' files went when attached: an upload is only retried
+  /// where it was uploaded ([AttachmentDestination.openWebUi] or
+  /// [AttachmentDestination.libreChat]); files kept on this device are not.
+  final AttachmentDestination filesTo;
 
   /// The conversation's id, following a local-to-server remap.
   final String chatId;
@@ -144,12 +199,23 @@ final class ChatDraftQueue {
   /// here; nothing sends them again until the user retries.
   final bool admissionFailed;
 
+  /// Why the last batch was refused, in the send's own words
+  /// ([chatErrorContentForException]); null when it says nothing more.
+  final String? refusal;
+
+  /// The answer the drafts waited for failed: they wait for the user's Send
+  /// ([ChatDraftQueueController.retryAdmission]), or for a later answer that
+  /// ends well, rather than following it into the same failure.
+  final bool held;
+
   ChatDraftQueue _copyWith({
     String? chatId,
     List<QueuedChatDraft>? drafts,
     ChatDraftQueuePhase? phase,
     List<String>? frozenDraftIds,
     bool? admissionFailed,
+    String? Function()? refusal,
+    bool? held,
   }) => ChatDraftQueue._(
     id: id,
     chatId: chatId ?? this.chatId,
@@ -157,9 +223,15 @@ final class ChatDraftQueue {
     api: api,
     authSessionEpoch: authSessionEpoch,
     drafts: drafts ?? this.drafts,
+    kind: kind,
+    account: account,
+    temporary: temporary,
+    filesTo: filesTo,
     phase: phase ?? this.phase,
     frozenDraftIds: frozenDraftIds ?? this.frozenDraftIds,
     admissionFailed: admissionFailed ?? this.admissionFailed,
+    refusal: refusal == null ? this.refusal : refusal(),
+    held: held ?? this.held,
   );
 
   QueuedChatDraft? draftById(String draftId) =>
@@ -268,38 +340,69 @@ ChatDraftReadiness chatDraftReadiness(
   return uploading ? ChatDraftReadiness.uploading : ChatDraftReadiness.ready;
 }
 
-/// Whether the conversation on screen is an Open WebUI chat that takes queued
-/// turns: stored, on an Open WebUI model, with a database to commit to.
-///
-/// A chat that is still being created has a `local:` id. It may hold drafts,
-/// but its own sends take the inline path, which has no committed receipt, so
-/// nothing drains until the remap gives it its server id (see
-/// [_canDrainRoute]).
-bool _queueableRoute(dynamic read) {
-  final active = read(activeConversationProvider) as Conversation?;
-  if (active == null ||
-      chatMutationOwnerScopeForConversation(active) !=
-          openWebUiChatMutationOwnerScope(active.id)) {
-    return false;
-  }
-  final model = read(selectedModelProvider);
-  if (model == null ||
-      isHermesModel(model) ||
-      hasReservedDirectIdentity(model) ||
-      read(directModelRegistryProvider).resolve(model) != null) {
-    return false;
-  }
-  return read(appDatabaseProvider) != null &&
-      read(apiServiceProvider) != null &&
-      read(reviewerModeProvider) != true &&
-      read(temporaryChatEnabledProvider) != true;
+/// Who keeps a queue's chat.
+enum ChatDraftQueueChat {
+  /// An Open WebUI server: a stored chat, one being made, a temporary one,
+  /// and a Direct model's chat stored there.
+  openWebUi,
+  libreChat,
+
+  /// A Hermes connection (its API server: a Desktop Gateway keeps its own
+  /// queue).
+  hermes,
+
+  /// This device: a Direct connection's or an Apple model's chat.
+  device,
 }
 
-/// Whether the visible queue's batch could be committed now: its conversation
-/// has its server id, so the send takes the durable path with a receipt.
+ChatDraftQueueChat _chatOf(Conversation chat) {
+  if (isNativeHermesConversation(chat)) return ChatDraftQueueChat.hermes;
+  if (isLibreChatConversation(chat)) return ChatDraftQueueChat.libreChat;
+  return chatMutationOwnerScopeForConversation(chat) ==
+          openWebUiChatMutationOwnerScope(chat.id)
+      ? ChatDraftQueueChat.openWebUi
+      : ChatDraftQueueChat.device;
+}
+
+/// The account or connection a [kind] chat is kept by now: an Open WebUI
+/// server's database, client and sign-in; the LibreChat account in use; the
+/// Hermes connection; this device's database.
+Object? chatDraftQueueAccount(dynamic read, ChatDraftQueueChat kind) =>
+    switch (kind) {
+      ChatDraftQueueChat.openWebUi => (
+        read(appDatabaseProvider),
+        read(apiServiceProvider),
+        read(openWebUiAuthSessionEpochProvider),
+      ),
+      ChatDraftQueueChat.libreChat =>
+        read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+            ? read(activeLibreChatAccountProvider)?.id
+            : null,
+      ChatDraftQueueChat.hermes => read(hermesActiveConnectionIdProvider),
+      ChatDraftQueueChat.device => read(appDatabaseProvider),
+    };
+
+/// Whether the conversation on screen takes queued turns: any chat, on every
+/// backend, but one whose answers come from a Hermes Desktop Gateway, which
+/// takes a busy turn's messages itself (`turns.steer`).
+bool _queueableRoute(dynamic read) {
+  final active = read(activeConversationProvider) as Conversation?;
+  final model = read(selectedModelProvider);
+  return active != null &&
+      model != null &&
+      !isHermesDesktopComposer(read, model as Model);
+}
+
+/// Whether the visible queue's batch could go now. An Open WebUI chat still
+/// being made has a `local:` id, and its send would make another chat: it
+/// waits for the remap to give it its server id. A temporary chat's `local:`
+/// id is its own.
 bool _canDrainRoute(dynamic read) {
   final active = read(activeConversationProvider) as Conversation?;
-  return active != null && !isTemporaryChat(active.id) && _queueableRoute(read);
+  if (active == null || !_queueableRoute(read)) return false;
+  return _chatOf(active) != ChatDraftQueueChat.openWebUi ||
+      !isTemporaryChat(active.id) ||
+      read(temporaryChatEnabledProvider) == true;
 }
 
 /// Whether a draft may be queued now: a response is running on a conversation
@@ -314,21 +417,15 @@ bool _chatDraftQueueOffer(Ref ref) {
 
 ChatDraftQueue? _queueForActive(dynamic read, List<ChatDraftQueue> queues) {
   final active = read(activeConversationProvider) as Conversation?;
-  if (active == null ||
-      chatMutationOwnerScopeForConversation(active) !=
-          openWebUiChatMutationOwnerScope(active.id)) {
-    return null;
-  }
-  final database = read(appDatabaseProvider);
-  final api = read(apiServiceProvider);
-  final epoch = read(openWebUiAuthSessionEpochProvider);
+  if (active == null) return null;
+  final kind = _chatOf(active);
+  final account = chatDraftQueueAccount(read, kind);
   return queues
       .where(
         (queue) =>
             queue.chatId == active.id &&
-            identical(queue.database, database) &&
-            identical(queue.api, api) &&
-            identical(queue.authSessionEpoch, epoch),
+            queue.kind == kind &&
+            queue.account == account,
       )
       .firstOrNull;
 }
@@ -359,10 +456,12 @@ List<Override> chatSessionScopedDraftQueueOverrides() => <Override>[
   chatTurnHoldsProvider.overrideWith(ChatTurnHolds.new),
 ];
 
-/// How a queue hands its batch over: the same durable send every ordinary
-/// message uses ([durableSend]), with [ref] the queue's own.
-/// [attachmentStates] are the batch's files, held by the queue, whose ids
-/// are [fileIds]: the send checks and takes those, not the composer's.
+/// How a queue hands its batch over: the send every ordinary message uses
+/// ([durableSend]), with [ref] the queue's own. [attachmentStates] are the
+/// batch's files, held by the queue, whose ids are [fileIds]: the send checks
+/// and takes those, not the composer's. [onCommitted] runs once the send
+/// has committed the batch ([durableSend]'s own): from then on the batch is
+/// the send's, whatever becomes of its answer.
 typedef ChatDraftQueueSend = Future<void> Function(
   dynamic ref,
   String text,
@@ -372,7 +471,7 @@ typedef ChatDraftQueueSend = Future<void> Function(
   List<ChatContextAttachment>? contextAttachments,
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
-  void Function(ChatSendAdmissionReceipt receipt)? onAdmissionCommitted,
+  void Function()? onCommitted,
 });
 
 /// The send a queue's batch goes through. [durableSend] everywhere mobile
@@ -410,7 +509,7 @@ Future<void> _durableQueueSend(
   List<ChatContextAttachment>? contextAttachments,
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
-  void Function(ChatSendAdmissionReceipt receipt)? onAdmissionCommitted,
+  void Function()? onCommitted,
 }) => durableSend(
   ref,
   text,
@@ -419,7 +518,7 @@ Future<void> _durableQueueSend(
   toolIds: toolIds,
   contextAttachments: contextAttachments,
   onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
-  onAdmissionCommitted: onAdmissionCommitted,
+  onCommitted: onCommitted,
 );
 
 class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
@@ -443,8 +542,20 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   @override
   List<ChatDraftQueue> build() {
     void reevaluate(dynamic previous, dynamic next) => _scheduleDrain();
-    ref.listen(chatMainAnswerActiveProvider, reevaluate);
-    ref.listen(activeConversationProvider, reevaluate);
+    ref.listen<bool>(chatMainAnswerActiveProvider, (previous, next) {
+      if (previous == true && !next) _answerEnded();
+      _scheduleDrain();
+    });
+    ref.listen<Conversation?>(activeConversationProvider, (previous, next) {
+      _leftTemporaryChat(previous, next);
+      _scheduleDrain();
+    });
+    ref.listen(activeConversationInPlaceRemapProvider, (_, remap) {
+      if (remap != null) _moveQueue(remap.fromId, remap.toId);
+    });
+    ref.listen(primaryAccountKindProvider, reevaluate);
+    ref.listen(activeLibreChatAccountProvider, reevaluate);
+    ref.listen(hermesActiveConnectionIdProvider, reevaluate);
     ref.listen(isLoadingConversationProvider, reevaluate);
     ref.listen(queuedDraftAttachmentsProvider, reevaluate);
     ref.listen(selectedModelProvider, reevaluate);
@@ -493,6 +604,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     }
     final active = ref.read(activeConversationProvider)!;
     final owner = captureChatMutationOwner(ref, active);
+    final kind = _chatOf(active);
 
     final context = ref.read(contextAttachmentsProvider);
     final existing = _active;
@@ -524,6 +636,13 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
           api: owner.openWebUiApi,
           authSessionEpoch: owner.openWebUiAuthSessionEpoch,
           drafts: [draft],
+          kind: kind,
+          account: chatDraftQueueAccount(ref.read, kind),
+          temporary:
+              isTemporaryChat(active.id) &&
+              kind == ChatDraftQueueChat.openWebUi &&
+              ref.read(temporaryChatEnabledProvider) == true,
+          filesTo: _filesTo(kind),
         ),
       ];
     } else {
@@ -558,6 +677,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
             if (draft.id == draftId) draft.copyWith(text: trimmed) else draft,
         ],
         admissionFailed: false,
+        refusal: () => null,
       ),
     );
     // The failure that held the queue is cleared, so nothing else will look at
@@ -623,12 +743,8 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     if (active == null ||
         active.id != from.chatId ||
         !_queueableRoute(ref.read) ||
-        !identical(ref.read(appDatabaseProvider), from.database) ||
-        !identical(ref.read(apiServiceProvider), from.api) ||
-        !identical(
-          ref.read(openWebUiAuthSessionEpochProvider),
-          from.authSessionEpoch,
-        )) {
+        _chatOf(active) != from.kind ||
+        chatDraftQueueAccount(ref.read, from.kind) != from.account) {
       return false;
     }
     final current = _active;
@@ -650,6 +766,10 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
           api: from.api,
           authSessionEpoch: from.authSessionEpoch,
           drafts: [draft],
+          kind: from.kind,
+          account: from.account,
+          temporary: from.temporary,
+          filesTo: from.filesTo,
         ),
       ];
     } else {
@@ -720,11 +840,19 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     return true;
   }
 
-  /// Lets a queue whose last batch was refused try again.
+  /// Lets a queue whose last batch was refused try again, or one held after
+  /// a failed answer go (the user's Send).
   void retryAdmission() {
     final queue = _active;
-    if (queue == null || !queue.admissionFailed) return;
-    _replace(queue.id, (queue) => queue._copyWith(admissionFailed: false));
+    if (queue == null || !(queue.admissionFailed || queue.held)) return;
+    _replace(
+      queue.id,
+      (queue) => queue._copyWith(
+        admissionFailed: false,
+        refusal: () => null,
+        held: false,
+      ),
+    );
     _scheduleDrain();
   }
 
@@ -759,7 +887,9 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       ),
     );
     try {
-      final stopped = await stopOpenWebUiMainResponse(ref);
+      final stopped = await (_answersFromOpenWebUi(queue)
+          ? stopOpenWebUiMainResponse(ref)
+          : ref.read(stopGenerationSettledProvider)());
       if (!ref.mounted) return ChatDraftSendNowOutcome.changed;
       if (!stopped) {
         // The response has stopped on screen, so the queue would otherwise send
@@ -789,6 +919,101 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     }
   }
 
+  /// Where a [kind] chat's files went when attached: a Direct model's (in an
+  /// Open WebUI chat too) stay on this device, as Hermes's and Apple's do.
+  AttachmentDestination _filesTo(ChatDraftQueueChat kind) {
+    final model = ref.read(selectedModelProvider);
+    final direct =
+        model != null &&
+        (hasReservedDirectIdentity(model) ||
+            ref.read(directModelRegistryProvider).resolve(model) != null);
+    return switch (kind) {
+      ChatDraftQueueChat.libreChat => AttachmentDestination.libreChat,
+      ChatDraftQueueChat.hermes => AttachmentDestination.hermes,
+      ChatDraftQueueChat.device => AttachmentDestination.device,
+      ChatDraftQueueChat.openWebUi when direct => AttachmentDestination.device,
+      ChatDraftQueueChat.openWebUi => AttachmentDestination.openWebUi,
+    };
+  }
+
+  /// Whether [queue]'s chat is answered by its Open WebUI server, whose Stop
+  /// also settles the server's task before a turn goes over it. Any other
+  /// answer (a Direct model's, in an Open WebUI chat too) stops as the
+  /// chat's Stop stops it.
+  bool _answersFromOpenWebUi(ChatDraftQueue queue) {
+    final model = ref.read(selectedModelProvider);
+    return queue.kind == ChatDraftQueueChat.openWebUi &&
+        model != null &&
+        !hasReservedDirectIdentity(model) &&
+        ref.read(directModelRegistryProvider).resolve(model) == null;
+  }
+
+  /// An answer has ended. If it failed, the drafts waiting on screen hold
+  /// for the user's Send rather than follow it into the same failure; one
+  /// that ends well lets a held queue go.
+  void _answerEnded() {
+    final queue = _active;
+    if (queue == null || queue.drafts.isEmpty) return;
+    final last = ref.read(chatMessagesProvider).lastOrNull;
+    final failed =
+        last != null && last.role == 'assistant' && last.error != null;
+    if (failed != queue.held) {
+      _replace(queue.id, (queue) => queue._copyWith(held: failed));
+    }
+  }
+
+  /// A temporary chat that stops being the open chat is gone (it is stored
+  /// nowhere, and nothing opens it again): its queue goes with it. Its id
+  /// changing in place is the same chat.
+  void _leftTemporaryChat(Conversation? previous, Conversation? next) {
+    if (previous == null ||
+        previous.id == next?.id ||
+        isActiveConversationInPlaceRemap(ref, previous.id, next?.id)) {
+      return;
+    }
+    _drop((queue) => queue.temporary && queue.chatId == previous.id);
+  }
+
+  void _drop(bool Function(ChatDraftQueue queue) gone) {
+    if (!ref.mounted) return;
+    final dropped = [
+      for (final queue in state)
+        if (gone(queue) && !_admitting.contains(queue.id)) queue,
+    ];
+    if (dropped.isEmpty) return;
+    state = [
+      for (final queue in state)
+        if (!dropped.contains(queue)) queue,
+    ];
+    for (final queue in dropped) {
+      _releaseAttachments(queue.id, [
+        for (final draft in queue.drafts) ...draft.attachmentIds,
+      ]);
+    }
+  }
+
+  /// [fromId] became [toId] in place (a new chat's server id, a temporary
+  /// chat renewed, a Hermes answer continued in another session): its queue
+  /// follows it.
+  void _moveQueue(String fromId, String toId) {
+    if (!ref.mounted || fromId == toId) return;
+    var moved = false;
+    final next = [
+      for (final queue in state)
+        if (queue.chatId == fromId &&
+            chatDraftQueueAccount(ref.read, queue.kind) == queue.account)
+          () {
+            moved = true;
+            return queue._copyWith(chatId: toId);
+          }()
+        else
+          queue,
+    ];
+    if (!moved) return;
+    state = next;
+    _scheduleDrain();
+  }
+
   /// Releases the files this queue captured for the given [attachmentIds].
   /// Each belongs to one draft of this queue alone, so a file another draft or
   /// queue holds at the same pathname is never touched.
@@ -816,6 +1041,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         queue.drafts.isEmpty ||
         queue.phase != ChatDraftQueuePhase.idle ||
         queue.admissionFailed ||
+        queue.held ||
         ref.read(chatMainAnswerActiveProvider) ||
         ref.read(isLoadingConversationProvider) ||
         !_canDrainRoute(ref.read)) {
@@ -997,11 +1223,17 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         toolIds: toolIds.isEmpty ? null : toolIds,
         contextAttachments: contextAttachments,
         onAssistantPlaceholderCreated: (handle) => placeholder = handle,
-        onAdmissionCommitted: (receipt) {
+        onCommitted: () {
+          if (committed) return;
           committed = true;
           _commit(queueId, frozenIds);
         },
       );
+      // A send that returns without committing sent nothing (a Hermes
+      // connection that changed on the way): the drafts stay.
+      if (!committed) {
+        throw ChatSendNotSent('the batch was not sent');
+      }
       return ChatDraftSendNowOutcome.admitted;
     } catch (error, stackTrace) {
       if (committed) {
@@ -1028,6 +1260,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
             phase: ChatDraftQueuePhase.idle,
             frozenDraftIds: const <String>[],
             admissionFailed: true,
+            refusal: () => chatErrorContentForException(error),
           ),
         );
       }
@@ -1150,22 +1383,6 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
           api: api,
           authSessionEpoch: epoch,
         );
-    var moved = false;
-    final next = [
-      for (final queue in state)
-        if (queue.chatId == event.fromId &&
-            identical(queue.database, database) &&
-            identical(queue.api, api) &&
-            identical(queue.authSessionEpoch, epoch))
-          () {
-            moved = true;
-            return queue._copyWith(chatId: event.toId);
-          }()
-        else
-          queue,
-    ];
-    if (!moved) return;
-    state = next;
-    _scheduleDrain();
+    _moveQueue(event.fromId, event.toId);
   }
 }

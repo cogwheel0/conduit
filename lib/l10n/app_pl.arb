@@ -7668,6 +7668,7 @@
   "queuedDraftUploading": "Czekam na zakończenie przesyłania pliku",
   "queuedDraftFileFailed": "Nie udało się przesłać pliku. Spróbuj ponownie lub usuń go.",
   "queuedDraftsSendFailed": "Nie udało się wysłać wiadomości z kolejki. Nadal czekają w kolejce.",
+  "queuedDraftsHeldAfterFailure": "Odpowiedź się nie powiodła, więc wiadomości w kolejce czekają. Wyślij je, gdy będziesz gotowy.",
   "queuedDraftsSending": "Wysyłanie wiadomości z kolejki…",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "Kalendarz",

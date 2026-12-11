@@ -13,6 +13,7 @@
   ],
   "phase": "admitting",
   "admissionFailed": true,
+  "held": false,
   "offer": true,
   "answering": false,
   "stop": false,

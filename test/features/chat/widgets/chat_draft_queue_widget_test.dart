@@ -250,6 +250,7 @@ Future<_Rig> _pump(
   List<Override> overrides = const [],
   VoidCallback? onVoiceCall,
   Model model = const Model(id: 'model-1', name: 'Model 1'),
+  ChatStorageKind storage = ChatStorageKind.openWebUi,
 }) async {
   final db = AppDatabase(NativeDatabase.memory());
   _openDatabases.add(db);
@@ -288,7 +289,7 @@ Future<_Rig> _pump(
                 updatedAt: DateTime.utc(2026, 10, 6),
                 messages: messages,
               ),
-              ChatStorageKind.openWebUi,
+              storage,
             ),
           ),
         ),
@@ -815,6 +816,72 @@ void main() {
     await tester.pump();
 
     expect(uploads.retried, [(held.queueId, held.id)]);
+  });
+
+  testQueue("a file kept on the device offers no upload again: it went "
+      'nowhere', (tester) async {
+    final rig = await _pump(tester, storage: ChatStorageKind.directLocal);
+    final directory = Directory.systemTemp.createTempSync('queue-widget-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final picked = File('${directory.path}/kiln.txt')..writeAsBytesSync([1]);
+    rig.container.read(attachedFilesProvider.notifier).addFiles([
+      LocalAttachment(file: picked, displayName: 'kiln.txt'),
+    ]);
+    await rig.type('with a file');
+    await tester.tap(find.text(queueLabel));
+    await tester.pump();
+    final draft = rig.drafts.single;
+    final held = rig.container.read(queuedDraftAttachmentsProvider).single;
+    rig.container
+        .read(queuedDraftAttachmentsProvider.notifier)
+        .replaceUpload(
+          held.upload,
+          FileUploadState(
+            file: picked,
+            fileName: 'kiln.txt',
+            fileSize: 1,
+            progress: 0,
+            status: FileUploadStatus.failed,
+            error: 'failed',
+            isImage: false,
+          ),
+        );
+    await openQueue(tester);
+    await tester.pumpAndSettle();
+
+    expect(find.text('kiln.txt'), findsOneWidget);
+    expect(
+      find.byKey(Key('chat-draft-retry-file-${draft.id}-${held.id}')),
+      findsNothing,
+    );
+  });
+
+  testQueue('after a failed answer the queue says so and waits; Send lets it '
+      'go', (tester) async {
+    final rig = await _pump(tester);
+    await rig.type('and the lid');
+    await tester.tap(find.text(queueLabel));
+    await tester.pump();
+    final running = rig.container.read(chatMessagesProvider);
+    rig.container.read(chatMessagesProvider.notifier).setMessages([
+      ...running.take(running.length - 1),
+      running.last.copyWith(
+        isStreaming: false,
+        error: const ChatMessageError(content: 'The provider refused.'),
+      ),
+    ]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text(en.queuedDraftsHeldAfterFailure), findsOneWidget);
+    expect(rig.drafts.map((d) => d.text), ['and the lid']);
+
+    await openQueue(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('chat-draft-queue-retry')));
+    await tester.pump();
+
+    expect(rig.container.read(activeChatDraftQueueProvider)?.held, isNot(true));
   });
 
   testQueue('Queue gives one medium haptic, and the row grows in above the '

@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
+    show AttachmentDestination;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
@@ -63,7 +65,7 @@ class ChatDraftQueueRow extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
     final sending = queue.phase != ChatDraftQueuePhase.idle;
-    final failed = queue.admissionFailed && !sending;
+    final failed = (queue.admissionFailed || queue.held) && !sending;
     final preview = chatDraftPreview(
       queue,
       queue.drafts.first,
@@ -72,8 +74,10 @@ class ChatDraftQueueRow extends ConsumerWidget {
     final title = l10n.queuedDraftsCount(queue.drafts.length);
     final detail = sending
         ? l10n.queuedDraftsSending
+        : queue.held && !queue.admissionFailed
+        ? l10n.queuedDraftsHeldAfterFailure
         : failed
-        ? l10n.queuedDraftsSendFailed
+        ? queue.refusal ?? l10n.queuedDraftsSendFailed
         : preview;
 
     return Padding(
@@ -490,17 +494,26 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
                 ),
               ),
             ),
-            if (queue.admissionFailed && !busy) ...[
+            if ((queue.admissionFailed || queue.held) && !busy) ...[
               const SizedBox(height: Spacing.sm),
               Text(
-                l10n.queuedDraftsSendFailed,
+                queue.admissionFailed
+                    ? l10n.queuedDraftsSendFailed
+                    : l10n.queuedDraftsHeldAfterFailure,
                 key: const Key('chat-draft-queue-failed'),
                 style: theme.bodySmall?.copyWith(color: theme.error),
               ),
+              // The send's own words for what it refused.
+              if (queue.admissionFailed && queue.refusal != null)
+                Text(
+                  queue.refusal!,
+                  key: const Key('chat-draft-queue-refusal'),
+                  style: theme.bodySmall?.copyWith(color: theme.textSecondary),
+                ),
               const SizedBox(height: Spacing.xs),
               ConduitButton(
                 key: const Key('chat-draft-queue-retry'),
-                text: l10n.retry,
+                text: queue.admissionFailed ? l10n.retry : l10n.send,
                 isCompact: true,
                 onPressed: _queue.retryAdmission,
               ),
@@ -560,6 +573,7 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
               in chatDraftFiles(queue, draft, attachments).indexed)
             _attachmentRow(
               context,
+              queue: queue,
               draft: draft,
               attachmentId: draft.attachmentIds[index],
               held: file,
@@ -645,6 +659,7 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
 
   Widget _attachmentRow(
     BuildContext context, {
+    required ChatDraftQueue queue,
     required QueuedChatDraft draft,
     required String attachmentId,
     required QueuedDraftAttachment? held,
@@ -683,7 +698,12 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          if (held != null && file!.status == FileUploadStatus.failed)
+          // An upload is tried again only where it went: a file kept on
+          // this device (a Direct, Apple or Hermes chat's) went nowhere.
+          if (held != null &&
+              file!.status == FileUploadStatus.failed &&
+              (queue.filesTo == AttachmentDestination.openWebUi ||
+                  queue.filesTo == AttachmentDestination.libreChat))
             ConduitIconButton(
               key: Key('chat-draft-retry-file-${draft.id}-$attachmentId'),
               tooltip: AppLocalizations.of(context)!.retry,
