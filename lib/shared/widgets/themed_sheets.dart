@@ -51,7 +51,22 @@ class ThemedSheets {
   /// native controls.
   static bool isCoveredBySheet(BuildContext context) {
     final own = _SheetScope.tokenOf(context);
-    if (own == null) return _openSheets.isNotEmpty;
+    if (own == null) {
+      if (_openSheets.isEmpty) return false;
+      // The top route of the root navigator is above every sheet already
+      // shown: a page pushed over a sheet. Only a sheet still on its way,
+      // hidden for ahead of its route, covers it.
+      final route = ModalRoute.of(context);
+      if (route != null &&
+          route.isCurrent &&
+          identical(
+            route.navigator,
+            Navigator.maybeOf(context, rootNavigator: true),
+          )) {
+        return _openSheets.any((sheet) => !sheet.shown);
+      }
+      return true;
+    }
     final index = _openSheets.indexOf(own);
     if (index < 0) return false;
     // Root-navigator routes draw above nested ones, whenever they opened.
@@ -498,6 +513,10 @@ class _SheetCoverageToken {
   final VoidCallback _onClose;
   bool _closed = false;
 
+  /// Whether the sheet's route has been built: before, it is about to
+  /// cover whatever is on top.
+  bool shown = false;
+
   void close() {
     if (_closed) return;
     _closed = true;
@@ -516,6 +535,12 @@ class _SheetCoverageBoundary extends StatefulWidget {
 }
 
 class _SheetCoverageBoundaryState extends State<_SheetCoverageBoundary> {
+  @override
+  void initState() {
+    super.initState();
+    widget.coverage.shown = true;
+  }
+
   @override
   void dispose() {
     // Restoring covered platform views rebuilds their widgets. Disposal runs

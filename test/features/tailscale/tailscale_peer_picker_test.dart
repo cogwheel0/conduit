@@ -1,14 +1,21 @@
 import 'dart:async';
 
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/features/settings/settings_controller.dart';
+import 'package:conduit/features/settings/views/settings_page_view.dart';
 import 'package:conduit/features/tailscale/widgets/tailscale_peer_picker.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
-import 'package:conduit_core/navigation/routes.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show apiServiceProvider;
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -17,10 +24,13 @@ import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/ports/tailscale_runtime_port.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPage;
 import 'package:material_ui/material_ui.dart';
 import 'package:riverpod/misc.dart' show Override;
 
@@ -200,9 +210,9 @@ List<PlatformNativeSheetOptionsSelectorRequest> _mockDeviceList(
 }
 
 /// The iOS native controls, with the Flutter fallbacks of iOS 26's drawn.
-void _useIOS() {
+void _useIOS({int major = 18}) {
   PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
-  PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
+  PlatformUiCapabilities.debugIOSMajorVersionOverride = major;
   addTearDown(PlatformUiCapabilities.resetDebugOverrides);
   final bridge = NativeSheetBridge.instance;
   final previous = bridge.debugIsIOSOverride;
@@ -222,7 +232,138 @@ Widget _wrap(Widget child, List<Override> overrides) {
   );
 }
 
+/// The app root as far as Settings needs it: it attaches the controller.
+final class _App extends ConsumerStatefulWidget {
+  const _App(this.child);
+
+  final Widget child;
+
+  @override
+  ConsumerState<_App> createState() => _AppState();
+}
+
+final class _AppState extends ConsumerState<_App> {
+  @override
+  void initState() {
+    super.initState();
+    ref.read(settingsControllerProvider).attach(ref);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// A sheet holding a form with the device picker, its own pages inside it
+/// as the Add Account sheet has, over a screen; Tailscale's route is the
+/// app's own.
+Future<void> _pumpFormSheet(WidgetTester tester) async {
+  PreferencesStore.debugOverride(InMemoryKeyValueStore());
+  addTearDown(PreferencesStore.debugReset);
+  final runtime = _FakeTailscaleRuntime();
+  addTearDown(runtime.dispose);
+  final router = GoRouter(
+    navigatorKey: NavigationService.navigatorKey,
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (context, _) => Scaffold(
+          body: Center(
+            child: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => ThemedSheets.showCustom<void>(
+                  context: context,
+                  builder: (_) => SizedBox(
+                    height: 400,
+                    child: Navigator(
+                      onGenerateRoute: (_) => PageRouteBuilder<void>(
+                        pageBuilder: (_, _, _) => Material(
+                          child: Column(
+                            children: [
+                              const TextField(),
+                              TailscalePeerPickerButton(
+                                onPeerUrlSelected: (_) {},
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                child: const Text('Add account'),
+              ),
+            ),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: Routes.tailscale,
+        name: RouteNames.tailscale,
+        // As the app builds it on iOS.
+        pageBuilder: (_, state) => CupertinoPage<void>(
+          key: state.pageKey,
+          name: state.name,
+          child: const SettingsDetailPage(
+            detailId: NativeSheetRoutes.tailscale,
+          ),
+        ),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
+        tailscaleRuntimePortProvider.overrideWithValue(runtime),
+        tailscaleRouterProvider.overrideWithValue(TailscaleRouter()),
+        // No account signed in, as on the sign-in screens.
+        currentUserProvider2.overrideWithValue(null),
+        apiServiceProvider.overrideWithValue(null),
+      ],
+      child: _App(
+        MaterialApp.router(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          routerConfig: router,
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  testWidgets('the settings page opens over a form in a sheet, with its '
+      'own back control, which returns to the form as it was', (tester) async {
+    // The glass bar of iOS 26, whose controls a covering sheet hides.
+    _useIOS(major: 26);
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await _pumpFormSheet(tester);
+    await tester.tap(find.text('Add account'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'https://example.test');
+
+    await tester.tap(find.text('Pick from Tailscale'));
+    await tester.pumpAndSettle();
+
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    expect(find.byType(SettingsDetailPage), findsOneWidget);
+    expect(find.text(l10n.tailscaleEnableLabel).hitTestable(), findsOneWidget);
+
+    // Its own back control, for a person who cannot swipe: the sheet under
+    // it does not cover it.
+    final back = find.byKey(
+      const ValueKey<String>('utility-route-back-button'),
+    );
+    expect(back.hitTestable(), findsOneWidget);
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsDetailPage), findsNothing);
+    expect(find.text('https://example.test').hitTestable(), findsOneWidget);
+  });
 
   testWidgets('TailscaleServerRoutingSelector updates routing override', (
     tester,
