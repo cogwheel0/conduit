@@ -135,12 +135,22 @@
         entry = (try? await client.call(Methods.ChatSettingsGet.self, query))?.entry ?? .none
       }
       guard model.conversation == conversation, model.chatId == chatId else { return [] }
-      let facts = model.chatFacts
+      var facts = model.chatFacts
+      // A Hermes chat's own items follow its session as Hermes lists it.
+      if let chatId, let id = facts?.hermesSessionId, let hermesActions {
+        facts?.session = await hermesActions.session(id, of: chatId)
+        guard model.conversation == conversation, model.chatId == chatId else { return [] }
+      }
       let items = chatPageMoreItems(facts, chatSettings: entry)
       if items.contains(.move) { await pageActions?.readFolders() }
       guard model.conversation == conversation, model.chatId == chatId else { return [] }
       if let chatId { pageActions?.bind(chatId) }
+      if let chatId, let session = facts?.session { hermesActions?.bind(chatId, session: session.id) }
       return items.compactMap { item -> UIMenuElement? in
+        if let session = facts?.session {
+          if let action = item.hermesAction { return hermesMenus?.element(action, session) }
+          if item == .markRead || item == .markUnread { return readMark(item == .markUnread, session) }
+        }
         if let action = item.rowAction {
           guard let facts, let rowMenus else { return nil }
           return rowMenus.element(action, facts.summary)
@@ -175,6 +185,17 @@
         default:
           return nil
         }
+      }
+    }
+
+    /// Mark as Read or Unread, on the gateway, which keeps it for every app.
+    func readMark(_ unread: Bool, _ session: HermesSessionDto) -> UIMenuElement {
+      UIAction(
+        title: unread ? strings.markAsUnread : strings.markAsRead,
+        image: UIImage(systemName: unread ? "message.badge" : "message")
+      ) { [weak self] _ in
+        guard let actions = self?.hermesActions else { return }
+        Task { await actions.setUnread(session.id, unread) }
       }
     }
 

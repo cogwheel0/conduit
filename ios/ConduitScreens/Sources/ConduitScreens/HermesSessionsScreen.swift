@@ -1116,27 +1116,34 @@
 
   /// A session row's context menu, VoiceOver actions and the prompts they
   /// lead to, as the Flutter sidebar's Hermes rows offer them
-  /// (`hermes_session_tile.dart`).
+  /// (`hermes_session_tile.dart`); the chat page's More uses its items for
+  /// the open session.
   @MainActor
   final class HermesRowMenus {
-    private weak var target: HermesSessionsModel?
+    private weak var target: HermesRowActing?
     weak var presenter: UIViewController?
+    /// How the native chat page presents a prompt: over whatever is up over
+    /// it already. Nil: from `presenter`.
+    var presentOnTop: ((UIViewController) -> Void)?
     var strings = ConduitStrings(languageTag: nil)
     var colors: ChatListColors?
 
-    init(target: HermesSessionsModel, presenter: UIViewController) {
+    init(target: HermesRowActing, presenter: UIViewController) {
       self.target = target
       self.presenter = presenter
     }
 
     func menu(_ session: HermesSessionDto, _ actions: [HermesRowAction]) -> UIMenu {
-      UIMenu(children: actions.map { action in
-        let (title, symbol) = label(action)
-        return UIAction(
-          title: title, image: UIImage(systemName: symbol),
-          attributes: action == .delete ? .destructive : []
-        ) { [weak self] _ in self?.perform(action, session) }
-      })
+      UIMenu(children: actions.map { element($0, session) })
+    }
+
+    /// One action of a session's menu, as its row's menu has it.
+    func element(_ action: HermesRowAction, _ session: HermesSessionDto) -> UIMenuElement {
+      let (title, symbol) = label(action)
+      return UIAction(
+        title: title, image: UIImage(systemName: symbol),
+        attributes: action == .delete ? .destructive : []
+      ) { [weak self] _ in self?.perform(action, session) }
     }
 
     /// The menu as VoiceOver's actions on the row.
@@ -1230,15 +1237,17 @@
     }
 
     func sayFailure(_ failure: HermesActionFailure, done: @escaping () -> Void) {
-      let message =
-        switch failure {
-        case .update: strings.hermesSessionUpdateFailed
-        case .fork: strings.hermesSessionForkFailed
-        case .rename: strings.hermesSessionRenameFailed
-        case .delete: strings.hermesSessionDeleteFailed
-        case .refresh: strings.hermesConversationsLoadError
-        }
-      say(message, done: done)
+      say(Self.message(failure, strings), done: done)
+    }
+
+    static func message(_ failure: HermesActionFailure, _ strings: ConduitStrings) -> String {
+      switch failure {
+      case .update: strings.hermesSessionUpdateFailed
+      case .fork: strings.hermesSessionForkFailed
+      case .rename: strings.hermesSessionRenameFailed
+      case .delete: strings.hermesSessionDeleteFailed
+      case .refresh: strings.hermesConversationsLoadError
+      }
     }
 
     func say(_ notice: HermesActionNotice, done: @escaping () -> Void) {
@@ -1254,6 +1263,10 @@
     }
 
     private func present(_ controller: UIViewController) {
+      if let presentOnTop {
+        presentOnTop(controller)
+        return
+      }
       guard let presenter, presenter.viewIfLoaded?.window != nil else { return }
       presenter.present(controller, animated: true)
     }

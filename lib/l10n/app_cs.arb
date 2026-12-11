@@ -944,6 +944,7 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAsRead": "Označit jako přečtené",
   "markAsUnread": "Označit jako nepřečtené",
   "@markAsUnread": {
     "description": "Context action that marks a chat unread so it shows the unread dot again."

@@ -27,6 +27,7 @@ unpin
 shareChat
 rename
 generateTitle
+markAsRead
 markAsUnread
 libreChatDuplicateChat
 move

@@ -72,12 +72,34 @@ final class ChatPageMenuTests: XCTestCase {
     XCTAssertEqual(
       chatPageMoreItems(open, chatSettings: .editor),
       [.unpin, .archive, .share, .rename, .generateTitle, .move, .chatSettings, .export, .delete])
-    // A Hermes chat: its context and its export, nothing of its own.
+    // A Hermes chat whose session no list holds (hidden, or the list could
+    // not be read): its context and its export, nothing of its own.
     let hermes = ChatMenuFacts(
       detail(abilities: ChatAbilities(export: true, exportJsonOnly: true, hermesContext: true), hermes: true))
     XCTAssertEqual(chatPageMoreItems(hermes, chatSettings: .none), [.hermesContext, .export])
     // A new chat, or one not read yet.
     XCTAssertEqual(chatPageMoreItems(nil, chatSettings: .applied), [.chatSettingsApplied])
+  }
+
+  /// A Hermes chat's own items are its session's, as Hermes lists it, not
+  /// the chat summary's: the summary's pin is not the session's.
+  func testAHermesChatsOwnItemsFollowItsSessionAsListed() {
+    var facts = ChatMenuFacts(
+      detail(abilities: ChatAbilities(export: true, hermesContext: true), hermes: true, pinned: true))
+    XCTAssertEqual(facts.hermesSessionId, "s1")
+    facts.session = HermesSessionDto(id: "s1", chatId: "local:hermes_s1", unread: true)
+    XCTAssertEqual(
+      chatPageMoreItems(facts, chatSettings: .none),
+      [.pin, .archive, .markRead, .rename, .hermesContext, .export, .delete])
+    facts.session = HermesSessionDto(id: "s1", chatId: "local:hermes_s1", pinned: true, unread: false)
+    XCTAssertEqual(
+      chatPageMoreItems(facts, chatSettings: .none),
+      [.unpin, .archive, .markUnread, .rename, .hermesContext, .export, .delete])
+    // Archived: no pin; a server that keeps no read state: no read mark.
+    facts.session = HermesSessionDto(id: "s1", chatId: "local:hermes_s1", archived: true)
+    XCTAssertEqual(
+      chatPageMoreItems(facts, chatSettings: .none),
+      [.unarchive, .rename, .hermesContext, .export, .delete])
   }
 
   func testAnExportIsWrittenUnderTheLastPartOfItsNameOnly() {

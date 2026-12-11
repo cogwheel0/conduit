@@ -1160,6 +1160,7 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAsRead": "Oznacz jako przeczytany",
   "markAsUnread": "Oznacz jako nieprzeczytany",
   "@markAsUnread": {
     "description": "Context action that marks a chat unread so it shows the unread dot again."

@@ -944,6 +944,7 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAsRead": "既読にする",
   "markAsUnread": "未読にする",
   "@markAsUnread": {
     "description": "Context action that marks a chat unread so it shows the unread dot again."
