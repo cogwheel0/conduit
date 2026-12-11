@@ -279,6 +279,9 @@ impl MainWindow {
                         gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark
                     );
                     settings.update(cx, |s, cx| s.set_system_dark(dark, cx));
+                    // Off the Mac GPUI sets every dialog's title bar to the
+                    // system's here; each asks for the app's again as it draws.
+                    cx.refresh_windows();
                 }
             }),
         ];
