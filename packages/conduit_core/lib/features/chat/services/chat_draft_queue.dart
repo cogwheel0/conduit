@@ -770,6 +770,15 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     _settleHold(queue);
   }
 
+  /// Whether the open chat's queue holds now, for the user's Send. A host
+  /// whose send waits before it commits a batch asks this once it may send:
+  /// an answer that failed meanwhile holds the batch, and the host then
+  /// returns having sent nothing.
+  bool holdsNow() {
+    final queue = _active;
+    return queue != null && _holds(queue);
+  }
+
   /// Whether [queue] holds now, settled first from the chat's last answer
   /// when that answer's end was not seen.
   bool _holds(ChatDraftQueue queue) =>
@@ -1023,16 +1032,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     if (_active?.id != queueId ||
         ref.read(chatMainAnswerActiveProvider) ||
         _holds(_active!)) {
-      _replace(
-        queueId,
-        (queue) => queue.phase == ChatDraftQueuePhase.admitting
-            ? queue._copyWith(
-                phase: ChatDraftQueuePhase.idle,
-                frozenDraftIds: const <String>[],
-              )
-            : queue,
-      );
-      return ChatDraftSendNowOutcome.changed;
+      return _unfreeze(queueId);
     }
     final queue = state.where((queue) => queue.id == queueId).firstOrNull;
     if (queue == null) return ChatDraftSendNowOutcome.unavailable;
@@ -1090,8 +1090,12 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         },
       );
       // A send that returns without committing sent nothing (a Hermes
-      // connection that changed on the way): the drafts stay.
+      // connection that changed on the way, or a host that found the queue
+      // held once it could send): the drafts stay.
       if (!committed) {
+        if (ref.mounted && _active?.id == queueId && _holds(_active!)) {
+          return _unfreeze(queueId);
+        }
         throw ChatSendNotSent('the batch was not sent');
       }
       return ChatDraftSendNowOutcome.admitted;
@@ -1129,6 +1133,20 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       }
       return ChatDraftSendNowOutcome.admissionFailed;
     }
+  }
+
+  /// The batch was not sent and waits again, whole.
+  ChatDraftSendNowOutcome _unfreeze(String queueId) {
+    _replace(
+      queueId,
+      (queue) => queue.phase == ChatDraftQueuePhase.admitting
+          ? queue._copyWith(
+              phase: ChatDraftQueuePhase.idle,
+              frozenDraftIds: const <String>[],
+            )
+          : queue,
+    );
+    return ChatDraftSendNowOutcome.changed;
   }
 
   /// The write of stopped answers the queue's owner still owes its chat, if any.
