@@ -26,6 +26,9 @@
       var stopReadAloud: () -> Void
       /// The usage popover, pointing at the control that asked.
       var usage: (UIView?) -> Void
+      /// A queued answer's button, and when its call is answered.
+      var queued: (QueuedAnswerAction, @escaping () -> Void) -> Void
+      var queuedBusy: () -> Bool
     }
 
     /// The gap above a question's bubble within its item.
@@ -127,6 +130,13 @@
         let line = view("aside", AsideLine.init)
         line.show(words.aside(aside), strings: context.strings, tap: actions.stepAside)
         install(line)
+      case .queued(let queued):
+        top = 6
+        bottom = 8
+        let block = view("queued", QueuedAnswerView.init)
+        block.show(
+          queued, messageId: item.row, busy: actions.queuedBusy(), strings: context.strings, act: actions.queued)
+        install(block)
       case .thinking:
         let line = view("line", DisclosureLine.init)
         line.show(

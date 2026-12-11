@@ -609,7 +609,7 @@
         install(Self.label("[Copy · Regenerate · versions: not in M1]", .caption1, .tertiaryLabel))
       case .block(let block, _), .blockBody(let block):
         install(Self.label("[\(block.kind.rawValue) (not drawn in M1)]", .caption1, .tertiaryLabel))
-      case .questionFiles, .held, .notSent, .aside, .thinking, .followUps:
+      case .questionFiles, .held, .notSent, .aside, .thinking, .queued, .followUps:
         install(Self.label("[not drawn in M1]", .caption1, .tertiaryLabel))
       }
       contentView.directionalLayoutMargins = NSDirectionalEdgeInsets(

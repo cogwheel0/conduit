@@ -190,10 +190,6 @@ public struct TranscriptWords {
     case .comparison: strings.chatComparisonTabsLabel
     case .changedFiles: strings.nativeChatPageChangedFiles
     case .compaction: strings.hermesContextCompactSection
-    case .queued(let queued):
-      queued.failed
-        ? strings.chatQueuedFailedTitle
-        : queued.offline ? strings.chatQueuedOfflineTitle : strings.chatQueuedPendingTitle
     }
   }
 
