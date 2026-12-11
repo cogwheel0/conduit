@@ -191,6 +191,25 @@ List<Finding> judgeScreen(Map dump) => inspectScreen(dump).found;
     });
   }
 
+  // A row of a scroller that ends at the scroller's or the screen's edge:
+  // Flutter gives only the part in view, and the rest scrolls in.
+  bool cutShort(_Node n) {
+    final frame = n.frame;
+    if (frame == null) return false;
+    final ports = [
+      for (final a in ancestors(n))
+        if (a.kind == 'scroll' && a.frame != null) a.frame!,
+    ];
+    if (ports.isEmpty) return false;
+    return [...ports, ?view].any(
+      (port) =>
+          (frame.y - port.y).abs() < 1 ||
+          (frame.bottom - port.bottom).abs() < 1 ||
+          (frame.x - port.x).abs() < 1 && frame.w < port.w - 1 ||
+          (frame.right - port.right).abs() < 1 && frame.w < port.w - 1,
+    );
+  }
+
   bool hiddenAt(_Node n) => n.hidden || ancestors(n).any((a) => a.hidden);
   bool disabledAt(_Node n) =>
       !n.enabled || ancestors(n).any((a) => a.control && !a.enabled);
@@ -284,7 +303,14 @@ List<Finding> judgeScreen(Map dump) => inspectScreen(dump).found;
         if (keyboard != null && keyboard.holdsPoint(at.cx, at.cy)) {
           add('under-keyboard', n, 'its middle is under the keyboard');
         }
-        if (safe != null && !inSystemBar(n)) {
+        // A control over the whole safe area, a scrim for one, has room in it.
+        final spansSafe =
+            safe != null &&
+            at.x <= safe.x &&
+            at.y <= safe.y &&
+            at.right >= safe.right &&
+            at.bottom >= safe.bottom;
+        if (safe != null && !inSystemBar(n) && !spansSafe) {
           final out = [
             safe.x - at.x,
             safe.y - at.y,
@@ -304,6 +330,7 @@ List<Finding> judgeScreen(Map dump) => inspectScreen(dump).found;
           !inSystemBar(n) &&
           n.json['system'] != true &&
           hit != null &&
+          !cutShort(n) &&
           math.min(hit.w, hit.h) < minimum - 0.5) {
         add(
           'small-target',
@@ -314,7 +341,8 @@ List<Finding> judgeScreen(Map dump) => inspectScreen(dump).found;
       }
 
       // A control on the very frame of a named control is the same tap
-      // target, read with it (Flutter can give a merged one two nodes).
+      // target, read with it (Flutter can give a merged one two nodes); so
+      // is one that only wraps a named control, with a little padding.
       if (n.a11y['exposed'] != false &&
           n.label.isEmpty &&
           !inSystemBar(n) &&
@@ -324,6 +352,16 @@ List<Finding> judgeScreen(Map dump) => inspectScreen(dump).found;
                 a.label.isNotEmpty &&
                 a.frame != null &&
                 _sameFrame(a.frame!, frame),
+          ) &&
+          !nodes.any(
+            (c) =>
+                c.control &&
+                c.label.isNotEmpty &&
+                c.frame != null &&
+                !hiddenAt(c) &&
+                ancestors(c).contains(n) &&
+                c.frame!.meet(frame).w >= frame.w * 0.9 &&
+                c.frame!.meet(frame).h >= frame.h * 0.9,
           )) {
         add('unnamed', n, 'an interactive control with no accessibility name');
       }
