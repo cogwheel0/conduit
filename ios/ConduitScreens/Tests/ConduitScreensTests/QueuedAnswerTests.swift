@@ -155,4 +155,39 @@ final class QueuedAnswerTests: XCTestCase {
     XCTAssertEqual(outcome, .ignored)
     XCTAssertEqual(host.count(Methods.TurnsRetryQueued.self), 0)
   }
+
+  // MARK: The answer the page followed
+
+  private func settle() async {
+    for _ in 0..<50 { await Task.yield() }
+  }
+
+  /// An answer handed to the offline queue is drawn from the stored copy,
+  /// which shows it waiting. Once Cancel takes it away, the question stands
+  /// alone, as on Flutter's page: no empty answer with its bar is left.
+  func testACancelledQueuedAnswerLeavesTheQuestionAlone() async {
+    let chat = "chat-pond"
+    let question = TranscriptModelTests.question("q1", "And frogs?")
+    var waiting = TranscriptModelTests.answer("a1", "", streaming: true, blocks: [])
+    waiting.queued = QueuedCompletionDto(offline: true)
+    host.answer(Methods.EventsSubscribe.self, EventSubscription())
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: chat))
+    host.answer(Methods.ChatsGet.self, TranscriptModelTests.chat(chat, [question]))
+    let model = TranscriptModel(client: host, sleep: { _ in })
+    await model.start()
+    await settle()
+
+    host.answer(Methods.ChatsGet.self, TranscriptModelTests.chat(chat, [question, waiting]))
+    host.send(.turnStarted(TurnStarted(chatId: chat, messageId: "a1", model: "tide-model")), named: "turn.started")
+    host.send(
+      .turnFinished(TurnFinished(chatId: chat, messageId: "a1", ok: true, queued: true)), named: "turn.finished")
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1"])
+    XCTAssertEqual(model.rows.last?.parts, [.queued(QueuedCompletionDto(offline: true))])
+
+    host.answer(Methods.ChatsGet.self, TranscriptModelTests.chat(chat, [question]))
+    host.send(.chatsChanged(ChatsChanged(chatId: chat)), named: "chats.changed")
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["q1"])
+  }
 }
