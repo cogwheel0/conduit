@@ -416,21 +416,5 @@ void main() {
       ),
       const QueuedCompletionDto(offline: true),
     );
-    expect(
-      queuedCompletionDto(
-        const QueuedCompletionDisplay(
-          assistantMessageId: 'a',
-          phase: QueuedCompletionPhase.failed,
-          isOffline: false,
-          lastError: 'Unsupported parameter: reasoning_effort',
-          frozenReasoningEffort: 'high',
-        ),
-      ),
-      const QueuedCompletionDto(
-        failed: true,
-        error: 'Unsupported parameter: reasoning_effort',
-        reasoningEffortRejected: true,
-      ),
-    );
   });
 }

@@ -2,6 +2,13 @@ import 'dart:async';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show
+        chatMessagesProvider,
+        clearReasoningEffortForRetry,
+        errorMentionsReasoningEffort,
+        modelByIdOrSelected,
+        reasoningEffortOptedIn;
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -104,8 +111,50 @@ final class QueuedCompletionsService {
         ops,
         isOnline: online,
       ).entries)
-        key: queuedCompletionDto(value),
+        key: queuedCompletionDto(
+          value,
+          reasoningEffortRejected: await _rejectsEffort(db, chatId, value),
+        ),
     };
+  }
+
+  /// [queuedCompletionRejectsReasoningEffort] for [shown], through the model
+  /// that wrote its answer and the chat's saved params, as the phone's answer
+  /// decides it. Only a failure that names the parameter reads them.
+  Future<bool> _rejectsEffort(
+    AppDatabase db,
+    String chatId,
+    QueuedCompletionDisplay shown,
+  ) async {
+    if (!shown.isFailed ||
+        !errorMentionsReasoningEffort(shown.lastError ?? '')) {
+      return false;
+    }
+    try {
+      final answer = await db.messagesDao.getMessage(
+        chatId,
+        shown.assistantMessageId,
+      );
+      final params = await db.chatsDao.getChatParams(chatId);
+      final model = modelByIdOrSelected(_container, answer?.model);
+      return queuedCompletionRejectsReasoningEffort(
+        shown,
+        model,
+        liveOptIn: reasoningEffortOptedIn(
+          _container,
+          chatParams: params,
+          model: model,
+        ),
+      );
+    } on Object catch (error, stackTrace) {
+      DebugLogger.error(
+        'queued-effort-read-failed',
+        scope: 'daemon/queued',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return false;
+    }
   }
 
   void _watch(AppDatabase? db) {
@@ -184,24 +233,37 @@ final class QueuedCompletionsService {
   }
 }
 
-final RegExp _reasoningEffortRejection = RegExp(
-  r'reasoning[_\s-]*effort',
-  caseSensitive: false,
-);
-
 /// [display] as the wire carries it.
-QueuedCompletionDto queuedCompletionDto(QueuedCompletionDisplay display) {
+QueuedCompletionDto queuedCompletionDto(
+  QueuedCompletionDisplay display, {
+  bool reasoningEffortRejected = false,
+}) {
   final error = display.lastError?.trim();
   return QueuedCompletionDto(
     failed: display.showsFailed,
     offline: display.isOffline,
     error: error == null || error.isEmpty || error == 'offline' ? null : error,
-    // The provider refused the reasoning effort the request was frozen
-    // with: Retry Without Reasoning Effort sends it again without one.
-    reasoningEffortRejected:
-        display.isFailed &&
-        display.frozenReasoningEffort != null &&
-        _reasoningEffortRejection.hasMatch(error ?? ''),
+    reasoningEffortRejected: reasoningEffortRejected,
     parentGone: display.parentGone,
+  );
+}
+
+/// Retry Without Reasoning Effort's first step, as the phone's answer takes
+/// it: the picker's effort for the model that wrote [info]'s answer in
+/// [scope]'s chat, and for a model sent it, the chat's saved one, go back to
+/// Automatic. Best effort: the retry strips the effort from its own request
+/// whatever this says, and false says an opt-in may outlive it for later
+/// sends ([clearReasoningEffortForRetry]).
+Future<bool> clearEffortForQueuedRetry(
+  ProviderContainer scope,
+  QueuedCompletionInfo info,
+) {
+  final answer = scope
+      .read(chatMessagesProvider)
+      .where((message) => message.id == info.assistantMessageId)
+      .firstOrNull;
+  return clearReasoningEffortForRetry(
+    scope,
+    modelByIdOrSelected(scope, answer?.model),
   );
 }

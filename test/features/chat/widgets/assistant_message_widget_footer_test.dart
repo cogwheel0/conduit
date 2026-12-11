@@ -2823,51 +2823,46 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('frozen snapshot effort offers recovery without current '
-      'opt-ins (issue #779)', (tester) async {
-    await pumpFailedQueued(
-      tester,
-      lastError: 'Upstream rejected reasoning_effort',
-      frozenReasoningEffort: 'high',
-    );
-    expect(find.text('Retry Without Reasoning Effort'), findsOneWidget);
-  });
-
-  testWidgets('an error merely naming the parameter does not offer recovery', (
-    tester,
-  ) async {
-    await pumpFailedQueued(
-      tester,
-      lastError: 'Upstream rejected reasoning_effort',
-    );
-    expect(find.text('Retry Without Reasoning Effort'), findsNothing);
-  });
-
-  testWidgets('an explicitly refusing model hides queued recovery even with '
-      'a frozen value (issue #779)', (tester) async {
-    await pumpFailedQueued(
-      tester,
-      lastError: 'Upstream rejected reasoning_effort',
-      frozenReasoningEffort: 'high',
-      modelOverrides: [
-        selectedModelProvider.overrideWith(_RefusingSelectedModel.new),
-      ],
-    );
-    expect(find.text('Retry Without Reasoning Effort'), findsNothing);
-  });
-
-  testWidgets('a non-refusing selected model still offers recovery from the '
-      'frozen value', (tester) async {
-    await pumpFailedQueued(
-      tester,
-      lastError: 'Upstream rejected reasoning_effort',
-      frozenReasoningEffort: 'high',
-      modelOverrides: [
-        selectedModelProvider.overrideWith(_AdvertisingSelectedModel.new),
-      ],
-    );
-    expect(find.text('Retry Without Reasoning Effort'), findsOneWidget);
-  });
+  // Issue #779: a frozen value offers recovery under any model but one that
+  // refuses the parameter, and an opt-in saved on the chat since offers it
+  // with nothing frozen; the error naming the parameter alone does not.
+  for (final (name, frozen, model, savedNow, offered)
+      in <(String, String?, SelectedModel Function()?, String?, bool)>[
+        ('a frozen effort', 'high', null, null, true),
+        ('only the error', null, null, null, false),
+        ('a refusing model', 'high', _RefusingSelectedModel.new, null, false),
+        ('an advertising model', 'high', _AdvertisingSelectedModel.new, null,
+            true),
+        ('a chat saving one since', null, _AdvertisingSelectedModel.new,
+            'high', true),
+      ]) {
+    testWidgets('queued recovery with $name: $offered', (tester) async {
+      await pumpFailedQueued(
+        tester,
+        lastError: 'Upstream rejected reasoning_effort',
+        frozenReasoningEffort: frozen,
+        modelOverrides: [
+          if (model != null) selectedModelProvider.overrideWith(model),
+          if (savedNow != null)
+            activeConversationProvider.overrideWith(
+              () => _ActiveAs(
+                Conversation(
+                  id: 'chat-1',
+                  title: 'Chat',
+                  createdAt: DateTime(2024, 1, 1),
+                  updatedAt: DateTime(2024, 1, 1),
+                  chatParams: {'reasoning_effort': savedNow},
+                ),
+              ),
+            ),
+        ],
+      );
+      expect(
+        find.text('Retry Without Reasoning Effort'),
+        offered ? findsOneWidget : findsNothing,
+      );
+    });
+  }
 
   // A model that does not advertise reasoning effort was sent only the
   // picker's frozen value, never the chat's (issue #611).

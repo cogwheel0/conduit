@@ -750,56 +750,80 @@ final RegExp _reasoningEffortRejectionPattern = RegExp(
 bool errorMentionsReasoningEffort(String errorText) =>
     _reasoningEffortRejectionPattern.hasMatch(errorText);
 
-/// Whether the active chat saved an explicit `reasoning_effort` (not
-/// Automatic) in its params.
-bool _activeChatHasReasoningEffortOverride(dynamic ref) {
-  final params =
-      (ref.read(activeConversationProvider) as Conversation?)?.chatParams;
+/// Whether [params] save an explicit `reasoning_effort` (not Automatic).
+bool _savesReasoningEffortOverride(Map<String, dynamic>? params) {
   final value = params == null ? null : params[kChatParamReasoningEffort];
   return value is String &&
       value.trim().isNotEmpty &&
       value.trim().toLowerCase() != kAutomaticReasoningEffort;
 }
 
-/// Whether the active chat saved a default (Automatic) for
-/// `reasoning_effort`, which outranks every model's own pick.
-bool _activeChatSavedReasoningEffortDefault(dynamic ref) {
-  final params =
-      (ref.read(activeConversationProvider) as Conversation?)?.chatParams;
-  return params != null &&
-      params.containsKey(kChatParamReasoningEffort) &&
-      !_activeChatHasReasoningEffortOverride(ref);
-}
+/// Whether [params] save a default (Automatic) for `reasoning_effort`, which
+/// outranks every model's own pick.
+bool _savesReasoningEffortDefault(Map<String, dynamic>? params) =>
+    params != null &&
+    params.containsKey(kChatParamReasoningEffort) &&
+    !_savesReasoningEffortOverride(params);
 
 /// Whether a failed answer of the active chat, failing with [errorText], was
 /// refused over a reasoning effort that a retry through [retryModel] would no
 /// longer send once it is cleared ([clearReasoningEffortForRetry]): the text
 /// names the parameter and the chat or the picker opted in to one for that
-/// model.
-///
-/// An explicitly refusing model never takes the parameter: the request
-/// boundary strips it whatever the opt-ins say, so the error cannot be about
-/// it (issue #779). A model that left the list ([retryModel] null) is unknown,
-/// not refusing. A model that does not advertise support is sent only its own
-/// pick (issue #611); one that does is sent the chat's saved value over the
-/// picker's.
+/// model ([reasoningEffortOptedIn]).
 bool isReasoningEffortRejection(
   dynamic ref, {
   required String errorText,
   required Model? retryModel,
+}) =>
+    errorMentionsReasoningEffort(errorText) &&
+    reasoningEffortOptedIn(
+      ref,
+      chatParams:
+          (ref.read(activeConversationProvider) as Conversation?)?.chatParams,
+      model: retryModel,
+    );
+
+/// Whether a request through [model] in a chat saving [chatParams] is sent a
+/// reasoning effort now: the chat or the picker opted in to one for it.
+///
+/// An explicitly refusing model never takes the parameter: the request
+/// boundary strips it whatever the opt-ins say (issue #779). A model that left
+/// the list ([model] null) is unknown, not refusing. A model that does not
+/// advertise support is sent only its own pick (issue #611); one that does is
+/// sent the chat's saved value over the picker's.
+bool reasoningEffortOptedIn(
+  dynamic ref, {
+  required Map<String, dynamic>? chatParams,
+  required Model? model,
 }) {
-  if (!errorMentionsReasoningEffort(errorText)) return false;
-  if (retryModel?.explicitlyRejectsReasoningEffort ?? false) return false;
+  if (model?.explicitlyRejectsReasoningEffort ?? false) return false;
   final pickerOptIn =
-      retryModel != null &&
-      !retryModel.advertisesReasoningEffort &&
-      !_activeChatSavedReasoningEffortDefault(ref) &&
-      reasoningEffortForModel(ref.read, retryModel) !=
-          kAutomaticReasoningEffort;
+      model != null &&
+      !model.advertisesReasoningEffort &&
+      !_savesReasoningEffortDefault(chatParams) &&
+      reasoningEffortForModel(ref.read, model) != kAutomaticReasoningEffort;
   final chatOptIn =
-      (retryModel == null || retryModel.advertisesReasoningEffort) &&
-      _activeChatHasReasoningEffortOverride(ref);
+      (model == null || model.advertisesReasoningEffort) &&
+      _savesReasoningEffortOverride(chatParams);
   return pickerOptIn || chatOptIn;
+}
+
+/// The model an answer written by [modelId] is retried through: that model
+/// as the list has it, or the one selected now when the answer names none or
+/// names the selected one. Null when [modelId] names a model that left the
+/// list: then only the chat's override can still be cleared.
+Model? modelByIdOrSelected(dynamic ref, String? modelId) {
+  final selected = ref.read(selectedModelProvider) as Model?;
+  if (modelId == null || modelId.isEmpty || selected?.id == modelId) {
+    return selected;
+  }
+  final listed =
+      (ref.read(modelsProvider) as AsyncValue<List<Model>>).value ??
+      const <Model>[];
+  for (final model in listed) {
+    if (model.id == modelId) return model;
+  }
+  return null;
 }
 
 /// "Retry without reasoning effort" (issue #779 recovery): clears the picker's

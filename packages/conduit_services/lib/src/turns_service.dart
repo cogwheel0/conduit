@@ -4332,7 +4332,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }
 
   /// `turns.retryQueued`: sends a queued answer's request again now.
-  Future<OkResult> retryQueued(QueuedTurnRef ref) async {
+  Future<RetryQueuedResult> retryQueued(QueuedTurnRef ref) async {
     final account = AccountScope.capture(_container);
     if (_moved(ref.chatId) case final moved?) {
       ref = ref.copyWith(chatId: await moved);
@@ -4341,16 +4341,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
     try {
       final info = await _queuedInfo(session, ref.messageId);
       account.require('the queued answer was sent again');
-      final actions = _actOn(session).read(
-        queuedCompletionActionsProvider,
-      );
+      final actions = _actOn(session).read(queuedCompletionActionsProvider);
+      var cleared = true;
       if (ref.withoutReasoningEffort) {
+        cleared = await clearEffortForQueuedRetry(_actOn(session), info);
         await actions.retryWithoutReasoningEffort(info);
       } else {
         await actions.retry(info);
       }
       _announce(session.chatId ?? ref.chatId);
-      return const OkResult(ok: true);
+      return RetryQueuedResult(effortCleared: cleared);
     } finally {
       _release(session);
     }

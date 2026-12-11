@@ -537,6 +537,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     redirect: true,
   ),
   'steerResult': const SteerResult(accepted: false, uncertain: true),
+  'retryQueuedResult': const RetryQueuedResult(effortCleared: false),
   'sendTurnAccepted': const SendTurnAccepted(
     chatId: 'chat-7c1f0b2a',
     userMessageId: 'msg-user-1',
