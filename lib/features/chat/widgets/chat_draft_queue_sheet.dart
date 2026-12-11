@@ -7,7 +7,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show
+        ComposerTextInsertionNotifier,
+        chatComposerTextInsertionTargetId,
+        composerTextInsertionProvider;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_chat_queue_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -15,7 +23,11 @@ import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
 
-/// The one-line summary of the messages queued behind the running response.
+part 'hermes_queue_section.dart';
+
+/// The one-line summary of the messages queued behind the running response:
+/// the core's queue, or for a Hermes Desktop chat the gateway's. A chat has
+/// one or the other.
 ///
 /// It stays visible whether or not a new draft can be queued: drafts that
 /// exist can always be seen, edited, removed or sent from the sheet it opens.
@@ -25,7 +37,19 @@ class ChatDraftQueueRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final queue = ref.watch(activeChatDraftQueueProvider);
-    final visible = queue != null && queue.drafts.isNotEmpty;
+    final hermesId = ref.watch(hermesOpenChatQueueIdProvider);
+    final hermes = hermesId == null
+        ? null
+        : ref.watch(hermesChatQueueProvider(hermesId));
+    final Widget? row = queue != null && queue.drafts.isNotEmpty
+        ? _draftQueueRow(
+            context,
+            queue,
+            ref.watch(queuedDraftAttachmentsProvider),
+          )
+        : hermes != null && hermes.isNotEmpty
+        ? _hermesQueueRow(context, hermesId!, hermes)
+        : null;
     // The row grows out of the composer's top edge as it fades in, and folds
     // back into it, so the transcript above eases instead of jumping.
     return AnimatedSwitcher(
@@ -40,14 +64,10 @@ class ChatDraftQueueRow extends ConsumerWidget {
           child: child,
         ),
       ),
-      child: visible
+      child: row != null
           ? KeyedSubtree(
               key: const ValueKey<String>('chat-draft-queue-row-shown'),
-              child: _buildRow(
-                context,
-                queue,
-                ref.watch(queuedDraftAttachmentsProvider),
-              ),
+              child: row,
             )
           : const SizedBox.shrink(
               key: ValueKey<String>('chat-draft-queue-row-hidden'),
@@ -55,101 +75,111 @@ class ChatDraftQueueRow extends ConsumerWidget {
     );
   }
 
-  Widget _buildRow(
+  Widget _draftQueueRow(
     BuildContext context,
     ChatDraftQueue queue,
     List<QueuedDraftAttachment> held,
   ) {
     final l10n = AppLocalizations.of(context)!;
-    final theme = context.conduitTheme;
     final sending = queue.phase != ChatDraftQueuePhase.idle;
     final failed = queue.admissionFailed && !sending;
-    final preview = chatDraftPreview(
-      queue,
-      queue.drafts.first,
-      held,
-    ).replaceAll(RegExp(r'\s+'), ' ');
-    final title = l10n.queuedDraftsCount(queue.drafts.length);
-    final detail = sending
-        ? l10n.queuedDraftsSending
-        : failed
-        ? l10n.queuedDraftsSendFailed
-        : preview;
+    final preview = chatDraftPreview(queue, queue.drafts.first, held);
+    return _queueRow(
+      context,
+      title: l10n.queuedDraftsCount(queue.drafts.length),
+      detail: sending
+          ? l10n.queuedDraftsSending
+          : failed
+          ? l10n.queuedDraftsSendFailed
+          : preview.replaceAll(RegExp(r'\s+'), ' '),
+      failed: failed,
+      onTap: () => showChatDraftQueueSheet(context),
+    );
+  }
+}
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Spacing.xs),
-      child: Semantics(
-        button: true,
-        label: '$title. $detail',
-        excludeSemantics: true,
-        child: GestureDetector(
-          key: const Key('chat-draft-queue-row'),
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            ConduitHaptics.selectionClick();
-            showChatDraftQueueSheet(context);
-          },
-          child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: Spacing.md,
-              vertical: Spacing.sm,
+/// The "N queued messages" row above the composer, opening its sheet.
+Widget _queueRow(
+  BuildContext context, {
+  required String title,
+  required String detail,
+  required VoidCallback onTap,
+  bool failed = false,
+}) {
+  final theme = context.conduitTheme;
+  return Padding(
+    padding: const EdgeInsets.only(bottom: Spacing.xs),
+    child: Semantics(
+      button: true,
+      label: '$title. $detail',
+      excludeSemantics: true,
+      child: GestureDetector(
+        key: const Key('chat-draft-queue-row'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          ConduitHaptics.selectionClick();
+          onTap();
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: Spacing.md,
+            vertical: Spacing.sm,
+          ),
+          decoration: BoxDecoration(
+            color: theme.surfaceContainer,
+            borderRadius: BorderRadius.circular(AppBorderRadius.card),
+            border: Border.all(
+              color: failed ? theme.error : theme.cardBorder,
+              width: BorderWidth.thin,
             ),
-            decoration: BoxDecoration(
-              color: theme.surfaceContainer,
-              borderRadius: BorderRadius.circular(AppBorderRadius.card),
-              border: Border.all(
-                color: failed ? theme.error : theme.cardBorder,
-                width: BorderWidth.thin,
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Platform.isIOS ? CupertinoIcons.list_bullet : Icons.queue,
+                size: IconSize.sm,
+                color: failed ? theme.error : theme.iconSecondary,
               ),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Platform.isIOS ? CupertinoIcons.list_bullet : Icons.queue,
-                  size: IconSize.sm,
-                  color: failed ? theme.error : theme.iconSecondary,
-                ),
-                const SizedBox(width: Spacing.sm),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        style: theme.bodySmall?.copyWith(
-                          color: theme.textPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+              const SizedBox(width: Spacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.bodySmall?.copyWith(
+                        color: theme.textPrimary,
+                        fontWeight: FontWeight.w600,
                       ),
-                      Text(
-                        detail,
-                        style: theme.bodySmall?.copyWith(
-                          color: failed ? theme.error : theme.textSecondary,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      detail,
+                      style: theme.bodySmall?.copyWith(
+                        color: failed ? theme.error : theme.textSecondary,
                       ),
-                    ],
-                  ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
-                const SizedBox(width: Spacing.sm),
-                Icon(
-                  Platform.isIOS
-                      ? CupertinoIcons.chevron_forward
-                      : Icons.chevron_right,
-                  size: IconSize.small,
-                  color: theme.textSecondary,
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: Spacing.sm),
+              Icon(
+                Platform.isIOS
+                    ? CupertinoIcons.chevron_forward
+                    : Icons.chevron_right,
+                size: IconSize.small,
+                color: theme.textSecondary,
+              ),
+            ],
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 Future<void> showChatDraftQueueSheet(BuildContext context) {
