@@ -5,6 +5,8 @@
     "drafts": [],
     "phase": "idle",
     "admissionFailed": false,
+    "held": false,
+    "sendNowOffered": false,
     "offer": false,
     "answering": false,
     "stop": false,

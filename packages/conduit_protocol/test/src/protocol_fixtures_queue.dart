@@ -17,6 +17,16 @@ final Map<String, Object> queueFixtures = <String, Object>{
     phase: QueuePhase.admitting,
     admissionFailed: true,
     offer: true,
+    sendNowOffered: true,
+  ),
+  'queueStateHeld': const QueueState(
+    chatId: 'direct-local:5d2e',
+    drafts: <QueuedDraftDto>[
+      QueuedDraftDto(id: 'draft-3', text: 'And the east side?'),
+    ],
+    admissionFailed: true,
+    refusal: 'This model takes at most 4 pictures in one message.',
+    held: true,
   ),
   'queueAdd': const QueueAdd(
     chatId: 'chat-7c1f0b2a',

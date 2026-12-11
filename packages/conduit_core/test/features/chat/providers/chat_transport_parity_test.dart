@@ -7,35 +7,20 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
-import 'package:conduit_core/models/socket_health.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart';
-import 'package:conduit_core/services/socket_service.dart';
-import 'package:conduit_core/services/streaming_helper.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/features/chat/services/chat_transport_dispatch.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
+import 'support/chat_transport_harness.dart';
+
 // ---------------------------------------------------------------------------
 // Fake helpers
 // ---------------------------------------------------------------------------
 
-/// Minimal [ApiService] for testing.
-ApiService _buildFakeApi({Map<String, dynamic>? pollResponse}) {
-  final api = ApiService(
-    serverConfig: const ServerConfig(
-      id: 'test',
-      name: 'Test',
-      url: 'http://localhost:0',
-    ),
-    workerManager: WorkerManager(),
-  );
-  api.dio.httpClientAdapter = _StubAdapter(pollResponse: pollResponse);
-  api.dio.interceptors.clear();
-  return api;
-}
 
 class _TrackingApiService extends ApiService {
   _TrackingApiService()
@@ -147,77 +132,6 @@ class _PathRecordingAdapter implements HttpClientAdapter {
   void close({bool force = false}) => _inner.close(force: force);
 }
 
-/// Adapter that optionally returns a canned poll response.
-class _StubAdapter implements HttpClientAdapter {
-  _StubAdapter({this.pollResponse});
-
-  final Map<String, dynamic>? pollResponse;
-  final cancelledIds = <String>[];
-  final stoppedTaskIds = <String>[];
-  final stoppedChatIds = <String>[];
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<List<int>>? requestStream,
-    Future<void>? cancelOnError,
-  ) async {
-    // Track task stop calls (path may include full URL or relative path)
-    if (options.method == 'POST' && options.path.contains('/api/tasks/stop/')) {
-      final taskId = options.path.split('/').last;
-      stoppedTaskIds.add(taskId);
-      return ResponseBody(
-        Stream.value(utf8.encode('{"status": true}')),
-        200,
-        headers: {
-          'content-type': ['application/json'],
-        },
-      );
-    }
-
-    if (options.method == 'POST' &&
-        options.path.contains('/api/tasks/chat/') &&
-        options.path.endsWith('/stop')) {
-      const prefix = '/api/tasks/chat/';
-      const suffix = '/stop';
-      final start = options.path.indexOf(prefix) + prefix.length;
-      final end = options.path.length - suffix.length;
-      stoppedChatIds.add(
-        Uri.decodeComponent(options.path.substring(start, end)),
-      );
-      return ResponseBody(
-        Stream.value(utf8.encode('{"status": true}')),
-        200,
-        headers: {
-          'content-type': ['application/json'],
-        },
-      );
-    }
-
-    if (pollResponse != null && options.method == 'GET') {
-      return ResponseBody(
-        Stream.value(utf8.encode(jsonEncode(pollResponse))),
-        200,
-        headers: {
-          'content-type': ['application/json'],
-        },
-      );
-    }
-
-    return ResponseBody(
-      Stream.value(utf8.encode('{}')),
-      200,
-      headers: {
-        'content-type': ['application/json'],
-      },
-    );
-  }
-
-  @override
-  void close({bool force = false}) {}
-}
-
-/// Answers Open WebUI 0.13's temporary chat resume with [status] and [body],
 /// and records each request's chat id and session.
 class _ResumeAdapter implements HttpClientAdapter {
   _ResumeAdapter({
@@ -280,348 +194,9 @@ class _ResumeAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-/// Encodes a single SSE frame.
-List<int> _sseFrame(Map<String, dynamic> json) {
-  return utf8.encode('data: ${jsonEncode(json)}\n\n');
-}
-
-/// Encodes the [DONE] sentinel.
-List<int> _sseDone() => utf8.encode('data: [DONE]\n\n');
 
 /// Pumps microtask queue.
 Future<void> pumpMicrotasks() => Future<void>.delayed(Duration.zero);
-
-// ---------------------------------------------------------------------------
-// Callback collector (reused pattern from streaming_helper_transport_test)
-// ---------------------------------------------------------------------------
-
-class _CallbackLog {
-  final appendedChunks = <String>[];
-  final replacedContents = <String>[];
-  final messageUpdaters = <ChatMessage Function(ChatMessage)>[];
-  int finishCount = 0;
-  int flushCount = 0;
-
-  List<ChatMessage> messages;
-
-  _CallbackLog({List<ChatMessage>? initialMessages})
-    : messages = initialMessages ?? _fakeStreamingMessages();
-
-  void appendToLastMessage(String c) {
-    appendedChunks.add(c);
-    if (messages.isNotEmpty && messages.last.role == 'assistant') {
-      final last = messages.last;
-      messages = [
-        ...messages.sublist(0, messages.length - 1),
-        last.copyWith(content: last.content + c),
-      ];
-    }
-  }
-
-  void replaceLastMessageContent(String c) {
-    replacedContents.add(c);
-    if (messages.isNotEmpty && messages.last.role == 'assistant') {
-      final last = messages.last;
-      messages = [
-        ...messages.sublist(0, messages.length - 1),
-        last.copyWith(content: c),
-      ];
-    }
-  }
-
-  void bufferLastMessageContent(String c) {
-    replaceLastMessageContent(c);
-  }
-
-  void updateLastMessageWith(ChatMessage Function(ChatMessage) updater) {
-    messageUpdaters.add(updater);
-    if (messages.isNotEmpty && messages.last.role == 'assistant') {
-      final last = messages.last;
-      messages = [...messages.sublist(0, messages.length - 1), updater(last)];
-    }
-  }
-
-  void finishStreaming() {
-    finishCount++;
-    if (messages.isNotEmpty && messages.last.role == 'assistant') {
-      final last = messages.last;
-      messages = [
-        ...messages.sublist(0, messages.length - 1),
-        last.copyWith(isStreaming: false),
-      ];
-    }
-  }
-
-  void completeStreamingUi() {
-    if (messages.isNotEmpty && messages.last.role == 'assistant') {
-      final last = messages.last;
-      messages = [
-        ...messages.sublist(0, messages.length - 1),
-        last.copyWith(isStreaming: false),
-      ];
-    }
-  }
-
-  List<ChatMessage> getMessages() => messages;
-
-  void flushStreamingBuffer() {
-    flushCount++;
-  }
-
-  void updateMessageById(
-    String id,
-    ChatMessage Function(ChatMessage current) updater,
-  ) {
-    final index = messages.indexWhere((message) => message.id == id);
-    if (index == -1) {
-      return;
-    }
-    final updated = updater(messages[index]);
-    messages = [...messages.take(index), updated, ...messages.skip(index + 1)];
-  }
-}
-
-List<ChatMessage> _fakeStreamingMessages({
-  String id = 'msg-1',
-  String content = '',
-  Map<String, dynamic>? metadata,
-}) {
-  return [
-    ChatMessage(
-      id: id,
-      role: 'assistant',
-      content: content,
-      timestamp: DateTime.now(),
-      isStreaming: true,
-      metadata: metadata,
-    ),
-  ];
-}
-
-/// Helper: call attachUnifiedChunkedStreaming with minimal boilerplate.
-ActiveChatStream _attach({
-  required ChatCompletionSession session,
-  required _CallbackLog log,
-  ApiService? api,
-  WorkerManager? workerManager,
-  String assistantMessageId = 'msg-1',
-  String sessionId = 'sess-1',
-  String? activeConversationId = 'conv-1',
-  SocketService? socketService,
-  void Function(String? chatId, bool active)? onChatActiveChanged,
-  bool viaTether = false,
-}) {
-  return attachUnifiedChunkedStreaming(
-    session: session,
-    webSearchEnabled: false,
-    assistantMessageId: assistantMessageId,
-    modelId: 'test-model',
-    modelItem: const <String, dynamic>{},
-    sessionId: sessionId,
-    activeConversationId: activeConversationId,
-    api: api ?? _buildFakeApi(),
-    socketService: socketService,
-    onChatActiveChanged: onChatActiveChanged,
-    workerManager: workerManager ?? WorkerManager(maxConcurrentTasks: 1),
-    appendToLastMessage: log.appendToLastMessage,
-    bufferLastMessageContent: log.bufferLastMessageContent,
-    replaceLastMessageContent: log.replaceLastMessageContent,
-    updateLastMessageWith: log.updateLastMessageWith,
-    appendStatusUpdate: (_, _) {},
-    upsertCodeExecution: (_, _) {},
-    appendSourceReference: (_, _) {},
-    updateMessageById: log.updateMessageById,
-    completeStreamingUi: log.completeStreamingUi,
-    finishStreaming: log.finishStreaming,
-    getMessages: log.getMessages,
-    getVisibleStreamingContent: () => null,
-    flushStreamingBuffer: log.flushStreamingBuffer,
-    viaTether: viaTether,
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Socket event injection helper
-// ---------------------------------------------------------------------------
-
-class FakeSocketInjector {
-  final _registrations = <_ChatHandlerRegistration>[];
-
-  /// Fires the socket's reconnect signal; [sessionId] is the session it is
-  /// connected as, at first the one the stream was sent with.
-  final reconnects = StreamController<void>.broadcast();
-  String sessionId = 'sess-1';
-
-  bool get hasChatHandler => _registrations.isNotEmpty;
-
-  /// Reports that events were dropped from the replay buffer.
-  void replayGap() {
-    for (final registration in List<_ChatHandlerRegistration>.from(
-      _registrations,
-    )) {
-      registration.onReplayGap?.call(SocketReplayGapReason.eventLimit);
-    }
-  }
-
-  void emitChatEvent(
-    String type,
-    dynamic payload, {
-    String? conversationId,
-    String? messageId,
-    String? sessionId,
-  }) {
-    final raw = <String, dynamic>{
-      'chat_id': ?conversationId,
-      'message_id': ?messageId,
-      'session_id': ?sessionId,
-      'data': {
-        'type': type,
-        'data': payload,
-        'chat_id': ?conversationId,
-        'message_id': ?messageId,
-        'session_id': ?sessionId,
-      },
-    };
-    for (final registration in List<_ChatHandlerRegistration>.from(
-      _registrations,
-    )) {
-      if (!_shouldDeliver(
-        registration.conversationId,
-        registration.sessionId,
-        registration.messageId,
-        conversationId,
-        sessionId,
-        messageId,
-        registration.requireFocus,
-      )) {
-        continue;
-      }
-      registration.handler(raw, null);
-    }
-  }
-}
-
-class _ChatHandlerRegistration {
-  const _ChatHandlerRegistration({
-    required this.id,
-    required this.conversationId,
-    required this.sessionId,
-    required this.messageId,
-    required this.requireFocus,
-    required this.handler,
-    this.onReplayGap,
-  });
-
-  final String id;
-  final String? conversationId;
-  final String? sessionId;
-  final String? messageId;
-  final bool requireFocus;
-  final SocketChatEventHandler handler;
-  final SocketReplayGapCallback? onReplayGap;
-}
-
-bool _shouldDeliver(
-  String? registeredConversationId,
-  String? registeredSessionId,
-  String? registeredMessageId,
-  String? incomingConversationId,
-  String? incomingSessionId,
-  String? incomingMessageId,
-  bool requireFocus,
-) {
-  final matchesConversation =
-      registeredConversationId == null ||
-      (incomingConversationId != null &&
-          registeredConversationId == incomingConversationId);
-  final matchesSession =
-      registeredSessionId != null &&
-      incomingSessionId != null &&
-      registeredSessionId == incomingSessionId;
-  final matchesMessage =
-      registeredMessageId != null &&
-      incomingMessageId != null &&
-      registeredMessageId == incomingMessageId;
-
-  if (!matchesConversation && !matchesSession && !matchesMessage) {
-    return false;
-  }
-
-  if (!requireFocus) {
-    return true;
-  }
-
-  return true;
-}
-
-class _MockSocketService implements SocketService {
-  _MockSocketService(this._injector);
-
-  final FakeSocketInjector _injector;
-  var _nextHandlerId = 0;
-
-  @override
-  SocketEventSubscription addChatEventHandler({
-    String? conversationId,
-    String? sessionId,
-    String? messageId,
-    bool requireFocus = true,
-    bool keepsAliveInBackground = false,
-    SocketReplayGapCallback? onReplayGap,
-    required SocketChatEventHandler handler,
-  }) {
-    final handlerId = 'test-${_nextHandlerId++}';
-    _injector._registrations.add(
-      _ChatHandlerRegistration(
-        id: handlerId,
-        conversationId: conversationId,
-        sessionId: sessionId,
-        messageId: messageId,
-        requireFocus: requireFocus,
-        handler: handler,
-        onReplayGap: onReplayGap,
-      ),
-    );
-    return SocketEventSubscription(
-      () => _injector._registrations.removeWhere(
-        (registration) => registration.id == handlerId,
-      ),
-      handlerId: handlerId,
-    );
-  }
-
-  @override
-  SocketEventSubscription addChannelEventHandler({
-    String? conversationId,
-    String? sessionId,
-    bool requireFocus = true,
-    required SocketChatEventHandler handler,
-  }) => SocketEventSubscription(() {}, handlerId: 'test-channel');
-
-  @override
-  Stream<void> get onReconnect => _injector.reconnects.stream;
-
-  @override
-  Stream<SocketHealth> get healthStream => const Stream<SocketHealth>.empty();
-
-  @override
-  Stream<void> get transportPolicyChanges => const Stream<void>.empty();
-
-  @override
-  bool get isConnected => true;
-
-  @override
-  bool get isAppForeground => true;
-
-  @override
-  bool get mayMaintainTransport => true;
-
-  @override
-  String? get sessionId => _injector.sessionId;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
-}
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -633,26 +208,26 @@ void main() {
     // 1. Direct HTTP streaming works without a socket connection
     // -------------------------------------------------------------------
     test('httpStream works without socket connection', () async {
-      final log = _CallbackLog();
+      final log = CallbackLog();
       final byteStream = Stream<List<int>>.fromIterable([
-        _sseFrame({
+        sseFrame({
           'choices': [
             {
               'delta': {'content': 'Hello'},
             },
           ],
         }),
-        _sseFrame({
+        sseFrame({
           'choices': [
             {
               'delta': {'content': ' world'},
             },
           ],
         }),
-        _sseDone(),
+        sseDone(),
       ]);
 
-      _attach(
+      attachTransport(
         session: ChatCompletionSession.httpStream(
           messageId: 'msg-1',
           sessionId: 'sess-1',
@@ -675,12 +250,12 @@ void main() {
         'empty answer, and nothing is sent again', () async {
       // Issue #848: a held completion whose saved reply the server never
       // finished while Conduit waited for it.
-      final log = _CallbackLog();
-      final api = _buildFakeApi();
+      final log = CallbackLog();
+      final api = buildFakeApi();
       final requests = _PathRecordingAdapter(api.dio.httpClientAdapter);
       api.dio.httpClientAdapter = requests;
 
-      _attach(
+      attachTransport(
         session: ChatCompletionSession.httpStream(
           messageId: 'msg-1',
           conversationId: 'conv-1',
@@ -707,8 +282,8 @@ void main() {
         'saved error records', () async {
       // A device's answer, whose stream ended early; the error saved with it
       // records how its relay failed.
-      final log = _CallbackLog();
-      _attach(
+      final log = CallbackLog();
+      attachTransport(
         session: ChatCompletionSession.httpStream(
           messageId: 'msg-1',
           conversationId: 'conv-1',
@@ -716,7 +291,7 @@ void main() {
           abort: () async {},
         ),
         log: log,
-        api: _buildFakeApi(
+        api: buildFakeApi(
           pollResponse: {
             'id': 'conv-1',
             'chat': {
@@ -759,8 +334,8 @@ void main() {
     };
 
     test("a JSON completion's error keeps the relay its code names", () async {
-      final log = _CallbackLog();
-      _attach(
+      final log = CallbackLog();
+      attachTransport(
         session: ChatCompletionSession.jsonCompletion(
           messageId: 'msg-1',
           sessionId: 'sess-1',
@@ -776,9 +351,9 @@ void main() {
     });
 
     test("a socket's error event keeps the relay its code names", () async {
-      final log = _CallbackLog();
+      final log = CallbackLog();
       final registrar = FakeSocketInjector();
-      _attach(
+      attachTransport(
         session: ChatCompletionSession.taskSocket(
           messageId: 'msg-1',
           sessionId: 'sess-1',
@@ -786,7 +361,7 @@ void main() {
           taskId: 'task-1',
         ),
         log: log,
-        socketService: _MockSocketService(registrar),
+        socketService: MockSocketService(registrar),
       );
 
       registrar.emitChatEvent(
@@ -803,13 +378,13 @@ void main() {
     });
 
     test("a Responses failure keeps the relay its code names", () async {
-      final log = _CallbackLog();
-      _attach(
+      final log = CallbackLog();
+      attachTransport(
         session: ChatCompletionSession.httpStream(
           messageId: 'msg-1',
           sessionId: 'sess-1',
           byteStream: Stream<List<int>>.fromIterable([
-            _sseFrame({
+            sseFrame({
               'type': 'response.failed',
               'response': {
                 'error': {
@@ -818,7 +393,7 @@ void main() {
                 },
               },
             }),
-            _sseDone(),
+            sseDone(),
           ]),
           abort: () async {},
         ),
@@ -834,8 +409,8 @@ void main() {
 
     test("an answer read back after its stream ends keeps the relay its "
         "saved error's code names", () async {
-      final log = _CallbackLog();
-      _attach(
+      final log = CallbackLog();
+      attachTransport(
         session: ChatCompletionSession.httpStream(
           messageId: 'msg-1',
           conversationId: 'conv-1',
@@ -843,7 +418,7 @@ void main() {
           abort: () async {},
         ),
         log: log,
-        api: _buildFakeApi(
+        api: buildFakeApi(
           pollResponse: {
             'id': 'conv-1',
             'chat': {
@@ -904,9 +479,9 @@ void main() {
             ],
           ),
         );
-        final log = _CallbackLog();
+        final log = CallbackLog();
         final registrar = FakeSocketInjector();
-        _attach(
+        attachTransport(
           session: ChatCompletionSession.taskSocket(
             messageId: 'msg-1',
             sessionId: 'sess-1',
@@ -915,7 +490,7 @@ void main() {
           ),
           log: log,
           api: api,
-          socketService: _MockSocketService(registrar),
+          socketService: MockSocketService(registrar),
         );
 
         registrar.replayGap();
@@ -960,9 +535,9 @@ void main() {
           ],
         ),
       );
-      final log = _CallbackLog();
+      final log = CallbackLog();
       final registrar = FakeSocketInjector();
-      _attach(
+      attachTransport(
         session: ChatCompletionSession.taskSocket(
           messageId: 'msg-1',
           sessionId: 'sess-1',
@@ -971,7 +546,7 @@ void main() {
         ),
         log: log,
         api: api,
-        socketService: _MockSocketService(registrar),
+        socketService: MockSocketService(registrar),
       );
 
       // A tool's setup failed, and the answer went on.
@@ -1012,9 +587,9 @@ void main() {
           },
         },
       });
-      final log = _CallbackLog();
+      final log = CallbackLog();
       final registrar = FakeSocketInjector();
-      _attach(
+      attachTransport(
         // The stream ends without its [DONE], so the chat is read again.
         session: ChatCompletionSession.httpStream(
           messageId: 'msg-1',
@@ -1024,8 +599,8 @@ void main() {
           abort: () async {},
         ),
         log: log,
-        api: _buildFakeApi()..dio.httpClientAdapter = server,
-        socketService: _MockSocketService(registrar),
+        api: buildFakeApi()..dio.httpClientAdapter = server,
+        socketService: MockSocketService(registrar),
       );
 
       await server.asked.future;
@@ -1066,10 +641,10 @@ void main() {
           },
         },
       });
-      final log = _CallbackLog();
+      final log = CallbackLog();
       final registrar = FakeSocketInjector();
       final bytes = StreamController<List<int>>();
-      _attach(
+      attachTransport(
         session: ChatCompletionSession.httpStream(
           messageId: 'msg-1',
           sessionId: 'sess-1',
@@ -1078,8 +653,8 @@ void main() {
           abort: () async {},
         ),
         log: log,
-        api: _buildFakeApi()..dio.httpClientAdapter = server,
-        socketService: _MockSocketService(registrar),
+        api: buildFakeApi()..dio.httpClientAdapter = server,
+        socketService: MockSocketService(registrar),
       );
 
       registrar.emitChatEvent(
@@ -1106,11 +681,11 @@ void main() {
 
     test('taskSocket completion calls chatCompleted exactly once', () async {
       final api = _TrackingApiService();
-      final log = _CallbackLog();
+      final log = CallbackLog();
       final registrar = FakeSocketInjector();
-      final socket = _MockSocketService(registrar);
+      final socket = MockSocketService(registrar);
 
-      _attach(
+      attachTransport(
         session: ChatCompletionSession.taskSocket(
           messageId: 'msg-1',
           sessionId: 'sess-1',
@@ -1141,9 +716,9 @@ void main() {
     // 2. JSON completion works without a socket connection
     // -------------------------------------------------------------------
     test('jsonCompletion works without socket connection', () async {
-      final log = _CallbackLog();
+      final log = CallbackLog();
 
-      _attach(
+      attachTransport(
         session: ChatCompletionSession.jsonCompletion(
           messageId: 'msg-1',
           sessionId: 'sess-1',
@@ -1174,13 +749,13 @@ void main() {
       // Local placeholder id differs from the server's message_id. With a null
       // session id the helper must bind the foreign id via chat_id and apply
       // cumulative `content` as REPLACE onto the local message.
-      final log = _CallbackLog(
-        initialMessages: _fakeStreamingMessages(id: 'local-msg-1'),
+      final log = CallbackLog(
+        initialMessages: fakeStreamingMessages(id: 'local-msg-1'),
       );
       final registrar = FakeSocketInjector();
-      final socket = _MockSocketService(registrar);
+      final socket = MockSocketService(registrar);
 
-      _attach(
+      attachTransport(
         session: ChatCompletionSession.resumeSocket(
           messageId: 'local-msg-1',
           conversationId: 'conv-1',
@@ -1238,13 +813,13 @@ void main() {
       // notifier-level poll/socket double-finalize grace window is covered in
       // chat_messages_notifier_remote_sync_test.dart; this seam does not run
       // that poll.)
-      final log = _CallbackLog(
-        initialMessages: _fakeStreamingMessages(id: 'local-msg-1'),
+      final log = CallbackLog(
+        initialMessages: fakeStreamingMessages(id: 'local-msg-1'),
       );
       final registrar = FakeSocketInjector();
-      final socket = _MockSocketService(registrar);
+      final socket = MockSocketService(registrar);
 
-      _attach(
+      attachTransport(
         session: ChatCompletionSession.resumeSocket(
           messageId: 'local-msg-1',
           conversationId: 'conv-1',
@@ -1277,13 +852,13 @@ void main() {
     });
 
     test('resume APPENDs choices[].delta.content increments', () async {
-      final log = _CallbackLog(
-        initialMessages: _fakeStreamingMessages(id: 'local-msg-1'),
+      final log = CallbackLog(
+        initialMessages: fakeStreamingMessages(id: 'local-msg-1'),
       );
       final registrar = FakeSocketInjector();
-      final socket = _MockSocketService(registrar);
+      final socket = MockSocketService(registrar);
 
-      _attach(
+      attachTransport(
         session: ChatCompletionSession.resumeSocket(
           messageId: 'local-msg-1',
           conversationId: 'conv-1',
@@ -1334,16 +909,16 @@ void main() {
       // assistant response, and the live socket continues it with incremental
       // deltas. The rendered buffer must seed from the visible partial so the
       // first delta appends onto it rather than replacing or duplicating it.
-      final log = _CallbackLog(
-        initialMessages: _fakeStreamingMessages(
+      final log = CallbackLog(
+        initialMessages: fakeStreamingMessages(
           id: 'local-msg-1',
           content: 'Par',
         ),
       );
       final registrar = FakeSocketInjector();
-      final socket = _MockSocketService(registrar);
+      final socket = MockSocketService(registrar);
 
-      _attach(
+      attachTransport(
         session: ChatCompletionSession.resumeSocket(
           messageId: 'local-msg-1',
           conversationId: 'conv-1',
@@ -1460,7 +1035,7 @@ void main() {
     // that owns it; the new session must take it over.
     const chatId = 'local:old-session:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10';
 
-    Future<({_CallbackLog log, _ResumeAdapter server})> reconnect({
+    Future<({CallbackLog log, _ResumeAdapter server})> reconnect({
       int status = 200,
       Map<String, dynamic> body = const {},
       List<({int status, Map<String, dynamic> body})>? answers,
@@ -1473,13 +1048,13 @@ void main() {
         body: body,
         answers: answers,
       );
-      final api = _buildFakeApi()..dio.httpClientAdapter = server;
-      final log = _CallbackLog(
-        initialMessages: _fakeStreamingMessages(content: 'Hel'),
+      final api = buildFakeApi()..dio.httpClientAdapter = server;
+      final log = CallbackLog(
+        initialMessages: fakeStreamingMessages(content: 'Hel'),
       );
       final registrar = FakeSocketInjector()..sessionId = 'old-session';
       addTearDown(registrar.reconnects.close);
-      final stream = _attach(
+      final stream = attachTransport(
         session: ChatCompletionSession.taskSocket(
           messageId: 'msg-1',
           sessionId: 'old-session',
@@ -1490,7 +1065,7 @@ void main() {
         api: api,
         sessionId: 'old-session',
         activeConversationId: conversationId,
-        socketService: _MockSocketService(registrar),
+        socketService: MockSocketService(registrar),
       );
       addTearDown(() {
         for (final dispose in stream.socketSubscriptions) {
@@ -1642,12 +1217,12 @@ void main() {
     test(
       'chat:completion {done:true} fires onChatActiveChanged(chatId, false)',
       () async {
-        final log = _CallbackLog();
+        final log = CallbackLog();
         final registrar = FakeSocketInjector();
-        final socket = _MockSocketService(registrar);
+        final socket = MockSocketService(registrar);
         final activeEvents = <(String?, bool)>[];
 
-        _attach(
+        attachTransport(
           session: ChatCompletionSession.taskSocket(
             messageId: 'msg-1',
             sessionId: 'sess-1',
@@ -1680,12 +1255,12 @@ void main() {
     test(
       'chat:tasks:cancel fires onChatActiveChanged(chatId, false)',
       () async {
-        final log = _CallbackLog();
+        final log = CallbackLog();
         final registrar = FakeSocketInjector();
-        final socket = _MockSocketService(registrar);
+        final socket = MockSocketService(registrar);
         final activeEvents = <(String?, bool)>[];
 
-        _attach(
+        attachTransport(
           session: ChatCompletionSession.taskSocket(
             messageId: 'msg-1',
             sessionId: 'sess-1',
@@ -1717,12 +1292,12 @@ void main() {
     test(
       'terminal chat:message:error fires onChatActiveChanged(chatId, false)',
       () async {
-        final log = _CallbackLog();
+        final log = CallbackLog();
         final registrar = FakeSocketInjector();
-        final socket = _MockSocketService(registrar);
+        final socket = MockSocketService(registrar);
         final activeEvents = <(String?, bool)>[];
 
-        _attach(
+        attachTransport(
           session: ChatCompletionSession.taskSocket(
             messageId: 'msg-1',
             sessionId: 'sess-1',
@@ -1758,7 +1333,7 @@ void main() {
     // 3. Stop aborts direct HTTP streaming without task lookup
     // -------------------------------------------------------------------
     test('stop aborts httpStream via cancelStreamingMessage', () {
-      final api = _buildFakeApi();
+      final api = buildFakeApi();
       // Register a cancel action to verify it gets called
       var abortCalled = false;
       api.registerLegacyCancelActionForTest('msg-http', () async {
@@ -1783,7 +1358,7 @@ void main() {
     });
 
     test('stop drops a request still on its way, before any transport', () {
-      final api = _buildFakeApi();
+      final api = buildFakeApi();
       var abortCalled = false;
       api.registerLegacyCancelActionForTest('msg-sent', () async {
         abortCalled = true;
@@ -1806,7 +1381,7 @@ void main() {
 
     test('a Stop while the send prepares keeps its request from being sent, '
         'though no abort was registered yet', () async {
-      final api = _buildFakeApi();
+      final api = buildFakeApi();
       final requests = _PathRecordingAdapter(api.dio.httpClientAdapter);
       api.dio.httpClientAdapter = requests;
 
@@ -1832,8 +1407,8 @@ void main() {
     // 4. Stop cancels taskSocket using task id
     // -------------------------------------------------------------------
     test('stop cancels taskSocket via stopTask', () async {
-      final api = _buildFakeApi();
-      final adapter = api.dio.httpClientAdapter as _StubAdapter;
+      final api = buildFakeApi();
+      final adapter = api.dio.httpClientAdapter as StubAdapter;
 
       final message = ChatMessage(
         id: 'msg-task',
@@ -1859,8 +1434,8 @@ void main() {
     test(
       'stop cancels taskSocket by chat when conversation metadata exists',
       () async {
-        final api = _buildFakeApi();
-        final adapter = api.dio.httpClientAdapter as _StubAdapter;
+        final api = buildFakeApi();
+        final adapter = api.dio.httpClientAdapter as StubAdapter;
 
         final message = ChatMessage(
           id: 'msg-task-chat',
@@ -1892,8 +1467,8 @@ void main() {
     // 5. Stop cancels both abort handle and task id for mixed initiation
     // -------------------------------------------------------------------
     test('stop cancels both abort handle and task id', () async {
-      final api = _buildFakeApi();
-      final adapter = api.dio.httpClientAdapter as _StubAdapter;
+      final api = buildFakeApi();
+      final adapter = api.dio.httpClientAdapter as StubAdapter;
 
       var abortCalled = false;
       api.registerLegacyCancelActionForTest('msg-mixed', () async {
@@ -1937,21 +1512,21 @@ void main() {
     test('image file patch preserves transport metadata', () async {
       // Start with transport metadata already present (simulating
       // writeTransportMetadata having been called)
-      final log = _CallbackLog(
-        initialMessages: _fakeStreamingMessages(
+      final log = CallbackLog(
+        initialMessages: fakeStreamingMessages(
           metadata: {'transport': 'taskSocket', 'taskId': 'task-abc'},
         ),
       );
       final registrar = FakeSocketInjector();
 
-      _attach(
+      attachTransport(
         session: ChatCompletionSession.taskSocket(
           messageId: 'msg-1',
           sessionId: 'sess-1',
           taskId: 'task-abc',
         ),
         log: log,
-        socketService: _MockSocketService(registrar),
+        socketService: MockSocketService(registrar),
       );
 
       await pumpMicrotasks();
@@ -1977,16 +1552,16 @@ void main() {
 
     test('a video Open WebUI 0.13.4 generated is kept as the server saved '
         'it, whatever came first for its address', () {
-      final log = _CallbackLog(initialMessages: _fakeStreamingMessages());
+      final log = CallbackLog(initialMessages: fakeStreamingMessages());
       final registrar = FakeSocketInjector();
-      _attach(
+      attachTransport(
         session: ChatCompletionSession.taskSocket(
           messageId: 'msg-1',
           sessionId: 'sess-1',
           taskId: 'task-video',
         ),
         log: log,
-        socketService: _MockSocketService(registrar),
+        socketService: MockSocketService(registrar),
       );
       check(registrar.hasChatHandler).isTrue();
 
@@ -2018,8 +1593,8 @@ void main() {
     // 11. Status patch preserves transport metadata
     // -------------------------------------------------------------------
     test('status patch preserves transport metadata', () async {
-      final log = _CallbackLog(
-        initialMessages: _fakeStreamingMessages(
+      final log = CallbackLog(
+        initialMessages: fakeStreamingMessages(
           metadata: {
             'transport': 'taskSocket',
             'taskId': 'task-xyz',
@@ -2029,14 +1604,14 @@ void main() {
       );
       final registrar = FakeSocketInjector();
 
-      _attach(
+      attachTransport(
         session: ChatCompletionSession.taskSocket(
           messageId: 'msg-1',
           sessionId: 'sess-1',
           taskId: 'task-xyz',
         ),
         log: log,
-        socketService: _MockSocketService(registrar),
+        socketService: MockSocketService(registrar),
       );
 
       await pumpMicrotasks();
@@ -2059,10 +1634,10 @@ void main() {
     });
 
     test('scoped chat handler ignores unscoped socket events', () async {
-      final log = _CallbackLog();
+      final log = CallbackLog();
       final registrar = FakeSocketInjector();
 
-      _attach(
+      attachTransport(
         session: ChatCompletionSession.taskSocket(
           messageId: 'msg-1',
           sessionId: 'sess-1',
@@ -2071,7 +1646,7 @@ void main() {
         ),
         log: log,
         activeConversationId: 'conv-1',
-        socketService: _MockSocketService(registrar),
+        socketService: MockSocketService(registrar),
       );
 
       await pumpMicrotasks();
@@ -2090,21 +1665,21 @@ void main() {
     test(
       'sequential image then status patches preserve all metadata',
       () async {
-        final log = _CallbackLog(
-          initialMessages: _fakeStreamingMessages(
+        final log = CallbackLog(
+          initialMessages: fakeStreamingMessages(
             metadata: {'transport': 'taskSocket', 'taskId': 'task-seq'},
           ),
         );
         final registrar = FakeSocketInjector();
 
-        _attach(
+        attachTransport(
           session: ChatCompletionSession.taskSocket(
             messageId: 'msg-1',
             sessionId: 'sess-1',
             taskId: 'task-seq',
           ),
           log: log,
-          socketService: _MockSocketService(registrar),
+          socketService: MockSocketService(registrar),
         );
 
         await pumpMicrotasks();

@@ -3967,6 +3967,7 @@
   "queuedDraftUploading": "En attente de la fin du téléversement d’un fichier",
   "queuedDraftFileFailed": "Un fichier n’a pas été téléversé. Réessayez ou supprimez-le.",
   "queuedDraftsSendFailed": "Impossible d’envoyer les messages en file d’attente. Ils y restent.",
+  "queuedDraftsHeldAfterFailure": "La réponse a échoué, vos messages en file d'attente patientent donc. Envoyez-les quand vous êtes prêt.",
   "queuedDraftsSending": "Envoi des messages en file d’attente…",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "Calendrier",

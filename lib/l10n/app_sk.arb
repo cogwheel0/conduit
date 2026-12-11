@@ -6095,6 +6095,7 @@
   "queuedDraftUploading": "Čaká sa na dokončenie nahrávania súboru",
   "queuedDraftFileFailed": "Súbor sa nenahral. Skúste to znova alebo ho odstráňte.",
   "queuedDraftsSendFailed": "Správy vo fronte sa nepodarilo odoslať. Zostávajú vo fronte.",
+  "queuedDraftsHeldAfterFailure": "Odpoveď zlyhala, takže správy v poradí čakajú. Odošlite ich, keď budete pripravení.",
   "queuedDraftsSending": "Odosielanie správ z fronty…",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "Kalendár",

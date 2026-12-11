@@ -3967,6 +3967,7 @@
   "queuedDraftUploading": "In attesa che un file finisca di caricarsi",
   "queuedDraftFileFailed": "Un file non è stato caricato. Riprova o rimuovilo.",
   "queuedDraftsSendFailed": "Impossibile inviare i messaggi in coda. Restano in coda.",
+  "queuedDraftsHeldAfterFailure": "La risposta non è riuscita, quindi i messaggi in coda sono in attesa. Inviali quando vuoi.",
   "queuedDraftsSending": "Invio dei messaggi in coda…",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "Calendario",

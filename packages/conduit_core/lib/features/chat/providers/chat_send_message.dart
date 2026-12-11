@@ -16,6 +16,7 @@ Future<void> _sendMessageInternal(
   String? filesHermesConnection,
   void Function(List<ChatContextAttachment> taken)? onContextTaken,
   String? filesModelId,
+  List<ChatContextAttachment>? ownContext,
 ]) async {
   _refuseFilesHeldForAnotherModel(ref, filesModelId);
   final libreChatSelected = ref.read(selectedModelProvider) as Model?;
@@ -27,7 +28,7 @@ Future<void> _sendMessageInternal(
         ref.read(isLoadingConversationProvider) == true) {
       throw StateError('Conversation is still loading');
     }
-    refuseContextNotTaken(ref, chat: libreChatActive);
+    refuseContextNotTaken(ref, chat: libreChatActive, context: ownContext);
     return _sendLibreChatMessage(
       ref,
       message,
@@ -213,8 +214,8 @@ Future<void> _sendMessageInternal(
     );
   }
 
-  final contextAttachments = ref.read(contextAttachmentsProvider);
-  onContextTaken?.call(contextAttachments);
+  final contextAttachments = ownContext ?? ref.read(contextAttachmentsProvider);
+  if (ownContext == null) onContextTaken?.call(contextAttachments);
   if (directRoute != null && contextAttachments.isNotEmpty) {
     throw const ChatContextNotTakenException();
   }

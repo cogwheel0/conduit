@@ -90,13 +90,22 @@ class ChatDraftQueueRow extends ConsumerWidget {
       detail: sending
           ? l10n.queuedDraftsSending
           : failed
-          ? l10n.queuedDraftsSendFailed
+          ? _refusalWords(queue, l10n) ?? l10n.queuedDraftsSendFailed
+          : queue.held
+          ? l10n.queuedDraftsHeldAfterFailure
           : preview.replaceAll(RegExp(r'\s+'), ' '),
       failed: failed,
       onTap: () => showChatDraftQueueSheet(context),
     );
   }
 }
+
+/// Why [queue]'s last batch was refused, in the send's own words, or in the
+/// app's language where the app has words for the reason.
+String? _refusalWords(ChatDraftQueue queue, AppLocalizations l10n) =>
+    queue.refusalReason == ChatDraftRefusalReason.contextNotTaken
+    ? l10n.chatContextNotTaken
+    : queue.refusal;
 
 /// The "N queued messages" row above the composer, opening its sheet.
 Widget _queueRow(
@@ -520,26 +529,44 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
                 ),
               ),
             ),
-            if (queue.admissionFailed && !busy) ...[
+            if ((queue.admissionFailed || queue.held) && !busy) ...[
               const SizedBox(height: Spacing.sm),
               Text(
-                l10n.queuedDraftsSendFailed,
+                queue.admissionFailed
+                    ? l10n.queuedDraftsSendFailed
+                    : l10n.queuedDraftsHeldAfterFailure,
                 key: const Key('chat-draft-queue-failed'),
-                style: theme.bodySmall?.copyWith(color: theme.error),
+                // Held is not an error: the error is on the answer above.
+                style: theme.bodySmall?.copyWith(
+                  color: queue.admissionFailed
+                      ? theme.error
+                      : theme.textSecondary,
+                ),
               ),
+              // The send's own words for what it refused.
+              if (queue.admissionFailed && queue.refusal != null)
+                Text(
+                  _refusalWords(queue, l10n)!,
+                  key: const Key('chat-draft-queue-refusal'),
+                  style: theme.bodySmall?.copyWith(color: theme.textSecondary),
+                ),
               const SizedBox(height: Spacing.xs),
               ConduitButton(
                 key: const Key('chat-draft-queue-retry'),
-                text: l10n.retry,
+                text: queue.admissionFailed ? l10n.retry : l10n.send,
                 isCompact: true,
                 onPressed: _queue.retryAdmission,
               ),
             ],
-            const SizedBox(height: Spacing.sm),
-            Text(
-              l10n.queuedDraftsSessionNote,
-              style: theme.bodySmall?.copyWith(color: theme.textSecondary),
-            ),
+            // "Sent when the response finishes" is not so while they wait
+            // for Send or Try Again.
+            if (!(queue.admissionFailed || queue.held) || busy) ...[
+              const SizedBox(height: Spacing.sm),
+              Text(
+                l10n.queuedDraftsSessionNote,
+                style: theme.bodySmall?.copyWith(color: theme.textSecondary),
+              ),
+            ],
           ],
         ),
       ),
@@ -656,16 +683,23 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
                           ? null
                           : () => _removeDraft(queue, draft),
                     ),
-                    const SizedBox(width: Spacing.xs),
-                    ConduitButton(
-                      key: Key('chat-draft-send-now-${draft.id}'),
-                      text: l10n.queuedDraftSendNow,
-                      isCompact: true,
-                      onPressed:
-                          busy || readiness != ChatDraftReadiness.ready
-                          ? null
-                          : () => _sendNow(draft),
-                    ),
+                    // Only while there is an answer to stop, or a refused
+                    // Stop to ask again (the core's rule): held or refused,
+                    // the sheet's Send or Try Again is the way.
+                    if (chatDraftSendNowOffered(
+                      queue,
+                      answering: ref.watch(chatMainAnswerActiveProvider),
+                    )) ...[
+                      const SizedBox(width: Spacing.xs),
+                      ConduitButton(
+                        key: Key('chat-draft-send-now-${draft.id}'),
+                        text: l10n.queuedDraftSendNow,
+                        isCompact: true,
+                        onPressed: readiness != ChatDraftReadiness.ready
+                            ? null
+                            : () => _sendNow(draft),
+                      ),
+                    ],
                   ],
           ),
         ],
@@ -713,7 +747,9 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          if (held != null && file!.status == FileUploadStatus.failed)
+          if (held != null &&
+              file!.status == FileUploadStatus.failed &&
+              held.retriesUpload)
             ConduitIconButton(
               key: Key('chat-draft-retry-file-${draft.id}-$attachmentId'),
               tooltip: AppLocalizations.of(context)!.retry,

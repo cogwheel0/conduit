@@ -1,0 +1,856 @@
+import 'dart:async';
+import 'dart:io' show Directory, File;
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/composer/composer_busy.dart';
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show DirectChatInputException, kDirectTransport;
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
+    show kHermesTransport;
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show kMessageNotSentMessage;
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/sync/id_remapper.dart' show RemapEvent;
+import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:riverpod/misc.dart' show Override, ProviderListenable;
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+/// The queue on every backend but a Hermes Desktop Gateway: offered behind
+/// any running answer, sent once it ends, committed when the send says,
+/// held after a failed answer, and gone with its account or its temporary
+/// chat. The send itself is the test's ([chatDraftQueueSendProvider]).
+void main() {
+  final now = DateTime.utc(2026, 12, 11);
+  Conversation chat(String id, {Map<String, dynamic>? metadata}) =>
+      Conversation(
+        id: id,
+        title: 'Kiln schedule',
+        createdAt: now,
+        updatedAt: now,
+        metadata: metadata ?? const <String, dynamic>{},
+      );
+
+  final routes =
+      <String, ({Conversation chat, Model? model, List<Override> overrides})>{
+        'LibreChat': (
+          chat: withChatStorageProvenance(
+            chat('lc-1'),
+            ChatStorageKind.libreChat,
+          ),
+          model: null,
+          overrides: const <Override>[],
+        ),
+        'a Direct connection, kept on the device': (
+          chat: withChatStorageProvenance(
+            chat('direct-local:d1', metadata: {'backend': kDirectTransport}),
+            ChatStorageKind.directLocal,
+          ),
+          model: null,
+          overrides: const <Override>[],
+        ),
+        "Hermes's API server": (
+          chat: markNativeHermesConversation(
+            chat(
+              'local:hermes_s1',
+              metadata: {'backend': 'hermes', 'hermesSessionId': 's1'},
+            ),
+          ),
+          model: hermesSyntheticModel(),
+          overrides: const <Override>[],
+        ),
+        'a temporary Open WebUI chat': (
+          chat: chat('local:t1'),
+          model: null,
+          overrides: <Override>[
+            temporaryChatEnabledProvider.overrideWith(_TemporaryOn.new),
+          ],
+        ),
+        'reviewer mode': (
+          chat: chat('chat-r1'),
+          model: null,
+          overrides: const <Override>[],
+        ),
+        'a Direct model in an Open WebUI chat': (
+          chat: chat('chat-o2'),
+          model: _directModel(),
+          overrides: const <Override>[],
+        ),
+      };
+
+  for (final MapEntry(key: name, value: route) in routes.entries) {
+    test('$name: a message typed during an answer is queued, and sent '
+        'once the answer ends', () async {
+      final q = _Queue.start(
+        route.chat,
+        model: route.model,
+        reviewer: name == 'reviewer mode',
+        overrides: route.overrides,
+      );
+
+      check(q.read(chatDraftQueueOfferProvider)).isTrue();
+      check(q.read(composerBusyFactsProvider).queue).isTrue();
+      check(q.queue.enqueue('And the shelves?')).isNotNull();
+      check(q.sent).isEmpty();
+
+      q.finishAnswer();
+      await q.sentOnce;
+      check(q.sent).deepEquals(['And the shelves?']);
+      check(q.active).isNull();
+    });
+  }
+
+  test('context its model cannot use is refused at Queue and stays in the '
+      'composer, as at Send', () {
+    const note = ChatContextAttachment(
+      id: 'note-1',
+      type: ChatContextAttachmentType.note,
+      displayName: 'Glaze notes',
+    );
+    final libreChat = _Queue.start(routes['LibreChat']!.chat);
+    libreChat.read(contextAttachmentsProvider.notifier).add(note);
+    check(() => libreChat.queue.enqueue('And the glaze?'))
+        .throws<ChatContextNotTakenException>();
+    check(libreChat.read(contextAttachmentsProvider)).deepEquals([note]);
+    check(libreChat.read(chatDraftQueueProvider)).isEmpty();
+
+    final openWebUi = _Queue.start(chat('chat-o1'));
+    openWebUi.read(contextAttachmentsProvider.notifier).add(note);
+    check(openWebUi.queue.enqueue('And the glaze?')).isNotNull();
+    check(openWebUi.active!.drafts.single.contextAttachments)
+        .deepEquals([note]);
+  });
+
+  test("a Hermes Desktop Gateway's chat keeps its own queue", () {
+    final q = _Queue.start(
+      routes["Hermes's API server"]!.chat,
+      model: hermesSyntheticModel(),
+      desktop: true,
+    );
+    check(q.read(chatDraftQueueOfferProvider)).isFalse();
+    check(q.queue.enqueue('Steer me')).isNull();
+  });
+
+  group('commit', () {
+    test(
+      'the drafts stay until the send commits them, and leave then',
+      () async {
+        final q = _Queue.start(routes['LibreChat']!.chat)
+          ..commitOn = Completer();
+        q.queue.enqueue('First');
+        q.finishAnswer();
+        await q.sendAsked;
+        check(q.active!.drafts.single.text).equals('First');
+        check(q.active!.isFrozen(q.active!.drafts.single.id)).isTrue();
+
+        q.commitOn!.complete();
+        await q.sentOnce;
+        check(q.active).isNull();
+      },
+    );
+
+    test('a send that returns without committing sent nothing: the drafts '
+        'stay, refused, with the send\'s words', () async {
+      final q = _Queue.start(routes["Hermes's API server"]!.chat)
+        ..commits = false;
+      q.queue.enqueue('Plan the route');
+      q.finishAnswer();
+      await q.refused;
+
+      check(q.active!.drafts.single.text).equals('Plan the route');
+      check(q.active!.admissionFailed).isTrue();
+      check(q.active!.refusal).equals(kMessageNotSentMessage);
+    });
+
+    for (final (refusal, words, reason) in [
+      (
+        DirectChatInputException('Attach at most 4 pictures.'),
+        'Attach at most 4 pictures.',
+        null,
+      ),
+      (
+        const ChatContextNotTakenException(),
+        const ChatContextNotTakenException().message,
+        ChatDraftRefusalReason.contextNotTaken,
+      ),
+    ]) {
+      test('a refusal before the commit keeps the drafts, in its own words '
+          '(${refusal.runtimeType})', () async {
+        final q = _Queue.start(
+          routes['a Direct connection, kept on the device']!.chat,
+        )..refuseWith = refusal;
+        q.queue.enqueue('Compare these');
+        q.finishAnswer();
+        await q.refused;
+
+        check(q.active!.refusal).equals(words);
+        check(q.active!.refusalReason).equals(reason);
+        check(q.sent).isEmpty();
+
+        q.refuseWith = null;
+        q.queue.retryAdmission();
+        await q.sentOnce;
+        check(q.sent).deepEquals(['Compare these']);
+      });
+    }
+
+    test('a temporary chat left while its batch waits to go takes its queue '
+        'with it', () async {
+      final route = routes['a temporary Open WebUI chat']!;
+      final q = _Queue.start(route.chat, overrides: route.overrides)
+        ..admissionWait = Completer();
+      q.queue.enqueue('Keep me');
+      q.finishAnswer();
+      await q.settled();
+
+      q.leaveFor(chat('chat-9'));
+      q.admissionWait!.complete();
+      await pumpEventQueue();
+      check(q.sent).isEmpty();
+      check(q.read(chatDraftQueueProvider)).isEmpty();
+    });
+  });
+
+  group('after the answer', () {
+    test('a failed answer holds the queue until Send', () async {
+      final q = _Queue.start(routes['LibreChat']!.chat);
+      q.queue.enqueue('Then the glaze');
+      q.finishAnswer(failed: true);
+      check(q.active!.held).isTrue();
+      await q.settled();
+      check(q.sent).isEmpty();
+
+      q.queue.retryAdmission();
+      await q.sentOnce;
+      check(q.sent).deepEquals(['Then the glaze']);
+    });
+
+    test('a held queue offers no Send Now: with no answer running there is '
+        'nothing to stop, and its own Send is the way', () async {
+      final q = _Queue.start(routes['LibreChat']!.chat);
+      final draft = q.queue.enqueue('Then the glaze')!;
+      check(chatDraftSendNowOffered(q.active!, answering: true)).isTrue();
+      q.finishAnswer(failed: true);
+
+      check(
+        chatDraftSendNowOffered(
+          q.active!,
+          answering: q.read(chatMainAnswerActiveProvider),
+        ),
+      ).isFalse();
+      check(await q.queue.sendNow(draft.id))
+          .equals(ChatDraftSendNowOutcome.unavailable);
+      check(q.sent).isEmpty();
+      check(q.stops).equals(0);
+    });
+
+    test('a refused batch offers no Send Now: Try Again is the way', () async {
+      final q = _Queue.start(
+        routes['a Direct connection, kept on the device']!.chat,
+      )..refuseWith = DirectChatInputException('Attach at most 4 pictures.');
+      q.queue.enqueue('Compare these');
+      q.finishAnswer();
+      await q.refused;
+
+      check(chatDraftSendNowOffered(q.active!, answering: false)).isFalse();
+    });
+
+    test('a later answer that ends well lets a held queue go', () async {
+      final q = _Queue.start(routes['LibreChat']!.chat);
+      q.queue.enqueue('Then the glaze');
+      q.finishAnswer(failed: true);
+      check(q.active!.held).isTrue();
+
+      q.startAnswer();
+      check(q.read(chatMainAnswerActiveProvider)).isTrue();
+      q.finishAnswer();
+      await q.sentOnce;
+      check(q.sent).deepEquals(['Then the glaze']);
+    });
+
+    // The hold reads only the chat's last answer, whatever the backend;
+    // Open WebUI's row guards against it being exempted again.
+    for (final name in ['LibreChat', 'an Open WebUI chat']) {
+      test('$name: an answer that failed while its chat was not on screen '
+          'holds the queue when the chat comes back', () async {
+        final ({Conversation chat, Model? model}) route =
+            name == 'an Open WebUI chat'
+            ? (chat: chat('chat-o1'), model: null)
+            : (chat: routes[name]!.chat, model: routes[name]!.model);
+        final q = _Queue.start(route.chat, model: route.model);
+        q.queue.enqueue('Then the glaze');
+        final away = q.read(chatMessagesProvider);
+
+        q.leaveFor(chat('chat-idle'));
+        await q.settled();
+        q.comeBack(route.chat, away, failed: true);
+        await q.settled();
+        check(q.sent).isEmpty();
+        check(q.active!.held).isTrue();
+
+        q.queue.retryAdmission();
+        await q.sentOnce;
+        check(q.sent).deepEquals(['Then the glaze']);
+      });
+    }
+
+    for (final heldBefore in [false, true]) {
+      test('an answer that ended well while its chat was not on screen sends '
+          'the queue when the chat comes back'
+          '${heldBefore ? ', held by an earlier failure' : ''}', () async {
+        final c = routes['LibreChat']!.chat;
+        final q = _Queue.start(c);
+        q.queue.enqueue('Then the glaze');
+        if (heldBefore) {
+          // Held, then the user sends again and leaves while it answers.
+          q.finishAnswer(failed: true);
+          check(q.active!.held).isTrue();
+          q.startAnswer();
+          check(q.read(chatMainAnswerActiveProvider)).isTrue();
+        }
+        final away = q.read(chatMessagesProvider);
+
+        q.leaveFor(chat('chat-idle'));
+        await q.settled();
+        check(q.sent).isEmpty();
+        q.comeBack(c, away, failed: false);
+        await q.sentOnce;
+        check(q.sent).deepEquals(['Then the glaze']);
+      });
+    }
+
+    test('a held queue whose only draft is removed and put back stays '
+        'held', () async {
+      final q = _Queue.start(routes['LibreChat']!.chat);
+      q.queue.enqueue('Then the glaze');
+      q.finishAnswer(failed: true);
+      final from = q.active!;
+      check(q.queue.removeDraft(from.drafts.single.id)).isTrue();
+      check(q.active).isNull();
+
+      check(q.queue.restoreDraft(from, from.drafts.single, 0)).isTrue();
+      await q.settled();
+      check(q.sent).isEmpty();
+      check(q.active!.held).isTrue();
+    });
+
+    for (final away in [false, true]) {
+      test(
+        'an answer that fails while a batch waits to go holds the batch'
+        '${away ? ', when it fails while its chat is not on screen' : ''}',
+        () async {
+          final c = routes['LibreChat']!.chat;
+          final q = _Queue.start(c)..admissionWait = Completer();
+          q.queue.enqueue('Then the glaze');
+          q.finishAnswer();
+          await q.settled();
+          q.startAnswer();
+          check(q.read(chatMainAnswerActiveProvider)).isTrue();
+          if (away) {
+            final left = q.read(chatMessagesProvider);
+            q.leaveFor(chat('chat-idle'));
+            await q.settled();
+            q.comeBack(c, left, failed: true);
+            await q.settled();
+          } else {
+            q.finishAnswer(failed: true);
+          }
+          q.admissionWait!.complete();
+          await pumpEventQueue();
+          check(q.sent).isEmpty();
+          check(q.active!.held).isTrue();
+
+          q.queue.retryAdmission();
+          await q.sentOnce;
+          check(q.sent).deepEquals(['Then the glaze']);
+        },
+      );
+    }
+
+    test('a LibreChat reply still running after its text has ended holds '
+        'the batch until its run ends', () async {
+      final c = routes['LibreChat']!.chat;
+      final q = _Queue.start(c);
+      q.generations.add(c.id);
+      q.queue.enqueue('And the lid?');
+      q.finishAnswer();
+      check(q.read(chatMainAnswerActiveProvider)).isTrue();
+      await q.settled();
+      check(q.sent).isEmpty();
+
+      q.generations.remove(c.id);
+      await q.sentOnce;
+      check(q.sent).deepEquals(['And the lid?']);
+    });
+  });
+
+  group('owner', () {
+    test('another LibreChat account neither sees nor sends the queue, '
+        'which comes back with its own', () async {
+      final q = _Queue.start(routes['LibreChat']!.chat);
+      q.queue.enqueue('Mine');
+      q.libreChatAccount.use(_account('lc-other'));
+      check(q.active).isNull();
+      q.finishAnswer();
+      await q.settled();
+      check(q.sent).isEmpty();
+
+      q.libreChatAccount.use(_account('lc-acct'));
+      check(q.active!.drafts.single.text).equals('Mine');
+      await q.sentOnce;
+      check(q.sent).deepEquals(['Mine']);
+    });
+
+    test('another Hermes connection neither sees nor sends the queue', () {
+      final q = _Queue.start(
+        routes["Hermes's API server"]!.chat,
+        model: hermesSyntheticModel(),
+      );
+      q.queue.enqueue('Mine');
+      q.hermesConnection.use('conn-2');
+      check(q.active).isNull();
+      check(q.queue.enqueue('Theirs')).isNotNull();
+      check(q.read(chatDraftQueueProvider)).length.equals(2);
+    });
+
+    test('a temporary chat left goes with its queue; its id changing in '
+        'place keeps it', () {
+      final route = routes['a temporary Open WebUI chat']!;
+      final q = _Queue.start(route.chat, overrides: route.overrides);
+      q.queue.enqueue('Keep me');
+      q.container
+          .read(activeConversationInPlaceRemapProvider.notifier)
+          .mark(fromId: 'local:t1', toId: 'local:t2');
+      q.container
+          .read(activeConversationProvider.notifier)
+          .remapIdInPlace(fromId: 'local:t1', toId: 'local:t2');
+      check(q.active!.drafts.single.text).equals('Keep me');
+
+      q.container.read(activeConversationProvider.notifier).set(chat('chat-9'));
+      check(q.read(chatDraftQueueProvider)).isEmpty();
+    });
+
+    test("a Direct chat's queue follows its new id when it is made", () {
+      final q = _Queue.start(
+        routes['a Direct connection, kept on the device']!.chat,
+      );
+      q.queue.enqueue('Next');
+      q.container
+          .read(activeConversationInPlaceRemapProvider.notifier)
+          .mark(
+            fromId: 'direct-local:d1',
+            toId: 'direct-local:d2',
+            namespace: ActiveConversationRemapNamespace.direct,
+          );
+      q.container
+          .read(activeConversationProvider.notifier)
+          .remapIdInPlace(fromId: 'direct-local:d1', toId: 'direct-local:d2');
+      check(q.active!.chatId).equals('direct-local:d2');
+    });
+  });
+
+  for (final (name, chatOf, transport) in [
+    ('a LibreChat reply', routes['LibreChat']!.chat, null),
+    ('a Hermes reply in an Open WebUI chat', chat('chat-o1'), kHermesTransport),
+  ]) {
+    test(
+      'Send Now stops $name as Stop does, whatever model is selected',
+      () async {
+        final q = _Queue.start(chatOf);
+        if (transport != null) q.answerBy(transport);
+        final draft = q.queue.enqueue('Now please')!;
+        final outcome = await q.queue.sendNow(draft.id);
+        check(outcome).equals(ChatDraftSendNowOutcome.admitted);
+        check(q.stops).equals(1);
+        check(q.sent).deepEquals(['Now please']);
+      },
+    );
+  }
+
+  test('Send Now sends only its draft once a run that outlives its Stop '
+      'ends, and the others after it', () async {
+    final c = routes['LibreChat']!.chat;
+    final q = _Queue.start(c);
+    q.generations.add(c.id);
+    final first = q.queue.enqueue('First')!;
+    q.queue.enqueue('Second');
+
+    final outcome = q.queue.sendNow(first.id);
+    await pumpEventQueue();
+    check(q.stops).equals(1);
+    check(q.sent).isEmpty();
+
+    q.generations.remove(c.id);
+    check(await outcome).equals(ChatDraftSendNowOutcome.admitted);
+    await pumpEventQueue();
+    check(q.sent).deepEquals(['First', 'Second']);
+  });
+
+  test('a Stop that goes through after a refused one no longer offers Send '
+      'Now, whatever becomes of the batch', () async {
+    final q = _Queue.start(routes['LibreChat']!.chat)..stopAccepts = false;
+    final draft = q.queue.enqueue('Now please')!;
+    check(await q.queue.sendNow(draft.id))
+        .equals(ChatDraftSendNowOutcome.stopFailed);
+    check(q.active!.stopRefused).isTrue();
+
+    q
+      ..stopAccepts = true
+      ..refuseWith = DirectChatInputException('Attach at most 4 pictures.');
+    check(await q.queue.sendNow(draft.id))
+        .equals(ChatDraftSendNowOutcome.admissionFailed);
+    check(q.active!.stopRefused).isFalse();
+    check(chatDraftSendNowOffered(q.active!, answering: false)).isFalse();
+  });
+
+  test('a file is tried again where it was going when its draft was '
+      'queued', () {
+    final q = _Queue.start(chat('chat-o1'), model: _directModel());
+    final directory = Directory.systemTemp.createTempSync('queue-routes-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    void queueWithFile(String name) {
+      final file = File('${directory.path}/$name')..writeAsBytesSync([1]);
+      q.read(attachedFilesProvider.notifier).addFiles([
+        LocalAttachment(file: file, displayName: name),
+      ]);
+      q.queue.enqueue('With $name');
+    }
+
+    queueWithFile('kiln.txt');
+    q
+        .read(selectedModelProvider.notifier)
+        .set(const Model(id: 'model-1', name: 'Model 1'));
+    queueWithFile('glaze.txt');
+    check([
+      for (final file in q.read(queuedDraftAttachmentsProvider))
+        (file.upload.fileName, file.retriesUpload),
+    ]).deepEquals([('kiln.txt', false), ('glaze.txt', true)]);
+  });
+}
+
+/// A model of a Direct connection, minted as the app mints one.
+Model _directModel() => DirectModelRegistry().replaceProfileModels(
+  DirectConnectionProfile(
+    id: 'profile-one',
+    name: 'Local provider',
+    adapterKey: kOllamaAdapterKey,
+    baseUrl: 'http://localhost:11434',
+  ),
+  [DirectRemoteModel(id: 'model-one')],
+).single;
+
+LibreChatAccount _account(String id) => LibreChatAccount(
+  id: id,
+  server: const LibreChatServer(baseUrl: 'https://librechat.example.test'),
+  userId: 'user-$id',
+);
+
+/// One chat on screen with an answer running, and a queue whose send is
+/// the test's.
+final class _Queue {
+  _Queue._(this.container);
+
+  final ProviderContainer container;
+  final List<String> sent = [];
+  int stops = 0;
+
+  /// The send commits once this completes (at once when null).
+  Completer<void>? commitOn;
+
+  /// Whether the send commits at all.
+  bool commits = true;
+
+  /// The send refuses with this before committing.
+  Object? refuseWith;
+
+  /// What a batch waits for before it is admitted (nothing when null).
+  Completer<void>? admissionWait;
+
+  /// Whether a Stop is accepted.
+  bool stopAccepts = true;
+
+  final _asked = StreamController<void>.broadcast(sync: true);
+  final _done = StreamController<void>.broadcast(sync: true);
+
+  late final _Holder<LibreChatAccount?> libreChatAccount;
+  late final _Holder<String?> hermesConnection;
+
+  static _Queue start(
+    Conversation chat, {
+    Model? model,
+    bool reviewer = false,
+    bool desktop = false,
+    List<Override> overrides = const <Override>[],
+  }) {
+    late _Queue q;
+    final libreChat =
+        NotifierProvider<_Holder<LibreChatAccount?>, LibreChatAccount?>(
+          () => _Holder(_account('lc-acct')),
+        );
+    final hermes = NotifierProvider<_Holder<String?>, String?>(
+      () => _Holder('conn-1'),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(null),
+        apiServiceProvider.overrideWithValue(null),
+        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        reviewerModeProvider.overrideWithValue(reviewer),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.libreChat,
+        ),
+        activeLibreChatAccountProvider.overrideWith(
+          (ref) => ref.watch(libreChat),
+        ),
+        hermesActiveConnectionIdProvider.overrideWith(
+          (ref) => ref.watch(hermes),
+        ),
+        hermesConfigProvider.overrideWith(
+          desktop ? _DesktopConfig.new : _ApiConfig.new,
+        ),
+        libreChatActiveGenerationsProvider.overrideWith(_Generations.new),
+        activeConversationProvider.overrideWith(() => _SeededActive(chat)),
+        chatMessagesProvider.overrideWith(_Messages.new),
+        selectedModelProvider.overrideWith(
+          () => _Picked(model ?? const Model(id: 'model-1', name: 'Model 1')),
+        ),
+        syncEngineProvider.overrideWith(_Engine.new),
+        chatDraftQueueAdmissionWaitProvider.overrideWithValue(
+          () => q.admissionWait?.future,
+        ),
+        stopGenerationSettledProvider.overrideWithValue(() async {
+          q.stops++;
+          q.finishAnswer();
+          return q.stopAccepts;
+        }),
+        chatDraftQueueSendProvider.overrideWithValue((
+          ref,
+          text,
+          fileIds, {
+          required attachmentStates,
+          toolIds,
+          contextAttachments,
+          onAssistantPlaceholderCreated,
+          onCommitted,
+        }) async {
+          q._asked.add(null);
+          try {
+            final refusal = q.refuseWith;
+            if (refusal != null) throw refusal;
+            if (!q.commits) return;
+            await q.commitOn?.future;
+            q.sent.add(text);
+            onCommitted?.call();
+          } finally {
+            q._done.add(null);
+          }
+        }),
+        ...overrides,
+      ],
+    );
+    addTearDown(container.dispose);
+    q = _Queue._(container)
+      ..libreChatAccount = container.read(libreChat.notifier)
+      ..hermesConnection = container.read(hermes.notifier);
+    container.listen(chatDraftQueueProvider, (_, _) {});
+    q.startAnswer();
+    return q;
+  }
+
+  T read<T>(ProviderListenable<T> provider) => container.read(provider);
+
+  ChatDraftQueueController get queue =>
+      container.read(chatDraftQueueProvider.notifier);
+
+  ChatDraftQueue? get active => container.read(activeChatDraftQueueProvider);
+
+  _Generations get generations =>
+      container.read(libreChatActiveGenerationsProvider.notifier)
+          as _Generations;
+
+  /// Completes when the queue asks its send for a batch.
+  Future<void> get sendAsked => _asked.stream.first;
+
+  /// Completes once a send is done, and the queue has taken its outcome.
+  Future<void> get sentOnce async {
+    await _done.stream.first;
+    await settled();
+  }
+
+  /// Completes once a batch the queue asked for has been refused.
+  Future<void> get refused => sentOnce;
+
+  /// The queue's own scheduling (a microtask, then its claim) has run.
+  Future<void> settled() =>
+      Future<void>.microtask(() {}).then((_) => Future<void>.microtask(() {}));
+
+  void startAnswer() {
+    final notifier = container.read(chatMessagesProvider.notifier);
+    notifier.setMessages([
+      ...container.read(chatMessagesProvider),
+      ChatMessage(
+        id: 'u${container.read(chatMessagesProvider).length}',
+        role: 'user',
+        content: 'How hot for bisque?',
+        timestamp: DateTime.utc(2026, 12, 11),
+      ),
+      ChatMessage(
+        id: 'a${container.read(chatMessagesProvider).length}',
+        role: 'assistant',
+        content: 'About',
+        timestamp: DateTime.utc(2026, 12, 11),
+        isStreaming: true,
+      ),
+    ]);
+  }
+
+  /// The running answer is [transport]'s.
+  void answerBy(String transport) {
+    final messages = container.read(chatMessagesProvider);
+    container.read(chatMessagesProvider.notifier).setMessages([
+      ...messages.take(messages.length - 1),
+      messages.last.copyWith(metadata: {'transport': transport}),
+    ]);
+  }
+
+  /// Opens [other], an idle chat, while this chat's answer still runs.
+  void leaveFor(Conversation other) {
+    container.read(activeConversationProvider.notifier).set(other);
+    container.read(chatMessagesProvider.notifier).setMessages([
+      ChatMessage(
+        id: 'other-a',
+        role: 'assistant',
+        content: 'Done.',
+        timestamp: DateTime.utc(2026, 12, 11),
+      ),
+    ]);
+  }
+
+  /// Opens [chat] again, its transcript [left] as it was left, its answer
+  /// ended meanwhile (as it was stored where the chat is read from).
+  void comeBack(
+    Conversation chat,
+    List<ChatMessage> left, {
+    required bool failed,
+  }) {
+    container.read(activeConversationProvider.notifier).set(chat);
+    container.read(chatMessagesProvider.notifier).setMessages([
+      ...left.take(left.length - 1),
+      left.last.copyWith(
+        isStreaming: false,
+        error: failed
+            ? const ChatMessageError(content: 'The provider refused.')
+            : null,
+      ),
+    ]);
+  }
+
+  void finishAnswer({bool failed = false}) {
+    final messages = container.read(chatMessagesProvider);
+    container.read(chatMessagesProvider.notifier).setMessages([
+      ...messages.take(messages.length - 1),
+      messages.last.copyWith(
+        isStreaming: false,
+        error: failed
+            ? const ChatMessageError(content: 'The provider refused.')
+            : null,
+      ),
+    ]);
+  }
+}
+
+class _SeededActive extends ActiveConversationNotifier {
+  _SeededActive(this.initial);
+
+  final Conversation? initial;
+
+  @override
+  Conversation? build() => initial;
+}
+
+class _Messages extends ChatMessagesNotifier {
+  @override
+  List<ChatMessage> build() => const [];
+
+  @override
+  void setMessages(List<ChatMessage> messages) {
+    state = List<ChatMessage>.from(messages);
+  }
+}
+
+class _Picked extends SelectedModel {
+  _Picked(this.initial);
+
+  final Model initial;
+
+  @override
+  Model? build() => initial;
+}
+
+class _Holder<T> extends Notifier<T> {
+  _Holder(this.initial);
+
+  final T initial;
+
+  @override
+  T build() => initial;
+
+  void use(T value) => state = value;
+}
+
+class _TemporaryOn extends TemporaryChatEnabled {
+  @override
+  bool build() => true;
+}
+
+class _Generations extends LibreChatActiveGenerations {
+  @override
+  Set<String> build() => const <String>{};
+}
+
+class _ApiConfig extends HermesConfigController {
+  @override
+  HermesConfig build() =>
+      const HermesConfig(enabled: true, baseUrl: 'https://hermes.example.test');
+}
+
+class _DesktopConfig extends HermesConfigController {
+  @override
+  HermesConfig build() => const HermesConfig(
+    enabled: true,
+    baseUrl: 'https://hermes.example.test',
+    mode: HermesBackendMode.desktopGateway,
+  );
+}
+
+class _Engine extends SyncEngine {
+  final remaps = StreamController<RemapEvent>.broadcast(sync: true);
+
+  @override
+  SyncStatus build() => const SyncStatus();
+
+  @override
+  Stream<RemapEvent> get remapEvents => remaps.stream;
+}

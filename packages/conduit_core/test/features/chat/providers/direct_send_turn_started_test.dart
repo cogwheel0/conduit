@@ -10,6 +10,8 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
@@ -256,6 +258,56 @@ void main() {
     await adapter.finish();
     await Future.wait(cancelled);
     check(_answering(container, chat)).isFalse();
+  });
+
+  // A queued batch carries the context it was queued with; the composer's
+  // own context is someone else's.
+  group('context given to the send', () {
+    const note = ChatContextAttachment(
+      id: 'note-1',
+      type: ChatContextAttachmentType.note,
+      displayName: 'Glaze notes',
+    );
+
+    test('is the context the send judges, not the composer\'s', () async {
+      final adapter = _WaitingAdapter();
+      final container = _directContainer(adapter);
+
+      await check(
+        durableSend(
+          container,
+          'And the glaze?',
+          null,
+          contextAttachments: [note],
+        ),
+      ).throws<ChatContextNotTakenException>();
+      check(adapter.runs).equals(0);
+    });
+
+    test('leaves the composer\'s own context out, and in place', () async {
+      final adapter = _WaitingAdapter();
+      final container = _directContainer(adapter);
+      container
+          .read(contextAttachmentsProvider.notifier)
+          .addWeb(
+            url: 'https://example.test/kilns',
+            displayName: 'Kilns',
+            content: 'Kilns fire to cone six.',
+          );
+
+      final send = durableSend(
+        container,
+        'And the glaze?',
+        null,
+        contextAttachments: const [],
+      );
+      await adapter.asked.future;
+      adapter.events.add(const DirectStreamDone());
+      await adapter.finish();
+      await send;
+      check(adapter.runs).equals(1);
+      check(container.read(contextAttachmentsProvider)).length.equals(1);
+    });
   });
 
   // A chat begun with only a picture is named for it, not "New Chat".
