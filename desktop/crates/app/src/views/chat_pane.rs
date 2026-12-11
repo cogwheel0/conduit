@@ -3655,12 +3655,14 @@ impl ChatPane {
                 Box::new(crate::actions::ToolSettings),
             ));
         }
-        // Branches are an Open WebUI chat's; a Hermes chat branches from a
-        // reply (Branch from Here).
-        if self
-            .chat
-            .as_ref()
-            .is_some_and(|c| c.store.read(cx).hermes().is_none())
+        // Branches are an Open WebUI chat's, where its detail allows them
+        // (the Chat menu's rule; not another user's); a Hermes chat
+        // branches from a reply (Branch from Here).
+        if self.branches(cx)
+            && self
+                .chat
+                .as_ref()
+                .is_some_and(|c| c.store.read(cx).hermes().is_none())
         {
             items.push((
                 l10n.desktop_menu_show_branches(),
@@ -3807,6 +3809,23 @@ impl ChatPane {
     }
 
     /// The open chat is a Hermes session whose context window can be read.
+    /// The open chat's menu offers Export (the core's rule: another user's
+    /// chat too), as its sidebar row's does.
+    fn exports(&self, cx: &App) -> bool {
+        let Some(chat) = self.chat.as_ref() else {
+            return false;
+        };
+        let store = chat.store.read(cx);
+        let id = store.chat_id();
+        self.stores
+            .chat_list
+            .read(cx)
+            .find(id)
+            .map(|c| c.menu.export)
+            .or_else(|| store.detail.as_ref().map(|d| d.summary.menu.export))
+            .unwrap_or(false)
+    }
+
     pub fn hermes_context(&self, cx: &App) -> bool {
         self.chat.as_ref().is_some_and(|chat| {
             chat.store
@@ -4717,6 +4736,7 @@ impl Render for ChatPane {
                 s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary)
             }),
             read_only,
+            exports: read_only && self.exports(cx),
             live_down: live_shown,
             computer: chat_id.as_ref().is_some_and(|id| {
                 self.computer
@@ -5151,8 +5171,10 @@ struct HeaderState {
     chat_open: bool,
     /// The open chat is temporary (as opened, or as the server says).
     temporary: bool,
-    /// Another user's chat: no menu to offer.
+    /// Another user's chat: none of its own commands.
     read_only: bool,
+    /// The core lets this account export the chat (another user's too).
+    exports: bool,
     /// Live Updates is down long enough to say so.
     live_down: bool,
     /// The chat's terminal offers its Computer.
@@ -5178,7 +5200,8 @@ enum HeaderItem {
     LiveConnection,
     Computer,
     SidePane,
-    /// New Chat alone (another user's chat: no menu).
+    /// New Chat alone (another user's chat with nothing to export: no
+    /// menu).
     NewChat,
     /// The glass pair: New Chat and the second button.
     Pair(PairSecond),
@@ -5271,7 +5294,7 @@ fn header_items(s: &HeaderState) -> Vec<HeaderItem> {
         HeaderItem::Pair(PairSecond::NewChatMenu)
     } else if s.temporary {
         HeaderItem::Pair(PairSecond::SaveChat)
-    } else if s.read_only {
+    } else if s.read_only && !s.exports {
         HeaderItem::NewChat
     } else {
         HeaderItem::Pair(PairSecond::More)
@@ -5581,6 +5604,7 @@ mod header_tests {
             chat_open: true,
             temporary: false,
             read_only: false,
+            exports: false,
             live_down: false,
             computer: false,
             side_pane: false,
@@ -5615,11 +5639,24 @@ mod header_tests {
             header_items(&new_chat),
             vec![HeaderItem::Pair(PairSecond::NewChatMenu)]
         );
+        // Another user's chat with nothing to export: New Chat alone.
         let shared = HeaderState {
             read_only: true,
             ..plain()
         };
         assert_eq!(header_items(&shared), vec![HeaderItem::NewChat]);
+        // Another user's chat the core lets this account export: More, for
+        // Export alone (never its Computer).
+        let exportable = HeaderState {
+            read_only: true,
+            exports: true,
+            computer: true,
+            ..plain()
+        };
+        assert_eq!(
+            header_items(&exportable),
+            vec![HeaderItem::Pair(PairSecond::More)]
+        );
         let busy = HeaderState {
             live_down: true,
             computer: true,
@@ -8169,6 +8206,33 @@ mod tests {
             vcx.run_until_parked();
             assert!(attachment_names(&pane, vcx).is_empty());
             assert_eq!(composer_text(&pane, vcx), "");
+        }
+
+        /// More offers Show Branches… only where the chat's versions can be
+        /// shown (the Chat menu's rule): not in another user's chat, whose
+        /// More is opened for its Export.
+        #[gpui_kit::test]
+        fn show_branches_is_offered_only_where_the_chat_branches(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let offers = |pane: &Entity<ChatPane>, vcx: &mut VisualTestContext| {
+                pane.read_with(vcx, |p, cx| {
+                    use crate::l10n::ActiveL10n as _;
+                    let label = cx.l10n().desktop_menu_show_branches();
+                    p.more_menu_items(cx).iter().any(|(l, _)| *l == label)
+                })
+            };
+            for branch in [false, true] {
+                let mut chat = chat_a(serde_json::json!([]));
+                if let Some(d) = chat.chat.as_mut() {
+                    d.abilities.branch = branch;
+                }
+                daemon.returns::<methods::ChatsGet>(chat);
+                stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+                vcx.run_until_parked();
+                assert_eq!(offers(&pane, vcx), branch, "branch {branch}");
+                stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+                vcx.run_until_parked();
+            }
         }
 
         /// Generate Message Pair takes the text at once: a chat opened
