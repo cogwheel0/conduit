@@ -26,8 +26,8 @@
       var stopReadAloud: () -> Void
       /// The usage popover, pointing at the control that asked.
       var usage: (UIView?) -> Void
-      /// A queued answer's button, and when its call is answered.
-      var queued: (QueuedAnswerAction, @escaping () -> Void) -> Void
+      /// A queued answer's button.
+      var queued: (QueuedAnswerAction) -> Void
       var queuedBusy: () -> Bool
     }
 
@@ -139,7 +139,7 @@
         bottom = 8
         let block = view("queued", QueuedAnswerView.init)
         block.show(
-          queued, messageId: item.row, busy: actions.queuedBusy(), strings: context.strings, act: actions.queued)
+          queued, busy: actions.queuedBusy(), strings: context.strings, act: actions.queued)
         install(block)
       case .thinking:
         let line = view("line", DisclosureLine.init)
