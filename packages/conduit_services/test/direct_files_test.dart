@@ -16,6 +16,7 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show openWebUiAuthSessionEpochProvider, selectedModelProvider;
+import 'package:conduit_core/sync/chat_purges.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/account_scope.dart';
@@ -1020,27 +1021,43 @@ void main() {
         .equals(expected.destination.name);
   });
 
-  test('a chat deleted with a file held lets it go', () async {
-    final started = await turns.send(
-      SendTurn(model: model, text: 'Start a heron chat'),
-    );
-    await answered(started.assistantMessageId);
-    final note = await files.hold(
-      name: 'heron-notes.txt',
-      bytes: bytes('Herons at dawn.'),
-      model: await turns.modelForTurn(model),
-      chatId: started.chatId,
-      chat: (await files.chatOf(started.chatId)).chat,
-    );
-    check(onDisk()).length.equals(1);
-    final chats = ChatsService(runtime.container)..directFiles = files;
-    await chats.delete(started.chatId);
-    await refused(
-      files.forTurn(<String>[note.id], model: shown, chatId: started.chatId),
-      ConduitErrorCodes.notFound,
-    );
-    check(onDisk()).isEmpty();
-  });
+  test(
+    'a chat deleted with a file held lets it go, here or elsewhere',
+    () async {
+      for (final elsewhere in <bool>[false, true]) {
+        final started = await turns.send(
+          SendTurn(model: model, text: 'Start a heron chat'),
+        );
+        await answered(started.assistantMessageId);
+        final note = await files.hold(
+          name: 'heron-notes.txt',
+          bytes: bytes('Herons at dawn.'),
+          model: await turns.modelForTurn(model),
+          chatId: started.chatId,
+          chat: (await files.chatOf(started.chatId)).chat,
+        );
+        check(onDisk()).length.equals(1);
+        if (elsewhere) {
+          // Its server no longer has it: the sync purges it and says so.
+          runtime.container.read(chatPurgesProvider).report(started.chatId);
+          await pumpEventQueue();
+          await files.release(const <String>[]);
+        } else {
+          final chats = ChatsService(runtime.container)..directFiles = files;
+          await chats.delete(started.chatId);
+        }
+        await refused(
+          files.forTurn(
+            <String>[note.id],
+            model: shown,
+            chatId: started.chatId,
+          ),
+          ConduitErrorCodes.notFound,
+        );
+        check(onDisk()).isEmpty();
+      }
+    },
+  );
 
   test('a chat that cannot be read holds no file', () async {
     final read = await files.chatOf('no-such-chat');
