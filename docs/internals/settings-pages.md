@@ -89,7 +89,8 @@ app does not get.
   opening the same page in one container would share it, and the second
   opening would empty the first's. Only one client opens these pages
   today. A secret in it is never put on a page: its field stays empty, and
-  its placeholder says one is there.
+  its placeholder says one is there. Flutter's adapter, which sends other
+  committed text straight back to the renderer, does not send a secret's.
 - **A page has no subtitle.** Today's renderers draw a page that is one list
   with its subtitle as the group's footer and its destructive rows in a
   group of their own; the core lays that out (`settingsListPage`), so no
