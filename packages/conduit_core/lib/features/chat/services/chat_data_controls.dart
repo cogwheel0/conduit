@@ -316,11 +316,15 @@ final class ChatDataControlsService {
   /// server, so fields this app does not model come with it; if that read
   /// fails the device's complete stored copy is used. A chat with unsent edits,
   /// or never sent, is exported from the device's copy, which is the only one
-  /// that has them.
+  /// that has them. A chat the account reads but the device never stores
+  /// (another user's, in a shared folder) is read from the server only.
   Future<ChatExport> exportChat(String chatId) async {
     _requireOwner();
     final row = await database.chatsDao.getChat(chatId);
     _requireOwner();
+    if (row == null && !chatId.startsWith('local:')) {
+      if (await _serverExport(chatId) case final export?) return export;
+    }
     if (row == null || row.deleted) {
       throw const ChatDataControlsException(
         ChatDataControlsFailure.unavailable,
@@ -333,24 +337,7 @@ final class ChatDataControlsService {
     _requireOwner();
 
     if (!unsynced && row.bodySynced) {
-      Map<String, dynamic>? server;
-      try {
-        server = await api.getChatRaw(chatId);
-      } catch (error) {
-        DebugLogger.log(
-          'export-server-copy-unavailable',
-          scope: 'chat/export',
-          data: {'type': error.runtimeType.toString()},
-        );
-      }
-      _requireOwner();
-      if (_isChatEnvelope(server) && server!['id'] == chatId) {
-        return ChatExport(
-          envelope: server,
-          hasUnsyncedChanges: false,
-          fromServer: true,
-        );
-      }
+      if (await _serverExport(chatId) case final export?) return export;
     }
 
     final envelope = await _branchService().readEnvelope(chatId);
@@ -363,6 +350,28 @@ final class ChatDataControlsService {
       envelope: _asUpstreamEnvelope(envelope),
       hasUnsyncedChanges: unsynced,
       fromServer: false,
+    );
+  }
+
+  /// [chatId] as the server holds it, or null when the server does not give
+  /// it.
+  Future<ChatExport?> _serverExport(String chatId) async {
+    Map<String, dynamic>? server;
+    try {
+      server = await api.getChatRaw(chatId);
+    } catch (error) {
+      DebugLogger.log(
+        'export-server-copy-unavailable',
+        scope: 'chat/export',
+        data: {'type': error.runtimeType.toString()},
+      );
+    }
+    _requireOwner();
+    if (!_isChatEnvelope(server) || server!['id'] != chatId) return null;
+    return ChatExport(
+      envelope: server,
+      hasUnsyncedChanges: false,
+      fromServer: true,
     );
   }
 

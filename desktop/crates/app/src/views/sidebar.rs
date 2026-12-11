@@ -3538,12 +3538,12 @@ impl SidebarView {
             return;
         };
         let rooms = self.stores.hermes_rooms.clone();
-        rooms.update(cx, |r, cx| r.hold_read(cx));
+        let hold = rooms.update(cx, |r, cx| r.hold_read(cx));
         let toasts = self.stores.toasts.clone();
         cx.spawn(async move |_, cx| {
             let result = task.await;
             cx.update(|cx| {
-                rooms.update(cx, |r, cx| r.release_read_hold(result.is_err(), cx));
+                rooms.update(cx, |r, cx| r.release_read_hold(hold, cx));
                 let l = cx.l10n().clone();
                 let text = match result {
                     Ok(marked) if marked.not_marked > 0 => {

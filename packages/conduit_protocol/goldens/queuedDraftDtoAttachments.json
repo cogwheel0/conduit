@@ -1,0 +1,21 @@
+{
+  "id": "draft-2",
+  "text": "And the glaze firing?",
+  "files": [],
+  "context": [],
+  "frozen": false,
+  "attachments": [
+    {
+      "key": "held-1",
+      "name": "kiln-log.txt",
+      "image": true,
+      "status": "ready"
+    },
+    {
+      "key": "held-2",
+      "image": false,
+      "status": "failed"
+    }
+  ],
+  "readiness": "failed"
+}

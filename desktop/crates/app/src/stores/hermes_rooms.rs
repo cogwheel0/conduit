@@ -161,6 +161,10 @@ pub struct HermesRoomsStore {
     /// Rooms Mark All as Read is marking: they show as read whatever a list
     /// read meanwhile says, until it answers.
     read_held: std::collections::HashSet<String>,
+    /// The Mark All as Read that took [`Self::read_held`], and the last
+    /// one's number: only it releases the hold.
+    read_hold: Option<u64>,
+    read_holds: u64,
     watch: Option<Task<()>>,
     /// The open room's watch is out.
     watch_out: bool,
@@ -394,6 +398,7 @@ impl HermesRoomsStore {
         self.bots = None;
         self.rooms = None;
         self.read_held.clear();
+        self.read_hold = None;
         self.avatars.clear();
         self.bot_sessions.clear();
         self.opening_bot = None;
@@ -572,8 +577,11 @@ impl HermesRoomsStore {
     }
 
     /// Mark All as Read began: every room's dot goes at once and stays gone
-    /// through a list read meanwhile, until [`Self::release_read_hold`].
-    pub fn hold_read(&mut self, cx: &mut Context<Self>) {
+    /// through a list read meanwhile, until [`Self::release_read_hold`] with
+    /// the number this answers.
+    pub fn hold_read(&mut self, cx: &mut Context<Self>) -> u64 {
+        self.read_holds += 1;
+        self.read_hold = Some(self.read_holds);
         self.read_held = self
             .room_list()
             .iter()
@@ -585,15 +593,20 @@ impl HermesRoomsStore {
             self.rooms = Some(rooms);
         }
         self.changed(cx);
+        self.read_holds
     }
 
-    /// Mark All as Read answered: the daemon's next list says what is
-    /// read. Refused (`read_again`), the list is read again as it is.
-    pub fn release_read_hold(&mut self, read_again: bool, cx: &mut Context<Self>) {
-        self.read_held.clear();
-        if read_again {
-            self.read_rooms(cx);
+    /// Mark All as Read `hold` ended, answered or refused: the list is read
+    /// again and shown as the daemon keeps it (news said meanwhile shows as
+    /// new). Another one's hold, or one dropped with its connection, is
+    /// left alone.
+    pub fn release_read_hold(&mut self, hold: u64, cx: &mut Context<Self>) {
+        if self.read_hold != Some(hold) {
+            return;
         }
+        self.read_hold = None;
+        self.read_held.clear();
+        self.read_rooms(cx);
     }
 
     fn held_read(&self, rooms: &mut HermesRooms) {

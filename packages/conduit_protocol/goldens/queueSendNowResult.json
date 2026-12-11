@@ -5,6 +5,10 @@
     "drafts": [],
     "phase": "idle",
     "admissionFailed": false,
-    "offer": false
+    "offer": false,
+    "answering": false,
+    "stop": false,
+    "hermes": "none",
+    "firstInSession": false
   }
 }
