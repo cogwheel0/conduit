@@ -28,6 +28,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/sync/backoff.dart';
 
 import 'package:conduit_core/sync/chat_adapter.dart';
+import 'package:conduit_core/sync/chat_purges.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 
 import 'package:conduit_core/sync/clock.dart';
@@ -1103,6 +1104,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       db: db,
       locks: chatLocks,
       clock: clock,
+      onPurged: ref.read(chatPurgesProvider).report,
     );
   }
 
