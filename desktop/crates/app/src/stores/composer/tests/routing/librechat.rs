@@ -213,3 +213,68 @@ fn a_file_given_back_after_a_daemon_restart_is_sent_again(cx: &mut TestAppContex
         assert!(matches!(s.attachments[0].state, UploadState::Done { .. }));
     });
 }
+
+/// S4b: a copy on a LibreChat server that the message does not send is
+/// let go (the daemon deletes it there): removed, emptied unsent, left
+/// out then removed, or sent elsewhere by Try Again. Another account's id
+/// is never sent once that account is no longer in use.
+#[gpui_kit::test]
+fn a_librechat_copy_the_message_does_not_send_is_let_go(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT, DIRECT])];
+    const COPY: &str = "librechat-Tide table.txt";
+    for way in [
+        "remove",
+        "discard",
+        "left out, removed",
+        "left out, Try Again",
+        "reset",
+    ] {
+        let (daemon, store, _asked, _models) = librechat_store(LISTS, cx);
+        open_chat(&store, "c-librechat", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+        if way.starts_with("left out") {
+            store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
+            cx.run_until_parked();
+        }
+        store.update(cx, |s, cx| match way {
+            "remove" | "left out, removed" => s.remove_attachment(id, cx),
+            "discard" => s.discard_message(cx),
+            "left out, Try Again" => s.retry_attachment(id, cx),
+            _ => s.reset(cx),
+        });
+        cx.run_until_parked();
+        let let_go = released(&daemon).contains(&COPY.to_string());
+        assert_eq!(let_go, way != "reset", "{way}");
+    }
+}
+
+/// S4b: an upload to LibreChat that answers for a chip removed meanwhile,
+/// or from before a reconnect, lets the copy it made go.
+#[gpui_kit::test]
+fn a_librechat_copy_nobody_takes_is_let_go(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT])];
+    for stale in [false, true] {
+        let (daemon, store, _asked, gates) = gated_routed_store(LISTS, cx);
+        open_chat(&store, "c-librechat", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        if stale {
+            store.update(cx, |s, cx| s.reconnected(cx));
+        } else {
+            let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+            store.update(cx, |s, cx| s.remove_attachment(id, cx));
+        }
+        cx.run_until_parked();
+        let first = gates.lock().unwrap().remove(0);
+        let _ = first.send(uploaded("librechat-first-copy"));
+        cx.run_until_parked();
+        assert!(
+            released(&daemon).contains(&"librechat-first-copy".to_string()),
+            "kept (stale: {stale})"
+        );
+    }
+}

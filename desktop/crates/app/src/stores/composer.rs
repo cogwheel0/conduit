@@ -530,6 +530,17 @@ impl Attachment {
         }
     }
 
+    /// What the daemon is asked to let go of when this file leaves the
+    /// message unsent: a held copy, or a copy sent to a LibreChat server
+    /// (deleted there while its upload record is still held).
+    fn released_id(&self) -> Option<String> {
+        match (&self.to, &self.state) {
+            (Some(UploadTo::LibreChat), UploadState::Done { file_id }) => Some(file_id.clone()),
+            (Some(UploadTo::LibreChat), UploadState::Failed { .. }) => self.kept_file_id.clone(),
+            _ => self.held_id(),
+        }
+    }
+
     /// Read, and held until the open chat's models say where its message
     /// goes ([`Files::Unknown`]).
     fn held(&self) -> bool {
@@ -1327,7 +1338,7 @@ impl ComposerStore {
     /// The open chat (None for a new or temporary chat): a reasoning pick
     /// is saved on it. A composer that keeps no draft (Quick Ask) has the
     /// chat it follows ([`Self::follow_chat`]).
-    fn chat_id(&self) -> Option<String> {
+    pub(crate) fn chat_id(&self) -> Option<String> {
         match &self.draft {
             Some(key) => key.chat_id.clone(),
             None => self.followed_chat.clone(),
@@ -2962,8 +2973,11 @@ impl ComposerStore {
         if files != Files::LibreChat {
             let mut left = vec![];
             for a in &mut self.attachments {
-                if a.to == Some(UploadTo::LibreChat) && matches!(a.state, UploadState::Done { .. })
+                if a.to == Some(UploadTo::LibreChat)
+                    && let UploadState::Done { file_id } = &a.state
                 {
+                    // Its copy there, let go if it leaves the message.
+                    a.kept_file_id = Some(file_id.clone());
                     a.refused = Some(Refusal::NotYetForModel);
                     a.state = UploadState::Failed {
                         error: "on LibreChat: goes only to a LibreChat model".into(),
@@ -3505,7 +3519,10 @@ impl ComposerStore {
                     // A copy the daemon holds for an answer no chip takes (a
                     // reconnect to the same daemon keeps it): let go.
                     if let Ok(file) = &result
-                        && matches!(to, UploadTo::Device | UploadTo::HermesGateway)
+                        && matches!(
+                            to,
+                            UploadTo::Device | UploadTo::HermesGateway | UploadTo::LibreChat
+                        )
                     {
                         s.release_held_ids(vec![file.id.clone()], cx);
                     }
@@ -3563,7 +3580,10 @@ impl ComposerStore {
         let Some(a) = self.get(id) else {
             // Removed while it was being held: what the daemon holds for it
             // goes too.
-            if matches!(to, UploadTo::Device | UploadTo::HermesGateway) {
+            if matches!(
+                to,
+                UploadTo::Device | UploadTo::HermesGateway | UploadTo::LibreChat
+            ) {
                 self.release_held_ids(vec![file_id], cx);
             }
             return;
@@ -3738,8 +3758,18 @@ impl ComposerStore {
             return;
         };
         a.attempt = 1;
+        // A copy left on a LibreChat server goes: this one is sent anew.
+        let left = (a.to == Some(UploadTo::LibreChat))
+            .then(|| a.kept_file_id.take())
+            .flatten();
         // What was said about it no longer holds.
         cx.emit(ComposerEvent::FileGone { id: local_id });
+        if let Some(left) = left {
+            self.release_held_ids(vec![left], cx);
+        }
+        let Some(a) = self.get(local_id) else {
+            return;
+        };
         // Only a file for the Hermes gateway keeps its destination: one for
         // Open WebUI goes where the next message goes now.
         if matches!(
@@ -3768,7 +3798,7 @@ impl ComposerStore {
             .attachments
             .iter()
             .filter(|a| a.local_id == local_id)
-            .filter_map(Attachment::held_id)
+            .filter_map(Attachment::released_id)
             .collect();
         self.attachments.retain(|a| a.local_id != local_id);
         cx.emit(ComposerEvent::FileGone { id: local_id });
@@ -4716,7 +4746,7 @@ impl ComposerStore {
         let held = self
             .attachments
             .iter()
-            .filter_map(Attachment::held_id)
+            .filter_map(Attachment::released_id)
             .collect();
         self.release_held_ids(held, cx);
     }
@@ -4778,7 +4808,14 @@ impl ComposerStore {
         self.context_results.clear();
         self.skill_results.clear();
         self.searched = [None, None, None, None, None];
-        self.let_go_held(cx);
+        // Held copies only: a LibreChat copy is the last account's, and its
+        // id is never sent once another account is in use.
+        let held = self
+            .attachments
+            .iter()
+            .filter_map(Attachment::held_id)
+            .collect();
+        self.release_held_ids(held, cx);
         let gone = std::mem::take(&mut self.attachments);
         self.files_gone(&gone, cx);
         self.mention = None;
