@@ -1,0 +1,279 @@
+part of 'chat_draft_queue.dart';
+
+/// Whether a draft's files are ready to send.
+enum ChatDraftReadiness {
+  ready,
+
+  /// A file is still uploading, so the whole queue waits.
+  uploading,
+
+  /// A file failed or is gone. The draft stays editable; nothing is dropped.
+  failed,
+}
+
+/// One queued message: what the composer held when it was queued.
+@immutable
+final class QueuedChatDraft {
+  const QueuedChatDraft({
+    required this.id,
+    required this.text,
+    this.attachmentIds = const <String>[],
+    this.contextAttachments = const <ChatContextAttachment>[],
+  });
+
+  final String id;
+  final String text;
+
+  /// The draft's files, in the order they were attached. Each names the
+  /// [QueuedDraftAttachment] this draft's queue captured for it, where its
+  /// upload keeps reporting. A pathname never identifies one.
+  final List<String> attachmentIds;
+  final List<ChatContextAttachment> contextAttachments;
+
+  QueuedChatDraft copyWith({String? text, List<String>? attachmentIds}) =>
+      QueuedChatDraft(
+        id: id,
+        text: text ?? this.text,
+        attachmentIds: attachmentIds ?? this.attachmentIds,
+        contextAttachments: contextAttachments,
+      );
+}
+
+/// Where a queue is in handing its drafts over.
+enum ChatDraftQueuePhase {
+  idle,
+
+  /// Send-now is stopping the running response before it admits one draft.
+  stopping,
+
+  /// A frozen batch is being admitted to the outbox.
+  admitting,
+}
+
+/// The drafts waiting on one conversation, with the owner they were queued
+/// under.
+@immutable
+final class ChatDraftQueue {
+  const ChatDraftQueue._({
+    required this.id,
+    required this.chatId,
+    required this.database,
+    required this.api,
+    required this.authSessionEpoch,
+    required this.drafts,
+    required this.kind,
+    required this.account,
+    this.temporary = false,
+    this.phase = ChatDraftQueuePhase.idle,
+    this.frozenDraftIds = const <String>[],
+    this.admissionFailed = false,
+    this.refusal,
+    this.refusalReason,
+    this.held = false,
+    this.stopRefused = false,
+    this.answerUnseen = false,
+  });
+
+  final String id;
+
+  /// Who keeps the chat, which decides the account the queue belongs to.
+  final ChatDraftQueueChat kind;
+
+  /// The account or connection the queue was made under, as [kind] names it
+  /// ([chatDraftQueueAccount]): another one never shows or drains it.
+  final Object? account;
+
+  /// A temporary chat's: it goes with the chat, which cannot be opened again.
+  final bool temporary;
+
+  /// The conversation's id, following a local-to-server remap.
+  final String chatId;
+  final Object? database;
+  final Object? api;
+  final Object? authSessionEpoch;
+  final List<QueuedChatDraft> drafts;
+  final ChatDraftQueuePhase phase;
+
+  /// The drafts a stop or an admission is working on right now. They cannot be
+  /// edited or removed; any others can.
+  final List<String> frozenDraftIds;
+
+  /// The last batch was refused before it was committed. The drafts are still
+  /// here; nothing sends them again until the user retries.
+  final bool admissionFailed;
+
+  /// Why the last batch was refused, in the send's own words
+  /// ([chatErrorContentForException]); null when it says nothing more.
+  final String? refusal;
+
+  /// Why the last batch was refused, where a UI has words of its own for
+  /// it; null for any other refusal.
+  final ChatDraftRefusalReason? refusalReason;
+
+  /// The answer the drafts waited for failed: they wait for the user's Send
+  /// ([ChatDraftQueueController.retryAdmission]), or for a later answer that
+  /// ends well, rather than following it into the same failure.
+  final bool held;
+
+  /// A Stop the queue asked for (Send Now's, or one a batch was owed) was
+  /// refused by the server, whose task may still be running: Send Now
+  /// stays offered, to ask it again.
+  final bool stopRefused;
+
+  /// The answer the drafts wait for has not been seen to end: it may have
+  /// ended while its chat was not on screen, where nothing watches it. The
+  /// chat's last answer, as the chat shows it again, settles [held] before
+  /// the queue goes.
+  final bool answerUnseen;
+
+  ChatDraftQueue _copyWith({
+    String? chatId,
+    List<QueuedChatDraft>? drafts,
+    ChatDraftQueuePhase? phase,
+    List<String>? frozenDraftIds,
+    bool? admissionFailed,
+    String? Function()? refusal,
+    ChatDraftRefusalReason? Function()? refusalReason,
+    bool? held,
+    bool? stopRefused,
+    bool? answerUnseen,
+  }) => ChatDraftQueue._(
+    id: id,
+    chatId: chatId ?? this.chatId,
+    database: database,
+    api: api,
+    authSessionEpoch: authSessionEpoch,
+    drafts: drafts ?? this.drafts,
+    kind: kind,
+    account: account,
+    temporary: temporary,
+    phase: phase ?? this.phase,
+    frozenDraftIds: frozenDraftIds ?? this.frozenDraftIds,
+    admissionFailed: admissionFailed ?? this.admissionFailed,
+    refusal: refusal == null ? this.refusal : refusal(),
+    refusalReason: refusal == null ? this.refusalReason : refusalReason?.call(),
+    held: held ?? this.held,
+    stopRefused: stopRefused ?? this.stopRefused,
+    answerUnseen: answerUnseen ?? this.answerUnseen,
+  );
+
+  QueuedChatDraft? draftById(String draftId) =>
+      drafts.where((draft) => draft.id == draftId).firstOrNull;
+
+  bool isFrozen(String draftId) => frozenDraftIds.contains(draftId);
+}
+
+/// A reason a batch was refused that a UI says in its own words.
+enum ChatDraftRefusalReason {
+  /// It carries context its chat's model cannot use
+  /// ([ChatContextNotTakenException]).
+  contextNotTaken,
+}
+
+/// Whether [queue]'s Send Now (stop the running answer, then send one
+/// draft) is offered: while an answer runs in its chat ([answering], the
+/// chat's [chatMainAnswerActiveProvider]), or while a Stop it asked for is
+/// refused and owed. Held after a failed answer, or refused with nothing
+/// to stop, the queue's own Send (or Try Again) is the way.
+bool chatDraftSendNowOffered(ChatDraftQueue queue, {required bool answering}) =>
+    queue.phase == ChatDraftQueuePhase.idle && (answering || queue.stopRefused);
+
+/// What became of a send-now request.
+enum ChatDraftSendNowOutcome {
+  /// The draft was committed as the next turn.
+  admitted,
+
+  /// There is no such draft, or the conversation cannot take a queued turn.
+  unavailable,
+
+  /// The draft has a file that is not ready.
+  blockedByUpload,
+
+  /// The server did not accept the stop, so nothing was sent.
+  stopFailed,
+
+  /// The conversation or account changed while the response was stopping.
+  changed,
+
+  /// The turn was refused before it was committed. The draft is still queued.
+  admissionFailed,
+}
+
+/// Where [draftId] goes back among [ids], given [seenOrder], the ids in the
+/// order the user saw when it was removed (the draft included).
+///
+/// It goes right after the nearest draft that preceded it there and is still
+/// in [ids], else right before the nearest one that followed it. Neighbours
+/// that left meanwhile, or were removed and are not back yet, are skipped, so
+/// drafts removed one after another and put back in any order end up in the
+/// order they started in. With no neighbour left, or no [seenOrder], it goes
+/// to [fallback], clamped to [ids].
+int chatDraftRestoreIndex(
+  List<String> ids, {
+  required List<String> seenOrder,
+  required String draftId,
+  required int fallback,
+}) {
+  final at = seenOrder.indexOf(draftId);
+  if (at >= 0) {
+    for (var i = at - 1; i >= 0; i--) {
+      final found = ids.indexOf(seenOrder[i]);
+      if (found >= 0) return found + 1;
+    }
+    for (var i = at + 1; i < seenOrder.length; i++) {
+      final found = ids.indexOf(seenOrder[i]);
+      if (found >= 0) return found;
+    }
+  }
+  return fallback.clamp(0, ids.length);
+}
+
+/// [draft]'s files in order, found among the files [queue] itself captured. A
+/// file another queue holds, under another account or on another chat, is never
+/// one of them, even at the same pathname. A file that is no longer held is
+/// null.
+List<QueuedDraftAttachment?> chatDraftFiles(
+  ChatDraftQueue queue,
+  QueuedChatDraft draft,
+  List<QueuedDraftAttachment> held,
+) => [
+  for (final id in draft.attachmentIds)
+    held
+        .where((entry) => entry.queueId == queue.id && entry.id == id)
+        .firstOrNull,
+];
+
+/// What [draft] is shown as: its words, else the names of its files.
+String chatDraftPreview(
+  ChatDraftQueue queue,
+  QueuedChatDraft draft,
+  List<QueuedDraftAttachment> held,
+) => draft.text.isNotEmpty
+    ? draft.text
+    : [
+        for (final file in chatDraftFiles(queue, draft, held))
+          ?file?.upload.fileName,
+      ].join(', ');
+
+/// Whether [draft]'s files are all uploaded, judged against [held].
+ChatDraftReadiness chatDraftReadiness(
+  ChatDraftQueue queue,
+  QueuedChatDraft draft,
+  List<QueuedDraftAttachment> held,
+) {
+  var uploading = false;
+  for (final entry in chatDraftFiles(queue, draft, held)) {
+    final file = entry?.upload;
+    if (file == null) return ChatDraftReadiness.failed;
+    switch (file.status) {
+      case FileUploadStatus.failed:
+        return ChatDraftReadiness.failed;
+      case FileUploadStatus.pending:
+      case FileUploadStatus.uploading:
+        uploading = true;
+      case FileUploadStatus.completed:
+        if (file.fileId == null) return ChatDraftReadiness.failed;
+    }
+  }
+  return uploading ? ChatDraftReadiness.uploading : ChatDraftReadiness.ready;
+}

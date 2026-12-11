@@ -356,27 +356,38 @@ void main() {
       check(q.active!.held).isTrue();
     });
 
-    test(
-      'an answer that fails while a batch waits to go holds the batch',
-      () async {
-        final q = _Queue.start(routes['LibreChat']!.chat)
-          ..admissionWait = Completer();
-        q.queue.enqueue('Then the glaze');
-        q.finishAnswer();
-        await q.settled();
-        q.startAnswer();
-        check(q.read(chatMainAnswerActiveProvider)).isTrue();
-        q.finishAnswer(failed: true);
-        q.admissionWait!.complete();
-        await pumpEventQueue();
-        check(q.sent).isEmpty();
-        check(q.active!.held).isTrue();
+    for (final away in [false, true]) {
+      test(
+        'an answer that fails while a batch waits to go holds the batch'
+        '${away ? ', when it fails while its chat is not on screen' : ''}',
+        () async {
+          final c = routes['LibreChat']!.chat;
+          final q = _Queue.start(c)..admissionWait = Completer();
+          q.queue.enqueue('Then the glaze');
+          q.finishAnswer();
+          await q.settled();
+          q.startAnswer();
+          check(q.read(chatMainAnswerActiveProvider)).isTrue();
+          if (away) {
+            final left = q.read(chatMessagesProvider);
+            q.leaveFor(chat('chat-idle'));
+            await q.settled();
+            q.comeBack(c, left, failed: true);
+            await q.settled();
+          } else {
+            q.finishAnswer(failed: true);
+          }
+          q.admissionWait!.complete();
+          await pumpEventQueue();
+          check(q.sent).isEmpty();
+          check(q.active!.held).isTrue();
 
-        q.queue.retryAdmission();
-        await q.sentOnce;
-        check(q.sent).deepEquals(['Then the glaze']);
-      },
-    );
+          q.queue.retryAdmission();
+          await q.sentOnce;
+          check(q.sent).deepEquals(['Then the glaze']);
+        },
+      );
+    }
 
     test('a LibreChat reply still running after its text has ended holds '
         'the batch until its run ends', () async {
@@ -478,6 +489,42 @@ void main() {
     );
   }
 
+  test('Send Now sends only its draft once a run that outlives its Stop '
+      'ends, and the others after it', () async {
+    final c = routes['LibreChat']!.chat;
+    final q = _Queue.start(c);
+    q.generations.add(c.id);
+    final first = q.queue.enqueue('First')!;
+    q.queue.enqueue('Second');
+
+    final outcome = q.queue.sendNow(first.id);
+    await pumpEventQueue();
+    check(q.stops).equals(1);
+    check(q.sent).isEmpty();
+
+    q.generations.remove(c.id);
+    check(await outcome).equals(ChatDraftSendNowOutcome.admitted);
+    await pumpEventQueue();
+    check(q.sent).deepEquals(['First', 'Second']);
+  });
+
+  test('a Stop that goes through after a refused one no longer offers Send '
+      'Now, whatever becomes of the batch', () async {
+    final q = _Queue.start(routes['LibreChat']!.chat)..stopAccepts = false;
+    final draft = q.queue.enqueue('Now please')!;
+    check(await q.queue.sendNow(draft.id))
+        .equals(ChatDraftSendNowOutcome.stopFailed);
+    check(q.active!.stopRefused).isTrue();
+
+    q
+      ..stopAccepts = true
+      ..refuseWith = DirectChatInputException('Attach at most 4 pictures.');
+    check(await q.queue.sendNow(draft.id))
+        .equals(ChatDraftSendNowOutcome.admissionFailed);
+    check(q.active!.stopRefused).isFalse();
+    check(chatDraftSendNowOffered(q.active!, answering: false)).isFalse();
+  });
+
   test('a file is tried again where it was going when its draft was '
       'queued', () {
     final q = _Queue.start(chat('chat-o1'), model: _directModel());
@@ -541,6 +588,9 @@ final class _Queue {
   /// What a batch waits for before it is admitted (nothing when null).
   Completer<void>? admissionWait;
 
+  /// Whether a Stop is accepted.
+  bool stopAccepts = true;
+
   final _asked = StreamController<void>.broadcast(sync: true);
   final _done = StreamController<void>.broadcast(sync: true);
 
@@ -593,7 +643,7 @@ final class _Queue {
         stopGenerationSettledProvider.overrideWithValue(() async {
           q.stops++;
           q.finishAnswer();
-          return true;
+          return q.stopAccepts;
         }),
         chatDraftQueueSendProvider.overrideWithValue((
           ref,

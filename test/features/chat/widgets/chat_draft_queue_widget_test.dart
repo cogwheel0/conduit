@@ -861,10 +861,16 @@ void main() {
     final sheet = find.byKey(const Key('chat-draft-queue-sheet'));
     final note = find.text(en.queuedDraftsSessionNote);
     expect(find.descendant(of: sheet, matching: note), findsNothing);
-    await tester.tap(find.byKey(const Key('chat-draft-queue-retry')));
+    // Held offers Send, not a refused batch's Retry.
+    expect(
+      find.descendant(of: sheet, matching: find.text(en.retry)),
+      findsNothing,
+    );
+    await tester.tap(find.descendant(of: sheet, matching: find.text(en.send)));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
-    expect(rig.container.read(activeChatDraftQueueProvider)?.held, isNot(true));
+    expect(find.text(en.queuedDraftsHeldAfterFailure), findsNothing);
   });
 
   testQueue('Queue gives one medium haptic, and the row grows in above the '
