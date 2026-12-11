@@ -634,6 +634,222 @@ void main() {
     },
   );
 
+  test(
+    'Mark All as Read whose marks cannot be kept still keeps a read that was '
+    'waiting to be written',
+    () {
+      fakeAsync((async) {
+        final store = InMemoryKeyValueStore();
+        var failing = true;
+        PreferencesStore.debugOverride(
+          store,
+          writeInterceptor: (_, key, _) async =>
+              key == 'desktop_hermes_room_seen_v1' && failing ? false : null,
+        );
+        addTearDown(PreferencesStore.debugReset);
+        final service = HermesRoomsService(container, events);
+        addTearDown(service.dispose);
+        // First listed at 4: read up to there, its write waiting.
+        service.rooms('w1');
+        async.flushMicrotasks();
+        script.state = _roomJson(latest: 7);
+        service.rooms('w1');
+        async.flushMicrotasks();
+
+        Object? refused;
+        service.markAllSeen().catchError((Object e) => refused = e);
+        async.flushMicrotasks();
+        expect(refused, isA<RpcError>());
+
+        failing = false;
+        async.elapse(const Duration(seconds: 1));
+        expect(
+          store.get('desktop_hermes_room_seen_v1'),
+          '{"room-1":4}',
+          reason: 'the read waiting to be written',
+        );
+      });
+    },
+  );
+
+  test(
+    'Mark All as Read whose marks cannot be kept leaves a room read while it '
+    'waited',
+    () async {
+      final writing = Completer<void>();
+      final fail = Completer<void>();
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(),
+        writeInterceptor: (_, key, _) async {
+          if (key != 'desktop_hermes_room_seen_v1' || fail.isCompleted) {
+            return null;
+          }
+          if (!writing.isCompleted) writing.complete();
+          await fail.future;
+          return false;
+        },
+      );
+      addTearDown(PreferencesStore.debugReset);
+      await rooms.rooms('w1');
+      script.state = _roomJson(latest: 7);
+      await rooms.rooms('w1');
+
+      final marking = rooms.markAllSeen();
+      await writing.future;
+      // Meanwhile the room is shown, and read up to what is said there now.
+      script.state = _roomJson(latest: 8);
+      await rooms.watch('w1', 'room-1');
+      rooms.unwatch('w1', 'room-1');
+      fail.complete();
+      await expectLater(marking, throwsA(isA<RpcError>()));
+
+      final list = await rooms.rooms('w1');
+      expect(list.rooms.single.unread, isFalse, reason: 'read while it waited');
+    },
+  );
+
+  test(
+    'Mark All as Read whose marks cannot be kept keeps a room only as far '
+    'as it was read while it waited',
+    () async {
+      final writing = Completer<void>();
+      final fail = Completer<void>();
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(),
+        writeInterceptor: (_, key, _) async {
+          if (key != 'desktop_hermes_room_seen_v1' || fail.isCompleted) {
+            return null;
+          }
+          if (!writing.isCompleted) writing.complete();
+          await fail.future;
+          return false;
+        },
+      );
+      addTearDown(PreferencesStore.debugReset);
+      await rooms.rooms('w1');
+      script.state = _roomJson(latest: 7);
+      await rooms.rooms('w1');
+
+      final marking = rooms.markAllSeen();
+      await writing.future;
+      // An older read lands meanwhile: up to 5 of the 7.
+      script.state = _roomJson(latest: 5);
+      await rooms.watch('w1', 'room-1');
+      rooms.unwatch('w1', 'room-1');
+      script.state = _roomJson(latest: 7);
+      fail.complete();
+      await expectLater(marking, throwsA(isA<RpcError>()));
+
+      final list = await rooms.rooms('w1');
+      expect(list.rooms.single.unread, isTrue, reason: '6 and 7 were not read');
+    },
+  );
+
+  test('a read kept after Mark All as Read was refused is written, though '
+      'nothing was waiting to be', () {
+    fakeAsync((async) {
+      final store = InMemoryKeyValueStore();
+      Completer<void>? held;
+      PreferencesStore.debugOverride(
+        store,
+        writeInterceptor: (_, key, _) async {
+          final gate = held;
+          if (key != 'desktop_hermes_room_seen_v1' || gate == null) {
+            return null;
+          }
+          await gate.future;
+          return false;
+        },
+      );
+      addTearDown(PreferencesStore.debugReset);
+      final service = HermesRoomsService(container, events);
+      addTearDown(service.dispose);
+      // Read up to 4, and written.
+      service.rooms('w1');
+      async.flushMicrotasks();
+      async.elapse(const Duration(seconds: 1));
+      script.state = _roomJson(latest: 7);
+      service.rooms('w1');
+      async.flushMicrotasks();
+
+      final gate = held = Completer<void>();
+      Object? refused;
+      service.markAllSeen().catchError((Object e) => refused = e);
+      async.flushMicrotasks();
+      // Read up to 5 of the 7 while the write waits.
+      script.state = _roomJson(latest: 5);
+      service.watch('w1', 'room-1');
+      async.flushMicrotasks();
+      service.unwatch('w1', 'room-1');
+      held = null;
+      gate.complete();
+      async.flushMicrotasks();
+      expect(refused, isA<RpcError>());
+
+      async.elapse(const Duration(seconds: 1));
+      expect(
+        store.get('desktop_hermes_room_seen_v1'),
+        '{"room-1":5}',
+        reason: 'a relaunch finds the room read up to 5',
+      );
+    });
+  });
+
+  test("two windows' Mark All as Read: the second runs after the first, so a "
+      'refused first cannot undo what the second kept', () {
+    fakeAsync((async) {
+      final store = InMemoryKeyValueStore();
+      Completer<void>? held;
+      PreferencesStore.debugOverride(
+        store,
+        writeInterceptor: (_, key, _) async {
+          final gate = held;
+          if (key != 'desktop_hermes_room_seen_v1' || gate == null) {
+            return null;
+          }
+          held = null;
+          await gate.future;
+          return false;
+        },
+      );
+      addTearDown(PreferencesStore.debugReset);
+      final service = HermesRoomsService(container, events);
+      addTearDown(service.dispose);
+      service.rooms('w1');
+      async.flushMicrotasks();
+      async.elapse(const Duration(seconds: 1));
+      script.state = _roomJson(latest: 7);
+      service.rooms('w1');
+      async.flushMicrotasks();
+
+      // The first window's write is held, then refused.
+      final gate = held = Completer<void>();
+      Object? first;
+      service.markAllSeen().catchError((Object e) => first = e);
+      async.flushMicrotasks();
+      // A read to 5 meanwhile, then the second window marks all read.
+      script.state = _roomJson(latest: 5);
+      service.watch('w1', 'room-1');
+      async.flushMicrotasks();
+      service.unwatch('w1', 'room-1');
+      script.state = _roomJson(latest: 7);
+      var second = false;
+      service.markAllSeen().then((_) => second = true);
+      async.flushMicrotasks();
+      gate.complete();
+      async.flushMicrotasks();
+      async.elapse(const Duration(seconds: 1));
+      expect(first, isA<RpcError>());
+      expect(second, isTrue, reason: "the second window's write is kept");
+
+      late HermesRooms list;
+      service.rooms('w1').then((l) => list = l);
+      async.flushMicrotasks();
+      expect(list.rooms.single.unread, isFalse);
+      expect(store.get('desktop_hermes_room_seen_v1'), '{"room-1":7}');
+    });
+  });
+
   /// The phone's room page reads the room itself, through the shared
   /// container, and names it in `hermesOpenRoomProvider`: no window watches it.
   test('the room the app shows is read for its row', () async {
