@@ -376,6 +376,43 @@ void main() {
       check(form.files.single.value.filename).equals('budget%2050%25.pdf');
     });
 
+    test(
+      'deletes the files it uploaded, as LibreChat\'s own client does',
+      () async {
+        fake.on(
+          'DELETE',
+          '/api/files',
+          (request, match) => FakeLibreChatResponse.json({
+            'message': 'Files deleted successfully',
+          }),
+        );
+        await api.deleteFiles(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'file_id': 'f1',
+            'filepath': '/images/user1/f1.png',
+            'type': 'image/png',
+            'source': 'local',
+            'embedded': false,
+          },
+        ]);
+        final asked = fake.requests.last;
+        check(asked.method).equals('DELETE');
+        check(asked.path).equals('/api/files');
+        check(asked.data)
+            .isA<Map<String, dynamic>>()
+            .deepEquals(<String, Object?>{
+              'files': <Object?>[
+                <String, Object?>{
+                  'file_id': 'f1',
+                  'filepath': '/images/user1/f1.png',
+                  'source': 'local',
+                  'embedded': false,
+                },
+              ],
+            });
+      },
+    );
+
     test('shares, forks and duplicates', () async {
       fake
         ..on(
