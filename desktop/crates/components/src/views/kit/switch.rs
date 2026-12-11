@@ -1,8 +1,10 @@
 //! The switch (SPEC "Mac Switch"), moved out of `kit.rs` whole.
 
 use super::*;
+use gpui_kit::rgb;
 
-/// A macOS switch.
+/// A switch, drawn as each OS draws its own (SPEC "Native controls"): the
+/// Mac's, Windows' ToggleSwitch, libadwaita's GtkSwitch.
 #[derive(IntoElement)]
 pub struct Switch {
     id: ElementId,
@@ -12,6 +14,8 @@ pub struct Switch {
     on: bool,
     disabled: bool,
     on_click: Option<ClickHandler>,
+    /// The OS look drawn (default: this build's; the gallery shows others).
+    style: Option<Option<crate::chrome::ChromeStyle>>,
 }
 
 impl Switch {
@@ -23,6 +27,7 @@ impl Switch {
             on,
             disabled: false,
             on_click: None,
+            style: None,
         }
     }
     pub fn on_click(mut self, handler: ClickHandler) -> Self {
@@ -35,6 +40,11 @@ impl Switch {
         self.description = Some(text.into());
         self
     }
+    /// Drawn as `style`'s switch (`None`: the Mac's), whatever this build is.
+    pub fn style(mut self, style: Option<crate::chrome::ChromeStyle>) -> Self {
+        self.style = Some(style);
+        self
+    }
     /// Shown dimmed and not switchable (what it controls is unavailable).
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
@@ -45,13 +55,14 @@ impl Switch {
 impl RenderOnce for Switch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.conduit().clone();
-        let r = t.roles;
-        let track = switch_track(self.on, &t);
-        let knob = if self.on {
-            r.control_accent_foreground
-        } else {
-            gpui_kit::white()
-        };
+        let shape = SwitchShape::of(
+            self.style
+                .unwrap_or_else(crate::chrome::ChromeStyle::native),
+            self.on,
+            &t,
+        );
+        let track = shape.track;
+        let knob = shape.knob;
         let disabled = self.disabled;
         let el = div()
             .id(self.id)
@@ -63,13 +74,15 @@ impl RenderOnce for Switch {
             } else {
                 Toggled::False
             })
-            .w(px(32.))
-            .h(px(18.))
+            .w(px(shape.size.0))
+            .h(px(shape.size.1))
             .flex_none()
             .rounded_full()
             .bg(track)
             .active(|s| s.bg(pressed_fill(track, &t)))
-            .p(px(1.))
+            .when_some(shape.outline, |d, c| d.border_1().border_color(c))
+            .items_center()
+            .px(px(shape.pad))
             .flex()
             .when(self.on, |d| d.justify_end())
             .when(self.disabled, |d| d.opacity(0.45))
@@ -77,10 +90,10 @@ impl RenderOnce for Switch {
             .child(
                 div()
                     .debug_selector(|| "switch-knob".into())
-                    .size(px(SWITCH_KNOB))
+                    .size(px(shape.knob_size))
                     .rounded_full()
                     .bg(knob)
-                    .shadow(knob_shadow(&t)),
+                    .when(shape.shadow, |d| d.shadow(knob_shadow(&t))),
             );
         // As a disabled button: no action and no Tab stop.
         if disabled {
@@ -97,7 +110,7 @@ impl RenderOnce for Switch {
                         h(&ClickEvent::default(), window, cx)
                     }
                 })
-                .keyboard_control(Ring::Outset(9.), window, cx)
+                .keyboard_control(Ring::Outset(shape.size.1 / 2.), window, cx)
         }
     }
 }
@@ -139,4 +152,83 @@ fn knob_shadow(t: &ConduitTheme) -> Vec<BoxShadow> {
             inset: false,
         },
     ]
+}
+
+/// One OS's switch: its size, knob and colours, on or off.
+struct SwitchShape {
+    size: (f32, f32),
+    knob_size: f32,
+    /// From the track's end to the knob's edge.
+    pad: f32,
+    track: Hsla,
+    knob: Hsla,
+    outline: Option<Hsla>,
+    shadow: bool,
+}
+
+impl SwitchShape {
+    fn of(style: Option<crate::chrome::ChromeStyle>, on: bool, t: &ConduitTheme) -> Self {
+        use crate::chrome::ChromeStyle;
+        let r = t.roles;
+        let white: Hsla = gpui_kit::white();
+        match style {
+            // The Mac's: 32 × 18, knob 16.
+            None => Self {
+                size: (32., 18.),
+                knob_size: SWITCH_KNOB,
+                pad: 1.,
+                track: switch_track(on, t),
+                knob: if on {
+                    r.control_accent_foreground
+                } else {
+                    white
+                },
+                outline: None,
+                shadow: true,
+            },
+            // Windows 11's ToggleSwitch: 40 × 20, knob 12; off, an outline
+            // with a dark knob (light #8A8A8A / #5D5D5D).
+            Some(ChromeStyle::Windows) => {
+                let (edge, off_knob): (Hsla, Hsla) = if t.dark {
+                    (rgb(0x9E9E9E).into(), rgb(0xCECECE).into())
+                } else {
+                    (rgb(0x8A8A8A).into(), rgb(0x5D5D5D).into())
+                };
+                Self {
+                    size: (40., 20.),
+                    knob_size: 12.,
+                    pad: 3.,
+                    track: if on {
+                        r.control_accent
+                    } else {
+                        with_alpha(white, 0.)
+                    },
+                    knob: if on {
+                        r.control_accent_foreground
+                    } else {
+                        off_knob
+                    },
+                    outline: Some(if on { r.control_accent } else { edge }),
+                    shadow: false,
+                }
+            }
+            // libadwaita's GtkSwitch: 46 × 26, knob 20; off, a light grey
+            // track (light #D6D6D8).
+            Some(ChromeStyle::Gnome) => Self {
+                size: (46., 26.),
+                knob_size: 20.,
+                pad: 3.,
+                track: if on {
+                    r.control_accent
+                } else if t.dark {
+                    rgb(0x48484C).into()
+                } else {
+                    rgb(0xD6D6D8).into()
+                },
+                knob: white,
+                outline: None,
+                shadow: true,
+            },
+        }
+    }
 }
