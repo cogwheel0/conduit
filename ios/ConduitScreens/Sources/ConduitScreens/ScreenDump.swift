@@ -114,16 +114,20 @@
 
       init(window: UIWindow) { self.window = window }
 
-      func covered(_ v: UIView) -> Bool {
-        guard let siblings = v.superview?.subviews, let mine = siblings.firstIndex(of: v)
+      /// Under the top presentation, which VoiceOver does not leave.
+      func behindModal(_ v: UIView) -> Bool {
+        guard let modal, v !== modal, let siblings = modal.superview?.subviews,
+          let mine = siblings.firstIndex(of: v), let its = siblings.firstIndex(of: modal)
         else { return false }
-        if let modal, v !== modal, let its = siblings.firstIndex(of: modal), mine < its {
-          return true
-        }
-        // A panel with a fill of its own, laid over it or over a view it is
-        // in. What `v` draws outside itself may still show beside the panel.
-        guard v.clipsToBounds || v.subviews.isEmpty else { return false }
-        let frame = v.convert(v.bounds, to: window)
+        return mine < its
+      }
+
+      /// Under a panel with a fill of its own, laid over it or over a view
+      /// it is in. Not drawn, yet VoiceOver still reaches it.
+      func paintedOver(_ v: UIView) -> Bool {
+        // What `v` draws outside itself may still show beside the panel.
+        guard v.clipsToBounds || v.subviews.allSatisfy({ v.bounds.contains($0.frame) })
+        else { return false }
         var inside: UIView? = v
         while let view = inside, let parent = view.superview,
           let at = parent.subviews.firstIndex(of: view)
@@ -136,7 +140,9 @@
               // under showing.
               && over.layer.cornerRadius == 0 && over.layer.mask == nil
               && over.transform.isIdentity
-              && over.convert(over.bounds, to: window).contains(frame)
+              // In the panel's own space: under a turned parent the
+              // window's is a box around each.
+              && over.bounds.contains(v.convert(v.bounds, to: over))
           }
           if over { return true }
           inside = parent
@@ -161,9 +167,9 @@
         if let parent { node["parent"] = parent }
         if let clip { node["clip"] = rect(clip) }
         // VoiceOver passes over a view it cannot see, and what is under it.
-        let unseen = v.isHidden || v.alpha < 0.01 || covered(v)
+        let unseen = v.isHidden || v.alpha < 0.01 || behindModal(v)
         let invisible =
-          unseen
+          unseen || paintedOver(v)
           || (clip.map { $0.isEmpty || $0.intersection(frame).isNull } ?? false)
         if invisible { node["hidden"] = true }
         if let picture = v as? UIImageView, picture.image != nil { node["paints"] = true }
