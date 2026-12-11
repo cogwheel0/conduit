@@ -15,8 +15,16 @@ extension HermesServiceReadState on HermesService {
         final key = began ?? connection.current;
         connection.stillCurrent(key);
         final generation = _serverGeneration;
-        final listed = await sessions();
-        connection.stillCurrent(key);
+        final listed = await _listedFor(key, generation);
+        // Unlisted archived sessions would go unasked, and the answer say
+        // nothing was refused.
+        if (listed.archivedFailed) {
+          throw const RpcError(
+            code: ConduitErrorCodes.serverError,
+            retryable: true,
+            debugMessage: 'the archived sessions could not be read',
+          );
+        }
         var notMarked = 0;
         for (final listedSession in [...listed.sessions, ...listed.archived]) {
           if (listedSession.unread != true) continue;
@@ -41,11 +49,45 @@ extension HermesServiceReadState on HermesService {
           }
         }
         _announce();
-        final after = await sessions();
-        connection.stillCurrent(key);
-        _stillServer(generation);
+        final after = await _listedFor(key, generation);
         return HermesMarkedAllRead(sessions: after, notMarked: notMarked);
       });
+
+  /// The lists, read of the connection [key] names and the server
+  /// [generation] counts, through its own client and no other: refused, with
+  /// nothing more asked, once another is in use (where
+  /// [HermesService.sessions] would read the new one's instead).
+  Future<HermesSessions> _listedFor(String key, int generation) async {
+    void still() {
+      connection.stillCurrent(key);
+      _stillServer(generation);
+    }
+
+    still();
+    final api = _container.read(hermesApiServiceProvider);
+    if (api == null) return const HermesSessions();
+    final showScheduled = _container
+        .read(appSettingsProvider)
+        .hermesShowScheduledSessions;
+    final sessions = await hermesSessionsListedBy(
+      api,
+      showScheduled: showScheduled,
+    );
+    still();
+    var archived = const <HermesSessionSummary>[];
+    var archivedFailed = false;
+    try {
+      archived = await hermesArchivedSessionsListedBy(api);
+    } on Object {
+      archivedFailed = true;
+    }
+    still();
+    return _listed((
+      sessions: sessions,
+      archived: archived,
+      archivedFailed: archivedFailed,
+    ));
+  }
 
   /// Mark as Read or Mark as Unread of [session] on the gateway, as
   /// [update] makes it.
