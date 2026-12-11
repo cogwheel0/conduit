@@ -3689,13 +3689,14 @@ mod tests {
     }
 
     #[test]
-    fn a_new_pane_fades_in_within_a_tenth_of_a_second_and_the_first_is_there() {
+    fn a_new_pane_fades_in_within_120_ms_and_the_first_is_there() {
+        // MOTION.md: the category crossfade, 120 ms on the out curve.
         let t0 = std::time::Instant::now();
         let at = |ms: u64| pane_fade(Some(t0), t0 + std::time::Duration::from_millis(ms));
         assert_eq!(pane_fade(None, t0), 1.);
         assert_eq!(at(0), 0.);
         assert!(at(17) > 0.3 && at(50) > 0.8, "{} {}", at(17), at(50));
-        assert_eq!(at(100), 1.);
+        assert_eq!(at(120), 1.);
     }
 
     /// The app, its Share extension and its widget carry the same line
