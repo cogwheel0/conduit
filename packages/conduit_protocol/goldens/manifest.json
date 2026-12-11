@@ -491,6 +491,7 @@
   "hermesJobs": "HermesJobs",
   "hermesJobsListFailed": "HermesJobs",
   "hermesJobsScheduling": "HermesJobs",
+  "hermesMarkedAllRead": "HermesMarkedAllRead",
   "hermesMcpAdd": "HermesMcpAdd",
   "hermesMcpApiKey": "HermesMcpApiKey",
   "hermesMcpCatalog": "HermesMcpCatalog",

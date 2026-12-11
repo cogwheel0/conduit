@@ -115,10 +115,14 @@ import '../../../platform/conduit_platform_apis.g.dart'
     show
         PlatformNativeChatPicker,
         PlatformNativeChatReadAloud,
+        PlatformNativeChatTemporaryAction,
         PlatformNativeChatWebPageRefusal;
 import '../../../platform/native_chat_page.dart';
 import '../../../platform/native_drawer.dart' show NativeDrawer;
+import '../../../platform/native_screen_launch.dart' show whereFlutterShows;
 import '../../../platform/native_screens.dart' show nativeScreenPushedProvider;
+import '../../navigation/widgets/chats_drawer.dart'
+    show openSidebarConversation;
 import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
 import 'native_chat_page_link.dart';
 import '../widgets/chat_backend_not_ready_notice.dart';
@@ -140,6 +144,8 @@ import '../services/file_attachment_service.dart';
 import '../widgets/composer_overflow_items.dart'
     show composerActionNeedsStandardPage;
 import 'package:conduit_core/features/chat/composer/attach_owner.dart';
+import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart'
+    show resolveHandedBackChat;
 import 'package:conduit_core/services/share_staging_cleanup.dart'
     show cleanupTerminalAttachmentFile;
 
@@ -177,6 +183,7 @@ import '../../../shared/utils/conversation_context_menu.dart';
 import '../../../shared/utils/ui_utils.dart';
 
 import 'package:conduit_core/features/chat/views/chat_bottom_anchor_controller.dart';
+import 'package:conduit_core/features/chat/views/chat_page_rules.dart';
 import 'package:conduit_core/features/chat/views/chat_timeline_render_model.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
@@ -193,6 +200,8 @@ import '../widgets/openwebui_task_list.dart';
 import '../widgets/chat_timeline_viewport.dart';
 import '../widgets/chat_scroll_to_latest_button.dart';
 import '../../../platform/frame_profiler.dart';
+
+part 'chat_page_more_menu.dart';
 
 @visibleForTesting
 bool? chatResizeToAvoidBottomInset({
@@ -333,24 +342,6 @@ bool shouldShowChatModelDropdown({
 }) {
   return !isHermesBot &&
       (selectedModel == null || !isHermesModel(selectedModel) || !isHermesOnly);
-}
-
-@visibleForTesting
-bool shouldShowTemporaryChatAction({
-  required bool isHermes,
-  required Conversation? activeConversation,
-  bool temporaryChatEnforced = false,
-  bool isLibreChat = false,
-  bool isTemporary = false,
-}) {
-  if (isHermes) return false;
-  // Temporary chats are Open WebUI's; a LibreChat chat is always saved. A
-  // new chat still set to temporary offers the switch only to turn it off,
-  // since LibreChat will not send it as it is.
-  if (isLibreChat) return isTemporary && activeConversation == null;
-  // The server keeps the chat temporary, and would refuse to save it.
-  return !temporaryChatEnforced &&
-      (activeConversation == null || isTemporaryChat(activeConversation.id));
 }
 
 @visibleForTesting
@@ -705,6 +696,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// The native chat page over this one, in a build with native screens.
   NativeChatPageLink? _nativePage;
+
+  /// The top bar's buttons as this build's bar works them out, for the
+  /// native page's bar.
+  ({ChatBarActions actions, bool temporaryLocked, bool temporaryEnabled})?
+  _nativeBar;
   ProviderSubscription<Object>? _authEpochSub;
   ProviderSubscription<ApiService?>? _apiOwnerSub;
   ProviderSubscription<AppDatabase?>? _databaseOwnerSub;
@@ -5291,6 +5287,19 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           (selectedModel != null && isHermesModel(selectedModel)) ||
           isNativeHermesConversation(activeConversation),
       answering: ref.watch(isChatStreamingProvider),
+      temporaryAction: switch (_nativeBar?.actions.temporary) {
+        ChatBarTemporaryAction.toggle =>
+          PlatformNativeChatTemporaryAction.toggle,
+        ChatBarTemporaryAction.save => PlatformNativeChatTemporaryAction.save,
+        ChatBarTemporaryAction.none ||
+        null => PlatformNativeChatTemporaryAction.none,
+      },
+      temporaryActionEnabled:
+          _nativeBar?.actions.temporary == ChatBarTemporaryAction.save
+          ? !_isSavingTemporary
+          : _nativeBar?.temporaryEnabled ?? false,
+      computer: _nativeBar?.actions.computer ?? false,
+      showsNewChat: _nativeBar?.actions.newChat ?? true,
       rightToLeft: Directionality.of(context) == TextDirection.rtl,
       languageTag: Localizations.maybeLocaleOf(context)?.toLanguageTag(),
       pageColor: theme.surfaceBackground.toARGB32(),
@@ -5340,7 +5349,32 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         openSettings: () {
           if (mounted) openAppSettings(ref);
         },
-        runMoreItem: link.runMoreItem,
+        setTemporary: (on) {
+          // Until the first message's chat exists the switch no longer
+          // changes the chat, whose send has read it already.
+          if (_nativeBar?.temporaryLocked ?? false) return;
+          _setTemporaryChat(on);
+        },
+        openComputer: () {
+          if (mounted) unawaited(openComputerWorkspace(context, ref));
+        },
+        resolveChat: (chatId) =>
+            mounted ? resolveHandedBackChat(ref, chatId) : null,
+        openChat: (chat) async {
+          if (mounted) await openSidebarConversation(context, ref, chat);
+        },
+        whereShown: () => whereFlutterShows(context, ref),
+        openChatSettings: () {
+          if (mounted) unawaited(showOpenWebUiChatSettings(context, ref));
+        },
+        openHermesContext: () {
+          final chat = ref.read(activeConversationProvider);
+          final sessionId = isNativeHermesConversation(chat)
+              ? chat?.metadata['hermesSessionId']?.toString()
+              : null;
+          if (!mounted || sessionId == null || sessionId.isEmpty) return;
+          unawaited(showHermesContextUsageSheet(context, sessionId: sessionId));
+        },
         applyDraft: (chatId, text) =>
             link.composer?.applyDraft(chatId, text) ?? false,
         openAttachments: () => link.composer?.openAttachments(),
@@ -5549,13 +5583,34 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // While held, the actions are a new chat's: no conversation, no messages.
     final actionsConversation = holdsNewChatActions ? null : activeConversation;
     final actionsSeeMessages = hasMessages && !holdsNewChatActions;
-    final showNewChatAction = actionsConversation != null || actionsSeeMessages;
     final tintColor = context.conduitTheme.textPrimary;
     final controlExtent = conduitScaledControlExtent(context);
     final selectedModel = ref.watch(selectedModelProvider);
     final isHermes =
         (selectedModel != null && isHermesModel(selectedModel)) ||
         isNativeHermesConversation(activeConversation);
+    final bar = chatBarActions(
+      chat: actionsConversation,
+      hasMessages: actionsSeeMessages,
+      temporary: isTemporary,
+      temporaryChatEnforced: ref.watch(temporaryChatEnforcedProvider),
+      hermes: isHermes,
+      libreChat:
+          (selectedModel != null && isLibreChatModel(selectedModel)) ||
+          isLibreChatConversation(actionsConversation),
+      reservedDirect:
+          selectedModel != null && hasReservedDirectIdentity(selectedModel),
+      computerAvailable: ref.watch(computerAvailableProvider),
+    );
+    // The send has read the setting already, so the switch stays inert until
+    // its chat exists, however long that takes, even after the bar's hold.
+    final temporaryToggleLocked = hasMessages && !hasSettledConversation;
+    // The native page's bar shows the same, from this build's facts.
+    _nativeBar = (
+      actions: bar,
+      temporaryLocked: temporaryToggleLocked,
+      temporaryEnabled: !temporaryToggleLocked || holdsNewChatActions,
+    );
     final showConnectionIssue =
         !isHermes &&
         ref.watch(liveConnectionDisconnectedProvider).value == true;
@@ -5575,14 +5630,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         _buildAdaptiveToolbarActions(
           context: context,
           activeConversation: actionsConversation,
-          isHermes: isHermes,
+          bar: bar,
           isTemporary: isTemporary,
-          hasMessages: actionsSeeMessages,
-          showNewChatAction: showNewChatAction,
-          // The send has read the setting already, so the toggle stays
-          // inert until its chat exists, however long that takes, even
-          // after the bar's hold has ended.
-          temporaryToggleLocked: hasMessages && !hasSettledConversation,
+          temporaryToggleLocked: temporaryToggleLocked,
           newChatActionsHeld: holdsNewChatActions,
           compact: compact,
           overflowModel: overflowModel,
@@ -5871,10 +5921,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   List<_ChatToolbarActionDescriptor> _buildAdaptiveToolbarActions({
     required BuildContext context,
     required Conversation? activeConversation,
-    required bool isHermes,
+    required ChatBarActions bar,
     required bool isTemporary,
-    required bool hasMessages,
-    required bool showNewChatAction,
     bool temporaryToggleLocked = false,
     bool newChatActionsHeld = false,
     bool compact = false,
@@ -5885,10 +5933,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     final temporaryAction = _buildTemporaryChatToolbarAction(
       context: context,
-      activeConversation: activeConversation,
-      isHermes: isHermes,
+      action: bar.temporary,
       isTemporary: isTemporary,
-      hasMessages: hasMessages,
       tintColor: defaultTint,
       locked: temporaryToggleLocked,
       held: newChatActionsHeld,
@@ -5897,16 +5943,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       actions.add(temporaryAction);
     }
 
-    final computerAction = _buildComputerToolbarAction(
-      context: context,
-      isHermes: isHermes,
-      tintColor: defaultTint,
-    );
+    final computerAction = bar.computer
+        ? _buildComputerToolbarAction(context: context, tintColor: defaultTint)
+        : null;
     if (computerAction != null) {
       actions.add(computerAction);
     }
 
-    if (showNewChatAction) {
+    if (bar.newChat) {
       actions.add(
         _buildChatToolbarIconAction(
           id: 'new-chat',
@@ -5968,19 +6012,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// Opens the live Desktop or Browser of the chat's terminal. Shown whenever
   /// the selected terminal offers one; discovering that never starts it.
-  _ChatToolbarActionDescriptor? _buildComputerToolbarAction({
+  _ChatToolbarActionDescriptor _buildComputerToolbarAction({
     required BuildContext context,
-    required bool isHermes,
     required Color tintColor,
   }) {
-    final selectedModel = ref.watch(selectedModelProvider);
-    if (isHermes ||
-        (selectedModel != null &&
-            (isLibreChatModel(selectedModel) ||
-                hasReservedDirectIdentity(selectedModel))) ||
-        !ref.watch(computerAvailableProvider)) {
-      return null;
-    }
     return _buildChatToolbarIconAction(
       id: 'computer',
       key: const ValueKey('chat-computer-button'),
@@ -6000,31 +6035,34 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
+  /// The temporary chat switch, turned on or off as the bar's does.
+  void _setTemporaryChat(bool value) {
+    if (!mounted) return;
+    final current = ref.read(temporaryChatEnabledProvider);
+    if (value == current) return;
+    ConduitHaptics.selectionClick();
+    ref.read(temporaryChatEnabledProvider.notifier).set(value);
+    if (value) {
+      // The empty state explains it on screen; say it aloud too.
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        AppLocalizations.of(context)!.temporaryChatTooltip,
+        Directionality.of(context),
+      );
+    }
+  }
+
   _ChatToolbarActionDescriptor? _buildTemporaryChatToolbarAction({
     required BuildContext context,
-    required Conversation? activeConversation,
-    required bool isHermes,
+    required ChatBarTemporaryAction action,
     required bool isTemporary,
-    required bool hasMessages,
     required Color tintColor,
     bool locked = false,
     bool held = false,
   }) {
-    final selectedModel = ref.watch(selectedModelProvider);
-    final showTemporaryAction = shouldShowTemporaryChatAction(
-      isHermes: isHermes,
-      activeConversation: activeConversation,
-      temporaryChatEnforced: ref.watch(temporaryChatEnforcedProvider),
-      isLibreChat:
-          (selectedModel != null && isLibreChatModel(selectedModel)) ||
-          isLibreChatConversation(activeConversation),
-      isTemporary: isTemporary,
-    );
-    if (!showTemporaryAction) {
-      return null;
-    }
+    if (action == ChatBarTemporaryAction.none) return null;
 
-    if (isTemporary && hasMessages && activeConversation != null) {
+    if (action == ChatBarTemporaryAction.save) {
       return _buildChatToolbarIconAction(
         id: 'save-chat',
         icon: Platform.isIOS ? CupertinoIcons.arrow_down_doc : Icons.save_alt,
@@ -6035,21 +6073,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
 
     final l10n = AppLocalizations.of(context)!;
-    void setTemporary(bool value) {
-      final current = ref.read(temporaryChatEnabledProvider);
-      if (value == current) return;
-      ConduitHaptics.selectionClick();
-      ref.read(temporaryChatEnabledProvider.notifier).set(value);
-      if (value) {
-        // The empty state explains it on screen; say it aloud too.
-        SemanticsService.sendAnnouncement(
-          View.of(context),
-          l10n.temporaryChatTooltip,
-          Directionality.of(context),
-        );
-      }
-    }
-
     return _buildChatToolbarIconAction(
       id: 'temporary-chat',
       icon: isTemporary
@@ -6069,7 +6092,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // does not flicker before it changes to the chat's actions; past the
       // hold, while the chat is still on its way, it shows as disabled.
       onPressed: !locked
-          ? () => setTemporary(!ref.read(temporaryChatEnabledProvider))
+          ? () => _setTemporaryChat(!ref.read(temporaryChatEnabledProvider))
           : held
           ? () {}
           : null,
@@ -6171,80 +6194,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
     }
 
-    // Everything else comes first; destructive actions (Delete) end the menu.
-    for (final action in conversationActions) {
-      if (!action.destructive) addConversationAction(action);
-    }
-
-    // Per-chat Open WebUI settings: the editor behind Advanced, or a read-only
-    // note when saved settings apply but cannot be edited from here.
-    final settingsEntry = ref.watch(openWebUiChatSettingsMenuEntryProvider);
-    if (settingsEntry != OpenWebUiChatSettingsMenuEntry.none) {
-      final l10n = AppLocalizations.of(context)!;
-      addItem(
-        label: settingsEntry == OpenWebUiChatSettingsMenuEntry.editor
-            ? l10n.chatSettingsTitle
-            : l10n.chatSettingsApplied,
-        icon: conduitAdaptivePopupMenuIcon(
-          iosSymbol: 'slider.horizontal.3',
-          materialIcon: Icons.tune,
-        ),
-        iosSymbol: 'slider.horizontal.3',
-        onSelected: () async {
-          if (!mounted) return;
-          await showOpenWebUiChatSettings(context, ref);
-        },
-      );
-    }
-
-    // A Hermes chat's context window, token totals and plan usage, with
-    // Compact now.
-    final hermesSessionId = isNativeHermesConversation(activeConversation)
-        ? activeConversation?.metadata['hermesSessionId']?.toString()
-        : null;
-    if (hermesSessionId != null &&
-        hermesSessionId.isNotEmpty &&
-        ref.watch(hermesApiServiceProvider) != null) {
-      addItem(
-        label: AppLocalizations.of(context)!.hermesContextUsage,
-        icon: conduitAdaptivePopupMenuIcon(
-          iosSymbol: 'gauge.with.dots.needle.33percent',
-          materialIcon: Icons.data_usage_rounded,
-        ),
-        iosSymbol: 'gauge.with.dots.needle.33percent',
-        onSelected: () async {
-          if (!mounted) return;
-          await showHermesContextUsageSheet(
-            context,
-            sessionId: hermesSessionId,
-          );
-        },
-      );
-    }
-
-    // Export is an everyday action on the chat being read, so it does not
-    // wait for Advanced; the account's own `chat.export` permission decides.
-    final exportConversation = activeConversation;
-    if (exportConversation != null && ref.watch(chatExportAvailableProvider)) {
-      addItem(
-        label: AppLocalizations.of(context)!.chatExportAction,
-        icon: conduitAdaptivePopupMenuIcon(
-          iosSymbol: 'arrow.down.doc',
-          materialIcon: Icons.file_download_outlined,
-        ),
-        iosSymbol: 'arrow.down.doc',
-        onSelected: () async {
-          if (!mounted) return;
-          await showChatExportSheet(context, ref, exportConversation);
-        },
-      );
-    }
-
-    for (final action in conversationActions) {
-      if (action.destructive) addConversationAction(action);
-    }
-
-    _nativePage?.moreListed(nativeItems, activeConversation?.id);
+    _addChatMoreItems(
+      context,
+      activeConversation: activeConversation,
+      conversationActions: conversationActions,
+      addItem: addItem,
+      addConversationAction: addConversationAction,
+    );
 
     if (items.isEmpty) {
       return null;

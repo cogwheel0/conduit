@@ -9,3 +9,4 @@ is listed.
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
 | Where an attached file goes, decided by the core | #1544 | Take each file's destination and a Direct file's verdict from the core (`attachmentRouteFor`, `directFileVerdict`) instead of deciding them in its upload controller. Three cases change: with no model chosen a file waits instead of going to Open WebUI; a Direct connection reached through Open WebUI sends its files to that server instead of keeping them on the device; a LibreChat chat with a model that is not LibreChat's refuses them instead of sending them to Open WebUI. |
+| Mark All as Read on Hermes's side (`hermes.markAllRead`) | #1597 | Hermes's sessions draw no unread dot and nothing marks them read. Draw a session's dot where the gateway keeps read state (`HermesSessionDto.unread`), and offer Mark All as Read, which marks every listed session (archived ones too) and every room read in one call. |

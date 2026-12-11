@@ -4547,6 +4547,15 @@
       }
     }
   },
+  "desktopHermesMarkAllReadPartly": "{count, plural, =1{1 chat couldn't be marked as read.} other{{count} chats couldn't be marked as read.}}",
+  "@desktopHermesMarkAllReadPartly": {
+    "description": "A toast after Mark All as Read on Hermes's side of the sidebar when the Hermes server would not mark some chats as read; they keep their unread dot.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "desktopSelectChat": "Select {title}",
   "@desktopSelectChat": {
     "description": "The checkbox on a sidebar row in selection mode. {title} is the conversation's title.",

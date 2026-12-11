@@ -4,20 +4,14 @@ import Foundation
 /// What Flutter tells the native chat page of the app's open chat: what its
 /// own top bar works out, and how the page looks.
 public struct ChatPageFacts: Equatable, Sendable {
-  /// An item of the More menu, as Flutter's top bar lists it.
-  public struct MoreItem: Equatable, Sendable {
-    public var label: String
-    /// An SF Symbol name.
-    public var symbol: String?
-    public var destructive: Bool
-    public var enabled: Bool
-
-    public init(label: String, symbol: String? = nil, destructive: Bool = false, enabled: Bool = true) {
-      self.label = label
-      self.symbol = symbol
-      self.destructive = destructive
-      self.enabled = enabled
-    }
+  /// What the top bar offers in the temporary switch's place (the core's
+  /// `chatBarActions`).
+  public enum TemporaryAction: Equatable, Sendable {
+    case none
+    /// The switch; `temporary` is its state.
+    case toggle
+    /// Save Chat: the temporary chat with messages becomes a stored one.
+    case save
   }
 
   /// Nil on a new chat.
@@ -32,9 +26,16 @@ public struct ChatPageFacts: Equatable, Sendable {
   public var hermes: Bool
   /// An answer is streaming.
   public var answering: Bool
-  public var moreItems: [MoreItem]
-  /// Names the menu `moreItems` lists: a pick is handed back with it.
-  public var moreRevision: Int
+  /// The top bar's temporary switch or Save Chat, as Flutter's bar has it;
+  /// `temporaryActionEnabled` false while the switch cannot change the
+  /// chat any more (its first message is on its way), or a save runs.
+  public var temporaryAction: TemporaryAction
+  public var temporaryActionEnabled: Bool
+  /// The top bar offers Computer: the chosen terminal has a desktop or a
+  /// browser.
+  public var computer: Bool
+  /// The top bar offers New Chat: there is a chat or a message to leave.
+  public var showsNewChat: Bool
   public var rightToLeft: Bool
   public var languageTag: String?
   /// ARGB.
@@ -150,7 +151,8 @@ public struct ChatPageFacts: Equatable, Sendable {
   public init(
     chatId: String? = nil, title: String? = nil, model: String = "", showsModel: Bool = true,
     readOnly: Bool = false, temporary: Bool = false, hermes: Bool = false,
-    answering: Bool = false, moreItems: [MoreItem] = [], moreRevision: Int = 0,
+    answering: Bool = false, temporaryAction: TemporaryAction = .none,
+    temporaryActionEnabled: Bool = true, computer: Bool = false, showsNewChat: Bool = true,
     rightToLeft: Bool = false, languageTag: String? = nil,
     pageColor: UInt32 = 0xFFFF_FFFF, pageTextColor: UInt32 = 0xFF00_0000,
     draft: String = "", draftChatId: String? = nil, draftRead: DraftRead = .unknown, draftRevision: Int = 0,
@@ -168,8 +170,10 @@ public struct ChatPageFacts: Equatable, Sendable {
     self.temporary = temporary
     self.hermes = hermes
     self.answering = answering
-    self.moreItems = moreItems
-    self.moreRevision = moreRevision
+    self.temporaryAction = temporaryAction
+    self.temporaryActionEnabled = temporaryActionEnabled
+    self.computer = computer
+    self.showsNewChat = showsNewChat
     self.rightToLeft = rightToLeft
     self.languageTag = languageTag
     self.pageColor = pageColor
@@ -229,8 +233,6 @@ public struct ChatPageContent: Equatable, Sendable {
   /// The chat's state in words (temporary, read-only, Hermes, answering),
   /// or nil when none applies.
   public var status: String?
-  public var moreItems: [ChatPageFacts.MoreItem]
-  public var moreRevision: Int
   public var stepAside: String
   public var rightToLeft: Bool
   /// The page is dark: its colour is nearer black than white.
@@ -252,8 +254,6 @@ public struct ChatPageContent: Equatable, Sendable {
       facts.answering ? strings.chatComparisonSlotResponding : nil,
     ].compactMap { $0 }
     status = states.isEmpty ? nil : states.joined(separator: " · ")
-    moreItems = facts.moreItems
-    moreRevision = facts.moreRevision
     stepAside = strings.nativeChatPageStepAside
     rightToLeft = facts.rightToLeft
     dark = Self.luminance(facts.pageColor) < 0.5

@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/testing/fake_open_webui_server.dart';
 
+import 'fake_owui_envelope_routes.dart';
+
 /// Just enough of an Open WebUI server on a loopback port to sign in to:
 /// health, config, password sign-in (with a second step for the users in
 /// `twoStep`, whose `mfa/verify` takes any code), the current user and
@@ -1465,16 +1467,9 @@ final class FakeOwuiChats {
       stored[id] = copy;
       return json(copy);
     }
-    // A chat's archive toggled, as Open WebUI's `/{id}/archive` does: the
-    // chat as it is now.
-    final archive = RegExp(r'^/api/v1/chats/([^/]+)/archive$').firstMatch(path);
-    if (request.method == 'POST' &&
-        archive != null &&
-        stored.containsKey(archive[1])) {
-      await request.drain<void>();
-      final row = stored[archive[1]]!;
-      row['archived'] = row['archived'] != true;
-      return json(row);
+    if (post) {
+      final row = await fakeOwuiEnvelopeRoute(request, path, stored);
+      if (row != null) return json(row);
     }
     // A chat's delete, as Open WebUI answers it: `true`.
     final chatDeleted = RegExp(r'^/api/v1/chats/([^/]+)$').firstMatch(path);

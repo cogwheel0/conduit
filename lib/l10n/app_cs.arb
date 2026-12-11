@@ -7605,5 +7605,9 @@
   "tailscaleIpLabel": "Tailscale IP",
   "tailscaleAddressCopied": "Adresa zkopírována",
   "tailscalePrivacyNote": "Po zapnutí se Conduit připojí k řídicí rovině Tailscale a relé DERP (nebo k vašemu vlastnímu serveru Headscale). Telemetrické logování Tailscale je zakázáno a klíče uzlu zůstávají v zabezpečeném úložišti zařízení.",
-  "settingsRowNotAvailable": "V této verzi není k dispozici"
+  "settingsRowNotAvailable": "V této verzi není k dispozici",
+  "chatShareUnavailableOnDevice": "Tento chat je uložen v tomto zařízení, takže nemá odkaz ke sdílení.",
+  "chatShareUnavailableTemporary": "Dočasný chat se neukládá, takže nemá odkaz ke sdílení.",
+  "chatShareUnavailableHermes": "Chaty Hermes nemají odkazy ke sdílení.",
+  "chatShareUnavailableReadOnly": "Tento chat patří někomu jinému, takže ho nemůžete sdílet."
 }
