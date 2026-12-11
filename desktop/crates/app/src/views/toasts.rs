@@ -72,7 +72,7 @@ pub fn toast_glyph(
 ) -> (IconName, gpui_kit::Hsla) {
     match level {
         NoticeLevel::Success => (IconName::CircleCheck, r.text_subtle),
-        NoticeLevel::Warning => (IconName::CircleAlert, r.warning),
+        NoticeLevel::Warning => (IconName::CircleAlert, r.text_subtle),
         NoticeLevel::Error => (IconName::CircleAlert, r.danger),
         _ => (IconName::Info, r.text_subtle),
     }
@@ -284,7 +284,7 @@ mod tests {
         assert_eq!(toast_glyph(NoticeLevel::Info, &r).1, r.text_subtle, "info");
         assert_eq!(
             toast_glyph(NoticeLevel::Warning, &r).1,
-            r.warning,
+            r.text_subtle,
             "warning"
         );
         assert_eq!(toast_glyph(NoticeLevel::Error, &r).1, r.danger, "error");

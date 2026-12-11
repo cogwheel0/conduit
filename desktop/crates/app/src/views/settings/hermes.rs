@@ -568,7 +568,7 @@ fn status_section(
 fn capability_chip(label: String, on: bool, l: &L10n, cx: &App) -> AnyElement {
     let t = cx.conduit();
     let r = t.roles;
-    let color = if on { r.success } else { r.text_subtle };
+    let color = if on { r.text } else { r.text_subtle };
     let spoken = format!(
         "{label}, {}",
         if on {
