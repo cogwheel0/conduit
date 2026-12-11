@@ -6,18 +6,22 @@
 //! bar's), and the Mac's own items (Mark as Unread, Tags…, Select Chats,
 //! Remove from Folder, Export's two formats in one submenu). Cases about
 //! the open chat rather than its row (no chat, a temporary or Hermes chat,
-//! Chat Settings, Context & Usage) are the toolbar's, which no wire verdict
-//! feeds yet: they are not run here.
+//! Context & Usage) are the toolbar's, which no wire verdict feeds yet: they
+//! are not run here. The Chat Settings entry is the open chat's too, so a
+//! case that offers it runs with that one entry left out.
 
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::shared_cases::{bool_at, cases_at, same, str_at, strings_at, verdict};
+use crate::shared_cases::{bool_at, cases_at, same, strings_at, verdict};
 
 const FILE: &str = "chat_page/more_items.json";
 
 /// The inputs only the open chat has: a case that sets any is not run.
-const OPEN_CHAT_ONLY: [&str; 4] = ["temporary", "hermes", "chatSettings", "hermesContext"];
+const OPEN_CHAT_ONLY: [&str; 3] = ["temporary", "hermes", "hermesContext"];
+
+/// The open chat's own entries, left out of a row's comparison.
+const OPEN_CHAT_ITEMS: [&str; 2] = ["chatSettings", "chatSettingsApplied"];
 
 /// The file's name for a Mac menu item; none for the Mac's own.
 fn name(command: &ChatCommand) -> Option<&'static str> {
@@ -71,11 +75,7 @@ fn the_core_shared_more_menu_cases(cx: &mut TestAppContext) {
             );
         }
         if !bool_at(inputs, "chat", false)
-            || OPEN_CHAT_ONLY.iter().any(|k| {
-                inputs.get(*k).is_some_and(|v| {
-                    v.as_bool() != Some(false) && str_at(inputs, k) != Some("none")
-                })
-            })
+            || OPEN_CHAT_ONLY.iter().any(|k| bool_at(inputs, k, false))
         {
             continue;
         }
@@ -107,7 +107,11 @@ fn the_core_shared_more_menu_cases(cx: &mut TestAppContext) {
             got.insert("move");
         }
         let want: BTreeSet<String> = strings_at(f, "expected").into_iter().collect();
-        let want: BTreeSet<&str> = want.iter().map(String::as_str).collect();
+        let want: BTreeSet<&str> = want
+            .iter()
+            .map(String::as_str)
+            .filter(|item| !OPEN_CHAT_ITEMS.contains(item))
+            .collect();
         results.push((case.name.clone(), same(got, want)));
     }
     verdict(
