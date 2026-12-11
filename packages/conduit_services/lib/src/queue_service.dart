@@ -472,6 +472,12 @@ extension TurnsQueue on TurnsService {
                     )) {
                   throw const _NotQuietYet();
                 }
+                // An answer that failed while the batch waited holds it for
+                // the user's Send: nothing goes, and the drafts stay.
+                if (!session.scope.isDisposed &&
+                    scope.read(chatDraftQueueProvider.notifier).holdsNow()) {
+                  throw const _QueueHeld();
+                }
               },
               start: (onPlaceholder) => _sendBatch(
                 session,
@@ -490,6 +496,9 @@ extension TurnsQueue on TurnsService {
             return;
           } on _NotQuietYet {
             // Admission let go: wait again.
+          } on _QueueHeld {
+            if (!sent.isCompleted) sent.complete();
+            return;
           }
         }
       } on Object catch (error, stackTrace) {
@@ -572,4 +581,10 @@ typedef _RemovedDraft = ({
 
 extension on _RemovedDraft {
   bool restorable(DateTime now) => now.difference(at) <= _restoreWindow;
+}
+
+/// A queued batch that found its queue held once it could go: nothing was
+/// sent ([TurnsService._queuedSend]).
+final class _QueueHeld implements Exception {
+  const _QueueHeld();
 }
