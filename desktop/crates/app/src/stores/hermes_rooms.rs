@@ -158,6 +158,9 @@ pub struct HermesRoomsStore {
     /// A read of each list is out.
     bots_out: bool,
     rooms_out: bool,
+    /// Rooms Mark All as Read is marking: they show as read whatever a list
+    /// read meanwhile says, until it answers.
+    read_held: std::collections::HashSet<String>,
     watch: Option<Task<()>>,
     /// The open room's watch is out.
     watch_out: bool,
@@ -390,6 +393,7 @@ impl HermesRoomsStore {
         self.generation += 1;
         self.bots = None;
         self.rooms = None;
+        self.read_held.clear();
         self.avatars.clear();
         self.bot_sessions.clear();
         self.opening_bot = None;
@@ -567,19 +571,42 @@ impl HermesRoomsStore {
         self.changed(cx);
     }
 
-    /// Mark All as Read: every room's dot goes at once; the daemon keeps
-    /// them read, and its next list says so too.
-    pub fn clear_unread(&mut self, cx: &mut Context<Self>) {
-        if let Some(rooms) = self.rooms.as_mut() {
-            for room in &mut rooms.rooms {
-                room.unread = false;
-            }
+    /// Mark All as Read began: every room's dot goes at once and stays gone
+    /// through a list read meanwhile, until [`Self::release_read_hold`].
+    pub fn hold_read(&mut self, cx: &mut Context<Self>) {
+        self.read_held = self
+            .room_list()
+            .iter()
+            .filter(|r| r.unread)
+            .map(|r| r.id.clone())
+            .collect();
+        if let Some(mut rooms) = self.rooms.take() {
+            self.held_read(&mut rooms);
+            self.rooms = Some(rooms);
         }
         self.changed(cx);
     }
 
+    /// Mark All as Read answered: the daemon's next list says what is
+    /// read. Refused (`read_again`), the list is read again as it is.
+    pub fn release_read_hold(&mut self, read_again: bool, cx: &mut Context<Self>) {
+        self.read_held.clear();
+        if read_again {
+            self.read_rooms(cx);
+        }
+    }
+
+    fn held_read(&self, rooms: &mut HermesRooms) {
+        for room in &mut rooms.rooms {
+            if self.read_held.contains(&room.id) {
+                room.unread = false;
+            }
+        }
+    }
+
     /// The list as an action answered it.
-    pub fn adopt_rooms(&mut self, rooms: HermesRooms, cx: &mut Context<Self>) {
+    pub fn adopt_rooms(&mut self, mut rooms: HermesRooms, cx: &mut Context<Self>) {
+        self.held_read(&mut rooms);
         self.rooms = Some(rooms);
         self.changed(cx);
     }
@@ -703,10 +730,11 @@ impl HermesRoomsStore {
                     }
                     match result {
                         Ok(rooms) if !s.belongs(rooms.connection.as_deref(), cx) => return,
-                        Ok(rooms) => {
+                        Ok(mut rooms) => {
                             // Out of reach, the daemon answers with the
                             // list it had, marked failed.
                             s.rooms_failed = rooms.failed;
+                            s.held_read(&mut rooms);
                             s.rooms = Some(rooms);
                         }
                         Err(e) => {
@@ -836,7 +864,9 @@ impl HermesRoomsStore {
             Event::HermesRoomsListChanged(rooms) => {
                 if self.wanted && self.belongs(rooms.connection.as_deref(), cx) {
                     self.rooms_failed = rooms.failed;
-                    self.rooms = Some(rooms.clone());
+                    let mut rooms = rooms.clone();
+                    self.held_read(&mut rooms);
+                    self.rooms = Some(rooms);
                     self.changed(cx);
                 }
             }
@@ -972,7 +1002,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{AppContext as _, TestAppContext};
+    use gpui_kit::{AppContext as _, Entity, TestAppContext};
     use serde_json::json;
 
     use super::*;
@@ -1154,6 +1184,41 @@ mod tests {
             "bots": [{"name": "fern", "title": "Fern", "sessionId": "bc-1"}],
         }))
         .unwrap()
+    }
+
+    /// Mark All as Read's hold: a room's dot goes at once and stays gone
+    /// through a list that lands meanwhile; refused, the list is read again
+    /// and shows what the daemon keeps.
+    #[gpui_kit::test]
+    fn held_rooms_stay_read_until_mark_all_answers(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let unread = || {
+            let mut rooms = rooms_on("c1", "Tide desk");
+            rooms.rooms[0].unread = true;
+            rooms
+        };
+        daemon.returns::<methods::HermesBotsList>(bots_on("c1"));
+        daemon.returns::<methods::HermesRoomsList>(unread());
+        let store = cx.new(|_| HermesRoomsStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.set_wanted(true, cx));
+        cx.run_until_parked();
+        let dot = |store: &Entity<HermesRoomsStore>, cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| s.room_list()[0].unread)
+        };
+        assert!(dot(&store, cx));
+
+        store.update(cx, |s, cx| s.hold_read(cx));
+        assert!(!dot(&store, cx), "at once");
+        store.update(cx, |s, cx| {
+            s.on_event(&Event::HermesRoomsListChanged(unread()), cx)
+        });
+        assert!(!dot(&store, cx), "a list meanwhile");
+
+        let asked = daemon.calls::<methods::HermesRoomsList>().len();
+        store.update(cx, |s, cx| s.release_read_hold(true, cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesRoomsList>().len(), asked + 1);
+        assert!(dot(&store, cx), "refused: as the daemon keeps it");
     }
 
     fn rooms_on(connection: &str, name: &str) -> HermesRooms {

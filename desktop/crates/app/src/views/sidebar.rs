@@ -3462,7 +3462,8 @@ impl SidebarView {
         if self.hermes_keeps_read_state(cx) {
             items.push(HermesMenuItem::Separator);
             items.push(HermesMenuItem::MarkAllRead {
-                enabled: self.hermes_any_unread(cx),
+                enabled: self.hermes_any_unread(cx)
+                    && !self.stores.areas.read(cx).marking_all_hermes(),
             });
         }
         items
@@ -3526,12 +3527,9 @@ impl SidebarView {
     /// goes at once; one the Hermes server would not mark comes back, and
     /// a toast says how many.
     pub fn mark_all_hermes_read(&mut self, cx: &mut Context<Self>) {
-        if !self.hermes_any_unread(cx) {
+        if !self.hermes_any_unread(cx) || self.stores.areas.read(cx).marking_all_hermes() {
             return;
         }
-        self.stores
-            .hermes_rooms
-            .update(cx, |r, cx| r.clear_unread(cx));
         let Some(task) = self
             .stores
             .areas
@@ -3539,10 +3537,13 @@ impl SidebarView {
         else {
             return;
         };
+        let rooms = self.stores.hermes_rooms.clone();
+        rooms.update(cx, |r, cx| r.hold_read(cx));
         let toasts = self.stores.toasts.clone();
         cx.spawn(async move |_, cx| {
             let result = task.await;
             cx.update(|cx| {
+                rooms.update(cx, |r, cx| r.release_read_hold(result.is_err(), cx));
                 let l = cx.l10n().clone();
                 let text = match result {
                     Ok(marked) if marked.not_marked > 0 => {
