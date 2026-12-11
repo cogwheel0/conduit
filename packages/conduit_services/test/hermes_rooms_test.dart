@@ -708,6 +708,43 @@ void main() {
     },
   );
 
+  test(
+    'Mark All as Read whose marks cannot be kept keeps a room only as far '
+    'as it was read while it waited',
+    () async {
+      final writing = Completer<void>();
+      final fail = Completer<void>();
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(),
+        writeInterceptor: (_, key, _) async {
+          if (key != 'desktop_hermes_room_seen_v1' || fail.isCompleted) {
+            return null;
+          }
+          if (!writing.isCompleted) writing.complete();
+          await fail.future;
+          return false;
+        },
+      );
+      addTearDown(PreferencesStore.debugReset);
+      await rooms.rooms('w1');
+      script.state = _roomJson(latest: 7);
+      await rooms.rooms('w1');
+
+      final marking = rooms.markAllSeen();
+      await writing.future;
+      // An older read lands meanwhile: up to 5 of the 7.
+      script.state = _roomJson(latest: 5);
+      await rooms.watch('w1', 'room-1');
+      rooms.unwatch('w1', 'room-1');
+      script.state = _roomJson(latest: 7);
+      fail.complete();
+      await expectLater(marking, throwsA(isA<RpcError>()));
+
+      final list = await rooms.rooms('w1');
+      expect(list.rooms.single.unread, isTrue, reason: '6 and 7 were not read');
+    },
+  );
+
   /// The phone's room page reads the room itself, through the shared
   /// container, and names it in `hermesOpenRoomProvider`: no window watches it.
   test('the room the app shows is read for its row', () async {

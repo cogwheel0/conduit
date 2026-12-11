@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show max;
 
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart' as core;
 import 'package:conduit_core/features/hermes/models/hermes_room.dart' as core;
@@ -467,11 +468,12 @@ final class HermesRoomsService implements HermesBotChats {
       await PreferencesStore.putChecked(_seenKey, jsonEncode(_seen));
     } on Object {
       for (final MapEntry(key: id, value: was) in before.entries) {
-        if (_readSince.contains(id)) continue;
-        if (was == null) {
+        final read = _readSince[id];
+        final back = read == null ? was : max(was ?? read, read);
+        if (back == null) {
           _seen.remove(id);
         } else {
-          _seen[id] = was;
+          _seen[id] = back;
         }
       }
       if (waiting) _writeSeenSoon();
@@ -484,11 +486,12 @@ final class HermesRoomsService implements HermesBotChats {
     await _announceList(fresh: false);
   }
 
-  /// Rooms read (shown, or first listed) since Mark All as Read began.
-  final Set<String> _readSince = <String>{};
+  /// How far each room was read (shown, or first listed) since Mark All as
+  /// Read began: a failed write takes a room back to this, not further.
+  final Map<String, int> _readSince = <String, int>{};
 
   void _markSeen(String roomId, int seq) {
-    _readSince.add(roomId);
+    _readSince[roomId] = max(_readSince[roomId] ?? seq, seq);
     if ((_seen[roomId] ?? -1) >= seq) return;
     _seen[roomId] = seq;
     _writeSeenSoon();
