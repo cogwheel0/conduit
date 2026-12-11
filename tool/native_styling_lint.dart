@@ -109,7 +109,7 @@ List<String> rawStyling(String source) {
     }
     final descriptor =
         name == 'UIFont' && args.any((a) => a.label == 'descriptor');
-    final withSize = name == 'withSize' && before.endsWith('.');
+    final withSize = name == 'withSize';
     if (_fontsBySize.contains(name) ||
         name == 'custom' ||
         descriptor ||

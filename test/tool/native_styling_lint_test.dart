@@ -116,6 +116,10 @@ void main() {
       ['withSize(fixed)'],
     ),
     ('let f = mono.withSize(body.pointSize)', []),
+    (
+      'extension UIFont { var fixed: UIFont { return withSize(17) } }',
+      ['withSize(17)'],
+    ),
     ('let f = metrics.scaledFont(for: mono.withSize(base))', []),
     (
       'typealias Ink = UIColor; let c = Ink.init(white: 0.5, alpha: 1)',

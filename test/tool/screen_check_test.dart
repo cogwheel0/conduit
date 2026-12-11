@@ -1,3 +1,4 @@
+import 'package:checks/checks.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/screen_check.dart';
@@ -230,6 +231,28 @@ void main() {
             },
           ]),
           rules: ['card-invisible'],
+        ),
+        (
+          name: 'a picture covers all that a clip leaves of its box',
+          dump: screen([
+            {
+              'id': 'frame',
+              'kind': 'container',
+              'frame': rect(32, 161, 56, 56),
+              'clip': rect(32, 161, 28, 56),
+              'fill': '#FFFFFFFF',
+              'backdrop': '#FFFFFFFF',
+            },
+            {
+              'id': 'picture',
+              'parent': 'frame',
+              'kind': 'container',
+              'frame': rect(32, 161, 56, 56),
+              'clip': rect(32, 161, 28, 56),
+              'paints': true,
+            },
+          ]),
+          rules: [],
         ),
         (
           name: 'a clear wrapper over the whole box covers nothing',
@@ -596,37 +619,26 @@ void main() {
     });
   }
 
-  test('a finding names the node and its frame', () {
+  test('a finding names the node and its frame, on one line', () {
     final found = judgeScreen(
-      screen([button('b', frame: rect(16, 200, 30, 30))]),
+      screen([button('b', label: 'Send\nnow', frame: rect(16, 200, 30, 30))]),
     );
     expect(
       found.single.toString(),
-      'small-target   "Send" [16,200 30×30]: 30×30 target, under the 44×44 minimum',
+      'small-target   "Send now" [16,200 30×30]: 30×30 target, under the 44×44 minimum',
     );
-  });
-
-  test('a finding stays on one line', () {
-    final found = judgeScreen(
-      screen([
-        button('b', label: 'First\nSecond', frame: rect(16, 200, 30, 30)),
-      ]),
-    );
-    expect(found.single.toString(), isNot(contains('\n')));
-    expect(found.single.toString(), contains('"First Second"'));
   });
 
   test('only what shows counts as judged', () {
     int judged(List<Map<String, Object?>> nodes) =>
         inspectScreen(screen(nodes)).judged;
-    expect(judged([button('b')]), 1);
-    expect(
+    check(judged([button('b')])).equals(1);
+    check(
       judged([
         {'id': 'box', 'kind': 'container', 'hidden': true},
         text('t', 'Figs', parent: 'box'),
       ]),
-      0,
-    );
+    ).equals(0);
   });
 
   test('contrast ratio matches WCAG', () {

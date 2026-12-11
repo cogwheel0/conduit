@@ -125,6 +125,8 @@
           !over.isHidden && over.alpha > 0.99
             && (over.backgroundColor?.resolvedColor(with: over.traitCollection).cgColor.alpha ?? 0)
               > 0.99
+            // Rounded corners or a mask leave part of what is under showing.
+            && over.layer.cornerRadius == 0 && over.layer.mask == nil
             && over.frame.contains(v.frame)
         }
       }

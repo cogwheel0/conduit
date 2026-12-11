@@ -346,7 +346,7 @@ List<Finding> judgeScreen(Map dump) => inspectScreen(dump).found;
               c.json['paints'] == true &&
               !c.hidden &&
               c.shown != null &&
-              _sameFrame(c.shown!, frame),
+              _sameFrame(c.shown!, n.shown ?? frame),
         )) {
       final under = _flatten(backdrop, scheme);
       if (_near(_over(fill, under), under, 2)) {
@@ -468,7 +468,9 @@ Taking a dump, from a debug build only:
                 `app.cogwheel.conduit.screen-dump` (on a simulator:
                 `xcrun simctl spawn <udid> notifyutil -p <that name>`).
   Mac           run the app with `--probe <file>`, open the window, then
-                append the line `screen-dump <dump.json>` to `<file>.cmd`.
+                append the line `screen-dump <dump.json>` to <file> with its
+                extension replaced by `.cmd` (/tmp/state.json reads
+                /tmp/state.cmd).
 
 Dumps and reports hold the screen's own words and layout, which on a real
 account are private: keep them as scratch, outside the repository, and never
