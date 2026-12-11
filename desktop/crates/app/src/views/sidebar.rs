@@ -3468,12 +3468,7 @@ impl SidebarView {
         items
     }
 
-    pub(crate) fn hermes_filter_menu(
-        &self,
-        position: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
+    fn hermes_filter_menu(&self, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
         let l = cx.l10n().clone();
         let mut menu = NativeMenu::new();
         for item in self.hermes_menu_items(cx) {

@@ -1219,7 +1219,7 @@ fn hermes_pages(
         }
         set(false, false, cx);
         settle(cx, 700).await;
-        passed &= hermes_menu::hermes_menus(handle, &view, &stores, &shots, side, cx).await;
+        passed &= hermes_menu::hermes_menus(handle, &stores, &shots, side, cx).await;
         stores
             .navigation
             .update(cx, |n, cx| n.open_item(AreaItem::HermesCapabilities, cx));

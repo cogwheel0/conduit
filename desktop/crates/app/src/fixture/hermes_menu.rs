@@ -6,17 +6,17 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{AnyWindowHandle, AsyncApp, Entity, point, px};
+use gpui_kit::{AnyWindowHandle, AsyncApp};
 
+use crate::capture::drive;
 use crate::capture::grab::{self, Frame};
-use crate::views::main_window::MainWindow;
+use crate::l10n::ActiveL10n as _;
 
 /// Opens the menu, writes it to `out` (over the window), and answers with
 /// its items as AppKit lists them (`(disabled)` on a greyed one); none
 /// when it did not open.
 pub(crate) async fn conversations_menu(
     handle: AnyWindowHandle,
-    view: &Entity<MainWindow>,
     out: &Path,
     cx: &mut AsyncApp,
 ) -> Option<Vec<String>> {
@@ -42,13 +42,13 @@ pub(crate) async fn conversations_menu(
     });
     grab::install_menu_watch();
     grab::arm_menu_closer(Duration::from_secs(6));
-    let _ = handle.update(cx, |_, window, cx| {
-        view.update(cx, |mw, cx| {
-            mw.sidebar.update(cx, |s, cx| {
-                s.hermes_filter_menu(point(px(240.), px(120.)), window, cx)
-            })
-        })
-    });
+    // The heading's own button, clicked as a pointer would: the menu drops
+    // from where it is.
+    drive::activate(handle, cx);
+    let nodes = drive::nodes(handle, cx).await;
+    let filter = cx.update(|cx| cx.l10n().desktop_hermes_list_filter());
+    let at = drive::find(&nodes, "Button", |label| label == filter).and_then(|n| n.center())?;
+    drive::click(handle, at, cx).await;
     for _ in 0..300 {
         if let Ok(shot) = rx.try_recv() {
             cx.background_executor()
@@ -67,7 +67,6 @@ pub(crate) async fn conversations_menu(
 /// then with every one read: Mark All as Read offered, then greyed.
 pub(crate) async fn hermes_menus(
     handle: gpui_kit::AnyWindowHandle,
-    view: &Entity<MainWindow>,
     stores: &crate::stores::Stores,
     shots: &std::path::Path,
     side: &str,
@@ -89,7 +88,7 @@ pub(crate) async fn hermes_menus(
         }
         let which = if unread { "unread" } else { "read" };
         let out = shots.join(format!("fixture-hermes-{side}-menu-{which}-light.png"));
-        let items = conversations_menu(handle, view, &out, cx).await;
+        let items = conversations_menu(handle, &out, cx).await;
         let offered = items.as_ref().and_then(|items| {
             items
                 .iter()
