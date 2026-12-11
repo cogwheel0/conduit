@@ -1080,7 +1080,9 @@ mod tests {
         let store = cx.new(|_| AreasStore::new(daemon.rpc()));
         store.update(cx, |a, cx| a.adopt_hermes(unread_list([true, false]), cx));
         let held = daemon.hold::<methods::HermesMarkAllRead>();
-        let first = store.update(cx, |a, cx| a.mark_all_hermes_read(cx)).expect("a call");
+        let first = store
+            .update(cx, |a, cx| a.mark_all_hermes_read(cx))
+            .expect("a call");
         store.update(cx, |a, cx| a.adopt_hermes(unread_list([true, true]), cx));
         let second = store.update(cx, |a, cx| a.mark_all_hermes_read(cx));
         assert!(second.is_none(), "a second call");
