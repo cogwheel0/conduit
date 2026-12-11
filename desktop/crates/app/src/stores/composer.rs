@@ -2960,13 +2960,20 @@ impl ComposerStore {
             }
         }
         // Put back ready (a send given back, a draft back, files handed over)
-        // with an id the last daemon held: sent again once placed.
+        // with an id the last daemon held: sent again once placed. The copy
+        // that id names is let go: a daemon reconnected to may still hold
+        // its record (one that started again holds none, and ignores it).
+        let mut replaced = vec![];
         for a in &mut self.attachments {
             if Self::held_by_last_daemon(a, self.session) {
+                if let UploadState::Done { file_id } = &a.state {
+                    replaced.push(file_id.clone());
+                }
                 a.attempt = 1;
                 a.state = UploadState::Reading;
             }
         }
+        self.release_librechat_ids(replaced, cx);
         // Files on a LibreChat server go with a message to LibreChat only:
         // one to elsewhere leaves them out, kept for Try Again, which sends
         // them where the message goes then.

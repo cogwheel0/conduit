@@ -354,3 +354,31 @@ fn a_librechat_copy_answering_after_a_model_change_is_let_go_later(cx: &mut Test
         );
     }
 }
+
+/// Review 6295109879 ("Release completed LibreChat copies before reconnect
+/// replaces their IDs"): a reconnect sends a finished LibreChat file again,
+/// and the daemon may still hold the first copy's record (the same daemon
+/// keeps it): the first copy is let go as the file is sent again, and the
+/// second when the message is emptied.
+#[gpui_kit::test]
+fn a_librechat_copy_replaced_after_a_reconnect_is_let_go(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT])];
+    const COPY: &str = "librechat-Tide table.txt";
+    let (daemon, store, asked, _models) = librechat_store(LISTS, cx);
+    open_chat(&store, "c-librechat", cx);
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    assert_eq!(
+        sent_to(&asked, UploadTo::LibreChat).len(),
+        2,
+        "not sent again"
+    );
+    let copies = |daemon: &FakeDaemon| released(daemon).iter().filter(|id| *id == COPY).count();
+    assert_eq!(copies(&daemon), 1, "the first copy kept");
+    store.update(cx, |s, cx| s.discard_message(cx));
+    cx.run_until_parked();
+    assert_eq!(copies(&daemon), 2, "the second copy kept");
+}
