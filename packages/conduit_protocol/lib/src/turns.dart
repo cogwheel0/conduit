@@ -26,7 +26,9 @@ abstract class SendTurn with _$SendTurn {
     required String text,
     @Default(<String>[]) List<String> toolIds,
 
-    /// Knowledge bases to draw on, chosen with `#`.
+    /// Knowledge bases to draw on, chosen with `#`. With [context], refused
+    /// (`rpc.unsupported`, `contextNotOffered`) before anything is written
+    /// when the model takes no context (`ComposerOptions.context`).
     @Default(<KnowledgeSummary>[]) List<KnowledgeSummary> knowledge,
     @Default(false) bool webSearch,
     @Default(false) bool imageGeneration,
@@ -39,6 +41,8 @@ abstract class SendTurn with _$SendTurn {
 
     /// Web pages, YouTube transcripts, notes and knowledge files (`#`, the
     /// + menu's Web Page): the core's context attachments.
+    ///
+    /// Refused as [knowledge] is for a model that takes none.
     @Default(<ContextAttachmentDto>[]) List<ContextAttachmentDto> context,
 
     /// `@` users and channels and `$` skills in [text], which the daemon

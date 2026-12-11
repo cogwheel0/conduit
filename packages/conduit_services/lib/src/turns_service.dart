@@ -1349,15 +1349,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
         appChat: session.root,
         named: request.model != null || request.compareModels.isNotEmpty,
       );
-      // The context shown beside the files, as [_takeShownTray] found it,
-      // refused now if the model that answers takes none.
+      // The context shown beside the files, as [_takeShownTray] found it, or
+      // named with the message: refused now if the model takes none.
       final namedContext = tray == null
           ? null
           : request.shownTray!.toSet().difference(<String>{
               for (final file in tray.files) composerTrayFileKey(file),
             });
-      if (namedContext != null &&
-          namedContext.isNotEmpty &&
+      if ((namedContext?.isNotEmpty ??
+              request.context.isNotEmpty || request.knowledge.isNotEmpty) &&
           !chatSendTakesContext(
             chatSendRouteFactsFor(
               scope,

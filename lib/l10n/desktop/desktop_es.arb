@@ -486,7 +486,7 @@
   "desktopDirectFileTooManyImages": "{count, plural, =1{Este modelo acepta 1 imagen por mensaje. Quítala para añadir otra.} other{Este modelo acepta hasta {count} imágenes por mensaje. Quita una para añadir otra.}}",
   "desktopDirectFileImagesTooLarge": "Las imágenes de este mensaje superan los 20 MB en total. Quita una o adjunta imágenes más pequeñas.",
   "desktopAttachmentLeftOut": "{name} se adjuntó para otro modelo, así que queda fuera de este mensaje. Quítalo o elige Reintentar para adjuntarlo a este.",
-  "desktopFilesVerdictUnavailable": "Conduit no pudo comprobar adónde van los archivos de este mensaje, así que aún no los enviará. Lo volverá a intentar.",
+  "desktopFilesVerdictUnavailable": "Conduit no pudo comprobar qué acepta este modelo, así que el mensaje espera. Lo intentará de nuevo.",
   "desktopAttachmentHeldUntilSent": "Aquí hasta enviar",
   "desktopAttachmentHeldFor": "Guardado en este Mac. Va a {connection} con tu mensaje.",
   "desktopAttachmentHeldForModel": "Guardado en este Mac. Va al proveedor del modelo con tu mensaje.",
@@ -2704,5 +2704,8 @@
   "desktopAdminGroupDefaultModelsHelp": "Los miembros sin modelo predeterminado propio empiezan los chats nuevos con estos. Para un miembro de varios grupos con modelos predeterminados, incluidos los superiores, se usan los del grupo más profundo; sin ninguno, los del servidor. Guardar un cambio desconecta las apps abiertas de cada miembro.",
   "desktopAdminGroupChangeUnassignsTasks": "Las personas que ya no puedan editar una carpeta por este cambio dejan de estar asignadas a sus tareas, y no se les avisa.",
   "desktopSidebarHistory": "Historial",
-  "desktopKeyboardSwitchHistory": "Cambiar historial"
+  "desktopKeyboardSwitchHistory": "Cambiar historial",
+  "desktopContextLeftOut": "Este modelo no puede usar {names}. Este mensaje espera hasta que quites lo que no puede usar o elijas otro modelo.",
+  "desktopSendBlockedByContext": "Quita las notas, el conocimiento o las páginas web que este modelo no puede usar, o elige otro modelo.",
+  "desktopContextChipLeftOut": "{name}, excluido: este modelo no puede usarlo"
 }

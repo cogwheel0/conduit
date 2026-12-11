@@ -486,7 +486,7 @@
   "desktopDirectFileTooManyImages": "{count, plural, =1{Ce modèle accepte 1 image par message. Retirez-la pour en ajouter une autre.} other{Ce modèle accepte jusqu'à {count} images par message. Retirez-en une pour en ajouter une autre.}}",
   "desktopDirectFileImagesTooLarge": "Les images de ce message dépassent 20 Mo au total. Retirez-en une ou joignez des images plus petites.",
   "desktopAttachmentLeftOut": "{name} a été joint pour un autre modèle et reste donc hors de ce message. Retirez-le ou choisissez Réessayer pour le joindre à celui-ci.",
-  "desktopFilesVerdictUnavailable": "Conduit n'a pas pu vérifier où vont les fichiers de ce message ; il ne les enverra donc pas encore. Il réessaiera.",
+  "desktopFilesVerdictUnavailable": "Conduit n’a pas pu vérifier ce que ce modèle accepte, ce message attend donc. Une nouvelle tentative aura lieu.",
   "desktopAttachmentHeldUntilSent": "Ici jusqu'à l'envoi",
   "desktopAttachmentHeldFor": "Conservé sur ce Mac. Part vers {connection} avec votre message.",
   "desktopAttachmentHeldForModel": "Conservé sur ce Mac. Part vers le fournisseur du modèle avec votre message.",
@@ -2704,5 +2704,8 @@
   "desktopAdminGroupDefaultModelsHelp": "Les membres sans modèle par défaut propre commencent leurs nouvelles discussions avec ceux-ci. Pour un membre de plusieurs groupes ayant des modèles par défaut, groupes parents compris, ceux du groupe le plus profond s’appliquent ; sans aucun, ceux du serveur. Enregistrer une modification déconnecte les apps ouvertes de chaque membre.",
   "desktopAdminGroupChangeUnassignsTasks": "Les personnes qui ne peuvent plus modifier un dossier à la suite de ce changement sont retirées de ses tâches, sans en être averties.",
   "desktopSidebarHistory": "Historique",
-  "desktopKeyboardSwitchHistory": "Changer d’historique"
+  "desktopKeyboardSwitchHistory": "Changer d’historique",
+  "desktopContextLeftOut": "Ce modèle ne peut pas utiliser {names}. Ce message attend que vous retiriez ce qu’il ne peut pas utiliser ou choisissiez un autre modèle.",
+  "desktopSendBlockedByContext": "Retirez les notes, connaissances ou pages web que ce modèle ne peut pas utiliser, ou choisissez un autre modèle.",
+  "desktopContextChipLeftOut": "{name}, laissé de côté : ce modèle ne peut pas l’utiliser"
 }

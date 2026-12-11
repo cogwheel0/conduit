@@ -486,7 +486,7 @@
   "desktopDirectFileTooManyImages": "{count, plural, =1{Dit model neemt 1 afbeelding per bericht aan. Verwijder die om een andere toe te voegen.} other{Dit model neemt tot {count} afbeeldingen per bericht aan. Verwijder er een om een andere toe te voegen.}}",
   "desktopDirectFileImagesTooLarge": "De afbeeldingen in dit bericht zijn samen groter dan 20 MB. Verwijder er een of voeg kleinere afbeeldingen toe.",
   "desktopAttachmentLeftOut": "{name} is voor een ander model toegevoegd en blijft daarom buiten dit bericht. Verwijder het of kies Opnieuw proberen om het voor dit model toe te voegen.",
-  "desktopFilesVerdictUnavailable": "Conduit kon niet nagaan waar de bestanden van dit bericht naartoe gaan en verstuurt ze dus nog niet. Het probeert het opnieuw.",
+  "desktopFilesVerdictUnavailable": "Conduit kon niet controleren wat dit model aanneemt, dus dit bericht wacht. Er wordt opnieuw geprobeerd.",
   "desktopAttachmentHeldUntilSent": "Hier tot verzenden",
   "desktopAttachmentHeldFor": "Op deze Mac bewaard. Gaat met je bericht naar {connection}.",
   "desktopAttachmentHeldForModel": "Op deze Mac bewaard. Gaat met je bericht naar de aanbieder van het model.",
@@ -2704,5 +2704,8 @@
   "desktopAdminGroupDefaultModelsHelp": "Leden zonder eigen standaardmodel beginnen nieuwe chats met deze. Voor een lid van meerdere groepen met standaardmodellen, bovenliggende groepen inbegrepen, gelden die van de diepste groep; zonder zulke groepen die van de server. Een wijziging bewaren verbreekt de verbinding van de geopende apps van elk lid.",
   "desktopAdminGroupChangeUnassignsTasks": "Wie door deze wijziging een map niet meer kan bewerken, wordt van de taken in die map gehaald en krijgt daar geen bericht over.",
   "desktopSidebarHistory": "Geschiedenis",
-  "desktopKeyboardSwitchHistory": "Wissel geschiedenis"
+  "desktopKeyboardSwitchHistory": "Wissel geschiedenis",
+  "desktopContextLeftOut": "Dit model kan {names} niet gebruiken. Dit bericht wacht tot je verwijdert wat het niet kan gebruiken of een ander model kiest.",
+  "desktopSendBlockedByContext": "Verwijder de notities, kennis of webpagina's die dit model niet kan gebruiken, of kies een ander model.",
+  "desktopContextChipLeftOut": "{name}, weggelaten: dit model kan het niet gebruiken"
 }

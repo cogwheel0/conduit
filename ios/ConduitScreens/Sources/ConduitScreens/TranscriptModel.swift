@@ -965,9 +965,9 @@ public final class TranscriptModel {
         if $0.text == nil { $0.text = e.partialText }
       }
     // Unscoped: a fallback for a lost end. A held answer is gone; the
-    // stored copy shows the question waiting.
+    // stored copy shows the question waiting, or a queued answer waiting.
     case .turnFinished(let e) where e.chatId == chatId:
-      if e.held {
+      if e.held || e.queued {
         live[e.messageId] = nil
         rebuild()
         read(.turnEnd)
