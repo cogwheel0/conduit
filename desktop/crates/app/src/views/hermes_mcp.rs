@@ -455,7 +455,7 @@ impl Render for AddMcpSheet {
                     forms::field(l.hermes_api_key_title(), &self.key, None, None, window, cx)
                         .into_any_element(),
                 ],
-                Some(l.desktop_hermes_mcp_key_help().into()),
+                Some(crate::l10n::hermes_mcp_key_help(&l).into()),
                 cx,
             ))
             .when_some(self.error.clone(), |d, e| {
@@ -641,7 +641,7 @@ impl Render for McpKeySheet {
                     forms::field(l.hermes_api_key_title(), &self.key, None, None, window, cx)
                         .into_any_element(),
                 ],
-                Some(l.desktop_hermes_mcp_key_help().into()),
+                Some(crate::l10n::hermes_mcp_key_help(&l).into()),
                 cx,
             ))
             .when_some(self.error.clone(), |d, e| {
