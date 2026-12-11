@@ -125,6 +125,17 @@ void main() {
                       ),
                     ),
                   ),
+                  // Rows 48 tall in a list 110 tall: the third shows its top.
+                  SizedBox(
+                    width: 200,
+                    height: 110,
+                    child: ListView(
+                      children: [
+                        for (final name in ['Row 1', 'Row 2', 'Row 3'])
+                          button(name),
+                      ],
+                    ),
+                  ),
                   const DecoratedBox(
                     decoration: ShapeDecoration(
                       color: Color(0xFF222222),
@@ -161,6 +172,11 @@ void main() {
       expect(dump.toString(), isNot(contains('invented-secret')));
       expect(nodes.singleWhere((n) => n['text'] == 'Limes')['bg'], '#000000FF');
       expect(buildScreenDump(brightness: Brightness.dark)['scheme'], 'dark');
+      final cut = nodes.singleWhere(
+        (n) => (n['a11y'] as Map?)?['label'] == 'Row 3',
+      );
+      expect((cut['frame']! as Map)['h'], 14);
+      expect((cut['hit']! as Map)['h'], 48);
       for (final unseen in ['Figs', 'Dates']) {
         expect(nodes.singleWhere((n) => n['text'] == unseen)['hidden'], isTrue);
       }

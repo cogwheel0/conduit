@@ -519,6 +519,54 @@ void main() {
           rules: ['text-clipped'],
         ),
         (
+          name: 'a tap area that only wraps a named control is that control',
+          dump: screen([
+            button('row', label: '', frame: rect(0, 386, 393, 50)),
+            button('inner', parent: 'row', frame: rect(8, 387, 377, 48)),
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'a tap area around a named control VoiceOver cannot reach',
+          dump: screen([
+            button('row', label: '', frame: rect(0, 386, 393, 50)),
+            {
+              ...button('inner', parent: 'row', frame: rect(8, 387, 377, 48)),
+              'a11y': {'label': 'Send', 'role': 'button', 'exposed': false},
+            },
+          ]),
+          rules: ['unnamed'],
+        ),
+        (
+          name: 'a tap area with a small named control in it has no name',
+          dump: screen([
+            button('row', label: '', frame: rect(0, 386, 393, 50)),
+            button('inner', parent: 'row', frame: rect(8, 387, 44, 48)),
+          ]),
+          rules: ['unnamed'],
+        ),
+        (
+          name: 'a row its list cuts is judged by its whole size',
+          dump: screen([
+            {'id': 'list', 'kind': 'scroll', 'frame': rect(0, 59, 393, 793)},
+            button(
+              'cut',
+              parent: 'list',
+              frame: rect(0, 832, 393, 20),
+              extra: {
+                'hit': {'w': 393, 'h': 48},
+              },
+            ),
+            button('short', parent: 'list', frame: rect(0, 59, 393, 20)),
+          ]),
+          rules: ['small-target'],
+        ),
+        (
+          name: 'a control over the whole screen is not outside the safe area',
+          dump: screen([button('scrim', frame: rect(0, 0, 393, 852))]),
+          rules: [],
+        ),
+        (
           name: 'a page slid off the screen is not judged',
           dump: screen([
             button('b', label: '', frame: rect(420, 200, 20, 20)),
