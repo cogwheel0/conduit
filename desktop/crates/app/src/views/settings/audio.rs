@@ -573,7 +573,13 @@ impl AudioPane {
             engines.push(Choice::new("server", l10n.stt_engine_server()));
         }
         if voice.is_some_and(|v| v.local_stt) || engine == "local" {
-            engines.push(Choice::new("local", l10n.desktop_stt_engine_whisper()));
+            engines.push(Choice::new(
+                "local",
+                crate::l10n::mac_or_pc(
+                    l10n.desktop_stt_engine_whisper(),
+                    l10n.desktop_stt_engine_whisper_pc(),
+                ),
+            ));
         }
         let mut rows = vec![
             settings_row(

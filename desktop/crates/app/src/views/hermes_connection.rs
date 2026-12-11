@@ -1190,9 +1190,7 @@ impl HermesConnectionSheet {
                         s.note = None;
                         let l = cx.l10n().clone();
                         match outcome {
-                            None => {
-                                s.error = Some(l.desktop_hermes_dashboard_headers_unsupported())
-                            }
+                            None => s.error = Some(crate::l10n::dashboard_headers_unsupported(&l)),
                             // The list it answered with is not taken out of
                             // order: the read just below brings it.
                             Some(Ok(DashboardOutcome::SignedIn(_))) => {
@@ -1322,9 +1320,7 @@ impl HermesConnectionSheet {
     pub fn sign_in_note(&self, has_headers: bool, active: bool, l: &L10n) -> Option<String> {
         match self.auth {
             Auth::Token => None,
-            Auth::Dashboard if has_headers => {
-                Some(l.desktop_hermes_dashboard_headers_unsupported())
-            }
+            Auth::Dashboard if has_headers => Some(crate::l10n::dashboard_headers_unsupported(l)),
             Auth::Dashboard if !active => Some(format!(
                 "{} {}",
                 l.hermes_dashboard_auth_help(),

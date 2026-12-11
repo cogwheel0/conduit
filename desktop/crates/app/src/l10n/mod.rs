@@ -209,6 +209,30 @@ impl ActiveL10n for App {
     }
 }
 
+/// [`L10n::desktop_hermes_mcp_key_help`], "this computer" off the Mac.
+pub fn hermes_mcp_key_help(l: &L10n) -> String {
+    mac_or_pc(
+        l.desktop_hermes_mcp_key_help(),
+        l.desktop_hermes_mcp_key_help_pc(),
+    )
+}
+
+/// [`L10n::desktop_hermes_dashboard_headers_unsupported`], off the Mac too.
+pub fn dashboard_headers_unsupported(l: &L10n) -> String {
+    mac_or_pc(
+        l.desktop_hermes_dashboard_headers_unsupported(),
+        l.desktop_hermes_dashboard_headers_unsupported_pc(),
+    )
+}
+
+/// [`L10n::desktop_scheduled_tasks_description`], off the Mac too.
+pub fn scheduled_tasks_description(l: &L10n) -> String {
+    mac_or_pc(
+        l.desktop_scheduled_tasks_description(),
+        l.desktop_scheduled_tasks_description_pc(),
+    )
+}
+
 /// "On This Mac", or "On This Computer" off the Mac.
 pub fn on_this_device(l: &L10n) -> String {
     mac_or_pc(l.desktop_on_this_mac(), l.desktop_on_this_mac_pc())
