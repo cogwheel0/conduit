@@ -256,6 +256,8 @@ public final class TranscriptModel {
     didSet { if answering != oldValue { onAnswering?(answering) } }
   }
   public var onAnswering: ((Bool) -> Void)?
+  /// A subscribe naming the chat followed now has gone out.
+  public var onSubscribed: (() -> Void)?
   /// A refusal held aside turned out to be the chat's own (or a new chat
   /// shows again): the text to put back into the field, and the chat (nil:
   /// a new chat) whose field it goes into.
@@ -779,6 +781,7 @@ public final class TranscriptModel {
     subscribeWaiters = []
     waiters.forEach { $0.resume() }
     guard !stopped else { return }
+    onSubscribed?()
     guard let reason = readAfterSubscribing else {
       // What asked while the subscription was out goes now.
       if let waiting = pendingReasons.first { read(waiting) }
