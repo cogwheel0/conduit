@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for the chat page's More menu (the core's chatPageMoreItems), which Flutter's chat page and the native iPhone page both list. Inputs are what the core decides for the open chat: `chat` a chat is open, `temporary` it is never stored, `hermes` it is a Hermes session's, `readOnly` another user's; `share`, `generateTitle`, `duplicate`, `move` and `export` what the menu rules offer it; `chatSettings` the Chat Settings entry (none, editor or applied); `hermesContext` its Context & Usage. Absent inputs are false (none for chatSettings). Items are listed in order.",
+  "about": "Shared cases for the chat page's More menu (the core's chatPageMoreItems), which Flutter's chat page and the native iPhone page both list. Inputs are what the core decides for the open chat: `chat` a chat is open, `temporary` it is never stored, `hermes` it is a Hermes session's, `readOnly` another user's (for a Hermes chat: a session another Hermes app owns, which keeps every command); `unread` whether a Hermes session is unread (absent: its server does not track reading); `share`, `generateTitle`, `duplicate`, `move` and `export` what the menu rules offer it; `chatSettings` the Chat Settings entry (none, editor or applied); `hermesContext` its Context & Usage. Absent inputs are false (none for chatSettings). Items are listed in order.",
   "cases": [
     {
       "name": "a new chat lists nothing of its own",
@@ -48,9 +48,49 @@
       "expected": ["chatSettings"]
     },
     {
-      "name": "a Hermes chat lists its context and its export",
-      "inputs": { "chat": true, "hermes": true, "hermesContext": true, "export": true },
-      "expected": ["hermesContext", "export"]
+      "name": "a Hermes chat lists its session's commands, its context and its export",
+      "inputs": {
+        "chat": true, "hermes": true, "unread": true, "hermesContext": true, "export": true
+      },
+      "expected": [
+        "pin", "archive", "markRead", "rename", "hermesContext", "export", "delete"
+      ]
+    },
+    {
+      "name": "a Hermes chat already read offers Mark as Unread",
+      "inputs": {
+        "chat": true, "hermes": true, "unread": false, "hermesContext": true, "export": true
+      },
+      "expected": [
+        "pin", "archive", "markUnread", "rename", "hermesContext", "export", "delete"
+      ]
+    },
+    {
+      "name": "a Hermes server that does not track reading offers no read mark",
+      "inputs": { "chat": true, "hermes": true },
+      "expected": ["pin", "archive", "rename", "delete"]
+    },
+    {
+      "name": "a pinned Hermes chat offers Unpin",
+      "inputs": { "chat": true, "hermes": true, "pinned": true, "unread": false },
+      "expected": ["unpin", "archive", "markUnread", "rename", "delete"]
+    },
+    {
+      "name": "an archived Hermes chat offers no pin",
+      "inputs": {
+        "chat": true, "hermes": true, "archived": true, "pinned": true, "unread": true
+      },
+      "expected": ["unarchive", "markRead", "rename", "delete"]
+    },
+    {
+      "name": "a Hermes session another Hermes app owns keeps every command",
+      "inputs": {
+        "chat": true, "hermes": true, "readOnly": true, "unread": true,
+        "hermesContext": true, "export": true
+      },
+      "expected": [
+        "pin", "archive", "markRead", "rename", "hermesContext", "export", "delete"
+      ]
     },
     {
       "name": "another user's chat may still be exported",

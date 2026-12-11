@@ -23,14 +23,15 @@ extension TranscriptItem.Content {
     case .blockBody: "body"
     case .aside: "aside"
     case .thinking: "line"
+    case .queued: "queued"
     case .bar: "bar"
     case .followUps: "followUps"
     }
   }
 
   static let reuseKinds = [
-    "chunk", "question", "files", "held", "notSent", "header", "error", "line", "body", "aside", "bar",
-    "followUps",
+    "chunk", "question", "files", "held", "notSent", "header", "error", "line", "body", "aside", "queued",
+    "bar", "followUps",
   ]
 }
 

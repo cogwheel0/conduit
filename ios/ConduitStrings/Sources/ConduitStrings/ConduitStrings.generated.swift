@@ -159,6 +159,11 @@ extension ConduitStrings {
         "chatQueuedOfflineTitle": .text("Zařazeno offline"),
         "chatQueuedPendingTitle": .text("Zařazeno k odeslání"),
         "chatQueuedFailedTitle": .text("Odeslání se nezdařilo"),
+        "chatQueuedPendingMessage": .text("Conduit spustí tuto odpověď, jakmile poběží synchronizace."),
+        "chatQueuedOfflineMessage": .text("Tato odpověď začne, až bude server dostupný."),
+        "chatQueuedFailedMessage": .text("Zkuste odpověď ve frontě odeslat znovu nebo ji zrušte."),
+        "retryWithoutReasoningEffort": .text("Zkusit znovu bez úrovně uvažování"),
+        "reasoningEffortClearIncomplete": .text("Nastavení úrovně uvažování se nepodařilo úplně vymazat – tento pokus pokračuje bez něj."),
         "chatHeldMessageWaiting": .text("Čeká na dokončení aktuální odpovědi"),
         "directModelToolsUnsupported": .text("Tento model neumí používat nástroje, a proto nemůže vyhledávat na webu. Vypněte vyhledávání na webu a všechny nástroje a zkuste to znovu."),
         "heldReplyStillRunning": .text("Server na této odpovědi stále pracuje. Otevřete tento chat později znovu, abyste ji viděli."),
@@ -453,6 +458,11 @@ extension ConduitStrings {
         "chatQueuedOfflineTitle": .text("Offline eingereiht"),
         "chatQueuedPendingTitle": .text("Zum Senden eingereiht"),
         "chatQueuedFailedTitle": .text("Senden fehlgeschlagen"),
+        "chatQueuedPendingMessage": .text("Conduit startet diese Antwort, sobald die Synchronisierung läuft."),
+        "chatQueuedOfflineMessage": .text("Diese Antwort startet, sobald der Server erreichbar ist."),
+        "chatQueuedFailedMessage": .text("Versuche die eingereihte Antwort erneut oder brich sie ab."),
+        "retryWithoutReasoningEffort": .text("Ohne Denkaufwand erneut versuchen"),
+        "reasoningEffortClearIncomplete": .text("Der Denkaufwand konnte nicht vollständig entfernt werden – dieser Versuch läuft ohne ihn weiter."),
         "chatHeldMessageWaiting": .text("Wartet, bis die aktuelle Antwort fertig ist"),
         "directModelToolsUnsupported": .text("Dieses Modell kann keine Werkzeuge verwenden und deshalb nicht im Web suchen. Schalte die Websuche und alle Werkzeuge aus und versuche es erneut."),
         "heldReplyStillRunning": .text("Der Server arbeitet noch an dieser Antwort. Öffne diesen Chat später erneut, um sie zu sehen."),
@@ -747,6 +757,11 @@ extension ConduitStrings {
         "chatQueuedOfflineTitle": .text("En cola sin conexión"),
         "chatQueuedPendingTitle": .text("En cola para enviar"),
         "chatQueuedFailedTitle": .text("Error al enviar"),
+        "chatQueuedPendingMessage": .text("Conduit iniciará esta respuesta en cuanto se ejecute la sincronización."),
+        "chatQueuedOfflineMessage": .text("Esta respuesta empezará cuando el servidor esté disponible."),
+        "chatQueuedFailedMessage": .text("Reintenta la respuesta en cola o cancélala."),
+        "retryWithoutReasoningEffort": .text("Reintentar sin esfuerzo de razonamiento"),
+        "reasoningEffortClearIncomplete": .text("No se pudo borrar por completo el esfuerzo de razonamiento; este reintento continúa sin él."),
         "chatHeldMessageWaiting": .text("Esperando a que termine la respuesta actual"),
         "directModelToolsUnsupported": .text("Este modelo no puede usar herramientas, así que no puede buscar en la web. Desactiva la búsqueda web y cualquier herramienta y vuelve a intentarlo."),
         "heldReplyStillRunning": .text("El servidor aún está trabajando en esta respuesta. Vuelve a abrir esta conversación más tarde para verla."),
@@ -1041,6 +1056,11 @@ extension ConduitStrings {
         "chatQueuedOfflineTitle": .text("En file d'attente hors ligne"),
         "chatQueuedPendingTitle": .text("En file d'attente pour l'envoi"),
         "chatQueuedFailedTitle": .text("Échec de l'envoi"),
+        "chatQueuedPendingMessage": .text("Conduit démarrera cette réponse dès que la synchronisation s'exécutera."),
+        "chatQueuedOfflineMessage": .text("Cette réponse démarrera lorsque le serveur sera joignable."),
+        "chatQueuedFailedMessage": .text("Réessayez la réponse en file d'attente ou annulez-la."),
+        "retryWithoutReasoningEffort": .text("Réessayer sans effort de raisonnement"),
+        "reasoningEffortClearIncomplete": .text("L'effort de raisonnement n'a pas pu être entièrement effacé — cette nouvelle tentative continue sans lui."),
         "chatHeldMessageWaiting": .text("En attente de la fin de la réponse en cours"),
         "directModelToolsUnsupported": .text("Ce modèle ne peut pas utiliser d'outils et ne peut donc pas effectuer de recherche sur le Web. Désactivez la recherche Web et tous les outils, puis réessayez."),
         "heldReplyStillRunning": .text("Le serveur travaille encore sur cette réponse. Rouvrez ce chat plus tard pour la voir."),
@@ -1335,6 +1355,11 @@ extension ConduitStrings {
         "chatQueuedOfflineTitle": .text("In coda offline"),
         "chatQueuedPendingTitle": .text("In coda per l'invio"),
         "chatQueuedFailedTitle": .text("Invio non riuscito"),
+        "chatQueuedPendingMessage": .text("Conduit avvierà questa risposta appena parte la sincronizzazione."),
+        "chatQueuedOfflineMessage": .text("Questa risposta inizierà quando il server sarà raggiungibile."),
+        "chatQueuedFailedMessage": .text("Riprova la risposta in coda o annullala."),
+        "retryWithoutReasoningEffort": .text("Riprova senza livello di ragionamento"),
+        "reasoningEffortClearIncomplete": .text("Impossibile cancellare completamente il livello di ragionamento; questo tentativo continua senza."),
         "chatHeldMessageWaiting": .text("In attesa che finisca la risposta in corso"),
         "directModelToolsUnsupported": .text("Questo modello non può usare strumenti, quindi non può cercare sul web. Disattiva la ricerca web e gli strumenti, poi riprova."),
         "heldReplyStillRunning": .text("Il server sta ancora lavorando a questa risposta. Riapri questa chat più tardi per vederla."),
@@ -1629,6 +1654,11 @@ extension ConduitStrings {
         "chatQueuedOfflineTitle": .text("オフラインでキュー済み"),
         "chatQueuedPendingTitle": .text("送信用にキュー済み"),
         "chatQueuedFailedTitle": .text("送信に失敗しました"),
+        "chatQueuedPendingMessage": .text("同期が実行され次第、Conduit がこの応答を開始します。"),
+        "chatQueuedOfflineMessage": .text("サーバーに接続できるようになると、この応答が開始されます。"),
+        "chatQueuedFailedMessage": .text("キュー内の応答を再試行するか、キャンセルしてください。"),
+        "retryWithoutReasoningEffort": .text("推論レベルを指定せずに再試行"),
+        "reasoningEffortClearIncomplete": .text("推論レベルの設定を完全に解除できませんでした。この再試行では指定せずに続行します。"),
         "chatHeldMessageWaiting": .text("現在の回答が終わるのを待っています"),
         "directModelToolsUnsupported": .text("このモデルはツールを使用できないため、Web 検索を実行できません。Web 検索とツールをすべてオフにしてから、もう一度お試しください。"),
         "heldReplyStillRunning": .text("サーバーはまだこの回答を作成しています。後でこのチャットをもう一度開いて確認してください。"),
@@ -1923,6 +1953,11 @@ extension ConduitStrings {
         "chatQueuedOfflineTitle": .text("오프라인으로 대기열에 추가됨"),
         "chatQueuedPendingTitle": .text("전송 대기 중"),
         "chatQueuedFailedTitle": .text("전송 실패"),
+        "chatQueuedPendingMessage": .text("동기화가 실행되는 즉시 Conduit가 이 응답을 시작합니다."),
+        "chatQueuedOfflineMessage": .text("서버에 연결할 수 있으면 이 응답이 시작됩니다."),
+        "chatQueuedFailedMessage": .text("대기 중인 응답을 다시 시도하거나 취소하세요."),
+        "retryWithoutReasoningEffort": .text("추론 수준 없이 재시도"),
+        "reasoningEffortClearIncomplete": .text("추론 수준 설정을 완전히 지울 수 없었습니다. 이번 재시도는 이를 제외하고 진행합니다."),
         "chatHeldMessageWaiting": .text("현재 답변이 끝나기를 기다리는 중"),
         "directModelToolsUnsupported": .text("이 모델은 도구를 사용할 수 없어 웹을 검색할 수 없습니다. 웹 검색과 모든 도구를 끈 후 다시 시도하세요."),
         "heldReplyStillRunning": .text("서버가 아직 이 답변을 작성하고 있습니다. 나중에 이 채팅을 다시 열어 확인하세요."),
@@ -2217,6 +2252,11 @@ extension ConduitStrings {
         "chatQueuedOfflineTitle": .text("Offline in wachtrij"),
         "chatQueuedPendingTitle": .text("In wachtrij voor verzending"),
         "chatQueuedFailedTitle": .text("Verzenden mislukt"),
+        "chatQueuedPendingMessage": .text("Conduit start deze reactie zodra synchronisatie wordt uitgevoerd."),
+        "chatQueuedOfflineMessage": .text("Deze reactie start wanneer de server bereikbaar is."),
+        "chatQueuedFailedMessage": .text("Probeer de reactie in de wachtrij opnieuw of annuleer deze."),
+        "retryWithoutReasoningEffort": .text("Opnieuw proberen zonder redeneerniveau"),
+        "reasoningEffortClearIncomplete": .text("Het redeneerniveau kon niet volledig worden gewist — deze poging gaat zonder dit niveau verder."),
         "chatHeldMessageWaiting": .text("Wacht tot het huidige antwoord klaar is"),
         "directModelToolsUnsupported": .text("Dit model kan geen hulpmiddelen gebruiken en kan dus niet op het web zoeken. Zet webzoeken en alle hulpmiddelen uit en probeer het opnieuw."),
         "heldReplyStillRunning": .text("De server werkt nog aan dit antwoord. Open deze chat later opnieuw om het te zien."),
@@ -2511,6 +2551,11 @@ extension ConduitStrings {
         "chatQueuedOfflineTitle": .text("W kolejce offline"),
         "chatQueuedPendingTitle": .text("Czeka na wysłanie"),
         "chatQueuedFailedTitle": .text("Wysyłanie nie powiodło się"),
+        "chatQueuedPendingMessage": .text("Conduit rozpocznie tę odpowiedź, gdy tylko wykona synchronizację."),
+        "chatQueuedOfflineMessage": .text("Ta odpowiedź rozpocznie się, gdy serwer będzie dostępny."),
+        "chatQueuedFailedMessage": .text("Ponów próbę wysłania oczekującej odpowiedzi lub anuluj ją."),
+        "retryWithoutReasoningEffort": .text("Ponów bez nakładu rozumowania"),
+        "reasoningEffortClearIncomplete": .text("Nie udało się całkowicie wyczyścić nakładu rozumowania — ponowienie próby przebiegnie bez niego."),
         "chatHeldMessageWaiting": .text("Czeka na zakończenie bieżącej odpowiedzi"),
         "directModelToolsUnsupported": .text("Ten model nie może używać narzędzi, więc nie może przeszukiwać sieci. Wyłącz wyszukiwanie w sieci i wszystkie narzędzia, a następnie spróbuj ponownie."),
         "heldReplyStillRunning": .text("Serwer wciąż pracuje nad tą odpowiedzią. Otwórz ten czat ponownie później, aby ją zobaczyć."),
@@ -2805,6 +2850,11 @@ extension ConduitStrings {
         "chatQueuedOfflineTitle": .text("В очереди офлайн"),
         "chatQueuedPendingTitle": .text("В очереди на отправку"),
         "chatQueuedFailedTitle": .text("Отправка не удалась"),
+        "chatQueuedPendingMessage": .text("Conduit начнет этот ответ, как только запустится синхронизация."),
+        "chatQueuedOfflineMessage": .text("Этот ответ начнется, когда сервер станет доступен."),
+        "chatQueuedFailedMessage": .text("Повторите ответ из очереди или отмените его."),
+        "retryWithoutReasoningEffort": .text("Повторить без уровня рассуждения"),
+        "reasoningEffortClearIncomplete": .text("Не удалось полностью сбросить уровень рассуждения — повтор выполняется без него."),
         "chatHeldMessageWaiting": .text("Ожидает завершения текущего ответа"),
         "directModelToolsUnsupported": .text("Эта модель не умеет использовать инструменты, поэтому не может искать в интернете. Отключите веб-поиск и все инструменты, затем повторите попытку."),
         "heldReplyStillRunning": .text("Сервер ещё работает над этим ответом. Откройте этот чат позже, чтобы увидеть его."),
@@ -3099,6 +3149,11 @@ extension ConduitStrings {
         "chatQueuedOfflineTitle": .text("Zaradené offline"),
         "chatQueuedPendingTitle": .text("Zaradené na odoslanie"),
         "chatQueuedFailedTitle": .text("Odoslanie zlyhalo"),
+        "chatQueuedPendingMessage": .text("Conduit spustí túto odpoveď hneď, ako sa spustí synchronizácia."),
+        "chatQueuedOfflineMessage": .text("Táto odpoveď sa spustí, keď bude server dostupný."),
+        "chatQueuedFailedMessage": .text("Skúste odpoveď vo fronte znova alebo ju zrušte."),
+        "retryWithoutReasoningEffort": .text("Opakovať bez úrovne uvažovania"),
+        "reasoningEffortClearIncomplete": .text("Nastavenia úrovne uvažovania sa nepodarilo úplne vymazať – tento pokus pokračuje bez nej."),
         "chatHeldMessageWaiting": .text("Čaká na dokončenie aktuálnej odpovede"),
         "directModelToolsUnsupported": .text("Tento model nevie používať nástroje, a preto nemôže vyhľadávať na webe. Vypnite vyhľadávanie na webe a všetky nástroje a skúste to znova."),
         "heldReplyStillRunning": .text("Server na tejto odpovedi stále pracuje. Otvorte tento chat neskôr znova, aby ste ju videli."),
@@ -3393,6 +3448,11 @@ extension ConduitStrings {
         "chatQueuedOfflineTitle": .text("离线排队中"),
         "chatQueuedPendingTitle": .text("已排队等待发送"),
         "chatQueuedFailedTitle": .text("发送失败"),
+        "chatQueuedPendingMessage": .text("同步运行后，Conduit 将立即开始此响应。"),
+        "chatQueuedOfflineMessage": .text("服务器可访问时，此响应将开始。"),
+        "chatQueuedFailedMessage": .text("重试排队的响应或取消它。"),
+        "retryWithoutReasoningEffort": .text("不使用推理强度重试"),
+        "reasoningEffortClearIncomplete": .text("无法完全清除推理强度设置——此次重试将在不使用它的情况下继续。"),
         "chatHeldMessageWaiting": .text("正在等待当前回复完成"),
         "directModelToolsUnsupported": .text("此模型无法使用工具，因此无法搜索网页。请关闭网页搜索和所有工具后重试。"),
         "heldReplyStillRunning": .text("服务器仍在处理此回复。请稍后重新打开此对话查看。"),
@@ -3687,6 +3747,11 @@ extension ConduitStrings {
         "chatQueuedOfflineTitle": .text("離線排隊中"),
         "chatQueuedPendingTitle": .text("已排入傳送佇列"),
         "chatQueuedFailedTitle": .text("傳送失敗"),
+        "chatQueuedPendingMessage": .text("同步執行後，Conduit 會立即開始這則回應。"),
+        "chatQueuedOfflineMessage": .text("伺服器可連線時，這則回應就會開始。"),
+        "chatQueuedFailedMessage": .text("重試佇列中的回應或取消。"),
+        "retryWithoutReasoningEffort": .text("不使用推理強度重試"),
+        "reasoningEffortClearIncomplete": .text("無法完全清除推理強度設定——這次重試將在不使用它的情況下繼續。"),
         "chatHeldMessageWaiting": .text("正在等待目前的回覆完成"),
         "directModelToolsUnsupported": .text("此模型無法使用工具，因此無法搜索網頁。請關閉網頁搜索和所有工具後重試。"),
         "heldReplyStillRunning": .text("伺服器仍在處理此回覆。請稍後重新開啟此對話查看。"),
@@ -3981,6 +4046,11 @@ extension ConduitStrings {
         "chatQueuedOfflineTitle": .text("Queued Offline"),
         "chatQueuedPendingTitle": .text("Queued for Sending"),
         "chatQueuedFailedTitle": .text("Send Failed"),
+        "chatQueuedPendingMessage": .text("Conduit will start this response as soon as sync runs."),
+        "chatQueuedOfflineMessage": .text("This response will start when the server is reachable."),
+        "chatQueuedFailedMessage": .text("Retry the queued response or cancel it."),
+        "retryWithoutReasoningEffort": .text("Retry Without Reasoning Effort"),
+        "reasoningEffortClearIncomplete": .text("Could not fully clear the reasoning effort settings — this retry continues without it."),
         "chatHeldMessageWaiting": .text("Waiting for the current reply to finish"),
         "directModelToolsUnsupported": .text("This model can't use tools, so it can't search the web. Turn off web search and any tools, then try again."),
         "heldReplyStillRunning": .text("The server is still working on this reply. Open this chat again later to see it."),
@@ -4269,6 +4339,11 @@ extension ConduitStrings {
     ("chatQueuedOfflineTitle", \.chatQueuedOfflineTitle),
     ("chatQueuedPendingTitle", \.chatQueuedPendingTitle),
     ("chatQueuedFailedTitle", \.chatQueuedFailedTitle),
+    ("chatQueuedPendingMessage", \.chatQueuedPendingMessage),
+    ("chatQueuedOfflineMessage", \.chatQueuedOfflineMessage),
+    ("chatQueuedFailedMessage", \.chatQueuedFailedMessage),
+    ("retryWithoutReasoningEffort", \.retryWithoutReasoningEffort),
+    ("reasoningEffortClearIncomplete", \.reasoningEffortClearIncomplete),
     ("chatHeldMessageWaiting", \.chatHeldMessageWaiting),
     ("directModelToolsUnsupported", \.directModelToolsUnsupported),
     ("heldReplyStillRunning", \.heldReplyStillRunning),
@@ -5152,6 +5227,31 @@ extension ConduitStrings {
   ///
   /// Title shown when a queued assistant response has failed and needs user action.
   public var chatQueuedFailedTitle: String { self.table.text("chatQueuedFailedTitle") }
+
+  /// Conduit will start this response as soon as sync runs.
+  ///
+  /// Body text shown for a queued assistant response that is waiting to be sent.
+  public var chatQueuedPendingMessage: String { self.table.text("chatQueuedPendingMessage") }
+
+  /// This response will start when the server is reachable.
+  ///
+  /// Body text shown for an offline queued assistant response.
+  public var chatQueuedOfflineMessage: String { self.table.text("chatQueuedOfflineMessage") }
+
+  /// Retry the queued response or cancel it.
+  ///
+  /// Body text shown when a queued assistant response has failed and offers retry or cancel.
+  public var chatQueuedFailedMessage: String { self.table.text("chatQueuedFailedMessage") }
+
+  /// Retry Without Reasoning Effort
+  ///
+  /// Action on a failed response that clears the model's reasoning effort and retries.
+  public var retryWithoutReasoningEffort: String { self.table.text("retryWithoutReasoningEffort") }
+
+  /// Could not fully clear the reasoning effort settings — this retry continues without it.
+  ///
+  /// Warning shown when a without-effort retry continues although clearing the saved reasoning effort was not confirmed.
+  public var reasoningEffortClearIncomplete: String { self.table.text("reasoningEffortClearIncomplete") }
 
   /// Waiting for the current reply to finish
   ///

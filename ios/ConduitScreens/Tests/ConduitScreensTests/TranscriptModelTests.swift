@@ -184,7 +184,7 @@ final class TranscriptModelTests: XCTestCase {
     let model = await started("chat-tide", [Self.question("q1", "Low?"), answer])
     XCTAssertEqual(
       model.rows[1].parts,
-      [.markdown("Noon."), .aside(.comparison), .aside(.queued(QueuedCompletionDto(offline: true)))])
+      [.markdown("Noon."), .aside(.comparison), .queued(QueuedCompletionDto(offline: true))])
     XCTAssertEqual(model.rows[1].followUps, [], "a queued answer shows no footer")
 
     // Out of the queue and nothing else changed: its suggestions show.
@@ -340,7 +340,7 @@ final class TranscriptModelTests: XCTestCase {
       "a1", "", streaming: true, blocks: [MessageBlockDto(kind: .followUps, followUps: ["Why?"])])
     queued.queued = QueuedCompletionDto(offline: true)
     let model = await started("chat-tide", [Self.question("q1", "Low?"), queued])
-    XCTAssertEqual(model.rows[1].parts, [.aside(.queued(QueuedCompletionDto(offline: true)))])
+    XCTAssertEqual(model.rows[1].parts, [.queued(QueuedCompletionDto(offline: true))])
     XCTAssertEqual(model.rows[1].followUps, [], "its footer is not up: no suggestions")
 
     // Out of the queue and finished, the same answer offers them.
