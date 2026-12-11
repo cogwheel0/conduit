@@ -1154,6 +1154,8 @@
   "desktopCloseShell": "Chiudi la shell",
   "desktopResizeShell": "Ridimensiona la shell",
   "desktopAllNotes": "Tutte le note",
+  "desktopNoNoteSelected": "Nessuna nota selezionata",
+  "desktopNotesCount": "{count, plural, =1{1 nota} other{{count} note}}",
   "desktopMenuSettings": "Impostazioni…",
   "desktopMenuServices": "Servizi",
   "desktopMenuHide": "Nascondi Conduit",

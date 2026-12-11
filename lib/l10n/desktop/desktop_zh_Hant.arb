@@ -1154,6 +1154,8 @@
   "desktopCloseShell": "關閉 Shell",
   "desktopResizeShell": "調整 Shell 大小",
   "desktopAllNotes": "所有筆記",
+  "desktopNoNoteSelected": "未選擇筆記",
+  "desktopNotesCount": "{count, plural, other{{count} 則筆記}}",
   "desktopMenuSettings": "設定…",
   "desktopMenuServices": "服務",
   "desktopMenuHide": "隱藏 Conduit",

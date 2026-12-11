@@ -656,7 +656,11 @@ impl PromptEditor {
                             .when(production, |d| {
                                 d.child(badge(
                                     l.desktop_workspace_prompt_history_live(),
-                                    r.selected,
+                                    // The chip wash: neutral under either accent policy.
+                                    conduit_components::theme::with_alpha(
+                                        r.text,
+                                        if t.dark { 0.14 } else { 0.07 },
+                                    ),
                                     r.text,
                                     cx,
                                 ))

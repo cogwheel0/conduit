@@ -57,7 +57,6 @@ use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::navigation::WorkspaceSection;
 use crate::stores::rpc::Rpc;
-use crate::views::forms;
 use crate::views::settings::controls::{self, Choice};
 
 pub use editor::{EditorEvent, ItemEditor};
@@ -346,7 +345,8 @@ impl WorkspacePane {
         cx: &mut Context<Self>,
     ) -> Self {
         let rpc = stores.connection.read(cx).rpc();
-        let search = forms::input(cx.l10n().desktop_search(), false, window, cx);
+        let hint = cx.l10n().desktop_search();
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         stores.connection.update(cx, |c, _| {
             c.subscribe("workspace", &[events::WORKSPACE_CHANGED], vec![])
         });
@@ -1324,6 +1324,7 @@ impl WorkspacePane {
         let section = self.section;
         let access = self.allows(section);
         let list = self.list(section).clone();
+        crate::views::forms::follow_placeholder(&self.search, l.desktop_search(), window, cx);
         let field = search_pill(
             Some(
                 bare_input(&self.search, l.desktop_search(), t.metrics.control).into_any_element(),

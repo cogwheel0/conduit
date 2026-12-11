@@ -103,9 +103,11 @@ pub(crate) async fn ax(
                 .trim()
                 .to_string();
             let control = CONTROL_ROLES.contains(&role);
-            // Named headings and outlines (a sidebar group's name) are
-            // reported too, beside the controls.
-            let named_group = matches!(role, "Heading" | "Tree") && !label.is_empty();
+            // Named headings, outlines (a sidebar group's name), lists and
+            // regions (Notes' list and the note beside it) are reported
+            // too, beside the controls.
+            let named_group =
+                matches!(role, "Heading" | "Tree" | "ListBox" | "Group") && !label.is_empty();
             if !control && !named_group {
                 continue;
             }
