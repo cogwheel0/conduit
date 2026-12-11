@@ -92,6 +92,9 @@ pub struct SheetHost<V: SheetBody> {
     /// The height last asked of the window, so a request never repeats
     /// while AppKit resizes it.
     requested: Rc<Cell<Option<f32>>>,
+    /// Whether the dialog's title bar was last asked to be dark (off the
+    /// Mac: [`conduit_components::window::title_bar_dark`]).
+    title_dark: Cell<Option<bool>>,
     /// The footer's height as last laid out.
     footer_height: Rc<Cell<f32>>,
     /// The body is taller than the sheet: a hairline marks where it
@@ -277,6 +280,7 @@ pub(crate) fn open_on<V: SheetBody>(
                 room,
                 hang,
                 title,
+                title_dark: Cell::new(None),
                 requested: Rc::new(Cell::new(None)),
                 footer_height: Rc::new(Cell::new(0.)),
                 overflowing: Rc::new(Cell::new(false)),
@@ -917,6 +921,9 @@ pub(crate) fn size_content(window: &Window, width: f32, height: f32, cx: &App) {
 impl<V: SheetBody> Render for SheetHost<V> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.conduit().clone();
+        if self.hang == Hang::Dialog {
+            conduit_components::window::title_bar_dark(window, t.dark, &self.title_dark);
+        }
         let (page, _) = grouped_tones(&t);
         let requested = self.requested.clone();
         let footer_height = self.footer_height.clone();

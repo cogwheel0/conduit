@@ -90,6 +90,9 @@ pub struct AddAccountSheet {
     pub room: Option<f32>,
     /// The form's scroll, once it is taller than the sheet.
     scroll: gpui_kit::ScrollHandle,
+    /// Whether the dialog's title bar was last asked to be dark (off the
+    /// Mac: [`conduit_components::window::title_bar_dark`]).
+    title_dark: Cell<Option<bool>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -131,6 +134,7 @@ impl AddAccountSheet {
             requested: Rc::new(Cell::new(None)),
             room: None,
             scroll: gpui_kit::ScrollHandle::new(),
+            title_dark: Cell::new(None),
             _subscriptions: subscriptions,
         }
     }
@@ -296,8 +300,11 @@ fn fit(height: f32, first: bool, room: Option<f32>, window: &Window, cx: &App) {
 }
 
 impl Render for AddAccountSheet {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.conduit().clone();
+        if self.room.is_some() {
+            conduit_components::window::title_bar_dark(window, t.dark, &self.title_dark);
+        }
         let l10n = cx.l10n().clone();
         let (page, _) = grouped_tones(&t);
         let this = cx.entity().downgrade();
