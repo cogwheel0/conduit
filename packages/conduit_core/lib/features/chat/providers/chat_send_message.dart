@@ -27,7 +27,7 @@ Future<void> _sendMessageInternal(
         ref.read(isLoadingConversationProvider) == true) {
       throw StateError('Conversation is still loading');
     }
-    _refuseContextNotTaken(ref);
+    refuseContextNotTaken(ref, chat: libreChatActive);
     return _sendLibreChatMessage(
       ref,
       message,

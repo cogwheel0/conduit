@@ -1216,6 +1216,8 @@ void main() {
     final l10n = lookupAppLocalizations(const Locale('en'));
     expect(find.text(l10n.chatContextNotTaken), findsOneWidget);
     expect(container.read(contextAttachmentsProvider), hasLength(1));
+    // Refused before the folder gives way to a new chat (4887237298).
+    expect(find.byType(ModernChatInput), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     ErrorWidget.builder = originalErrorWidgetBuilder;

@@ -250,6 +250,9 @@ pub struct ChatComposer {
     pub composer: Entity<ComposerStore>,
     pub input: Entity<TextareaState>,
     menu: Option<Menu>,
+    /// Whether `#` was offered when the text or the store last changed: a
+    /// word typed before the answer is read again once it offers context.
+    context_offered: bool,
     form: Option<PromptForm>,
     /// Bumped by each `prompts.render` and by Cancel: only the latest
     /// request, while it is not cancelled, changes the draft or the form.
@@ -481,6 +484,13 @@ impl ChatComposer {
                 }
                 // Dictation follows the draft and its model.
                 this.sync_dictation_target(cx);
+                let offered = store.read(cx).context_offered();
+                if std::mem::replace(&mut this.context_offered, offered) != offered
+                    && offered
+                    && this.menu.is_none()
+                {
+                    this.text_changed(cx);
+                }
                 cx.notify()
             }),
             // The menu and picker keys, ahead of the text field's own; ⌘↩
@@ -584,6 +594,7 @@ impl ChatComposer {
             composer,
             input,
             menu: None,
+            context_offered: false,
             form: None,
             prompt_request: 0,
             picker: None,
@@ -1313,6 +1324,7 @@ impl ChatComposer {
         let options = self.composer.read(cx).options.clone();
         // `#` as the model the message goes to takes context (an `@` one's).
         let context = self.composer.read(cx).context_offered();
+        self.context_offered = context;
         // A trigger the model cannot take is plain text: `$` without Open
         // WebUI skills, `#` with Hermes.
         let channel_mode = self.channel_mode;
@@ -6617,6 +6629,32 @@ mod tests {
         assert_eq!(
             view.read_with(cx, |c, _| c.menu.as_ref().map(|m| m.trigger.kind)),
             Some(TriggerKind::Model)
+        );
+    }
+
+    /// Review (4887237278): `#` typed while the model's answer is out opens
+    /// its menu once the answer says the model takes context.
+    #[gpui_kit::test]
+    fn hash_opens_once_the_models_answer_offers_context(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<conduit_protocol::methods::ComposerOptions>(|_| {
+            Ok(serde_json::json!({ "context": true }))
+        });
+        let (view, cx, _) = composer_on(daemon.clone(), cx);
+        let store = view.read_with(cx, |c, _| c.composer.clone());
+        let answer = daemon.hold::<conduit_protocol::methods::ComposerOptions>();
+        store.update(cx, |s, cx| s.refresh_options(cx));
+        cx.run_until_parked();
+        cx.simulate_input("Use #");
+        assert!(
+            view.read_with(cx, |c, _| c.menu.is_none()),
+            "offered unanswered"
+        );
+        drop(answer);
+        cx.run_until_parked();
+        assert_eq!(
+            view.read_with(cx, |c, _| c.menu.as_ref().map(|m| m.trigger.kind)),
+            Some(TriggerKind::Knowledge)
         );
     }
 

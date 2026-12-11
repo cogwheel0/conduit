@@ -486,7 +486,7 @@
   "desktopDirectFileTooManyImages": "{count, plural, other{此模型每条消息最多接收 {count} 张图片。请移除一张后再添加。}}",
   "desktopDirectFileImagesTooLarge": "这条消息的图片合计超过 20 MB。请移除一张，或附加更小的图片。",
   "desktopAttachmentLeftOut": "{name} 是为另一个模型附加的，因此不会随这条消息发送。请移除它，或选择“重试”为此模型附加。",
-  "desktopFilesVerdictUnavailable": "Conduit 无法确认这条消息的文件将发往何处，因此暂不发送。它会再试一次。",
+  "desktopFilesVerdictUnavailable": "Conduit 无法确认此模型接受哪些内容，因此这条消息正在等待。它会再试一次。",
   "desktopAttachmentHeldUntilSent": "发送前保留",
   "desktopAttachmentHeldFor": "保存在这台 Mac 上。会随你的消息发送到 {connection}。",
   "desktopAttachmentHeldForModel": "保存在这台 Mac 上。会随你的消息发送给该模型的提供方。",
@@ -2703,7 +2703,7 @@
   "desktopAdminGroupChangeUnassignsTasks": "因此更改而无法再编辑某个文件夹的人，将被取消该文件夹中任务的指派，且不会收到通知。",
   "desktopSidebarHistory": "历史记录",
   "desktopKeyboardSwitchHistory": "切换历史记录",
-  "desktopContextLeftOut": "此模型无法使用{names}，因此不会包含在这条消息中。请移除它，或选择可以使用它的模型。",
+  "desktopContextLeftOut": "此模型无法使用{names}。在你移除它无法使用的内容或选择其他模型之前，这条消息会等待。",
   "desktopSendBlockedByContext": "请移除此模型无法使用的笔记、知识或网页，或选择其他模型。",
   "desktopContextChipLeftOut": "{name}，已排除：此模型无法使用"
 }

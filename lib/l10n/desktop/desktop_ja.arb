@@ -486,7 +486,7 @@
   "desktopDirectFileTooManyImages": "{count, plural, other{このモデルが受け取れる画像は1件のメッセージにつき{count}枚までです。別の画像を追加するには1枚削除してください。}}",
   "desktopDirectFileImagesTooLarge": "このメッセージの画像は合計20 MBを超えています。1枚削除するか、より小さい画像を添付してください。",
   "desktopAttachmentLeftOut": "{name}は別のモデル向けに添付されたため、このメッセージには含まれません。削除するか、「もう一度試す」を選んでこのモデル向けに添付してください。",
-  "desktopFilesVerdictUnavailable": "Conduitはこのメッセージのファイルの送信先を確認できなかったため、まだ送信しません。もう一度試します。",
+  "desktopFilesVerdictUnavailable": "このモデルが何を受け付けるか確認できなかったため、このメッセージは待機しています。もう一度試します。",
   "desktopAttachmentHeldUntilSent": "送信まで保持",
   "desktopAttachmentHeldFor": "このMacに保持されています。メッセージと一緒に{connection}へ送信されます。",
   "desktopAttachmentHeldForModel": "このMacに保持されています。メッセージと一緒にモデルの提供元へ送信されます。",
@@ -2703,7 +2703,7 @@
   "desktopAdminGroupChangeUnassignsTasks": "この変更でフォルダーを編集できなくなった人は、そのフォルダーのタスクの担当から外され、そのことは通知されません。",
   "desktopSidebarHistory": "履歴",
   "desktopKeyboardSwitchHistory": "履歴を切り替え",
-  "desktopContextLeftOut": "このモデルは{names}を使えないため、このメッセージには含まれません。削除するか、使えるモデルを選んでください。",
+  "desktopContextLeftOut": "このモデルは{names}を使えません。使えないものを削除するか、別のモデルを選ぶまで、このメッセージは送信されません。",
   "desktopSendBlockedByContext": "このモデルが使えないメモ、ナレッジ、Webページを削除するか、別のモデルを選んでください。",
   "desktopContextChipLeftOut": "{name}は除外されています：このモデルでは使えません"
 }

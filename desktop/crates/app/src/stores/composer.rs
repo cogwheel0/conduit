@@ -2257,7 +2257,9 @@ impl ComposerStore {
             self._verdict_retry[which] = None;
             return;
         }
-        if self.verdict_failures.iter().all(|n| *n == 0) && !self.attachments.is_empty() {
+        let waiting =
+            !self.attachments.is_empty() || !self.knowledge.is_empty() || !self.context.is_empty();
+        if self.verdict_failures.iter().all(|n| *n == 0) && waiting {
             cx.emit(ComposerEvent::VerdictUnavailable);
         }
         self.verdict_failures[which] = (self.verdict_failures[which] + 1).min(6);
@@ -4827,8 +4829,10 @@ impl ComposerStore {
         if self.context.is_empty() {
             self.context = used.context;
         }
-        if self.mention.is_none() {
+        if self.mention.is_none() && used.mention.is_some() {
             self.mention = used.mention;
+            // Its answer may have gone with another `@` chosen meanwhile.
+            self.ask_mention_route(cx);
         }
         if self.compare_with.is_empty() {
             self.compare_with = used.compare_with;

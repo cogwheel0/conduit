@@ -486,7 +486,7 @@
   "desktopDirectFileTooManyImages": "{count, plural, =1{Tento model prijme 1 obrázok na správu. Odstráňte ho, ak chcete pridať iný.} few{Tento model prijme najviac {count} obrázky na správu. Odstráňte jeden, ak chcete pridať ďalší.} other{Tento model prijme najviac {count} obrázkov na správu. Odstráňte jeden, ak chcete pridať ďalší.}}",
   "desktopDirectFileImagesTooLarge": "Obrázky v tejto správe majú spolu viac ako 20 MB. Odstráňte jeden alebo priložte menšie obrázky.",
   "desktopAttachmentLeftOut": "Súbor {name} bol priložený pre iný model, takže v tejto správe nebude. Odstráňte ho alebo zvoľte Skúsiť znova a priložte ho pre tento model.",
-  "desktopFilesVerdictUnavailable": "Conduit nemohol overiť, kam pôjdu súbory tejto správy, takže ich zatiaľ neodošle. Skúsi to znova.",
+  "desktopFilesVerdictUnavailable": "Conduit nemohol overiť, čo tento model prijíma, preto správa čaká. Skúsi to znova.",
   "desktopAttachmentHeldUntilSent": "Tu do odoslania",
   "desktopAttachmentHeldFor": "Uložené na tomto Macu. S vašou správou pôjde do {connection}.",
   "desktopAttachmentHeldForModel": "Uložené na tomto Macu. S vašou správou pôjde k poskytovateľovi modelu.",
@@ -2703,7 +2703,7 @@
   "desktopAdminGroupChangeUnassignsTasks": "Ľudia, ktorí kvôli tejto zmene už nemôžu upravovať priečinok, prestanú byť priradení k jeho úlohám a nedozvedia sa o tom.",
   "desktopSidebarHistory": "História",
   "desktopKeyboardSwitchHistory": "Prepnúť históriu",
-  "desktopContextLeftOut": "Tento model nemôže použiť {names}, a preto to zostáva mimo tejto správy. Odstráňte to alebo vyberte model, ktorý to môže použiť.",
+  "desktopContextLeftOut": "Tento model nemôže použiť {names}. Správa počká, kým neodstránite, čo nemôže použiť, alebo nevyberiete iný model.",
   "desktopSendBlockedByContext": "Odstráňte poznámky, znalosti alebo webové stránky, ktoré tento model nemôže použiť, alebo vyberte iný model.",
   "desktopContextChipLeftOut": "{name}, vynechané: tento model to nemôže použiť"
 }

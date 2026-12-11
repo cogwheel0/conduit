@@ -1388,9 +1388,9 @@
       "name": { "type": "String" }
     }
   },
-  "desktopFilesVerdictUnavailable": "Conduit couldn't check where this message's files go, so it won't send them yet. It will try again.",
+  "desktopFilesVerdictUnavailable": "Conduit couldn't check what this model takes, so this message waits. It will try again.",
   "@desktopFilesVerdictUnavailable": {
-    "description": "Notice when the desktop could not read where the next message's attached files go (a Direct model's, an Open WebUI model's or a Hermes agent's): the files wait in the draft (those already on the server stay there), none is sent, and the check is tried again on its own."
+    "description": "Notice when the desktop could not read what the next message's model takes: where its attached files go (a Direct model's, an Open WebUI model's or a Hermes agent's) or whether it takes its notes and knowledge. The message waits in the draft (files already on the server stay there), nothing is sent, and the check is tried again on its own."
   },
   "desktopAttachmentHeldUntilSent": "Held until sent",
   "@desktopAttachmentHeldUntilSent": {
@@ -8678,7 +8678,7 @@
   "@desktopKeyboardSwitchHistory": {
     "description": "Settings › Keyboard row (⇧⌘] in the sidebar's list): shows the other history in the desktop sidebar, the account's chats or Hermes's sessions. Title Case."
   },
-  "desktopContextLeftOut": "{names} can't be used by this model, so it stays out of this message. Remove it, or choose a model that can use it.",
+  "desktopContextLeftOut": "This model can't use {names}. This message waits until you remove what it can't use or choose another model.",
   "@desktopContextLeftOut": {
     "description": "Notice when # context on the desktop (knowledge bases, notes, knowledge files, web pages) stays out of the next message because the model it now goes to cannot use it (a Direct, Apple, LibreChat or Hermes model). {names} is the list of their names, joined with commas. Send waits until they are removed or the model changes back.",
     "placeholders": {

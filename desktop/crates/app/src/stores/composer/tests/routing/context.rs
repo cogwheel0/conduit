@@ -269,3 +269,62 @@ fn hash_is_offered_for_the_model_the_message_goes_to(cx: &mut TestAppContext) {
     cx.run_until_parked();
     store.read_with(cx, |s, _| assert!(s.context_offered(), "@ Open WebUI"));
 }
+
+/// Review (4887237268): a message given back with its `@` model asks that
+/// model's answer again (another `@` chosen and dropped meanwhile let it
+/// go), rather than waiting for one nobody asked for.
+#[gpui_kit::test]
+fn a_message_given_back_asks_its_at_models_answer_again(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", "osprey", "heron"])];
+    let (_daemon, store) = context_store(LISTS, cx);
+    open_chat(&store, "c-owui", cx);
+    choose_context(&store, cx);
+    store.update(cx, |s, cx| {
+        s.set_mention(Some(model("osprey", "Osprey")), cx)
+    });
+    cx.run_until_parked();
+    let used = store.update(cx, |s, cx| {
+        let used = s.one_shot();
+        assert!(s.take_turn(vec![], cx).is_some(), "not sent");
+        s.set_mention(Some(model("heron", "Heron")), cx);
+        s.set_mention(None, cx);
+        used
+    });
+    cx.run_until_parked();
+    store.update(cx, |s, cx| assert!(s.give_back(used, cx)));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        assert!(!s.uploading(), "waits for an answer never asked for");
+        assert!(s.take_turn(vec![], cx).is_some(), "not sent again");
+    });
+}
+
+/// Review (4887237268): when the model's answer cannot be read while
+/// context waits for it, the composer says so, as it does for files.
+#[gpui_kit::test]
+fn an_unread_answer_is_said_while_context_waits_for_it(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel"])];
+    let daemon = FakeDaemon::new();
+    daemon.on::<methods::ComposerOptions>(|_| {
+        Err(conduit_daemon::protocol::error(
+            "rpc.daemonUnavailable",
+            "busy",
+        ))
+    });
+    daemon.returns::<methods::DraftsGet>(Draft::default());
+    models_by_chat(&daemon, LISTS);
+    let rpc = daemon.rpc();
+    let store = cx.new(|_| ComposerStore::new(rpc, None).with_converter(None));
+    let seen = events(&store, cx);
+    let answer = daemon.hold::<methods::ComposerOptions>();
+    open_chat(&store, "c-owui", cx);
+    choose_context(&store, cx);
+    drop(answer);
+    cx.run_until_parked();
+    assert!(
+        seen.lock()
+            .unwrap()
+            .contains(&ComposerEvent::VerdictUnavailable),
+        "said nothing"
+    );
+}

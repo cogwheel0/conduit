@@ -734,7 +734,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
           .toList(growable: false);
       final toolIds = container.read(selectedToolIdsProvider);
       // Asked too before the folder's draft gives way to a new chat, with
-      // the files the send takes: a refusal leaves the user on this page.
+      // the files and context the send takes: a refusal leaves the user here.
       final sendingModel = container.read(selectedModelProvider);
       ensureHermesFilesStayInHermesChats(
         toHermes: sendingModel != null && isHermesModel(sendingModel),
@@ -742,7 +742,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         attachmentIds: uploadedFileIds,
         states: files.attachments,
       );
-
+      chat.refuseContextNotTaken(container, chat: null);
       ConduitHaptics.selectionClick();
       container.read(temporaryChatEnabledProvider.notifier).startNewChat();
       container.read(pendingFolderIdProvider.notifier).set(widget.folderId);

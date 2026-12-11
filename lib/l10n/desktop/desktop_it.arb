@@ -486,7 +486,7 @@
   "desktopDirectFileTooManyImages": "{count, plural, =1{Questo modello accetta 1 immagine per messaggio. Rimuovila per aggiungerne un'altra.} other{Questo modello accetta fino a {count} immagini per messaggio. Rimuovine una per aggiungerne un'altra.}}",
   "desktopDirectFileImagesTooLarge": "Le immagini di questo messaggio superano i 20 MB in totale. Rimuovine una o allega immagini più piccole.",
   "desktopAttachmentLeftOut": "{name} è stato allegato per un altro modello, quindi resta fuori da questo messaggio. Rimuovilo o scegli Riprova per allegarlo a questo.",
-  "desktopFilesVerdictUnavailable": "Conduit non è riuscito a verificare dove vanno i file di questo messaggio, quindi non li invierà ancora. Riproverà.",
+  "desktopFilesVerdictUnavailable": "Conduit non è riuscito a verificare cosa accetta questo modello, quindi il messaggio attende. Riproverà.",
   "desktopAttachmentHeldUntilSent": "Qui fino all'invio",
   "desktopAttachmentHeldFor": "Tenuto su questo Mac. Va a {connection} con il tuo messaggio.",
   "desktopAttachmentHeldForModel": "Tenuto su questo Mac. Va al fornitore del modello con il tuo messaggio.",
@@ -2703,7 +2703,7 @@
   "desktopAdminGroupChangeUnassignsTasks": "Le persone che per questa modifica non possono più modificare una cartella vengono tolte dalle sue attività, senza essere avvisate.",
   "desktopSidebarHistory": "Cronologia",
   "desktopKeyboardSwitchHistory": "Cambia cronologia",
-  "desktopContextLeftOut": "Questo modello non può usare {names}, quindi resta fuori da questo messaggio. Rimuovilo o scegli un modello che possa usarlo.",
+  "desktopContextLeftOut": "Questo modello non può usare {names}. Il messaggio attende finché non rimuovi ciò che non può usare o scegli un altro modello.",
   "desktopSendBlockedByContext": "Rimuovi le note, le conoscenze o le pagine web che questo modello non può usare, oppure scegli un altro modello.",
   "desktopContextChipLeftOut": "{name}, escluso: questo modello non può usarlo"
 }

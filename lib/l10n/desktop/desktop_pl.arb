@@ -486,7 +486,7 @@
   "desktopDirectFileTooManyImages": "{count, plural, =1{Ten model przyjmuje 1 obraz na wiadomość. Usuń go, aby dodać inny.} few{Ten model przyjmuje do {count} obrazów na wiadomość. Usuń jeden, aby dodać kolejny.} many{Ten model przyjmuje do {count} obrazów na wiadomość. Usuń jeden, aby dodać kolejny.} other{Ten model przyjmuje do {count} obrazów na wiadomość. Usuń jeden, aby dodać kolejny.}}",
   "desktopDirectFileImagesTooLarge": "Obrazy w tej wiadomości mają razem ponad 20 MB. Usuń jeden lub załącz mniejsze obrazy.",
   "desktopAttachmentLeftOut": "Plik {name} został załączony dla innego modelu, więc nie trafi do tej wiadomości. Usuń go lub wybierz Spróbuj ponownie, aby załączyć go dla tego modelu.",
-  "desktopFilesVerdictUnavailable": "Conduit nie mógł sprawdzić, dokąd trafią pliki tej wiadomości, więc jeszcze ich nie wyśle. Spróbuje ponownie.",
+  "desktopFilesVerdictUnavailable": "Conduit nie mógł sprawdzić, co przyjmuje ten model, więc wiadomość czeka. Spróbuje ponownie.",
   "desktopAttachmentHeldUntilSent": "Tu do wysłania",
   "desktopAttachmentHeldFor": "Przechowywany na tym Macu. Trafi do {connection} z Twoją wiadomością.",
   "desktopAttachmentHeldForModel": "Przechowywany na tym Macu. Trafi do dostawcy modelu z Twoją wiadomością.",
@@ -2703,7 +2703,7 @@
   "desktopAdminGroupChangeUnassignsTasks": "Osoby, które przez tę zmianę nie mogą już edytować folderu, przestają być przypisane do jego zadań i nie są o tym powiadamiane.",
   "desktopSidebarHistory": "Historia",
   "desktopKeyboardSwitchHistory": "Przełącz historię",
-  "desktopContextLeftOut": "Ten model nie może użyć {names}, więc zostaje poza tą wiadomością. Usuń to albo wybierz model, który może tego użyć.",
+  "desktopContextLeftOut": "Ten model nie może użyć {names}. Wiadomość czeka, aż usuniesz to, czego nie może użyć, albo wybierzesz inny model.",
   "desktopSendBlockedByContext": "Usuń notatki, wiedzę lub strony internetowe, których ten model nie może użyć, albo wybierz inny model.",
   "desktopContextChipLeftOut": "{name}, pominięte: ten model nie może tego użyć"
 }
