@@ -350,6 +350,35 @@ void main() {
     );
 
     test(
+      'Mark All as Read whose last list read lands after another connection '
+      'came into use is refused',
+      () async {
+        var reads = 0;
+        gateway.rest['GET /api/sessions'] = (uri, _) {
+          if (uri.queryParameters['archived'] != 'only' && ++reads == 3) {
+            current = connect('another-token');
+            container.invalidate(hermesApiServiceProvider);
+          }
+          return (
+            200,
+            {
+              'sessions': uri.queryParameters['archived'] == 'only'
+                  ? <Object?>[]
+                  : [
+                      {'id': 'stored-1', 'title': 'Ferry times', 'unread': true},
+                    ],
+            },
+          );
+        };
+        gateway.rest['GET /api/sessions/stored-1/mutation-snapshot'] =
+            (_, _) => (200, {'exists': true, 'runtime_revision': 3});
+        await hermes.sessions();
+
+        await expectLater(hermes.markAllRead(), throwsA(isA<RpcError>()));
+      },
+    );
+
+    test(
       'Mark as Read is refused where the gateway keeps no read state',
       () async {
         listing([

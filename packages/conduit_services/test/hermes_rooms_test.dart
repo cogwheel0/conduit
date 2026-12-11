@@ -613,6 +613,27 @@ void main() {
     },
   );
 
+  test(
+    'Mark All as Read whose marks cannot be kept is refused, and the rooms '
+    'keep their dots',
+    () async {
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(),
+        writeInterceptor: (_, key, _) async =>
+            key == 'desktop_hermes_room_seen_v1' ? false : null,
+      );
+      addTearDown(PreferencesStore.debugReset);
+      await rooms.rooms('w1');
+      script.state = _roomJson(latest: 7);
+      var list = await rooms.rooms('w1');
+      expect(list.rooms.single.unread, isTrue);
+
+      await expectLater(rooms.markAllSeen(), throwsA(isA<RpcError>()));
+      list = await rooms.rooms('w1');
+      expect(list.rooms.single.unread, isTrue);
+    },
+  );
+
   /// The phone's room page reads the room itself, through the shared
   /// container, and names it in `hermesOpenRoomProvider`: no window watches it.
   test('the room the app shows is read for its row', () async {

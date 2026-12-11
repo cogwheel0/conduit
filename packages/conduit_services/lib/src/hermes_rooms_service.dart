@@ -438,9 +438,11 @@ final class HermesRoomsService implements HermesBotChats {
     }
   }
 
-  /// Mark All as Read: every room read up to what was last said in it,
-  /// kept at once rather than after [_markSeen]'s pause, so a relaunch
-  /// straight after finds it read. The windows' lists are told.
+  /// Mark All as Read: every room read up to what the windows were last
+  /// shown of it (the list last read, not a fresh one: a message said since
+  /// has not been seen, and reads as news). Kept at once rather than after
+  /// [_markSeen]'s pause, so a relaunch straight after finds it read; a
+  /// write that fails puts back what was kept before, and is refused.
   ///
   /// It belongs to the connection [began] names (the one in use when it is
   /// called, by default): once another is in use, it stops after its next
@@ -448,14 +450,21 @@ final class HermesRoomsService implements HermesBotChats {
   Future<void> markAllSeen({String? began}) async {
     final key = began ?? connection.current;
     connection.stillCurrent(key);
-    await _list();
-    connection.stillCurrent(key);
+    final before = Map<String, int>.of(_seen);
     for (final room in _rooms.values) {
       if (room.latestSeq case final latest?) _markSeen(room.id, latest);
     }
     _seenWrite?.cancel();
     _seenWrite = null;
-    await PreferencesStore.put(_seenKey, jsonEncode(_seen));
+    try {
+      await PreferencesStore.putChecked(_seenKey, jsonEncode(_seen));
+    } on Object {
+      _seen = before;
+      throw const RpcError(
+        code: ConduitErrorCodes.internal,
+        debugMessage: "the rooms' read marks could not be kept",
+      );
+    }
     connection.stillCurrent(key);
     await _announceList(fresh: false);
   }

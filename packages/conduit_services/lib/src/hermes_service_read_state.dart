@@ -41,10 +41,10 @@ extension HermesServiceReadState on HermesService {
           }
         }
         _announce();
-        return HermesMarkedAllRead(
-          sessions: await sessions(),
-          notMarked: notMarked,
-        );
+        final after = await sessions();
+        connection.stillCurrent(key);
+        _stillServer(generation);
+        return HermesMarkedAllRead(sessions: after, notMarked: notMarked);
       });
 
   /// Mark as Read or Mark as Unread of [session] on the gateway, as
