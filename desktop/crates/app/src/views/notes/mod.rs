@@ -2,6 +2,7 @@
 //!
 //! * [`area`]: what the main window shows for the Notes section: the list
 //!   pane for All Notes, a note's pane for a note.
+//! * [`columns`]: when All Notes' list sits beside the note open.
 //! * [`list`]: All Notes, searchable, pinned first, then in the phone's
 //!   time groups.
 //! * [`pane`]: a note: its title, the editor, pages, attachments,
@@ -16,6 +17,7 @@
 
 pub mod area;
 pub mod audio;
+pub mod columns;
 pub mod doc;
 pub mod editor;
 #[cfg(test)]

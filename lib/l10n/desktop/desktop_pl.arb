@@ -1154,6 +1154,8 @@
   "desktopCloseShell": "Zamknij powłokę",
   "desktopResizeShell": "Zmień rozmiar powłoki",
   "desktopAllNotes": "Wszystkie notatki",
+  "desktopNoNoteSelected": "Nie wybrano notatki",
+  "desktopNotesCount": "{count, plural, =1{1 notatka} few{{count} notatki} many{{count} notatek} other{{count} notatki}}",
   "desktopMenuSettings": "Ustawienia…",
   "desktopMenuServices": "Usługi",
   "desktopMenuHide": "Ukryj Conduit",

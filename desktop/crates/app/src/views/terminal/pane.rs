@@ -147,7 +147,8 @@ impl TerminalPane {
     ) -> Self {
         let console = cx.new(Console::new);
         let files = cx.new(|cx| FilesView::new(stores.clone(), window, cx));
-        let find_input = cx.new(|cx| InputState::new(window, cx));
+        let hint = cx.l10n().desktop_terminal_find();
+        let find_input = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         let meta = option_as_meta(cx);
         console.update(cx, |c, _| c.option_as_meta = meta);
         stores.connection.update(cx, |c, _| {
@@ -944,6 +945,9 @@ impl Render for TerminalPane {
         let r = t.roles;
         // Focus that came into the console from the keyboard (not a click)
         // shows the way out until it leaves.
+        // Find's placeholder in the language shown now.
+        let hint = cx.l10n().desktop_terminal_find();
+        crate::views::forms::follow_placeholder(&self.find_input, hint, window, cx);
         let focused = self.console.read(cx).is_focused(window);
         if focused && !self.console_focused {
             self.keyboard_entry = window.last_input_was_keyboard();

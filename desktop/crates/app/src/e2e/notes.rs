@@ -353,6 +353,83 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     .await;
     pass &= ok("Unpin takes it out again", unpinned);
 
+    // ── Two columns: the list beside the note open ────────────────────
+    let ids: Vec<String> = cx.update(|cx| {
+        list(cx)
+            .map(|l| {
+                l.read(cx)
+                    .rows()
+                    .iter()
+                    .filter_map(|r| match r {
+                        Row::Note(n) => Some(n.id.clone()),
+                        Row::Heading { .. } => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    });
+    let moth = cx.update(|cx| {
+        cx.global::<AppState>()
+            .stores
+            .areas
+            .read(cx)
+            .notes
+            .iter()
+            .flatten()
+            .find(|n| n.title == "Moth sightings")
+            .map(|n| n.id.clone())
+    });
+    if let Some(moth) = moth {
+        open(AreaItem::Note(moth.clone()), cx);
+        pass &= ok("Moth sightings opens", wait_note(&moth, cx).await);
+        settle(cx, 400).await;
+        shoot_main(dir, "notes-two-columns", cx).await;
+        let beside = ax(main, "notes-two-columns", dir, cx).await;
+        pass &= ok(
+            "at full width the list stays beside the note, its row selected, the note a region",
+            has(&beside, "ListBox", "All Notes")
+                && has(&beside, "ListBoxOption", "Moth sightings")
+                && beside.iter().any(|c| {
+                    c.starts_with("ListBoxOption:Moth sightings") && c.contains("selected")
+                })
+                && has(&beside, "Group", "Moth sightings"),
+        );
+        // ↓ in the list: the next note beside it.
+        let next = ids
+            .iter()
+            .position(|i| *i == moth)
+            .and_then(|at| ids.get(at + 1))
+            .cloned();
+        cx.update(|cx| {
+            let Some(l) = list(cx) else { return };
+            let focus = l.read(cx).focus_handle(cx);
+            let _ = main.update(cx, |_, window, cx| window.focus(&focus, cx));
+        });
+        keys(main, &["down"], cx).await;
+        let stepped = match &next {
+            Some(next) => wait_note(next, cx).await,
+            None => false,
+        };
+        pass &= ok(
+            "↓ in the list column shows the next note beside it",
+            stepped,
+        );
+        // Return: into the note.
+        keys(main, &["enter"], cx).await;
+        settle(cx, 300).await;
+        let inside = cx
+            .update(|cx| {
+                let pane = pane(cx)?;
+                let focus = pane.read(cx).editor.read(cx).focus_handle(cx);
+                main.update(cx, |_, window, cx| focus.contains_focused(window, cx))
+                    .ok()
+            })
+            .unwrap_or(false);
+        pass &= ok("Return in the list column goes into the note", inside);
+    } else {
+        pass &= ok("Moth sightings is listed", false);
+    }
+
     // ── Reading every format ──────────────────────────────────────────
     if let Some(formats) = inputs.get("OWUI_FORMATS_NOTE") {
         open(AreaItem::Note(formats.clone()), cx);

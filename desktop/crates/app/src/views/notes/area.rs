@@ -11,10 +11,15 @@
 use std::cell::Cell;
 use std::time::Duration;
 
+use conduit_components::ActiveConduitTheme as _;
+use conduit_components::theme::HAIRLINE;
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Context, Entity, Subscription, Window, div};
+use gpui_kit::{
+    AnyElement, App, Context, Entity, Role, SharedString, Subscription, Window, div, px,
+};
 
-use super::list::NotesList;
+use super::columns::{LIST_COLUMN, Shown, shown};
+use super::list::{ListEvent, NotesList};
 use super::pane::{NotePane, PaneEvent};
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::{SheetSpec, present_sheet};
@@ -51,6 +56,20 @@ impl NotesArea {
                 |this, _, _: &NavigationEvent, window, cx| this.follow(window, cx),
             ),
             cx.observe(&list, |_, _, cx| cx.notify()),
+            // Return (→) in the list column: into the note beside it.
+            cx.subscribe_in(
+                &list,
+                window,
+                |this, _, e: &ListEvent, window, cx| match e {
+                    // Only into a note that is there: one that could not be
+                    // read keeps the keyboard in the list.
+                    ListEvent::IntoNote => {
+                        if let Some(pane) = this.note.clone().filter(|p| p.read(cx).loaded()) {
+                            pane.update(cx, |p, cx| p.focus_text(window, cx));
+                        }
+                    }
+                },
+            ),
             // A refused draft left under another account is offered once its
             // own account is back.
             cx.observe_in(&stores.accounts, window, |this, _, window, cx| {
@@ -104,6 +123,8 @@ impl NotesArea {
         let item = self.stores.navigation.read(cx).selected_item().cloned();
         match item {
             Some(AreaItem::Note(id)) => {
+                // Beside the note, the list has its row selected.
+                self.list.update(cx, |l, cx| l.follow_open(&id, cx));
                 if self.note.as_ref().is_some_and(|p| p.read(cx).shows(&id)) {
                     return;
                 }
@@ -304,15 +325,82 @@ async fn smol_timer(after: Duration) {
     let _ = rx.await;
 }
 
+impl NotesArea {
+    /// Beside the list with no note open: says so, and offers New Note.
+    fn no_note(&self, cx: &App) -> AnyElement {
+        let t = cx.conduit().clone();
+        let l = cx.l10n().clone();
+        let none = l.desktop_no_note_selected();
+        div()
+            .id("note-region")
+            .role(Role::Group)
+            .aria_label(SharedString::from(none.clone()))
+            .flex_1()
+            .min_w_0()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(12.))
+            .child(
+                div()
+                    .text_size(px(t.metrics.body))
+                    .text_color(t.roles.text_faint)
+                    .child(none),
+            )
+            .child(
+                conduit_components::views::kit::Button::new("no-note-new", l.desktop_new_note())
+                    .icon(conduit_components::assets::IconName::SquarePen)
+                    .on_click(std::rc::Rc::new(|_, window, cx| {
+                        window.dispatch_action(Box::new(super::NewNote), cx)
+                    })),
+            )
+            .into_any_element()
+    }
+
+    /// The note open, in a region named by its title.
+    fn note_region(&self, cx: &App) -> AnyElement {
+        let Some(pane) = &self.note else {
+            return self.no_note(cx);
+        };
+        div()
+            .id("note-region")
+            .role(Role::Group)
+            .aria_label(SharedString::from(pane.read(cx).shown_title(cx)))
+            .flex_1()
+            .min_w_0()
+            .size_full()
+            .child(pane.clone())
+            .into_any_element()
+    }
+}
+
 impl Render for NotesArea {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let item = self.stores.navigation.read(cx).selected_item().cloned();
-        match item {
-            Some(AreaItem::AllNotes) => self.list.clone().into_any_element(),
-            Some(AreaItem::Note(_)) => match &self.note {
-                Some(pane) => pane.clone().into_any_element(),
-                None => div().into_any_element(),
-            },
+        let open = matches!(item, Some(AreaItem::Note(_)));
+        let width = crate::views::main_window::PaneWidth::of(window, cx);
+        match (shown(width, open), item) {
+            (Shown::List, Some(AreaItem::AllNotes)) => self.list.clone().into_any_element(),
+            (Shown::Note, _) => self.note_region(cx),
+            (Shown::Both, Some(AreaItem::AllNotes | AreaItem::Note(_))) => {
+                let r = cx.conduit().roles;
+                div()
+                    .size_full()
+                    .flex()
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(LIST_COLUMN))
+                            .h_full()
+                            .border_r(px(HAIRLINE))
+                            .border_color(r.divider)
+                            .child(self.list.clone()),
+                    )
+                    .child(self.note_region(cx))
+                    .into_any_element()
+            }
             _ => div().into_any_element(),
         }
     }

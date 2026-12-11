@@ -43,8 +43,6 @@ files:
   desktop/crates/app/src/views/hermes_room.rs: 2491
   desktop/crates/app/src/views/hermes_room_sheets.rs: 1964
   desktop/crates/app/src/views/main_window.rs: 4033
-  desktop/crates/app/src/views/notes/editor.rs: 1957
-  desktop/crates/app/src/views/notes/pane.rs: 5093
   desktop/crates/app/src/views/quick_ask.rs: 1883
   desktop/crates/app/src/views/settings.rs: 4934
   desktop/crates/app/src/views/settings/account_security.rs: 3189
