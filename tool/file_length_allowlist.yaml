@@ -134,7 +134,7 @@ files:
   packages/conduit_core/lib/services/optimized_storage_service.dart: 6387
   packages/conduit_core/lib/services/settings_service.dart: 2017
   packages/conduit_core/lib/services/socket_service.dart: 2538
-  packages/conduit_core/lib/services/streaming_helper.dart: 5587
+  packages/conduit_core/lib/services/streaming_helper.dart: 5492
   packages/conduit_core/lib/sync/sync_engine.dart: 1611
   packages/conduit_core/test/auth/auth_state_manager_logout_test.dart: 1569
   packages/conduit_core/test/database/daos/chats_dao_outbox_test.dart: 2149
@@ -144,7 +144,7 @@ files:
   packages/conduit_core/test/features/chat/providers/chat_messages_notifier_error_sync_test.dart: 2514
   packages/conduit_core/test/features/chat/providers/chat_mutation_ownership_test.dart: 1529
   packages/conduit_core/test/features/chat/providers/chat_openwebui_transport_ownership_test.dart: 16311
-  packages/conduit_core/test/features/chat/providers/chat_transport_parity_test.dart: 2138
+  packages/conduit_core/test/features/chat/providers/chat_transport_parity_test.dart: 1713
   packages/conduit_core/test/features/chat/services/chat_draft_queue_test.dart: 2559
   packages/conduit_core/test/features/chat/voice_mode/chat_voice_mode_controller_test.dart: 4655
   packages/conduit_core/test/features/direct_connections/direct_chat_bridge_test.dart: 2361
