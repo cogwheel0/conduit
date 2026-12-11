@@ -1996,7 +1996,7 @@
   "desktopSecondsValue": "{seconds} s",
   "desktopSpeechEngine": "Motor de voz",
   "desktopServerSpeechUnavailable": "Este servidor no lee texto en voz alta. Elige «En este Mac» para escuchar las respuestas.",
-  "desktopServerSpeechUnavailablePc": "Este servidor no lee texto en voz alta. Elige «En este equipo» para escuchar las respuestas.",
+  "desktopServerSpeechUnavailablePc": "Este servidor no lee texto en voz alta y Conduit aún no puede hablar en este equipo.",
   "desktopRealtimeVoice": "Voz en tiempo real",
   "desktopImportEllipsis": "Importar…",
   "desktopArchiveEllipsis": "Archivar…",

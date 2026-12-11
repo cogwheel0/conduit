@@ -1996,7 +1996,7 @@
   "desktopSecondsValue": "{seconds} s",
   "desktopSpeechEngine": "Modul reči",
   "desktopServerSpeechUnavailable": "Tento server nevie prevádzať text na reč. Ak chcete počuť odpovede, vyberte „V tomto Macu“.",
-  "desktopServerSpeechUnavailablePc": "Tento server nevie prevádzať text na reč. Ak chcete počuť odpovede, vyberte „V tomto počítači“.",
+  "desktopServerSpeechUnavailablePc": "Tento server nevie prevádzať text na reč a Conduit v tomto počítači zatiaľ hovoriť nevie.",
   "desktopRealtimeVoice": "Hlas v reálnom čase",
   "desktopImportEllipsis": "Importovať…",
   "desktopArchiveEllipsis": "Archivovať…",

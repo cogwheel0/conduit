@@ -1996,7 +1996,7 @@
   "desktopSecondsValue": "{seconds} s",
   "desktopSpeechEngine": "Spraakengine",
   "desktopServerSpeechUnavailable": "Deze server kan geen tekst uitspreken. Kies ‘Op deze Mac’ om antwoorden te horen.",
-  "desktopServerSpeechUnavailablePc": "Deze server kan geen tekst uitspreken. Kies ‘Op deze computer’ om antwoorden te horen.",
+  "desktopServerSpeechUnavailablePc": "Deze server kan geen tekst uitspreken, en Conduit kan op deze computer nog niet spreken.",
   "desktopRealtimeVoice": "Realtime-stem",
   "desktopImportEllipsis": "Importeer…",
   "desktopArchiveEllipsis": "Archiveren…",

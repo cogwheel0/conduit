@@ -1996,7 +1996,7 @@
   "desktopSecondsValue": "{seconds}秒",
   "desktopSpeechEngine": "音声エンジン",
   "desktopServerSpeechUnavailable": "このサーバーはテキストを読み上げられません。回答を聞くには「この Mac」を選択してください。",
-  "desktopServerSpeechUnavailablePc": "このサーバーはテキストを読み上げられません。回答を聞くには「このコンピューター」を選択してください。",
+  "desktopServerSpeechUnavailablePc": "このサーバーはテキストを読み上げられません。また、Conduit はこのコンピューターではまだ読み上げできません。",
   "desktopRealtimeVoice": "リアルタイム音声",
   "desktopImportEllipsis": "読み込む…",
   "desktopArchiveEllipsis": "アーカイブ…",

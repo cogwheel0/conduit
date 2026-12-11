@@ -1996,7 +1996,7 @@
   "desktopSecondsValue": "{seconds} с",
   "desktopSpeechEngine": "Речевой движок",
   "desktopServerSpeechUnavailable": "Этот сервер не озвучивает текст. Выберите «На этом Mac», чтобы слышать ответы.",
-  "desktopServerSpeechUnavailablePc": "Этот сервер не озвучивает текст. Выберите «На этом компьютере», чтобы слышать ответы.",
+  "desktopServerSpeechUnavailablePc": "Этот сервер не озвучивает текст, а Conduit пока не умеет говорить на этом компьютере.",
   "desktopRealtimeVoice": "Голос реального времени",
   "desktopImportEllipsis": "Импортировать…",
   "desktopArchiveEllipsis": "Архивировать…",

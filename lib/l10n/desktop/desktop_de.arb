@@ -1996,7 +1996,7 @@
   "desktopSecondsValue": "{seconds} s",
   "desktopSpeechEngine": "Sprach-Engine",
   "desktopServerSpeechUnavailable": "Dieser Server kann keinen Text vorlesen. Wähle „Auf diesem Mac“, um Antworten zu hören.",
-  "desktopServerSpeechUnavailablePc": "Dieser Server kann keinen Text vorlesen. Wähle „Auf diesem Computer“, um Antworten zu hören.",
+  "desktopServerSpeechUnavailablePc": "Dieser Server kann keinen Text vorlesen, und Conduit kann auf diesem Computer noch nicht sprechen.",
   "desktopRealtimeVoice": "Echtzeitstimme",
   "desktopImportEllipsis": "Importieren…",
   "desktopArchiveEllipsis": "Archivieren…",

@@ -1996,7 +1996,7 @@
   "desktopSecondsValue": "{seconds} 秒",
   "desktopSpeechEngine": "语音引擎",
   "desktopServerSpeechUnavailable": "此服务器无法朗读文本。要收听回答，请选择“在此 Mac 上”。",
-  "desktopServerSpeechUnavailablePc": "此服务器无法朗读文本。要收听回答，请选择“在这台电脑上”。",
+  "desktopServerSpeechUnavailablePc": "此服务器无法朗读文本，且 Conduit 暂时还无法在这台电脑上朗读。",
   "desktopRealtimeVoice": "实时语音",
   "desktopImportEllipsis": "导入…",
   "desktopArchiveEllipsis": "存档…",
