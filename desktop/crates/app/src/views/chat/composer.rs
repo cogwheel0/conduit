@@ -1211,6 +1211,23 @@ impl ChatComposer {
         }
     }
 
+    /// A turn's send that failed with `error`: [`Self::give_back`], and a
+    /// refusal naming one of its files ([`ComposerStore::refused_at_send`])
+    /// marks that file's chip with its sentence. Every turn send's failure
+    /// comes here. True when a chip took the refusal: it says so itself.
+    pub fn send_failed(
+        &mut self,
+        text: &str,
+        used: crate::stores::composer::OneShot,
+        error: &conduit_daemon::RpcError,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.give_back(text, used, window, cx);
+        self.composer
+            .update(cx, |c, cx| c.refused_at_send(error, cx))
+    }
+
     /// The recordings the last message took from the draft, held until its
     /// send says how it went (into its [`OneShot`], for [`Self::give_back`]).
     pub fn take_sent_recordings(&mut self) -> Option<u64> {

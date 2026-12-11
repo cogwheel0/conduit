@@ -145,3 +145,71 @@ fn a_librechat_file_is_sent_again_after_a_daemon_restart(cx: &mut TestAppContext
         assert!(matches!(s.attachments[0].state, UploadState::Done { .. }));
     });
 }
+
+/// Review (4882892046): an upload that answers after the daemon started
+/// again is not taken: its id is the last daemon's. The file is sent again
+/// and takes the new daemon's answer.
+#[gpui_kit::test]
+fn an_upload_answering_after_a_daemon_restart_is_sent_again(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT])];
+    let (_daemon, store, asked, gates) = gated_routed_store(LISTS, cx);
+    open_chat(&store, "c-librechat", cx);
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| s.reconnected(cx));
+    // The new daemon's verdict is in before the last one's answer lands.
+    cx.run_until_parked();
+    let last = gates.lock().unwrap().remove(0);
+    let _ = last.send(uploaded("librechat-last-daemon"));
+    cx.run_until_parked();
+    assert_eq!(
+        sent_to(&asked, UploadTo::LibreChat).len(),
+        2,
+        "not sent again"
+    );
+    let next = gates.lock().unwrap().remove(0);
+    let _ = next.send(uploaded("librechat-this-daemon"));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| {
+        assert_eq!(
+            s.attachments[0].state,
+            UploadState::Done {
+                file_id: "librechat-this-daemon".into()
+            }
+        );
+    });
+}
+
+/// Review (4880887167, held open in 4882956027): a send that fails after
+/// the daemon started again gives the file back with the last daemon's
+/// id; it is sent again before any send can name that id.
+#[gpui_kit::test]
+fn a_file_given_back_after_a_daemon_restart_is_sent_again(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT])];
+    let (_daemon, store, asked, _models) = librechat_store(LISTS, cx);
+    open_chat(&store, "c-librechat", cx);
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    let used = store.update(cx, |s, cx| {
+        let used = s.one_shot();
+        assert!(s.take_turn(vec![], cx).is_some(), "not sent");
+        used
+    });
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| assert!(s.give_back(used, cx)));
+    store.read_with(cx, |s, _| {
+        assert!(s.uploading(), "ready with the last daemon's id")
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        sent_to(&asked, UploadTo::LibreChat).len(),
+        2,
+        "not sent again"
+    );
+    store.read_with(cx, |s, _| {
+        assert!(matches!(s.attachments[0].state, UploadState::Done { .. }));
+    });
+}

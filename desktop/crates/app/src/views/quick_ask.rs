@@ -695,12 +695,25 @@ impl QuickAskView {
             chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
             let composer = self.composer.downgrade();
             let models = self.composer_store.downgrade();
-            cx.spawn_in(window, async move |_, cx| {
-                let result = task.await;
-                if result.is_err() {
-                    // Not after New Chat or another account (give_back).
-                    let _ = composer
-                        .update_in(cx, |c, window, cx| c.give_back(&text, used, window, cx));
+            cx.spawn_in(window, async move |this, cx| {
+                if let Err(e) = task.await {
+                    // Not after New Chat or another account (give_back). One
+                    // notice: on the file's chip, else the send's own.
+                    let marked = composer
+                        .update_in(cx, |c, window, cx| {
+                            c.send_failed(&text, used, &e, window, cx)
+                        })
+                        .unwrap_or(false);
+                    if !marked && e.args.contains_key("fileId") {
+                        let _ = this.update(cx, |v, cx| {
+                            v.notice = Some(crate::views::chat_pane::failure_text(
+                                crate::stores::chat::ChatAction::Send,
+                                e.args.get("reason").map(String::as_str),
+                                cx.l10n(),
+                            ));
+                            cx.notify();
+                        });
+                    }
                 }
                 // The daemon may have picked the model just now.
                 let _ = models.update(cx, |m, cx| m.refresh_models(cx));
@@ -738,9 +751,13 @@ impl QuickAskView {
                     }
                     Err(e) => {
                         log::warn!("turns.send (quick ask): {e}");
-                        this.composer
-                            .update(cx, |c, cx| c.give_back(&text, used, window, cx));
-                        this.notice = Some(cx.l10n().desktop_action_failed());
+                        // A file the daemon refused says so on its own chip.
+                        if !this
+                            .composer
+                            .update(cx, |c, cx| c.send_failed(&text, used, &e, window, cx))
+                        {
+                            this.notice = Some(cx.l10n().desktop_action_failed());
+                        }
                         // The daemon may have picked the model just now. A
                         // chat that opened lists itself (`follow_chat`).
                         this.composer_store.update(cx, |m, cx| m.refresh_models(cx));

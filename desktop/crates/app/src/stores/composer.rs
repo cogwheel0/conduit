@@ -450,6 +450,9 @@ pub struct Attachment {
     /// message's limits that comes back after one of them was refused,
     /// removed or resized (its picture converted) is judged again.
     judged_with: Vec<(u64, u64)>,
+    /// The daemon session its last upload began under: an id held by the
+    /// daemon (a LibreChat record) is that session's alone.
+    id_session: u64,
     /// A file held on this computer: the model and chat it was held for
     /// ([`DirectTarget`]), the only message the daemon sends it with.
     held_for: Option<HeldFor>,
@@ -511,6 +514,7 @@ impl Attachment {
             refused: None,
             kept_file_id: None,
             judged_with: Vec::new(),
+            id_session: 0,
             held_for: None,
             added_for: None,
             over_limit: false,
@@ -1246,17 +1250,6 @@ impl ComposerStore {
             return;
         }
         self.hold_gateway_files_again();
-        // A new daemon holds no LibreChat record of the last one's: each
-        // such file is sent again once where the message goes is known.
-        for a in &mut self.attachments {
-            if a.to == Some(UploadTo::LibreChat)
-                && a.bytes.is_some()
-                && matches!(a.state, UploadState::Done { .. })
-            {
-                a.attempt = 1;
-                a.state = UploadState::Reading;
-            }
-        }
         self.forget_models();
         cx.notify();
         self.refresh_models(cx);
@@ -2955,6 +2948,14 @@ impl ComposerStore {
                 cx.emit(ComposerEvent::LeftOutForAnotherModel { id, name });
             }
         }
+        // Put back ready (a send given back, a draft back, files handed over)
+        // with an id the last daemon held: sent again once placed.
+        for a in &mut self.attachments {
+            if Self::held_by_last_daemon(a, self.session) {
+                a.attempt = 1;
+                a.state = UploadState::Reading;
+            }
+        }
         // Files on a LibreChat server go with a message to LibreChat only:
         // one to elsewhere leaves them out, kept for Try Again, which sends
         // them where the message goes then.
@@ -3281,6 +3282,7 @@ impl ComposerStore {
             refused: None,
             kept_file_id: None,
             judged_with: Vec::new(),
+            id_session: 0,
             held_for: None,
             added_for,
             over_limit: false,
@@ -3441,6 +3443,7 @@ impl ComposerStore {
             return;
         };
         a.judged_with = judged;
+        a.id_session = session;
         a.held_for = direct
             .as_ref()
             .map(|d| (d.model.clone(), d.chat.clone(), session));
@@ -3495,6 +3498,20 @@ impl ComposerStore {
                 // Begun before a reconnect or a connection change: the file
                 // is being held again ([`Self::hold_gateway_files_again`]).
                 if to == UploadTo::HermesGateway && round != s.gateway_round {
+                    return;
+                }
+                // Begun under the last daemon session, wherever it went: what
+                // that daemon answered (an id, a record, a refusal) is not this
+                // one's. The file is sent again; a removed one is let go.
+                if session != s.session {
+                    if let Some(a) = s.get(id)
+                        && matches!(a.state, UploadState::Uploading { .. })
+                        && let Some(bytes) = a.bytes.clone()
+                    {
+                        a.attempt = 1;
+                        a.state = UploadState::Reading;
+                        s.upload(id, bytes, cx);
+                    }
                     return;
                 }
                 match result {
@@ -3845,6 +3862,17 @@ impl ComposerStore {
                 .attachments
                 .iter()
                 .any(|a| a.to == Some(UploadTo::Device))
+    }
+
+    /// A file shown ready with an id that only the daemon of another session
+    /// held: a LibreChat record lives in the daemon. (A file held on this
+    /// computer is bound to its session in `held_for`, a gateway file to its
+    /// round; an Open WebUI id is the server's own and outlives a daemon.)
+    fn held_by_last_daemon(a: &Attachment, session: u64) -> bool {
+        a.to == Some(UploadTo::LibreChat)
+            && a.id_session != session
+            && a.bytes.is_some()
+            && matches!(a.state, UploadState::Done { .. })
     }
 
     /// Whether [`Self::take_turn`] refuses the message for the comparison

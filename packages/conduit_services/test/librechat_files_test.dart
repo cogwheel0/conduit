@@ -173,12 +173,7 @@ void main() {
   test('a file whose LibreChat account is signed out before it goes up is '
       'refused, and the server hears nothing', () async {
     final body = StreamController<List<int>>();
-    final asked = Completer<void>();
-    libreChat.fake.onRequest = (request) {
-      if (request.path == '/api/files/config' && !asked.isCompleted) {
-        asked.complete();
-      }
-    };
+    final reading = Completer<void>();
     final sending = routes.handle(
       ByteRequest(
         method: 'POST',
@@ -187,12 +182,14 @@ void main() {
           'x-conduit-filename': 'tide-notes.txt',
           'x-conduit-model': FakeLibreChatChat.model,
         },
-        read: () => body.stream,
+        read: () {
+          reading.complete();
+          return body.stream;
+        },
       ),
     )!;
-    // Judged against the server's limit, now reading the body.
-    await asked.future;
-    await pumpEventQueue();
+    // The route reads the body: the account goes before it ends.
+    await reading.future;
     await services.accounts.signOut(const AccountSignOut(force: true));
     body
       ..add(utf8.encode('Low tide at dusk.'))
@@ -216,10 +213,12 @@ void main() {
       await release.future;
     };
     final sending = send('tide-notes.txt', utf8.encode('Low tide at dusk.'));
+    // The server has the whole request and holds its answer back.
     await answering.future;
     await services.accounts.signOut(const AccountSignOut(force: true));
-    // Answered while the server still holds its answer back.
-    final answer = await sending.timeout(const Duration(seconds: 10));
+    // Answered while the server still holds its answer: it never answers
+    // before the test ends, so a request not cancelled never ends.
+    final answer = await sending;
     check(answer.status).equals(401);
     check(json(answer)['code']).equals(ConduitErrorCodes.sessionExpired);
   });

@@ -1861,11 +1861,11 @@ impl ChatPane {
             let models = self.composer_store.downgrade();
             cx.spawn_in(window, async move |this, cx| {
                 if let Err(e) = task.await {
-                    let _ = composer
-                        .update_in(cx, |c, window, cx| c.give_back(&text, used, window, cx));
                     // One notice: on the file's chip, else the send's own.
-                    let marked = models
-                        .update(cx, |m, cx| m.refused_at_send(&e, cx))
+                    let marked = composer
+                        .update_in(cx, |c, window, cx| {
+                            c.send_failed(&text, used, &e, window, cx)
+                        })
                         .unwrap_or(false);
                     if !marked && e.args.contains_key("fileId") {
                         let _ = this.update(cx, |p, cx| {
@@ -1980,12 +1980,10 @@ impl ChatPane {
                     }
                     Err(e) => {
                         log::warn!("turns.send (new chat): {e}");
-                        this.composer
-                            .update(cx, |c, cx| c.give_back(&text, used, window, cx));
                         // A file the daemon refused says so on its own chip.
                         if !this
-                            .composer_store
-                            .update(cx, |m, cx| m.refused_at_send(&e, cx))
+                            .composer
+                            .update(cx, |c, cx| c.send_failed(&text, used, &e, window, cx))
                         {
                             let msg = cx.l10n().desktop_action_failed();
                             this.toast(NoticeLevel::Warning, msg, cx);
