@@ -1154,6 +1154,8 @@
   "desktopCloseShell": "Закрыть оболочку",
   "desktopResizeShell": "Изменить размер оболочки",
   "desktopAllNotes": "Все заметки",
+  "desktopNoNoteSelected": "Заметка не выбрана",
+  "desktopNotesCount": "{count, plural, one{{count} заметка} few{{count} заметки} many{{count} заметок} other{{count} заметки}}",
   "desktopMenuSettings": "Настройки…",
   "desktopMenuServices": "Службы",
   "desktopMenuHide": "Скрыть Conduit",

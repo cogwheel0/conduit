@@ -3388,6 +3388,13 @@
   "@desktopAllNotes": {
     "description": "The title of the notes list pane, which the sidebar's Notes row opens: every note, searchable, in time groups. Title Case."
   },
+  "desktopNoNoteSelected": "No note selected",
+  "@desktopNoNoteSelected": {"description": "What the note area beside All Notes says while no note is open (the desktop's two-column Notes)."},
+  "desktopNotesCount": "{count, plural, =1{1 note} other{{count} notes}}",
+  "@desktopNotesCount": {
+    "description": "How many notes the account has, under the Notes title over the desktop's notes list.",
+    "placeholders": { "count": { "type": "int", "example": "5" } }
+  },
   "desktopMenuSettings": "Settings…",
   "@desktopMenuSettings": {
     "description": "App menu item that opens Settings."

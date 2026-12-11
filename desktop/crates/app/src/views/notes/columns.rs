@@ -7,7 +7,8 @@ pub const LIST_COLUMN: f32 = 280.;
 /// The narrowest a note gets beside the list.
 pub const NOTE_MIN: f32 = 480.;
 
-/// What the Notes area shows.
+/// What the Notes area shows (with room for both and no note open, the
+/// list beside an empty note area).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shown {
     /// All Notes' list, the whole width.
@@ -20,9 +21,72 @@ pub enum Shown {
 
 /// What the area `width` wide shows, a note open or not.
 pub fn shown(width: f32, note_open: bool) -> Shown {
-    match (note_open, width >= LIST_COLUMN + NOTE_MIN) {
-        (false, _) => Shown::List,
-        (true, true) => Shown::Both,
-        (true, false) => Shown::Note,
+    match (width >= LIST_COLUMN + NOTE_MIN, note_open) {
+        (true, _) => Shown::Both,
+        (false, true) => Shown::Note,
+        (false, false) => Shown::List,
     }
+}
+
+use std::rc::Rc;
+
+use conduit_components::assets::IconName;
+use conduit_components::views::primitives::{GlassPair, PairItem, TitleBlock};
+use gpui_kit::prelude::*;
+use gpui_kit::{AnyElement, App, Entity, SharedString};
+
+use super::pane::NotePane;
+use crate::l10n::ActiveL10n as _;
+use crate::stores::Stores;
+use crate::stores::navigation::Area;
+use crate::stores::session::Backend;
+
+/// The header's title block over the list column: "Notes" over how many
+/// and where they come from ("5 notes · Open WebUI"). The note's own title
+/// is in the note.
+pub fn header_title(stores: &Stores, cx: &App) -> AnyElement {
+    let l = cx.l10n().clone();
+    let count = stores.areas.read(cx).notes.as_ref().map_or(0, Vec::len);
+    let source = match stores.session.read(cx).backend(cx) {
+        Some(Backend::LibreChat) => l.libre_chat_title(),
+        Some(Backend::Direct) => l.direct_connections_title(),
+        _ => l.backend_chooser_open_web_ui_title(),
+    };
+    let notes = crate::views::sidebar::area_label(Area::Notes, &l);
+    TitleBlock::new(
+        "area-pane-title",
+        SharedString::from(notes.clone()),
+        SharedString::from(format!(
+            "{} \u{00b7} {source}",
+            l.desktop_notes_count(count as i64)
+        )),
+    )
+    .pickable(false)
+    .label(SharedString::from(notes))
+    .into_any_element()
+}
+
+/// The header's glass pair beside the list: New Note, and the open note's
+/// More (its actions; off while no note is open).
+pub fn header_pair(note: Option<Entity<NotePane>>, cx: &App) -> GlassPair {
+    let l = cx.l10n().clone();
+    let keys = crate::keymap::shown(&crate::keymap::area_stroke(crate::keymap::AreaKey::NewNote));
+    let none = note.is_none();
+    GlassPair::new(
+        "notes-pair",
+        PairItem::new("notes-pair-new", IconName::SquarePen, l.desktop_new_note())
+            .shortcut(Some(keys.into()))
+            .on_click(Rc::new(|_, window, cx| {
+                window.dispatch_action(Box::new(super::NewNote), cx)
+            })),
+        PairItem::new("notes-pair-more", IconName::Ellipsis, l.more())
+            .opens_menu()
+            .disabled(none)
+            .on_click(Rc::new(move |e, window, cx| {
+                let menu = note.as_ref().and_then(|n| n.read(cx).toolbar_menu(cx));
+                if let Some(menu) = menu {
+                    menu.show(e.position(), window, cx);
+                }
+            })),
+    )
 }

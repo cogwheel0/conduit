@@ -228,6 +228,8 @@ pub struct NotesList {
     list: ListState,
     /// The row the arrows are on (a note's id).
     cursor: Option<String>,
+    /// Drawn as the column beside a note: one-line rows.
+    column: bool,
     hovered: Option<String>,
     focus: FocusHandle,
     revision: u64,
@@ -270,6 +272,7 @@ impl NotesList {
             rows: vec![],
             list: ListState::new(0, ListAlignment::Top, px(600.)),
             cursor: None,
+            column: false,
             hovered: None,
             focus: cx.focus_handle(),
             revision: 0,
@@ -527,15 +530,61 @@ impl NotesList {
                     .ok();
             })
         };
+        // The column beside a note: one line, the title and its date (SPEC
+        // "Chat Row"); "…" in the date's place on hover. The name keeps
+        // the date, pinned and the text.
+        let one_line = self.column.then(|| {
+            div()
+                .w_full()
+                .h(px(t.metrics.row_height))
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .px(px(8.))
+                .rounded(px(10.))
+                .when(selected, |d| d.bg(r.selected))
+                .when(hovered && !selected, |d| d.bg(r.hover))
+                .when(note.pinned, |d| {
+                    d.child(icon(IconName::Pin, 10., r.text_faint))
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(t.metrics.row_title))
+                        .text_color(r.text)
+                        .child(title.clone()),
+                )
+                .child(if hovered {
+                    IconButton::new(
+                        SharedString::from(format!("notes-row-more-{}", note.id)),
+                        IconName::Ellipsis,
+                        l.desktop_more_actions_for(&format!("\u{201c}{}\u{201d}", note.title)),
+                    )
+                    .size(24., 15.)
+                    .tooltip(l.more())
+                    .on_click(more.clone())
+                    .into_any_element()
+                } else {
+                    div()
+                        .flex_none()
+                        .text_size(px(t.metrics.row_meta))
+                        .text_color(r.text_faint)
+                        .child(date.clone())
+                        .into_any_element()
+                })
+        });
         div()
             .id(SharedString::from(format!("notes-row-{id}")))
             .role(Role::ListBoxOption)
             .aria_label(SharedString::from(label))
             .aria_selected(selected)
             .w_full()
-            .px(px(16.))
-            .child(
-                div()
+            .px(px(if self.column { 8. } else { 16. }))
+            .child(match one_line {
+                Some(row) => row.into_any_element(),
+                None => div()
                     .w_full()
                     .flex()
                     .items_start()
@@ -641,8 +690,9 @@ impl NotesList {
                                 .tooltip(l.more())
                                 .on_click(more),
                             ),
-                    ),
-            )
+                    )
+                    .into_any_element(),
+            })
             .on_hover(cx.listener(move |this, on: &bool, _, cx| {
                 let id = hover_id.clone();
                 if *on {
@@ -754,8 +804,13 @@ impl Render for NotesList {
                 .ok();
             }) as ClickHandler
         });
-        // Beside a note, the 280 pt column: New Note as its glyph alone.
+        // Beside a note, the 280 pt column: one-line rows (remeasured when
+        // that changes), and New Note in the header's pair instead.
         let column = self.beside_note(window, cx);
+        if column != self.column {
+            self.column = column;
+            self.list.reset(self.rows.len());
+        }
         let new_keys =
             crate::keymap::shown(&crate::keymap::area_stroke(crate::keymap::AreaKey::NewNote));
         let header = div()
@@ -792,17 +847,13 @@ impl Render for NotesList {
                     }),
                 ),
             )
-            .child(if column {
-                IconButton::new("notes-new", IconName::SquarePen, l.desktop_new_note())
-                    .shortcut(Some(new_keys.clone().into()))
-                    .on_click(new_note.clone())
-                    .into_any_element()
-            } else {
-                Button::new("notes-new", l.desktop_new_note())
-                    .icon(IconName::SquarePen)
-                    .shortcut(new_keys)
-                    .on_click(new_note.clone())
-                    .into_any_element()
+            .when(!column, |d| {
+                d.child(
+                    Button::new("notes-new", l.desktop_new_note())
+                        .icon(IconName::SquarePen)
+                        .shortcut(new_keys)
+                        .on_click(new_note.clone()),
+                )
             });
         let shown = shown_state(
             loaded,

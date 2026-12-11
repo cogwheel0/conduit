@@ -6,11 +6,14 @@ use crate::views::main_window::PaneWidth;
 use crate::views::notes::columns::{Shown, shown};
 use crate::views::notes::list::{OpenSelected, SelectNext};
 
-/// Room for the list column and a note: both; less: one or the other.
+/// Room for the list column and a note: both (with no note open, an empty
+/// note area beside the list); less: one or the other.
 #[test]
 fn the_list_sits_beside_the_note_while_both_fit() {
     for (width, open, want) in [
-        (1000., false, Shown::List),
+        (1000., false, Shown::Both),
+        (760., false, Shown::Both),
+        (759., false, Shown::List),
         (1000., true, Shown::Both),
         (760., true, Shown::Both),
         (759., true, Shown::Note),

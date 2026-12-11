@@ -1154,6 +1154,8 @@
   "desktopCloseShell": "シェルを閉じる",
   "desktopResizeShell": "シェルのサイズを変更",
   "desktopAllNotes": "すべてのノート",
+  "desktopNoNoteSelected": "ノートが選択されていません",
+  "desktopNotesCount": "{count, plural, other{{count}件のノート}}",
   "desktopMenuSettings": "設定…",
   "desktopMenuServices": "サービス",
   "desktopMenuHide": "Conduitを非表示",

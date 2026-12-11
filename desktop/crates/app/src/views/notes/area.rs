@@ -324,10 +324,43 @@ async fn smol_timer(after: Duration) {
 }
 
 impl NotesArea {
+    /// Beside the list with no note open: says so, and offers New Note.
+    fn no_note(&self, cx: &App) -> AnyElement {
+        let t = cx.conduit().clone();
+        let l = cx.l10n().clone();
+        let none = l.desktop_no_note_selected();
+        div()
+            .id("note-region")
+            .role(Role::Group)
+            .aria_label(SharedString::from(none.clone()))
+            .flex_1()
+            .min_w_0()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(12.))
+            .child(
+                div()
+                    .text_size(px(t.metrics.body))
+                    .text_color(t.roles.text_faint)
+                    .child(none),
+            )
+            .child(
+                conduit_components::views::kit::Button::new("no-note-new", l.desktop_new_note())
+                    .icon(conduit_components::assets::IconName::SquarePen)
+                    .on_click(std::rc::Rc::new(|_, window, cx| {
+                        window.dispatch_action(Box::new(super::NewNote), cx)
+                    })),
+            )
+            .into_any_element()
+    }
+
     /// The note open, in a region named by its title.
     fn note_region(&self, cx: &App) -> AnyElement {
         let Some(pane) = &self.note else {
-            return div().into_any_element();
+            return self.no_note(cx);
         };
         div()
             .id("note-region")
@@ -349,7 +382,7 @@ impl Render for NotesArea {
         match (shown(width, open), item) {
             (Shown::List, Some(AreaItem::AllNotes)) => self.list.clone().into_any_element(),
             (Shown::Note, _) => self.note_region(cx),
-            (Shown::Both, _) => {
+            (Shown::Both, Some(AreaItem::AllNotes | AreaItem::Note(_))) => {
                 let r = cx.conduit().roles;
                 div()
                     .size_full()

@@ -1154,6 +1154,8 @@
   "desktopCloseShell": "Zavřít shell",
   "desktopResizeShell": "Změnit velikost shellu",
   "desktopAllNotes": "Všechny poznámky",
+  "desktopNoNoteSelected": "Není vybraná žádná poznámka",
+  "desktopNotesCount": "{count, plural, =1{1 poznámka} few{{count} poznámky} other{{count} poznámek}}",
   "desktopMenuSettings": "Nastavení…",
   "desktopMenuServices": "Služby",
   "desktopMenuHide": "Skrýt Conduit",
