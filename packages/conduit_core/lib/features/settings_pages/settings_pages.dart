@@ -72,11 +72,15 @@ final class SettingsPages {
   /// Says [pageId] has come on screen, each time it does, before the host
   /// watches it. A page that shows a record kept on the server reads it
   /// again, so a record read earlier, which a listener elsewhere has kept,
-  /// is not shown as the server's now.
-  void opened(String pageId) {
-    _ref.read(settingsPageOpensProvider(pageId).notifier).opened();
+  /// is not shown as the server's now. Returns the visit it starts, which a
+  /// host that queues changes before asking [act] passes back with them.
+  int opened(String pageId) {
+    final visit = _ref
+        .read(settingsPageOpensProvider(pageId).notifier)
+        .opened();
     openedChatModelSettingsPage(_ref, pageId);
     openedTailscaleSettingsPage(_ref, pageId);
+    return visit;
   }
 
   /// Does what the row [rowId] of [pageId] does, with the [value] the
@@ -87,10 +91,18 @@ final class SettingsPages {
   /// dropped rather than made for the new one. A row the page lacks and a
   /// value of the wrong kind change nothing; a change that fails is logged,
   /// and the page, read again, says what was kept.
-  Future<void> act(String pageId, String rowId, [SettingsValue? value]) {
+  ///
+  /// [visit] is the visit of the page the change was made on ([opened]);
+  /// none is the visit now. What a page holds for one visit is not changed
+  /// by a change made on another.
+  Future<void> act(
+    String pageId,
+    String rowId, [
+    SettingsValue? value,
+    int? visit,
+  ]) {
     final owner = _owner();
-    // The visit it was sent on, for a page whose rows belong to one.
-    final visit = _ref.read(settingsPageOpensProvider(pageId));
+    final int sentOn = visit ?? _ref.read(settingsPageOpensProvider(pageId));
     return _queue = _queue.then((_) async {
       if (!_ref.mounted || owner != _owner()) return;
       try {
@@ -100,7 +112,7 @@ final class SettingsPages {
         if (isChatsSettingsPage(pageId)) {
           await actOnChatsSettingsPage(_ref, pageId, rowId, value);
         } else if (isTailscaleSettingsPage(pageId)) {
-          await actOnTailscaleSettingsPage(_ref, rowId, value, visit: visit);
+          await actOnTailscaleSettingsPage(_ref, rowId, value, visit: sentOn);
         } else {
           await actOnChatModelSettingsPage(_ref, pageId, rowId, value);
         }

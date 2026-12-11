@@ -7574,7 +7574,6 @@
   "tailscaleCopySignInUrl": "Kopírovať prihlasovací odkaz",
   "tailscaleSignInUrlCopied": "Prihlasovací odkaz skopírovaný",
   "tailscaleSignOutButton": "Odhlásiť sa a resetovať uzol",
-  "tailscaleSignOutConfirmTitle": "Odhlásiť sa z Tailscale?",
   "tailscaleSignOutConfirmMessage": "Odpojí toto zariadenie od vášho tailnetu a odstráni uložené kľúče Tailscale.",
   "tailscaleRoutingDescription": "Automaticky smeruje *.ts.net, 100.64.0.0/10 a zariadenia tailnetu cez Tailscale.",
   "tailscaleAuthSectionTitle": "Uzol a overenie",

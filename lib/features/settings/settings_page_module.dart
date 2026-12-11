@@ -14,7 +14,6 @@ import 'pages/personal_connection_settings_pages.dart';
 import 'pages/push_settings_pages.dart';
 import 'pages/scheduled_task_settings_pages.dart';
 import 'pages/server_address_settings_pages.dart';
-import 'pages/tailscale_settings_pages.dart';
 import 'pages/webhook_settings_pages.dart';
 import 'pages/workspace_knowledge_settings_pages.dart';
 import 'pages/workspace_model_settings_pages.dart';
@@ -62,7 +61,6 @@ final settingsPageModulesProvider = Provider<List<SettingsPageModule>>(
     PersonalConnectionSettingsPages(ref),
     PushSettingsPages(ref),
     CalendarSettingsPages(ref),
-    TailscaleSettingsPages(ref),
     WorkspaceSettingsPages(ref),
     WorkspaceModelSettingsPages(ref),
     WorkspaceKnowledgeSettingsPages(ref),

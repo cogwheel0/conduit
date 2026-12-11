@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/settings/pages/core_settings_pages.dart';
+import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/settings_page_module.dart';
 import 'package:conduit/features/settings/views/settings_symbols.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -14,7 +15,13 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/settings_pages/settings_pages.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart';
+import 'package:conduit_core/ports/tailscale_runtime_port.dart';
+import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit/features/settings/settings_pages.dart' as flutter;
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -77,7 +84,11 @@ User _user(String id) =>
   _Api api,
   List<PlatformNativeSheetApplyDetailPatchRequest> patches,
 })
-_rig({Completer<void>? hold}) {
+_rig({
+  Completer<void>? hold,
+  bool signedIn = true,
+  SettingsController? controller,
+}) {
   final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
   NativeSheetBridge.instance.debugIsIOSOverride = true;
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -101,9 +112,16 @@ _rig({Completer<void>? hold}) {
   final container = ProviderContainer(
     retry: (_, _) => null,
     overrides: [
-      currentUserProvider2.overrideWith((ref) => ref.watch(_signedIn)),
-      apiServiceProvider.overrideWithValue(api),
+      currentUserProvider2.overrideWith(
+        (ref) => signedIn ? ref.watch(_signedIn) : null,
+      ),
+      apiServiceProvider.overrideWithValue(signedIn ? api : null),
       modelsProvider.overrideWith(_Listed.new),
+      appLanguageTagProvider.overrideWith((ref) => ref.watch(_language)),
+      tailscaleRuntimePortProvider.overrideWithValue(_runtime),
+      secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
+      if (controller != null)
+        settingsControllerProvider.overrideWithValue(controller),
     ],
   );
   addTearDown(container.dispose);
@@ -113,6 +131,101 @@ _rig({Completer<void>? hold}) {
       .single;
   return (container: container, pages: pages, api: api, patches: patches);
 }
+
+/// The Settings controller's queue as a test sets it: how many changes have
+/// joined it, and which one is being handled.
+final class _Queue extends SettingsController {
+  int queued = 0;
+  int? handling;
+
+  @override
+  int get controlsQueued => queued;
+
+  @override
+  int? get controlHandled => handling;
+}
+
+/// The language chosen in the app, swapped by a test.
+final class _Language extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void use(String? tag) => state = tag;
+}
+
+final _language = NotifierProvider<_Language, String?>(_Language.new);
+
+/// A Tailscale engine that reports what a test tells it to.
+final class _Runtime implements TailscaleRuntimePort {
+  final StreamController<TailscaleRuntimeEvent> _events =
+      StreamController<TailscaleRuntimeEvent>.broadcast();
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Stream<TailscaleRuntimeEvent> get events => _events.stream;
+
+  void emit(TailscaleStatus status) =>
+      _events.add(TailscaleStatusRuntimeEvent(status));
+
+  @override
+  Future<void> start(TailscaleStartParams params) async {}
+
+  @override
+  Future<TailscaleStatus?> refreshStatus() async => null;
+
+  @override
+  Future<void> logout() async {}
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  void dispose() {}
+}
+
+final _runtime = _Runtime();
+
+/// An obviously fake auth key, looked for wherever it must not be.
+const _key = 'tskey-test-not-a-key';
+
+/// Every string [value] holds, however deep: a Pigeon message, a map, a list.
+Iterable<String> _strings(Object? value) sync* {
+  if (value is String) {
+    yield value;
+  } else if (value is List) {
+    for (final item in value) {
+      yield* _strings(item);
+    }
+  } else if (value is Map) {
+    for (final entry in value.entries) {
+      yield* _strings(entry.key);
+      yield* _strings(entry.value);
+    }
+  } else if (value != null && value is! num && value is! bool) {
+    try {
+      yield* _strings((value as dynamic).encode());
+    } on NoSuchMethodError {
+      // An enum, or anything else with no fields to carry text.
+    }
+  }
+}
+
+const _connected = TailscaleStatus(
+  state: TailscaleConnectionState.connected,
+  backendState: 'Running',
+  selfIp: '100.64.0.1',
+  proxyPort: 1055,
+  peers: [
+    TailscalePeer(
+      id: 'peer-1',
+      hostName: 'studio',
+      dnsName: 'studio.tail-example.ts.net.',
+      online: true,
+    ),
+  ],
+);
 
 List<PlatformNativeSheetItem> _rows(
   PlatformNativeSheetApplyDetailPatchRequest patch,
@@ -177,6 +290,8 @@ void main() {
               accent: true,
               checked: true,
               disabled: true,
+              pending: true,
+              symbolTint: SettingsSymbolTint.positive,
               confirmMessage: 'Sure?',
               options: [
                 SettingsOption(
@@ -243,6 +358,9 @@ void main() {
     check(row.accent).isTrue();
     check(row.checked).isTrue();
     check(row.disabled).isTrue();
+    check(row.pending).equals(true);
+    // The green the sheet and Flutter's pages drew online devices in before.
+    check(row.symbolColor).equals(0xFF34C759);
     check(row.confirmMessage).equals('Sure?');
     final option = row.options.single;
     check(option.id).equals('b');
@@ -586,5 +704,133 @@ void main() {
       orElse: () => throw StateError('nothing sent under $asked'),
     );
     check(_rows(sent).single.value).equals('Keep it short');
+  });
+
+  group('Settings › Tailscale', () {
+    test('is the core\'s, opened from anywhere', () {
+      check(_rig().pages.ownsPage(settingsTailscalePageId)).isTrue();
+    });
+
+    test(
+      'a key committed is never sent back to a renderer, on any path',
+      () async {
+        final rig = _rig();
+        await rig.pages.hydrate(settingsTailscalePageId, _l10n);
+        await pumpEventQueue();
+
+        await rig.pages.handleChange('tailscale.auth-key', _key, _l10n);
+        await pumpEventQueue();
+        final key = _rows(
+          rig.patches.lastWhere((p) => p.detailId == settingsTailscalePageId),
+        ).singleWhere((row) => row.id == 'tailscale.auth-key');
+        // Held, and shown only as held.
+        check(key.placeholder).equals('••••••••••••');
+
+        _runtime.emit(_connected);
+        await pumpEventQueue();
+        rig.container.read(_language.notifier).use('de');
+        await pumpEventQueue();
+        rig.container.read(_signedIn.notifier).use(_user('b'));
+        await pumpEventQueue();
+        rig.container.read(_language.notifier).use(null);
+        await pumpEventQueue();
+
+        check(rig.patches.where((p) => p.detailId == settingsTailscalePageId))
+            .length
+            .isGreaterThan(3);
+        check(_strings(rig.patches).toList()).not((it) => it.contains(_key));
+        check(
+          _strings([
+            for (final page
+                in rig.container
+                    .read(flutter.settingsPagesProvider)
+                    .pages
+                    .values)
+              page.toMap(),
+          ]).toList(),
+        ).not((it) => it.contains(_key));
+      },
+    );
+
+    test('a status the engine repeats sends the page nothing', () async {
+      final rig = _rig();
+      await rig.pages.hydrate(settingsTailscalePageId, _l10n);
+      await pumpEventQueue();
+      _runtime.emit(_connected);
+      await pumpEventQueue();
+      rig.patches.clear();
+
+      _runtime.emit(_connected);
+      await pumpEventQueue();
+
+      check(rig.patches.where((p) => p.detailId == settingsTailscalePageId))
+          .isEmpty();
+    });
+
+    test(
+      'with no account signed in, a field and Save still reach the core',
+      () async {
+        final rig = _rig(signedIn: false);
+        await rig.pages.hydrate(settingsTailscalePageId, _l10n);
+        await pumpEventQueue();
+
+        await rig.pages.handleChange(
+          'tailscale.hostname',
+          'example-node',
+          _l10n,
+        );
+        await rig.pages.handleChange('tailscale.save', true, _l10n);
+        await pumpEventQueue();
+
+        check(rig.container.read(tailscaleControllerProvider).config.hostname)
+            .equals('example-node');
+      },
+    );
+
+    test(
+      'a key typed on an earlier visit is not saved on a later one',
+      () async {
+        final queue = _Queue();
+        final rig = _rig(controller: queue);
+        await rig.pages.hydrate(settingsTailscalePageId, _l10n);
+        await pumpEventQueue();
+        // A key typed then waits its turn behind a slower change.
+        queue.queued = 1;
+
+        // Left, and opened again, before that turn came.
+        rig.pages.pageLeft(settingsTailscalePageId);
+        await rig.pages.hydrate(settingsTailscalePageId, _l10n);
+        await pumpEventQueue();
+        queue.handling = 1;
+        await rig.pages.handleChange('tailscale.auth-key', _key, _l10n);
+        // Nor is a name typed then shown in this visit's field: the core
+        // does not keep it, so nothing would take it off again.
+        rig.patches.clear();
+        await rig.pages.handleChange(
+          'tailscale.hostname',
+          'earlier-visit-node',
+          _l10n,
+        );
+        await pumpEventQueue();
+        check(_strings(rig.patches).toList())
+            .not((it) => it.contains('earlier-visit-node'));
+        queue.handling = null;
+        await rig.pages.handleChange('tailscale.save', true, _l10n);
+        await pumpEventQueue();
+        check(rig.container.read(tailscaleControllerProvider).config.hasAuthKey)
+            .isFalse();
+
+        // One typed on this visit is.
+        queue
+          ..queued = 2
+          ..handling = 2;
+        await rig.pages.handleChange('tailscale.auth-key', _key, _l10n);
+        queue.handling = null;
+        await rig.pages.handleChange('tailscale.save', true, _l10n);
+        await pumpEventQueue();
+        check(rig.container.read(tailscaleControllerProvider).config.hasAuthKey)
+            .isTrue();
+      },
+    );
   });
 }

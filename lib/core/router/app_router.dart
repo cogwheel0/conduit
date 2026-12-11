@@ -39,7 +39,6 @@ import '../../features/notes/views/note_editor_page.dart';
 import '../../features/settings/pages/server_address_settings_pages.dart'
     show serverAddressPageId, serverAddressesPageId;
 import '../../features/hermes/views/hermes_settings_page.dart';
-import '../../features/tailscale/views/tailscale_settings_page.dart';
 import '../../features/librechat/views/librechat_sign_in_page.dart';
 import '../../features/settings/pages/hermes_page_ids.dart';
 import '../../features/hermes/views/hermes_room_page.dart';
@@ -671,7 +670,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       name: RouteNames.tailscale,
       pageBuilder: (context, state) => _buildPlatformPage(
         state: state,
-        child: const TailscaleSettingsPage(),
+        child: const SettingsDetailPage(detailId: NativeSheetRoutes.tailscale),
       ),
     ),
     GoRoute(
