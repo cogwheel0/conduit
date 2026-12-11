@@ -557,6 +557,8 @@
   final class ChunkRenderer {
     let style = TranscriptMarkdown.Style.standard
     private let cache = NSCache<NSString, Box>()
+    /// The heights settled chunks measured at, in this renderer's style.
+    var sizes = ChunkSizes()
 
     final class Box {
       let segments: [TranscriptMarkdown.Segment]
@@ -697,11 +699,15 @@
   }
 
   /// One chunk: its text segments in TextKit 2 text views, its code and
-  /// tables in boxes that scroll sideways. A chunk shown again with the same
-  /// kinds of segments keeps its views and only sets their text.
+  /// tables in boxes that scroll sideways. A chunk of another shape reuses
+  /// the views it has of each kind (`SegmentViews`) and makes only what it
+  /// lacks.
   final class ChunkView: UIStackView, UITextViewDelegate {
     private var kinds: [Int] = []
     private var released = false
+    /// Views a smaller chunk left over: empty, hidden, out of the stack.
+    private var spares: [UIView] = []
+    static let maxSpares = 6
     var context: ChunkContext?
 
     override init(frame: CGRect) {
@@ -715,19 +721,7 @@
 
     func show(_ segments: [TranscriptMarkdown.Segment]) {
       let next = segments.map(Self.kind)
-      if next != kinds {
-        arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for kind in next {
-          if kind == 0 {
-            let textView = Self.textView()
-            textView.delegate = self
-            addArrangedSubview(textView)
-          } else {
-            addArrangedSubview(CodeBox())
-          }
-        }
-        kinds = next
-      }
+      if next != kinds { arrange(next) }
       released = false
       for (view, segment) in zip(arrangedSubviews, segments) {
         switch segment {
@@ -769,10 +763,48 @@
     func release() {
       guard !released else { return }
       released = true
-      for view in arrangedSubviews {
-        (view as? UITextView)?.attributedText = NSAttributedString()
-        (view as? CodeBox)?.show(title: "", text: "")
+      arrangedSubviews.forEach(Self.empty)
+    }
+
+    /// The views for `next` in order, kept where they are when they are
+    /// already, without leaving the window.
+    private func arrange(_ next: [Int]) {
+      let have = arrangedSubviews + spares
+      let plan = SegmentViews.plan(have: have.map(Self.kind(of:)), next: next)
+      let wanted = zip(next, plan.take).map { kind, index in index.map { have[$0] } ?? make(kind) }
+      for view in arrangedSubviews where !wanted.contains(where: { $0 === view }) {
+        removeArrangedSubview(view)
       }
+      for (index, view) in wanted.enumerated() {
+        view.isHidden = false
+        if index < arrangedSubviews.count, arrangedSubviews[index] === view { continue }
+        removeArrangedSubview(view)
+        insertArrangedSubview(view, at: index)
+      }
+      let left = plan.left.map { have[$0] }
+      spares = Array(left.prefix(Self.maxSpares))
+      for view in spares {
+        view.isHidden = true
+        Self.empty(view)
+      }
+      for view in left.dropFirst(Self.maxSpares) { view.removeFromSuperview() }
+      kinds = next
+    }
+
+    private func make(_ kind: Int) -> UIView {
+      guard kind == 0 else { return CodeBox() }
+      let textView = Self.textView()
+      textView.delegate = self
+      return textView
+    }
+
+    private static func kind(of view: UIView) -> Int { view is UITextView ? 0 : 1 }
+
+    private static func empty(_ view: UIView) {
+      if let textView = view as? UITextView, textView.attributedText.length > 0 {
+        textView.attributedText = NSAttributedString()
+      }
+      (view as? CodeBox)?.show(title: "", text: "")
     }
 
     /// Whether a code, table or formula box is among its pieces.

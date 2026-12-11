@@ -36,6 +36,10 @@
     var rightToLeft = false
     private var body: UIView?
     private var views: [String: UIView] = [:]
+    /// The settled chunk shown, and whether UIKit has sized the cell since:
+    /// its first sizing after `show` takes a height the chunk measured at
+    /// before; any later one (the cell asking again) measures.
+    private var sizing: (renderer: ChunkRenderer, text: String, fresh: Bool)?
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -58,6 +62,7 @@
     ) {
       released = false
       self.item = item
+      sizing = nil
       let words = TranscriptWords(context.strings)
       // T3 Code's gaps: 7 after a question, more before a new turn, little
       // inside one.
@@ -69,6 +74,7 @@
         chunk.context = context
         install(chunk)
         chunk.show(renderer.segments(text, settled: settled))
+        if settled { sizing = (renderer, text, true) }
       case .question(let text):
         top = Self.questionGap
         bottom = 5
@@ -152,6 +158,7 @@
     func showOlder(title: String, loading: Bool, tap: @escaping () -> Void) {
       released = false
       item = nil
+      sizing = nil
       let button = view("older", UIButton.init)
       var configuration = UIButton.Configuration.plain()
       configuration.title = title
@@ -163,6 +170,29 @@
       install(button)
       contentView.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16)
       speakControlsOnly()
+    }
+
+    /// UIKit sizes a cell each time it is configured, though the layout
+    /// holds the height a settled chunk measured at: that height is given
+    /// back, and the chunk's text views are not measured again.
+    override func preferredLayoutAttributesFitting(
+      _ attributes: UICollectionViewLayoutAttributes
+    ) -> UICollectionViewLayoutAttributes {
+      guard let sizing else { return super.preferredLayoutAttributesFitting(attributes) }
+      self.sizing?.fresh = false
+      let traits = traitCollection
+      let key = ChunkSizes.Key(
+        text: sizing.text, width: Double(attributes.size.width),
+        textSize: "\(traits.preferredContentSizeCategory.rawValue) \(traits.legibilityWeight.rawValue)")
+      if sizing.fresh, let height = sizing.renderer.sizes.height(key),
+        let known = attributes.copy() as? UICollectionViewLayoutAttributes
+      {
+        known.size.height = CGFloat(height)
+        return known
+      }
+      let fitted = super.preferredLayoutAttributesFitting(attributes)
+      sizing.renderer.sizes.store(Double(fitted.size.height), key)
+      return fitted
     }
 
     /// What the cell says when it speaks for its message, worked out when

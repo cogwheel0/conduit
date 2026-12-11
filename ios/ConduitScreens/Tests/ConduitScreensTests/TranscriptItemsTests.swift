@@ -270,6 +270,60 @@ final class TranscriptItemsTests: XCTestCase {
     XCTAssertFalse(LivePace.needsRebuild(old: corrected, new: grown, pace: LivePace(row: corrected, now: 0)))
   }
 
+  /// The list keeps a cell kind per view an item is drawn with. An item
+  /// whose view changes under the same id (the thinking row became the
+  /// error) needs another cell; text that grows keeps its cell.
+  func testAnItemDrawnWithAnotherViewUnderItsIdNeedsAnotherCell() {
+    let error = MessageBlockDto(kind: .error, body: "The model stopped.")
+    let reasoning = MessageBlockDto(kind: .reasoning, body: "First the moon.")
+    let thinking = TranscriptItem.Content.thinking
+    XCTAssertNotEqual(thinking.reuseKind, TranscriptItem.Content.block(error, open: false).reuseKind)
+    XCTAssertEqual(thinking.reuseKind, TranscriptItem.Content.block(reasoning, open: false).reuseKind)
+    XCTAssertEqual(
+      TranscriptItem.Content.chunk("Tide", settled: false).reuseKind,
+      TranscriptItem.Content.chunk("Tide at noon.", settled: true).reuseKind)
+    XCTAssertNotEqual(
+      TranscriptItem.Content.chunk("Tide", settled: true).reuseKind,
+      TranscriptItem.Content.question("Tide?").reuseKind)
+  }
+
+  /// A chunk's height is found again only for the same text, width and
+  /// text size; a later measure replaces it; the cache stays bounded.
+  func testAChunkHeightHoldsOnlyForItsTextWidthAndTextSize() {
+    var sizes = ChunkSizes()
+    let key = ChunkSizes.Key(text: "High tide at noon.", width: 370, textSize: "large")
+    sizes.store(120, key)
+    XCTAssertEqual(sizes.height(key), 120)
+    var other = key
+    other.text = "High tide at noon. Low tide at six."
+    XCTAssertNil(sizes.height(other))
+    other = key
+    other.width = 402
+    XCTAssertNil(sizes.height(other))
+    other = key
+    other.textSize = "extraLarge"
+    XCTAssertNil(sizes.height(other))
+    sizes.store(132, key)
+    XCTAssertEqual(sizes.height(key), 132)
+    for n in 0..<ChunkSizes.limit { sizes.store(10, .init(text: "\(n)", width: 370, textSize: "large")) }
+    XCTAssertNil(sizes.height(key))
+  }
+
+  /// A chunk of another shape takes views of the same kind, each once, and
+  /// sets the rest aside; one of the same shape keeps its views in place.
+  func testAChunkOfAnotherShapeTakesEachViewOfItsKindOnce() {
+    XCTAssertEqual(SegmentViews.plan(have: [0, 1, 0], next: [0, 1, 0]).take, [0, 1, 2])
+    let have = [0, 1, 0, 1]
+    let next = [1, 1, 1, 0]
+    let plan = SegmentViews.plan(have: have, next: next)
+    XCTAssertEqual(plan.take, [1, 3, nil, 0])
+    XCTAssertEqual(plan.left, [2])
+    for (kind, index) in zip(next, plan.take) {
+      if let index { XCTAssertEqual(have[index], kind) }
+    }
+    XCTAssertEqual(SegmentViews.plan(have: [0, 1], next: []).left, [0, 1])
+  }
+
   /// Prose of exactly `bytes` UTF-8 bytes, ending in a blank line.
   static func paragraph(bytes: Int) -> String {
     let words = String(repeating: "word ", count: (bytes - 2) / 5)

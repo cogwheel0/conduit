@@ -116,6 +116,8 @@
       self.strings = strings
       guard isViewLoaded else { return }
       jump.accessibilityLabel = strings.scrollToBottom
+      // A box's header holds words of the language: its height may change.
+      renderer.sizes = ChunkSizes()
       reconfigureAll()
       showStatus()
     }
@@ -158,14 +160,22 @@
       tap.cancelsTouchesInView = false
       collectionView.addGestureRecognizer(tap)
       view.addSubview(collectionView)
-      let registration = UICollectionView.CellRegistration<PageItemCell, String> {
-        [weak self] cell, _, id in
-        self?.configure(cell, id)
+      // A cell per kind of view an item is drawn with, so a recycled cell
+      // keeps its views rather than swapping one for another.
+      var registrations: [String: UICollectionView.CellRegistration<PageItemCell, String>] = [:]
+      for kind in TranscriptItem.Content.reuseKinds + [Self.olderItem] {
+        registrations[kind] = .init { [weak self] cell, _, id in self?.configure(cell, id) }
       }
       dataSource = UICollectionViewDiffableDataSource(collectionView: collectionView) {
-        collectionView, indexPath, id in
-        collectionView.dequeueConfiguredReusableCell(using: registration, for: indexPath, item: id)
+        [weak self] collectionView, indexPath, id in
+        let kind = self?.reuseKind(id) ?? Self.olderItem
+        return collectionView.dequeueConfiguredReusableCell(
+          using: registrations[kind] ?? registrations[Self.olderItem]!, for: indexPath, item: id)
       }
+    }
+
+    private func reuseKind(_ id: String) -> String {
+      id == Self.olderItem ? Self.olderItem : items[id]?.content.reuseKind ?? Self.olderItem
     }
 
     private func chunked(_ text: String) -> [String] {
@@ -235,13 +245,18 @@
       var next: [String: TranscriptItem] = [:]
       var byRow: [String: [String]] = [:]
       var changed: [String] = []
+      // Drawn with another view now: another cell, not the same one again.
+      var redrawn: [String] = []
       for item in built {
         next[item.id] = item
         if item.id != Self.olderItem { byRow[item.row, default: []].append(item.id) }
       }
       let first = TranscriptWords.leads(built.filter { $0.id != Self.olderItem })
       for item in built {
-        if let old = items[item.id], old != item || firstItems.contains(item.id) != first.contains(item.id) {
+        guard let old = items[item.id] else { continue }
+        if old.content.reuseKind != item.content.reuseKind {
+          redrawn.append(item.id)
+        } else if old != item || firstItems.contains(item.id) != first.contains(item.id) {
           changed.append(item.id)
         }
       }
@@ -252,6 +267,7 @@
       snapshot.appendSections([0])
       snapshot.appendItems(built.map(\.id))
       snapshot.reconfigureItems(changed.filter { snapshot.indexOfItem($0) != nil })
+      snapshot.reloadItems(redrawn.filter { snapshot.indexOfItem($0) != nil })
       dataSource.apply(snapshot, animatingDifferences: false, completion: completion)
     }
 
