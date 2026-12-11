@@ -3,6 +3,7 @@ library;
 
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -57,15 +58,13 @@ void main() {
     bool? dot(HermesSessions listed, String id) =>
         listed.sessions.firstWhere((s) => s.id == id).unread;
     var listed = await hermes.sessions();
-    expect([dot(listed, ferry), dot(listed, kite)], [true, true]);
+    check([dot(listed, ferry), dot(listed, kite)]).deepEquals([true, true]);
 
     final marked = await hermes.markAllRead();
-    expect(marked.notMarked, 1);
-    expect([
-      dot(marked.sessions, ferry),
-      dot(marked.sessions, kite),
-    ], [false, true]);
+    check(marked.notMarked).equals(1);
+    check([dot(marked.sessions, ferry), dot(marked.sessions, kite)])
+        .deepEquals([false, true]);
     listed = await hermes.sessions();
-    expect([dot(listed, ferry), dot(listed, kite)], [false, true]);
+    check([dot(listed, ferry), dot(listed, kite)]).deepEquals([false, true]);
   });
 }

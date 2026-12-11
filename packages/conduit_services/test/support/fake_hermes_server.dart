@@ -21,8 +21,8 @@ import 'dart:math' show max;
 /// watermark per session (none: never tracked, so read), each row saying
 /// `unread` when activity came after it, and `PATCH` with `unread` moving
 /// it. A seed (the E2E's, through `POST /api/sessions`) may say a session
-/// is `unread`, or that changes to it are refused (`refuse_changes`, as a
-/// real server refuses them while its session store is unavailable).
+/// is `unread`, or that `PATCH` requests to it are refused (`refuse_changes`,
+/// as a real server refuses them while its session store is unavailable).
 final class FakeHermesServer {
   FakeHermesServer._(this._server, this.key);
 

@@ -147,7 +147,7 @@ Hermes pass. `owui.sh start` runs it when `dart` is on `PATH`.
 It keeps read state as the API server does (a `last_read_at` watermark
 per session; rows say `unread`; `PATCH` with `unread` moves it), and a
 seed through `POST /api/sessions` may say a session is `unread`, or that
-changes to it are refused (`refuse_changes`).
+`PATCH` requests to it are refused (`refuse_changes`).
 
 It is the API server's shape, not a Desktop Gateway's: it serves no Group
 Chat rooms (a Desktop Gateway's, over its own RPC channel) and no
