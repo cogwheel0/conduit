@@ -173,14 +173,14 @@ public final class ChatQueueModel {
   }
 
   /// Hands `text` to the Hermes Desktop turn: Steer, or after it (`steer`
-  /// false: Send Next).
-  public func steer(_ text: String, steer: Bool, shown: Shown? = nil) async -> SteerOutcome {
+  /// false: Send Next), or Redirect, which changes its course now.
+  public func steer(_ text: String, steer: Bool, redirect: Bool = false, shown: Shown? = nil) async -> SteerOutcome {
     guard still(shown), let chatId = current().chatId, claim("words") else { return .ignored }
     defer { release("words") }
     let owner = owner
     do {
       let result = try await client.call(
-        Methods.TurnsSteer.self, SteerTurn(chatId: chatId, text: text, steer: steer))
+        Methods.TurnsSteer.self, SteerTurn(chatId: chatId, text: text, steer: steer, redirect: redirect))
       guard self.owner == owner else { return .ignored }
       return result.accepted ? .done : result.uncertain ? .uncertain : .refused
     } catch {

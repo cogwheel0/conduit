@@ -5,8 +5,8 @@
 
   /// The queue's line above the composer: "2 queued messages", then the
   /// first one's words, or that they are sending, were refused or wait for
-  /// Send. One plain line, no card; one button for VoiceOver, which opens
-  /// the sheet.
+  /// Send (on up to two lines, to be read whole). Plain, no card; one button
+  /// for VoiceOver, which opens the sheet.
   final class ChatQueueRow: UIControl {
     private let symbol = UIImageView(image: UIImage(systemName: "list.bullet"))
     private let title = UILabel()
@@ -78,6 +78,8 @@
       accessibilityValue = detail.text
       accessibilityHint = strings.queuedDraftsTitle
       let waits = state.phase == .idle && (state.admissionFailed || state.held)
+      // Why the queue waits is said whole; a preview is cut.
+      detail.numberOfLines = waits ? 2 : 1
       let word = state.admissionFailed ? strings.retry : strings.send
       retry.configuration?.title = word
       retry.isHidden = !waits
@@ -92,6 +94,20 @@
     }
 
     func waiting(_ out: Bool) { retry.isEnabled = !out }
+
+    /// The turns a Hermes Desktop Gateway queued: their count and the
+    /// first one's words. The gateway has no Send or Try Again.
+    func show(hermes turns: [HermesQueuedTurnDto], strings: ConduitStrings) {
+      title.text = strings.queuedDraftsCount(count: turns.count)
+      detail.textColor = .secondaryLabel
+      detail.numberOfLines = 1
+      detail.text = turns.first?.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      accessibilityLabel = title.text
+      accessibilityValue = detail.text
+      accessibilityHint = strings.queuedDraftsTitle
+      retry.isHidden = true
+      accessibilityCustomActions = nil
+    }
 
     /// The line is one target: a touch on its labels is the line's own, and
     /// only the Send or Try Again button inside takes its own.
@@ -112,16 +128,40 @@
     }
   }
 
+  /// A list the queue sheet shows: drawn again on a change, false once
+  /// nothing is left to show.
+  @MainActor private protocol QueueListing: UIViewController {
+    func show() -> Bool
+    /// The sheet is to close: true keeps it open for now (an edit whose
+    /// words have nowhere else to go).
+    func closing() -> Bool
+  }
+
   /// The queued messages, in a sheet over the page: each one's words and
   /// files, Edit, Stop & Send, Remove File and Delete; Undo in a removed
-  /// one's place; and Send or Try Again when the queue waits. It closes once
-  /// nothing is queued or can be put back, and when the page's chat or
-  /// account changes (the page's `chatOpened`).
+  /// one's place; and Send or Try Again when the queue waits. A Hermes
+  /// Desktop Gateway's queue is its other mode: Edit where the gateway takes
+  /// new words, and Delete. It closes once nothing is queued or can be put
+  /// back, when the page's chat or account changes (the page's
+  /// `chatOpened`), and on another Hermes connection.
   final class ChatQueueSheet: UINavigationController {
-    private let list: ChatQueueList
+    private let list: QueueListing
 
-    init(queue: ChatQueueModel, strings: ConduitStrings, say: @escaping (String) -> Void) {
-      list = ChatQueueList(queue: queue, strings: strings, say: say)
+    convenience init(queue: ChatQueueModel, strings: ConduitStrings, say: @escaping (String) -> Void) {
+      self.init(list: ChatQueueList(queue: queue, strings: strings, say: say))
+    }
+
+    /// The Hermes mode. `giveBack` puts an edit's words in the message box,
+    /// and says whether it could.
+    convenience init(
+      hermes: HermesQueueModel, strings: ConduitStrings, say: @escaping (String) -> Void,
+      giveBack: @escaping (String) -> Bool
+    ) {
+      self.init(list: HermesQueueList(queue: hermes, strings: strings, say: say, giveBack: giveBack))
+    }
+
+    private init(list: QueueListing) {
+      self.list = list
       super.init(rootViewController: list)
       modalPresentationStyle = .pageSheet
       if let sheet = sheetPresentationController {
@@ -136,13 +176,21 @@
     /// The queue changed: drawn again, or closed when nothing is left.
     func show() {
       guard list.show() else {
-        if !isBeingDismissed { dismiss(animated: true) }
+        close()
         return
       }
     }
+
+    /// Closes the sheet and what it opened over itself (an editor).
+    func close() {
+      guard presentingViewController != nil, !isBeingDismissed, !list.closing() else { return }
+      presentingViewController?.dismiss(animated: true)
+    }
   }
 
-  private final class ChatQueueList: UITableViewController {
+  private final class ChatQueueList: UITableViewController, QueueListing {
+    func closing() -> Bool { false }
+
     private enum Row: Equatable {
       case draft(QueuedDraftDto)
       case removed(QueuedDraftDto)
@@ -314,14 +362,20 @@
       undo.configuration?.title = strings.queuedDraftUndo
       undo.addAction(UIAction { [weak self] _ in self?.undo(draft.id) }, for: .primaryActionTriggered)
       undo.sizeToFit()
+      // Its restore is out: Undo waits for the answer.
+      let restoring = queue.isBusy(draft.id)
+      undo.isEnabled = !restoring
       cell.accessoryView = undo
       cell.accessibilityLabel = strings.queuedDraftRemoved
-      cell.accessibilityCustomActions = [
-        UIAccessibilityCustomAction(name: strings.queuedDraftUndo) { [weak self] _ in
-          self?.undo(draft.id)
-          return true
-        }
-      ]
+      cell.accessibilityCustomActions =
+        restoring
+        ? nil
+        : [
+          UIAccessibilityCustomAction(name: strings.queuedDraftUndo) { [weak self] _ in
+            self?.undo(draft.id)
+            return true
+          }
+        ]
     }
 
     // MARK: Actions
@@ -470,13 +524,289 @@
     }
   }
 
+  /// The sheet's Hermes mode: the turns a Hermes Desktop Gateway queued, as
+  /// it lists them, with Edit where it takes new words and Delete. No Send
+  /// Now, Undo or files: the gateway has no "run this now", a cancelled turn
+  /// cannot be put back, and these turns carry words only.
+  private final class HermesQueueList: UITableViewController, QueueListing {
+    private let queue: HermesQueueModel
+    private let strings: ConduitStrings
+    private let say: (String) -> Void
+    private let giveBack: (String) -> Bool
+    private var rows: [HermesQueuedTurnDto] = []
+    private var busy: Set<String> = []
+    /// The turn being edited, as listed when Edit was tapped: kept in the
+    /// list if it leaves the queue meanwhile, so Save asks Hermes (which
+    /// says why) and the words are not lost.
+    private var editedTurn: HermesQueuedTurnDto?
+    private weak var editor: QueueEditController?
+    /// The sheet was to close while an edit was open: it closes once the
+    /// editor goes.
+    private var closeAfterEdit = false
+
+    init(
+      queue: HermesQueueModel, strings: ConduitStrings, say: @escaping (String) -> Void,
+      giveBack: @escaping (String) -> Bool
+    ) {
+      self.queue = queue
+      self.strings = strings
+      self.say = say
+      self.giveBack = giveBack
+      super.init(style: .insetGrouped)
+      title = strings.queuedDraftsTitle
+      navigationItem.rightBarButtonItem = UIBarButtonItem(
+        systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+      super.viewDidLoad()
+      tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
+      _ = show()
+    }
+
+    /// The page closed the sheet (another connection, chat or account, or
+    /// nothing left): words being edited go back to an empty message box. A
+    /// save still out gives them back itself once answered.
+    override func viewWillDisappear(_ animated: Bool) {
+      super.viewWillDisappear(animated)
+      guard navigationController?.isBeingDismissed == true, let editor, editedTurn != nil, !editor.saving else { return }
+      let words = editor.words
+      editedTurn = nil
+      if !words.isEmpty { _ = giveBack(words) }
+    }
+
+    /// Another connection, or no queue to show: an edit's words go to an
+    /// empty message box of their chat; with the box full, the editor stays
+    /// with them, to copy, and the sheet closes once it goes. A save still
+    /// out keeps it too: its answer says where the words go.
+    func closing() -> Bool {
+      guard editedTurn != nil, let editor else { return false }
+      if !editor.saving {
+        let words = editor.words
+        guard !words.isEmpty, !giveBack(words) else {
+          editedTurn = nil
+          return false
+        }
+        editor.copyInstead()
+        editor.say(nil)
+      }
+      closeAfterEdit = true
+      return true
+    }
+
+    func show() -> Bool {
+      guard queue.work != nil else { return false }
+      var shown = queue.turns
+      if let editedTurn, !shown.contains(where: { $0.id == editedTurn.id }) { shown.append(editedTurn) }
+      guard !shown.isEmpty else { return false }
+      let changed = shown != rows || queue.busyKeys != busy
+      rows = shown
+      busy = queue.busyKeys
+      if changed, isViewLoaded { tableView.reloadData() }
+      return true
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows.count }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+      // The gateway queues an edit last, under a new id.
+      rows.contains(where: \.editable) ? strings.hermesQueueEditMovesLast : nil
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+      let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
+      let turn = rows[indexPath.row]
+      let out = queue.isBusy(turn.id) || editedTurn?.id == turn.id
+      var content = UIListContentConfiguration.cell()
+      content.text = turn.text
+      content.textProperties.numberOfLines = 4
+      content.textProperties.color = out ? .secondaryLabel : .label
+      cell.contentConfiguration = content
+      cell.accessibilityLabel = turn.text
+      cell.accessoryView = nil
+      cell.accessibilityCustomActions = nil
+      cell.selectionStyle = .none
+      guard !out else { return cell }
+      cell.selectionStyle = turn.editable ? .default : .none
+      let more = UIButton(type: .system)
+      more.setImage(UIImage(systemName: "ellipsis.circle"), for: .normal)
+      more.accessibilityLabel = strings.more
+      more.menu = menu(turn)
+      more.showsMenuAsPrimaryAction = true
+      more.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
+      cell.accessoryView = more
+      cell.accessibilityCustomActions = actions(turn).map { action in
+        UIAccessibilityCustomAction(name: action.title) { _ in
+          action.run()
+          return true
+        }
+      }
+      return cell
+    }
+
+    private struct Action {
+      var title: String
+      var image: String
+      var destructive = false
+      var run: () -> Void
+    }
+
+    /// Edit where the gateway takes new words, then Delete.
+    private func actions(_ turn: HermesQueuedTurnDto) -> [Action] {
+      var actions: [Action] = []
+      if turn.editable {
+        actions.append(Action(title: strings.edit, image: "pencil") { [weak self] in self?.edit(turn) })
+      }
+      actions.append(
+        Action(title: strings.delete, image: "trash", destructive: true) { [weak self] in self?.remove(turn) })
+      return actions
+    }
+
+    private func menu(_ turn: HermesQueuedTurnDto) -> UIMenu {
+      UIMenu(
+        children: actions(turn).map { action in
+          UIAction(
+            title: action.title, image: UIImage(systemName: action.image),
+            attributes: action.destructive ? .destructive : []
+          ) { _ in action.run() }
+        })
+    }
+
+    private func turn(at indexPath: IndexPath) -> HermesQueuedTurnDto? {
+      guard indexPath.row < rows.count else { return nil }
+      let turn = rows[indexPath.row]
+      return queue.isBusy(turn.id) || editedTurn != nil ? nil : turn
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+      tableView.deselectRow(at: indexPath, animated: true)
+      if let turn = turn(at: indexPath), turn.editable { edit(turn) }
+    }
+
+    override func tableView(
+      _ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath
+    ) -> UISwipeActionsConfiguration? {
+      guard let turn = turn(at: indexPath) else { return nil }
+      let delete = UIContextualAction(style: .destructive, title: strings.delete) { [weak self] _, _, done in
+        self?.remove(turn)
+        done(true)
+      }
+      return UISwipeActionsConfiguration(actions: [delete])
+    }
+
+    override func tableView(
+      _ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint
+    ) -> UIContextMenuConfiguration? {
+      guard let turn = turn(at: indexPath) else { return nil }
+      return UIContextMenuConfiguration(actionProvider: { [weak self] _ in self?.menu(turn) })
+    }
+
+    private func remove(_ turn: HermesQueuedTurnDto) {
+      Task { [queue, strings, say] in
+        let outcome = await queue.remove(turn.id)
+        let notice: String? =
+          switch outcome {
+          case .done, .ignored: nil
+          case .started: strings.hermesQueueRemoveStarted
+          case .gone: strings.hermesQueueRemoveGone
+          case .unknown, .unsupported: strings.hermesQueueRemoveUnknown
+          case .failed: strings.errorMessage
+          }
+        if let notice { say(notice) }
+      }
+    }
+
+    private func edit(_ turn: HermesQueuedTurnDto) {
+      guard editedTurn == nil else { return }
+      editedTurn = turn
+      tableView.reloadData()
+      let editor = QueueEditController(text: turn.text, strings: strings) { [weak self] text, done in
+        self?.save(turn, text: text, done: done)
+      }
+      editor.onClose = { [weak self] in
+        guard let self, self.editedTurn?.id == turn.id else { return }
+        self.editedTurn = nil
+        if self.closeAfterEdit || !self.show() { (self.navigationController as? ChatQueueSheet)?.close() }
+        self.tableView.reloadData()
+      }
+      self.editor = editor
+      let sheet = UINavigationController(rootViewController: editor)
+      sheet.overrideUserInterfaceStyle = navigationController?.overrideUserInterfaceStyle ?? .unspecified
+      if let presentation = sheet.sheetPresentationController {
+        presentation.detents = [.medium()]
+        presentation.prefersGrabberVisible = true
+      }
+      present(sheet, animated: true)
+    }
+
+    /// Saves the edit. Not used (the turn started, went, or the gateway won't
+    /// change it): the words go to an empty message box, and the sheet makes
+    /// way; with words already in the box, the editor keeps them, to copy.
+    /// Not answered: the editor stays, to save again under the same edit.
+    private func save(_ turn: HermesQueuedTurnDto, text: String, done: @escaping (Bool) -> Void) {
+      let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      // The editor that saved: the answer is its own, whatever shows then.
+      Task { [weak self, weak editor = self.editor, queue, strings, say, giveBack] in
+        let outcome = await queue.edit(turn.id, text: words)
+        switch outcome {
+        case .done:
+          done(true)
+        case .unknown:
+          done(false)
+          editor?.say(strings.hermesQueueEditUnknown)
+        case .started, .gone, .unsupported:
+          let notice =
+            switch outcome {
+            case .started: strings.hermesQueueEditStarted
+            case .gone: strings.hermesQueueEditGone
+            default: strings.hermesQueueEditUnsupported
+            }
+          if giveBack(words) {
+            if self?.editedTurn?.id == turn.id { self?.editedTurn = nil }
+            done(true)
+            (self?.navigationController as? ChatQueueSheet)?.close()
+            say(notice)
+          } else if let editor {
+            done(false)
+            editor.copyInstead()
+            // The box holds other words: these stay here, to copy.
+            editor.say(outcome == .unsupported ? nil : strings.hermesQueueRemoveGone)
+          }
+        case .failed:
+          done(false)
+          say(strings.errorMessage)
+        case .ignored:
+          // Another connection, chat or account: the words go back to an
+          // empty box of the chat they came from, or stay here, to copy.
+          if giveBack(words) || editor == nil {
+            done(true)
+          } else {
+            done(false)
+            editor?.copyInstead()
+          }
+        }
+      }
+    }
+  }
+
   /// A queued message's words, edited: Cancel and Save, Save off while empty.
+  /// Above the words, a note when the last save needs saying again; Save
+  /// becomes Copy once the words can no longer be saved here.
   private final class QueueEditController: UIViewController, UITextViewDelegate {
     private let field = UITextView()
+    private let note = UILabel()
     /// Saves the words; told whether the editor closes (else Save comes
     /// back).
     private let save: (String, @escaping (Bool) -> Void) -> Void
     private let strings: ConduitStrings
+    /// It went, however it was closed.
+    var onClose: (() -> Void)?
+    private var closed = false
+    /// The words as they stand.
+    var words: String { field.text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     init(text: String, strings: ConduitStrings, save: @escaping (String, @escaping (Bool) -> Void) -> Void) {
       self.save = save
@@ -496,13 +826,21 @@
       field.adjustsFontForContentSizeCategory = true
       field.accessibilityLabel = strings.edit
       field.delegate = self
-      field.translatesAutoresizingMaskIntoConstraints = false
-      view.addSubview(field)
+      note.font = .preferredFont(forTextStyle: .footnote)
+      note.adjustsFontForContentSizeCategory = true
+      note.textColor = .secondaryLabel
+      note.numberOfLines = 0
+      note.isHidden = true
+      let stack = UIStackView(arrangedSubviews: [note, field])
+      stack.axis = .vertical
+      stack.spacing = 8
+      stack.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(stack)
       NSLayoutConstraint.activate([
-        field.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
-        field.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
-        field.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
-        field.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -8),
+        stack.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
+        stack.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
+        stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+        stack.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -8),
       ])
       navigationItem.leftBarButtonItem = UIBarButtonItem(
         systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
@@ -517,9 +855,36 @@
       field.becomeFirstResponder()
     }
 
+    override func viewDidDisappear(_ animated: Bool) {
+      super.viewDidDisappear(animated)
+      guard !closed, navigationController?.presentingViewController == nil || isBeingDismissed else { return }
+      closed = true
+      onClose?()
+    }
+
+    /// Shows `text` above the words (none: nothing), and says it.
+    func say(_ text: String?) {
+      note.text = text
+      note.isHidden = text == nil
+      if let text { UIAccessibility.post(notification: .announcement, argument: text) }
+    }
+
+    /// The words can no longer be saved here: Save becomes Copy, which takes
+    /// them to the clipboard and closes.
+    func copyInstead() {
+      field.isEditable = false
+      navigationItem.rightBarButtonItem = UIBarButtonItem(
+        title: strings.copy,
+        primaryAction: UIAction { [weak self] _ in
+          guard let self else { return }
+          UIPasteboard.general.string = self.field.text
+          self.dismiss(animated: true)
+        })
+    }
+
     /// A save is out: the words it took are the words saved, so nothing is
     /// typed or saved again until it answers.
-    private var saving = false
+    private(set) var saving = false
 
     func textViewDidChange(_ textView: UITextView) {
       navigationItem.rightBarButtonItem?.isEnabled =
@@ -531,9 +896,14 @@
       saving = true
       field.isEditable = false
       textViewDidChange(field)
+      // The editor stays until its save answers: the answer is about it.
+      navigationController?.isModalInPresentation = true
+      navigationItem.leftBarButtonItem?.isEnabled = false
       save(field.text) { [weak self] closes in
         guard let self else { return }
         self.saving = false
+        self.navigationController?.isModalInPresentation = false
+        self.navigationItem.leftBarButtonItem?.isEnabled = true
         if closes {
           self.dismiss(animated: true)
         } else {
