@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-5ff13ae971f8";
+pub const PROTOCOL_VERSION: &str = "wire-c6c05d0e2597";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -18356,6 +18356,30 @@ pub struct SteerResult {
     pub uncertain: bool,
 }
 
+/// Reply to `turns.retryQueued`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetryQueuedResult {
+    /// With `QueuedTurnRef.withoutReasoningEffort`: the picker's effort for
+    /// the answer's model and the chat's saved one are back to Automatic.
+    /// False says one may still go with later messages (the answer itself
+    /// goes without one either way): the window says so.
+    #[serde(default = "default_retry_queued_result_effort_cleared")]
+    pub effort_cleared: bool,
+}
+
+impl Default for RetryQueuedResult {
+    fn default() -> Self {
+        Self {
+            effort_cleared: default_retry_queued_result_effort_cleared(),
+        }
+    }
+}
+
+fn default_retry_queued_result_effort_cleared() -> bool {
+    true
+}
+
 /// Params for `turns.retryQueued` and `turns.removeQueued`: the queued
 /// answer `messageId` in `chatId` (`ChatMessageDto.queued`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -18364,7 +18388,8 @@ pub struct QueuedTurnRef {
     pub chat_id: String,
     pub message_id: String,
     /// `turns.retryQueued` only: send it again without the reasoning
-    /// effort the provider refused.
+    /// effort the provider refused, clearing the picker's and the chat's
+    /// first (`RetryQueuedResult.effortCleared`).
     #[serde(default)]
     pub without_reasoning_effort: bool,
 }
@@ -23110,16 +23135,17 @@ pub mod methods {
 
     /// Sends a queued answer again now (`QueuedTurnRef`): one waiting for
     /// the connection, or one that stopped retrying. Optionally without the
-    /// reasoning effort the provider refused.
+    /// reasoning effort the provider refused, which the picker and the chat
+    /// then drop too (`RetryQueuedResult`).
     ///
-    /// `turns.retryQueued`: QueuedTurnRef -> OkResult.
+    /// `turns.retryQueued`: QueuedTurnRef -> RetryQueuedResult.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct TurnsRetryQueued;
 
     impl RpcMethod for TurnsRetryQueued {
         const NAME: &'static str = "turns.retryQueued";
         type Params = super::QueuedTurnRef;
-        type Result = super::OkResult;
+        type Result = super::RetryQueuedResult;
     }
 
     /// Removes a queued answer before it goes out: its request, and the
@@ -27632,7 +27658,7 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: "turns.retryQueued",
         params: Some("QueuedTurnRef"),
-        result: Some("OkResult"),
+        result: Some("RetryQueuedResult"),
     },
     MethodSpec {
         name: "turns.removeQueued",
@@ -30617,6 +30643,7 @@ pub mod conformance {
         "RenameFolder",
         "RenderPrompt",
         "RenderedPrompt",
+        "RetryQueuedResult",
         "ReviewerMode",
         "RouteRemap",
         "RpcError",
@@ -31465,6 +31492,7 @@ pub mod conformance {
             "RenameFolder" => roundtrip::<super::RenameFolder>(json),
             "RenderPrompt" => roundtrip::<super::RenderPrompt>(json),
             "RenderedPrompt" => roundtrip::<super::RenderedPrompt>(json),
+            "RetryQueuedResult" => roundtrip::<super::RetryQueuedResult>(json),
             "ReviewerMode" => roundtrip::<super::ReviewerMode>(json),
             "RouteRemap" => roundtrip::<super::RouteRemap>(json),
             "RpcError" => roundtrip::<crate::RpcError>(json),

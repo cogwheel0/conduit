@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-5ff13ae971f8"
+public let protocolVersion = "wire-c6c05d0e2597"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -43833,13 +43833,43 @@ public struct SteerResult: Codable, Equatable, Sendable {
   }
 }
 
+/// Reply to `turns.retryQueued`.
+public struct RetryQueuedResult: Codable, Equatable, Sendable {
+  /// With [QueuedTurnRef.withoutReasoningEffort]: the picker's effort for
+  /// the answer's model and the chat's saved one are back to Automatic.
+  /// False says one may still go with later messages (the answer itself
+  /// goes without one either way): the window says so.
+  public var effortCleared: Bool
+
+  public init(
+    effortCleared: Bool = true
+  ) {
+    self.effortCleared = effortCleared
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case effortCleared
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.effortCleared = try container.decodeIfPresent(Bool.self, forKey: .effortCleared) ?? true
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.effortCleared, forKey: .effortCleared)
+  }
+}
+
 /// Params for `turns.retryQueued` and `turns.removeQueued`: the queued
 /// answer [messageId] in [chatId] ([ChatMessageDto.queued]).
 public struct QueuedTurnRef: Codable, Equatable, Sendable {
   public var chatId: String
   public var messageId: String
   /// `turns.retryQueued` only: send it again without the reasoning
-  /// effort the provider refused.
+  /// effort the provider refused, clearing the picker's and the chat's
+  /// first ([RetryQueuedResult.effortCleared]).
   public var withoutReasoningEffort: Bool
 
   public init(
@@ -50188,13 +50218,14 @@ public enum Methods {
 
   /// Sends a queued answer again now ([QueuedTurnRef]): one waiting for
   /// the connection, or one that stopped retrying. Optionally without the
-  /// reasoning effort the provider refused.
+  /// reasoning effort the provider refused, which the picker and the chat
+  /// then drop too ([RetryQueuedResult]).
   ///
-  /// `turns.retryQueued`: QueuedTurnRef -> OkResult.
+  /// `turns.retryQueued`: QueuedTurnRef -> RetryQueuedResult.
   public enum TurnsRetryQueued: ConduitMethod {
     public static let name = "turns.retryQueued"
     public typealias Params = ConduitProtocol.QueuedTurnRef
-    public typealias Result = ConduitProtocol.OkResult
+    public typealias Result = ConduitProtocol.RetryQueuedResult
   }
 
   /// Removes a queued answer before it goes out: its request, and the
@@ -52909,7 +52940,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "turns.feedback", params: "AnswerRef", result: "TurnFeedback"),
   MethodSpec(name: "turns.merge", params: "MergeTurn", result: "MergeStarted"),
   MethodSpec(name: "handoff.answer", params: "HandoffAnswer", result: "HandoffAnswered"),
-  MethodSpec(name: "turns.retryQueued", params: "QueuedTurnRef", result: "OkResult"),
+  MethodSpec(name: "turns.retryQueued", params: "QueuedTurnRef", result: "RetryQueuedResult"),
   MethodSpec(name: "turns.removeQueued", params: "QueuedTurnRef", result: "OkResult"),
   MethodSpec(name: "chatPrompts.get", params: "ChatPromptRef", result: "ChatPromptState"),
   MethodSpec(name: "chatPrompts.answer", params: "ChatPromptAnswer", result: "AcceptedResult"),
@@ -54541,6 +54572,7 @@ public enum Conformance {
     "RenameFolder",
     "RenderPrompt",
     "RenderedPrompt",
+    "RetryQueuedResult",
     "ReviewerMode",
     "RouteRemap",
     "RpcError",
@@ -55369,6 +55401,7 @@ public enum Conformance {
     case "RenameFolder": return try json.roundTrip(RenameFolder.self)
     case "RenderPrompt": return try json.roundTrip(RenderPrompt.self)
     case "RenderedPrompt": return try json.roundTrip(RenderedPrompt.self)
+    case "RetryQueuedResult": return try json.roundTrip(RetryQueuedResult.self)
     case "ReviewerMode": return try json.roundTrip(ReviewerMode.self)
     case "RouteRemap": return try json.roundTrip(RouteRemap.self)
     case "RpcError": return try json.roundTrip(RpcError.self)

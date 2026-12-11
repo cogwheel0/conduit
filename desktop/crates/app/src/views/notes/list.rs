@@ -751,7 +751,7 @@ impl NotesList {
                                 d.child(
                                     div()
                                         .text_size(px(t.metrics.small))
-                                        .text_color(r.warning)
+                                        .text_color(r.text_subtle)
                                         .child(l.note_conflict_copy_badge()),
                                 )
                             }),

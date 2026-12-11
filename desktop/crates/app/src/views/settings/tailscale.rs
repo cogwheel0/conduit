@@ -683,9 +683,9 @@ fn status_badge(
     match state {
         "connected" => (theme.roles.success, l10n.tailscale_status_connected()),
         "starting" | "connecting" | "stopping" => {
-            (theme.roles.warning, l10n.tailscale_status_connecting())
+            (theme.roles.text_subtle, l10n.tailscale_status_connecting())
         }
-        "needs_login" => (theme.roles.warning, l10n.tailscale_status_needs_login()),
+        "needs_login" => (theme.roles.text_subtle, l10n.tailscale_status_needs_login()),
         "error" => (theme.roles.danger, l10n.tailscale_status_error()),
         "unavailable" => (theme.roles.text_subtle, l10n.tailscale_status_unavailable()),
         _ => (theme.roles.text_subtle, l10n.tailscale_status_disabled()),

@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "wire-5ff13ae971f8",
+  "protocolVersion": "wire-c6c05d0e2597",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1234,7 +1234,7 @@
     {
       "name": "turns.retryQueued",
       "params": "QueuedTurnRef",
-      "result": "OkResult"
+      "result": "RetryQueuedResult"
     },
     {
       "name": "turns.removeQueued",
