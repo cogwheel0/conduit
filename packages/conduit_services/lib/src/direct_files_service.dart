@@ -14,6 +14,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/sync/chat_purges.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
@@ -49,7 +50,15 @@ final class DirectFilesService {
   }) : _root = root,
        _beforeOwned = beforeOwned {
     _followAccount();
+    // A chat deleted elsewhere (its server, another device): what is held
+    // for it goes too.
+    _purges = _container
+        .read(chatPurgesProvider)
+        .stream
+        .listen((chatId) => unawaited(releaseChat(chatId)));
   }
+
+  late final StreamSubscription<String> _purges;
 
   final ProviderContainer _container;
 
@@ -808,6 +817,7 @@ final class DirectFilesService {
   Future<void> dispose() async {
     _disposed = true;
     if (!_stopped.isCompleted) _stopped.complete();
+    await _purges.cancel();
     for (final watch in _accountWatches) {
       watch.close();
     }

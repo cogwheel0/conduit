@@ -28,6 +28,8 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/sync/backoff.dart';
 
 import 'package:conduit_core/sync/chat_adapter.dart';
+import 'package:conduit_core/sync/chat_purges.dart';
+import 'package:conduit_core/sync/sync_status.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 
 import 'package:conduit_core/sync/clock.dart';
@@ -52,41 +54,12 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
 
+export 'package:conduit_core/sync/sync_status.dart';
+
 part 'sync_engine.g.dart';
 
 /// Debounce window for [SyncEngine.requestPull] (RFC §7.6).
 const Duration kSyncPullDebounce = Duration(milliseconds: 300);
-
-enum SyncPhase { idle, running }
-
-enum SyncStage { chats, notes, finalizing }
-
-/// Engine status surfaced to the UI.
-class SyncStatus {
-  const SyncStatus({
-    this.phase = SyncPhase.idle,
-    this.stage,
-    this.completedItems = 0,
-    this.totalItems,
-    this.lastSuccessUpdatedAtWatermark,
-    this.lastError,
-  });
-
-  final SyncPhase phase;
-  final SyncStage? stage;
-  final int completedItems;
-  final int? totalItems;
-
-  double? get progress {
-    final total = totalItems;
-    if (phase != SyncPhase.running || total == null || total <= 0) return null;
-    return (completedItems / total).clamp(0.0, 1.0);
-  }
-
-  /// Server epoch seconds of the last successful cycle's watermark.
-  final int? lastSuccessUpdatedAtWatermark;
-  final String? lastError;
-}
 
 /// §9.3 cleanup seam: deletes the legacy Hive conversation/folder caches once
 /// the first full pull has committed. Overridable in tests.
@@ -1103,6 +1076,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       db: db,
       locks: chatLocks,
       clock: clock,
+      onPurged: ref.read(chatPurgesProvider).report,
     );
   }
 

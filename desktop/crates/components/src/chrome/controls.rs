@@ -12,7 +12,8 @@ use gpui_kit::{
 
 use super::ChromeStyle;
 use super::layout::{
-    CAPTION_BUTTON_WIDTH, Corners, GNOME_CONTROL, GNOME_CONTROL_STEP, WindowButton,
+    CAPTION_BUTTON_HEIGHT, CAPTION_BUTTON_WIDTH, Corners, GNOME_CONTROL, GNOME_CONTROL_STEP,
+    WindowButton,
 };
 use crate::assets::{IconName, icon};
 use crate::theme::{ActiveConduitTheme, with_alpha};
@@ -77,8 +78,13 @@ impl RenderOnce for WindowControls {
             ))
             .flex()
             .flex_none()
-            .items_center()
             .h(px(TOOLBAR_HEIGHT))
+            // Windows 11's caption buttons hang from the top edge (SPEC
+            // "Win Caption Buttons": 46 × 32); GNOME's sit centred.
+            .map(|d| match self.style {
+                ChromeStyle::Windows => d.items_start(),
+                ChromeStyle::Gnome => d.items_center(),
+            })
             .when(self.style == ChromeStyle::Gnome, |d| {
                 d.gap(px(GNOME_CONTROL_STEP - GNOME_CONTROL))
             })
@@ -113,7 +119,7 @@ impl RenderOnce for WindowControls {
                         };
                         let on_close = on_close.clone();
                         base.w(px(CAPTION_BUTTON_WIDTH))
-                            .h_full()
+                            .h(px(CAPTION_BUTTON_HEIGHT))
                             .window_control_area(match button {
                                 WindowButton::Minimize => WindowControlArea::Min,
                                 WindowButton::Maximize => WindowControlArea::Max,
@@ -132,7 +138,16 @@ impl RenderOnce for WindowControls {
                                     cx,
                                 )
                             })
-                            .child(icon(glyph, 10., r.text))
+                            // Glyphs 13, the maximise square 10.
+                            .child(icon(
+                                glyph,
+                                if button == WindowButton::Maximize {
+                                    10.
+                                } else {
+                                    13.
+                                },
+                                r.text,
+                            ))
                             .into_any_element()
                     }
                     ChromeStyle::Gnome => {

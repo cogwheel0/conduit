@@ -8,6 +8,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_attachment_upload.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:riverpod/riverpod.dart';
@@ -114,6 +115,34 @@ final class LibreChatFilesService {
       size: bytes.length,
       contentType: type,
     );
+  }
+
+  /// Lets go of the LibreChat copies of [ids] that a message did not send
+  /// (removed, emptied unsent, or answered too late): deleted on the server
+  /// of the account in use, and forgotten. An id with no record here is
+  /// none of these: sent already, the last daemon's, or another account's,
+  /// whose copy cannot be reached once that account is no longer in use.
+  Future<void> release(Iterable<String> ids) async {
+    final held = _container.read(libreChatUploadedFilesProvider);
+    final records = <Map<String, dynamic>>[
+      for (final id in ids.toSet()) ?held[id],
+    ];
+    if (records.isEmpty) return;
+    _container.read(libreChatUploadedFilesProvider.notifier).forget(<String>[
+      for (final r in records) r['file_id'] as String,
+    ]);
+    final api = _container.read(libreChatApiServiceProvider);
+    if (api == null) return;
+    try {
+      await api.deleteFiles(records);
+    } on Object catch (error, stack) {
+      DebugLogger.error(
+        'release-failed',
+        scope: 'librechat/files',
+        error: error,
+        stackTrace: stack,
+      );
+    }
   }
 
   void _sameAccount(String? account) {

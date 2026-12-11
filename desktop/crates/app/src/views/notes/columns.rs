@@ -42,7 +42,7 @@ use crate::stores::navigation::Area;
 use crate::stores::session::Backend;
 
 /// The line under "Notes": how many and where from. No count until the
-/// list is known; a failed read says so.
+/// list is known; a failed read says so, over a count kept from before.
 pub fn header_subtitle(
     count: Option<usize>,
     failed: bool,
@@ -50,8 +50,8 @@ pub fn header_subtitle(
     l: &crate::l10n::L10n,
 ) -> String {
     match (count, failed) {
-        (Some(n), _) => format!("{} \u{00b7} {source}", l.desktop_notes_count(n as i64)),
-        (None, true) => format!("{} \u{00b7} {source}", l.failed_to_load_notes()),
+        (_, true) => format!("{} \u{00b7} {source}", l.failed_to_load_notes()),
+        (Some(n), false) => format!("{} \u{00b7} {source}", l.desktop_notes_count(n as i64)),
         (None, false) => source.to_string(),
     }
 }
@@ -80,12 +80,18 @@ pub fn header_title(stores: &Stores, cx: &App) -> AnyElement {
     .into_any_element()
 }
 
+/// Whether the open note has a More menu to show: not one that could not
+/// be read.
+pub fn note_menu_available(note: Option<&Entity<NotePane>>, cx: &App) -> bool {
+    note.is_some_and(|n| n.read(cx).loaded())
+}
+
 /// The header's glass pair beside the list: New Note, and the open note's
-/// More (its actions; off while no note is open).
+/// More (its actions; off while no note is open or it could not be read).
 pub fn header_pair(note: Option<Entity<NotePane>>, cx: &App) -> GlassPair {
     let l = cx.l10n().clone();
     let keys = crate::keymap::shown(&crate::keymap::area_stroke(crate::keymap::AreaKey::NewNote));
-    let none = note.is_none();
+    let off = !note_menu_available(note.as_ref(), cx);
     GlassPair::new(
         "notes-pair",
         PairItem::new("notes-pair-new", IconName::SquarePen, l.desktop_new_note())
@@ -95,7 +101,7 @@ pub fn header_pair(note: Option<Entity<NotePane>>, cx: &App) -> GlassPair {
             })),
         PairItem::new("notes-pair-more", IconName::Ellipsis, l.more())
             .opens_menu()
-            .disabled(none)
+            .disabled(off)
             .on_click(Rc::new(move |e, window, cx| {
                 let menu = note.as_ref().and_then(|n| n.read(cx).toolbar_menu(cx));
                 if let Some(menu) = menu {

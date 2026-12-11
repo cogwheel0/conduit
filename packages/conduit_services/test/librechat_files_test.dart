@@ -88,6 +88,13 @@ void main() {
         'POST',
         '/api/files/images',
         (request, match) => record(request, 'images'),
+      )
+      ..on(
+        'DELETE',
+        '/api/files',
+        (request, match) => FakeLibreChatResponse.json({
+          'message': 'Files deleted successfully',
+        }),
       );
     final signedIn = await services.libreChat.signIn(
       LibreChatSignIn(
@@ -158,6 +165,27 @@ void main() {
       ..created('question-tide', 'What do the tide notes say?')
       ..text('answer-tide', 'Noon');
     await sending;
+  });
+
+  test('a copy the message did not send is deleted from that server, once, '
+      'and an id with no record here deletes nothing', () async {
+    final answer = await send(
+      'tide-notes.txt',
+      utf8.encode('Low tide at dusk.'),
+      contentType: 'text/plain',
+    );
+    final id = json(answer)['id'] as String;
+    List<Object?> deleted() => [
+      for (final request in libreChat.fake.requests)
+        if (request.method == 'DELETE' && request.path == '/api/files')
+          for (final file in ((request.data as Map)['files'] as List))
+            (file as Map)['file_id'],
+    ];
+    await services.libreChatFiles.release(<String>[id, 'not-a-record']);
+    check(deleted()).deepEquals(<Object?>[id]);
+    // Forgotten: let go again, it is not asked twice.
+    await services.libreChatFiles.release(<String>[id]);
+    check(deleted()).deepEquals(<Object?>[id]);
   });
 
   test('a picture goes as an image, with its size', () async {

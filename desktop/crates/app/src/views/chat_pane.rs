@@ -1609,7 +1609,17 @@ impl ChatPane {
                             let text = failure_text(*action, reason.as_deref(), &l10n);
                             this.toast(NoticeLevel::Warning, text, cx);
                         }
-                        ChatStoreEvent::Missing => cx.notify(),
+                        // Gone (deleted elsewhere): the files its message
+                        // held go with it, and what was said of them.
+                        ChatStoreEvent::Missing => {
+                            let gone = store_for_finish.read(cx).chat_id().to_string();
+                            this.composer_store.update(cx, |c, cx| {
+                                if c.chat_id().as_deref() == Some(gone.as_str()) {
+                                    c.discard_message(cx);
+                                }
+                            });
+                            cx.notify();
+                        }
                         // For the app's view in the transcript; the transcript
                         // scrolls for a version shown itself.
                         ChatStoreEvent::McpApp(_) | ChatStoreEvent::VersionShown => {}
