@@ -339,7 +339,7 @@ pub fn set_os_accent(color: Option<Hsla>) {
 }
 
 /// The macOS accent colour, the one Windows or the Linux desktop reported,
-/// or the default blue.
+/// or the platform's default blue.
 pub fn system_accent_color() -> Hsla {
     #[cfg(target_os = "macos")]
     if let Some(c) = macos::system_accent_color() {
@@ -348,7 +348,12 @@ pub fn system_accent_color() -> Hsla {
     if let Some(c) = OS_ACCENT.lock().ok().and_then(|a| *a) {
         return c;
     }
-    gpui_kit::rgb(crate::theme::DEFAULT_SYSTEM_ACCENT).into()
+    let fallback = if cfg!(target_os = "linux") {
+        crate::theme::LINUX_DEFAULT_ACCENT
+    } else {
+        crate::theme::DEFAULT_SYSTEM_ACCENT
+    };
+    gpui_kit::rgb(fallback).into()
 }
 
 /// Paints nothing but keeps `color` as a translucent tint (used to tint a

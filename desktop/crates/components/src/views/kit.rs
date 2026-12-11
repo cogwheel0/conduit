@@ -566,7 +566,7 @@ fn warning_row_in(
 ) -> Div {
     let t = cx.conduit();
     let r = t.roles;
-    let tone = crate::theme::legible_text(r.warning, r.text, grouped_tones(t).1, 3.0);
+    let tone = r.text_subtle;
     row_frame(column, SETTINGS_ROW_NOTED, cx)
         .child(
             div()
