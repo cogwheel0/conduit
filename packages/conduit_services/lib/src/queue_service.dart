@@ -128,9 +128,13 @@ extension TurnsQueue on TurnsService {
   /// core takes for the draft.
   QueueState _enqueue(_ChatSession session, QueueAdd request) {
     final queue = session.scope.container.read(chatDraftQueueProvider.notifier);
-    final draft = queue.enqueue(
-      composerWireText(request.text, request.mentions),
-    );
+    final QueuedChatDraft? draft;
+    try {
+      draft = queue.enqueue(composerWireText(request.text, request.mentions));
+    } on ChatContextNotTakenException {
+      // As a send carrying it is refused.
+      throw TurnsService._contextNotOffered;
+    }
     if (draft == null) {
       throw const RpcError(
         code: ConduitErrorCodes.conflict,

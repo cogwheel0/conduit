@@ -5,6 +5,8 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
@@ -120,6 +122,27 @@ void main() {
     });
   }
 
+  test('context its model cannot use is refused at Queue and stays in the '
+      'composer, as at Send', () {
+    const note = ChatContextAttachment(
+      id: 'note-1',
+      type: ChatContextAttachmentType.note,
+      displayName: 'Glaze notes',
+    );
+    final libreChat = _Queue.start(routes['LibreChat']!.chat);
+    libreChat.read(contextAttachmentsProvider.notifier).add(note);
+    check(() => libreChat.queue.enqueue('And the glaze?'))
+        .throws<ChatContextNotTakenException>();
+    check(libreChat.read(contextAttachmentsProvider)).deepEquals([note]);
+    check(libreChat.read(chatDraftQueueProvider)).isEmpty();
+
+    final openWebUi = _Queue.start(chat('chat-o1'));
+    openWebUi.read(contextAttachmentsProvider.notifier).add(note);
+    check(openWebUi.queue.enqueue('And the glaze?')).isNotNull();
+    check(openWebUi.active!.drafts.single.contextAttachments)
+        .deepEquals([note]);
+  });
+
   test("a Hermes Desktop Gateway's chat keeps its own queue", () {
     final q = _Queue.start(
       routes["Hermes's API server"]!.chat,
@@ -161,25 +184,53 @@ void main() {
       check(q.active!.refusal).equals(kMessageNotSentMessage);
     });
 
-    test(
-      'a refusal before the commit keeps the drafts, in its own words',
-      () async {
+    for (final (refusal, words, reason) in [
+      (
+        DirectChatInputException('Attach at most 4 pictures.'),
+        'Attach at most 4 pictures.',
+        null,
+      ),
+      (
+        const ChatContextNotTakenException(),
+        const ChatContextNotTakenException().message,
+        ChatDraftRefusalReason.contextNotTaken,
+      ),
+    ]) {
+      test('a refusal before the commit keeps the drafts, in its own words '
+          '(${refusal.runtimeType})', () async {
         final q = _Queue.start(
           routes['a Direct connection, kept on the device']!.chat,
-        )..refuseWith = DirectChatInputException('Attach at most 4 pictures.');
+        )..refuseWith = refusal;
         q.queue.enqueue('Compare these');
         q.finishAnswer();
         await q.refused;
 
-        check(q.active!.refusal).equals('Attach at most 4 pictures.');
+        check(q.active!.refusal).equals(words);
+        check(q.active!.refusalReason).equals(reason);
         check(q.sent).isEmpty();
 
         q.refuseWith = null;
         q.queue.retryAdmission();
         await q.sentOnce;
         check(q.sent).deepEquals(['Compare these']);
-      },
-    );
+      });
+    }
+
+    test('a temporary chat left while its batch waits to go takes its queue '
+        'with it', () async {
+      final route = routes['a temporary Open WebUI chat']!;
+      final q = _Queue.start(route.chat, overrides: route.overrides)
+        ..admissionWait = Completer();
+      q.queue.enqueue('Keep me');
+      q.finishAnswer();
+      await q.settled();
+
+      q.leaveFor(chat('chat-9'));
+      q.admissionWait!.complete();
+      await pumpEventQueue();
+      check(q.sent).isEmpty();
+      check(q.read(chatDraftQueueProvider)).isEmpty();
+    });
   });
 
   group('after the answer', () {
@@ -239,12 +290,9 @@ void main() {
       check(q.sent).deepEquals(['Then the glaze']);
     });
 
-    for (final name in [
-      'LibreChat',
-      'a Direct connection, kept on the device',
-      "Hermes's API server",
-      'an Open WebUI chat',
-    ]) {
+    // The hold reads only the chat's last answer, whatever the backend;
+    // Open WebUI's row guards against it being exempted again.
+    for (final name in ['LibreChat', 'an Open WebUI chat']) {
       test('$name: an answer that failed while its chat was not on screen '
           'holds the queue when the chat comes back', () async {
         final ({Conversation chat, Model? model}) route =
@@ -268,20 +316,30 @@ void main() {
       });
     }
 
-    test('an answer that ended well while its chat was not on screen sends '
-        'the queue when the chat comes back', () async {
-      final c = routes['LibreChat']!.chat;
-      final q = _Queue.start(c);
-      q.queue.enqueue('Then the glaze');
-      final away = q.read(chatMessagesProvider);
+    for (final heldBefore in [false, true]) {
+      test('an answer that ended well while its chat was not on screen sends '
+          'the queue when the chat comes back'
+          '${heldBefore ? ', held by an earlier failure' : ''}', () async {
+        final c = routes['LibreChat']!.chat;
+        final q = _Queue.start(c);
+        q.queue.enqueue('Then the glaze');
+        if (heldBefore) {
+          // Held, then the user sends again and leaves while it answers.
+          q.finishAnswer(failed: true);
+          check(q.active!.held).isTrue();
+          q.startAnswer();
+          check(q.read(chatMainAnswerActiveProvider)).isTrue();
+        }
+        final away = q.read(chatMessagesProvider);
 
-      q.leaveFor(chat('chat-idle'));
-      await q.settled();
-      check(q.sent).isEmpty();
-      q.comeBack(c, away, failed: false);
-      await q.sentOnce;
-      check(q.sent).deepEquals(['Then the glaze']);
-    });
+        q.leaveFor(chat('chat-idle'));
+        await q.settled();
+        check(q.sent).isEmpty();
+        q.comeBack(c, away, failed: false);
+        await q.sentOnce;
+        check(q.sent).deepEquals(['Then the glaze']);
+      });
+    }
 
     test('a held queue whose only draft is removed and put back stays '
         'held', () async {

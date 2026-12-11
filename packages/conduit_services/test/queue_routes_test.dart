@@ -83,6 +83,27 @@ void main() {
           QueueState.fromJson(e.payload).offer,
     );
 
+    // A note this chat's model cannot use is refused at the door, as at
+    // Send, before anything is queued.
+    check(
+        () => turns.queueAdd(
+          QueueAdd(
+            chatId: first.chatId,
+            text: 'And the glaze notes?',
+            context: const <ContextAttachmentDto>[
+              ContextAttachmentDto(
+                id: 'note-1',
+                kind: ContextAttachmentKind.note,
+                name: 'Glaze notes',
+              ),
+            ],
+          ),
+        ),
+      ).throws<RpcError>()
+      ..has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported)
+      ..has((e) => e.args['reason'], 'reason').equals('contextNotOffered');
+    check(turns.queueGet(first.chatId).drafts).isEmpty();
+
     final queued = turns.queueAdd(
       QueueAdd(chatId: first.chatId, text: 'And cone ten?'),
     );

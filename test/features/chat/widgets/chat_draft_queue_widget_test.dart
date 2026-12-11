@@ -771,93 +771,68 @@ void main() {
     expect(rig.container.read(attachedFilesProvider), hasLength(2));
   });
 
-  testQueue('a failed file can be uploaded again from its own draft', (
-    tester,
-  ) async {
-    late _RecordingUploads uploads;
-    final rig = await _pump(
+  // An upload is tried again where it went; a file kept on the device went
+  // nowhere, so it is not.
+  for (final (where, storage, retries) in [
+    ('an upload', ChatStorageKind.openWebUi, true),
+    ('a file kept on the device', ChatStorageKind.directLocal, false),
+  ]) {
+    testQueue('a failed file of $where '
+        '${retries ? 'can' : 'cannot'} be uploaded again from its own draft', (
       tester,
-      overrides: [
-        mediaUploadControllerProvider.overrideWith(
-          (ref) => uploads = _RecordingUploads(ref),
-        ),
-      ],
-    );
-    final directory = Directory.systemTemp.createTempSync('queue-widget-');
-    addTearDown(() => directory.deleteSync(recursive: true));
-    final picked = File('${directory.path}/shared.txt')..writeAsBytesSync([1]);
-    rig.container.read(attachedFilesProvider.notifier).addFiles([
-      LocalAttachment(file: picked, displayName: 'shared.txt'),
-    ]);
-    await rig.type('with a file');
-    await tester.tap(find.text(queueLabel));
-    await tester.pump();
-    final draft = rig.drafts.single;
-    // Another queue's upload at the same path finished first, so this file
-    // failed instead of waiting.
-    final held = rig.container.read(queuedDraftAttachmentsProvider).single;
-    rig.container
-        .read(queuedDraftAttachmentsProvider.notifier)
-        .replaceUpload(
-          held.upload,
-          FileUploadState(
-            file: picked,
-            fileName: 'shared.txt',
-            fileSize: 1,
-            progress: 0,
-            status: FileUploadStatus.failed,
-            error: 'failed',
-            isImage: false,
+    ) async {
+      late _RecordingUploads uploads;
+      final rig = await _pump(
+        tester,
+        storage: storage,
+        overrides: [
+          mediaUploadControllerProvider.overrideWith(
+            (ref) => uploads = _RecordingUploads(ref),
           ),
-        );
-    await openQueue(tester);
-    await tester.pumpAndSettle();
+        ],
+      );
+      final directory = Directory.systemTemp.createTempSync('queue-widget-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final picked = File('${directory.path}/shared.txt')
+        ..writeAsBytesSync([1]);
+      rig.container.read(attachedFilesProvider.notifier).addFiles([
+        LocalAttachment(file: picked, displayName: 'shared.txt'),
+      ]);
+      await rig.type('with a file');
+      await tester.tap(find.text(queueLabel));
+      await tester.pump();
+      final draft = rig.drafts.single;
+      // Another queue's upload at the same path finished first, so this file
+      // failed instead of waiting.
+      final held = rig.container.read(queuedDraftAttachmentsProvider).single;
+      rig.container
+          .read(queuedDraftAttachmentsProvider.notifier)
+          .replaceUpload(
+            held.upload,
+            FileUploadState(
+              file: picked,
+              fileName: 'shared.txt',
+              fileSize: 1,
+              progress: 0,
+              status: FileUploadStatus.failed,
+              error: 'failed',
+              isImage: false,
+            ),
+          );
+      await openQueue(tester);
+      await tester.pumpAndSettle();
 
-    await tester.tap(
-      find.byKey(Key('chat-draft-retry-file-${draft.id}-${held.id}')),
-    );
-    await tester.pump();
-
-    expect(uploads.retried, [(held.queueId, held.id)]);
-  });
-
-  testQueue("a file kept on the device offers no upload again: it went "
-      'nowhere', (tester) async {
-    final rig = await _pump(tester, storage: ChatStorageKind.directLocal);
-    final directory = Directory.systemTemp.createTempSync('queue-widget-');
-    addTearDown(() => directory.deleteSync(recursive: true));
-    final picked = File('${directory.path}/kiln.txt')..writeAsBytesSync([1]);
-    rig.container.read(attachedFilesProvider.notifier).addFiles([
-      LocalAttachment(file: picked, displayName: 'kiln.txt'),
-    ]);
-    await rig.type('with a file');
-    await tester.tap(find.text(queueLabel));
-    await tester.pump();
-    final draft = rig.drafts.single;
-    final held = rig.container.read(queuedDraftAttachmentsProvider).single;
-    rig.container
-        .read(queuedDraftAttachmentsProvider.notifier)
-        .replaceUpload(
-          held.upload,
-          FileUploadState(
-            file: picked,
-            fileName: 'kiln.txt',
-            fileSize: 1,
-            progress: 0,
-            status: FileUploadStatus.failed,
-            error: 'failed',
-            isImage: false,
-          ),
-        );
-    await openQueue(tester);
-    await tester.pumpAndSettle();
-
-    expect(find.text('kiln.txt'), findsOneWidget);
-    expect(
-      find.byKey(Key('chat-draft-retry-file-${draft.id}-${held.id}')),
-      findsNothing,
-    );
-  });
+      final retry = find.byKey(
+        Key('chat-draft-retry-file-${draft.id}-${held.id}'),
+      );
+      expect(find.text('shared.txt'), findsOneWidget);
+      expect(retry, retries ? findsOneWidget : findsNothing);
+      if (!retries) return;
+      await tester.tap(retry);
+      await tester.pump();
+      expect(uploads.retried, [(held.queueId, held.id)]);
+    });
+  }
 
   testQueue('after a failed answer the queue says so and waits; Send lets it '
       'go', (tester) async {

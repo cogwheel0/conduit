@@ -160,7 +160,8 @@ extension _ComposerBusyControls on _ModernChatInputState {
       widget.enabled && !_isRecording && !_desktopQueueActionBusy;
 
   /// Queues what is typed, with the composer's files, and clears the composer.
-  /// A draft the queue refuses (the response just ended) leaves it untouched.
+  /// A draft the queue refuses (the response just ended, or context its
+  /// model cannot use, which is said as at Send) leaves it untouched.
   /// Queueing is a send, so it is felt once, as one, whichever way it came.
   void _queueDraft() {
     if (!widget.enabled ||
@@ -170,7 +171,12 @@ extension _ComposerBusyControls on _ModernChatInputState {
     }
     final wireText = _outgoingText();
     final queue = ref.read(chatDraftQueueProvider.notifier);
-    if (queue.enqueue(wireText) == null) return;
+    try {
+      if (queue.enqueue(wireText) == null) return;
+    } on ChatContextNotTakenException {
+      showChatContextNotTaken(context);
+      return;
+    }
     ConduitHaptics.mediumImpact();
     _controller.clearMentions();
     _controller.clear();

@@ -9,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
-        ChatContextNotTakenException,
         ComposerTextInsertionNotifier,
         chatComposerTextInsertionTargetId,
         composerTextInsertionProvider;
@@ -104,7 +103,7 @@ class ChatDraftQueueRow extends ConsumerWidget {
 /// Why [queue]'s last batch was refused, in the send's own words, or in the
 /// app's language where the app has words for the reason.
 String? _refusalWords(ChatDraftQueue queue, AppLocalizations l10n) =>
-    queue.refusal == const ChatContextNotTakenException().message
+    queue.refusalReason == ChatDraftRefusalReason.contextNotTaken
     ? l10n.chatContextNotTaken
     : queue.refusal;
 

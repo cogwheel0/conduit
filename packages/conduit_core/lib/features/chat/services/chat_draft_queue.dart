@@ -162,6 +162,7 @@ final class ChatDraftQueue {
     this.frozenDraftIds = const <String>[],
     this.admissionFailed = false,
     this.refusal,
+    this.refusalReason,
     this.held = false,
     this.stopRefused = false,
     this.answerUnseen = false,
@@ -199,6 +200,10 @@ final class ChatDraftQueue {
   /// ([chatErrorContentForException]); null when it says nothing more.
   final String? refusal;
 
+  /// Why the last batch was refused, where a UI has words of its own for
+  /// it; null for any other refusal.
+  final ChatDraftRefusalReason? refusalReason;
+
   /// The answer the drafts waited for failed: they wait for the user's Send
   /// ([ChatDraftQueueController.retryAdmission]), or for a later answer that
   /// ends well, rather than following it into the same failure.
@@ -222,6 +227,7 @@ final class ChatDraftQueue {
     List<String>? frozenDraftIds,
     bool? admissionFailed,
     String? Function()? refusal,
+    ChatDraftRefusalReason? Function()? refusalReason,
     bool? held,
     bool? stopRefused,
     bool? answerUnseen,
@@ -239,6 +245,7 @@ final class ChatDraftQueue {
     frozenDraftIds: frozenDraftIds ?? this.frozenDraftIds,
     admissionFailed: admissionFailed ?? this.admissionFailed,
     refusal: refusal == null ? this.refusal : refusal(),
+    refusalReason: refusal == null ? this.refusalReason : refusalReason?.call(),
     held: held ?? this.held,
     stopRefused: stopRefused ?? this.stopRefused,
     answerUnseen: answerUnseen ?? this.answerUnseen,
@@ -248,6 +255,13 @@ final class ChatDraftQueue {
       drafts.where((draft) => draft.id == draftId).firstOrNull;
 
   bool isFrozen(String draftId) => frozenDraftIds.contains(draftId);
+}
+
+/// A reason a batch was refused that a UI says in its own words.
+enum ChatDraftRefusalReason {
+  /// It carries context its chat's model cannot use
+  /// ([ChatContextNotTakenException]).
+  contextNotTaken,
 }
 
 /// Whether [queue]'s Send Now (stop the running answer, then send one
@@ -562,6 +576,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     void reevaluate(dynamic previous, dynamic next) => _scheduleDrain();
     ref.listen<bool>(chatMainAnswerActiveProvider, (previous, next) {
       if (previous == true && !next) _answerEnded();
+      if (previous != true && next) _answerStarted();
       _scheduleDrain();
     });
     ref.listen<Conversation?>(activeConversationProvider, (previous, next) {
@@ -611,7 +626,8 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   /// Returns null when nothing can be queued now. The composer's files leave
   /// the tray but keep uploading, and a file that has not finished delays the
   /// whole queue rather than being dropped. Files alone make a draft, as they
-  /// make a message.
+  /// make a message. Context its chat's model cannot use is refused here, as
+  /// at Send ([ChatContextNotTakenException]), and stays in the composer.
   QueuedChatDraft? enqueue(String text) {
     final trimmed = text.trim();
     final tray = ref.read(attachedFilesProvider);
@@ -625,6 +641,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     final kind = _chatOf(active);
 
     final context = ref.read(contextAttachmentsProvider);
+    refuseContextNotTaken(ref, chat: active, context: context);
     final existing = _active;
     final queueId = existing?.id ?? const Uuid().v4();
     // Each file is captured for this queue under an id of its own, so it stays
@@ -982,6 +999,16 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         (last == null || chatReplyGoesToOpenWebUi(last));
   }
 
+  /// Queues whose chat started an answer on screen, which may end while the
+  /// chat is not: as [ChatDraftQueue.answerUnseen], kept here so the start
+  /// of an answer writes no queue state in the frame that rebuilds it.
+  final Set<String> _answerStartedIn = <String>{};
+
+  void _answerStarted() {
+    final queueId = _active?.id;
+    if (queueId != null) _answerStartedIn.add(queueId);
+  }
+
   /// An answer has ended. If it failed, the drafts waiting on screen hold
   /// for the user's Send rather than follow it into the same failure; one
   /// that ends well lets a held queue go.
@@ -998,6 +1025,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   /// Holds [queue] when the chat's last answer failed, and lets it go when
   /// it did not. Returns whether it holds.
   bool _settleHold(ChatDraftQueue queue) {
+    _answerStartedIn.remove(queue.id);
     final last = ref.read(chatMessagesProvider).lastOrNull;
     final failed =
         last != null && last.role == 'assistant' && last.error != null;
@@ -1088,14 +1116,14 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     if (queue == null ||
         queue.drafts.isEmpty ||
         queue.phase != ChatDraftQueuePhase.idle ||
-        queue.admissionFailed ||
-        queue.held ||
         ref.read(chatMainAnswerActiveProvider) ||
         ref.read(isLoadingConversationProvider) ||
         !_canDrainRoute(ref.read)) {
       return;
     }
-    if (queue.answerUnseen && _settleHold(queue)) return;
+    final unseen = queue.answerUnseen || _answerStartedIn.contains(queue.id);
+    if (unseen ? _settleHold(queue) : queue.held) return;
+    if (queue.admissionFailed) return;
     // One file that is still uploading, or failed, holds the whole queue.
     final held = ref.read(queuedDraftAttachmentsProvider);
     if (queue.drafts.any(
@@ -1123,9 +1151,15 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       return await _admitClaimed(queueId, draftIds);
     } finally {
       _admitting.remove(queueId);
-      // A drain refused while this one ran is asked again: drafts queued
-      // meanwhile go once this batch's answer is done.
-      if (ref.mounted) _scheduleDrain();
+      if (ref.mounted) {
+        // A temporary chat left while its batch waited is gone, and its
+        // queue with it ([_leftTemporaryChat] let it be meanwhile).
+        final open = ref.read(activeConversationProvider)?.id;
+        _drop((q) => q.id == queueId && q.temporary && q.chatId != open);
+        // A drain refused while this one ran is asked again: drafts queued
+        // meanwhile go once this batch's answer is done.
+        _scheduleDrain();
+      }
     }
   }
 
@@ -1317,6 +1351,9 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
             frozenDraftIds: const <String>[],
             admissionFailed: true,
             refusal: () => chatErrorContentForException(error),
+            refusalReason: () => error is ChatContextNotTakenException
+                ? ChatDraftRefusalReason.contextNotTaken
+                : null,
           ),
         );
       }

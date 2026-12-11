@@ -121,6 +121,7 @@ import '../controllers/composer_draft_binding.dart';
 import '../controllers/composer_recording_session.dart';
 import '../providers/composer_draft_provider.dart';
 import 'composer_recordings.dart';
+import 'chat_backend_not_ready_notice.dart' show showChatContextNotTaken;
 import 'chat_draft_queue_sheet.dart';
 import 'chat_send_flight.dart';
 import 'chat_input_intents.dart';
