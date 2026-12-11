@@ -72,6 +72,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../support/native_database.dart';
 
+part 'chat_page_compare_context.dart';
+
 /// "Compare models" through the page that really admits the turn: a refusal
 /// is explained and the composer keeps what the user wrote.
 void main() {
@@ -1028,18 +1030,6 @@ FileUploadState _upload(
 );
 
 /// The composer's tray, starting with [initial].
-/// A context tray holding one note, as `#` attaches it.
-class _PondNote extends ContextAttachmentsNotifier {
-  @override
-  List<ChatContextAttachment> build() => const [
-    ChatContextAttachment(
-      id: 'note-pond',
-      type: ChatContextAttachmentType.note,
-      displayName: 'Pond survey',
-    ),
-  ];
-}
-
 class _Tray extends AttachedFilesNotifier {
   _Tray(this.initial);
 
