@@ -49,6 +49,46 @@ pub fn open(
     })
 }
 
+/// A row of Share Chat, in its order (the core's `ChatShareSheetRow`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShareRow {
+    CopyLink,
+    UpdateAndCopyLink,
+    CopyLinkAsIs,
+    ShareLink,
+    ShareLinkAsIs,
+    Audience,
+    DeleteLink,
+}
+
+/// Share Chat's rows for what `chats.share` answered, as the core's
+/// `chatShareSheetRows` lists them (`chat_page/share_sheet_rows.json`).
+pub fn share_rows(share: &ChatShare) -> Vec<ShareRow> {
+    let linked = share.share_id.is_some();
+    let mut rows = vec![];
+    if share.unavailable.is_some() {
+        return rows;
+    }
+    if share.can_publish {
+        rows.push(if linked {
+            ShareRow::UpdateAndCopyLink
+        } else {
+            ShareRow::CopyLink
+        });
+        rows.push(ShareRow::ShareLink);
+    } else if linked {
+        rows.push(ShareRow::CopyLinkAsIs);
+        rows.push(ShareRow::ShareLinkAsIs);
+    }
+    if linked && share.audience_offered {
+        rows.push(ShareRow::Audience);
+    }
+    if linked {
+        rows.push(ShareRow::DeleteLink);
+    }
+    rows
+}
+
 /// The audience's label, as the access sheet's General Access names it.
 pub fn audience_label(a: ShareAudience, l10n: &L10n) -> String {
     match a {
@@ -353,19 +393,25 @@ impl Render for ShareSheet {
         let (r, m) = (t.roles, t.metrics);
         let weak = cx.entity().downgrade();
         let linked = self.linked();
-        let can_publish = self.can_publish();
         let unavailable = self.share.as_ref().and_then(|s| s.unavailable);
         let status = self.status_text(&l10n);
         let url = self.url();
         let audience = self.share.as_ref().and_then(|s| s.audience);
-        let audience_offered = self.share.as_ref().is_some_and(|s| s.audience_offered);
         // Copy and Share… where there is a link to hand out as it is, or
         // this account may make one; held while the first read is out, and
         // not offered once it failed.
+        let rows = self.share.as_ref().map(share_rows).unwrap_or_default();
+        let has = |row: ShareRow| rows.contains(&row);
         let offers_copy = match &self.share {
             None => self.busy,
-            Some(s) => s.unavailable.is_none() && (s.can_publish || s.url.is_some()),
+            Some(_) => {
+                has(ShareRow::CopyLink)
+                    || has(ShareRow::UpdateAndCopyLink)
+                    || has(ShareRow::CopyLinkAsIs)
+            }
         };
+        let offers_share =
+            self.share.is_none() || has(ShareRow::ShareLink) || has(ShareRow::ShareLinkAsIs);
         let row = |id: &'static str, title: String, detail: Option<String>| {
             div()
                 .id(id)
@@ -458,7 +504,7 @@ impl Render for ShareSheet {
                         .child(
                             Button::new(
                                 "share-copy",
-                                if linked && can_publish {
+                                if has(ShareRow::UpdateAndCopyLink) {
                                     l10n.update_and_copy_link()
                                 } else {
                                     l10n.copy_link()
@@ -472,7 +518,7 @@ impl Render for ShareSheet {
                                 }
                             })),
                         )
-                        .when(crate::shell::share::OFFERED, |d| {
+                        .when(crate::shell::share::OFFERED && offers_share, |d| {
                             d.child(
                                 Button::new("share-system", l10n.share_system_sheet())
                                     .disabled(self.busy)
@@ -491,7 +537,7 @@ impl Render for ShareSheet {
             .when(linked, |d| d.child(div().h(px(1.)).bg(r.border)))
             // Who may open it, where it can be chosen (an Open WebUI
             // chat's access grants; a LibreChat link opens for anyone).
-            .when(linked && audience_offered, |d| {
+            .when(has(ShareRow::Audience), |d| {
                 d.child(
                     row(
                         "share-audience-row",
@@ -510,7 +556,7 @@ impl Render for ShareSheet {
                     .child(audience_button),
                 )
             })
-            .when(linked, |d| {
+            .when(has(ShareRow::DeleteLink), |d| {
                 d.child(
                     row(
                         "share-delete-row",
@@ -836,5 +882,68 @@ mod tests {
         let unknown = audience_label(ShareAudience::Unknown, &l10n);
         assert_ne!(unknown, audience_label(ShareAudience::Private, &l10n));
         assert_eq!(unknown, l10n.resource_sharing_load_failed());
+    }
+}
+
+#[cfg(test)]
+mod shared_case_tests {
+    use super::*;
+    use crate::shared_cases::{bool_at, cases_at, same, strings_at, verdict};
+
+    const FILE: &str = "chat_page/share_sheet_rows.json";
+
+    fn name(row: ShareRow) -> &'static str {
+        match row {
+            ShareRow::CopyLink => "copyLink",
+            ShareRow::UpdateAndCopyLink => "updateAndCopyLink",
+            ShareRow::CopyLinkAsIs => "copyLinkAsIs",
+            ShareRow::ShareLink => "shareLink",
+            ShareRow::ShareLinkAsIs => "shareLinkAsIs",
+            ShareRow::Audience => "audience",
+            ShareRow::DeleteLink => "deleteLink",
+        }
+    }
+
+    #[test]
+    fn the_core_shared_share_sheet_row_cases() {
+        let results = cases_at(FILE, "cases")
+            .iter()
+            .map(|case| {
+                let f = case.take(&["inputs", "expected"]);
+                let inputs = f["inputs"].as_object().expect("inputs");
+                for input in inputs.keys() {
+                    assert!(
+                        ["unavailable", "linked", "canPublish", "audienceOffered"]
+                            .contains(&input.as_str()),
+                        "{}: an input this test does not read: {input}",
+                        case.name
+                    );
+                }
+                let linked = bool_at(inputs, "linked", false);
+                let share = ChatShare {
+                    chat_id: "c1".into(),
+                    share_id: linked.then(|| "s1".into()),
+                    url: linked.then(|| "https://chat.example.org/s/s1".into()),
+                    audience: None,
+                    unavailable: bool_at(inputs, "unavailable", false)
+                        .then_some(ChatShareUnavailable::OnDevice),
+                    confirmed: true,
+                    can_publish: bool_at(inputs, "canPublish", false),
+                    audience_offered: bool_at(inputs, "audienceOffered", false),
+                };
+                let got: Vec<&str> = share_rows(&share).into_iter().map(name).collect();
+                (
+                    case.name.clone(),
+                    same(
+                        got,
+                        strings_at(f, "expected")
+                            .iter()
+                            .map(String::as_str)
+                            .collect(),
+                    ),
+                )
+            })
+            .collect();
+        verdict(FILE, results, &[]);
     }
 }
