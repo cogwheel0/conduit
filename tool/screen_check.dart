@@ -246,11 +246,20 @@ List<Finding> judgeScreen(Map dump) => inspectScreen(dump).found;
         );
       } else if (n.json['truncated'] == true) {
         add('text-truncated', n, 'its text is cut short');
-      } else if (n.clip != null && !scrolledOut(n)) {
-        final need = ScreenRect.read(n.json['textRect']) ?? frame;
+      } else if (n.clip != null) {
+        // What a scroller or the screen's edge cuts comes back with a
+        // scroll; what the clip cuts of the rest does not.
+        var need = ScreenRect.read(n.json['textRect']) ?? frame;
+        final ports = [
+          for (final a in ancestors(n))
+            if (a.kind == 'scroll' && a.frame != null) a.frame!,
+        ];
+        for (final port in [...ports, if (ports.isNotEmpty) ?screen]) {
+          need = need.meet(port);
+        }
         final seen = need.meet(n.clip!);
         final dw = need.w - seen.w, dh = need.h - seen.h;
-        if (dw >= 2 || dh >= 2) {
+        if (need.w > 0 && need.h > 0 && (dw >= 2 || dh >= 2)) {
           add(
             'text-clipped',
             n,

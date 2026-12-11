@@ -482,6 +482,20 @@ void main() {
           rules: [],
         ),
         (
+          name: 'a box clips its text at the screen\'s edge, in a tall list',
+          dump: screen([
+            {'id': 'list', 'kind': 'scroll', 'frame': rect(0, 59, 393, 841)},
+            text(
+              't',
+              'Figs',
+              parent: 'list',
+              frame: rect(32, 840, 300, 22),
+              extra: {'clip': rect(32, 840, 100, 22)},
+            ),
+          ]),
+          rules: ['text-clipped'],
+        ),
+        (
           name: 'a page slid off the screen is not judged',
           dump: screen([
             button('b', label: '', frame: rect(420, 200, 20, 20)),
