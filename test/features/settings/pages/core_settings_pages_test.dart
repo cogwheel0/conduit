@@ -803,6 +803,17 @@ void main() {
         await pumpEventQueue();
         queue.handling = 1;
         await rig.pages.handleChange('tailscale.auth-key', _key, _l10n);
+        // Nor is a name typed then shown in this visit's field: the core
+        // does not keep it, so nothing would take it off again.
+        rig.patches.clear();
+        await rig.pages.handleChange(
+          'tailscale.hostname',
+          'earlier-visit-node',
+          _l10n,
+        );
+        await pumpEventQueue();
+        check(_strings(rig.patches).toList())
+            .not((it) => it.contains('earlier-visit-node'));
         queue.handling = null;
         await rig.pages.handleChange('tailscale.save', true, _l10n);
         await pumpEventQueue();

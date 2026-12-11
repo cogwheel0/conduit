@@ -446,6 +446,12 @@ class CoreSettingsPages extends SettingsPageModule {
     final acting = _ref
         .read(core.settingsPagesProvider)
         .act(act.pageId, id, sent, sentOn);
+    // Made on an earlier visit: not drawn on this one. Where the core does
+    // not keep it either, nothing would take it off the page again.
+    if (sentOn != null) {
+      await acting;
+      return true;
+    }
     if (_drawn[act.pageId] case final page?) {
       final drawn = settingsPageAsDrawn(page, id, sent);
       if (kind == core.SettingsRowKind.secureTextField) {
