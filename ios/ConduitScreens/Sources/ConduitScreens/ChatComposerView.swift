@@ -4,14 +4,22 @@
 
   /// The native chat page's composer, as T3 Code's: one floating glass pill
   /// with plus, the text, a microphone and a round Send that becomes Stop.
+  /// While an answer runs it does what the core's busy rule says
+  /// (`ComposerFace`): the round button queues or sends next, Stop stands
+  /// in the microphone's place, and Steer in plus's.
   /// The text grows to a few lines, then scrolls. While the app dictates,
   /// Cancel stands where plus was, Done where the microphone was, and a
   /// level meter where Send was (`DictationFace`).
   final class ChatComposerView: UIView, UITextViewDelegate {
     /// The person changed the text.
     var onEdit: ((String) -> Void)?
-    /// Send or Stop, by the button or a key that sends.
+    /// The round button.
     var onPrimary: (() -> Void)?
+    /// A Return that sends (a hardware keyboard's).
+    var onReturnKey: (() -> Void)?
+    /// Stop in the microphone's place.
+    var onStop: (() -> Void)?
+    var onSteer: (() -> Void)?
     var onAttach: (() -> Void)?
     var onDictate: (() -> Void)?
     var onCancelDictation: (() -> Void)?
@@ -27,6 +35,8 @@
     private let field = ComposerTextView(usingTextLayoutManager: true)
     private let placeholder = UILabel()
     private let plus = UIButton(type: .system)
+    /// Steer, a plain text button in plus's place.
+    private let steer = UIButton(configuration: .plain())
     private let microphone = UIButton(type: .system)
     private let primary = UIButton(type: .system)
     private let disc = UIView()
@@ -35,17 +45,18 @@
     private var stripTop: NSLayoutConstraint!
     private var fieldAfterPlus: NSLayoutConstraint!
     private var fieldAtEdge: NSLayoutConstraint!
+    private var fieldAfterSteer: NSLayoutConstraint!
     private let working = UIActivityIndicatorView(style: .medium)
     private var face = DictationFace(.idle)
     private var fieldHeight: NSLayoutConstraint!
     private var targets: [NSLayoutConstraint] = []
-    private var button: ComposerRules.Button = .send(enabled: false)
+    private var busy = ComposerFace(disc: .send(enabled: false))
     private var strings: ConduitStrings?
     /// The page's text and page colours: Send is a disc of the one with an
     /// arrow of the other, whatever the appearance.
     private var ink: UIColor = .label
     private var paper: UIColor = .systemBackground
-    private var shown: (button: ComposerRules.Button, strings: String?, ink: UIColor, paper: UIColor)?
+    private var shown: (face: ComposerFace, strings: String?, ink: UIColor, paper: UIColor)?
 
     /// T3 Code's numbers.
     static let radius: CGFloat = 27
@@ -95,6 +106,16 @@
 
       plus.setImage(UIImage(systemName: "plus"), for: .normal)
       plus.addAction(UIAction { [weak self] _ in self?.leadingTapped() }, for: .primaryActionTriggered)
+      steer.isHidden = true
+      steer.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 6)
+      steer.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+        var attributes = $0
+        attributes.font = .preferredFont(forTextStyle: .headline)
+        return attributes
+      }
+      steer.setContentHuggingPriority(.required, for: .horizontal)
+      steer.setContentCompressionResistancePriority(.required, for: .horizontal)
+      steer.addAction(UIAction { [weak self] _ in self?.onSteer?() }, for: .primaryActionTriggered)
       microphone.setImage(UIImage(systemName: "mic"), for: .normal)
       microphone.addAction(UIAction { [weak self] _ in self?.trailingTapped() }, for: .primaryActionTriggered)
       meter.isHidden = true
@@ -115,13 +136,13 @@
       disc.isUserInteractionEnabled = false
       primary.addAction(UIAction { [weak self] _ in self?.onPrimary?() }, for: .primaryActionTriggered)
 
-      for view in [pill, field, placeholder, plus, microphone, primary, disc, meter, working, strip] as [UIView] {
+      for view in [pill, field, placeholder, plus, steer, microphone, primary, disc, meter, working, strip] as [UIView] {
         view.translatesAutoresizingMaskIntoConstraints = false
       }
       addSubview(pill)
       // Send's 44-point target reaches 7 points over the microphone's: the
       // microphone is on top there, so a touch on it never sends or stops.
-      for view in [strip, plus, field, placeholder, disc, meter, primary, microphone, working] as [UIView] {
+      for view in [strip, plus, steer, field, placeholder, disc, meter, primary, microphone, working] as [UIView] {
         pill.contentView.addSubview(view)
       }
       let content = pill.contentView
@@ -129,6 +150,7 @@
       stripTop = strip.topAnchor.constraint(equalTo: content.topAnchor, constant: 0)
       fieldAfterPlus = field.leadingAnchor.constraint(equalTo: plus.trailingAnchor, constant: 2)
       fieldAtEdge = field.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16)
+      fieldAfterSteer = field.leadingAnchor.constraint(equalTo: steer.trailingAnchor, constant: 2)
       NSLayoutConstraint.activate([
         pill.topAnchor.constraint(equalTo: topAnchor),
         pill.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -140,6 +162,9 @@
         plus.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -5),
 
         fieldAfterPlus,
+        steer.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 5),
+        steer.centerYAnchor.constraint(equalTo: plus.centerYAnchor),
+        steer.heightAnchor.constraint(greaterThanOrEqualToConstant: Self.target),
         stripTop,
         strip.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
         strip.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
@@ -316,7 +341,7 @@
 
     private func trailingTapped() {
       switch face.trailing {
-      case .microphone: onDictate?()
+      case .microphone: if busy.stopAside { onStop?() } else { onDictate?() }
       case .done(let enabled): if enabled { onStopDictation?() }
       case .working: break
       }
@@ -331,7 +356,7 @@
         plus.isEnabled = true
         plus.accessibilityLabel = strings?.attachments
         plus.accessibilityTraits = panelShown ? [.button, .selected] : .button
-        plusShown = attachOffered
+        plusShown = attachOffered && !busy.steer
       case .cancel(let enabled):
         plus.setImage(UIImage(systemName: "xmark"), for: .normal)
         plus.isEnabled = enabled
@@ -339,14 +364,28 @@
         plus.accessibilityTraits = .button
         plusShown = true
       }
-      if plus.isHidden == plusShown {
+      // Hermes takes words alone, so Steer has plus's place.
+      let steerShown = busy.steer && face.leading == .plus
+      steer.configuration?.title = strings?.hermesTurnSteer
+      steer.isEnabled = busy.steerEnabled
+      if plus.isHidden == plusShown || steer.isHidden == steerShown {
         plus.isHidden = !plusShown
+        steer.isHidden = !steerShown
         fieldAfterPlus.isActive = false
         fieldAtEdge.isActive = false
-        (plusShown ? fieldAfterPlus : fieldAtEdge).isActive = true
+        fieldAfterSteer.isActive = false
+        (steerShown ? fieldAfterSteer : plusShown ? fieldAfterPlus : fieldAtEdge).isActive = true
+        fit()
         setNeedsLayout()
       }
       switch face.trailing {
+      case .microphone where busy.stopAside:
+        // The round button does something else now: Stop moves here.
+        microphone.setImage(UIImage(systemName: "stop.fill"), for: .normal)
+        microphone.isHidden = false
+        microphone.isEnabled = true
+        microphone.accessibilityLabel = strings?.stopGenerating
+        working.stopAnimating()
       case .microphone:
         microphone.setImage(UIImage(systemName: "mic"), for: .normal)
         microphone.isHidden = !dictationOffered
@@ -370,17 +409,17 @@
       if !meterShown { meter.level(0) }
     }
 
-    func show(button: ComposerRules.Button, strings: ConduitStrings, ink: UIColor, paper: UIColor) {
+    func show(face busy: ComposerFace, strings: ConduitStrings, ink: UIColor, paper: UIColor) {
       // Labels, words and colours are set only when one of them changed: a
       // button with an image always has a label (UIKit's, from the symbol).
-      if let shown, shown.button == button, shown.strings == strings.localization,
+      if let shown, shown.face == busy, shown.strings == strings.localization,
         shown.ink == ink, shown.paper == paper
       {
         return
       }
-      shown = (button, strings.localization, ink, paper)
+      shown = (busy, strings.localization, ink, paper)
       self.strings = strings
-      self.button = button
+      self.busy = busy
       self.ink = ink
       self.paper = paper
       placeholder.text = strings.messageHintText
@@ -394,19 +433,24 @@
       let symbol: String
       let fill: UIColor
       let glyph: UIColor
-      switch button {
+      switch busy.disc {
       case .stop:
         symbol = "stop.fill"
         fill = .systemRed
         glyph = .white
         primary.isEnabled = true
         primary.accessibilityLabel = strings?.stopGenerating
-      case .send(let enabled):
+      case .send(let enabled), .queue(let enabled), .sendNext(let enabled):
         symbol = "arrow.up"
         fill = enabled ? ink : ink.withAlphaComponent(0.25)
         glyph = paper
         primary.isEnabled = enabled
-        primary.accessibilityLabel = strings?.send
+        primary.accessibilityLabel =
+          switch busy.disc {
+          case .queue: strings?.queueDraftAction
+          case .sendNext: strings?.hermesTurnSendNext
+          default: strings?.send
+          }
       }
       // Drawn in its own colour, so neither the disabled tint nor the
       // appearance changes it.
@@ -423,8 +467,10 @@
     /// width comes from the composer's, which is known first.
     private func fit() {
       placeholder.isHidden = !(field.text ?? "").isEmpty
-      // Without plus the field starts nearer the pill's edge.
-      let width = Self.fieldWidth(composer: bounds.width) + (plus.isHidden ? 35 : 0)
+      // Without plus the field starts nearer the pill's edge; Steer takes
+      // more than plus.
+      let steerWidth = steer.isHidden ? 0 : steer.intrinsicContentSize.width - Self.target
+      let width = Self.fieldWidth(composer: bounds.width) + (plus.isHidden && steer.isHidden ? 35 : 0) - steerWidth
       guard width > 0 else { return }
       let fits = ceil(field.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
       let fitted = ComposerLayout.fieldHeight(
@@ -466,7 +512,7 @@
     private func key(_ key: ComposerRules.Key) -> Bool {
       guard ComposerRules.sends(key, sendOnEnter: sendOnEnter, composing: field.markedTextRange != nil)
       else { return false }
-      onPrimary?()
+      (onReturnKey ?? onPrimary)?()
       return true
     }
   }

@@ -1,46 +1,9 @@
 import ConduitProtocol
 import Foundation
 
-/// What the native chat page's composer does, by the send table in the
-/// stage's design note: Send, Stop, or the standard chat page, which holds
-/// the choices this composer does not have yet.
+/// What the native chat page's composer does: Send, and while an answer
+/// runs what the core's busy rule offers (`ChatPageBusy.swift`).
 public enum ComposerRules {
-  /// The round button at the composer's end.
-  public enum Button: Equatable, Sendable {
-    case send(enabled: Bool)
-    /// An answer runs and nothing is typed.
-    case stop
-  }
-
-  /// What a tap on the button, or a key that sends, does.
-  public enum Tap: Equatable, Sendable {
-    case none
-    /// The text as it goes out: trimmed.
-    case send(String)
-    case stop
-    /// An answer runs and something is typed: queueing it, sending it
-    /// next or steering are the standard page's, which gets the text.
-    case stepAside
-  }
-
-  public static func button(
-    text: String, tray: [ChatPageFacts.TrayItem] = [], answering: Bool
-  ) -> Button {
-    let typed = !trimmed(text).isEmpty
-    // While an answer runs, words go to the standard page's queue, which
-    // takes files still uploading: readiness is an idle send's rule.
-    if answering { return typed ? .send(enabled: true) : .stop }
-    return .send(enabled: sendable(text: text, tray: tray))
-  }
-
-  public static func tap(
-    text: String, tray: [ChatPageFacts.TrayItem] = [], answering: Bool
-  ) -> Tap {
-    let words = trimmed(text)
-    if answering { return words.isEmpty ? .stop : .stepAside }
-    return sendable(text: text, tray: tray) ? .send(words) : .none
-  }
-
   /// Whether a send may go out: none while dictation writes the draft,
   /// from the button, a key or a follow-up alike (Done finishes it first).
   public static func sends(dictation: ChatPageFacts.Dictation) -> Bool {

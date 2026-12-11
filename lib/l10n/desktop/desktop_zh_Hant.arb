@@ -790,6 +790,7 @@
   "desktopQueuedMessageField": "佇列中的訊息",
   "desktopReadingPage": "正在讀取頁面…",
   "desktopRemoveFromQueue": "從佇列中移除",
+  "desktopEditQueuedMessage": "編輯 {message}",
   "desktopSavedAsNote": "已存為筆記。",
   "desktopSearchFiles": "搜尋檔案",
   "desktopServerFilesFailed": "無法列出伺服器上的檔案。",

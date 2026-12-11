@@ -790,6 +790,7 @@
   "desktopQueuedMessageField": "排队的消息",
   "desktopReadingPage": "正在读取页面…",
   "desktopRemoveFromQueue": "从队列中移除",
+  "desktopEditQueuedMessage": "编辑 {message}",
   "desktopSavedAsNote": "已存为笔记。",
   "desktopSearchFiles": "搜索文件",
   "desktopServerFilesFailed": "无法列出服务器上的文件。",

@@ -370,3 +370,24 @@ chatShareUnavailableOnDevice
 chatShareUnavailableTemporary
 chatShareUnavailableHermes
 chatShareUnavailableReadOnly
+
+# The native chat page's message box while an answer runs, and its queue
+# (lib/features/chat/widgets/composer_busy_controls.dart and
+# chat_draft_queue_sheet.dart).
+queueDraftAction
+hermesTurnSteer
+hermesTurnSendNext
+hermesSteerUncertain
+queuedDraftsTitle
+queuedDraftsCount
+queuedDraftsSessionNote
+queuedDraftSendNow
+queuedDraftFileFailed
+queuedDraftsSendFailed
+queuedDraftsHeldAfterFailure
+queuedDraftsSending
+queuedDraftStopFailed
+queuedDraftRemoved
+queuedDraftUndo
+removeFile
+fileRemoved

@@ -790,6 +790,7 @@
   "desktopQueuedMessageField": "대기 중인 메시지",
   "desktopReadingPage": "페이지를 읽는 중…",
   "desktopRemoveFromQueue": "대기열에서 제거",
+  "desktopEditQueuedMessage": "{message} 편집",
   "desktopSavedAsNote": "메모로 저장했습니다.",
   "desktopSearchFiles": "파일 검색",
   "desktopServerFilesFailed": "서버의 파일 목록을 불러올 수 없습니다.",

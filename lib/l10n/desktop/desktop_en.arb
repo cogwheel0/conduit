@@ -1969,6 +1969,15 @@
   "@desktopRemoveFromQueue": {
     "description": "Button and tooltip on a queued message that takes it out of the queue, in Title Case."
   },
+  "desktopEditQueuedMessage": "Edit {message}",
+  "@desktopEditQueuedMessage": {
+    "description": "Accessible name of a queued message's Edit button, naming the message it edits (its tooltip stays Edit).",
+    "placeholders": {
+      "message": {
+        "type": "String"
+      }
+    }
+  },
   "desktopSavedAsNote": "Saved as a note.",
   "@desktopSavedAsNote": {
     "description": "Toast after the composer's text was kept as a new note (+ › Save as Note)."

@@ -472,9 +472,9 @@
     /// began. The field is the edit's own meanwhile: nothing typed goes to
     /// Flutter's composer, whose draft comes back when the edit ends.
     private var edits = ComposerEditing()
-    private var editingQuestion: ComposerEditing.Edit? { edits.current }
-    private let composer = ChatComposerView()
-    private let stack = UIStackView()
+    var editingQuestion: ComposerEditing.Edit? { edits.current }
+    let composer = ChatComposerView()
+    let stack = UIStackView()
     private let titleButton = UIButton(type: .system)
     var facts = ChatPageFacts()
     var strings: ConduitStrings
@@ -487,7 +487,7 @@
     /// The services refused a send because a reply runs, while neither the
     /// app nor the page knew of one: the button is Stop until they agree
     /// again, so the person can end whatever the services see running.
-    private var refusedAsRunning = false
+    var refusedAsRunning = false
     /// A refused send's text on its way back into the field, kept until
     /// Flutter's composer, which keeps the draft, has taken it.
     private var heldText: SendRecovery.HeldText?
@@ -503,6 +503,12 @@
     private var announced: DictationFace.Status?
     /// The notices to say here, each once it can be seen.
     private var notices = PageNotices()
+    /// The messages queued behind the answer, their line and their sheet.
+    lazy var queue: ChatQueueModel? = client.map { client in
+      ChatQueueModel(client: client) { [weak self] in (self?.model?.chatId, self?.model?.conversation ?? -1) }
+    }
+    let queueRow = ChatQueueRow()
+    weak var queueSheet: ChatQueueSheet?
 
     init(model: TranscriptModel?, client: ScreenHostClient?, strings: ConduitStrings) {
       self.model = model
@@ -563,6 +569,10 @@
 
       composer.onEdit = { [weak self] text in self?.edited(text) }
       composer.onPrimary = { [weak self] in self?.primary() }
+      composer.onReturnKey = { [weak self] in self?.primary(returnKey: true) }
+      composer.onStop = { [weak self] in self?.act(.stop) }
+      composer.onSteer = { [weak self] in self?.steerTapped() }
+      wireQueue()
       composer.onDictate = { [weak self] in self?.handOff?(.dictate) }
       composer.onStopDictation = { [weak self] in self?.handOff?(.stopDictation) }
       composer.onCancelDictation = { [weak self] in self?.handOff?(.cancelDictation) }
@@ -619,6 +629,7 @@
       stack.addArrangedSubview(noticeBar)
       stack.addArrangedSubview(stopReading)
       stack.addArrangedSubview(editingBar)
+      stack.addArrangedSubview(queueRow)
       stack.addArrangedSubview(composer)
       stack.translatesAutoresizingMaskIntoConstraints = false
       fade.translatesAutoresizingMaskIntoConstraints = false
@@ -646,6 +657,7 @@
         stack.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -6),
         composer.widthAnchor.constraint(equalTo: stack.widthAnchor),
         editingBar.widthAnchor.constraint(equalTo: stack.widthAnchor),
+        queueRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
         noticeBar.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
         stopReading.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
       ])
@@ -737,6 +749,7 @@
       showTyping()
       putHeldTextBack()
       showButton()
+      showQueue()
       showDictation()
       showTray()
       sayNotice()
@@ -894,7 +907,7 @@
     /// A sheet of the page's own looks as the page does, its light or dark
     /// and its direction, for as long as it is up: the page's own style is
     /// an override, which a presented sheet does not take from it.
-    private func dress(_ sheet: UINavigationController) {
+    func dress(_ sheet: UINavigationController) {
       sheet.overrideUserInterfaceStyle = pageStyle
       let direction: UISemanticContentAttribute = facts.rightToLeft ? .forceRightToLeft : .forceLeftToRight
       for view in [sheet.view, sheet.navigationBar] as [UIView?] {
@@ -907,6 +920,7 @@
     private func dressOwnSheets() {
       if let toolSettings { dress(toolSettings) }
       if let mcpContent { dress(mcpContent) }
+      if let queueSheet { dress(queueSheet) }
     }
 
     /// Presents `alert` over what is presented over the window now, or over
@@ -1164,7 +1178,7 @@
     /// Puts a refused send's `text` back into the field of the chat
     /// `chatId` (nil: a new chat), once Flutter's composer holds that chat's
     /// draft, and again until the composer has taken it.
-    private func putBack(_ text: String, chatId: String?) {
+    func putBack(_ text: String, chatId: String?) {
       guard let model else { return }
       heldText = .init(text: text, chatId: chatId, conversation: model.conversation)
       putHeldTextBack()
@@ -1194,18 +1208,18 @@
       facts.answering || refusedAsRunning
     }
 
-    private func showButton() {
+    func showButton() {
       composer.show(
-        button: editingQuestion != nil
-          ? .send(enabled: editSendable)
-          : ComposerRules.button(text: composer.text, tray: facts.tray, answering: answering),
+        face: editingQuestion != nil
+          ? ComposerFace(disc: .send(enabled: editSendable))
+          : ComposerRules.face(busyActions, callOut: wordsOut),
         strings: strings, ink: ink, paper: paper)
     }
 
     /// The person typed: Flutter's composer, which keeps the draft, has it.
     /// The edit's number.
     @discardableResult
-    private func edited(_ text: String) -> Int {
+    func edited(_ text: String) -> Int {
       // An edit's words are the edit's own, not the draft's.
       if editingQuestion != nil {
         showButton()
@@ -1217,33 +1231,24 @@
       return revision
     }
 
-    private func primary() {
+    /// The round button, or a Return that sends: what the busy rule says.
+    private func primary(returnKey: Bool = false) {
       if !ComposerRules.sends(dictation: facts.dictation) { return }
       if editingQuestion != nil {
         sendEdit()
         return
       }
-      switch ComposerRules.tap(text: composer.text, tray: facts.tray, answering: answering) {
-      case .none:
-        break
-      case .stop:
-        Task { [weak self, model] in
-          try? await model?.stopAnswering()
-          self?.refusedAsRunning = false
-          self?.showButton()
-        }
-      case .stepAside:
-        // Queue, send next or steer: the standard page's, with the text.
-        handOff?(.stepAside)
-      case .send(let words):
-        send(words, typed: composer.text)
-      }
+      let actions = busyActions
+      act(
+        returnKey
+          ? ComposerRules.returnTap(actions, text: composer.text, callOut: wordsOut)
+          : ComposerRules.tap(actions, text: composer.text, callOut: wordsOut))
     }
 
     /// Sends `words` in the app's open chat. `typed` is the composer's text
     /// when it sent them (a follow-up sends none): cleared at once, as
     /// Flutter's composer clears, and put back if the send is refused.
-    private func send(_ words: String, typed: String?) {
+    func send(_ words: String, typed: String?) {
       guard let model, let transcript, ComposerRules.sends(dictation: facts.dictation) else { return }
       if typed != nil {
         composer.text = ""
