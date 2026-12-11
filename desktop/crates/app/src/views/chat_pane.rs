@@ -3649,10 +3649,18 @@ impl ChatPane {
     }
 
     /// The More menu's items for the open chat itself, before Delete…:
-    /// Chat Settings…, Tool Settings… and Show Branches…
+    /// Chat Settings…, Tool Settings… and Show Branches… None for another
+    /// user's chat, which is only read: its More is Export alone.
     pub fn more_menu_items(&self, cx: &App) -> Vec<(String, Box<dyn gpui_kit::Action>)> {
         let l10n = cx.l10n();
         let mut items: Vec<(String, Box<dyn gpui_kit::Action>)> = vec![];
+        if self
+            .chat
+            .as_ref()
+            .is_some_and(|c| c.store.read(cx).read_only())
+        {
+            return items;
+        }
         if self.can_open_chat_settings(cx) {
             items.push((
                 l10n.desktop_chat_settings_menu(),
@@ -8266,6 +8274,30 @@ mod tests {
                 !pane.read_with(vcx, |p, cx| p.exports(cx)),
                 "More was offered for an Export its menu does not have"
             );
+        }
+
+        /// Another user's chat has none of the chat's own commands in More
+        /// (they would fail on it), whatever the pane was offered: an offer
+        /// still held from the chat open before, or one for its own model.
+        #[gpui_kit::test]
+        fn a_read_only_chat_has_none_of_its_own_commands_in_more(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let mut chat = chat_a(serde_json::json!([]));
+            if let Some(d) = chat.chat.as_mut() {
+                d.summary.read_only = true;
+                d.read_only = true;
+            }
+            daemon.returns::<methods::ChatsGet>(chat);
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            pane.update(vcx, |p, _| p.settings_offer.chat_settings = true);
+            let labels = pane.read_with(vcx, |p, cx| {
+                p.more_menu_items(cx)
+                    .into_iter()
+                    .map(|(label, _)| label)
+                    .collect::<Vec<_>>()
+            });
+            assert_eq!(labels, Vec::<String>::new());
         }
 
         /// Generate Message Pair takes the text at once: a chat opened
