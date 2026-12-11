@@ -790,6 +790,7 @@
   "desktopQueuedMessageField": "Message en file",
   "desktopReadingPage": "Lecture de la page…",
   "desktopRemoveFromQueue": "Retirer de la file",
+  "desktopEditQueuedMessage": "Modifier {message}",
   "desktopSavedAsNote": "Enregistré comme note.",
   "desktopSearchFiles": "Rechercher des fichiers",
   "desktopServerFilesFailed": "Impossible de lister les fichiers du serveur.",

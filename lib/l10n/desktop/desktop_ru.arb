@@ -790,6 +790,7 @@
   "desktopQueuedMessageField": "Сообщение в очереди",
   "desktopReadingPage": "Чтение страницы…",
   "desktopRemoveFromQueue": "Удалить из очереди",
+  "desktopEditQueuedMessage": "Изменить {message}",
   "desktopSavedAsNote": "Сохранено как заметка.",
   "desktopSearchFiles": "Поиск файлов",
   "desktopServerFilesFailed": "Не удалось получить список файлов сервера.",

@@ -156,10 +156,12 @@ pub fn queue_panel(
                 let (edit_id, remove_id, now_id) = (id.clone(), id.clone(), id.clone());
                 let text = draft.text.clone();
                 vec![
+                    // Named for its message: with several queued, each
+                    // row's Edit says which it edits.
                     IconButton::new(
                         ElementId::NamedInteger("queue-edit".into(), i as u64),
                         IconName::Pencil,
-                        l10n.edit(),
+                        l10n.desktop_edit_queued_message(&draft.text),
                     )
                     .size(26., 13.)
                     .tooltip(l10n.edit())
@@ -234,6 +236,10 @@ pub fn queue_panel(
             .id("queued-drafts")
             .role(Role::List)
             .aria_label(SharedString::from(l10n.queued_drafts_count(total as i64)))
+            // Why it waits, or what went wrong, heard with the count.
+            .when_some(status.as_ref(), |d, (text, _)| {
+                d.aria_description(SharedString::from(text.clone()))
+            })
             .w_full()
             .mb(px(8.))
             .px(px(12.))
@@ -247,26 +253,43 @@ pub fn queue_panel(
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .gap(px(6.))
+                    .flex_col()
+                    .gap(px(2.))
                     .pb(px(2.))
+                    // The count and Send share the first line, so Send
+                    // stays in view however narrow the card.
                     .child(
                         div()
-                            .flex_1()
-                            .text_size(px(m.caption))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(r.text_subtle)
-                            .child(SharedString::from(l10n.queued_drafts_count(total as i64))),
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(m.caption))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(r.text_subtle)
+                                    .child(SharedString::from(
+                                        l10n.queued_drafts_count(total as i64),
+                                    )),
+                            )
+                            .children(retry.map(|b| div().flex_none().child(b))),
                     )
+                    // The notice under it, wrapping to the card's width.
                     .when_some(status, |d, (text, danger)| {
                         d.child(
                             div()
+                                .id("queued-drafts-status")
+                                .role(Role::Status)
+                                .aria_label(SharedString::from(text.clone()))
+                                .w_full()
                                 .text_size(px(m.caption))
                                 .text_color(if danger { r.danger } else { r.text_subtle })
                                 .child(SharedString::from(text)),
                         )
-                    })
-                    .children(retry),
+                    }),
             )
             .child(div().h(px(1.)).bg(with_alpha(r.text, 0.06)))
             .children(rows)
@@ -498,4 +521,116 @@ pub fn hermes_queue_panel(
             )
             .into_any_element(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_components::ActiveConduitTheme as _;
+    use gpui_kit::{Context, TestAppContext, VisualTestContext, WeakEntity, size};
+
+    use super::*;
+    use crate::capture::drive::{self, Node};
+
+    struct Card(QueueState);
+
+    impl Render for Card {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let t = cx.conduit().clone();
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .justify_end()
+                .children(queue_panel(
+                    &self.0,
+                    None,
+                    WeakEntity::new_invalid(),
+                    &t,
+                    window,
+                    cx,
+                ))
+        }
+    }
+
+    /// A queue held after a failed answer, with `texts` queued.
+    fn held(texts: &[&str]) -> QueueState {
+        let drafts: Vec<serde_json::Value> = texts
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                serde_json::json!({
+                    "id": format!("d{i}"), "text": t, "files": [], "context": [],
+                    "frozen": false, "attachments": [], "readiness": "ready"
+                })
+            })
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "chatId": "c1", "drafts": drafts, "phase": "idle", "admissionFailed": false,
+            "held": true, "sendNowOffered": false, "offer": false, "answering": false,
+            "stop": false, "firstInSession": false
+        }))
+        .expect("a held queue")
+    }
+
+    /// The card drawn alone in a window `width` wide, and its accessible nodes.
+    fn nodes(cx: &mut TestAppContext, queue: QueueState, width: f32) -> Vec<Node> {
+        cx.update(crate::views::test_globals);
+        let (_, vcx) = cx.add_window_view(|_, _| Card(queue));
+        vcx.simulate_resize(size(px(width), px(480.)));
+        vcx.update(|window, _| window.simulate_a11y_activation());
+        let read = |vcx: &mut VisualTestContext| {
+            vcx.update(|window, _| {
+                window.refresh();
+            });
+            vcx.run_until_parked();
+            vcx.update(|window, _| window.debug_a11y_tree_json())
+        };
+        read(vcx);
+        read(vcx).map(|t| drive::parse(&t)).unwrap_or_default()
+    }
+
+    /// VoiceOver hears why a held queue waits, not only how many wait.
+    #[gpui_kit::test]
+    fn a_held_queue_says_why_it_waits(cx: &mut TestAppContext) {
+        let nodes = nodes(cx, held(&["And the glaze firing?"]), 720.);
+        let why = cx.update(|cx| cx.l10n().queued_drafts_held_after_failure());
+        assert!(
+            nodes.iter().any(|n| n.label == why),
+            "no node says {why:?}: {:?}",
+            nodes.iter().map(Node::describe).collect::<Vec<_>>()
+        );
+    }
+
+    /// Each queued message's Edit says which message it edits.
+    #[gpui_kit::test]
+    fn each_edit_names_its_message(cx: &mut TestAppContext) {
+        let nodes = nodes(cx, held(&["And the glaze firing?", "Which cone?"]), 720.);
+        for text in ["And the glaze firing?", "Which cone?"] {
+            let name = cx.update(|cx| cx.l10n().desktop_edit_queued_message(text));
+            assert!(
+                nodes.iter().any(|n| n.role == "Button" && n.label == name),
+                "no button named {name:?}: {:?}",
+                nodes.iter().map(Node::describe).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    /// In a narrow window the card's Send stays inside it, to be seen and
+    /// clicked.
+    #[gpui_kit::test]
+    fn send_stays_in_a_narrow_window(cx: &mut TestAppContext) {
+        let width = 380.;
+        let nodes = nodes(cx, held(&["And the glaze firing?"]), width);
+        let send = cx.update(|cx| cx.l10n().send());
+        let bounds = nodes
+            .iter()
+            .find(|n| n.role == "Button" && n.label == send)
+            .and_then(|n| n.bounds)
+            .expect("Send has a node with bounds");
+        let right = f32::from(bounds.origin.x + bounds.size.width);
+        assert!(
+            f32::from(bounds.origin.x) >= 0. && right <= width,
+            "Send runs past the window: {bounds:?} in {width}"
+        );
+    }
 }
