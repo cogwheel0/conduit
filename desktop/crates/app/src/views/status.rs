@@ -112,17 +112,17 @@ pub fn status_screen(status: &Status, store: &Entity<ConnectionStore>, cx: &App)
             l10n.desktop_store_unreadable_title().into(),
             Some(l10n.desktop_store_unreadable_body().into()),
             false,
-            Some(r.warning),
+            Some(r.danger),
         ),
         Status::NoSecretStore { .. } => (
             l10n.desktop_no_secret_service_title().into(),
             Some(l10n.desktop_no_secret_service_body().into()),
             false,
-            Some(r.warning),
+            Some(r.text_subtle),
         ),
         Status::KeychainPrompt { busy, missing, .. } => {
             let (title, body) = keychain_card_text(*missing, &l10n);
-            (title.into(), Some(body.into()), *busy, Some(r.warning))
+            (title.into(), Some(body.into()), *busy, Some(r.text_subtle))
         }
         Status::VersionMismatch { .. } => (
             l10n.desktop_core_version_mismatch().into(),
@@ -441,7 +441,7 @@ pub fn offline_banner(text: SharedString, cx: &App) -> Div {
                 .shadow(conduit_components::views::kit::pill_shadow(t))
                 .text_size(px(t.metrics.small))
                 .text_color(r.text)
-                .child(icon(IconName::CloudOff, 14., r.warning).flex_none())
+                .child(icon(IconName::CloudOff, 14., r.danger).flex_none())
                 // A status alone is silent: going offline is heard.
                 .child(live_text("live", Some(text.clone()), Priority::Medium))
                 .child(div().min_w_0().child(text)),

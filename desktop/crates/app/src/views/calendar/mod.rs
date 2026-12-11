@@ -732,7 +732,7 @@ impl CalendarPane {
             .flex()
             .items_center()
             .gap(px(10.))
-            .child(icon(IconName::TriangleAlert, 14., t.roles.warning))
+            .child(icon(IconName::TriangleAlert, 14., t.roles.text_subtle))
             .child(
                 div()
                     .flex_1()
