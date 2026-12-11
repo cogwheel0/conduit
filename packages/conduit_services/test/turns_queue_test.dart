@@ -1348,4 +1348,63 @@ void main() {
       () => finished.where((id) => id == asked.assistantMessageId).length > 1,
     );
   });
+
+  test('a restore asked in another chat is refused, and the message still '
+      'comes back in its own', () async {
+    const kitchen = 'chat-kitchen';
+    const pantry = 'chat-pantry';
+    final chats = owui.chats
+      ..seed(kitchen, userId: 'user-ada')
+      ..seed(pantry, userId: 'user-ada');
+    final first = chats.holdStream = Completer<void>();
+    await clock.during(
+      turns.send(
+        const SendTurn(
+          chatId: kitchen,
+          model: 'kettle-model',
+          text: 'Answer slow',
+        ),
+      ),
+    );
+    await until(() => turns.queueGet(kitchen).offer);
+    final second = chats.holdStream = Completer<void>();
+    await clock.during(
+      turns.send(
+        const SendTurn(
+          chatId: pantry,
+          model: 'kettle-model',
+          text: 'Answer slow too',
+        ),
+      ),
+    );
+    await until(() => turns.queueGet(pantry).offer);
+    final draft = turns
+        .queueAdd(QueueAdd(chatId: kitchen, text: 'And the north side?'))
+        .drafts
+        .single;
+
+    turns.queueRemove(QueueDraftRef(chatId: kitchen, draftId: draft.id));
+    expect(
+      () => turns.queueRestore(
+        QueueDraftRef(chatId: pantry, draftId: draft.id),
+      ),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.conflict,
+        ),
+      ),
+    );
+    final back = turns.queueRestore(
+      QueueDraftRef(chatId: kitchen, draftId: draft.id),
+    );
+    expect(back.drafts.map((d) => d.text), <String>['And the north side?']);
+
+    // Taken out again, so nothing is sent when the answers end.
+    turns.queueRemove(QueueDraftRef(chatId: kitchen, draftId: draft.id));
+    first.complete();
+    second.complete();
+    await until(() => !turns.isRunning(kitchen) && !turns.isRunning(pantry));
+  });
 }

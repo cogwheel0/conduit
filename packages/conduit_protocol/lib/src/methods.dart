@@ -507,6 +507,14 @@ abstract final class ConduitMethods {
   /// Lets a queue whose last batch was refused try again.
   static const String queueRetry = 'queue.retry';
 
+  /// Puts back a message `queue.remove` took out in the last five seconds,
+  /// between the neighbours it had; one with a file not uploaded then
+  /// cannot come back.
+  static const String queueRestore = 'queue.restore';
+
+  /// Takes one file out of a queued message.
+  static const String queueRemoveFile = 'queue.removeFile';
+
   /// The server's users and channels matching what follows an `@`.
   static const String mentionsSearch = 'mentions.search';
 

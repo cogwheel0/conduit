@@ -1176,7 +1176,7 @@ fn install_menu_observers(cx: &mut App) {
 }
 
 /// Close Window (⌘W, Ctrl+W) for `w`, when nothing in it took the key.
-fn close_window(w: AnyWindowHandle, cx: &mut App) {
+pub(crate) fn close_window(w: AnyWindowHandle, cx: &mut App) {
     // A window with Add Account's sheet down: ⌘W cancels the sheet.
     if let Some((handle, view)) = cx
         .try_global::<AppState>()
@@ -1212,6 +1212,8 @@ fn close_window(w: AnyWindowHandle, cx: &mut App) {
         close_admin(|_| {}, cx);
         return;
     }
+    // Settings runs its should-close cleanup too (remove_window runs none).
+    views::settings::window_chrome::closing_window(w, cx);
     let _ = w.update(cx, |_, window, _| window.remove_window());
 }
 
@@ -1728,10 +1730,7 @@ pub fn open_settings(tab: Option<Tab>, cx: &mut App) {
     let (settings, stores) = (state.settings.clone(), state.stores.clone());
     let title = cx.l10n().desktop_settings_title();
     let bounds = Bounds::centered(None, size(px(SETTINGS_SIZE.0), px(SETTINGS_SIZE.1)), cx);
-    let mut options = cw::window_options(&title, bounds, true, true);
-    if let Some(titlebar) = options.titlebar.as_mut() {
-        titlebar.appears_transparent = cw::OS_TITLE_BAR_TRANSPARENT;
-    }
+    let options = crate::views::settings::window_chrome::options(&title, bounds);
     let tab = tab.unwrap_or(Tab::FIRST);
     match cw::open_window_clear_root(options, cx, |window, cx| {
         cx.new(|cx| SettingsView::new(settings, stores, tab, window, cx))
@@ -1743,9 +1742,7 @@ pub fn open_settings(tab: Option<Tab>, cx: &mut App) {
             // this lets it go).
             let _ = handle.update(cx, |_, window, cx| {
                 window.on_window_should_close(cx, |_, cx| {
-                    let settings = cx.global::<AppState>().settings.clone();
-                    settings.update(cx, |s, cx| s.stop_recording(cx));
-                    cx.global_mut::<AppState>().settings_window = None;
+                    views::settings::window_chrome::closing(cx);
                     true
                 });
             });

@@ -1553,7 +1553,7 @@ fn answers_chat_prompt(shows_main: bool, shows_chat: bool) -> bool {
 }
 
 /// The window controls' names, in each platform's words.
-fn control_labels(style: ChromeStyle, l: &crate::l10n::L10n) -> ControlLabels {
+pub(crate) fn control_labels(style: ChromeStyle, l: &crate::l10n::L10n) -> ControlLabels {
     ControlLabels {
         minimize: l.desktop_minimize_window().into(),
         maximize: l.desktop_maximize_window().into(),
