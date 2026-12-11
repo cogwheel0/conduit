@@ -162,22 +162,30 @@ fn every_moved_control_acts_from_the_main_window(cx: &mut TestAppContext) {
 }
 
 /// Add from Catalog's menu is shown in the main window: its pick is
-/// taken there (no Settings window handles it).
+/// taken there (no Settings window handles it), and adds the server picked
+/// under the connection in use.
 #[gpui_kit::test]
 fn a_catalog_pick_is_taken_in_the_main_window(cx: &mut TestAppContext) {
     let daemon = gateway();
-    let (_stores, _view, vcx) = page(&daemon, CapTab::Mcp, cx);
-    let before = daemon.calls::<methods::HermesMcpCatalog>().len();
+    daemon.returns::<methods::HermesMcpAddFromCatalog>(
+        serde_json::from_value(json!({"servers": {"servers": []}})).expect("an answer"),
+    );
+    let (stores, _view, vcx) = page(&daemon, CapTab::Mcp, cx);
+    let connection = stores.hermes_admin.update(vcx, |a, _| {
+        let ask = a.ask_catalog();
+        let entry = serde_json::from_value(json!({"name": "tide_charts"})).expect("an entry");
+        assert!(a.take_catalog(&ask, vec![entry]));
+        a.connection()
+    });
     vcx.dispatch_action(crate::actions::SettingsChoice {
         menu: crate::views::settings::hermes::CATALOG_MENU.into(),
         value: "tide_charts".into(),
     });
     vcx.run_until_parked();
-    // Not in the catalog read: the catalog is read and shown again.
-    assert!(
-        daemon.calls::<methods::HermesMcpCatalog>().len() > before,
-        "the pick went nowhere"
-    );
+    let added = daemon.calls::<methods::HermesMcpAddFromCatalog>();
+    assert_eq!(added.len(), 1, "the pick went nowhere");
+    assert_eq!(added[0]["name"], "tide_charts");
+    assert_eq!(added[0]["connection"].as_str(), connection.as_deref());
 }
 
 /// A connection list that can't be read is asked again on showing the
