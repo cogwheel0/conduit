@@ -129,7 +129,7 @@
   }
 
   private final class ChatQueueList: UITableViewController {
-    private enum Row {
+    private enum Row: Equatable {
       case draft(QueuedDraftDto)
       case removed(QueuedDraftDto)
     }
@@ -139,6 +139,8 @@
     private let say: (String) -> Void
     private var state = QueueState(chatId: "")
     private var rows: [Row] = []
+    /// The calls out when it was last drawn: a message with one out waits.
+    private var busy: Set<String> = []
     /// Send or Try Again: the queue waits for the person.
     private var waits: Bool { state.phase == .idle && (state.admissionFailed || state.held) }
 
@@ -164,14 +166,17 @@
     /// False once nothing is queued or can be put back.
     func show() -> Bool {
       guard let state = queue.state else { return false }
-      self.state = state
       var shown = state.drafts.map(Row.draft)
       for removed in queue.removed where !state.drafts.contains(where: { $0.id == removed.draft.id }) {
         shown.insert(.removed(removed.draft), at: min(removed.index, shown.count))
       }
       guard !shown.isEmpty else { return false }
+      // Drawn again only for a change of its own: a reload ends a swipe.
+      let changed = shown != rows || state != self.state || queue.busyKeys != busy
+      self.state = state
       rows = shown
-      if isViewLoaded { tableView.reloadData() }
+      busy = queue.busyKeys
+      if changed, isViewLoaded { tableView.reloadData() }
       return true
     }
 

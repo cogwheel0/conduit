@@ -108,6 +108,9 @@ public final class ChatQueueModel {
   /// a message's id.
   public func isBusy(_ key: String) -> Bool { busy.contains(key) }
 
+  /// Every key with a call out.
+  var busyKeys: Set<String> { busy }
+
   private var owner: Owner { Owner(conversation: current().conversation, accounts: accounts) }
 
   /// Reads the queue of the chat shown: once the page's subscription names
