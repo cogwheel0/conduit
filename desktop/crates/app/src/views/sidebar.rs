@@ -6839,6 +6839,7 @@ impl Render for SidebarView {
 #[cfg(test)]
 mod selection_tests {
     mod hermes_footer;
+    mod more_menu_cases;
     use gpui_kit::{TestAppContext, VisualTestContext};
 
     use super::*;
