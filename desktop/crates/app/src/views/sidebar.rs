@@ -2577,7 +2577,7 @@ impl SidebarView {
                     IconName::Ellipsis,
                     l.desktop_more_actions_for(&format!(
                         "\u{201c}{}\u{201d}",
-                        l.desktop_chats_label()
+                        area_label(Area::Chats, &l)
                     )),
                 )
                 .tooltip(l.more())
