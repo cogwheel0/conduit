@@ -38,7 +38,9 @@ use crate::stores::connection::ConnectionEvent;
 use crate::stores::router::RouterEvent;
 use crate::stores::session::Route;
 use crate::stores::settings::SettingsStore;
-use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, send_blocked_why};
+use crate::views::chat::composer::{
+    ChatComposer, ChatComposerEvent, send_blocked_about, send_blocked_why,
+};
 use crate::views::chat::rows::{RowHost, RowSink};
 use crate::views::chat::transcript::Transcript;
 use crate::views::chat_pane::{daemon_uploader, follow_daemon_http};
@@ -442,6 +444,15 @@ impl QuickAskView {
 
     /// Open in Conduit: the main window on this chat, or on a new chat with
     /// the draft.
+    /// Why the message waits; one about its context goes with the context.
+    fn say_send_blocked(&mut self, cx: &mut Context<Self>) {
+        let store = self.composer_store.read(cx);
+        let text = send_blocked_why(cx.l10n(), store);
+        self.notice_about = send_blocked_about(self.composer_store.entity_id(), store)
+            .map(|about| (about, text.clone()));
+        self.notice = Some(text);
+    }
+
     pub fn open_in_conduit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.chat_id(cx) {
             cx.emit(QuickAskEvent::OpenChat(id));
@@ -453,7 +464,7 @@ impl QuickAskView {
         }
         // So would a file shown failed: it says why instead.
         if self.composer_store.read(cx).send_blocked() {
-            self.notice = Some(send_blocked_why(cx.l10n(), self.composer_store.read(cx)));
+            self.say_send_blocked(cx);
             cx.notify();
             return;
         }
@@ -676,7 +687,7 @@ impl QuickAskView {
         else {
             // A file shown failed (or context the model takes none of)
             // would be left behind: the text waits, and the notice says why.
-            self.notice = Some(send_blocked_why(cx.l10n(), self.composer_store.read(cx)));
+            self.say_send_blocked(cx);
             self.composer
                 .update(cx, |c, cx| c.restore_with(&text, &mentions, window, cx));
             cx.notify();

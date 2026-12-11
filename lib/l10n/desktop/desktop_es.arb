@@ -2704,6 +2704,6 @@
   "desktopSidebarHistory": "Historial",
   "desktopKeyboardSwitchHistory": "Cambiar historial",
   "desktopContextLeftOut": "Este modelo no puede usar {names}, así que queda fuera de este mensaje. Quítalo o elige un modelo que pueda usarlo.",
-  "desktopSendBlockedByContext": "Quita las notas y el conocimiento que este modelo no puede usar.",
+  "desktopSendBlockedByContext": "Quita las notas, el conocimiento o las páginas web que este modelo no puede usar, o elige otro modelo.",
   "desktopContextChipLeftOut": "{name}, excluido: este modelo no puede usarlo"
 }

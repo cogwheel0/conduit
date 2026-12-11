@@ -829,9 +829,9 @@ pub struct ComposerStore {
     /// The selected model's options are being asked again: its verdict is
     /// not known until they answer.
     route_pending: bool,
-    /// [`ComposerEvent::ContextLeftOut`] was said for the context left out
-    /// now: said again only once it goes with the message again.
-    context_said: bool,
+    /// The names [`ComposerEvent::ContextLeftOut`] last said, while it
+    /// stands.
+    context_said: Option<Vec<String>>,
     /// Failed reads of a verdict in a row, and the wait before the next:
     /// the selected model's ([`VERDICT_SELECTED`]) and the `@` model's
     /// ([`VERDICT_MENTION`]), each its own.
@@ -1126,7 +1126,7 @@ impl ComposerStore {
             selecting: None,
             _options: None,
             route_pending: false,
-            context_said: false,
+            context_said: None,
             verdict_failures: [0, 0],
             _verdict_retry: [None, None],
             _searches: [None, None, None, None, None],
@@ -2484,6 +2484,11 @@ impl ComposerStore {
         Some(self.answered_options()?.context)
     }
 
+    /// Whether `#` lists context for the next message.
+    pub fn context_offered(&self) -> bool {
+        self.takes_context() == Some(true)
+    }
+
     /// `#` context chosen that the next message's model takes none of: it
     /// stays, shown, and goes again once the message goes to a model that
     /// takes it. Send waits for its removal ([`Self::send_blocked`]).
@@ -2492,23 +2497,33 @@ impl ComposerStore {
             && self.takes_context() == Some(false)
     }
 
-    /// Says once which context the next message leaves out, and takes it
-    /// back once it no longer does.
+    /// Says which context the next message leaves out, once for the same
+    /// items, anew when they change; takes it back once the model takes
+    /// context or none is left. While the model's verdict is out, what was
+    /// said stands.
     fn say_context_left_out(&mut self, cx: &mut Context<Self>) {
-        let left_out = self.context_left_out();
-        if !left_out && self.context_said {
-            cx.emit(ComposerEvent::ContextBack);
+        let names: Vec<String> = self
+            .knowledge
+            .iter()
+            .map(|k| k.name.clone())
+            .chain(self.context.iter().map(|c| c.name.clone()))
+            .collect();
+        match self.takes_context() {
+            None if !names.is_empty() => {}
+            Some(false) if !names.is_empty() => {
+                if self.context_said.as_ref() != Some(&names) {
+                    cx.emit(ComposerEvent::ContextLeftOut {
+                        names: names.clone(),
+                    });
+                }
+                self.context_said = Some(names);
+            }
+            _ => {
+                if self.context_said.take().is_some() {
+                    cx.emit(ComposerEvent::ContextBack);
+                }
+            }
         }
-        if left_out && !self.context_said {
-            let names = self
-                .knowledge
-                .iter()
-                .map(|k| k.name.clone())
-                .chain(self.context.iter().map(|c| c.name.clone()))
-                .collect();
-            cx.emit(ComposerEvent::ContextLeftOut { names });
-        }
-        self.context_said = left_out;
     }
 
     // ── Prompts and knowledge ───────────────────────────────────────────
@@ -4033,8 +4048,14 @@ impl ComposerStore {
     /// Some file is still being read or uploaded, or where the next message
     /// goes is not known yet (the core's verdict still out, a pick on its
     /// way): Send waits rather than carry a file somewhere the core has not
-    /// said it goes.
+    /// said it goes, or context to a model that has not said it takes it.
     pub fn uploading(&self) -> bool {
+        // Context chosen waits for the model's word that it takes it.
+        if (!self.knowledge.is_empty() || !self.context.is_empty())
+            && self.takes_context().is_none()
+        {
+            return true;
+        }
         let placing = self.files() == Files::Unknown;
         self.attachments.iter().any(|a| {
             matches!(
@@ -8085,6 +8106,7 @@ mod tests {
             ..Default::default()
         });
         daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions {
+            context: true,
             web_search: true,
             image_generation: false,
             tools: vec![ToolSummary {
@@ -8117,6 +8139,10 @@ mod tests {
                 },
                 cx,
             );
+        });
+        // The `@` model says it takes the knowledge before the turn goes.
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
             assert_eq!(s.next_model().map(|m| m.id.as_str()), Some("b"));
             let turn = s.take_turn(vec![], cx).unwrap();
             assert_eq!(turn.model.as_deref(), Some("b"));

@@ -144,3 +144,128 @@ fn context_is_left_out_of_a_message_whose_model_takes_none(cx: &mut TestAppConte
         assert_eq!((turn.knowledge.len(), turn.context.len()), (1, 1));
     });
 }
+
+/// Knowledge and a note, chosen for the next message.
+fn choose_context(store: &Entity<ComposerStore>, cx: &mut TestAppContext) {
+    store.update(cx, |s, cx| {
+        s.add_knowledge(
+            KnowledgeSummary {
+                id: "kb-tides".into(),
+                name: "Tide notes".into(),
+                description: None,
+            },
+            cx,
+        );
+        s.add_context(
+            ContextAttachmentDto {
+                id: "note-pond".into(),
+                kind: ContextAttachmentKind::Note,
+                name: "Pond survey".into(),
+                url: None,
+                content: None,
+                collection_name: None,
+                file_id: None,
+            },
+            cx,
+        );
+    });
+}
+
+fn said(seen: &Mutex<Vec<ComposerEvent>>) -> Vec<ComposerEvent> {
+    seen.lock()
+        .unwrap()
+        .iter()
+        .filter(|e| {
+            matches!(
+                e,
+                ComposerEvent::ContextLeftOut { .. } | ComposerEvent::ContextBack
+            )
+        })
+        .cloned()
+        .collect()
+}
+
+/// Review (4886584126): while the model the message goes to has not said
+/// whether it takes context (a pick still out), Send and Queue wait with
+/// it, as files wait for their verdict; they go once it says it does.
+#[gpui_kit::test]
+fn context_waits_for_its_models_verdict(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", "osprey", DIRECT])];
+    let (daemon, store) = context_store(LISTS, cx);
+    open_chat(&store, "c-owui", cx);
+    choose_context(&store, cx);
+    store.update(cx, |s, cx| s.select_model(DIRECT, cx));
+    cx.run_until_parked();
+    let pick = daemon.hold::<methods::ModelsSelect>();
+    store.update(cx, |s, cx| s.select_model("osprey", cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        assert!(s.uploading(), "Send goes before the verdict");
+        assert!(s.take_turn(vec![], cx).is_none(), "sent before the verdict");
+        assert_eq!((s.knowledge.len(), s.context.len()), (1, 1));
+    });
+    drop(pick);
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        let turn = s.take_turn(vec![], cx).expect("held after the verdict");
+        assert_eq!((turn.knowledge.len(), turn.context.len()), (1, 1));
+    });
+}
+
+/// Review (4886584133, 4886584145): what was said stays while the next
+/// model's verdict is out, is not said again when it also takes none, and
+/// is said anew with what is left when part of the context is removed.
+#[gpui_kit::test]
+fn the_left_out_notice_follows_what_is_left_out(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", DIRECT, LIBRECHAT])];
+    let (daemon, store) = context_store(LISTS, cx);
+    let seen = events(&store, cx);
+    open_chat(&store, "c-owui", cx);
+    choose_context(&store, cx);
+    store.update(cx, |s, cx| s.select_model(DIRECT, cx));
+    cx.run_until_parked();
+    let pick = daemon.hold::<methods::ModelsSelect>();
+    store.update(cx, |s, cx| s.select_model(LIBRECHAT, cx));
+    cx.run_until_parked();
+    drop(pick);
+    cx.run_until_parked();
+    assert_eq!(
+        said(&seen),
+        [ComposerEvent::ContextLeftOut {
+            names: vec!["Tide notes".into(), "Pond survey".into()],
+        }],
+        "withdrawn or said again across a pick"
+    );
+    seen.lock().unwrap().clear();
+    store.update(cx, |s, cx| s.remove_knowledge("kb-tides", cx));
+    assert_eq!(
+        said(&seen),
+        [ComposerEvent::ContextLeftOut {
+            names: vec!["Pond survey".into()],
+        }],
+        "the notice still names what was removed"
+    );
+}
+
+/// Outside-diff review on #1613: `#` is offered for the model the message
+/// goes to, an `@` model's own answer included, either way round.
+#[gpui_kit::test]
+fn hash_is_offered_for_the_model_the_message_goes_to(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", DIRECT])];
+    let (_daemon, store) = context_store(LISTS, cx);
+    open_chat(&store, "c-owui", cx);
+    store.read_with(cx, |s, _| assert!(s.context_offered(), "Open WebUI"));
+    store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| assert!(!s.context_offered(), "@ Direct"));
+    store.update(cx, |s, cx| {
+        s.set_mention(None, cx);
+        s.select_model(DIRECT, cx);
+    });
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        s.set_mention(Some(model("kestrel", "Kestrel")), cx)
+    });
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| assert!(s.context_offered(), "@ Open WebUI"));
+}

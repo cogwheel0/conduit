@@ -78,9 +78,19 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
 /// ([`ComposerStore::send_blocked`]): a file shown failed, else context the
 /// message's model takes none of.
 pub(crate) fn send_blocked_why(l10n: &crate::l10n::L10n, store: &ComposerStore) -> String {
-    if store.context_left_out() && !store.attachments.iter().any(|a| a.failed()) {
+    if blocked_by_context(store) {
         l10n.desktop_send_blocked_by_context()
     } else {
         l10n.desktop_send_blocked_by_failed_attachment()
     }
+}
+
+/// What [`send_blocked_why`] is about when the context is why: it goes as
+/// [`ComposerEvent::ContextBack`] takes the context's notice away.
+pub(crate) fn send_blocked_about(id: gpui_kit::EntityId, store: &ComposerStore) -> Option<String> {
+    blocked_by_context(store).then(|| composer_notice_about(id, &ComposerEvent::ContextBack))
+}
+
+fn blocked_by_context(store: &ComposerStore) -> bool {
+    store.context_left_out() && !store.attachments.iter().any(|a| a.failed())
 }

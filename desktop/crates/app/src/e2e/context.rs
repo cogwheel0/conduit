@@ -9,7 +9,8 @@
 //! * On a chat with the Direct model, `#` is plain text: no menu opens.
 //!
 //! Waits end on what they wait for, not on a fixed time, except the last:
-//! a menu that does not open has nothing to wait for.
+//! a menu that does not open has nothing to wait for, once the Direct
+//! model's own options have answered.
 
 use std::path::Path;
 use std::time::Duration;
@@ -89,6 +90,12 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         "New Chat is on the Direct model",
         new_chat_on(&direct.id, cx).await,
     );
+    // Its own answer, not the defaults' (which offer no `#` either).
+    let answered = wait_until(cx, Duration::from_secs(20), |cx| {
+        pane(cx).is_some_and(|p| p.read(cx).composer_store.read(cx).options_answered())
+    })
+    .await;
+    pass &= ok("the Direct model's options answered", answered);
     type_text("Use #", cx).await;
     settle(cx, 800).await;
     let menu = cx.update(menu_rows);

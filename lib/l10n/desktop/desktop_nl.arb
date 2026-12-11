@@ -2704,6 +2704,6 @@
   "desktopSidebarHistory": "Geschiedenis",
   "desktopKeyboardSwitchHistory": "Wissel geschiedenis",
   "desktopContextLeftOut": "Dit model kan {names} niet gebruiken, dus het blijft buiten dit bericht. Verwijder het, of kies een model dat het wel kan gebruiken.",
-  "desktopSendBlockedByContext": "Verwijder de notities en kennis die dit model niet kan gebruiken.",
+  "desktopSendBlockedByContext": "Verwijder de notities, kennis of webpagina's die dit model niet kan gebruiken, of kies een ander model.",
   "desktopContextChipLeftOut": "{name}, weggelaten: dit model kan het niet gebruiken"
 }

@@ -2704,6 +2704,6 @@
   "desktopSidebarHistory": "Verlauf",
   "desktopKeyboardSwitchHistory": "Verlauf wechseln",
   "desktopContextLeftOut": "{names} kann dieses Modell nicht verwenden, daher bleibt es aus dieser Nachricht heraus. Entferne es oder wähle ein Modell, das es verwenden kann.",
-  "desktopSendBlockedByContext": "Entferne die Notizen und das Wissen, die dieses Modell nicht verwenden kann.",
+  "desktopSendBlockedByContext": "Entferne die Notizen, das Wissen oder die Webseiten, die dieses Modell nicht verwenden kann, oder wähle ein anderes Modell.",
   "desktopContextChipLeftOut": "{name}, ausgelassen: Dieses Modell kann es nicht verwenden"
 }

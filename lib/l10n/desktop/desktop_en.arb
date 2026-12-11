@@ -8685,9 +8685,9 @@
       "names": { "type": "String" }
     }
   },
-  "desktopSendBlockedByContext": "Remove the notes and knowledge this model can't use.",
+  "desktopSendBlockedByContext": "Remove the notes, knowledge or web pages this model can't use, or choose another model.",
   "@desktopSendBlockedByContext": {
-    "description": "Tooltip and notice on the desktop composer's Send when it is disabled because # context (notes, knowledge, web pages) is attached that the message's model cannot use."
+    "description": "Tooltip and notice on the desktop composer's Send when it is disabled because # context (notes, knowledge, web pages) is attached that the message's model cannot use. Says to remove it or choose a model that can use it."
   },
   "desktopContextChipLeftOut": "{name}, left out: this model can't use it",
   "@desktopContextChipLeftOut": {

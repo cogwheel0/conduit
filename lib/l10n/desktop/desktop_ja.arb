@@ -2704,6 +2704,6 @@
   "desktopSidebarHistory": "履歴",
   "desktopKeyboardSwitchHistory": "履歴を切り替え",
   "desktopContextLeftOut": "このモデルは{names}を使えないため、このメッセージには含まれません。削除するか、使えるモデルを選んでください。",
-  "desktopSendBlockedByContext": "このモデルが使えないメモとナレッジを削除してください。",
+  "desktopSendBlockedByContext": "このモデルが使えないメモ、ナレッジ、Webページを削除するか、別のモデルを選んでください。",
   "desktopContextChipLeftOut": "{name}は除外されています：このモデルでは使えません"
 }

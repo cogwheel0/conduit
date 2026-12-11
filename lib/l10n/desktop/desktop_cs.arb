@@ -2704,6 +2704,6 @@
   "desktopSidebarHistory": "Historie",
   "desktopKeyboardSwitchHistory": "Přepnout historii",
   "desktopContextLeftOut": "{names} tento model nemůže použít, a proto zůstává mimo tuto zprávu. Odeberte to, nebo zvolte model, který to použít může.",
-  "desktopSendBlockedByContext": "Odeberte poznámky a znalosti, které tento model nemůže použít.",
+  "desktopSendBlockedByContext": "Odeberte poznámky, znalosti nebo webové stránky, které tento model nemůže použít, nebo zvolte jiný model.",
   "desktopContextChipLeftOut": "{name}, vynecháno: tento model to nemůže použít"
 }

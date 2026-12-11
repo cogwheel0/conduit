@@ -2704,6 +2704,6 @@
   "desktopSidebarHistory": "历史记录",
   "desktopKeyboardSwitchHistory": "切换历史记录",
   "desktopContextLeftOut": "此模型无法使用{names}，因此不会包含在这条消息中。请移除它，或选择可以使用它的模型。",
-  "desktopSendBlockedByContext": "请移除此模型无法使用的笔记和知识。",
+  "desktopSendBlockedByContext": "请移除此模型无法使用的笔记、知识或网页，或选择其他模型。",
   "desktopContextChipLeftOut": "{name}，已排除：此模型无法使用"
 }

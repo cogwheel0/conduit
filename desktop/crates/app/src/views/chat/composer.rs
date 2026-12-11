@@ -1311,6 +1311,8 @@ impl ChatComposer {
         self.composer
             .update(cx, |c, cx| c.draft_changed(&value, cx));
         let options = self.composer.read(cx).options.clone();
+        // `#` as the model the message goes to takes context (an `@` one's).
+        let context = self.composer.read(cx).context_offered();
         // A trigger the model cannot take is plain text: `$` without Open
         // WebUI skills, `#` with Hermes.
         let channel_mode = self.channel_mode;
@@ -1318,7 +1320,7 @@ impl ChatComposer {
             .filter(|t| match t.kind {
                 _ if channel_mode => t.kind == TriggerKind::Model,
                 TriggerKind::Skill => options.skills,
-                TriggerKind::Knowledge => options.context,
+                TriggerKind::Knowledge => context,
                 _ => true,
             })
             .or_else(|| {
@@ -3455,7 +3457,7 @@ fn context_chip(
 }
 
 pub(crate) use super::composer_notices::{
-    composer_notice, composer_notice_about, send_blocked_why,
+    composer_notice, composer_notice_about, send_blocked_about, send_blocked_why,
 };
 
 /// Where a held file goes, as its chip's tooltip and accessible label say.

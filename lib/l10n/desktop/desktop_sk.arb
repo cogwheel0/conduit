@@ -2704,6 +2704,6 @@
   "desktopSidebarHistory": "História",
   "desktopKeyboardSwitchHistory": "Prepnúť históriu",
   "desktopContextLeftOut": "Tento model nemôže použiť {names}, a preto to zostáva mimo tejto správy. Odstráňte to alebo vyberte model, ktorý to môže použiť.",
-  "desktopSendBlockedByContext": "Odstráňte poznámky a znalosti, ktoré tento model nemôže použiť.",
+  "desktopSendBlockedByContext": "Odstráňte poznámky, znalosti alebo webové stránky, ktoré tento model nemôže použiť, alebo vyberte iný model.",
   "desktopContextChipLeftOut": "{name}, vynechané: tento model to nemôže použiť"
 }
