@@ -390,22 +390,20 @@ void main() {
       check(await db.chatsDao.getChat('theirs')).isNull();
     });
 
-    test('a chat with no stored copy that the server refuses fails as an '
-        'unknown one does', () async {
-      api.rawFailure = _http(404);
-      await expectFailure(
-        service().exportChat('theirs'),
-        ChatDataControlsFailure.unavailable,
-      );
-    });
-
     test(
       'refuses an unknown or deleted chat and an account that changed',
       () async {
+        // Not stored here, and the server gives nothing, or refuses.
         await expectFailure(
           service().exportChat('missing'),
           ChatDataControlsFailure.unavailable,
         );
+        api.rawFailure = _http(404);
+        await expectFailure(
+          service().exportChat('missing'),
+          ChatDataControlsFailure.unavailable,
+        );
+        api.rawFailure = null;
 
         await seed('c1', _branchedBlob());
         ownerCurrent = false;
