@@ -1375,7 +1375,7 @@ impl Render for DirectPane {
                 Connections {
                     title: list
                         .open_web_ui_available
-                        .then(|| l10n.desktop_on_this_mac()),
+                        .then(|| crate::l10n::on_this_device(&l10n)),
                     footer: Some(crate::l10n::mac_or_pc(
                         l10n.desktop_direct_connections_help(),
                         l10n.desktop_direct_connections_help_pc(),

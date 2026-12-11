@@ -996,6 +996,10 @@
   "@desktopShareChatOnDevice": {
     "description": "Share Chat, in place of its controls, for a chat kept only on this Mac (a Direct connection or an Apple model): no server holds it."
   },
+  "desktopShareChatOnDevicePc": "This chat is kept on this computer, so there's no server to make a link on.",
+  "@desktopShareChatOnDevicePc": {
+    "description": "The Mac's desktopShareChatOnDevice on Windows and Linux (\"this computer\" for \"this Mac\")."
+  },
   "desktopShareChatTemporary": "Temporary chats aren't saved, so they can't have a link.",
   "@desktopShareChatTemporary": {
     "description": "Share Chat, in place of its controls, for a temporary chat."
@@ -1405,9 +1409,22 @@
       }
     }
   },
+  "desktopAttachmentHeldForPc": "Held on this computer. Goes to {connection} with your message.",
+  "@desktopAttachmentHeldForPc": {
+    "description": "The Mac's desktopAttachmentHeldFor on Windows and Linux (\"this computer\" for \"this Mac\").",
+    "placeholders": {
+      "connection": {
+        "type": "String"
+      }
+    }
+  },
   "desktopAttachmentHeldForModel": "Held on this Mac. Goes to the model's provider with your message.",
   "@desktopAttachmentHeldForModel": {
     "description": "As desktopAttachmentHeldFor, when the Direct connection's name is not known."
+  },
+  "desktopAttachmentHeldForModelPc": "Held on this computer. Goes to the model's provider with your message.",
+  "@desktopAttachmentHeldForModelPc": {
+    "description": "The Mac's desktopAttachmentHeldForModel on Windows and Linux (\"this computer\" for \"this Mac\")."
   },
   "desktopAttachmentHeldForApple": "Held on this Mac. Goes to Apple's on-device model with your message.",
   "@desktopAttachmentHeldForApple": {
@@ -3491,6 +3508,10 @@
   "@desktopStoreUnreadableBody": {
     "description": "Explains the unreadable-data screen and what Reset local data does."
   },
+  "desktopStoreUnreadableBodyPc": "The data on this computer was saved with a key Conduit no longer has, usually by an earlier version. Click “Reset Local Data” to start fresh. The old folder is kept under a new name; nothing is deleted.",
+  "@desktopStoreUnreadableBodyPc": {
+    "description": "The Mac's desktopStoreUnreadableBody on Windows and Linux (\"this computer\" for \"this Mac\")."
+  },
   "desktopNoSecretServiceTitle": "Conduit Can't Find a Keyring",
   "@desktopNoSecretServiceTitle": {
     "description": "Title of the status screen on Linux when no keyring service (the Secret Service: GNOME Keyring, KWallet) is running to keep the app's master key."
@@ -4141,6 +4162,10 @@
   "desktopMcpDeleteMessage": "The server, its token and its approvals are removed from this Mac.",
   "@desktopMcpDeleteMessage": {
     "description": "Message of the alert confirming an MCP server's deletion."
+  },
+  "desktopMcpDeleteMessagePc": "The server, its token and its approvals are removed from this computer.",
+  "@desktopMcpDeleteMessagePc": {
+    "description": "The Mac's desktopMcpDeleteMessage on Windows and Linux (\"this computer\" for \"this Mac\")."
   },
   "desktopOllamaModels": "Models",
   "@desktopOllamaModels": {
@@ -6015,9 +6040,17 @@
   "@desktopOnThisMac": {
     "description": "Settings › Audio: the speech engine that runs on this Mac (the phone's \"On Device\"); Settings › Direct Connections: the section of connections kept on this Mac. Title Case."
   },
+  "desktopOnThisMacPc": "On This Computer",
+  "@desktopOnThisMacPc": {
+    "description": "The Mac's desktopOnThisMac on Windows and Linux (\"this computer\" for \"this Mac\"): the speech engine that runs on this computer, and the section of Direct connections kept on it. Title Case."
+  },
   "desktopSttEngineWhisper": "Whisper on This Mac",
   "@desktopSttEngineWhisper": {
     "description": "Settings › Audio › Speech Recognition: the choice that transcribes with a downloaded Whisper model on this Mac. Whisper is a product name."
+  },
+  "desktopSttEngineWhisperPc": "Whisper on This Computer",
+  "@desktopSttEngineWhisperPc": {
+    "description": "The Mac's desktopSttEngineWhisper on Windows and Linux (\"this computer\" for \"this Mac\")."
   },
   "desktopSpeechRecognition": "Speech Recognition",
   "@desktopSpeechRecognition": {
@@ -6048,6 +6081,10 @@
   "desktopServerSpeechUnavailable": "This server doesn’t speak text. Choose On This Mac to hear answers.",
   "@desktopServerSpeechUnavailable": {
     "description": "Settings › Audio, under Text to Speech when Server is chosen but the server does not speak."
+  },
+  "desktopServerSpeechUnavailablePc": "This server doesn’t speak text, and Conduit can’t speak on this computer yet.",
+  "@desktopServerSpeechUnavailablePc": {
+    "description": "Settings › Audio, under Text to Speech on Windows and Linux when the server does not speak. It names no engine to choose: off the Mac, Conduit's on-device speech can't speak yet, so the Mac's \"Choose On This Mac\" would send people to an engine that stays silent."
   },
   "desktopRealtimeVoice": "Realtime Voice",
   "@desktopRealtimeVoice": {
@@ -6184,6 +6221,10 @@
   "@desktopHermesHiddenChatsFooter": {
     "description": "Footer under the list of hidden Hermes chats in the Hidden Chats pane."
   },
+  "desktopHermesHiddenChatsFooterPc": "Chats hidden from the Hermes list on this computer. Click one to open it, or unhide it to list it again.",
+  "@desktopHermesHiddenChatsFooterPc": {
+    "description": "The Mac's desktopHermesHiddenChatsFooter on Windows and Linux (\"this computer\" for \"this Mac\")."
+  },
   "desktopHermesSessionsFailed": "Couldn't load Hermes chats.",
   "@desktopHermesSessionsFailed": {
     "description": "Sidebar hint in the Hermes section when the session list could not be read; a Try Again button follows."
@@ -6241,6 +6282,10 @@
   "desktopWidgetAsk": "Ask Conduit",
   "@desktopWidgetAsk": {
     "description": "The desktop widget's field-like bar that opens Quick Ask (the phone widget's Ask Conduit pill). No ellipsis."
+  },
+  "desktopScheduledTasksDescriptionPc": "Your Open WebUI server runs these tasks on its own schedule, even while this computer is offline.",
+  "@desktopScheduledTasksDescriptionPc": {
+    "description": "The Mac's desktopScheduledTasksDescription on Windows and Linux (\"this computer\" for \"this Mac\")."
   },
   "desktopWidgetNewChat": "New Chat",
   "@desktopWidgetNewChat": {
@@ -6564,6 +6609,10 @@
   "@desktopHermesMcpKeyHelp": {
     "description": "Help under an MCP server's API key field."
   },
+  "desktopHermesMcpKeyHelpPc": "Sent to the server as a bearer token. Hermes keeps it, not this computer.",
+  "@desktopHermesMcpKeyHelpPc": {
+    "description": "The Mac's desktopHermesMcpKeyHelp on Windows and Linux (\"this computer\" for \"this Mac\")."
+  },
   "desktopHermesMcpApiKeyTitle": "API Key for {name}",
   "@desktopHermesMcpApiKeyTitle": {
     "description": "Title of the sheet that sets an MCP server's API key.",
@@ -6685,6 +6734,10 @@
   "desktopHermesDashboardHeadersUnsupported": "Dashboard sign-in can't send custom headers on this Mac. Use a session token, or remove the headers.",
   "@desktopHermesDashboardHeadersUnsupported": {
     "description": "Shown in the Hermes connection editor when Dashboard sign-in is chosen for a connection with custom headers, which the sign-in window cannot send."
+  },
+  "desktopHermesDashboardHeadersUnsupportedPc": "Dashboard sign-in can't send custom headers on this computer. Use a session token, or remove the headers.",
+  "@desktopHermesDashboardHeadersUnsupportedPc": {
+    "description": "The Mac's desktopHermesDashboardHeadersUnsupported on Windows and Linux (\"this computer\" for \"this Mac\")."
   },
   "desktopHermesNativeHeadersUnsupported": "Hermes Sign-In can't send custom headers. Use a session token, or remove the headers.",
   "@desktopHermesNativeHeadersUnsupported": {"description": "Note under Hermes Sign-In in a Hermes connection editor when access headers are set: the Mac's Hermes Sign-In (in the browser) cannot send them. Hermes Sign-In and Session Token are the names of two sign-in choices beside it."},

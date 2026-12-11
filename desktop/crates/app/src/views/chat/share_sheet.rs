@@ -365,7 +365,10 @@ impl ShareSheet {
 /// its controls.
 pub fn unavailable_text(why: ChatShareUnavailable, l10n: &L10n) -> String {
     match why {
-        ChatShareUnavailable::OnDevice => l10n.desktop_share_chat_on_device(),
+        ChatShareUnavailable::OnDevice => crate::l10n::mac_or_pc(
+            l10n.desktop_share_chat_on_device(),
+            l10n.desktop_share_chat_on_device_pc(),
+        ),
         ChatShareUnavailable::Temporary => l10n.desktop_share_chat_temporary(),
         ChatShareUnavailable::Hermes => l10n.desktop_share_chat_hermes(),
         ChatShareUnavailable::ReadOnly => l10n.desktop_share_chat_read_only(),

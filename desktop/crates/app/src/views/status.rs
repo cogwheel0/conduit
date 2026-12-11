@@ -110,7 +110,13 @@ pub fn status_screen(status: &Status, store: &Entity<ConnectionStore>, cx: &App)
         ),
         Status::StoreUnreadable => (
             l10n.desktop_store_unreadable_title().into(),
-            Some(l10n.desktop_store_unreadable_body().into()),
+            Some(
+                crate::l10n::mac_or_pc(
+                    l10n.desktop_store_unreadable_body(),
+                    l10n.desktop_store_unreadable_body_pc(),
+                )
+                .into(),
+            ),
             false,
             Some(r.danger),
         ),

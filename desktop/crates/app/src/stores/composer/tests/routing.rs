@@ -795,7 +795,11 @@ fn a_held_files_chip_says_where_it_goes(cx: &mut TestAppContext) {
     for (chat, want) in [
         (
             "c-direct",
-            l10n.desktop_attachment_held_for("Routing probe"),
+            // "this computer" off the Mac, as the chip says it.
+            crate::l10n::mac_or_pc(
+                l10n.desktop_attachment_held_for("Routing probe"),
+                l10n.desktop_attachment_held_for_pc("Routing probe"),
+            ),
         ),
         ("c-apple", l10n.desktop_attachment_held_for_apple()),
     ] {

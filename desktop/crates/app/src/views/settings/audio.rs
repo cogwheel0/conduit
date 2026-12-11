@@ -568,12 +568,18 @@ impl AudioPane {
     ) -> AnyElement {
         let voice = self.voice.as_ref();
         let engine = stt_engine(s, voice);
-        let mut engines = vec![Choice::new("device", l10n.desktop_on_this_mac())];
+        let mut engines = vec![Choice::new("device", crate::l10n::on_this_device(l10n))];
         if voice.is_none_or(|v| v.server_stt) || engine == "server" {
             engines.push(Choice::new("server", l10n.stt_engine_server()));
         }
         if voice.is_some_and(|v| v.local_stt) || engine == "local" {
-            engines.push(Choice::new("local", l10n.desktop_stt_engine_whisper()));
+            engines.push(Choice::new(
+                "local",
+                crate::l10n::mac_or_pc(
+                    l10n.desktop_stt_engine_whisper(),
+                    l10n.desktop_stt_engine_whisper_pc(),
+                ),
+            ));
         }
         let mut rows = vec![
             settings_row(
@@ -829,7 +835,7 @@ impl AudioPane {
             "tts-engine",
             l10n.tts_settings(),
             vec![
-                Segment::new(l10n.desktop_on_this_mac()),
+                Segment::new(crate::l10n::on_this_device(l10n)),
                 Segment::new(l10n.tts_engine_server()),
             ],
             usize::from(!device),
@@ -935,7 +941,13 @@ impl AudioPane {
             .child(preview);
         settings_section(
             l10n.tts_settings(),
-            (!server_ok && !device).then(|| l10n.desktop_server_speech_unavailable().into()),
+            warns_server_silent(server_ok, device, crate::keymap::KeyOs::CURRENT).then(|| {
+                crate::l10n::mac_or_pc(
+                    l10n.desktop_server_speech_unavailable(),
+                    l10n.desktop_server_speech_unavailable_pc(),
+                )
+                .into()
+            }),
             vec![
                 settings_row(
                     Some(IconName::Cpu),
@@ -1112,6 +1124,13 @@ fn size_label(bytes: i64) -> String {
     }
 }
 
+/// Whether Text to Speech warns that the server can't speak: on the Mac
+/// while the server's engine is chosen; off it whichever is, since this
+/// computer can't speak yet either (`shell::speech_engine`).
+fn warns_server_silent(server_ok: bool, device: bool, os: crate::keymap::KeyOs) -> bool {
+    !server_ok && (!device || !os.is_mac())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1237,5 +1256,35 @@ mod tests {
         view.read_with(vcx, |p, _| {
             assert_eq!(p.provider, None, "None was replaced by the saved provider");
         });
+    }
+
+    /// Off the Mac this computer can't speak either, so a server that
+    /// can't is warned of whichever engine is chosen; on the Mac only while
+    /// the server's is.
+    #[test]
+    fn a_silent_server_is_warned_of_off_the_mac_whatever_the_engine() {
+        use crate::keymap::KeyOs;
+        for os in [KeyOs::Windows, KeyOs::Linux] {
+            assert!(
+                warns_server_silent(false, true, os),
+                "{os:?}, device chosen"
+            );
+            assert!(
+                warns_server_silent(false, false, os),
+                "{os:?}, server chosen"
+            );
+            assert!(
+                !warns_server_silent(true, false, os),
+                "{os:?}, server speaks"
+            );
+        }
+        assert!(
+            !warns_server_silent(false, true, KeyOs::Mac),
+            "Mac, device chosen"
+        );
+        assert!(
+            warns_server_silent(false, false, KeyOs::Mac),
+            "Mac, server chosen"
+        );
     }
 }

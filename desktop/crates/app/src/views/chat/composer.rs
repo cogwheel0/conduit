@@ -3490,8 +3490,14 @@ pub(crate) fn held_destination_text(
 ) -> String {
     match (connection, apple) {
         (_, true) => l10n.desktop_attachment_held_for_apple(),
-        (Some(name), false) => l10n.desktop_attachment_held_for(name),
-        (None, false) => l10n.desktop_attachment_held_for_model(),
+        (Some(name), false) => crate::l10n::mac_or_pc(
+            l10n.desktop_attachment_held_for(name),
+            l10n.desktop_attachment_held_for_pc(name),
+        ),
+        (None, false) => crate::l10n::mac_or_pc(
+            l10n.desktop_attachment_held_for_model(),
+            l10n.desktop_attachment_held_for_model_pc(),
+        ),
     }
 }
 
