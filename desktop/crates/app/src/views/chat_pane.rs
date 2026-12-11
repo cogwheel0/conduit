@@ -3820,20 +3820,19 @@ impl ChatPane {
 
     /// The open chat is a Hermes session whose context window can be read.
     /// The open chat's menu offers Export (the core's rule: another user's
-    /// chat too), as its sidebar row's does.
+    /// chat too), as its sidebar row's does. Only with that row listed:
+    /// More's Export and the Chat menu's are built from it, so without it
+    /// (its folder closed) More would open with no Export.
     fn exports(&self, cx: &App) -> bool {
         let Some(chat) = self.chat.as_ref() else {
             return false;
         };
-        let store = chat.store.read(cx);
-        let id = store.chat_id();
+        let id = chat.store.read(cx).chat_id();
         self.stores
             .chat_list
             .read(cx)
             .find(id)
-            .map(|c| c.menu.export)
-            .or_else(|| store.detail.as_ref().map(|d| d.summary.menu.export))
-            .unwrap_or(false)
+            .is_some_and(|c| c.menu.export)
     }
 
     pub fn hermes_context(&self, cx: &App) -> bool {
@@ -8243,6 +8242,30 @@ mod tests {
                 stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
                 vcx.run_until_parked();
             }
+        }
+
+        /// Another user's chat whose sidebar row is not listed (its shared
+        /// folder is closed, or it was opened before the list was read) has
+        /// no More for Export: More's menu without a row has no Export.
+        #[gpui_kit::test]
+        fn export_is_not_offered_without_the_chats_row(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let mut chat = chat_a(serde_json::json!([]));
+            if let Some(d) = chat.chat.as_mut() {
+                d.summary.read_only = true;
+                d.summary.menu.export = true;
+            }
+            daemon.returns::<methods::ChatsGet>(chat);
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            let listed = stores
+                .chat_list
+                .read_with(vcx, |l, _| l.find("chat-a").is_some());
+            assert!(!listed, "the chat has a row in this test");
+            assert!(
+                !pane.read_with(vcx, |p, cx| p.exports(cx)),
+                "More was offered for an Export its menu does not have"
+            );
         }
 
         /// Generate Message Pair takes the text at once: a chat opened
