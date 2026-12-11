@@ -5853,11 +5853,7 @@ fn show_chat_menu(
     let stores = view.read(cx).stores.clone();
     let listed = match &hermes {
         Some(session) => stores.areas.read(cx).hermes_session(session).is_some(),
-        None => stores
-            .chat_list
-            .read(cx)
-            .find(&chat_id)
-            .is_some_and(|c| !c.read_only),
+        None => stores.chat_list.read(cx).find(&chat_id).is_some(),
     };
     match more_menu_route(hermes.is_some(), listed) {
         // A Hermes session's chat: its session's commands.

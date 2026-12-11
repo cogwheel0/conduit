@@ -114,12 +114,5 @@ fn the_core_shared_more_menu_cases(cx: &mut TestAppContext) {
             .collect();
         results.push((case.name.clone(), same(got, want)));
     }
-    verdict(
-        FILE,
-        results,
-        &[(
-            "another user's chat may still be exported",
-            "the Mac offers no menu on another user's chat row, so Export there is owed",
-        )],
-    );
+    verdict(FILE, results, &[]);
 }

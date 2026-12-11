@@ -472,6 +472,15 @@ impl MainWindow {
             .map(|c| c.id.clone())
     }
 
+    /// The open chat when it is another user's that may still be exported
+    /// (the core's rule): Export Chat is the one Chat menu command for it.
+    fn read_only_export(&self, cx: &App) -> Option<String> {
+        let id = self.stores.navigation.read(cx).selected_chat()?;
+        let list = self.stores.chat_list.read(cx);
+        let chat = list.find(id).filter(|c| c.read_only && c.menu.export)?;
+        Some(chat.id.clone())
+    }
+
     /// The open Hermes session, as the sidebar lists it.
     pub fn open_hermes(&self, cx: &App) -> Option<conduit_protocol::HermesSessionDto> {
         match self.stores.navigation.read(cx).selected_item()? {
@@ -1021,6 +1030,7 @@ impl Render for MainWindow {
         });
         let chat_menu = open_chat.is_some();
         let (archived, offered) = open_chat.unwrap_or_default();
+        let read_only_export = shows_main && self.read_only_export(cx).is_some();
         // With chats chosen, a command for one chat is left undone.
         let choosing = self.sidebar.read(cx).has_selection();
         let acts = |command: ChatCommand| {
@@ -1399,14 +1409,20 @@ impl Render for MainWindow {
                 }))
             })
             .when(
-                offered.export
+                (offered.export
                     && acts(ChatCommand::Export(
                         conduit_protocol::ChatExportFormat::Json,
-                    )),
+                    )))
+                    || (read_only_export && !choosing),
                 |d| {
                     d.on_action(cx.listener(|this, a: &ExportChatAs, window, cx| {
-                        let format = a.format;
-                        this.chat_command(move |_| ChatCommand::Export(format), window, cx)
+                        let command = ChatCommand::Export(a.format);
+                        match this.read_only_export(cx) {
+                            Some(id) => this
+                                .sidebar
+                                .update(cx, |s, cx| s.run(&id, command, window, cx)),
+                            None => this.chat_command(move |_| command, window, cx),
+                        }
                     }))
                 },
             )
@@ -1650,7 +1666,8 @@ mod chat_menu_tests {
             {"id": "chat-b", "title": "Bread starter", "updatedAtMs": now - 1, "menu": all},
             {"id": "chat-c", "title": "Kiln notes", "updatedAtMs": now - 2},
             {"id": "chat-d", "title": "Old maps", "updatedAtMs": now - 3, "archived": true, "menu": all},
-            {"id": "chat-e", "title": "Shared survey", "updatedAtMs": now - 4, "readOnly": true},
+            {"id": "chat-e", "title": "Shared survey", "updatedAtMs": now - 4, "readOnly": true,
+             "menu": {"export": true}},
         ]);
         let list: conduit_protocol::ChatList = serde_json::from_value(serde_json::json!({
             "chats": chats,
@@ -2700,6 +2717,34 @@ mod chat_menu_tests {
             assert!(available(vcx, action.as_ref()), "{name} is off, offered");
         }
         assert!(available(vcx, &ShowBranches), "Show Branches… is off");
+    }
+
+    /// Another user's chat open: Export Chat alone (the core's rule offers
+    /// it there too), and it asks for that chat's file.
+    #[gpui_kit::test]
+    fn another_users_chat_offers_export_alone(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, _, vcx) = bench(&daemon, cx);
+        stores.navigation.update(vcx, |n, cx| n.open("chat-e", cx));
+        vcx.run_until_parked();
+        let changes: [(&str, Box<dyn Action>); 5] = [
+            ("Rename…", Box::new(RenameChat)),
+            ("Pin", Box::new(TogglePinChat)),
+            ("Archive", Box::new(ArchiveChat)),
+            ("Delete…", Box::new(DeleteChat)),
+            ("Share Chat…", Box::new(ShareChat)),
+        ];
+        for (name, action) in &changes {
+            assert!(!available(vcx, action.as_ref()), "{name} is on");
+        }
+        assert!(available(vcx, &json_export()), "Export Chat is off");
+        vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+        vcx.dispatch_action(json_export());
+        vcx.run_until_parked();
+        let asked = daemon.calls::<methods::ChatsExport>();
+        assert_eq!(asked.len(), 1, "no export asked for");
+        assert_eq!(asked[0]["chatId"], "chat-e");
     }
 
     /// Go › Back and Forward only with a step to go to.
