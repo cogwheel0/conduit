@@ -94,7 +94,7 @@ pub struct SheetHost<V: SheetBody> {
     requested: Rc<Cell<Option<f32>>>,
     /// Whether the dialog's title bar was last asked to be dark (off the
     /// Mac: [`conduit_components::window::title_bar_dark`]).
-    title_dark: Cell<Option<bool>>,
+    title_dark: conduit_components::window::TitleBarShown,
     /// The footer's height as last laid out.
     footer_height: Rc<Cell<f32>>,
     /// The body is taller than the sheet: a hairline marks where it

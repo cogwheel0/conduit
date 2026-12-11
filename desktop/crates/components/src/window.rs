@@ -102,20 +102,28 @@ impl gpui_kit::Global for WindowAppId {}
 /// focus is brought (points).
 pub const FOCUS_REVEAL_INSET: f32 = 24.;
 
+/// What [`title_bar_dark`] last asked of a window, with the system
+/// appearance it was asked under.
+pub type TitleBarShown = std::cell::Cell<Option<(bool, gpui_kit::WindowAppearance)>>;
+
 /// A dialog keeps the system's title bar off the Mac, and Windows draws
 /// it light or dark by the system's appearance, not the app's: this asks
-/// DWM for the app's (immersive dark mode) once each time it changes
-/// (`shown` keeps what was last asked). Elsewhere it does nothing.
-pub fn title_bar_dark(window: &Window, dark: bool, shown: &std::cell::Cell<Option<bool>>) {
-    if shown.get() == Some(dark) {
+/// DWM for the app's (immersive dark mode) each time it, or the system's
+/// (which GPUI writes over it), changes. Elsewhere it does nothing.
+pub fn title_bar_dark(window: &Window, dark: bool, shown: &TitleBarShown) {
+    let asked = Some((dark, window.appearance()));
+    if shown.get() == asked {
         return;
     }
-    shown.set(Some(dark));
+    shown.set(asked);
     #[cfg(target_os = "windows")]
     {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        use windows::Win32::Foundation::HWND;
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
         use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, SendMessageW, WM_NCACTIVATE,
+        };
         use windows::core::BOOL;
         let Ok(handle) = HasWindowHandle::window_handle(window) else {
             return;
@@ -123,17 +131,30 @@ pub fn title_bar_dark(window: &Window, dark: bool, shown: &std::cell::Cell<Optio
         let RawWindowHandle::Win32(win32) = handle.as_raw() else {
             return;
         };
+        let hwnd = HWND(win32.hwnd.get() as *mut _);
         let on = BOOL::from(dark);
         // SAFETY: GPUI hands out its own live window's HWND; the value is
         // a BOOL of its own size.
         let _ = unsafe {
             DwmSetWindowAttribute(
-                HWND(win32.hwnd.get() as *mut _),
+                hwnd,
                 DWMWA_USE_IMMERSIVE_DARK_MODE,
                 &on as *const BOOL as *const _,
                 std::mem::size_of::<BOOL>() as u32,
             )
         };
+        // A shown window keeps the caption it painted until its activation
+        // changes (a dialog is shown before it first renders): repaint the
+        // caption, ending in the state it is in.
+        // SAFETY: as above; WM_NCACTIVATE goes to DefWindowProc, which only
+        // repaints the caption.
+        unsafe {
+            let active = GetForegroundWindow() == hwnd;
+            SendMessageW(hwnd, WM_NCACTIVATE, Some(WPARAM(0)), Some(LPARAM(0)));
+            if active {
+                SendMessageW(hwnd, WM_NCACTIVATE, Some(WPARAM(1)), Some(LPARAM(0)));
+            }
+        }
     }
     #[cfg(not(target_os = "windows"))]
     let _ = window;

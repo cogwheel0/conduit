@@ -92,7 +92,7 @@ pub struct AddAccountSheet {
     scroll: gpui_kit::ScrollHandle,
     /// Whether the dialog's title bar was last asked to be dark (off the
     /// Mac: [`conduit_components::window::title_bar_dark`]).
-    title_dark: Cell<Option<bool>>,
+    title_dark: conduit_components::window::TitleBarShown,
     _subscriptions: Vec<Subscription>,
 }
 
