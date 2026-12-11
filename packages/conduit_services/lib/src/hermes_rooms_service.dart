@@ -448,9 +448,27 @@ final class HermesRoomsService implements HermesBotChats {
   /// It belongs to the connection [began] names (the one in use when it is
   /// called, by default): once another is in use, it stops after its next
   /// wait, refused, and asks the new one nothing.
+  ///
+  /// One runs at a time (two windows may each ask): one that waited for
+  /// another marks after that one kept or took back its own.
   Future<void> markAllSeen({String? began}) async {
     final key = began ?? connection.current;
     connection.stillCurrent(key);
+    final previous = _marking;
+    final done = Completer<void>();
+    _marking = done.future;
+    try {
+      await previous;
+      connection.stillCurrent(key);
+      await _markAllSeen(key);
+    } finally {
+      done.complete();
+    }
+  }
+
+  Future<void> _marking = Future<void>.value();
+
+  Future<void> _markAllSeen(String key) async {
     // What this marks, and what each was before: a failed write takes back
     // only these, and none read again meanwhile.
     final before = <String, int?>{};
@@ -467,16 +485,19 @@ final class HermesRoomsService implements HermesBotChats {
     try {
       await PreferencesStore.putChecked(_seenKey, jsonEncode(_seen));
     } on Object {
+      var kept = false;
       for (final MapEntry(key: id, value: was) in before.entries) {
         final read = _readSince[id];
         final back = read == null ? was : max(was ?? read, read);
+        kept |= back != was;
         if (back == null) {
           _seen.remove(id);
         } else {
           _seen[id] = back;
         }
       }
-      if (waiting) _writeSeenSoon();
+      // A read meanwhile is kept, and saved as any read is.
+      if (waiting || kept) _writeSeenSoon();
       throw const RpcError(
         code: ConduitErrorCodes.internal,
         debugMessage: "the rooms' read marks could not be kept",
