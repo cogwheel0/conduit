@@ -334,6 +334,9 @@ extension ConduitStrings {
         "hermesQueueEditStarted": .text("Ta zpráva začala dřív, než se vaše úprava uložila. Vaše slova jsou v poli zprávy."),
         "hermesQueueEditGone": .text("Ta zpráva už nebyla ve frontě, takže se vaše úprava neuložila. Vaše slova jsou v poli zprávy."),
         "hermesQueueEditUnsupported": .text("Hermes tu zprávu nemůže změnit, takže se vaše úprava neuložila. Vaše slova jsou v poli zprávy."),
+        "hermesQueueEditStartedCopy": .text("Ta zpráva začala dřív, než se vaše úprava uložila. Svá slova si odsud zkopírujte."),
+        "hermesQueueEditGoneCopy": .text("Ta zpráva už nebyla ve frontě, takže se vaše úprava neuložila. Svá slova si odsud zkopírujte."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes tu zprávu nemůže změnit, takže se vaše úprava neuložila. Svá slova si odsud zkopírujte."),
         "hermesQueueEditUnknown": .text("Hermes neodpověděl, takže se vaše úprava možná neuložila. Pro jistotu ji uložte znovu; neprovede se dvakrát."),
         "hermesQueueRemoveStarted": .text("Ta zpráva už začala, takže ji Hermes zastavil."),
         "hermesQueueRemoveGone": .text("Ta zpráva už nebyla ve frontě."),
@@ -662,6 +665,9 @@ extension ConduitStrings {
         "hermesQueueEditStarted": .text("Diese Nachricht hat begonnen, bevor deine Änderung gespeichert wurde. Deine Worte stehen im Nachrichtenfeld."),
         "hermesQueueEditGone": .text("Diese Nachricht war nicht mehr in der Warteschlange, deine Änderung wurde also nicht gespeichert. Deine Worte stehen im Nachrichtenfeld."),
         "hermesQueueEditUnsupported": .text("Hermes kann diese Nachricht nicht ändern, deine Änderung wurde also nicht gespeichert. Deine Worte stehen im Nachrichtenfeld."),
+        "hermesQueueEditStartedCopy": .text("Diese Nachricht hat begonnen, bevor deine Änderung gespeichert wurde. Kopiere deine Worte von hier."),
+        "hermesQueueEditGoneCopy": .text("Diese Nachricht war nicht mehr in der Warteschlange, deine Änderung wurde also nicht gespeichert. Kopiere deine Worte von hier."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes kann diese Nachricht nicht ändern, deine Änderung wurde also nicht gespeichert. Kopiere deine Worte von hier."),
         "hermesQueueEditUnknown": .text("Hermes hat nicht geantwortet, deine Änderung wurde also vielleicht nicht gespeichert. Speichere erneut, um sicherzugehen; sie wird nicht doppelt ausgeführt."),
         "hermesQueueRemoveStarted": .text("Diese Nachricht hatte schon begonnen, also hat Hermes sie gestoppt."),
         "hermesQueueRemoveGone": .text("Diese Nachricht war nicht mehr in der Warteschlange."),
@@ -990,6 +996,9 @@ extension ConduitStrings {
         "hermesQueueEditStarted": .text("Ese mensaje empezó antes de que se guardara tu edición. Tus palabras están en el cuadro de mensaje."),
         "hermesQueueEditGone": .text("Ese mensaje ya no estaba en la cola, así que tu edición no se guardó. Tus palabras están en el cuadro de mensaje."),
         "hermesQueueEditUnsupported": .text("Hermes no puede cambiar ese mensaje, así que tu edición no se guardó. Tus palabras están en el cuadro de mensaje."),
+        "hermesQueueEditStartedCopy": .text("Ese mensaje empezó antes de que se guardara tu edición. Copia tus palabras desde aquí."),
+        "hermesQueueEditGoneCopy": .text("Ese mensaje ya no estaba en la cola, así que tu edición no se guardó. Copia tus palabras desde aquí."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes no puede cambiar ese mensaje, así que tu edición no se guardó. Copia tus palabras desde aquí."),
         "hermesQueueEditUnknown": .text("Hermes no respondió, así que puede que tu edición no se haya guardado. Vuelve a guardar para asegurarte; no se hará dos veces."),
         "hermesQueueRemoveStarted": .text("Ese mensaje ya había empezado, así que Hermes lo detuvo."),
         "hermesQueueRemoveGone": .text("Ese mensaje ya no estaba en la cola."),
@@ -1318,6 +1327,9 @@ extension ConduitStrings {
         "hermesQueueEditStarted": .text("Ce message a commencé avant que votre modification soit enregistrée. Vos mots sont dans le champ de message."),
         "hermesQueueEditGone": .text("Ce message n’était plus dans la file d’attente : votre modification n’a pas été enregistrée. Vos mots sont dans le champ de message."),
         "hermesQueueEditUnsupported": .text("Hermes ne peut pas modifier ce message : votre modification n’a pas été enregistrée. Vos mots sont dans le champ de message."),
+        "hermesQueueEditStartedCopy": .text("Ce message a commencé avant que votre modification soit enregistrée. Copiez vos mots d’ici."),
+        "hermesQueueEditGoneCopy": .text("Ce message n’était plus dans la file d’attente : votre modification n’a pas été enregistrée. Copiez vos mots d’ici."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes ne peut pas modifier ce message : votre modification n’a pas été enregistrée. Copiez vos mots d’ici."),
         "hermesQueueEditUnknown": .text("Hermes n’a pas répondu : votre modification n’a peut-être pas été enregistrée. Enregistrez à nouveau pour en être sûr ; elle ne sera pas appliquée deux fois."),
         "hermesQueueRemoveStarted": .text("Ce message avait déjà commencé : Hermes l’a arrêté."),
         "hermesQueueRemoveGone": .text("Ce message n’était plus dans la file d’attente."),
@@ -1646,6 +1658,9 @@ extension ConduitStrings {
         "hermesQueueEditStarted": .text("Quel messaggio è partito prima che la tua modifica fosse salvata. Le tue parole sono nella casella del messaggio."),
         "hermesQueueEditGone": .text("Quel messaggio non era più in coda, quindi la tua modifica non è stata salvata. Le tue parole sono nella casella del messaggio."),
         "hermesQueueEditUnsupported": .text("Hermes non può modificare quel messaggio, quindi la tua modifica non è stata salvata. Le tue parole sono nella casella del messaggio."),
+        "hermesQueueEditStartedCopy": .text("Quel messaggio è partito prima che la tua modifica fosse salvata. Copia le tue parole da qui."),
+        "hermesQueueEditGoneCopy": .text("Quel messaggio non era più in coda, quindi la tua modifica non è stata salvata. Copia le tue parole da qui."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes non può modificare quel messaggio, quindi la tua modifica non è stata salvata. Copia le tue parole da qui."),
         "hermesQueueEditUnknown": .text("Hermes non ha risposto, quindi la tua modifica potrebbe non essere stata salvata. Salva di nuovo per sicurezza; non verrà applicata due volte."),
         "hermesQueueRemoveStarted": .text("Quel messaggio era già partito, quindi Hermes lo ha fermato."),
         "hermesQueueRemoveGone": .text("Quel messaggio non era più in coda."),
@@ -1974,6 +1989,9 @@ extension ConduitStrings {
         "hermesQueueEditStarted": .text("編集を保存する前にそのメッセージが開始されました。入力した内容はメッセージ欄にあります。"),
         "hermesQueueEditGone": .text("そのメッセージはもうキューにないため、編集は保存されませんでした。入力した内容はメッセージ欄にあります。"),
         "hermesQueueEditUnsupported": .text("Hermes はそのメッセージを変更できないため、編集は保存されませんでした。入力した内容はメッセージ欄にあります。"),
+        "hermesQueueEditStartedCopy": .text("編集を保存する前にそのメッセージが開始されました。入力した内容はここからコピーできます。"),
+        "hermesQueueEditGoneCopy": .text("そのメッセージはもうキューにないため、編集は保存されませんでした。入力した内容はここからコピーできます。"),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes はそのメッセージを変更できないため、編集は保存されませんでした。入力した内容はここからコピーできます。"),
         "hermesQueueEditUnknown": .text("Hermes から応答がなかったため、編集が保存されていない可能性があります。念のためもう一度保存してください。二重に適用されることはありません。"),
         "hermesQueueRemoveStarted": .text("そのメッセージはすでに開始されていたため、Hermes が停止しました。"),
         "hermesQueueRemoveGone": .text("そのメッセージはもうキューにありませんでした。"),
@@ -2302,6 +2320,9 @@ extension ConduitStrings {
         "hermesQueueEditStarted": .text("편집 내용이 저장되기 전에 그 메시지가 시작되었습니다. 입력한 내용은 메시지 입력란에 있습니다."),
         "hermesQueueEditGone": .text("그 메시지가 더 이상 대기열에 없어 편집 내용이 저장되지 않았습니다. 입력한 내용은 메시지 입력란에 있습니다."),
         "hermesQueueEditUnsupported": .text("Hermes가 그 메시지를 바꿀 수 없어 편집 내용이 저장되지 않았습니다. 입력한 내용은 메시지 입력란에 있습니다."),
+        "hermesQueueEditStartedCopy": .text("편집 내용이 저장되기 전에 그 메시지가 시작되었습니다. 입력한 내용은 여기에서 복사할 수 있습니다."),
+        "hermesQueueEditGoneCopy": .text("그 메시지가 더 이상 대기열에 없어 편집 내용이 저장되지 않았습니다. 입력한 내용은 여기에서 복사할 수 있습니다."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes가 그 메시지를 바꿀 수 없어 편집 내용이 저장되지 않았습니다. 입력한 내용은 여기에서 복사할 수 있습니다."),
         "hermesQueueEditUnknown": .text("Hermes가 응답하지 않아 편집 내용이 저장되지 않았을 수 있습니다. 확실히 하려면 다시 저장하세요. 두 번 적용되지는 않습니다."),
         "hermesQueueRemoveStarted": .text("그 메시지가 이미 시작되어 Hermes가 중지했습니다."),
         "hermesQueueRemoveGone": .text("그 메시지는 더 이상 대기열에 없었습니다."),
@@ -2630,6 +2651,9 @@ extension ConduitStrings {
         "hermesQueueEditStarted": .text("Dat bericht begon voordat je bewerking was opgeslagen. Je woorden staan in het berichtveld."),
         "hermesQueueEditGone": .text("Dat bericht stond niet meer in de wachtrij, dus je bewerking is niet opgeslagen. Je woorden staan in het berichtveld."),
         "hermesQueueEditUnsupported": .text("Hermes kan dat bericht niet wijzigen, dus je bewerking is niet opgeslagen. Je woorden staan in het berichtveld."),
+        "hermesQueueEditStartedCopy": .text("Dat bericht begon voordat je bewerking was opgeslagen. Kopieer je woorden hier."),
+        "hermesQueueEditGoneCopy": .text("Dat bericht stond niet meer in de wachtrij, dus je bewerking is niet opgeslagen. Kopieer je woorden hier."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes kan dat bericht niet wijzigen, dus je bewerking is niet opgeslagen. Kopieer je woorden hier."),
         "hermesQueueEditUnknown": .text("Hermes antwoordde niet, dus je bewerking is misschien niet opgeslagen. Sla opnieuw op om zeker te zijn; ze wordt niet twee keer uitgevoerd."),
         "hermesQueueRemoveStarted": .text("Dat bericht was al begonnen, dus Hermes heeft het gestopt."),
         "hermesQueueRemoveGone": .text("Dat bericht stond niet meer in de wachtrij."),
@@ -2958,6 +2982,9 @@ extension ConduitStrings {
         "hermesQueueEditStarted": .text("Ta wiadomość zaczęła się, zanim Twoja edycja została zapisana. Twoje słowa są w polu wiadomości."),
         "hermesQueueEditGone": .text("Tej wiadomości nie było już w kolejce, więc Twoja edycja nie została zapisana. Twoje słowa są w polu wiadomości."),
         "hermesQueueEditUnsupported": .text("Hermes nie może zmienić tej wiadomości, więc Twoja edycja nie została zapisana. Twoje słowa są w polu wiadomości."),
+        "hermesQueueEditStartedCopy": .text("Ta wiadomość zaczęła się, zanim Twoja edycja została zapisana. Skopiuj swoje słowa stąd."),
+        "hermesQueueEditGoneCopy": .text("Tej wiadomości nie było już w kolejce, więc Twoja edycja nie została zapisana. Skopiuj swoje słowa stąd."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes nie może zmienić tej wiadomości, więc Twoja edycja nie została zapisana. Skopiuj swoje słowa stąd."),
         "hermesQueueEditUnknown": .text("Hermes nie odpowiedział, więc Twoja edycja mogła nie zostać zapisana. Zapisz ponownie, aby mieć pewność; nie zostanie wykonana dwa razy."),
         "hermesQueueRemoveStarted": .text("Ta wiadomość już się zaczęła, więc Hermes ją zatrzymał."),
         "hermesQueueRemoveGone": .text("Tej wiadomości nie było już w kolejce."),
@@ -3286,6 +3313,9 @@ extension ConduitStrings {
         "hermesQueueEditStarted": .text("Это сообщение началось раньше, чем сохранилась ваша правка. Ваш текст в поле сообщения."),
         "hermesQueueEditGone": .text("Этого сообщения уже не было в очереди, поэтому правка не сохранилась. Ваш текст в поле сообщения."),
         "hermesQueueEditUnsupported": .text("Hermes не может изменить это сообщение, поэтому правка не сохранилась. Ваш текст в поле сообщения."),
+        "hermesQueueEditStartedCopy": .text("Это сообщение началось раньше, чем сохранилась ваша правка. Скопируйте свой текст отсюда."),
+        "hermesQueueEditGoneCopy": .text("Этого сообщения уже не было в очереди, поэтому правка не сохранилась. Скопируйте свой текст отсюда."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes не может изменить это сообщение, поэтому правка не сохранилась. Скопируйте свой текст отсюда."),
         "hermesQueueEditUnknown": .text("Hermes не ответил, поэтому правка, возможно, не сохранилась. Сохраните ещё раз, чтобы убедиться; дважды она не применится."),
         "hermesQueueRemoveStarted": .text("Это сообщение уже началось, поэтому Hermes его остановил."),
         "hermesQueueRemoveGone": .text("Этого сообщения уже не было в очереди."),
@@ -3614,6 +3644,9 @@ extension ConduitStrings {
         "hermesQueueEditStarted": .text("Tá správa začala skôr, než sa vaša úprava uložila. Vaše slová sú v poli správy."),
         "hermesQueueEditGone": .text("Tá správa už nebola vo fronte, takže sa vaša úprava neuložila. Vaše slová sú v poli správy."),
         "hermesQueueEditUnsupported": .text("Hermes tú správu nemôže zmeniť, takže sa vaša úprava neuložila. Vaše slová sú v poli správy."),
+        "hermesQueueEditStartedCopy": .text("Tá správa začala skôr, než sa vaša úprava uložila. Svoje slová si skopírujte odtiaľto."),
+        "hermesQueueEditGoneCopy": .text("Tá správa už nebola vo fronte, takže sa vaša úprava neuložila. Svoje slová si skopírujte odtiaľto."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes tú správu nemôže zmeniť, takže sa vaša úprava neuložila. Svoje slová si skopírujte odtiaľto."),
         "hermesQueueEditUnknown": .text("Hermes neodpovedal, takže sa vaša úprava možno neuložila. Pre istotu ju uložte znova; nevykoná sa dvakrát."),
         "hermesQueueRemoveStarted": .text("Tá správa už začala, takže ju Hermes zastavil."),
         "hermesQueueRemoveGone": .text("Tá správa už nebola vo fronte."),
@@ -3942,6 +3975,9 @@ extension ConduitStrings {
         "hermesQueueEditStarted": .text("在您的编辑保存之前，那条消息已经开始。您的文字在消息框中。"),
         "hermesQueueEditGone": .text("那条消息已不在队列中，因此您的编辑未保存。您的文字在消息框中。"),
         "hermesQueueEditUnsupported": .text("Hermes 无法更改那条消息，因此您的编辑未保存。您的文字在消息框中。"),
+        "hermesQueueEditStartedCopy": .text("在您的编辑保存之前，那条消息已经开始。您可以从这里复制您的文字。"),
+        "hermesQueueEditGoneCopy": .text("那条消息已不在队列中，因此您的编辑未保存。您可以从这里复制您的文字。"),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes 无法更改那条消息，因此您的编辑未保存。您可以从这里复制您的文字。"),
         "hermesQueueEditUnknown": .text("Hermes 没有响应，您的编辑可能未保存。请再次保存以确认；不会重复执行。"),
         "hermesQueueRemoveStarted": .text("那条消息已经开始，因此 Hermes 已将其停止。"),
         "hermesQueueRemoveGone": .text("那条消息已不在队列中。"),
@@ -4270,6 +4306,9 @@ extension ConduitStrings {
         "hermesQueueEditStarted": .text("在您的編輯儲存之前，那則訊息已經開始。您的文字在訊息框中。"),
         "hermesQueueEditGone": .text("那則訊息已不在佇列中，因此您的編輯未儲存。您的文字在訊息框中。"),
         "hermesQueueEditUnsupported": .text("Hermes 無法變更那則訊息，因此您的編輯未儲存。您的文字在訊息框中。"),
+        "hermesQueueEditStartedCopy": .text("在您的編輯儲存之前，那則訊息已經開始。您可以從這裡複製您的文字。"),
+        "hermesQueueEditGoneCopy": .text("那則訊息已不在佇列中，因此您的編輯未儲存。您可以從這裡複製您的文字。"),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes 無法變更那則訊息，因此您的編輯未儲存。您可以從這裡複製您的文字。"),
         "hermesQueueEditUnknown": .text("Hermes 沒有回應，您的編輯可能未儲存。請再次儲存以確認；不會重複執行。"),
         "hermesQueueRemoveStarted": .text("那則訊息已經開始，因此 Hermes 已將其停止。"),
         "hermesQueueRemoveGone": .text("那則訊息已不在佇列中。"),
@@ -4598,6 +4637,9 @@ extension ConduitStrings {
         "hermesQueueEditStarted": .text("That message started before your edit was saved. Your words are in the message box."),
         "hermesQueueEditGone": .text("That message was no longer queued, so your edit wasn't saved. Your words are in the message box."),
         "hermesQueueEditUnsupported": .text("Hermes can't change that message, so your edit wasn't saved. Your words are in the message box."),
+        "hermesQueueEditStartedCopy": .text("That message started before your edit was saved. Copy your words from here."),
+        "hermesQueueEditGoneCopy": .text("Your edit wasn't saved because that message is no longer queued. Copy your words from here."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes can't change that message, so your edit wasn't saved. Copy your words from here."),
         "hermesQueueEditUnknown": .text("Hermes didn't answer, so your edit may not have been saved. Save again to make sure; it won't be made twice."),
         "hermesQueueRemoveStarted": .text("That message had already started, so Hermes stopped it."),
         "hermesQueueRemoveGone": .text("That message was no longer queued."),
@@ -4908,6 +4950,9 @@ extension ConduitStrings {
     ("hermesQueueEditStarted", \.hermesQueueEditStarted),
     ("hermesQueueEditGone", \.hermesQueueEditGone),
     ("hermesQueueEditUnsupported", \.hermesQueueEditUnsupported),
+    ("hermesQueueEditStartedCopy", \.hermesQueueEditStartedCopy),
+    ("hermesQueueEditGoneCopy", \.hermesQueueEditGoneCopy),
+    ("hermesQueueEditUnsupportedCopy", \.hermesQueueEditUnsupportedCopy),
     ("hermesQueueEditUnknown", \.hermesQueueEditUnknown),
     ("hermesQueueRemoveStarted", \.hermesQueueRemoveStarted),
     ("hermesQueueRemoveGone", \.hermesQueueRemoveGone),
@@ -6560,6 +6605,21 @@ extension ConduitStrings {
   ///
   /// Notice when Hermes does not take new words for a queued message. The edited words are put in the message box.
   public var hermesQueueEditUnsupported: String { self.table.text("hermesQueueEditUnsupported") }
+
+  /// That message started before your edit was saved. Copy your words from here.
+  ///
+  /// Note in the editor of a message queued in a Hermes chat when the message started running before the edit was saved, and the message box already holds other words or another chat is open: the edited words stay in the editor with Copy, or, once the editor has closed, in a notice with Copy.
+  public var hermesQueueEditStartedCopy: String { self.table.text("hermesQueueEditStartedCopy") }
+
+  /// Your edit wasn't saved because that message is no longer queued. Copy your words from here.
+  ///
+  /// Note in the editor of a message queued in a Hermes chat when the message was no longer queued (it ran, or was removed or edited elsewhere), and the message box already holds other words or another chat is open: the edited words stay in the editor with Copy, or, once the editor has closed, in a notice with Copy.
+  public var hermesQueueEditGoneCopy: String { self.table.text("hermesQueueEditGoneCopy") }
+
+  /// Hermes can't change that message, so your edit wasn't saved. Copy your words from here.
+  ///
+  /// Note in the editor of a message queued in a Hermes chat when Hermes does not take new words for it, and the message box already holds other words or another chat is open: the edited words stay in the editor with Copy, or, once the editor has closed, in a notice with Copy.
+  public var hermesQueueEditUnsupportedCopy: String { self.table.text("hermesQueueEditUnsupportedCopy") }
 
   /// Hermes didn't answer, so your edit may not have been saved. Save again to make sure; it won't be made twice.
   ///

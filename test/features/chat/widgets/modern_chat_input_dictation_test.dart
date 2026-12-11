@@ -115,19 +115,20 @@ void main() {
 
   // A message given back to the composer (a send Hermes did not take) went
   // in at the caret, into whatever the user had begun since.
-  testWidgets('a message given back goes only into an empty composer', (
-    tester,
-  ) async {
+  testWidgets('a message given back goes only into an empty composer, which '
+      'says whether it holds text', (tester) async {
     await pump(tester);
-    void giveBack(String text) => container
-        .read(composerTextInsertionProvider.notifier)
-        .insert(
-          targetId: chatComposerTextInsertionTargetId,
-          text: text,
-          onlyIntoEmpty: true,
-        );
+    final insertions = container.read(composerTextInsertionProvider.notifier);
+    void giveBack(String text) => insertions.insert(
+      targetId: chatComposerTextInsertionTargetId,
+      text: text,
+      onlyIntoEmpty: true,
+    );
+    bool holdsText() => insertions.holdsText(chatComposerTextInsertionTargetId);
 
+    expect(holdsText(), isFalse);
     await tester.enterText(find.byType(TextField), 'A newer draft');
+    expect(holdsText(), isTrue);
     giveBack('The kept message');
     await tester.pumpAndSettle();
     expect(composerText(tester), 'A newer draft');
@@ -136,6 +137,9 @@ void main() {
     giveBack('The kept message');
     await tester.pumpAndSettle();
     expect(composerText(tester), 'The kept message');
+
+    await tester.pumpWidget(const SizedBox());
+    expect(holdsText(), isFalse);
   });
 
   testWidgets('dictation preserves typed text and requires an explicit send', (

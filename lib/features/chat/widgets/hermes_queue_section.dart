@@ -47,6 +47,10 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
   String? _editId;
   String? _editWords;
   bool _saving = false;
+
+  /// Why the words being edited stay here, to copy: Hermes did not use
+  /// them, and the message box could not take them.
+  String? _copyNotice;
   final Set<String> _removing = {};
 
   /// The connection the sheet opened on: another one closes it.
@@ -62,12 +66,14 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
   /// Where words go back to the message box: read once, so a save that
   /// answers after the sheet is gone can still give them back.
   late final ComposerTextInsertionNotifier _insertion;
+  late final ProviderContainer _scope;
 
   @override
   void initState() {
     super.initState();
     _connection = ref.read(hermesApiServiceProvider);
     _insertion = ref.read(composerTextInsertionProvider.notifier);
+    _scope = ProviderScope.containerOf(context, listen: false);
   }
 
   @override
@@ -108,17 +114,33 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
     );
   }
 
+  /// Words Hermes did not use go only to this chat's empty message box:
+  /// false when they could not go there.
+  bool _intoBox(String words) {
+    if (_scope.read(hermesOpenChatQueueIdProvider) != widget.storedId ||
+        _insertion.holdsText(chatComposerTextInsertionTargetId)) {
+      return false;
+    }
+    _giveBack(words);
+    return true;
+  }
+
+  void _copy(String words) =>
+      unawaited(Clipboard.setData(ClipboardData(text: words)));
+
   void _startEdit(HermesQueuedTurn turn) {
     _editController.text = turn.text;
     setState(() {
       _editing = turn;
       _editId = null;
+      _copyNotice = null;
     });
   }
 
   void _cancelEdit() => setState(() {
     _editing = null;
     _editId = null;
+    _copyNotice = null;
   });
 
   Future<void> _save(HermesQueuedTurn turn) async {
@@ -141,15 +163,16 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
           break;
         case null || HermesQueueOutcome.unknown:
           _giveBack(words, onlyIntoEmpty: true);
-        case HermesQueueOutcome.started ||
-            HermesQueueOutcome.gone ||
-            HermesQueueOutcome.unsupported:
-          _giveBack(words);
+        case final HermesQueueOutcome outcome:
+          final given = _intoBox(words);
           if (report.mounted) {
             AdaptiveSnackBar.show(
               report,
-              message: _editNotice(l10n, result!.outcome)!,
+              message: _editNotice(l10n, outcome, copy: !given)!,
               type: AdaptiveSnackBarType.warning,
+              duration: Duration(seconds: given ? 4 : 10),
+              action: given ? null : l10n.copy,
+              onActionPressed: given ? null : () => _copy(words),
             );
           }
       }
@@ -158,26 +181,26 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
     setState(() => _saving = false);
     // Another connection: the sheet closes on it, giving the words back.
     if (result == null || _editing?.id != turn.id) return;
-    final notice = _editNotice(l10n, result.outcome);
     switch (result.outcome) {
       case HermesQueueOutcome.done:
         ConduitHaptics.success();
         _cancelEdit();
       case HermesQueueOutcome.unknown:
         setState(() => _editId = result.submissionId);
-      case HermesQueueOutcome.started ||
-          HermesQueueOutcome.gone ||
-          HermesQueueOutcome.unsupported:
-        // The edit was not used: the words go to the message box, which the
-        // sheet makes way for.
+      case final outcome:
+        // The edit was not used: the words go to an empty message box, which
+        // the sheet makes way for, or stay here, to copy.
+        if (!_intoBox(words)) {
+          setState(() => _copyNotice = _editNotice(l10n, outcome, copy: true));
+          return;
+        }
         setState(() => _editing = null);
         _closing = true;
         Navigator.of(context).maybePop();
-        _giveBack(words);
         if (!report.mounted) return;
         AdaptiveSnackBar.show(
           report,
-          message: notice!,
+          message: _editNotice(l10n, outcome)!,
           type: AdaptiveSnackBarType.warning,
         );
     }
@@ -185,12 +208,18 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
 
   static String? _editNotice(
     AppLocalizations l10n,
-    HermesQueueOutcome outcome,
-  ) => switch (outcome) {
+    HermesQueueOutcome outcome, {
+    bool copy = false,
+  }) => switch (outcome) {
     HermesQueueOutcome.done || HermesQueueOutcome.unknown => null,
-    HermesQueueOutcome.started => l10n.hermesQueueEditStarted,
-    HermesQueueOutcome.gone => l10n.hermesQueueEditGone,
-    HermesQueueOutcome.unsupported => l10n.hermesQueueEditUnsupported,
+    HermesQueueOutcome.started =>
+      copy ? l10n.hermesQueueEditStartedCopy : l10n.hermesQueueEditStarted,
+    HermesQueueOutcome.gone =>
+      copy ? l10n.hermesQueueEditGoneCopy : l10n.hermesQueueEditGone,
+    HermesQueueOutcome.unsupported =>
+      copy
+          ? l10n.hermesQueueEditUnsupportedCopy
+          : l10n.hermesQueueEditUnsupported,
   };
 
   Future<void> _remove(HermesQueuedTurn turn) async {
@@ -322,6 +351,7 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
               controller: _editController,
               autofocus: true,
               enabled: !_saving,
+              readOnly: _copyNotice != null,
               minLines: 1,
               maxLines: 6,
             )
@@ -332,13 +362,16 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
               maxLines: 4,
               overflow: TextOverflow.ellipsis,
             ),
-          if (editing && _editId != null)
+          if (editing && (_copyNotice != null || _editId != null))
             Padding(
               padding: const EdgeInsets.only(top: Spacing.xs),
-              child: Text(
-                l10n.hermesQueueEditUnknown,
-                key: Key('hermes-queued-unknown-${turn.id}'),
-                style: theme.bodySmall?.copyWith(color: theme.warning),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  _copyNotice ?? l10n.hermesQueueEditUnknown,
+                  key: Key('hermes-queued-note-${turn.id}'),
+                  style: theme.bodySmall?.copyWith(color: theme.warning),
+                ),
               ),
             ),
           const SizedBox(height: Spacing.xs),
@@ -353,18 +386,29 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
                       onPressed: _saving ? null : _cancelEdit,
                     ),
                     const SizedBox(width: Spacing.xs),
-                    ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: _editController,
-                      builder: (context, value, _) => ConduitButton(
-                        key: Key('hermes-queued-save-${turn.id}'),
-                        text: l10n.save,
+                    if (_copyNotice != null)
+                      ConduitButton(
+                        key: Key('hermes-queued-copy-${turn.id}'),
+                        text: l10n.copy,
                         isCompact: true,
-                        isLoading: _saving,
-                        onPressed: _saving || value.text.trim().isEmpty
-                            ? null
-                            : () => unawaited(_save(turn)),
+                        onPressed: () {
+                          _copy(_editController.text);
+                          _cancelEdit();
+                        },
+                      )
+                    else
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _editController,
+                        builder: (context, value, _) => ConduitButton(
+                          key: Key('hermes-queued-save-${turn.id}'),
+                          text: l10n.save,
+                          isCompact: true,
+                          isLoading: _saving,
+                          onPressed: _saving || value.text.trim().isEmpty
+                              ? null
+                              : () => unawaited(_save(turn)),
+                        ),
                       ),
-                    ),
                   ]
                 : [
                     if (turn.editable)
