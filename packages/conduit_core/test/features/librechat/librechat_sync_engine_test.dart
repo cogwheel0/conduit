@@ -45,6 +45,7 @@ void main() {
   late FakeLibreChatServer fake;
   late AppDatabase db;
   late LibreChatSyncEngine engine;
+  late List<String> purgedIds;
   // The real date: sessions the fake server issues are checked against the
   // real clock, and would lapse against a fixed one.
   var now = DateTime.now().toUtc();
@@ -71,10 +72,12 @@ void main() {
       ),
     );
     addTearDown(client.close);
+    purgedIds = <String>[];
     engine = LibreChatSyncEngine(
       db: db,
       api: LibreChatApiService(client),
       backoff: Backoff(jitter: () => 0),
+      onPurged: purgedIds.add,
     );
   });
 
@@ -254,6 +257,8 @@ void main() {
     );
     await engine.pull(forceReconcile: true);
     check(await storedIds()).unorderedEquals(['keep', 'edited']);
+    // What else holds something of it is told which conversation went.
+    check(purgedIds).deepEquals(<String>['gone']);
   });
 
   test('an empty server list never wipes a populated cache', () async {
