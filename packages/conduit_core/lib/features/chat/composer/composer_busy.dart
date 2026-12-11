@@ -83,6 +83,14 @@ final composerBusyFactsProvider = Provider<ComposerBusyFacts>(_busyFacts);
 
 ComposerBusyFacts _busyFacts(Ref ref) => composerBusyFacts(ref.watch);
 
+/// Whether Redirect stands beside Steer and Send Next in the open chat: a
+/// Desktop Gateway that serves `session.redirect`
+/// ([composerRedirectAvailable]).
+final composerRedirectOfferedProvider = Provider<bool>(
+  (ref) =>
+      composerRedirectAvailable(ref.watch, ref.watch(selectedModelProvider)),
+);
+
 /// The busy rule's share of a chat scope: its facts made again in the scope,
 /// so they follow its chat and its Hermes turn, not the root's.
 List<Override> chatSessionScopedComposerBusyOverrides() => <Override>[
